@@ -394,6 +394,7 @@ interface ComposerProps {
 	outcome?: RoundOutcome | null;
 	background?: (placement: BubblePlacement, opensDown: boolean) => ReactNode;
 	placement?: "bottom" | "header";
+	liveMarkdown?: boolean;
 }
 
 export interface ComposerHandle {
@@ -462,6 +463,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		outcome = null,
 		background,
 		placement = "bottom",
+		liveMarkdown = true,
 	},
 	handleRef,
 ) {
@@ -620,6 +622,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		highlights: highlights.length ? highlights : composerMarkdown(draft),
 		readOnly: uploading,
 		dictating,
+		liveMarkdown,
 		attributes: {
 			role: "textbox",
 			tabindex: "0",

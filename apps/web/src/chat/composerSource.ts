@@ -1,0 +1,419 @@
+import { Fragment, type Node as PMNode, type Schema, type Slice } from "@tiptap/pm/model";
+import {
+	AllSelection,
+	type EditorState,
+	type Selection,
+	TextSelection,
+	type Transaction,
+} from "@tiptap/pm/state";
+import { Transform } from "@tiptap/pm/transform";
+import type { ComposerChip } from "@/store";
+import { type ComposerDraft, editDraft } from "./composerDraft";
+import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
+
+export const COMPOSER_LINE = "composerLine";
+export const COMPOSER_CHIP = "composerChip";
+export const COMPOSER_TABLE = "composerTable";
+export const COMPOSER_ROW = "composerTableRow";
+export const COMPOSER_CELL = "composerTableCell";
+export const COMPOSER_SYNTAX = "composerTableSyntax";
+
+const CHIP_PLACEHOLDER = "\uFFFC";
+const PADDING = /^[ \t]*$/;
+
+type ChipKind = ComposerChip["kind"];
+
+interface Span {
+	node: PMNode;
+	pos: number;
+	start: number;
+	end: number;
+}
+
+interface SourceMap {
+	spans: Span[];
+	length: number;
+}
+
+const sourceMaps = new WeakMap<PMNode, SourceMap>();
+
+function isChipKind(kind: unknown): kind is ChipKind {
+	return kind === "file" || kind === "paste";
+}
+
+export function isComposerChip(node: PMNode | null | undefined): node is PMNode {
+	return node?.type.name === COMPOSER_CHIP;
+}
+
+export function chipText(node: PMNode): string {
+	return String(node.attrs.text ?? "");
+}
+
+export function isTableTextblock(node: PMNode): boolean {
+	return node.type.name === COMPOSER_CELL || node.type.name === COMPOSER_SYNTAX;
+}
+
+export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
+	const sorted = [...draft.chips].sort((a, b) => a.from - b.from || a.to - b.to);
+	const chips: ComposerChip[] = [];
+	let end = 0;
+	for (const chip of sorted) {
+		const valid =
+			isChipKind(chip.kind) &&
+			Number.isInteger(chip.from) &&
+			Number.isInteger(chip.to) &&
+			chip.from >= end &&
+			chip.from < chip.to &&
+			chip.to <= draft.text.length;
+		if (!valid) continue;
+		chips.push({ kind: chip.kind, from: chip.from, to: chip.to });
+		end = chip.to;
+	}
+	return { text: draft.text, chips };
+}
+
+function joinsLines(node: PMNode): boolean {
+	const name = node.type.name;
+	return name === COMPOSER_LINE || name === COMPOSER_TABLE || name === COMPOSER_ROW;
+}
+
+function inlineLength(node: PMNode): number {
+	if (node.isText) return node.text?.length ?? 0;
+	return isComposerChip(node) ? chipText(node).length : 0;
+}
+
+function writeFragment(fragment: Fragment, out: { text: string; chips: ComposerChip[] }): void {
+	fragment.forEach((node, _offset, index) => {
+		if (index > 0 && joinsLines(node)) out.text += "\n";
+		if (node.isText) out.text += node.text ?? "";
+		else if (!node.isLeaf) writeFragment(node.content, out);
+		else if (isComposerChip(node)) {
+			const value = chipText(node);
+			if (value && isChipKind(node.attrs.kind))
+				out.chips.push({
+					kind: node.attrs.kind,
+					from: out.text.length,
+					to: out.text.length + value.length,
+				});
+			out.text += value;
+		}
+	});
+}
+
+export function readComposerDoc(doc: PMNode): ComposerDraft {
+	const out = { text: "", chips: [] as ComposerChip[] };
+	writeFragment(doc.content, out);
+	return out;
+}
+
+export function composerSliceText(slice: Slice): string {
+	const out = { text: "", chips: [] as ComposerChip[] };
+	writeFragment(slice.content, out);
+	return out.text;
+}
+
+function sourceMap(doc: PMNode): SourceMap {
+	const cached = sourceMaps.get(doc);
+	if (cached) return cached;
+	const spans: Span[] = [];
+	let offset = 0;
+	const add = (node: PMNode, pos: number) => {
+		let length = 0;
+		node.forEach((child) => {
+			length += inlineLength(child);
+		});
+		spans.push({ node, pos, start: offset, end: offset + length });
+		offset += length;
+	};
+	doc.forEach((block, blockPos, blockIndex) => {
+		if (blockIndex > 0) offset += 1;
+		if (block.type.name !== COMPOSER_TABLE) {
+			add(block, blockPos);
+			return;
+		}
+		block.forEach((row, rowPos, rowIndex) => {
+			if (rowIndex > 0) offset += 1;
+			row.forEach((part, partPos) => {
+				add(part, blockPos + 1 + rowPos + 1 + partPos);
+			});
+		});
+	});
+	const map = { spans, length: offset };
+	sourceMaps.set(doc, map);
+	return map;
+}
+
+function inlinePos(span: Span, local: number, bias: -1 | 1): number {
+	let pos = span.pos + 1;
+	let rest = local;
+	let result: number | null = null;
+	span.node.forEach((child) => {
+		if (result !== null) return;
+		const length = inlineLength(child);
+		if (child.isText) {
+			if (rest <= length) result = pos + rest;
+			else {
+				rest -= length;
+				pos += child.nodeSize;
+			}
+			return;
+		}
+		if (rest === 0) result = pos;
+		else if (rest < length) result = bias < 0 ? pos : pos + 1;
+		else {
+			rest -= length;
+			pos += child.nodeSize;
+		}
+	});
+	return result ?? pos;
+}
+
+function preferredSpan(spans: Span[], target: number, bias: -1 | 1): Span | undefined {
+	for (let i = 0; i < spans.length; i++) {
+		const span = spans[i];
+		if (!span || target > span.end) continue;
+		const next = spans[i + 1];
+		if (next && next.start === target && span.end === target) {
+			const cell = (candidate: Span) => candidate.node.type.name === COMPOSER_CELL;
+			if (cell(next) !== cell(span)) return cell(next) ? next : span;
+			return bias < 0 ? span : next;
+		}
+		return span;
+	}
+	return spans.at(-1);
+}
+
+export function toDocPos(doc: PMNode, offset: number, bias: -1 | 1 = 1): number {
+	const { spans, length } = sourceMap(doc);
+	const target = Math.max(0, Math.min(offset, length));
+	const span = preferredSpan(spans, target, bias);
+	return span ? inlinePos(span, Math.max(0, target - span.start), bias) : 0;
+}
+
+export function toTextOffset(doc: PMNode, pos: number): number {
+	const { spans, length } = sourceMap(doc);
+	const at = Math.max(0, Math.min(pos, doc.content.size));
+	let before: Span | undefined;
+	for (const span of spans) {
+		const contentStart = span.pos + 1;
+		const contentEnd = span.pos + span.node.nodeSize - 1;
+		if (at < contentStart) return before ? before.end : span.start;
+		if (at <= contentEnd) {
+			let offset = span.start;
+			let cursor = contentStart;
+			span.node.forEach((child) => {
+				if (cursor >= at) return;
+				const length = inlineLength(child);
+				if (child.isText) offset += Math.min(length, at - cursor);
+				else offset += length;
+				cursor += child.nodeSize;
+			});
+			return offset;
+		}
+		before = span;
+	}
+	return before?.end ?? length;
+}
+
+export function withinTextblock(doc: PMNode, from: number, to: number): boolean {
+	const $from = doc.resolve(from);
+	return $from.parent.isTextblock && $from.sameParent(doc.resolve(to));
+}
+
+export function selectionWithinTextblock(selection: Selection): boolean {
+	return (
+		!(selection instanceof AllSelection) &&
+		selection.$from.parent.isTextblock &&
+		selection.$from.sameParent(selection.$to)
+	);
+}
+
+function placeholderText(text: string, chips: readonly ComposerChip[]): string {
+	let out = "";
+	let at = 0;
+	for (const chip of chips) {
+		out += text.slice(at, chip.from) + CHIP_PLACEHOLDER;
+		at = chip.to;
+	}
+	return out + text.slice(at);
+}
+
+function sourceOffsets(chips: readonly ComposerChip[]) {
+	return (offset: number) => {
+		let delta = 0;
+		for (const chip of chips) {
+			if (chip.from - delta >= offset) break;
+			delta += chip.to - chip.from - 1;
+		}
+		return offset + delta;
+	};
+}
+
+function tablesInSource(text: string, chips: readonly ComposerChip[]): ComposerTableLayout[] {
+	if (!chips.length) return composerTables(text);
+	const toSource = sourceOffsets(chips);
+	const move = ({ from, to }: ComposerTableRange) => ({ from: toSource(from), to: toSource(to) });
+	return composerTables(placeholderText(text, chips)).map((table) => ({
+		...move(table),
+		align: table.align,
+		rows: table.rows.map((row) => ({ ...row, ...move(row), cells: row.cells.map(move) })),
+	}));
+}
+
+function heldCell(
+	text: string,
+	cell: ComposerTableRange,
+	hold?: ComposerTableRange,
+): ComposerTableRange {
+	if (!hold || hold.from > cell.from || cell.to > hold.to) return cell;
+	const padding =
+		PADDING.test(text.slice(hold.from, cell.from)) && PADDING.test(text.slice(cell.to, hold.to));
+	return padding ? hold : cell;
+}
+
+export function composerContent(
+	schema: Schema,
+	draft: ComposerDraft,
+	hold?: ComposerTableRange,
+): PMNode {
+	const { text, chips } = normalizeComposerDraft(draft);
+	let chipIndex = 0;
+	const inline = (from: number, to: number): PMNode[] => {
+		const nodes: PMNode[] = [];
+		let at = from;
+		while (chipIndex < chips.length) {
+			const chip = chips[chipIndex];
+			if (!chip || chip.from >= to) break;
+			if (chip.from > at) nodes.push(schema.text(text.slice(at, chip.from)));
+			nodes.push(
+				schema.node(COMPOSER_CHIP, { kind: chip.kind, text: text.slice(chip.from, chip.to) }),
+			);
+			at = chip.to;
+			chipIndex++;
+		}
+		if (to > at) nodes.push(schema.text(text.slice(at, to)));
+		return nodes;
+	};
+	const blocks: PMNode[] = [];
+	let at = 0;
+	for (const table of tablesInSource(text, chips)) {
+		if (table.from > at) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, table.from - 1)));
+		const rows = table.rows.map((row) => {
+			const parts: PMNode[] = [];
+			let cursor = row.from;
+			const syntax = (to: number) => {
+				if (to > cursor) parts.push(schema.node(COMPOSER_SYNTAX, null, inline(cursor, to)));
+			};
+			row.cells.forEach((cell, column) => {
+				const content = heldCell(text, cell, hold);
+				syntax(content.from);
+				parts.push(
+					schema.node(
+						COMPOSER_CELL,
+						{ align: table.align[column] ?? null, header: row.kind === "header" },
+						inline(content.from, content.to),
+					),
+				);
+				cursor = content.to;
+			});
+			syntax(row.to);
+			return schema.node(COMPOSER_ROW, { kind: row.kind }, parts);
+		});
+		blocks.push(schema.node(COMPOSER_TABLE, null, rows));
+		at = table.to + 1;
+	}
+	if (at <= text.length) blocks.push(schema.node(COMPOSER_LINE, null, inline(at, text.length)));
+	return schema.topNodeType.create(null, blocks);
+}
+
+function minimalSteps(doc: PMNode, next: PMNode): Transform | null {
+	const start = doc.content.findDiffStart(next.content);
+	if (start === null) return null;
+	const end = doc.content.findDiffEnd(next.content);
+	if (!end) return null;
+	let { a: endA, b: endB } = end;
+	if (endA < start && doc.content.size < next.content.size) {
+		endB = start + (endB - endA);
+		endA = start;
+	} else if (endB < start) {
+		endA = start + (endA - endB);
+		endB = start;
+	}
+	const transform = new Transform(doc);
+	try {
+		transform.replace(start, endA, next.slice(start, endB));
+	} catch {
+		return null;
+	}
+	return transform.doc.eq(next) ? transform : null;
+}
+
+function replaceBlocks(tr: Transaction, next: PMNode): void {
+	const doc = tr.doc;
+	let first = 0;
+	while (
+		first < doc.childCount &&
+		first < next.childCount &&
+		doc.child(first).eq(next.child(first))
+	)
+		first++;
+	let last = 0;
+	while (
+		last < doc.childCount - first &&
+		last < next.childCount - first &&
+		doc.child(doc.childCount - 1 - last).eq(next.child(next.childCount - 1 - last))
+	)
+		last++;
+	let from = 0;
+	for (let i = 0; i < first; i++) from += doc.child(i).nodeSize;
+	let to = doc.content.size;
+	for (let i = 0; i < last; i++) to -= doc.child(doc.childCount - 1 - i).nodeSize;
+	const blocks: PMNode[] = [];
+	for (let i = first; i < next.childCount - last; i++) blocks.push(next.child(i));
+	tr.replaceWith(from, to, Fragment.from(blocks));
+}
+
+function replaceDocument(tr: Transaction, next: PMNode): Transaction {
+	if (tr.doc.eq(next)) return tr;
+	const steps = minimalSteps(tr.doc, next);
+	if (steps) for (const step of steps.steps) tr.step(step);
+	else replaceBlocks(tr, next);
+	return tr;
+}
+
+export function replaceComposerDraft(tr: Transaction, draft: ComposerDraft): Transaction {
+	return replaceDocument(tr, composerContent(tr.doc.type.schema, draft));
+}
+
+export function replaceComposerSource(
+	state: EditorState,
+	from: number,
+	to: number,
+	text: string,
+	chips: readonly ComposerChip[] = [],
+): Transaction {
+	const next = editDraft(readComposerDoc(state.doc), from, to, text, chips);
+	const tr = replaceComposerDraft(state.tr, next);
+	const caret = toDocPos(tr.doc, from + text.length, chips.length ? 1 : -1);
+	return tr.setSelection(TextSelection.create(tr.doc, caret));
+}
+
+function activeCell({ doc, selection }: EditorState): ComposerTableRange | undefined {
+	const { $head } = selection;
+	if ($head.parent.type.name !== COMPOSER_CELL) return undefined;
+	return { from: toTextOffset(doc, $head.start()), to: toTextOffset(doc, $head.end()) };
+}
+
+export function composerStructureTransaction(state: EditorState): Transaction | null {
+	const next = composerContent(state.schema, readComposerDoc(state.doc), activeCell(state));
+	if (next.eq(state.doc)) return null;
+	const { selection, doc } = state;
+	const anchor = toTextOffset(doc, selection.anchor);
+	const head = toTextOffset(doc, selection.head);
+	const tr = replaceDocument(state.tr, next);
+	return tr.setSelection(
+		selection instanceof AllSelection
+			? new AllSelection(tr.doc)
+			: TextSelection.create(tr.doc, toDocPos(tr.doc, anchor), toDocPos(tr.doc, head)),
+	);
+}

@@ -1588,9 +1588,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
   layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
-- **Composer document.** The chat alone hosts Tiptap 3 / ProseMirror. A single text block with literal
-  line breaks and two kinds of inline atom keeps the draft a plain string for pi, templates, history and
-  extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
+- **Composer document.** The chat alone hosts Tiptap 3 / ProseMirror: one mounted editor, one undo history.
+  The draft stays a plain string with chip ranges for pi, templates, history and extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
   keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
   collapses in place. No disk write, placeholder syntax or automatic recognition on recall. Clipboard and
   submission expand atoms in order, including indentation and line breaks. Only recognized slash commands
@@ -1601,20 +1600,67 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   editable text. Word deletion stops at the chip or deletes just the chip when adjacent. Undo and redo
   restore the matching slot ranges, flags and active index without replaying the edit as typing. Slot state
   travels in an invertible history step, not document attributes: changing root markup replaces the DOM
-  during IME composition. Slot navigation alone creates no undo event; inversion uses the last selection
-  of slots for that document. History belongs to the mounted editor, not the session; the runtime retains
-  text and ranges ([[submodule-web-store]]).
+  during IME composition. Slot navigation alone creates no undo event. Each metadata step joins two
+  history revisions, objects its inverse swaps; identity is never text or document. A synced replacement
+  or a derived slot edit mints a fresh revision even for identical text, and the first edit after a
+  navigation does too. Navigation records the slot state on the current revision, so an undo or redo
+  landing there restores the last state seen at that history position: a slot dismissed after an undo
+  stays dismissed through redo and undo, while re-picking a template over a dismissed copy restores the
+  new session. Revisions live only in that editor's history and state. History belongs to the mounted
+  editor, not the session; the runtime retains text and ranges ([[submodule-web-store]]).
   Markdown is a visual hint only. Inline decorations retain the literal delimiters of emphasis, headings,
   links and code; they never parse a hidden paste, turn links into actions, import HTML or change what is sent.
   Chips interrupt inline spans but do not close a visible code fence.
   Active template and slash argument decorations take priority so the current target stays legible.
-  Use the existing Markdown lexer on visible lines, not a second syntax parser. Limit decorations to 1,000
+  Inline decorations use the `marked` inline lexer on visible lines; block structure uses the positional
+  GFM recognition below, never a third parser. Limit decorations to 1,000
   across the first 16,000 visible UTF-16 units, skipping inline lexing of lines over 4,000. This bounds
   work on expanded logs without limiting input. For multiline browser input, use the event's target range
   or the current DOM selection: the model can still hold the old caret before `selectionchange` arrives.
   For the same reason, reconcile the browser caret before Escape or a shortcut can move focus away.
   Yield unclaimed Escape to the shell instead of letting ProseMirror consume it. On a single line Home
   explicitly selects the start, which ProseMirror otherwise mistook for an accidental reset after focus.
+- **Composer source structure** (`composerSource.ts`, `composerTable.ts`, plugins in
+  `composerStructure.ts`). The document is a lossless
+  projection of the draft: top-level blocks joined by one implicit line feed, each a text block (literal
+  line breaks, inline atoms) or a recognized GFM table. A table keeps every source character as text in
+  the same editor: a row per line (rows also join by one implicit line feed) holding `cell` textblocks for
+  the content GFM reads — an escaped `\|` stays literal — and `syntax` textblocks for indentation, pipes,
+  padding, text after the last pipe and the whole delimiter row. Reading concatenates; nothing is
+  re-serialized from an AST and no cell is a separate input. One walk maps UTF-16 offsets to positions
+  and back for selection, insertion, dictation, templates, decorations and history; at a cell/syntax seam
+  the cell wins. Structure follows source: after an edit, an appended transaction re-derives the blocks
+  from the unchanged text and replaces only the differing range, restoring the selection by offset, so
+  typing `|`, a newline or a delimiter row restructures without changing text and an incomplete table
+  stays editable source. The cell holding the caret keeps spaces and tabs typed at its edges as an
+  in-progress edit, so a multi-word cell edit never strands the caret in hidden padding; the next edit
+  elsewhere returns them to padding, while existing padding never moves into a cell. Never during IME
+  composition: its end triggers the pass, merged into the composition's undo step. Never after undo or
+  redo either: history restores documents that were already structured, and ProseMirror files a step
+  appended to them under the opposite branch without remapping the rest. Recognition scans lines once,
+  linearly, for top-level fences and blank-line runs, tracking the line that could own an indented run in
+  the same pass. Bounds apply before any test: a run over 4,000 UTF-16 units, or past 32 runs or 16,000
+  units of runs per draft, stays editable source with its text untouched. Only a run with a
+  delimiter-like row goes through micromark with GFM, the feed's parser, cached per run text for as many
+  runs as recognition allows, so typing re-parses only the edited run. No full GFM pass per key.
+  `@tiptap/pm/tables` stays unused: its cell map and `fixTables` normalization add cells, which
+  contradicts literal GFM rows. Edits crossing textblocks (a selection over cells, typing, Enter or
+  Shift+Enter, paste, cut, drop or Backspace/Delete at an edge, dictation) apply as one source-range
+  replacement; within a textblock native editing stays. The composer owns its keymap: Tiptap's core keymap stays off,
+  because its block commands (`exitCode`, `joinBackward`, `clearNodes`) were inert only while the schema
+  held one block. Fences and other Markdown remain text in this slice.
+- **Live Markdown** is an editor-level presentation flag (`liveMarkdown` prop, default on; the setting
+  arrives separately) held in plugin state and mirrored as the root's `data-live-markdown`. Switching is a
+  meta-only transaction: no document step, no new `EditorState`, undo, chips and selection intact. Live,
+  cells form a grid aligned by the delimiter row while syntax nodes and the delimiter row are not
+  rendered, and Backspace/Delete do not cross a cell or table edge. Navigation that lands in hidden
+  syntax (Chromium's End, say) snaps to the nearest cell edge; an edit that leaves the caret there (typing
+  a delimiter row) instead shows that one table as source, a node decoration kept until the selection
+  leaves the table. Either way the caret never rests where nothing is drawn. Off, the same nodes flow as
+  literal source lines and every character is editable; an edge Backspace/Delete removes the
+  neighbouring source character. Presentation is CSS and attributes only, so switching never replaces DOM.
+  An external draft reset builds a fresh state that carries the flag, so off mode keeps its caret at the
+  literal end.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -2640,7 +2686,9 @@ Unknown custom messages retain their existing behavior.
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`; a streaming fence
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexing for
   `markdownBlocks` and bounded inline lexing for composer decorations, never for HTML rendering);
-  `@tiptap/core` and `@tiptap/pm` (chat composer only); `@thinkrail/ext-visualize/web`
+  `@tiptap/core` and `@tiptap/pm` (chat composer only); `mdast-util-from-markdown`,
+  `micromark-extension-gfm` and `mdast-util-gfm` (positional GFM for composer source structure only, the
+  parser family `remark-gfm` already bundles); `@thinkrail/ext-visualize/web`
   (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;
   `components/useNow`; `lib`.

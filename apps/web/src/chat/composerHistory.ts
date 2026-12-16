@@ -5,18 +5,33 @@ import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/p
 import { Step, StepResult } from "@tiptap/pm/transform";
 
 export const COMPOSER_SYNC = "composerSync";
-const key = new PluginKey("composerMeta");
-const navigated = new WeakMap<PMNode, unknown>();
+export const COMPOSER_STRUCTURE = "composerStructure";
 
-export function composerMeta<M>(state: EditorState): M {
+interface Revision {
+	meta: unknown;
+}
+
+interface MetaState {
+	revision: Revision;
+	meta: unknown;
+	navigated: boolean;
+}
+
+const key = new PluginKey("composerMeta");
+
+function metaState(state: EditorState): MetaState | undefined {
 	return key.getState(state);
 }
 
-class MetaStep extends Step {
-	readonly before: unknown;
-	readonly after: unknown;
+export function composerMeta<M>(state: EditorState): M {
+	return key.getState(state)?.meta;
+}
 
-	constructor(before: unknown, after: unknown) {
+class MetaStep extends Step {
+	readonly before: Revision;
+	readonly after: Revision;
+
+	constructor(before: Revision, after: Revision) {
 		super();
 		this.before = before;
 		this.after = after;
@@ -24,8 +39,8 @@ class MetaStep extends Step {
 	apply(doc: PMNode) {
 		return StepResult.ok(doc);
 	}
-	invert(doc: PMNode) {
-		return new MetaStep(this.after, navigated.has(doc) ? navigated.get(doc) : this.before);
+	invert() {
+		return new MetaStep(this.after, this.before);
 	}
 	map() {
 		return this;
@@ -35,41 +50,49 @@ class MetaStep extends Step {
 	}
 }
 
+function nextRevision(state: EditorState, meta: unknown): MetaStep | null {
+	const current = metaState(state);
+	return current ? new MetaStep(current.revision, { meta }) : null;
+}
+
 export function withComposerMeta<M>(state: EditorState, tr: Transaction, meta: M): Transaction {
-	const previous = composerMeta<M>(state);
-	if (previous === meta && !(tr.docChanged && navigated.has(state.doc))) return tr;
-	return tr.docChanged ? tr.step(new MetaStep(previous, meta)) : tr.setMeta(key, { meta });
+	const current = metaState(state);
+	if (current?.meta === meta && !(tr.docChanged && current.navigated)) return tr;
+	if (!tr.docChanged) return tr.setMeta(key, { meta });
+	const step = nextRevision(state, meta);
+	return step ? tr.step(step) : tr;
 }
 
 type MetaEdit<M> = (meta: NonNullable<M>, before: PMNode, after: PMNode, head: number) => M;
 
 export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {
-	return new Plugin({
+	return new Plugin<MetaState>({
 		key,
 		state: {
-			init: () => null,
+			init: () => ({ revision: { meta: null }, meta: null, navigated: false }),
 			apply(tr, previous) {
-				const navigation = tr.getMeta(key);
+				const navigation: { meta: unknown } | undefined = tr.getMeta(key);
 				if (navigation) {
-					navigated.set(tr.doc, navigation.meta);
-					return navigation.meta;
+					previous.revision.meta = navigation.meta;
+					return { revision: previous.revision, meta: navigation.meta, navigated: true };
 				}
 				const step = tr.steps.findLast((item) => item instanceof MetaStep);
 				if (!step) return previous;
-				if (isHistoryTransaction(tr)) navigated.set(tr.doc, step.after);
-				return step.after;
+				return { revision: step.after, meta: step.after.meta, navigated: false };
 			},
 		},
 		appendTransaction(transactions, before, after) {
+			const edits = transactions.filter((tr) => !tr.getMeta(COMPOSER_STRUCTURE));
 			if (
-				!transactions.some((tr) => tr.docChanged) ||
-				transactions.some((tr) => tr.getMeta(COMPOSER_SYNC) || isHistoryTransaction(tr))
+				!edits.some((tr) => tr.docChanged) ||
+				edits.some((tr) => tr.getMeta(COMPOSER_SYNC) || isHistoryTransaction(tr))
 			)
 				return null;
 			const meta = composerMeta<M>(after);
 			const next = meta == null ? meta : edit(meta, before.doc, after.doc, after.selection.from);
-			if (next === meta && !navigated.has(before.doc)) return null;
-			return after.tr.step(new MetaStep(meta, next));
+			if (next === meta && !metaState(after)?.navigated) return null;
+			const step = nextRevision(after, next);
+			return step && after.tr.step(step);
 		},
 	});
 }

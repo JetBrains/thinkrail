@@ -3,12 +3,7 @@ import { getSchema } from "@tiptap/core";
 import { closeHistory, redo, undo, undoDepth } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
-import {
-	composerContent,
-	composerExtensions,
-	composerPlugins,
-	readComposerDoc,
-} from "./composerDocument";
+import { composerExtensions, composerPlugins } from "./composerDocument";
 import {
 	COMPOSER_SYNC,
 	composerMeta,
@@ -16,6 +11,7 @@ import {
 	composerMetaPlugin,
 	withComposerMeta,
 } from "./composerHistory";
+import { composerContent, readComposerDoc, replaceComposerDraft } from "./composerSource";
 
 type Meta = { label: string; text: string } | null;
 
@@ -50,6 +46,19 @@ function editor(text: string, meta: Meta) {
 		dispatch,
 		type(chars: string) {
 			for (const char of chars) dispatch(state.tr.insertText(char));
+		},
+		sync(next: string, meta: Meta) {
+			const tr = closeHistory(replaceComposerDraft(state.tr, { text: next, chips: [] }));
+			dispatch(withComposerMeta(state, tr, meta).setMeta(COMPOSER_SYNC, true));
+			dispatch(closeHistory(state.tr));
+			dispatch(state.tr.setSelection(TextSelection.atEnd(state.doc)));
+		},
+		navigate(meta: Meta) {
+			dispatch(
+				withComposerMeta(state, state.tr, meta)
+					.setMeta("addToHistory", false)
+					.setMeta(COMPOSER_SYNC, true),
+			);
 		},
 		read: () => ({ text: readComposerDoc(state.doc).text, meta: composerMeta<Meta>(state) }),
 	};
@@ -144,6 +153,53 @@ describe("composer metadata history", () => {
 			expect(view.read()).toEqual({ text: "Rename Widget!", meta: null });
 		});
 	}
+
+	test("a slot dismissed after undo stays dismissed through redo and undo", () => {
+		const view = editor("Rename ", { label: "slot", text: "Rename " });
+		view.type("Widget");
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "Rename ", meta: { label: "slot", text: "Rename " } });
+		view.dispatch(withComposerMeta(view.state, view.state.tr, null).setMeta(COMPOSER_SYNC, true));
+		redo(view.state, view.dispatch);
+		expect(view.read()).toEqual({
+			text: "Rename Widget",
+			meta: { label: "slot", text: "Rename Widget" },
+		});
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "Rename ", meta: null });
+	});
+
+	test("re-picking a template after a dismissal and an undo restores the new slot session", () => {
+		const view = editor("/rena", null);
+		view.sync("Rename ", { label: "first", text: "Rename " });
+		view.navigate(null);
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "/rena", meta: null });
+		view.sync("Rename ", { label: "second", text: "Rename " });
+		view.type("Widget");
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "Rename ", meta: { label: "second", text: "Rename " } });
+		redo(view.state, view.dispatch);
+		expect(view.read()).toEqual({
+			text: "Rename Widget",
+			meta: { label: "second", text: "Rename Widget" },
+		});
+	});
+
+	test("re-picking the same template over a dismissed draft keeps the new slot session through undo", () => {
+		const view = editor("/rena", null);
+		view.sync("Rename ", { label: "first", text: "Rename " });
+		view.navigate(null);
+		view.dispatch(view.state.tr.insertText("/rena", 1, view.state.doc.content.size - 1));
+		view.sync("Rename ", { label: "second", text: "Rename " });
+		view.type("Widget");
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "Rename ", meta: { label: "second", text: "Rename " } });
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "/rena", meta: null });
+		undo(view.state, view.dispatch);
+		expect(view.read()).toEqual({ text: "Rename ", meta: null });
+	});
 
 	test("input without metadata never derives any", () => {
 		const view = editor("", null);

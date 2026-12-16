@@ -7,25 +7,27 @@ import type { ComposerChip } from "@/store";
 import {
 	chipNearSelection,
 	composerChipLabel,
-	composerContent,
 	composerExtensions,
 	composerKeyBindings,
 	composerPlugins,
-	composerSliceText,
 	deleteComposerWord,
 	insertComposerChip,
 	insertComposerText,
 	isLongPaste,
-	normalizeComposerDraft,
 	normalizeLineEndings,
 	pasteComposerText,
-	readComposerDoc,
 	renderComposerChip,
 	revealComposerChip,
-	toDocPos,
-	toTextOffset,
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
+import {
+	composerContent,
+	composerSliceText,
+	normalizeComposerDraft,
+	readComposerDoc,
+	toDocPos,
+	toTextOffset,
+} from "./composerSource";
 
 const schema = getSchema(composerExtensions());
 
@@ -37,7 +39,7 @@ function viewOf(draft: ComposerDraft, caret = draft.text.length, bias: -1 | 1 = 
 		state: EditorState.create({
 			doc,
 			plugins: composerPlugins(),
-			selection: TextSelection.create(doc, toDocPos(draft, caret, bias)),
+			selection: TextSelection.create(doc, toDocPos(doc, caret, bias)),
 		}),
 		dispatch: (tr) => {
 			view.state = view.state.apply(tr);
@@ -51,7 +53,7 @@ function draftOf(view: TestView): ComposerDraft {
 }
 
 function caretOf(view: TestView): number {
-	return toTextOffset(draftOf(view), view.state.selection.head);
+	return toTextOffset(view.state.doc, view.state.selection.head);
 }
 
 function press(view: TestView, key: string): boolean {
@@ -142,31 +144,31 @@ describe("coordinates", () => {
 
 	test("offsets outside chips map to positions and back", () => {
 		for (const offset of [0, 1, 2, 3, 10, 12, 13, text.length]) {
-			expect(toTextOffset(draft, toDocPos(draft, offset))).toBe(offset);
+			expect(toTextOffset(doc, toDocPos(doc, offset))).toBe(offset);
 		}
-		expect(toDocPos(draft, 0)).toBe(1);
-		expect(toDocPos(draft, text.length)).toBe(doc.content.size - 1);
-		expect(doc.nodeAt(toDocPos(draft, 3))?.attrs.text).toBe("@a/b.ts");
-		expect(doc.nodeAt(toDocPos(draft, 10))?.attrs.text).toBe("@c");
+		expect(toDocPos(doc, 0)).toBe(1);
+		expect(toDocPos(doc, text.length)).toBe(doc.content.size - 1);
+		expect(doc.nodeAt(toDocPos(doc, 3))?.attrs.text).toBe("@a/b.ts");
+		expect(doc.nodeAt(toDocPos(doc, 10))?.attrs.text).toBe("@c");
 	});
 
 	test("an offset inside a chip snaps to its edge by bias", () => {
-		expect(toDocPos(draft, 5, -1)).toBe(toDocPos(draft, 3));
-		expect(toDocPos(draft, 5, 1)).toBe(toDocPos(draft, 10));
-		expect(toDocPos(draft, 5)).toBe(toDocPos(draft, 10));
-		expect(toDocPos(draft, 11, -1)).toBe(toDocPos(draft, 10));
-		expect(toDocPos(draft, 11, 1)).toBe(toDocPos(draft, 12));
+		expect(toDocPos(doc, 5, -1)).toBe(toDocPos(doc, 3));
+		expect(toDocPos(doc, 5, 1)).toBe(toDocPos(doc, 10));
+		expect(toDocPos(doc, 5)).toBe(toDocPos(doc, 10));
+		expect(toDocPos(doc, 11, -1)).toBe(toDocPos(doc, 10));
+		expect(toDocPos(doc, 11, 1)).toBe(toDocPos(doc, 12));
 	});
 
 	test("every position maps to the chip edges and clamps", () => {
-		const start = toDocPos(draft, 3);
-		expect(toTextOffset(draft, start)).toBe(3);
-		expect(toTextOffset(draft, start + 1)).toBe(10);
-		expect(toTextOffset(draft, start + 2)).toBe(12);
-		expect(toTextOffset(draft, 0)).toBe(0);
-		expect(toTextOffset(draft, 999)).toBe(text.length);
-		expect(toDocPos(draft, -5)).toBe(1);
-		expect(toDocPos(draft, 999)).toBe(doc.content.size - 1);
+		const start = toDocPos(doc, 3);
+		expect(toTextOffset(doc, start)).toBe(3);
+		expect(toTextOffset(doc, start + 1)).toBe(10);
+		expect(toTextOffset(doc, start + 2)).toBe(12);
+		expect(toTextOffset(doc, 0)).toBe(0);
+		expect(toTextOffset(doc, 999)).toBe(text.length);
+		expect(toDocPos(doc, -5)).toBe(1);
+		expect(toDocPos(doc, 999)).toBe(doc.content.size - 1);
 	});
 });
 
@@ -262,8 +264,8 @@ describe("chips", () => {
 
 	test("insertion replaces the typed query and leaves the caret after the chip", () => {
 		const view = viewOf({ text: "see @Comp now", chips: [] }, 9);
-		const from = toDocPos(draftOf(view), 4);
-		const to = toDocPos(draftOf(view), 9);
+		const from = toDocPos(view.state.doc, 4);
+		const to = toDocPos(view.state.doc, 9);
 		view.dispatch(insertComposerChip(view.state, { kind: "file", text: path }, { from, to }));
 		view.dispatch(insertComposerText(view.state, " "));
 		expect(draftOf(view)).toEqual({ text: `see ${path}  now`, chips: [file(text, path)] });
@@ -304,7 +306,7 @@ describe("chips", () => {
 	describe("word deletion stops at a chip", () => {
 		const log = `${lines(11, "trace")}\n`;
 		const at = (view: TestView, offset: number, bias: -1 | 1 = 1) =>
-			toDocPos(draftOf(view), offset, bias);
+			toDocPos(view.state.doc, offset, bias);
 		const range = (view: TestView, from: number, to: number) => ({
 			from: at(view, from, -1),
 			to: at(view, to, 1),
@@ -447,7 +449,7 @@ describe("chips", () => {
 		type(view, "log: ");
 		pasteComposerText(view, log);
 		type(view, " end");
-		const pos = toDocPos(draftOf(view), 5);
+		const pos = toDocPos(view.state.doc, 5);
 		expect(revealComposerChip(view, pos)).toBe(true);
 		expect(draftOf(view)).toEqual({ text: `log: ${log} end`, chips: [] });
 		press(view, "Mod-z");
@@ -466,6 +468,13 @@ describe("chips", () => {
 		expect(view.state.doc.childCount).toBe(1);
 	});
 
+	test("Mod+Enter is consumed without adding a block now that the document holds several", () => {
+		const view = viewOf({ text: "ab", chips: [] }, 1);
+		expect(press(view, "Mod-Enter")).toBe(true);
+		expect(draftOf(view)).toEqual({ text: "ab", chips: [] });
+		expect(view.state.doc.childCount).toBe(1);
+	});
+
 	test("copied text expands chips in place", () => {
 		const log = lines(11);
 		const full = `${text} ${log}`;
@@ -475,7 +484,7 @@ describe("chips", () => {
 		});
 		view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
 		expect(composerSliceText(view.state.selection.content())).toBe(full);
-		const middle = toDocPos(draftOf(view), 1);
+		const middle = toDocPos(view.state.doc, 1);
 		view.dispatch(
 			view.state.tr.setSelection(TextSelection.create(view.state.doc, middle, middle + 4)),
 		);

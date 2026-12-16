@@ -220,6 +220,58 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "Rename and update every reference.");
 	});
 
+	test("a slot dismissed after undo stays dismissed through redo and undo, so the send keeps its markers", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const hint = page.getByTestId("slot-hint");
+		await pickRename(page, input);
+
+		await page.keyboard.type("Widget");
+		await input.press("ControlOrMeta+z");
+		await expect(hint).toContainText("slot 1/2");
+		await input.press("Escape");
+		await expect(hint).not.toBeVisible();
+		await input.press("ControlOrMeta+Shift+z");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await input.press("ControlOrMeta+z");
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expect(hint).not.toBeVisible();
+		await expect(input.getByTestId("slot-highlight")).toHaveCount(0);
+
+		await input.press("Enter");
+		const prompts = sentPromptTexts.get(page) ?? [];
+		await expect
+			.poll(() => prompts.at(-1)?.trimEnd())
+			.toBe("Rename ⟨name⟩ and update every ⟨name⟩ reference.");
+	});
+
+	test("re-picking a template over a dismissed copy keeps the new slot session through undo", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const hint = page.getByTestId("slot-hint");
+		await pickRename(page, input);
+		await input.press("Escape");
+		await expect(hint).not.toBeVisible();
+
+		await input.press("ControlOrMeta+a");
+		await page.keyboard.type("/rena");
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expect(hint).toContainText("slot 1/2");
+		await page.keyboard.type("Widget");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await input.press("ControlOrMeta+z");
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expect(hint).toContainText("slot 1/2");
+
+		await input.press("Enter");
+		await expectPromptSent(page, "Rename and update every reference.");
+	});
+
 	test("undoing the mirror of a folded paste keeps one copy per slot in the send", async ({
 		page,
 	}) => {

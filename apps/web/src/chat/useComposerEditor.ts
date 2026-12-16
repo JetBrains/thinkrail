@@ -2,27 +2,33 @@ import { useT } from "@thinkrail/locales/react";
 import { isApplePlatform, isImeComposing } from "@thinkrail/ui/keyboard";
 import { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { registerDictationEditor } from "@/speech";
 import {
 	COMPOSER_EDITOR_OPTIONS,
-	composerContent,
 	composerDOMRange,
 	composerExtensions,
 	pasteComposerText,
-	readComposerDoc,
-	toDocPos,
-	toTextOffset,
 } from "./composerDocument";
-import type { ComposerDraft } from "./composerDraft";
+import { type ComposerDraft, editDraft } from "./composerDraft";
 import {
+	COMPOSER_STRUCTURE,
 	COMPOSER_SYNC,
 	composerMeta,
 	composerMetaHistory,
 	withComposerMeta,
 } from "./composerHistory";
+import {
+	composerContent,
+	normalizeComposerDraft,
+	readComposerDoc,
+	replaceComposerDraft,
+	toDocPos,
+	toTextOffset,
+} from "./composerSource";
+import { isLiveMarkdown, resetComposerState, setLiveMarkdown } from "./composerStructure";
 
 export interface ComposerHighlight {
 	from: number;
@@ -38,9 +44,21 @@ interface EditorProps<M> {
 	highlights: readonly ComposerHighlight[];
 	readOnly: boolean;
 	dictating: boolean;
+	liveMarkdown: boolean;
 	onInput: (draft: ComposerDraft, caret: number, meta: M) => void;
 	onCaret: (caret: number) => void;
 	onKeyDown: (event: KeyboardEvent) => void;
+}
+
+function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
+	return (
+		a.text === b.text &&
+		a.chips.length === b.chips.length &&
+		a.chips.every((chip, index) => {
+			const other = b.chips[index];
+			return chip.kind === other?.kind && chip.from === other.from && chip.to === other.to;
+		})
+	);
 }
 
 export function useComposerEditor<M>(props: EditorProps<M>) {
@@ -65,15 +83,14 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			element: host.current,
 			extensions: [
 				...composerExtensions(),
-				composerMetaHistory<M>((meta, before, after, head) => {
-					const next = readComposerDoc(after);
-					return current.current.editMeta(
+				composerMetaHistory<M>((meta, before, after, head) =>
+					current.current.editMeta(
 						meta,
 						readComposerDoc(before),
-						next,
-						toTextOffset(next, head),
-					);
-				}),
+						readComposerDoc(after),
+						toTextOffset(after, head),
+					),
+				),
 			],
 			...COMPOSER_EDITOR_OPTIONS,
 			editorProps: {
@@ -99,17 +116,15 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 					cut: (_view, event) => current.current.dictating || event.defaultPrevented,
 				},
 			},
-			onTransaction: ({ editor, transaction }) => {
-				if (
-					transaction.getMeta(COMPOSER_SYNC) ||
-					(!transaction.docChanged && !transaction.selectionSet)
-				)
-					return;
+			onTransaction: ({ editor, transaction, appendedTransactions }) => {
+				const all = [transaction, ...appendedTransactions];
+				const edited = all.some((tr) => tr.docChanged && !tr.getMeta(COMPOSER_STRUCTURE));
+				if (transaction.getMeta(COMPOSER_SYNC)) return;
+				if (!edited && !all.some((tr) => tr.selectionSet || tr.docChanged)) return;
 				const { doc, selection } = editor.state;
-				const draft = readComposerDoc(doc);
-				const offset = toTextOffset(draft, selection.from);
-				if (transaction.docChanged)
-					current.current.onInput(draft, offset, composerMeta(editor.state));
+				const offset = toTextOffset(doc, selection.from);
+				if (edited)
+					current.current.onInput(readComposerDoc(doc), offset, composerMeta(editor.state));
 				else current.current.onCaret(offset);
 			},
 		});
@@ -118,18 +133,21 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		const unregister = registerDictationEditor(editor.view.dom, () => {
 			const { selection, doc } = editor.state;
 			const draft = readComposerDoc(doc);
-			const from = Math.max(1, selection.from);
-			let to = Math.min(doc.content.size - 1, selection.to);
+			const from = toTextOffset(doc, selection.from);
+			let to = toTextOffset(doc, selection.to);
 			let expected = doc;
 			return {
-				before: draft.text.slice(0, toTextOffset(draft, from)),
-				after: draft.text.slice(toTextOffset(draft, to)),
+				before: draft.text.slice(0, from),
+				after: draft.text.slice(to),
 				replace(text, caret) {
 					if (editor.isDestroyed || current.current.readOnly || editor.state.doc !== expected)
 						return;
-					const tr = editor.state.tr.insertText(text, from, to);
+					const next = editDraft(readComposerDoc(editor.state.doc), from, to, text);
+					const tr = replaceComposerDraft(editor.state.tr, next);
 					if (editor.view.hasFocus())
-						tr.setSelection(TextSelection.create(tr.doc, from + caret)).scrollIntoView();
+						tr.setSelection(
+							TextSelection.create(tr.doc, toDocPos(tr.doc, from + caret)),
+						).scrollIntoView();
 					editor.view.dispatch(tr);
 					to = from + text.length;
 					expected = editor.state.doc;
@@ -152,19 +170,17 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		instance.current?.createNodeViews();
 	}, [translator]);
 
-	const { draft, meta, attributes, highlights, readOnly } = props;
+	const { draft, meta, attributes, highlights, readOnly, liveMarkdown } = props;
 	useLayoutEffect(() => {
 		const editor = instance.current;
 		if (!editor) return;
 		const { view, state, schema } = editor;
-		const doc = composerContent(schema, draft);
-		const changed = !doc.content.eq(state.doc.content);
-		if (changed && (!pending || !draft.text)) {
-			view.updateState(
-				EditorState.create({ doc, plugins: state.plugins, selection: TextSelection.atEnd(doc) }),
-			);
+		const next = normalizeComposerDraft(draft);
+		const changed = !sameDraft(readComposerDoc(state.doc), next);
+		if (changed && (!pending || !next.text)) {
+			view.updateState(resetComposerState(state, composerContent(schema, next)));
 		} else if (changed) {
-			const tr = closeHistory(state.tr.replaceWith(0, state.doc.content.size, doc.content));
+			const tr = closeHistory(replaceComposerDraft(state.tr, next));
 			view.dispatch(withComposerMeta(state, tr, meta).setMeta(COMPOSER_SYNC, true));
 			view.dispatch(closeHistory(view.state.tr));
 		}
@@ -174,11 +190,11 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		}
 		if (pending) {
 			const { start, end, focus } = pending;
-			const from = toDocPos(draft, start);
+			const from = toDocPos(view.state.doc, start);
 			const selection = TextSelection.create(
 				view.state.doc,
 				from,
-				start === end ? from : toDocPos(draft, end, 1),
+				start === end ? from : toDocPos(view.state.doc, end, 1),
 			);
 			view.dispatch(view.state.tr.setSelection(selection).scrollIntoView());
 			if (focus) {
@@ -191,12 +207,18 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 
 	useLayoutEffect(() => {
 		const view = instance.current?.view;
+		if (view && isLiveMarkdown(view.state) !== liveMarkdown)
+			view.dispatch(setLiveMarkdown(view.state.tr, liveMarkdown));
+	});
+
+	useLayoutEffect(() => {
+		const view = instance.current?.view;
 		if (!view) return;
 		const doc = view.state.doc;
 		const decorations = DecorationSet.create(
 			doc,
 			highlights.map(({ from, to, attrs }) =>
-				Decoration.inline(toDocPos(draft, from, -1), toDocPos(draft, to, 1), attrs),
+				Decoration.inline(toDocPos(doc, from, -1), toDocPos(doc, to, 1), attrs),
 			),
 		);
 		view.setProps({
@@ -210,8 +232,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		const view = instance.current?.view;
 		if (!view?.hasFocus()) return null;
 		const { doc, selection } = view.state;
-		const value = readComposerDoc(doc);
-		return { start: toTextOffset(value, selection.from), end: toTextOffset(value, selection.to) };
+		return { start: toTextOffset(doc, selection.from), end: toTextOffset(doc, selection.to) };
 	}, []);
 	const pasteText = useCallback((text: string) => {
 		const view = instance.current?.view;

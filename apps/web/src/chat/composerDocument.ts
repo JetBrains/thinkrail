@@ -1,8 +1,9 @@
 import { t as translate } from "@thinkrail/locales/react";
 import { Extension, type Extensions, Node } from "@tiptap/core";
+import { selectAll } from "@tiptap/pm/commands";
 import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { keymap } from "@tiptap/pm/keymap";
-import type { Node as PMNode, Schema, Slice } from "@tiptap/pm/model";
+import type { Node as PMNode } from "@tiptap/pm/model";
 import {
 	type Command,
 	type EditorState,
@@ -13,12 +14,35 @@ import {
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 
 import type { ComposerChip } from "@/store";
-import type { ComposerDraft } from "./composerDraft";
+import { editDraft } from "./composerDraft";
+import {
+	COMPOSER_CELL,
+	COMPOSER_CHIP,
+	COMPOSER_LINE,
+	COMPOSER_ROW,
+	COMPOSER_SYNTAX,
+	COMPOSER_TABLE,
+	chipText,
+	composerSliceText,
+	isComposerChip,
+	isTableTextblock,
+	readComposerDoc,
+	replaceComposerDraft,
+	replaceComposerSource,
+	selectionWithinTextblock,
+	toDocPos,
+	toTextOffset,
+	withinTextblock,
+} from "./composerSource";
+import {
+	composerPresentationPlugin,
+	composerStructurePlugin,
+	showsTableSource,
+} from "./composerStructure";
 
 type ComposerChipKind = ComposerChip["kind"];
 
-const COMPOSER_LINE = "composerLine";
-const COMPOSER_CHIP = "composerChip";
+const COMPOSER_BLOCK = "composerBlock";
 const PASTE_COLLAPSE_LINES = 10;
 const PASTE_COLLAPSE_LENGTH = 1000;
 
@@ -26,6 +50,7 @@ export const COMPOSER_EDITOR_OPTIONS = {
 	injectCSS: false,
 	enableInputRules: false,
 	enablePasteRules: false,
+	enableCoreExtensions: { keymap: false },
 } as const;
 
 type ComposerViewLike = Pick<EditorView, "state" | "dispatch">;
@@ -45,99 +70,21 @@ export function isLongPaste(text: string): boolean {
 	return text.length > PASTE_COLLAPSE_LENGTH || text.split("\n").length > PASTE_COLLAPSE_LINES;
 }
 
-function isChipKind(kind: unknown): kind is ComposerChipKind {
-	return kind === "file" || kind === "paste";
+function crossesTextblocks(state: EditorState, range?: { from: number; to: number }): boolean {
+	return range
+		? !withinTextblock(state.doc, range.from, range.to)
+		: !selectionWithinTextblock(state.selection);
 }
 
-export function normalizeComposerDraft(draft: ComposerDraft): ComposerDraft {
-	const sorted = [...draft.chips].sort((a, b) => a.from - b.from || a.to - b.to);
-	const chips: ComposerChip[] = [];
-	let end = 0;
-	for (const chip of sorted) {
-		const valid =
-			isChipKind(chip.kind) &&
-			Number.isInteger(chip.from) &&
-			Number.isInteger(chip.to) &&
-			chip.from >= end &&
-			chip.from < chip.to &&
-			chip.to <= draft.text.length;
-		if (!valid) continue;
-		chips.push({ kind: chip.kind, from: chip.from, to: chip.to });
-		end = chip.to;
-	}
-	return { text: draft.text, chips };
-}
-
-function isComposerChip(node: PMNode | null | undefined): node is PMNode {
-	return node?.type.name === COMPOSER_CHIP;
-}
-
-function chipText(node: PMNode): string {
-	return String(node.attrs.text ?? "");
-}
-
-export function composerSliceText(slice: Slice): string {
-	return slice.content.textBetween(0, slice.content.size, "\n", (node) =>
-		isComposerChip(node) ? chipText(node) : "",
-	);
-}
-
-export function readComposerDoc(doc: PMNode): ComposerDraft {
-	let text = "";
-	const chips: ComposerChip[] = [];
-	doc.descendants((node) => {
-		if (node.isText) text += node.text ?? "";
-		else if (isComposerChip(node)) {
-			const value = chipText(node);
-			if (value && isChipKind(node.attrs.kind)) {
-				chips.push({ kind: node.attrs.kind, from: text.length, to: text.length + value.length });
-			}
-			text += value;
-		}
-		return true;
-	});
-	return { text, chips };
-}
-
-function composerChipNode(schema: Schema, kind: ComposerChipKind, text: string): PMNode {
-	return schema.node(COMPOSER_CHIP, { kind, text });
-}
-
-export function composerContent(schema: Schema, draft: ComposerDraft): PMNode {
-	const { text, chips } = normalizeComposerDraft(draft);
-	const inline: PMNode[] = [];
-	let at = 0;
-	for (const chip of chips) {
-		if (chip.from > at) inline.push(schema.text(text.slice(at, chip.from)));
-		inline.push(composerChipNode(schema, chip.kind, text.slice(chip.from, chip.to)));
-		at = chip.to;
-	}
-	if (at < text.length) inline.push(schema.text(text.slice(at)));
-	return schema.topNodeType.create(null, schema.node(COMPOSER_LINE, null, inline));
-}
-
-export function toDocPos(draft: ComposerDraft, offset: number, bias: -1 | 1 = 1): number {
-	const { text, chips } = draft;
-	const target = Math.max(0, Math.min(offset, text.length));
-	let collapsed = 0;
-	for (const chip of chips) {
-		if (target <= chip.from) break;
-		const start = 1 + chip.from - collapsed;
-		if (target < chip.to) return bias < 0 ? start : start + 1;
-		collapsed += chip.to - chip.from - 1;
-	}
-	return 1 + target - collapsed;
-}
-
-export function toTextOffset(draft: ComposerDraft, pos: number): number {
-	const { text, chips } = draft;
-	let collapsed = 0;
-	for (const chip of chips) {
-		const start = 1 + chip.from - collapsed;
-		if (pos <= start) break;
-		collapsed += chip.to - chip.from - 1;
-	}
-	return Math.max(0, Math.min(pos - 1 + collapsed, text.length));
+function replaceAcross(
+	state: EditorState,
+	from: number,
+	to: number,
+	text: string,
+	chips?: readonly ComposerChip[],
+): Transaction {
+	const { doc } = state;
+	return replaceComposerSource(state, toTextOffset(doc, from), toTextOffset(doc, to), text, chips);
 }
 
 export function insertComposerText(
@@ -145,6 +92,10 @@ export function insertComposerText(
 	text: string,
 	range?: { from: number; to: number },
 ): Transaction {
+	if (crossesTextblocks(state, range)) {
+		const { from, to } = range ?? state.selection;
+		return replaceAcross(state, from, to, text);
+	}
 	const tr = state.tr;
 	if (!range) return text ? tr.insertText(text) : tr.deleteSelection();
 	tr.insertText(text, range.from, range.to);
@@ -156,7 +107,13 @@ export function insertComposerChip(
 	chip: { kind: ComposerChipKind; text: string },
 	range?: { from: number; to: number },
 ): Transaction {
-	const node = composerChipNode(state.schema, chip.kind, chip.text);
+	if (crossesTextblocks(state, range)) {
+		const { from, to } = range ?? state.selection;
+		return replaceAcross(state, from, to, chip.text, [
+			{ kind: chip.kind, from: 0, to: chip.text.length },
+		]);
+	}
+	const node = state.schema.node(COMPOSER_CHIP, { kind: chip.kind, text: chip.text });
 	const tr = state.tr;
 	if (!range) return tr.replaceSelectionWith(node, false);
 	tr.replaceWith(range.from, range.to, node);
@@ -243,6 +200,47 @@ function deleteChip(dir: -1 | 1): (view: ComposerViewLike) => boolean {
 	};
 }
 
+function neighbourRange(offset: number, dir: -1 | 1, state: EditorState) {
+	const { text, chips } = readComposerDoc(state.doc);
+	if (dir < 0 ? offset <= 0 : offset >= text.length) return null;
+	const chip = chips.find((c) => (dir < 0 ? c.to === offset : c.from === offset));
+	if (chip) return { from: chip.from, to: chip.to };
+	const code = text.codePointAt(dir < 0 ? offset - 2 : offset) ?? 0;
+	const width = code > 0xffff && (dir > 0 || offset >= 2) ? 2 : 1;
+	return dir < 0 ? { from: offset - width, to: offset } : { from: offset, to: offset + width };
+}
+
+function editAtEdge(dir: -1 | 1): (view: ComposerViewLike) => boolean {
+	return (view) => {
+		const { state } = view;
+		const { selection, doc } = state;
+		if (!selection.empty) {
+			if (selectionWithinTextblock(selection)) return false;
+			view.dispatch(replaceAcross(state, selection.from, selection.to, "").scrollIntoView());
+			return true;
+		}
+		const $caret = selection.$from;
+		if (!$caret.parent.isTextblock) return false;
+		const edge = dir < 0 ? 0 : $caret.parent.content.size;
+		if ($caret.parentOffset !== edge) return false;
+		const inTable = isTableTextblock($caret.parent);
+		const range = neighbourRange(toTextOffset(doc, $caret.pos), dir, state);
+		if (!range) return inTable;
+		const besideTable = doc.maybeChild($caret.index(0) + dir)?.type.name === COMPOSER_TABLE;
+		if ((inTable || besideTable) && !showsTableSource(state, $caret.pos)) return true;
+		view.dispatch(replaceComposerSource(state, range.from, range.to, "").scrollIntoView());
+		return true;
+	};
+}
+
+function deleteBackward(view: ComposerViewLike): boolean {
+	return deleteChip(-1)(view) || editAtEdge(-1)(view);
+}
+
+function deleteForward(view: ComposerViewLike): boolean {
+	return deleteChip(1)(view) || editAtEdge(1)(view);
+}
+
 export function deleteComposerWord(
 	view: ComposerViewLike,
 	dir: -1 | 1,
@@ -273,8 +271,14 @@ export function deleteComposerWord(
 	return true;
 }
 
+function syncCaret(view: ComposerViewLike, pos: number): void {
+	const { state } = view;
+	if (state.selection.empty && state.selection.from === pos) return;
+	view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, pos)));
+}
+
 function insertNewline({ state, dispatch }: ComposerViewLike): boolean {
-	dispatch(state.tr.insertText("\n").scrollIntoView());
+	dispatch(insertComposerText(state, "\n").scrollIntoView());
 	return true;
 }
 
@@ -282,15 +286,18 @@ export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLik
 	"Mod-z": ({ state, dispatch }) => undo(state, dispatch),
 	"Shift-Mod-z": ({ state, dispatch }) => redo(state, dispatch),
 	"Mod-y": ({ state, dispatch }) => redo(state, dispatch),
+	"Mod-a": ({ state, dispatch }) => selectAll(state, dispatch),
 	Enter: insertNewline,
 	"Shift-Enter": insertNewline,
+	"Mod-Enter": () => true,
 	F2: revealChipNearCaret,
-	Backspace: deleteChip(-1),
-	Delete: deleteChip(1),
-	"Mod-Backspace": deleteChip(-1),
-	"Alt-Backspace": deleteChip(-1),
-	"Mod-Delete": deleteChip(1),
-	"Alt-Delete": deleteChip(1),
+	Backspace: deleteBackward,
+	"Shift-Backspace": deleteBackward,
+	Delete: deleteForward,
+	"Mod-Backspace": deleteBackward,
+	"Alt-Backspace": deleteBackward,
+	"Mod-Delete": deleteForward,
+	"Alt-Delete": deleteForward,
 	ArrowLeft: moveOverChip(-1, false),
 	ArrowRight: moveOverChip(1, false),
 	"Shift-ArrowLeft": moveOverChip(-1, true),
@@ -311,12 +318,46 @@ export function composerDOMRange(view: EditorView, target?: StaticRange) {
 	const range = target ?? (selection?.rangeCount ? selection.getRangeAt(0) : null);
 	if (!range || !view.dom.contains(range.startContainer) || !view.dom.contains(range.endContainer))
 		return;
+	const { doc } = view.state;
 	const pos = (node: globalThis.Node, offset: number) =>
-		Math.max(1, Math.min(view.state.doc.content.size - 1, view.posAtDOM(node, offset)));
+		toDocPos(doc, toTextOffset(doc, view.posAtDOM(node, offset)));
 	return {
 		from: pos(range.startContainer, range.startOffset),
 		to: pos(range.endContainer, range.endOffset),
 	};
+}
+
+const SOURCE_EDITS = new Set([
+	"insertText",
+	"insertReplacementText",
+	"insertFromYank",
+	"deleteContent",
+	"deleteContentBackward",
+	"deleteContentForward",
+]);
+
+function moveDraggedText(view: EditorView, at: number): boolean {
+	const { state } = view;
+	const { selection, doc } = state;
+	const inLine = (pos: number) => doc.resolve(pos).parent.type.name === COMPOSER_LINE;
+	if (selectionWithinTextblock(selection) && inLine(selection.from) && inLine(at)) return false;
+	const from = toTextOffset(doc, selection.from);
+	const to = toTextOffset(doc, selection.to);
+	const drop = toTextOffset(doc, at);
+	if (drop >= from && drop <= to) return true;
+	const draft = readComposerDoc(doc);
+	const text = draft.text.slice(from, to);
+	const chips = draft.chips
+		.filter((chip) => chip.from >= from && chip.to <= to)
+		.map((chip) => ({ kind: chip.kind, from: chip.from - from, to: chip.to - from }));
+	const target = drop > to ? drop - text.length : drop;
+	const next = editDraft(editDraft(draft, from, to, ""), target, target, text, chips);
+	const tr = replaceComposerDraft(state.tr, next);
+	tr.setSelection(
+		TextSelection.create(tr.doc, toDocPos(tr.doc, target), toDocPos(tr.doc, target + text.length)),
+	);
+	dispatchIsolated(view, tr.scrollIntoView().setMeta("uiEvent", "drop"));
+	return true;
 }
 
 export function composerPlugins(): Plugin[] {
@@ -337,7 +378,10 @@ export function composerPlugins(): Plugin[] {
 					return pasteComposerText(view, composerSliceText(slice));
 				},
 				handleDrop(view, event, _slice, moved) {
-					if (moved) return false;
+					if (moved) {
+						const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+						return !!at && moveDraggedText(view, at.pos);
+					}
 					const data = event.dataTransfer;
 					if (!data || data.types.includes("Files")) return true;
 					const text = normalizeLineEndings(data.getData("text/plain"));
@@ -359,9 +403,15 @@ export function composerPlugins(): Plugin[] {
 					cut(view, event) {
 						if (!view.editable || !writePlainText(view, event)) return false;
 						view.dispatch(
-							view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"),
+							insertComposerText(view.state, "").scrollIntoView().setMeta("uiEvent", "cut"),
 						);
 						return true;
+					},
+					compositionstart(view) {
+						const { selection } = view.state;
+						if (!selection.empty && !selectionWithinTextblock(selection))
+							view.dispatch(replaceAcross(view.state, selection.from, selection.to, ""));
+						return false;
 					},
 					beforeinput(view, event) {
 						if (event.isComposing || !view.editable || !event.cancelable) return false;
@@ -385,9 +435,38 @@ export function composerPlugins(): Plugin[] {
 							const [range] = event.getTargetRanges();
 							const dir = event.inputType === "deleteWordBackward" ? -1 : 1;
 							const target = range ? composerDOMRange(view, range) : undefined;
-							if (!deleteComposerWord(view, dir, caret.from, target)) return false;
+							if (deleteComposerWord(view, dir, caret.from, target)) {
+								event.preventDefault();
+								return true;
+							}
+							if (!target || withinTextblock(view.state.doc, target.from, target.to)) return false;
 							event.preventDefault();
+							syncCaret(view, caret.from);
+							if (editAtEdge(dir)(view)) return true;
+							const $caret = view.state.doc.resolve(caret.from);
+							const [from, to] =
+								dir < 0
+									? [Math.max($caret.start(), Math.min(target.from, target.to)), caret.from]
+									: [caret.from, Math.min($caret.end(), Math.max(target.from, target.to))];
+							if (from < to) view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
 							return true;
+						}
+						const data = event.inputType.startsWith("delete") ? "" : event.data;
+						if (SOURCE_EDITS.has(event.inputType) && data !== null) {
+							const range = composerDOMRange(view, event.getTargetRanges()[0]);
+							const caret = composerDOMRange(view) ?? view.state.selection;
+							if (range && !withinTextblock(view.state.doc, range.from, range.to)) {
+								event.preventDefault();
+								const dir = event.inputType === "deleteContentForward" ? 1 : -1;
+								if (caret.from === caret.to && event.inputType.startsWith("deleteContent")) {
+									syncCaret(view, caret.from);
+									editAtEdge(dir)(view);
+								} else
+									view.dispatch(
+										replaceAcross(view.state, range.from, range.to, data).scrollIntoView(),
+									);
+								return true;
+							}
 						}
 						const command =
 							event.inputType === "historyUndo"
@@ -402,6 +481,8 @@ export function composerPlugins(): Plugin[] {
 				},
 			},
 		}),
+		composerStructurePlugin(),
+		composerPresentationPlugin(),
 	];
 }
 
@@ -438,17 +519,100 @@ export function renderComposerChip(node: PMNode, doc: Document): HTMLElement {
 	return dom;
 }
 
-const ComposerDoc = Node.create({ name: "doc", topNode: true, content: COMPOSER_LINE });
+const TABLE_CLASS =
+	"table border-collapse in-data-[live-markdown=false]:block data-[composer-source=true]:block";
+const ROW_CLASS =
+	"table-row in-data-[composer-source=true]:block in-data-[live-markdown=false]:block";
+const DELIMITER_ROW_CLASS =
+	"hidden in-data-[composer-source=true]:block in-data-[live-markdown=false]:block";
+const CELL_CLASS = [
+	"table-cell border border-border-default px-8 py-2 align-top",
+	"in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:border-0 in-data-[live-markdown=false]:bg-transparent in-data-[live-markdown=false]:p-0 in-data-[live-markdown=false]:[&>br.ProseMirror-trailingBreak]:hidden",
+	"in-data-[composer-source=true]:inline in-data-[composer-source=true]:border-0 in-data-[composer-source=true]:bg-transparent in-data-[composer-source=true]:p-0 in-data-[composer-source=true]:[&>br.ProseMirror-trailingBreak]:hidden",
+].join(" ");
+const HEADER_CELL_CLASS = "bg-container-elevated-bg";
+const CELL_ALIGN: Record<string, string> = {
+	left: "text-left",
+	center: "text-center",
+	right: "text-right",
+};
+const SYNTAX_CLASS =
+	"hidden in-data-[composer-source=true]:inline in-data-[composer-source=true]:text-text-muted in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:text-text-muted";
+
+const ComposerDoc = Node.create({ name: "doc", topNode: true, content: `${COMPOSER_BLOCK}+` });
 
 const ComposerText = Node.create({ name: "text", group: "inline" });
 
 const ComposerLine = Node.create({
 	name: COMPOSER_LINE,
+	group: COMPOSER_BLOCK,
 	content: "inline*",
 	marks: "",
 	code: true,
 	whitespace: "pre",
 	renderHTML: () => ["div", { class: "whitespace-pre-wrap break-words" }, 0],
+});
+
+const ComposerTable = Node.create({
+	name: COMPOSER_TABLE,
+	group: COMPOSER_BLOCK,
+	content: `${COMPOSER_ROW}+`,
+	selectable: false,
+	renderHTML: () => ["div", { "data-composer-table": "", class: TABLE_CLASS }, 0],
+});
+
+const ComposerTableRow = Node.create({
+	name: COMPOSER_ROW,
+	content: `(${COMPOSER_CELL} | ${COMPOSER_SYNTAX})+`,
+	selectable: false,
+	addAttributes: () => ({ kind: { default: "body", rendered: false } }),
+	renderHTML: ({ node }) => [
+		"div",
+		{
+			"data-composer-row": node.attrs.kind,
+			class: node.attrs.kind === "delimiter" ? DELIMITER_ROW_CLASS : ROW_CLASS,
+		},
+		0,
+	],
+});
+
+const ComposerTableCell = Node.create({
+	name: COMPOSER_CELL,
+	content: "inline*",
+	marks: "",
+	code: true,
+	whitespace: "pre",
+	isolating: true,
+	selectable: false,
+	addAttributes: () => ({
+		align: { default: null, rendered: false },
+		header: { default: false, rendered: false },
+	}),
+	renderHTML: ({ node }) => [
+		"div",
+		{
+			"data-composer-cell": node.attrs.header ? "header" : "body",
+			class: [
+				CELL_CLASS,
+				node.attrs.header ? HEADER_CELL_CLASS : "",
+				CELL_ALIGN[String(node.attrs.align)] ?? "",
+			]
+				.filter(Boolean)
+				.join(" "),
+		},
+		0,
+	],
+});
+
+const ComposerTableSyntax = Node.create({
+	name: COMPOSER_SYNTAX,
+	content: "inline*",
+	marks: "",
+	code: true,
+	whitespace: "pre",
+	isolating: true,
+	selectable: false,
+	renderHTML: () => ["div", { "data-composer-syntax": "", class: SYNTAX_CLASS }, 0],
 });
 
 const ComposerChipNode = Node.create({
@@ -499,5 +663,15 @@ const ComposerBehavior = Extension.create({
 });
 
 export function composerExtensions(): Extensions {
-	return [ComposerDoc, ComposerText, ComposerLine, ComposerChipNode, ComposerBehavior];
+	return [
+		ComposerDoc,
+		ComposerText,
+		ComposerLine,
+		ComposerTable,
+		ComposerTableRow,
+		ComposerTableCell,
+		ComposerTableSyntax,
+		ComposerChipNode,
+		ComposerBehavior,
+	];
 }
