@@ -3,8 +3,20 @@ import { getSchema } from "@tiptap/core";
 import { closeHistory, redo, undo, undoDepth } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+	applyTemplateSlotEdit,
+	beginTemplateSlotSession,
+	parseTemplateSlots,
+	type TemplateSlotSessionState,
+} from "@/prompt";
 import { composerCodeAction, composerCodeInfos } from "./composerCode";
-import { composerExtensions, composerPlugins } from "./composerDocument";
+import {
+	composerExtensions,
+	composerKeyBindings,
+	composerPlugins,
+	pasteComposerText,
+} from "./composerDocument";
+import { editDraft, finalizeDraft } from "./composerDraft";
 import {
 	COMPOSER_SYNC,
 	composerMeta,
@@ -219,9 +231,8 @@ describe("composer metadata history", () => {
 	test("an edit away from the selection hands the metadata its own changed range: a code language and a task box", () => {
 		const source = "Check ⟨name⟩ here\n```js\nlog(1)\n```\n- [ ] keep\nPlease review ⟨name⟩.";
 		const changes: unknown[] = [];
-		const ranged = (meta: NonNullable<Meta>, _before: PMNode, after: PMNode, changed: unknown) => {
-			const { from, to } = changed as { from: number; to: number };
-			changes.push({ from: toTextOffset(after, from), to: toTextOffset(after, to) });
+		const ranged = (meta: NonNullable<Meta>, _before: PMNode, _after: PMNode, changed: unknown) => {
+			changes.push(changed);
 			return meta;
 		};
 		const doc = composerContent(schema, { text: source, chips: [] });
@@ -243,13 +254,187 @@ describe("composer metadata history", () => {
 		if (!block) throw new Error("no live code block");
 		dispatch(composerCodeAction(state, block.pos, { kind: "language", language: "text" }));
 		const tag = source.indexOf("js");
-		expect(changes).toEqual([{ from: tag, to: tag + 4 }]);
+		expect(changes).toEqual([{ start: tag, end: tag + 4 }]);
 		const relabeled = readComposerDoc(state.doc).text;
 		const box = relabeled.indexOf("[ ]") + 1;
 		dispatch(toggleComposerTask(state, toDocPos(state.doc, box - 1)));
 		expect(readComposerDoc(state.doc).text).toBe(relabeled.replace("[ ]", "[x]"));
-		expect(changes.at(-1)).toEqual({ from: box, to: box + 1 });
+		expect(changes.at(-1)).toEqual({ start: box, end: box + 1 });
 		expect(toTextOffset(state.doc, state.selection.from)).toBe(6);
 		expect(toTextOffset(state.doc, state.selection.to)).toBe(12);
+	});
+});
+
+type Slots = TemplateSlotSessionState | null;
+
+const slotEdit = (
+	session: TemplateSlotSessionState,
+	before: PMNode,
+	after: PMNode,
+	changed: { start: number; end: number },
+): Slots => {
+	const [old, next] = [readComposerDoc(before).text, readComposerDoc(after).text];
+	return old === next ? session : applyTemplateSlotEdit(old, next, changed, session);
+};
+
+function slotted(template: string, hint: string, pick?: (value: string) => [number, number]) {
+	const begun = beginTemplateSlotSession(parseTemplateSlots(template, hint));
+	const doc = composerContent(schema, { text: begun.value, chips: [] });
+	const [from, to] = pick?.(begun.value) ?? [begun.selection.start, begun.selection.end];
+	let state = EditorState.create({
+		doc,
+		plugins: [...composerPlugins(), composerMetaPlugin<Slots>(slotEdit)],
+		selection: TextSelection.create(doc, toDocPos(doc, from), toDocPos(doc, to)),
+	});
+	const view = {
+		get state() {
+			return state;
+		},
+		dispatch(tr: Transaction) {
+			state = state.apply(tr);
+		},
+	};
+	view.dispatch(
+		withComposerMeta(state, state.tr, begun.session)
+			.setMeta("addToHistory", false)
+			.setMeta(COMPOSER_SYNC, true),
+	);
+	return {
+		view,
+		type(chars: string) {
+			for (const char of chars) view.dispatch(state.tr.insertText(char));
+		},
+		key(name: string) {
+			if (composerKeyBindings[name]?.(view) || name !== "Backspace") return;
+			const { from, empty } = state.selection;
+			view.dispatch(empty ? state.tr.delete(from - 1, from) : state.tr.deleteSelection());
+		},
+		text: () => readComposerDoc(state.doc).text,
+		slots: () => composerMeta<Slots>(state)?.slots.map(({ start, end }) => [start, end]) ?? null,
+		send: () => finalizeDraft(readComposerDoc(state.doc), composerMeta<Slots>(state), []).text,
+	};
+}
+
+describe("template slots through structure passes and source replacements", () => {
+	test("a table pasted into a line-start slot, lazily joined by the next line, keeps the later marker untouched", () => {
+		const draft = slotted("Data:\n$1\nOwner: $2.", "[a] [b]");
+		pasteComposerText(draft.view, "| a | b |\n|---|---|\n| 1 | 2 |");
+		expect(draft.view.state.doc.child(1).type.name).toBe("composerTable");
+		expect(draft.slots()).toEqual([
+			[6, 35],
+			[43, 46],
+		]);
+		expect(draft.send()).toBe("Data:\n| a | b |\n|---|---|\n| 1 | 2 |\nOwner: .");
+		undo(draft.view.state, draft.view.dispatch);
+		expect(draft.text()).toBe("Data:\n⟨a⟩\nOwner: ⟨b⟩.");
+		expect(draft.slots()).toEqual([
+			[6, 9],
+			[17, 20],
+		]);
+		redo(draft.view.state, draft.view.dispatch);
+		expect(draft.send()).toBe("Data:\n| a | b |\n|---|---|\n| 1 | 2 |\nOwner: .");
+	});
+
+	for (const [template, value] of [
+		["Review:\n$1\nFocus on $2.", "Review:\n"],
+		["$1\nFocus on $2.", ""],
+	] as const) {
+		test(`a fence opener typed into the slot at ${value ? "a later" : "the first"} line keeps the session and the marker it swallows`, () => {
+			const draft = slotted(template, "[a] [b]");
+			draft.type("```");
+			expect(draft.view.state.doc.lastChild?.type.name).toBe("composerCode");
+			expect(draft.slots()).toEqual([
+				[value.length, value.length + 3],
+				[value.length + 13, value.length + 16],
+			]);
+			expect(draft.send()).toBe(`${value}\`\`\`\nFocus on .`);
+		});
+	}
+
+	test("a delete across a fenced block from after one slot keeps both slots untouched", () => {
+		const draft = slotted(
+			"Check $1 here\n```js\nlog(1)\n```\nPlease review $2.",
+			"[a] [b]",
+			(v) => [v.indexOf(" here"), v.indexOf("log(1)")],
+		);
+		draft.key("Backspace");
+		expect(draft.text()).toBe("Check ⟨a⟩log(1)\n```\nPlease review ⟨b⟩.");
+		expect(draft.slots()).toEqual([
+			[6, 9],
+			[34, 37],
+		]);
+		expect(draft.send()).toBe("Check log(1)\n```\nPlease review .");
+	});
+
+	test("a delete from one marker up to the next is placed exactly, though both markers share their edges", () => {
+		const draft = slotted("Check $1 here\n```js\nlog(1)\n```\n$2 done.", "[a] [b]", (v) => [
+			6,
+			v.lastIndexOf("⟨b⟩"),
+		]);
+		draft.key("Backspace");
+		expect(draft.text()).toBe("Check ⟨b⟩ done.");
+		expect(draft.slots()).toEqual([
+			[6, 6],
+			[6, 9],
+		]);
+		expect(draft.send()).toBe("Check done.");
+	});
+
+	test("a closed and an open fence pasted into a slot leave the marker after them untouched", () => {
+		for (const [paste, sent] of [
+			["```js\nx\n```", "Review:\n```js\nx\n```\nFocus on ."],
+			["```js\nx", "Review:\n```js\nx\nFocus on ."],
+		] as const) {
+			const draft = slotted("Review:\n$1\nFocus on $2.", "[a] [b]");
+			pasteComposerText(draft.view, paste);
+			expect(draft.send()).toBe(sent);
+		}
+	});
+
+	test("a table typed into a slot with Shift+Enter joins the next line lazily and keeps its marker", () => {
+		const draft = slotted("Data:\n$1\nOwner: $2.", "[a] [b]");
+		draft.type("| a | b |");
+		draft.key("Shift-Enter");
+		draft.type("|---|---|");
+		expect(draft.view.state.doc.child(1).type.name).toBe("composerTable");
+		expect(draft.send()).toBe("Data:\n| a | b |\n|---|---|\nOwner: .");
+	});
+
+	test("repeated spaces typed and deleted in a table-cell slot stay inside it and mirror exactly", () => {
+		const draft = slotted(`| Case | Expected |\n|---|---|\n| $1 | \${2:-ok} |\nThen $1.`, "[a]");
+		draft.type("a  b");
+		expect(draft.slots()?.[0]).toEqual([32, 36]);
+		expect(draft.send()).toBe("| Case | Expected |\n|---|---|\n| a  b | ok |\nThen a  b.");
+		draft.key("Backspace");
+		draft.key("Backspace");
+		expect(draft.slots()?.[0]).toEqual([32, 34]);
+		expect(draft.send()).toBe("| Case | Expected |\n|---|---|\n| a  | ok |\nThen a .");
+	});
+
+	test("a draft swapped without a known range counts only the text that differs, not the blocks it rebuilt", () => {
+		const draft = slotted("Data:\n$1\nOwner: $2.", "[a] [b]");
+		const { state } = draft.view;
+		const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+		const next = editDraft(readComposerDoc(state.doc), 6, 9, table);
+		draft.view.dispatch(replaceComposerDraft(state.tr, next));
+		expect(draft.slots()).toEqual([
+			[6, 35],
+			[43, 46],
+		]);
+		expect(draft.send()).toBe(`Data:\n${table}\nOwner: .`);
+	});
+
+	test("joining the line after a fenced block into its closing fence with Backspace leaves both markers untouched", () => {
+		const draft = slotted(
+			"Check $1 here\n```js\nlog(1)\n```\nPlease review $2.",
+			"[a] [b]",
+			(v) => {
+				const line = v.indexOf("Please");
+				return [line, line];
+			},
+		);
+		draft.key("Backspace");
+		expect(draft.text()).toBe("Check ⟨a⟩ here\n```js\nlog(1)\n```Please review ⟨b⟩.");
+		expect(draft.send()).toBe("Check here\n```js\nlog(1)\n```Please review .");
 	});
 });

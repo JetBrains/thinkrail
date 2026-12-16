@@ -452,8 +452,62 @@ function replaceDocument(tr: Transaction, next: PMNode): Transaction {
 	return tr;
 }
 
+const SOURCE_EDIT = "composerSourceEdit";
+
+interface ComposerSourceEdit {
+	from: number;
+	to: number;
+	length: number;
+}
+
+function replaceSource(tr: Transaction, draft: ComposerDraft, edit?: ComposerSourceEdit) {
+	const recorded = edit && !tr.docChanged ? edit : true;
+	return replaceDocument(tr, composerContent(tr.doc.type.schema, draft)).setMeta(
+		SOURCE_EDIT,
+		recorded,
+	);
+}
+
 export function replaceComposerDraft(tr: Transaction, draft: ComposerDraft): Transaction {
-	return replaceDocument(tr, composerContent(tr.doc.type.schema, draft));
+	return replaceSource(tr, draft);
+}
+
+export function replaceComposerRange(
+	tr: Transaction,
+	from: number,
+	to: number,
+	text: string,
+	chips: readonly ComposerChip[] = [],
+): Transaction {
+	const next = editDraft(readComposerDoc(tr.doc), from, to, text, chips);
+	return replaceSource(tr, next, { from, to, length: text.length });
+}
+
+function narrowEdit(before: string, after: string, edit: ComposerSourceEdit): ComposerSourceEdit {
+	let { from, to } = edit;
+	let end = from + edit.length;
+	while (from < to && from < end && before[from] === after[from]) from++;
+	while (to > from && end > from && before[to - 1] === after[end - 1]) {
+		to--;
+		end--;
+	}
+	return { from, to, length: end - from };
+}
+
+export function composerSourceEdit(tr: Transaction): ComposerSourceEdit | null {
+	const recorded: ComposerSourceEdit | true | undefined = tr.getMeta(SOURCE_EDIT);
+	if (typeof recorded === "object") return recorded;
+	const changed = tr.changedRange();
+	if (!changed) return null;
+	const { before, doc } = tr;
+	const oldLength = toTextOffset(before, before.content.size);
+	const newLength = toTextOffset(doc, doc.content.size);
+	const from = toTextOffset(doc, changed.from);
+	const tail = Math.min(newLength - toTextOffset(doc, changed.to), oldLength - from);
+	const edit = { from, to: oldLength - tail, length: newLength - tail - from };
+	return recorded
+		? narrowEdit(readComposerDoc(before).text, readComposerDoc(doc).text, edit)
+		: edit;
 }
 
 export interface LineEdit {
@@ -520,8 +574,7 @@ export function replaceComposerSource(
 	text: string,
 	chips: readonly ComposerChip[] = [],
 ): Transaction {
-	const next = editDraft(readComposerDoc(state.doc), from, to, text, chips);
-	const tr = replaceComposerDraft(state.tr, next);
+	const tr = replaceComposerRange(state.tr, from, to, text, chips);
 	const caret = toDocPos(tr.doc, from + text.length, chips.length ? 1 : -1);
 	return tr.setSelection(TextSelection.create(tr.doc, caret));
 }

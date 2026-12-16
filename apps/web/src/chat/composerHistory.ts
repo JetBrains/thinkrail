@@ -3,6 +3,7 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Step, StepResult } from "@tiptap/pm/transform";
+import { composerSourceEdit, toTextOffset } from "./composerSource";
 
 export const COMPOSER_SYNC = "composerSync";
 export const COMPOSER_STRUCTURE = "composerStructure";
@@ -64,8 +65,8 @@ export function withComposerMeta<M>(state: EditorState, tr: Transaction, meta: M
 }
 
 interface ComposerChange {
-	from: number;
-	to: number;
+	start: number;
+	end: number;
 }
 
 type MetaEdit<M> = (
@@ -79,17 +80,22 @@ export function isMetaOnly(tr: Transaction): boolean {
 	return tr.steps.length > 0 && tr.steps.every((step) => step instanceof MetaStep);
 }
 
-function changedRange(transactions: readonly Transaction[]): ComposerChange | null {
+function changedSource(edits: readonly Transaction[], after: EditorState): ComposerChange {
 	let range: ComposerChange | null = null;
-	for (const tr of transactions) {
-		if (range) range = { from: tr.mapping.map(range.from, -1), to: tr.mapping.map(range.to, 1) };
-		const changed = tr.getMeta(COMPOSER_STRUCTURE) ? null : tr.changedRange();
-		if (changed)
-			range = range
-				? { from: Math.min(range.from, changed.from), to: Math.max(range.to, changed.to) }
-				: changed;
+	for (const tr of edits) {
+		const edit = tr.docChanged ? composerSourceEdit(tr) : null;
+		if (!edit) continue;
+		const { from, to, length } = edit;
+		range = range
+			? {
+					start: Math.min(range.start, from),
+					end: range.end >= to ? range.end + length - (to - from) : from + length,
+				}
+			: { start: from, end: from + length };
 	}
-	return range;
+	if (range) return range;
+	const caret = toTextOffset(after.doc, after.selection.from);
+	return { start: caret, end: caret };
 }
 
 export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {
@@ -116,9 +122,8 @@ export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {
 			)
 				return null;
 			const meta = composerMeta<M>(after);
-			const head = after.selection.from;
-			const changed = changedRange(transactions) ?? { from: head, to: head };
-			const next = meta == null ? meta : edit(meta, before.doc, after.doc, changed);
+			const next =
+				meta == null ? meta : edit(meta, before.doc, after.doc, changedSource(edits, after));
 			if (next === meta && !metaState(after)?.navigated) return null;
 			const step = nextRevision(after, next);
 			return step && after.tr.step(step);

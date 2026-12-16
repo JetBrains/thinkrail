@@ -2579,10 +2579,19 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   (`setSlots(null)`), leaving the text as-is. A genuine text edit (an editor text transaction — never a
   programmatic `onChange(text)` call; those end the session outright instead, since none of
   `pickMention`/`pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) takes
-  `(editStart, removedLen, insertedLen)` from the range its transactions changed (their step maps, in
-  text offsets), never from the caret: a code block's language picker edits away from the selection
-  the slot keeps, and the caret-anchored diff it replaced stretched that slot over everything up to the
-  edit, so send mirrored the fence into its sibling (review finding, 2026-12).
+  `(editStart, removedLen, insertedLen)` from the range its transactions changed, never from the caret:
+  a code block's language picker edits away from the selection the slot keeps, and the caret-anchored
+  diff it replaced stretched that slot over everything up to the edit, so send mirrored the fence into
+  its sibling (review finding, 2026-12). The range is kept in UTF-16 source offsets per transaction,
+  and a structure pass adds nothing: it keeps the text, and mapping through its node-level steps sent a
+  keystroke to the edges of every block it rebuilt, so a table or fence typed or pasted into a slot
+  collapsed the later slots and sent their markers (independent review, 2026-12). Plain steps give
+  their own ranges. A rebuilt draft records the range its caller replaced (`replaceComposerRange`:
+  typing, deleting or pasting across blocks, line joins, dictation), which stays exact where the text
+  at its edges repeats — two markers share `⟨`…`⟩`. A draft swapped without one is narrowed to the span
+  that differs inside its rebuilt window. Separate edits in one transaction (an inline wrap, a drag
+  move) count as one range, as the caret diff did: a slot wholly between them collapses, but a
+  wrapped slot still grows over both delimiters.
   It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range

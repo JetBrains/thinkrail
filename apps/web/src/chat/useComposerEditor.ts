@@ -21,7 +21,7 @@ import {
 	composerExtensions,
 	pasteComposerText,
 } from "./composerDocument";
-import { type ComposerDraft, editDraft } from "./composerDraft";
+import type { ComposerDraft } from "./composerDraft";
 import {
 	type ComposerFormat,
 	type ComposerFormatState,
@@ -42,6 +42,7 @@ import {
 	normalizeComposerDraft,
 	readComposerDoc,
 	replaceComposerDraft,
+	replaceComposerRange,
 	toDocPos,
 	toTextOffset,
 } from "./composerSource";
@@ -254,10 +255,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			extensions: [
 				...composerExtensions(),
 				composerMetaHistory<M>((meta, before, after, changed) =>
-					current.current.editMeta(meta, readComposerDoc(before), readComposerDoc(after), {
-						start: toTextOffset(after, changed.from),
-						end: toTextOffset(after, changed.to),
-					}),
+					current.current.editMeta(meta, readComposerDoc(before), readComposerDoc(after), changed),
 				),
 			],
 			...COMPOSER_EDITOR_OPTIONS,
@@ -348,8 +346,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 					if (editor.isDestroyed || current.current.readOnly || editor.state.doc !== expected)
 						return;
 					const lead = text ? prefix : "";
-					const next = editDraft(readComposerDoc(editor.state.doc), from, to, lead + text);
-					const tr = replaceComposerDraft(editor.state.tr, next);
+					const tr = replaceComposerRange(editor.state.tr, from, to, lead + text);
 					if (editor.view.hasFocus())
 						tr.setSelection(
 							TextSelection.create(tr.doc, toDocPos(tr.doc, from + lead.length + caret)),

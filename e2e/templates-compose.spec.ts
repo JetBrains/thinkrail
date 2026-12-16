@@ -46,6 +46,79 @@ async function caretAfter(input: Locator, text: string): Promise<number> {
 	return offset;
 }
 
+async function withBlockTemplate(
+	page: Page,
+	name: string,
+	body: string,
+	run: (input: Locator) => Promise<void>,
+): Promise<void> {
+	const file = join(E2E_PI_AGENT_DIR, "prompts", `${name}.md`);
+	writeFileSync(
+		file,
+		`---\ndescription: Slots beside Markdown blocks\nargument-hint: "[a] [b]"\n---\n${body}\n`,
+	);
+	try {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.fill(`/${name}`);
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		expect(await readSelection(input)).toMatchObject({ start: body.indexOf("$1") });
+		await run(input);
+	} finally {
+		rmSync(file, { force: true });
+	}
+}
+
+async function pasteText(input: Locator, text: string): Promise<void> {
+	await input.evaluate((field, value) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", value);
+		field.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	}, text);
+}
+
+async function domOffset(input: Locator, text: string): Promise<number> {
+	return input.evaluate((field, wanted) => {
+		const walker = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+		let content = "";
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (!node.parentElement?.closest('[contenteditable="false"]')) content += node.textContent;
+		}
+		const at = content.indexOf(wanted);
+		if (at < 0) throw new Error(`the draft has no ${wanted}`);
+		return at;
+	}, text);
+}
+
+async function selectTexts(input: Locator, from: string, to: string): Promise<void> {
+	await input.evaluate(
+		async (field, { from, to }) => {
+			const find = (wanted: string): [Node, number] => {
+				const walker = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					const at = node.textContent?.indexOf(wanted) ?? -1;
+					if (at >= 0 && !node.parentElement?.closest('[contenteditable="false"]'))
+						return [node, at];
+				}
+				throw new Error(`the draft has no ${wanted}`);
+			};
+			const [anchor, anchorOffset] = find(from);
+			const [focus, focusOffset] = find(to);
+			if (field instanceof HTMLElement) field.focus();
+			field.ownerDocument
+				.getSelection()
+				?.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		},
+		{ from, to },
+	);
+	const [start, end] = [await domOffset(input, from), await domOffset(input, to)];
+	await expect.poll(() => composerSelection(input)).toEqual({ start, end });
+}
+
 const sentPromptTexts = new WeakMap<Page, string[]>();
 
 function readPromptText(payload: string | Buffer): string | null {
@@ -279,6 +352,82 @@ test.describe("prompt templates in the composer", () => {
 		} finally {
 			rmSync(file, { force: true });
 		}
+	});
+
+	test("a table pasted into a line-start slot, which lazily takes in the next line, still strips the later marker on send", async ({
+		page,
+	}) => {
+		await withBlockTemplate(page, "tablepaste", "Data:\n$1\nOwner: $2.", async (input) => {
+			await pasteText(input, "| a | b |\n|---|---|\n| 1 | 2 |");
+			await expect(input.locator("[data-composer-table]")).toHaveCount(1);
+			await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(page, "Data:\n| a | b |\n|---|---|\n| 1 | 2 |\nOwner: .");
+		});
+	});
+
+	test("an unclosed fence pasted into a slot, which swallows the next line, still strips the later marker on send", async ({
+		page,
+	}) => {
+		await withBlockTemplate(page, "fencepaste", "Review:\n$1\nFocus on $2.", async (input) => {
+			await pasteText(input, "```js\nlog(1)");
+			await expect(input.getByTestId("composer-code-language")).toHaveCount(1);
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(page, "Review:\n```js\nlog(1)\nFocus on .");
+		});
+	});
+
+	for (const [name, body, sent] of [
+		["fencetyped", "Review:\n$1\nFocus on $2.", "Review:\n```\nFocus on ."],
+		["leadfence", "$1\nFocus on $2.", "```\nFocus on ."],
+	] as const) {
+		test(`a fence opener typed into ${name === "leadfence" ? "the first-line" : "a later-line"} slot keeps the session and strips the swallowed marker on send`, async ({
+			page,
+		}) => {
+			await withBlockTemplate(page, name, body, async (input) => {
+				await page.keyboard.type("```");
+				await expect(input.getByTestId("composer-code-language")).toHaveCount(1);
+				await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+				await page.getByTestId("chat-send").click();
+				await expectPromptSent(page, sent);
+			});
+		});
+	}
+
+	test("a delete from after one slot into a fenced block keeps both slots, so send strips both markers", async ({
+		page,
+	}) => {
+		await withBlockTemplate(
+			page,
+			"crossdelete",
+			"Check $1 here\n```js\nlog(1)\n```\nPlease review $2.",
+			async (input) => {
+				const from = await domOffset(input, " here");
+				await setComposerSelection(input, from, await domOffset(input, "log(1)"));
+				await input.press("Backspace");
+				await expect(input.locator("> *").first()).toHaveText("Check ⟨a⟩log(1)");
+				await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+				await page.getByTestId("chat-send").click();
+				await expectPromptSent(page, "Check log(1)\n```\nPlease review .");
+			},
+		);
+	});
+
+	test("a delete across a fenced block from one marker up to the next, whose edges match, strips the surviving marker on send", async ({
+		page,
+	}) => {
+		await withBlockTemplate(
+			page,
+			"markerdelete",
+			"Check $1 here\n```js\nlog(1)\n```\n$2 done.",
+			async (input) => {
+				await selectTexts(input, "⟨a⟩", "⟨b⟩");
+				await input.press("Backspace");
+				await expect(input).toHaveJSProperty("textContent", "Check ⟨b⟩ done.");
+				await page.getByTestId("chat-send").click();
+				await expectPromptSent(page, "Check done.");
+			},
+		);
 	});
 
 	test("typing after ArrowRight-collapsing the marker selection is never deleted by the send", async ({
