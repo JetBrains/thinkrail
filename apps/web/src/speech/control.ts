@@ -37,8 +37,9 @@ export function useDictatingElement(): HTMLElement | null {
 /** Dictates into an eligible `element`: locks it, writes through its field writer, and stops on blur or removal. */
 export function startDictation(element: HTMLElement): boolean {
 	if (dictationFieldOf(element) !== element) return false;
-	const owner = ownerOf(element);
 	element.focus();
+	if (!element.contains(document.activeElement)) return false;
+	const owner = ownerOf(element);
 	const writer = fieldWriter(element);
 	const unlock = writer.lock();
 	const onBlur = () =>

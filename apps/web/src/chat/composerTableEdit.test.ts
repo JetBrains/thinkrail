@@ -582,6 +582,33 @@ describe("editing a live grid", () => {
 		expect(text(through)).toBe("| abc | def |\n|---|---|\n| 123 |  |\n");
 	});
 
+	test("a cut from a cell into the next fenced block removes the code it carries, keeping the table's boundary", () => {
+		for (const gap of ["", "\n"]) {
+			const source = `| a | b |\n|---|---|\n| c | d |\n${gap}\`\`\`js\nlog(123)\n\`\`\`\nafter`;
+			const view = viewOf(source, 0);
+			const through = source.indexOf("log(123)") + "log(123)".length;
+			at(view, source.indexOf("c |"), through);
+			expect(clipboard(view, "copy")).toBe(source.slice(source.indexOf("c |"), through));
+			expect(clipboard(view, "cut")).toBe(source.slice(source.indexOf("c |"), through));
+			expect(text(view)).toBe("| a | b |\n|---|---|\n|  |  |\n\n```\nafter");
+			undo(view.state, view.dispatch);
+			expect(text(view)).toBe(source);
+
+			const backward = viewOf(source, 0);
+			at(backward, through, source.indexOf("d |"));
+			expect(composerKeyBindings.Backspace?.(backward)).toBe(true);
+			expect(text(backward)).toBe("| a | b |\n|---|---|\n| c |  |\n\n```\nafter");
+		}
+		const code = "```js\nlog(1)\n```\n| a | b |\n|---|---|\n| c | d |";
+		const end = code.indexOf(" |", code.indexOf("c |"));
+		const into = viewOf(code, 0);
+		at(into, code.indexOf("(1)"), end);
+		expect(clipboard(into, "cut")).toBe(code.slice(code.indexOf("(1)"), end));
+		expect(text(into)).toBe("```js\nlog\n|  |  |\n|---|---|\n|  | d |");
+		undo(into.state, into.dispatch);
+		expect(text(into)).toBe(code);
+	});
+
 	test("a range reaching past a first or final table removes all of its source; undo restores it", () => {
 		const last = "Expected:\n| a | b |\n|---|---|\n| c | d |";
 		const ending = viewOf(last, 0);

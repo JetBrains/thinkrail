@@ -181,9 +181,11 @@ extension had to adopt and wire up. It was replaced so voice is a property of th
     eligible field. If none is focused, and no modal layer is open and focus
     is in no other text entry (Monaco, xterm, a password), it falls back to the focused or most recently
     focused `[data-dictation-fallback]` field, the chat composer, else the first eligible one on the page,
-    and focuses it. A read-only composer (copying files) is never the fallback. Otherwise the chord passes
-    through untouched. `startDictation` rechecks eligibility too, so a stale mic cannot start in a
-    read-only field.
+    and focuses it. A read-only composer (copying files) or one that is not rendered (hidden behind its
+    agent-text preview) is never the fallback. Otherwise the chord passes through untouched.
+    `startDictation` rechecks eligibility too, so a stale mic cannot start in a read-only field, and starts
+    only once focus has landed in the field: a field that cannot take focus would take dictated text
+    behind the user's back, with no visible stop and no blur to end it (review finding, 2026-12).
   - A tap toggles. A press that started a dictation and is held ≥ 300 ms stops on release
     (push-to-talk). Repeats are swallowed.
 - **An active IME owns its keys** (apps/web's IME rule): the chord and the lock's Enter swallow

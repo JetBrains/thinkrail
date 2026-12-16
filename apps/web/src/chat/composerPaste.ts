@@ -9,7 +9,7 @@ import {
 import { canFenceCode, fenceCodeDraft } from "./composerCode";
 import { type ComposerDraft, editDraft } from "./composerDraft";
 import { CHIP_PLACEHOLDER, composerFences } from "./composerFence";
-import { COMPOSER_STRUCTURE } from "./composerHistory";
+import { COMPOSER_STRUCTURE, isMetaOnly } from "./composerHistory";
 import { markdownAround } from "./composerMarkdown";
 import type { PasteMarkdown, PasteRequest } from "./composerPasteMarkdown";
 import {
@@ -307,7 +307,8 @@ export function composerPastePlugin(convert: PasteConvert = convertInWorker): Pl
 			apply(tr, offer) {
 				const meta: PasteOffer | null | undefined = tr.getMeta(pasteKey);
 				if (meta !== undefined) return meta;
-				if (!offer || !tr.docChanged || tr.getMeta(COMPOSER_STRUCTURE)) return offer;
+				if (!offer || !tr.docChanged || tr.getMeta(COMPOSER_STRUCTURE) || isMetaOnly(tr))
+					return offer;
 				return null;
 			},
 		},

@@ -9,6 +9,7 @@ import {
 	composerCodeInfos,
 	composerCodeText,
 	guessCodeLanguage,
+	indentCode,
 	inLiveCode,
 	wrapComposerCode,
 } from "./composerCode";
@@ -165,6 +166,48 @@ describe("live code keys", () => {
 		key(spaced, "Tab");
 		expect(text(spaced)).toBe("```\nif x:\n   y\n   z\n```");
 	});
+
+	for (const count of [3, 200]) {
+		test(`indenting ${count} selected lines keeps their chips, the selection's direction and offsets, and undoes as one step`, () => {
+			const body = Array.from({ length: count }, (_, i) =>
+				i === 1 ? "@a.md(1);" : i === count - 1 ? `log(${i}, @b.md);` : `a(${i});`,
+			).join("\n");
+			const source = `\`\`\`js\n${body}\n\`\`\`\nafter`;
+			const chips = (shift: (offset: number) => number) =>
+				[source.indexOf("@a.md"), source.indexOf("@b.md")].map((from) => ({
+					kind: "file" as const,
+					from: shift(from),
+					to: shift(from) + 5,
+				}));
+			const draft = { text: source, chips: chips((at) => at) };
+			const start = 6;
+			const end = start + body.length;
+			const view = viewOf(draft, start);
+			const offsets = () => ({
+				anchor: toTextOffset(view.state.doc, view.state.selection.anchor),
+				head: toTextOffset(view.state.doc, view.state.selection.head),
+			});
+			select(view, end, start);
+			const indented = `\`\`\`js\n${body.replace(/^/gm, "  ")}\n\`\`\`\nafter`;
+			const lineOf = (at: number) => source.slice(0, at).split("\n").length - 2;
+			const grown = (at: number) => at + 2 * (lineOf(at) + 1);
+			expect(indentCode(view.state, 1)?.steps.length).toBe(count > 64 ? 1 : count);
+			expect(key(view, "Tab")).toBe(true);
+			expect(readComposerDoc(view.state.doc)).toEqual({ text: indented, chips: chips(grown) });
+			expect(offsets()).toEqual({ anchor: end + 2 * count, head: start + 2 });
+			undo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc)).toEqual(draft);
+			expect(offsets()).toEqual({ anchor: end, head: start });
+			redo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc)).toEqual({ text: indented, chips: chips(grown) });
+			select(view, start + 2, end + 2 * count);
+			expect(key(view, "Shift-Tab")).toBe(true);
+			expect(readComposerDoc(view.state.doc)).toEqual(draft);
+			expect(offsets()).toEqual({ anchor: start, head: end });
+			undo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc).text).toBe(indented);
+		});
+	}
 
 	test("a fence line, a released Tab, off mode and plain text leave the keys to the shell", () => {
 		const view = viewOf("```ts\nx\n```", 3);

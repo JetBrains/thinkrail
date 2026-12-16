@@ -30,19 +30,6 @@ export function composerChunks(state: EditorState): Range[] {
 		.sort((a, b) => a.from - b.from);
 }
 
-function changedRange(tr: Transaction): Range | null {
-	let from = Number.POSITIVE_INFINITY;
-	let to = Number.NEGATIVE_INFINITY;
-	tr.mapping.maps.forEach((map, index) => {
-		const rest = tr.mapping.slice(index + 1);
-		map.forEach((_oldFrom, _oldTo, start, end) => {
-			from = Math.min(from, rest.map(start, -1));
-			to = Math.max(to, rest.map(end, 1));
-		});
-	});
-	return from <= to ? { from, to } : null;
-}
-
 function union(a: Range | null, b: Range | null): Range | null {
 	if (!a || !b) return a ?? b;
 	return { from: Math.min(a.from, b.from), to: Math.max(a.to, b.to) };
@@ -148,7 +135,7 @@ export function composerChunksPlugin(): Plugin<Chunks> {
 								to: tr.mapping.map(value.pending.to, 1),
 							}
 						: value.pending;
-				const pending = union(kept, tr.docChanged ? changedRange(tr) : null);
+				const pending = union(kept, tr.docChanged ? tr.changedRange() : null);
 				if (composing(tr)) return { set, pending };
 				return { set: pending ? repair(state.doc, set, pending) : set, pending: null };
 			},

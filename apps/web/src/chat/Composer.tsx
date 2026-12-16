@@ -657,10 +657,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	} = useComposerEditor({
 		draft,
 		meta: slotSession,
-		editMeta: (session, before, after, offset) =>
+		editMeta: (session, before, after, changed) =>
 			before.text === after.text
 				? session
-				: applyTemplateSlotEdit(before.text, after.text, offset, session),
+				: applyTemplateSlotEdit(before.text, after.text, changed, session),
 		highlights,
 		readOnly: uploading,
 		dictating,

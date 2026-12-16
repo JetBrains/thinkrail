@@ -11,6 +11,7 @@ import {
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
 import { parseGfm } from "./composerGfm";
+import { COMPOSER_SYNC, composerMetaPlugin, withComposerMeta } from "./composerHistory";
 import {
 	convertPaste,
 	dismissPaste,
@@ -614,6 +615,38 @@ describe("lifetime", () => {
 		h.type("!");
 		expect(h.offer()).toBeNull();
 		expect(convertPaste(h.view.state, "code")).toBeNull();
+	});
+
+	test("the metadata step a slot session appends after a navigation keeps the offer; a real edit, even to the same text, ends it", () => {
+		const doc = composerContent(schema, { text: "Rename ", chips: [] });
+		const view = {
+			state: EditorState.create({
+				doc,
+				plugins: [
+					...composerPlugins(undefined, undefined, () => new Promise(() => {})),
+					composerMetaPlugin<string | null>((meta) => meta),
+				],
+				selection: TextSelection.atEnd(doc),
+			}),
+			dispatch(tr: Transaction) {
+				view.state = view.state.apply(tr);
+			},
+		};
+		const navigate = (meta: string | null) =>
+			view.dispatch(
+				withComposerMeta(view.state, view.state.tr, meta)
+					.setMeta("addToHistory", false)
+					.setMeta(COMPOSER_SYNC, true),
+			);
+		navigate("slots");
+		navigate(null);
+		pasteComposerText(view, "x\ny");
+		expect(readComposerDoc(view.state.doc).text).toBe("Rename x\ny");
+		expect(pasteOfferOf(view.state)?.code).toBe("wrap");
+		const end = view.state.doc.content.size - 1;
+		view.dispatch(view.state.tr.insertText("y", end - 1, end));
+		expect(readComposerDoc(view.state.doc).text).toBe("Rename x\ny");
+		expect(pasteOfferOf(view.state)).toBeNull();
 	});
 
 	test("undo, a reset and dismissal end the offer; dismissal adds no history", () => {

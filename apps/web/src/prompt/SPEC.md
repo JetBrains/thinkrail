@@ -61,6 +61,10 @@ time and the caller's project/workspace context is unchanged. The picker exposes
 controls stay disabled while it resolves; the draft remains editable, and an edit or context switch invalidates
 the delayed application. A selected template replaces the complete draft. Tab and Shift+Tab cycle placeholders, Escape ends the
 slot session, edited repeated groups mirror when leaving a slot, and submission removes untouched markers.
+`applyTemplateSlotEdit` locates an edit by the range it replaced in the new value when the caller knows it
+(chat's editor reads it from its transactions, so an edit away from the caret never stretches the selected
+slot); a caller with only the caret after the edit (the workspace textarea) passes that, and the two values
+are diffed around it.
 The chat observes each mirror and marker removal in order, using coordinates relative to the text
 immediately before that edit to carry its own ranges. `prompt` does not know about chips. Chat finalization joins spaces on either side of a removed marker but preserves other
 spacing (notably indentation in a pasted log); a caller's `joinable` veto, asked in the same coordinates as `onEdit`,

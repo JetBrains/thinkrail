@@ -13,7 +13,7 @@ export const HOLD_MS = 300;
 const FALLBACK = "[data-dictation-fallback]";
 
 function isEligible(field: HTMLElement): boolean {
-	return dictationFieldOf(field) === field;
+	return dictationFieldOf(field) === field && field.getClientRects().length > 0;
 }
 
 export function isDictationChord(
@@ -35,7 +35,7 @@ export function dictationShortcutLabel(platform?: string): string {
 /**
  * The field the chord dictates into: the focused text field, else, when nothing else owns the
  * keyboard (no modal, no other editor focused), the focused or most recently focused chat composer
- * while it is editable.
+ * while it is editable and rendered.
  */
 export function chordTarget(
 	lastFallback: HTMLElement | null,

@@ -79,8 +79,13 @@ class FakeField {
 	readOnly = false;
 	disabled = false;
 	readonly isContentEditable: boolean;
-	constructor(editable: boolean) {
+	readonly rendered: boolean;
+	constructor(editable: boolean, rendered = true) {
 		this.isContentEditable = editable;
+		this.rendered = rendered;
+	}
+	getClientRects() {
+		return this.rendered ? [{}] : [];
 	}
 	closest(selector: string) {
 		if (selector === "[data-dictation-fallback]") return this;
@@ -142,5 +147,17 @@ test("a second chord still reaches the composer being dictated into", () => {
 	const dictating = new FakeField(false);
 	withPage(dictating, [dictating], () => {
 		expect(chordTarget(asElement(dictating), asElement(dictating))).toBe(asElement(dictating));
+	});
+});
+
+test("the chord never falls back to a composer that is not rendered, such as one behind its agent-text preview", () => {
+	const hidden = new FakeField(true, false);
+	const other = new FakeField(true);
+	withPage(null, [hidden, other], () => {
+		expect(chordTarget(asElement(hidden), null)).toBeNull();
+		expect(chordTarget(null, null)).toBe(asElement(other));
+	});
+	withPage(null, [hidden], () => {
+		expect(chordTarget(null, null)).toBeNull();
 	});
 });

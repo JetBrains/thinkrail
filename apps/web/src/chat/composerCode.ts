@@ -7,6 +7,8 @@ import { codeLanguageLabel, draftFences } from "./composerFence";
 import {
 	type ComposerCodeAt,
 	codeBlockOf,
+	editLines,
+	type LineEdit,
 	liveCodeBlocks,
 	readComposerDoc,
 	replaceComposerDraft,
@@ -159,21 +161,21 @@ export function indentCode(state: EditorState, dir: 1 | -1): Transaction | null 
 		if (lineEnd(text, at) === text.length) break;
 	}
 	if (!lines.length) return null;
-	const tr = state.tr;
 	const width = unit === "\t" ? 4 : unit.length;
-	for (const at of lines.reverse()) {
+	const edits: LineEdit[] = [];
+	for (const at of lines) {
 		const lead = LEAD.exec(text.slice(at, lineEnd(text, at)))?.[0] ?? "";
 		if (dir > 0) {
 			if (lines.length === 1 || lead.length < lineEnd(text, at) - at)
-				tr.insertText(unit, start + at);
+				edits.push({ at: start + at, remove: 0, insert: unit });
 			continue;
 		}
 		let remove = 0;
 		while (remove < width && lead[remove] === " ") remove++;
 		if (!remove && lead.startsWith("\t")) remove = 1;
-		if (remove) tr.delete(start + at, start + at + remove);
+		if (remove) edits.push({ at: start + at, remove, insert: "" });
 	}
-	return tr.scrollIntoView();
+	return editLines(state.tr, edits).scrollIntoView();
 }
 
 export function guessCodeLanguage(code: string): string | null {

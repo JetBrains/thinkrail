@@ -439,6 +439,40 @@ test("the chord never reaches the composer behind an open dialog", async ({ page
 	await page.keyboard.press("Escape");
 });
 
+test("the chord passes through to the agent-text preview, never the composer hidden behind it, and dictates again once it closes", async ({
+	page,
+}) => {
+	await openChat(page);
+	const input = page.getByTestId("chat-input");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
+	await input.fill("Draft");
+	await page.getByTestId("composer-preview-toggle").click();
+	const preview = page.getByTestId("composer-preview");
+	await expect(preview).toBeFocused();
+	await preview.evaluate((region) => {
+		region.addEventListener("keydown", (event) => {
+			if (event instanceof KeyboardEvent && event.code === "Space")
+				region.dataset.chord = "received";
+		});
+	});
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(preview).toHaveAttribute("data-chord", "received");
+	await expect(preview).toBeFocused();
+	await expect(listeningMic(page)).toHaveCount(0);
+	await expect(input).toHaveAttribute("aria-readonly", "false");
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expectComposerText(input, "Draft");
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
+	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`, { timeout: 15_000 });
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
+	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`);
+	await input.fill("");
+});
+
 async function setVoiceInput(
 	baseURL: string | undefined,
 	voiceInputEnabled: boolean,

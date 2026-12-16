@@ -3,6 +3,7 @@ import { getSchema } from "@tiptap/core";
 import { closeHistory, redo, undo, undoDepth } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { composerCodeAction, composerCodeInfos } from "./composerCode";
 import { composerExtensions, composerPlugins } from "./composerDocument";
 import {
 	COMPOSER_SYNC,
@@ -11,7 +12,14 @@ import {
 	composerMetaPlugin,
 	withComposerMeta,
 } from "./composerHistory";
-import { composerContent, readComposerDoc, replaceComposerDraft } from "./composerSource";
+import { toggleComposerTask } from "./composerList";
+import {
+	composerContent,
+	readComposerDoc,
+	replaceComposerDraft,
+	toDocPos,
+	toTextOffset,
+} from "./composerSource";
 
 type Meta = { label: string; text: string } | null;
 
@@ -206,5 +214,42 @@ describe("composer metadata history", () => {
 		view.type("hi");
 		expect(view.read()).toEqual({ text: "hi", meta: null });
 		expect(edits).toEqual([]);
+	});
+
+	test("an edit away from the selection hands the metadata its own changed range: a code language and a task box", () => {
+		const source = "Check ⟨name⟩ here\n```js\nlog(1)\n```\n- [ ] keep\nPlease review ⟨name⟩.";
+		const changes: unknown[] = [];
+		const ranged = (meta: NonNullable<Meta>, _before: PMNode, after: PMNode, changed: unknown) => {
+			const { from, to } = changed as { from: number; to: number };
+			changes.push({ from: toTextOffset(after, from), to: toTextOffset(after, to) });
+			return meta;
+		};
+		const doc = composerContent(schema, { text: source, chips: [] });
+		let state = EditorState.create({
+			doc,
+			plugins: [...composerPlugins(), composerMetaPlugin<Meta>(ranged)],
+			selection: TextSelection.create(doc, toDocPos(doc, 6), toDocPos(doc, 12)),
+		});
+		const dispatch = (tr: Transaction | null) => {
+			if (!tr) throw new Error("no transaction");
+			state = state.apply(tr);
+		};
+		dispatch(
+			withComposerMeta(state, state.tr, { label: "slot", text: source })
+				.setMeta("addToHistory", false)
+				.setMeta(COMPOSER_SYNC, true),
+		);
+		const block = composerCodeInfos(state)[0];
+		if (!block) throw new Error("no live code block");
+		dispatch(composerCodeAction(state, block.pos, { kind: "language", language: "text" }));
+		const tag = source.indexOf("js");
+		expect(changes).toEqual([{ from: tag, to: tag + 4 }]);
+		const relabeled = readComposerDoc(state.doc).text;
+		const box = relabeled.indexOf("[ ]") + 1;
+		dispatch(toggleComposerTask(state, toDocPos(state.doc, box - 1)));
+		expect(readComposerDoc(state.doc).text).toBe(relabeled.replace("[ ]", "[x]"));
+		expect(changes.at(-1)).toEqual({ from: box, to: box + 1 });
+		expect(toTextOffset(state.doc, state.selection.from)).toBe(6);
+		expect(toTextOffset(state.doc, state.selection.to)).toBe(12);
 	});
 });

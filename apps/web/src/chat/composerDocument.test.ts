@@ -468,6 +468,23 @@ describe("chips", () => {
 		expect(view.state.doc.childCount).toBe(1);
 	});
 
+	test("a redo key with nothing to redo is still consumed, so the keymap never falls back to undo", () => {
+		const view = viewOf({ text: "", chips: [] });
+		type(view, "hello");
+		for (const key of ["Shift-Mod-z", "Mod-y"]) {
+			expect(press(view, key)).toBe(true);
+			expect(draftOf(view).text).toBe("hello");
+		}
+		expect(press(view, "Mod-z")).toBe(true);
+		expect(draftOf(view).text).toBe("");
+		expect(press(view, "Shift-Mod-z")).toBe(true);
+		expect(draftOf(view).text).toBe("hello");
+		expect(press(view, "Mod-z")).toBe(true);
+		expect(press(view, "Mod-z")).toBe(false);
+		expect(press(view, "Mod-y")).toBe(true);
+		expect(draftOf(view).text).toBe("hello");
+	});
+
 	test("Mod+Enter is consumed without adding a block now that the document holds several", () => {
 		const view = viewOf({ text: "ab", chips: [] }, 1);
 		expect(press(view, "Mod-Enter")).toBe(true);

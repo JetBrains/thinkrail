@@ -6,7 +6,7 @@ import {
 	TextSelection,
 	type Transaction,
 } from "@tiptap/pm/state";
-import { Transform } from "@tiptap/pm/transform";
+import { Mapping, StepMap, Transform } from "@tiptap/pm/transform";
 import type { ComposerChip } from "@/store";
 import { type ComposerDraft, editDraft } from "./composerDraft";
 import {
@@ -27,6 +27,7 @@ export const COMPOSER_CELL = "composerTableCell";
 export const COMPOSER_SYNTAX = "composerTableSyntax";
 export const COMPOSER_CODE = "composerCode";
 export const CODE_BLOCK_LIMIT = 32;
+const LINE_EDIT_STEPS = 64;
 
 export interface ComposerCodeBlock {
 	text: string;
@@ -453,6 +454,63 @@ function replaceDocument(tr: Transaction, next: PMNode): Transaction {
 
 export function replaceComposerDraft(tr: Transaction, draft: ComposerDraft): Transaction {
 	return replaceDocument(tr, composerContent(tr.doc.type.schema, draft));
+}
+
+export interface LineEdit {
+	at: number;
+	remove: number;
+	insert: string;
+}
+
+export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transaction {
+	const first = edits[0];
+	const last = edits.at(-1);
+	if (!first || !last) return tr;
+	const from = first.at;
+	const to = last.at + last.remove;
+	const $from = tr.doc.resolve(from);
+	if (edits.length <= LINE_EDIT_STEPS || !$from.sameParent(tr.doc.resolve(to))) {
+		for (const { at, remove, insert } of [...edits].reverse()) {
+			if (remove) tr.delete(at, at + remove);
+			if (insert) tr.insertText(insert, at);
+		}
+		return tr;
+	}
+	const { selection } = tr;
+	const schema = tr.doc.type.schema;
+	const nodes: PMNode[] = [];
+	const pieces: string[] = [];
+	const flush = () => {
+		const text = pieces.join("");
+		pieces.length = 0;
+		if (text) nodes.push(schema.text(text));
+	};
+	let pos = from;
+	let next = 0;
+	$from.parent.content.cut(from - $from.start(), to - $from.start()).forEach((node) => {
+		if (!node.isText) {
+			for (let edit = edits[next]; edit?.at === pos; edit = edits[++next]) pieces.push(edit.insert);
+			flush();
+			nodes.push(node);
+			pos += node.nodeSize;
+			return;
+		}
+		const text = node.text ?? "";
+		let cut = 0;
+		for (let edit = edits[next]; edit && edit.at <= pos + text.length; edit = edits[++next]) {
+			pieces.push(text.slice(cut, edit.at - pos), edit.insert);
+			cut = edit.at - pos + edit.remove;
+		}
+		pieces.push(text.slice(cut));
+		pos += text.length;
+	});
+	for (let edit = edits[next]; edit; edit = edits[++next]) pieces.push(edit.insert);
+	flush();
+	const mapping = new Mapping(
+		[...edits].reverse().map(({ at, remove, insert }) => new StepMap([at, remove, insert.length])),
+	);
+	tr.replaceWith(from, to, nodes);
+	return tr.setSelection(selection.map(tr.doc, mapping));
 }
 
 export function replaceComposerSource(

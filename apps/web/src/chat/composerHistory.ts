@@ -63,7 +63,34 @@ export function withComposerMeta<M>(state: EditorState, tr: Transaction, meta: M
 	return step ? tr.step(step) : tr;
 }
 
-type MetaEdit<M> = (meta: NonNullable<M>, before: PMNode, after: PMNode, head: number) => M;
+interface ComposerChange {
+	from: number;
+	to: number;
+}
+
+type MetaEdit<M> = (
+	meta: NonNullable<M>,
+	before: PMNode,
+	after: PMNode,
+	changed: ComposerChange,
+) => M;
+
+export function isMetaOnly(tr: Transaction): boolean {
+	return tr.steps.length > 0 && tr.steps.every((step) => step instanceof MetaStep);
+}
+
+function changedRange(transactions: readonly Transaction[]): ComposerChange | null {
+	let range: ComposerChange | null = null;
+	for (const tr of transactions) {
+		if (range) range = { from: tr.mapping.map(range.from, -1), to: tr.mapping.map(range.to, 1) };
+		const changed = tr.getMeta(COMPOSER_STRUCTURE) ? null : tr.changedRange();
+		if (changed)
+			range = range
+				? { from: Math.min(range.from, changed.from), to: Math.max(range.to, changed.to) }
+				: changed;
+	}
+	return range;
+}
 
 export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {
 	return new Plugin<MetaState>({
@@ -89,7 +116,9 @@ export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {
 			)
 				return null;
 			const meta = composerMeta<M>(after);
-			const next = meta == null ? meta : edit(meta, before.doc, after.doc, after.selection.from);
+			const head = after.selection.from;
+			const changed = changedRange(transactions) ?? { from: head, to: head };
+			const next = meta == null ? meta : edit(meta, before.doc, after.doc, changed);
 			if (next === meta && !metaState(after)?.navigated) return null;
 			const step = nextRevision(after, next);
 			return step && after.tr.step(step);

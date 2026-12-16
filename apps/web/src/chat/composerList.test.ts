@@ -4,8 +4,9 @@ import { redo, undo } from "@tiptap/pm/history";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { claimsEnter, type LiveKey, runLiveKey } from "./composerContext";
 import { composerExtensions, composerPlugins } from "./composerDocument";
+import type { ComposerDraft } from "./composerDraft";
 import { parseGfm } from "./composerGfm";
-import { inLiveList, toggleComposerTask } from "./composerList";
+import { indentList, inLiveList, toggleComposerTask } from "./composerList";
 import { composerContent, readComposerDoc, toDocPos, toTextOffset } from "./composerSource";
 import { setLiveMarkdown } from "./composerStructure";
 
@@ -13,8 +14,13 @@ const schema = getSchema(composerExtensions());
 
 type TestView = { state: EditorState; dispatch: (tr: Transaction) => void };
 
-function viewOf(text: string, caret = text.length, head = caret): TestView {
-	const doc = composerContent(schema, { text, chips: [] });
+function viewOf(
+	text: string,
+	caret = text.length,
+	head = caret,
+	chips: ComposerDraft["chips"] = [],
+): TestView {
+	const doc = composerContent(schema, { text, chips });
 	const view: TestView = {
 		state: EditorState.create({
 			doc,
@@ -114,6 +120,42 @@ describe("live list keys", () => {
 		expect(key(ordered, "Shift-Tab")).toBe(true);
 		expect(text(ordered)).toBe("1. a\n2. b\n3. c");
 	});
+
+	for (const count of [3, 200]) {
+		test(`indenting ${count} selected items keeps their chips, the selection's direction and offsets, and undoes as one step`, () => {
+			const source = Array.from({ length: count }, (_, i) =>
+				i === 1 ? "- see @a.md" : i === count - 1 ? `- [ ] last @b.md` : `- item ${i}`,
+			).join("\n");
+			const chips = (shift: (offset: number) => number) =>
+				[source.indexOf("@a.md"), source.indexOf("@b.md")].map((from) => ({
+					kind: "file" as const,
+					from: shift(from),
+					to: shift(from) + 5,
+				}));
+			const draft = { text: source, chips: chips((at) => at) };
+			const view = viewOf(source, source.length, 2, draft.chips);
+			const offsets = () => ({
+				anchor: toTextOffset(view.state.doc, view.state.selection.anchor),
+				head: toTextOffset(view.state.doc, view.state.selection.head),
+			});
+			const nested = source.replace(/^/gm, "  ");
+			const grown = (at: number) => at + 2 * source.slice(0, at).split("\n").length;
+			expect(indentList(view.state, 1)?.steps.length).toBe(count > 64 ? 1 : count);
+			expect(key(view, "Tab")).toBe(true);
+			expect(readComposerDoc(view.state.doc)).toEqual({ text: nested, chips: chips(grown) });
+			expect(offsets()).toEqual({ anchor: source.length + 2 * count, head: 4 });
+			undo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc)).toEqual(draft);
+			expect(offsets()).toEqual({ anchor: source.length, head: 2 });
+			redo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc)).toEqual({ text: nested, chips: chips(grown) });
+			expect(key(view, "Shift-Tab")).toBe(true);
+			expect(readComposerDoc(view.state.doc)).toEqual(draft);
+			expect(offsets()).toEqual({ anchor: source.length, head: 2 });
+			undo(view.state, view.dispatch);
+			expect(readComposerDoc(view.state.doc).text).toBe(nested);
+		});
+	}
 
 	test("each list key is one undo step and Escape releases Tab", () => {
 		const view = viewOf("- one");

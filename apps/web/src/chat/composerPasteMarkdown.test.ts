@@ -238,6 +238,29 @@ describe("choice", () => {
 		});
 	});
 
+	test("a table with a row span declines the HTML, so the aligned tabular text or the literal paste stands", () => {
+		const spanned = [
+			"<table><tr><th>Team</th><th>Owner</th></tr>",
+			'<tr><td rowspan="2">Tools</td><td>Ann</td></tr>',
+			"<tr><td>Bob</td></tr></table>",
+		].join("");
+		expect(htmlMarkdown(spanned)).toBeNull();
+		expect(htmlMarkdown(`<h1>Team</h1>${spanned}`)).toBeNull();
+		expect(pasteMarkdown(request("Team\tOwner\nTools\tAnn\n\tBob", spanned))).toEqual({
+			markdown: md("| Team | Owner |", "| - | - |", "| Tools | Ann |", "| | Bob |"),
+			open: true,
+			close: true,
+			table: true,
+		});
+		expect(pasteMarkdown(request("Team Owner\nTools Ann\nBob", spanned))).toBeNull();
+		for (const span of ['rowspan="1"', 'rowspan="x"', ""]) {
+			const plain = `<table><tr><th>A</th><th>B</th></tr><tr><td ${span}>1</td><td>2</td></tr></table>`;
+			expect(markdownOf(plain)).toBe(md("| A | B |", "| - | - |", "| 1 | 2 |"));
+		}
+		const open = '<table><tr><td rowspan="0">A</td><td>B</td></tr><tr><td>C</td></tr></table>';
+		expect(htmlMarkdown(open)).toBeNull();
+	});
+
 	test("a result says whether it starts or ends with a block, and whether that last block is a table, so the paste can be set apart from its line", () => {
 		const heading = pasteMarkdown(
 			request("Title\nBold text", "<h1>Title</h1><p><b>Bold</b> text</p>"),

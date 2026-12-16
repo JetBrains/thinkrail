@@ -9,6 +9,7 @@ import {
 	openSettingsSection,
 	openWorkspaceChat,
 	pressPlatformShortcut,
+	useLinuxKeyboard,
 } from "./fixtures/app";
 import {
 	composerSelection,
@@ -2117,6 +2118,139 @@ test("Select All formats a simple draft by key and toolbar, one undo step each",
 	await expect.poll(() => composerText(input)).toBe("*hello*");
 	await input.press("ControlOrMeta+z");
 	await expect.poll(() => composerText(input)).toBe("hello");
+});
+
+test("on a Linux keyboard, redo with nothing to redo leaves the draft, and undo and redo still step", async ({
+	page,
+}) => {
+	await useLinuxKeyboard(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("hello");
+	await input.press("Control+a");
+	await page.getByTestId("composer-format-em").click();
+	await expect.poll(() => composerText(input)).toBe("*hello*");
+	for (const redo of ["Control+Shift+z", "Control+Shift+Z", "Control+y"]) {
+		await input.press(redo);
+		await expect.poll(() => composerText(input)).toBe("*hello*");
+	}
+	await input.press("Control+z");
+	await expect.poll(() => composerText(input)).toBe("hello");
+	await input.press("Control+Shift+z");
+	await expect.poll(() => composerText(input)).toBe("*hello*");
+	await input.press("Control+Shift+z");
+	await expect.poll(() => composerText(input)).toBe("*hello*");
+	await input.press("Control+z");
+	await expect.poll(() => composerText(input)).toBe("hello");
+	await input.press("Control+y");
+	await expect.poll(() => composerText(input)).toBe("*hello*");
+});
+
+test("a paste right after dismissing a template's slots still offers code, until the next real edit", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill("/rename");
+	await expect(page.getByTestId("slash-command").first()).toContainText("/rename");
+	await input.press("Enter");
+	const hint = page.getByTestId("slot-hint");
+	await expect(hint).toBeVisible();
+	await input.press("Escape");
+	await expect(hint).toHaveCount(0);
+	const draft = await copy(input);
+	await setComposerSelection(input, draft.length);
+	await paste(input, "first\nsecond");
+	const bar = page.getByTestId("composer-paste-bar");
+	await expect(bar.getByTestId("composer-paste-code")).toBeVisible();
+	await page.keyboard.type("!");
+	await expect(bar).toHaveCount(0);
+	expect(await copy(input)).toBe(`${draft}first\nsecond!`);
+});
+
+test("cutting from a live cell into the next fenced block removes the code it carries", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const source = "| a | b |\n|---|---|\n| c | d |\n```js\nlog(123)\n```\nafter";
+	await paste(input, source);
+	await expect(input.locator("[data-composer-cell]")).toHaveCount(4);
+	const shown = await input.evaluate((root) => {
+		const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		let text = "";
+		for (let node = walker.nextNode(); node; node = walker.nextNode())
+			if (!node.parentElement?.closest('[contenteditable="false"]')) text += node.textContent;
+		return text;
+	});
+	await setComposerSelection(input, shown.indexOf("c |"), shown.indexOf("log(123)") + 8);
+	const from = source.indexOf("c |");
+	const to = source.indexOf("log(123)") + "log(123)".length;
+	expect(await clipboard(input, "cut")).toBe(source.slice(from, to));
+	expect(await copy(input)).toBe("| a | b |\n|---|---|\n|  |  |\n\n```\nafter");
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(source);
+});
+
+test("Paste as Markdown takes the aligned tab-separated text over HTML whose row span it cannot place", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await pasteRich(
+		input,
+		"Team\tOwner\nTools\tAnn\n\tBob",
+		'<table><tr><th>Team</th><th>Owner</th></tr><tr><td rowspan="2">Tools</td><td>Ann</td></tr><tr><td>Bob</td></tr></table>',
+	);
+	await page.getByTestId("composer-paste-bar").getByTestId("composer-paste-markdown").click();
+	await expect(input).toBeFocused();
+	expect(await copy(input)).toBe("| Team | Owner |\n| - | - |\n| Tools | Ann |\n| | Bob |");
+});
+
+test("Tab over a long selected code body indents every line in one undo step, keeping a folded paste and the selection's direction", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const lines = Array.from({ length: 300 }, (_, i) => `a(${i});`);
+	const body = lines.join("\n");
+	await paste(input, body);
+	await page.getByTestId("composer-paste-bar").getByTestId("composer-paste-code").click();
+	const source = `\`\`\`\n${body}\n\`\`\``;
+	await expect.poll(() => copy(input)).toBe(source);
+	await setComposerSelection(input, source.indexOf("a(150);"));
+	await paste(input, LOG);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	const draft = source.replace("a(150);", `${LOG}a(150);`);
+	expect(await copy(input)).toBe(draft);
+	const start = "```\n".length;
+	await setComposerSelection(input, start + body.length, start);
+	await input.press("Tab");
+	const indented = `\`\`\`\n${lines.map((line, i) => `  ${i === 150 ? LOG : ""}${line}`).join("\n")}\n\`\`\``;
+	await expect
+		.poll(() => composerSelection(input))
+		.toEqual({ start: start + 2, end: start + body.length + 2 * lines.length });
+	expect(
+		await input.evaluate(() => {
+			const selection = document.getSelection();
+			if (!selection?.anchorNode || !selection.focusNode) return null;
+			const order = selection.anchorNode.compareDocumentPosition(selection.focusNode);
+			return selection.anchorNode === selection.focusNode
+				? selection.focusOffset < selection.anchorOffset
+				: (order & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+		}),
+	).toBe(true);
+	expect(await copy(input)).toBe(indented);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(draft);
+	await input.press("ControlOrMeta+Shift+z");
+	expect(await copy(input)).toBe(indented);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
 });
 
 async function bareInput(input: Locator, inputType: string, init: Record<string, unknown> = {}) {

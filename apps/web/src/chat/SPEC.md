@@ -1590,6 +1590,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Composer document.** The chat alone hosts Tiptap 3 / ProseMirror: one mounted editor, one undo history.
+  The redo keys (`Shift-Mod-z`, `Mod-y`) are consumed even with nothing to redo: ProseMirror's keymap
+  retries a failed shifted letter without Shift, so a Ctrl+Shift+Z whose key reads `z` (Caps Lock, or
+  Playwright on Linux CI) ran undo (CI finding, 2026-12).
   The draft stays a plain string with chip ranges for pi, templates, history and extensions. Only an explicit `@` file pick or Artifacts mention collapses a path; directory picks
   keep completing. A plain clipboard paste over 10 lines **or** 1000 UTF-16 units after newline normalization
   collapses in place; converting a paste is explicit only (*Explicit paste conversion*). No disk write,
@@ -1669,7 +1672,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   with no wrapper, style or widget, and carets, arrow stops, word boundaries, selection, IME, copy and keys
   behave as in one text node. The browser re-measures and ProseMirror re-reads only the edited run instead
   of the whole text. Runs are plugin state mapped through edits, a run's start inclusive, so typing never
-  moves a seam; an edit re-tiles only between the nearest untouched seams, and only when a seam no longer
+  moves a seam; an edit's range is read in one pass over its step maps (`Transform.changedRange`), and it
+  re-tiles only between the nearest untouched seams, and only when a seam no longer
   follows a line feed or a run (or the untiled tail) grows past 64,000 positions; a block that shrinks back
   loses its runs. During an IME composition runs are only mapped, and the edited range is repaired once a
   transaction without the composition arrives (its structure pass). One line longer than a run stays one
@@ -1748,7 +1752,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     native path. The shortcut catalog lists the three table keys.
   - **Grid edits.** A selection that partly covers a live table clears only cell content: syntax, rows
     and the line breaks around the table stay — including the blank line ending it, so text after the
-    table never joins it as a row; text replacing it lands where the selection began. A table counts as
+    table never joins it as a row; text replacing it lands where the selection began. The selected
+    source outside the table — lines and a fenced block's text alike — goes with the cells, so a cut
+    from a cell into a code block no longer copies the code and leaves it in the draft. A table counts as
     covered when the selection reaches its first and last cells and extends past it on at least one
     side; its whole source is removed with the rest (a selection end snaps into a cell, so a first or
     final table could otherwise never be removed). Emptying a cell without a pipe on one side shows
@@ -1881,7 +1887,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     code, and a body line that only looks like a fence never closes. Shift+Enter stays a literal newline.
     On a body line, Tab inserts one unit at a caret or indents every touched non-blank line; Shift+Tab
     outdents touched lines by up to one unit and claims the key even when nothing moves. On a fence line
-    Tab falls through. The unit is a tab when body lines start with tabs, else the smallest body
+    Tab falls through. When more than 64 lines change (`editLines`, shared with the list keys), they
+    change in one replacement step that keeps their chips and maps the selection, direction included, as
+    per-line steps would; fewer keep a step per line, so applied token colors move with their text. *Rejected:* a
+    step per line at any size — every plugin then maps through thousands of steps and each step copies the
+    block's text, so Tab over 12,000 selected lines took seconds (review finding, 2026-12). The unit is a tab when body lines start with tabs, else the smallest body
     indentation (2–8 spaces), else the language default (Go a tab, Python four), else two spaces, judged
     from the body's first 4,000 units. The shortcut catalog lists the code keys.
   - **Wrap as code** (`wrapComposerCode` over the pure `fenceCodeDraft`, for selection and explicit paste
@@ -1985,7 +1995,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     the text after the caret into it; on an item with no content it clears the line's marker, ending the
     list, so the next Enter sends; with the caret before an item's content it adds a line break before
     the item. Tab indents the touched item lines to the content column of the item above at the same
-    depth (else by their own marker's width) and Shift+Tab outdents them to their parent's indentation,
+    depth (else by their own marker's width) and Shift+Tab outdents them to their parent's indentation
+    (one step past 64 changed lines, as for code keys),
     claiming the key even when nothing moves; Escape releases Tab. A thematic break, a heading or a
     fence line is never an item. Shift+Enter stays a literal newline; nothing is renumbered.
   - **Formatting** (`formatComposer`): bold `**`, italic `*`, strikethrough `~~`, inline code (a
@@ -2031,7 +2042,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     instead (no second fence), a shorter one gets no offer, and Markdown is never offered.
   - **Markdown** when the converter finds structure. HTML comes first: headings, emphasis, strike and inline
     code (also from Docs' inline styles, minus its `font-weight:normal` wrapper), http/https/mailto links,
-    nested and task lists, quotes, `<pre>` code, tables with `<br>` in cells, rules. Otherwise rectangular
+    nested and task lists, quotes, `<pre>` code, tables with `<br>` in cells, rules. A table with a row
+    span (`rowspan` other than 1) declines the whole HTML conversion: GFM rows have no spans, and
+    starting each row at column one put the next row's cells under the wrong headers, so the
+    clipboard's tab-separated text, aligned by its source, or the literal paste decides instead. Otherwise rectangular
     tab-separated rows (quoted cells, at least two rows and columns, not tab-indented code) become an
     escaped GFM table. Otherwise a folded paste that already is Markdown — the feed's GFM over its first
     16,000 units finds structure besides literal autolinks and indented code — is offered as itself. Never
@@ -2052,8 +2066,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     same-text one included), undo, ×, a reset (fresh state) or teardown — the view drops it and terminates
     an unfinished worker, so a stale conversion is never finished or applied. Settling drops the text and
     HTML references; no clipboard copy outlives the probe.
-  - The offer ends with the next document edit, a draft reset, unmount or ×; selection, structure passes
-    and Live Markdown switching keep it, and it works in both modes. A conversion is one undo step that
+  - The offer ends with the next document edit, a draft reset, unmount or ×; selection, structure passes,
+    Live Markdown switching and the metadata-only step a slot session appends after a navigation (no text
+    changes; `isMetaOnly`) keep it, and it works in both modes. A conversion is one undo step that
     replaces only the pasted range, a folded chip by its full literal text, and leaves the caret at the
     converted text's end (code: the body's end; a table: outside it, below; a Markdown result ending in a
     fenced block, such as a `<pre>`: that block's body end, so typing never turns the closing fence into an
@@ -2097,7 +2112,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     focuses the editor after that commit (a layout effect calling `view.focus()`), keeping its exact
     selection. Every other focus request into the composer — `Mod+L` and the palette, the transcript's way
     back, answering a question, Stop — also closes the preview first and lands through the editor's pending
-    selection, so no path calls `flushSync` or focuses a hidden field. The `data-expanded` measurement skips
+    selection, so no path calls `flushSync` or focuses a hidden field. The dictation chord is not one of
+    them: the hidden editor is no dictation fallback, so the chord passes through to the preview
+    ([[submodule-web-speech]]). The `data-expanded` measurement skips
     while the field is hidden.
   - **Expand field** is geometry only: `data-maximized` on the fieldset, and the parent rows in `ChatView`
     (and `ChatHeader` in newest-first) grow through `:has([data-maximized=true])` while the transcript
@@ -2552,9 +2569,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   "foo … bar" to "foo … foo". `Escape` ends the session
   (`setSlots(null)`), leaving the text as-is. A genuine text edit (an editor text transaction — never a
   programmatic `onChange(text)` call; those end the session outright instead, since none of
-  `pickMention`/`pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) diffs the old/new value
-  around the post-edit `selectionStart` (a common-prefix/suffix scan) into `(editStart, removedLen,
-  insertedLen)`, re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
+  `pickMention`/`pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) takes
+  `(editStart, removedLen, insertedLen)` from the range its transactions changed (their step maps, in
+  text offsets), never from the caret: a code block's language picker edits away from the selection
+  the slot keeps, and the caret-anchored diff it replaced stretched that slot over everything up to the
+  edit, so send mirrored the fence into its sibling (review finding, 2026-12).
+  It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range
   set. On send, `submit()` runs the same group-mirroring pass over **every user-edited slot**, not just

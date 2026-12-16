@@ -390,10 +390,15 @@ function intoGap(dir: "right" | "down"): (view: ComposerViewLike) => boolean {
 	};
 }
 
+function claimRedo({ state, dispatch }: ComposerViewLike): boolean {
+	redo(state, dispatch);
+	return true;
+}
+
 export const composerKeyBindings: Readonly<Record<string, (view: ComposerViewLike) => boolean>> = {
 	"Mod-z": ({ state, dispatch }) => undo(state, dispatch),
-	"Shift-Mod-z": ({ state, dispatch }) => redo(state, dispatch),
-	"Mod-y": ({ state, dispatch }) => redo(state, dispatch),
+	"Shift-Mod-z": claimRedo,
+	"Mod-y": claimRedo,
 	"Mod-a": ({ state, dispatch }) => selectAll(state, dispatch),
 	Enter: insertNewline,
 	"Shift-Enter": insertNewline,

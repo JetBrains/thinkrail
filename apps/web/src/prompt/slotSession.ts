@@ -222,9 +222,16 @@ export interface TemplateSlotSessionTransition {
 function diffValues(
 	oldValue: string,
 	newValue: string,
-	newCaret: number,
+	edit: number | { start: number; end: number },
 ): { editStart: number; removedLen: number; insertedLen: number } {
-	const maxPrefix = Math.min(newCaret, oldValue.length, newValue.length);
+	if (typeof edit !== "number") {
+		const tail = newValue.length - edit.end;
+		const removedLen = oldValue.length - tail - edit.start;
+		if (edit.start >= 0 && edit.start <= edit.end && tail >= 0 && removedLen >= 0)
+			return { editStart: edit.start, removedLen, insertedLen: edit.end - edit.start };
+		return diffValues(oldValue, newValue, edit.end);
+	}
+	const maxPrefix = Math.min(edit, oldValue.length, newValue.length);
 	let prefix = 0;
 	while (prefix < maxPrefix && oldValue[prefix] === newValue[prefix]) prefix++;
 
@@ -262,10 +269,10 @@ export function beginTemplateSlotSession(parsed: ParsedTemplate): TemplateSlotSe
 export function applyTemplateSlotEdit(
 	oldValue: string,
 	newValue: string,
-	newCaret: number,
+	edit: number | { start: number; end: number },
 	session: TemplateSlotSessionState,
 ): TemplateSlotSessionState | null {
-	const { editStart, removedLen, insertedLen } = diffValues(oldValue, newValue, newCaret);
+	const { editStart, removedLen, insertedLen } = diffValues(oldValue, newValue, edit);
 	if (editStart === 0 && removedLen === oldValue.length) return null;
 
 	const editEnd = editStart + removedLen;

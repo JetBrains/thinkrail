@@ -144,6 +144,38 @@ test.describe("prompt templates in the composer", () => {
 		}
 	});
 
+	test("a code language changed while the first slot is selected keeps both slots exact, so send strips their markers", async ({
+		page,
+	}) => {
+		const file = join(E2E_PI_AGENT_DIR, "prompts", "fenced.md");
+		writeFileSync(
+			file,
+			`---\ndescription: Slots around a fenced block\nargument-hint: "[name]"\n---\nCheck $1 here\n\`\`\`js\nlog(123)\n\`\`\`\n- [ ] keep\nPlease review $1.\n`,
+		);
+		try {
+			await openWorkspaceChat(page);
+			const input = page.getByTestId("chat-input");
+			await input.fill("/fenced");
+			await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+			const hint = page.getByTestId("slot-hint");
+			await expect(hint).toContainText("slot 1/2");
+			const picked = await readSelection(input);
+			expect(picked).toMatchObject({ start: 6, end: 12 });
+			await input.getByTestId("composer-code-language").click();
+			await page.getByRole("menuitemradio", { name: "Plain text" }).click();
+			await expect(input).toBeFocused();
+			await expect(input.getByTestId("composer-code-language")).toHaveText("text");
+			await expect(hint).toContainText("slot 1/2");
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(
+				page,
+				"Check here\n```text\nlog(123)\n```\n- [ ] keep\nPlease review .",
+			);
+		} finally {
+			rmSync(file, { force: true });
+		}
+	});
+
 	test("typing after ArrowRight-collapsing the marker selection is never deleted by the send", async ({
 		page,
 	}) => {

@@ -11,6 +11,7 @@ import type { ComposerChip } from "@/store";
 import { type ComposerDraft, editDraft } from "./composerDraft";
 import {
 	COMPOSER_CELL,
+	COMPOSER_CODE,
 	COMPOSER_LINE,
 	COMPOSER_ROW,
 	COMPOSER_SYNTAX,
@@ -559,7 +560,7 @@ export function liveGridReplace(
 		const contentEnd = pos + node.nodeSize - 1;
 		let start = Math.max(from, pos + 1);
 		const end = Math.min(to, contentEnd);
-		if (node.type.name === COMPOSER_LINE) {
+		if (node.type.name === COMPOSER_LINE || node.type.name === COMPOSER_CODE) {
 			const ending = kept?.index === index - 1 && start === pos + 1 && end < contentEnd;
 			if (ending && node.firstChild?.text?.startsWith("\n")) start++;
 			extend(start, end);

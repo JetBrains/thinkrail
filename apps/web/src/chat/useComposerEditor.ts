@@ -76,7 +76,12 @@ export interface ComposerCodeHeader {
 interface EditorProps<M> {
 	draft: ComposerDraft;
 	meta: M;
-	editMeta: (meta: NonNullable<M>, before: ComposerDraft, after: ComposerDraft, caret: number) => M;
+	editMeta: (
+		meta: NonNullable<M>,
+		before: ComposerDraft,
+		after: ComposerDraft,
+		changed: { start: number; end: number },
+	) => M;
 	attributes: Record<string, string>;
 	highlights: readonly ComposerHighlight[];
 	readOnly: boolean;
@@ -247,13 +252,11 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			element: host.current,
 			extensions: [
 				...composerExtensions(),
-				composerMetaHistory<M>((meta, before, after, head) =>
-					current.current.editMeta(
-						meta,
-						readComposerDoc(before),
-						readComposerDoc(after),
-						toTextOffset(after, head),
-					),
+				composerMetaHistory<M>((meta, before, after, changed) =>
+					current.current.editMeta(meta, readComposerDoc(before), readComposerDoc(after), {
+						start: toTextOffset(after, changed.from),
+						end: toTextOffset(after, changed.to),
+					}),
 				),
 			],
 			...COMPOSER_EDITOR_OPTIONS,

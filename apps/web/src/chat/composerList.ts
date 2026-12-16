@@ -3,6 +3,8 @@ import { AllSelection, type EditorState, TextSelection, type Transaction } from 
 import { CHIP_PLACEHOLDER } from "./composerFence";
 import {
 	COMPOSER_LINE,
+	editLines,
+	type LineEdit,
 	replaceComposerSource,
 	selectionWithinTextblock,
 	toTextOffset,
@@ -221,8 +223,8 @@ export function indentList(state: EditorState, dir: 1 | -1): Transaction | null 
 	const context = listContext(state);
 	if (!context) return null;
 	const { text, base } = context;
-	const tr = state.tr;
-	for (const item of itemsTouched(state, context).reverse()) {
+	const edits: LineEdit[] = [];
+	for (const item of itemsTouched(state, context)) {
 		const at = base + item.start + item.prefix.length;
 		if (dir > 0) {
 			const sibling = nearestItem(
@@ -231,14 +233,14 @@ export function indentList(state: EditorState, dir: 1 | -1): Transaction | null 
 				(other) => other.indent.length === item.indent.length,
 			);
 			const unit = (sibling ?? item).marker.length + ((sibling ?? item).spacing.length || 1);
-			tr.insertText(" ".repeat(unit), at);
+			edits.push({ at, remove: 0, insert: " ".repeat(unit) });
 			continue;
 		}
 		const parent = nearestItem(text, item, (other) => other.indent.length < item.indent.length);
 		const remove = item.indent.length - (parent?.indent.length ?? 0);
-		if (remove > 0) tr.delete(at, at + remove);
+		if (remove > 0) edits.push({ at, remove, insert: "" });
 	}
-	return tr.scrollIntoView();
+	return editLines(state.tr, edits).scrollIntoView();
 }
 
 export function toggleComposerTask(state: EditorState, pos: number): Transaction | null {
