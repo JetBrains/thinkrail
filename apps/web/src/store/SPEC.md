@@ -148,9 +148,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   (`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`, v148) record the last completed welcome's verdicts rather
   than clearing during a transient disconnect, so reconnect cannot remount the rail and discard an in-place
   rename; a later older welcome turns them off authoritatively. On a v148+ host, rules in order are: a row
-  with an agent actively working (`selectWorkspaceSettleBlocked`: contracts' `isSessionActivelyWorking` —
-  `execution === "running"` without `needsInput`, or `backgroundWork`, so a live `ask_user_question` paused
-  on user input without background work is not actively working), any row with an unread completion
+  with an agent actively working (`selectWorkspaceSettleBlocked` uses contracts' `isSessionActivelyWorking`,
+  so a running approval dialog blocks Settle but a paused `ask_user_question` without background work
+  does not), any row with an unread completion
   (`completionUnread: true` — v148+ `workspace.settle` clears unread before persisting the override, while
   keeping this check above `settledOverride` ensures persisted v147 settled+unread rows never vanish silently
   after an upgrade), or the Default workspace, is live;

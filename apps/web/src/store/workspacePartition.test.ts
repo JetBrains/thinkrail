@@ -139,6 +139,32 @@ describe("selectWorkspaceSettledReason", () => {
 		).toBeNull();
 	});
 
+	test("a running approval dialog blocks Settle and keeps an overridden workspace visible", () => {
+		const workspace = ws("busy", { settledOverride: "settled" });
+		const state = {
+			...base,
+			workspaces: { p1: [workspace] },
+			sessionStateByWorkspace: session(workspace.id, {
+				execution: "running",
+				needsInput: {
+					interactionId: "dialog:clone",
+					kind: "dialog",
+					request: {
+						id: "clone",
+						sessionId: "s1",
+						kind: "confirm",
+						title: "Clone project?",
+						message: "Approve clone",
+					},
+				},
+			}),
+		};
+		expect(selectWorkspaceSettleBlocked(state, workspace.id)).toBe(true);
+		expect(selectWorkspaceSettledReason(state, workspace, NOW)).toBeNull();
+		expect(selectProjectIsRunning(state, "p1")).toBe(true);
+		expect(selectProjectNeedsAttention(state, "p1")).toBe(true);
+	});
+
 	test("manual settle overrides unread completions and unanswered questions, while auto-settle stays blocked", () => {
 		const idle = { lastActiveAt: NOW - 30 * DAY };
 		const parked = { ...idle, settledOverride: "settled" as const };

@@ -104,7 +104,8 @@ export function isSessionWorking(state: SessionState): boolean {
 
 export function isSessionActivelyWorking(state: SessionState): boolean {
 	return (
-		(state.execution === "running" && state.needsInput === null) || state.backgroundWork === true
+		(state.execution === "running" && state.needsInput?.kind !== "tool-response") ||
+		state.backgroundWork === true
 	);
 }
 
