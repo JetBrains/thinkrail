@@ -6,6 +6,7 @@ import { cn } from "./utils";
 
 export type ButtonVariant = "primary" | "soft-primary" | "outline" | "ghost" | "destructive";
 export type ButtonSize = "s" | "m" | "l";
+type ButtonScale = ButtonSize | "xs";
 export type ButtonTone = "warning" | "danger";
 export type ButtonIcon = React.ElementType<{
 	className?: string | undefined;
@@ -14,7 +15,7 @@ export type ButtonIcon = React.ElementType<{
 
 const variantClasses = cva(
 	[
-		"relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-sm border tr-text-button",
+		"relative inline-flex select-none items-center justify-center whitespace-nowrap rounded-sm border",
 		"transition-colors focus-visible:focus-ring",
 		"button-disabled:pointer-events-none data-[loading=true]:cursor-progress",
 		"[&_svg]:pointer-events-none [&_svg]:shrink-0",
@@ -36,9 +37,10 @@ const variantClasses = cva(
 					"border-transparent bg-control-destructive-bg text-control-destructive-text hover:bg-control-destructive-bg-hovered button-disabled:bg-control-destructive-disabled-bg button-disabled:text-control-destructive-disabled-text active:bg-control-destructive-bg-hovered",
 			},
 			size: {
-				s: "[&_svg]:size-14",
-				m: "[&_svg]:size-16",
-				l: "[&_svg]:size-20",
+				xs: "tr-text-metadata [&_svg]:size-12",
+				s: "tr-text-button [&_svg]:size-14",
+				m: "tr-text-button [&_svg]:size-16",
+				l: "tr-text-button [&_svg]:size-20",
 			},
 			shape: {
 				text: "",
@@ -51,6 +53,7 @@ const variantClasses = cva(
 			},
 		},
 		compoundVariants: [
+			{ shape: "text", size: "xs", className: "h-20 gap-4 px-4" },
 			{ shape: "text", size: "s", className: "h-20 gap-4 px-4" },
 			{ shape: "text", size: "m", className: "h-24 gap-4 px-8" },
 			{ shape: "text", size: "l", className: "h-32 gap-6 px-12" },
@@ -100,17 +103,19 @@ function SpinningIcon({ icon: Icon, size }: { icon: ButtonIcon; size: ButtonSize
 	);
 }
 
-export function buttonDataAttributes({
+interface DataAttributeOptions<Size> {
+	variant: ButtonVariant;
+	size: Size;
+	iconOnly?: boolean;
+	selected?: boolean;
+}
+
+function dataAttributes({
 	variant,
 	size,
 	iconOnly = false,
 	selected = false,
-}: {
-	variant: ButtonVariant;
-	size: ButtonSize;
-	iconOnly?: boolean;
-	selected?: boolean;
-}) {
+}: DataAttributeOptions<ButtonScale>) {
 	return {
 		"data-slot": "button",
 		"data-variant": variant,
@@ -118,6 +123,10 @@ export function buttonDataAttributes({
 		"data-icon-only": iconOnly ? "" : undefined,
 		"data-selected": selected ? true : undefined,
 	} as const;
+}
+
+export function buttonDataAttributes(options: DataAttributeOptions<ButtonSize>) {
+	return dataAttributes(options);
 }
 
 export function withIconClass(Icon: ButtonIcon, extra: string): ButtonIcon {
@@ -275,6 +284,51 @@ export function Button({
 	);
 }
 
+export type InlineButtonProps = Omit<
+	ButtonProps,
+	"variant" | "size" | "tone" | "loading" | "spinIcon"
+>;
+
+export function InlineButton({
+	className,
+	iconLeft: IconLeft,
+	iconRight: IconRight,
+	selected,
+	tooltip,
+	tooltipShortcut,
+	tooltipSide,
+	tooltipAlign,
+	wrapTrigger,
+	type = "button",
+	children,
+	ref,
+	...props
+}: InlineButtonProps) {
+	const button = (
+		<button
+			ref={ref}
+			type={type}
+			{...dataAttributes({ variant: "ghost", size: "xs" })}
+			className={cn(variantClasses({ variant: "ghost", size: "xs", shape: "text" }), className)}
+			{...props}
+			{...stateProps(props, selected, false, tooltip, props["aria-label"] ?? children)}
+		>
+			{IconLeft ? <IconLeft aria-hidden /> : null}
+			{children}
+			{IconRight ? <IconRight aria-hidden /> : null}
+		</button>
+	);
+	if (tooltip === undefined) return button;
+	return withTooltip(
+		button,
+		tooltip,
+		tooltipShortcut,
+		tooltipSide,
+		tooltipAlign,
+		wrapTrigger ?? props.disabled === true,
+	);
+}
+
 export interface IconButtonProps
 	extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label" | "title">,
 		SharedProps,
@@ -330,6 +384,10 @@ export function IconButton({
 	);
 }
 
-export function buttonVariants(options?: Parameters<typeof variantClasses>[0]): string {
+export function buttonVariants(
+	options?: NonNullable<Parameters<typeof variantClasses>[0]> & {
+		size?: ButtonSize | null | undefined;
+	},
+): string {
 	return cn(variantClasses(options));
 }

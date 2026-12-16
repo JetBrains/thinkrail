@@ -152,7 +152,7 @@ function WorkingFiles({
 		>
 			<div className="flex h-panel-row items-center pl-4">
 				<Button
-					variant="soft-primary"
+					variant="ghost"
 					size="s"
 					iconLeft={RiToolsLine}
 					iconRight={open ? ChevronDown : ChevronRight}

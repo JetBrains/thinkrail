@@ -276,7 +276,7 @@ pulled) for the transcript: chevron · kind glyph with status dot · an optional
 received" / "Agent replies after your next message") · `Background` / `Subagent` · name · state · run time (the same coarse
 `formatElapsed` a finished roster row shows) · exit badge (commands) · optional parent-supplied `metaLead`
 node (the subagent's model label) and `meta` text ·
-a one-line teaser · an optional open action ("Open log" / "Transcript"). The command teaser is the
+a one-line teaser · an optional open action ("Open log" / "Transcript", an `InlineButton`). The command teaser is the
 excerpt's last non-empty line with ANSI CSI sequences removed; a subagent teaser comes from the parent,
 which owns the report text. The teaser hides while expanded, gives way first at narrow widths, and keeps
 the code face for command output. The row is **controlled**: `expanded`, `onToggle` and `toggleRef` come

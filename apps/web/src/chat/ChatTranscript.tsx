@@ -643,8 +643,8 @@ const ChatTranscript = forwardRef<
 	const onReveal = useCallback(
 		(tool: DividerReveal) => {
 			const store = useAppStore.getState();
-			if (tool === "changes") store.revealChanges(workspaceId);
-			else store.requestToolView(workspaceId, tool);
+			if (tool === "changes") store.revealChanges(workspaceId, { focus: false });
+			else store.requestToolView(workspaceId, tool, { focus: false });
 		},
 		[workspaceId],
 	);

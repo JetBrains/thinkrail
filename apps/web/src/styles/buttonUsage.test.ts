@@ -52,7 +52,7 @@ describe("button system adoption", () => {
 		const bad: string[] = [];
 		for (const f of FILES) {
 			const src = code(f);
-			for (const tag of ["Button", "IconButton"])
+			for (const tag of ["Button", "IconButton", "InlineButton"])
 				for (const t of openingTags(src, tag))
 					if (legacy.test(t.text)) bad.push(`${designSourceLabel(f)}:${t.line}`);
 			for (const m of src.matchAll(/buttonVariants\(\{[^}]*\}\)/g))
@@ -67,7 +67,7 @@ describe("button system adoption", () => {
 		for (const f of FILES) {
 			if (f.endsWith(BUTTON_SOURCE)) continue;
 			const src = code(f);
-			for (const tag of ["Button", "IconButton"])
+			for (const tag of ["Button", "IconButton", "InlineButton"])
 				for (const t of openingTags(src, tag)) {
 					const skins = classText(t.text, src)
 						.split(/\s+/)

@@ -3010,8 +3010,7 @@ own section. The kebab menu (`plan-menu`, a
   picked, shown or linked; an unmarked document is a working file — — results grouped by their folder, nested under
   the nearest folder that holds results itself (sibling groups with no common result folder share one
   for their top folder), collapsed and newest first, each group row reading "N results · M groups"; a
-  working file folds under the nearest group as one soft-primary **"N working files"** chip (the chat
-  divider's chip, a tree toggle) that expands a Tree of them relative to the group, and working files of no
+  working file folds under the nearest group as one **"N working files"** chip (a `ghost s` tree toggle) that expands a Tree of them relative to the group, and working files of no
   group sit under one chip at the bottom. A result row is the Tree's file row (`ArtifactFileRow`) whose
   hover title says why it counts (picked, shown in the chat, linked in the reply, a document) and whose
   user's pick carries a ★ picked badge and an accent stripe. Grouping lives on the web because it depends
@@ -3060,24 +3059,24 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that
   only reveals a tool therefore needs no fabricated path or fixed-right-panel assumption.
-  `ChangesPanel` watches `changesRequest` (set by a chat turn-divider's "files changed" chip),
+  `ChangesPanel` watches `changesRequest` (set by a row of a chat turn-divider's "files changed" list),
   **highlights** the requested file's row (resolved with `matchesWorktreePath` against `git.status`) **and
   opens the review tab at that file** in the destination center group's **preview slot** (a request with
   `path: null` opens the tab without a reveal and without waiting for the panel's own `git.status`, so a
   just-mounted panel's fallback off a pruned turn cannot redirect it; a request carrying a scope opens that
   scope's tab) — the
-  chip/list-row click *is* the user's explicit ask to see
-  that change, so stopping at a highlight read as broken, and following a chip is browsing, same as clicking
-  the row it points at, so it reuses the slot rather than accumulating a kept tab per chip. A path no longer
+  list-row click *is* the user's explicit ask to see
+  that change, so stopping at a highlight read as broken, and following a divider row is browsing, same as
+  clicking the Changes row it points at, so it reuses the slot rather than accumulating a kept tab per row. A path no longer
   in the current diff (a round from days ago) degrades to highlight-only: there is no diff to show. **So does
   a deep link the user has already navigated past** — this open is the one that *cannot* mark its own
-  navigation when it happens, because the path is only resolvable once `git.status` lands and the chip is
-  normally what reveals this view (a fresh mount, a full round trip). The destination group id and local
+  navigation when it happens, because the path is only resolvable once `git.status` lands and the divider
+  link may be what mounts this view (a fresh mount, a full round trip). The destination group id and local
   navigation clock stamped at the click are what it compares against, so a tab the user picked while
   the list was loading is the later navigation and keeps focus. The
   intent is **consumed** (`clearChangesRequest`) once handled — it opens a center resource, so a git-status
-  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (the "N specs"
-  chip) and **opens the rendered spec**, likewise in the destination group's preview slot
+  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (a row of the
+  "N specs" list) and **opens the rendered spec**, likewise in the destination group's preview slot
   (`openFileInTab`, which canonicalizes the reported path — pi may report it absolute or `./`-prefixed — to
   the worktree-relative **tab identity**, so a deep link can never open a second tab for a file already open
   under its relative path; that lives in the choke point, not in each caller, and it means a spec created
@@ -3089,8 +3088,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   replaying it on a remount or a graph refetch would yank the user's tab back mid-edit. Two intents, two
   effects: a spec chip must never land in the git-derived Changes view, which structurally cannot show a
   gitignored `.thinkrail/context/` scratch spec — the empty-Changes bug that motivated the split.
-  Both intents carry **exactly one path**: a round that wrote several artifacts resolves the ambiguity in the
-  chat (the chip expands into a list there — see chat/SPEC.md), so no panel ever has to mark a *set*. That is
+  Both intents carry **exactly one path**: a divider chip only expands the round's list in the chat and
+  reveals its tool without focusing it (`focus: false`), even for one artifact, and a row of that list sets
+  the intent (see chat/SPEC.md), so no panel ever has to mark a *set*. That is
   deliberate — a second, round-scoped marking vocabulary over these workspace-scoped trees would reintroduce
   the two-rows-read-as-selected ambiguity the single-selection rule above exists to prevent.
 - **The diff scope is chosen in the Changes header, and enters the tab's identity.** Two header controls say
