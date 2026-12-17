@@ -209,3 +209,85 @@ body {
 		}
 	}
 }
+
+.chat-prompt-area .prompt-area-editor {
+	outline: none;
+}
+.chat-prompt-area .prompt-area-chip {
+	display: inline-block;
+	max-width: 100%;
+	margin: 0 var(--space-2);
+	padding: 0 var(--space-4);
+	overflow: hidden;
+	border-radius: var(--radius-xs);
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+	white-space: nowrap;
+	cursor: default;
+	user-select: none;
+}
+.chat-prompt-area .prompt-area-editor a {
+	color: var(--text-link);
+	text-decoration: underline;
+}
+.chat-prompt-area .prompt-area-md-marker {
+	color: var(--text-muted);
+}
+.chat-prompt-area [data-md] > .font-bold {
+	font-weight: var(--tr-font-weight-semibold);
+}
+.chat-prompt-area [data-md] > .italic {
+	font-style: italic;
+}
+.chat-prompt-area .prompt-area-md-heading-text {
+	font-weight: var(--tr-font-weight-semibold);
+}
+.chat-prompt-area [data-md-heading="1"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s20);
+}
+.chat-prompt-area [data-md-heading="2"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s18);
+}
+.chat-prompt-area [data-md-heading="3"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s16);
+}
+.chat-prompt-area .prompt-area-list-indent {
+	display: inline-block;
+	white-space: pre;
+}
+.chat-prompt-area > [role="listbox"] {
+	min-width: 240px;
+	overflow-y: auto;
+	padding: var(--space-4);
+	border: 1px solid var(--border-default);
+	border-radius: var(--radius-md);
+	background-color: var(--container-elevated-bg);
+	box-shadow: var(--shadow-md);
+}
+.chat-prompt-area > [role="listbox"]:not(:has(button)) {
+	display: none;
+}
+.chat-prompt-area > [role="listbox"] > button {
+	display: flex;
+	width: 100%;
+	min-height: var(--menu-row-height);
+	align-items: center;
+	gap: var(--space-8);
+	padding: 0 var(--space-8);
+	border-radius: var(--radius-sm);
+	color: var(--text-muted);
+	text-align: left;
+}
+.chat-prompt-area > [role="listbox"] > button:hover,
+.chat-prompt-area > [role="listbox"] > button[aria-selected="true"] {
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+}
+.chat-prompt-area > [role="listbox"] > button > div {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

@@ -275,8 +275,6 @@ export default function ChatView({
 		enabled: sessionExists,
 	});
 
-	const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-	const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
 	const [slashActive, setSlashActive] = useState(false);
 	const [templates, setTemplates] = useState<TemplateInfo[]>([]);
 	const [templatesEmpty, setTemplatesEmpty] = useState(false);
@@ -476,36 +474,22 @@ export default function ChatView({
 		[canRenameChat, commands, t, templates],
 	);
 
-	useEffect(() => {
-		if (mentionQuery === null) {
-			setMentionCandidates([]);
-			return;
-		}
-		const { dir, prefix } = mentionLookup(mentionQuery);
-		let cancelled = false;
-		const timer = setTimeout(() => {
-			getTransport()
-				.request("fs.readDir", { workspaceId, path: dir })
-				.then((nodes) => {
-					if (cancelled) return;
-					setMentionCandidates(
-						nodes
-							.filter((n) => n.name.toLowerCase().startsWith(prefix))
-							.slice(0, 12)
-							.map((n) => ({ path: n.path, name: n.name, kind: n.kind })),
-					);
-				})
-				.catch(() => {
-					if (!cancelled) setMentionCandidates([]);
-				});
-		}, 120);
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
-	}, [mentionQuery, workspaceId]);
-
-	const onMentionQuery = useCallback((q: string | null) => setMentionQuery(q), []);
+	const searchMentions = useCallback(
+		async (query: string, signal: AbortSignal): Promise<MentionCandidate[]> => {
+			const { dir, prefix } = mentionLookup(query);
+			try {
+				const nodes = await getTransport().request("fs.readDir", { workspaceId, path: dir });
+				if (signal.aborted) return [];
+				return nodes
+					.filter((n) => n.name.toLowerCase().startsWith(prefix))
+					.slice(0, 12)
+					.map((n) => ({ path: n.path, name: n.name, kind: n.kind }));
+			} catch {
+				return [];
+			}
+		},
+		[workspaceId],
+	);
 
 	const liveRuntime = () => useAppStore.getState().sessions[sessionId];
 	const pairSelection = useRef(0);
@@ -931,7 +915,7 @@ export default function ChatView({
 			growthLimit={composerGrowthLimit}
 			commands={mergedCommands}
 			templatePending={templatePending}
-			mentionCandidates={mentionCandidates}
+			searchMentions={searchMentions}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -939,7 +923,6 @@ export default function ChatView({
 			currentModel={currentModel}
 			thinkingLevel={thinkingLevel}
 			modelPreferences={modelPreferences}
-			onMentionQuery={onMentionQuery}
 			onSlashActive={setSlashActive}
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}
