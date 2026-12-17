@@ -207,6 +207,50 @@ test.describe("prompt templates in the composer", () => {
 		await expect(hint).not.toBeVisible();
 	});
 
+	test("the docked toolbar keeps inline formatting in a slot session but disables Code block, whose whole-draft rewrite would collapse the slots; the preview and the send carry the value", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.fill("/rev");
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		const hint = page.getByTestId("slot-hint");
+		await expect(hint).toContainText("slot 1/2");
+		const codeBlock = page.getByTestId("composer-format-codeBlock");
+		const bold = page.getByTestId("composer-format-strong");
+		await expect(page.getByTestId("composer-format-bar")).toBeVisible();
+		await expect(codeBlock).toBeDisabled();
+		await expect(bold).toBeEnabled();
+
+		await bold.click();
+		await expect(input).toBeFocused();
+		await expect(hint).toContainText("slot 1/2");
+		await page.keyboard.type("watcher.ts");
+		await expectComposerText(
+			input,
+			/^Review \*\*watcher\.ts\*\* for issues, focusing on src\/\.\s*$/,
+		);
+		await selectTexts(input, "Review", " for");
+		await expect(codeBlock).toBeDisabled();
+		await input.press("Tab");
+		await expect(hint).toContainText("slot 2/2");
+		await expect(codeBlock).toBeDisabled();
+
+		await page.getByTestId("composer-preview-toggle").click();
+		await expect(page.getByTestId("composer-preview-text")).toHaveText(
+			"Review **watcher.ts** for issues, focusing on src/.",
+		);
+		await page.keyboard.press("Escape");
+		await expect(input).toBeFocused();
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "Review **watcher.ts** for issues, focusing on src/.");
+		await expect(hint).not.toBeVisible();
+
+		await input.fill("first\nsecond");
+		await setComposerSelection(input, 0, "first\nsecond".length);
+		await expect(codeBlock).toBeEnabled();
+	});
+
 	test("a template file added outside the app appears on the next menu open", async ({ page }) => {
 		await openWorkspaceChat(page);
 		const input = page.getByTestId("chat-input");
@@ -245,7 +289,9 @@ test.describe("prompt templates in the composer", () => {
 			const hint = page.getByTestId("slot-hint");
 			await expect(hint).toContainText("slot 1/2");
 			await expect(input.locator("[data-composer-table]")).toHaveAttribute("role", "table");
-			await expect(page.getByTestId("composer-table-bar")).toHaveCount(0);
+			const tableActions = page.getByTestId("composer-table-bar").getByRole("button");
+			await expect(tableActions).toHaveCount(9);
+			for (const action of await tableActions.all()) await expect(action).toBeDisabled();
 			const first = await readSelection(input);
 			expect(first.value.slice(first.start, first.end)).toBe("⟨case⟩");
 			await page.keyboard.type("login");

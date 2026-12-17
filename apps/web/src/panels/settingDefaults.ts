@@ -110,6 +110,7 @@ const CLIENT_RESETS: Record<ClientPreferenceKey, (state: StoreState) => void> = 
 	composerCollapse: (state) => state.setComposerCollapse(CLIENT_DEFAULTS.composerCollapse),
 	composerLiveMarkdown: (state) =>
 		state.setComposerLiveMarkdown(CLIENT_DEFAULTS.composerLiveMarkdown),
+	composerToolbar: (state) => state.setComposerToolbar(CLIENT_DEFAULTS.composerToolbar),
 	resourcesCardPinned: (state) => state.setResourcesCardPinned(CLIENT_DEFAULTS.resourcesCardPinned),
 	resourcesCardEdge: (state) => state.setResourcesCardEdge(CLIENT_DEFAULTS.resourcesCardEdge),
 	chatMessageOrder: (state) => state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder),

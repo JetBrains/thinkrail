@@ -14,7 +14,7 @@ import { useT } from "@thinkrail/locales/react";
 import { type ButtonIcon, IconButton } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
-import { FLOATING_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
+import { DOCKED_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
 import {
 	type ComposerTableAction,
 	type ComposerTableFocus,
@@ -53,23 +53,35 @@ const ALIGNED: Partial<Record<ComposerTableAction, ComposerTableFocus["align"]>>
 
 export function ComposerTableBar({
 	focus,
+	disabled,
 	onAction,
 	className,
 }: {
 	focus: ComposerTableFocus;
+	disabled: boolean;
 	onAction: (action: ComposerTableAction) => void;
 	className?: string;
 }) {
 	const t = useT();
+	const label = t("chat.composer.table.label");
 	return (
 		<Toolbar
 			data-testid="composer-table-bar"
-			aria-label={t("chat.composer.table.label")}
+			aria-label={label}
 			onMouseDown={(event) => event.preventDefault()}
-			className={cn(FLOATING_TOOLBAR, className)}
+			className={cn(DOCKED_TOOLBAR, "@max-md:gap-x-8", className)}
 		>
+			<span aria-hidden className="px-4 text-text-muted tr-text-metadata @max-md:hidden">
+				{label}
+			</span>
 			{GROUPS.map((group, index) => (
-				<span key={group[0]?.action} className={cn(TOOLBAR_GROUP, index > 0 && TOOLBAR_DIVIDER)}>
+				<span
+					key={group[0]?.action}
+					className={cn(
+						TOOLBAR_GROUP,
+						index > 0 && cn(TOOLBAR_DIVIDER, "@max-md:border-l-0 @max-md:pl-0"),
+					)}
+				>
 					{group.map(({ action, icon, label }) => {
 						const aligned = ALIGNED[action];
 						return (
@@ -78,7 +90,7 @@ export function ComposerTableBar({
 								icon={icon}
 								label={t(label)}
 								data-testid={`composer-table-${action}`}
-								disabled={!tableActionAvailable(focus, action)}
+								disabled={disabled || !tableActionAvailable(focus, action)}
 								{...(aligned ? { "aria-pressed": focus.align === aligned } : {})}
 								selected={aligned !== undefined && focus.align === aligned}
 								onClick={() => onAction(action)}

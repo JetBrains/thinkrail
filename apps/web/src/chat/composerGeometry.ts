@@ -8,8 +8,7 @@ export const PICKER_BUBBLE = "size-28 p-2";
 
 export const ISLAND_MIN_WIDTH = 160;
 
-export const FLOATING_TOOLBAR =
-	"flex max-w-[calc(100%-24px)] items-center gap-2 overflow-x-auto rounded-md border border-border-default bg-container-elevated-bg p-2 shadow-[var(--shadow-md)]";
+export const DOCKED_TOOLBAR = "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-4";
 export const TOOLBAR_GROUP = "flex shrink-0 items-center gap-2";
 export const TOOLBAR_DIVIDER = "border-border-default border-l pl-2";
 
@@ -51,7 +50,7 @@ export const ISLAND = {
 } as const satisfies Record<string, IslandGeometry>;
 
 export const SEND_COMPACT = "@max-md:w-28 @max-md:justify-center @max-md:px-0";
-export const STOP_COMPACT = "@max-md:w-24 @max-md:px-0";
+export const ICON_COMPACT = "@max-md:w-24 @max-md:px-0";
 
 export const BUBBLE_SIZE = {
 	island: "h-36 gap-4 px-12",

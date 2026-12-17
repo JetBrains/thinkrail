@@ -154,7 +154,7 @@ describe("formatting the selection", () => {
 		expect(format(plain, "strong")).toBe(true);
 		expect(text(plain)).toBe("**hello**");
 		selectAll();
-		expect(composerFormatState(plain.state)?.pressed).toEqual(["strong"]);
+		expect(composerFormatState(plain.state).pressed).toEqual(["strong"]);
 		expect(format(plain, "strong")).toBe(true);
 		expect(text(plain)).toBe("hello");
 	});
@@ -163,12 +163,19 @@ describe("formatting the selection", () => {
 		for (const source of ["intro\n| a | b |\n|---|---|\n| c | d |", "intro\n```\ncode\n```"]) {
 			const view = viewOf(source, 0);
 			view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
-			expect(composerFormatState(view.state)).toBeNull();
+			expect(composerFormatState(view.state).disabled).toEqual([
+				"strong",
+				"em",
+				"strike",
+				"link",
+				"code",
+				"codeBlock",
+			]);
 			expect(formatComposer(view.state, "strong")).toBeNull();
 		}
 		const blank = viewOf("", 0);
 		blank.dispatch(blank.state.tr.setSelection(new AllSelection(blank.state.doc)));
-		expect(composerFormatState(blank.state)).toBeNull();
+		expect(composerFormatState(blank.state).disabled).toEqual(["codeBlock"]);
 		expect(format(blank, "strong")).toBe(true);
 		expect(text(blank)).toBe("****");
 		expect(caret(blank)).toBe(2);
@@ -178,7 +185,7 @@ describe("formatting the selection", () => {
 		const source = "foo `xx` zz";
 		const partial = viewOf(source, 5, 11);
 		expect(formatComposer(partial.state, "strong")).toBeNull();
-		expect(composerFormatState(partial.state)?.disabled).toEqual([
+		expect(composerFormatState(partial.state).disabled).toEqual([
 			"strong",
 			"em",
 			"strike",
@@ -209,29 +216,67 @@ describe("formatting the selection", () => {
 	});
 });
 
-describe("the selection toolbar's state", () => {
-	test("presses what the selection is inside and disables what would refuse", () => {
+describe("the docked toolbar's state", () => {
+	const INLINE: ComposerFormat[] = ["strong", "em", "strike", "link", "code"];
+
+	test("presses what the selection or caret is inside and disables what would refuse", () => {
 		const view = selectWord("say **hello** world", "hello");
 		expect(composerFormatState(view.state)).toEqual({ pressed: ["strong"], disabled: [] });
 		const blank = selectWord("one\n\ntwo", "one\n\ntwo");
 		expect(composerFormatState(blank.state)).toEqual({
 			pressed: [],
-			disabled: ["strong", "em", "strike", "link", "code"],
+			disabled: INLINE,
+		});
+		expect(composerFormatState(viewOf("say **hello** world", 8).state)).toEqual({
+			pressed: ["strong"],
+			disabled: ["codeBlock"],
+		});
+		expect(composerFormatState(viewOf("say **hello** world", 4).state)).toEqual({
+			pressed: [],
+			disabled: ["codeBlock"],
 		});
 	});
 
-	test("shows only for a live, non-empty selection outside code and cells", () => {
-		expect(composerFormatState(viewOf("say hello", 2).state)).toBeNull();
-		expect(composerFormatState(selectWord("```\nconst a\n```", "const").state)).toBeNull();
+	test("a caret acts where formatting would act and refuses inside code and formulas", () => {
+		expect(composerFormatState(viewOf("say hello", 2).state)).toEqual({
+			pressed: [],
+			disabled: ["codeBlock"],
+		});
+		expect(composerFormatState(viewOf("run `npm test` now", 8).state)).toEqual({
+			pressed: ["code"],
+			disabled: ["strong", "em", "strike", "link", "codeBlock"],
+		});
+		expect(composerFormatState(viewOf("so $$x^2$$ ok", 6).state).disabled).toEqual([
+			...INLINE,
+			"codeBlock",
+		]);
+		const fence = viewOf("```\nconst a\n```", 6);
+		expect(composerFormatState(fence.state).disabled).toEqual([...INLINE, "codeBlock"]);
+		expect(formatComposer(fence.state, "strong")).toBeNull();
+	});
+
+	test("a cell formats inline but never wraps a code block", () => {
 		const table = "| a | b |\n|---|---|\n| cell | d |";
-		expect(composerFormatState(selectWord(table, "cell").state)).toBeNull();
-		const off = selectWord("say hello", "hello");
+		expect(composerFormatState(selectWord(table, "cell").state)).toEqual({
+			pressed: [],
+			disabled: ["codeBlock"],
+		});
+		const view = selectWord(table, "cell");
+		expect(format(view, "strong")).toBe(true);
+		expect(text(view)).toBe("| a | b |\n|---|---|\n| **cell** | d |");
+	});
+
+	test("acts in both Live Markdown modes, Select All included", () => {
+		const off = selectWord("say **hello** world", "hello");
 		off.dispatch(setLiveMarkdown(off.state.tr, false));
-		expect(composerFormatState(off.state)).toBeNull();
+		expect(composerFormatState(off.state)).toEqual({ pressed: ["strong"], disabled: [] });
 		const all = selectWord("say hello", "hello");
 		all.dispatch(all.state.tr.setSelection(new AllSelection(all.state.doc)));
 		expect(composerFormatState(all.state)).toEqual({ pressed: [], disabled: [] });
 		all.dispatch(setLiveMarkdown(all.state.tr, false));
-		expect(composerFormatState(all.state)).toBeNull();
+		expect(composerFormatState(all.state)).toEqual({ pressed: [], disabled: [] });
+		const blank = viewOf("", 0);
+		blank.dispatch(blank.state.tr.setSelection(new AllSelection(blank.state.doc)));
+		expect(composerFormatState(blank.state)).toEqual({ pressed: [], disabled: ["codeBlock"] });
 	});
 });

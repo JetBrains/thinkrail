@@ -957,8 +957,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Composer focus on arrival** (`composerFocusRequest`, see `store/SPEC.md`): `ChatView` subscribes to
   `selectComposerFocusRequested` for its own chat. When it holds, the view serves the request
   (`serveComposerFocusRequest`) and refocuses its composer, so typing goes straight to the chat a palette
-  pick opened. A request with `dismissHistory` (the shell's `Mod+L`) first closes this chat's history
-  overlay and drops a pending open of it. **Serving wins only over the question already waiting**: the
+  pick opened. A request with `dismissHistory` (the shell's `Mod+L` and the palette's focus command, and
+  Artifacts' Mention in chat) is the explicit one: it first closes this chat's history overlay and drops a
+  pending open of it, and its refocus opens an empty island (*Idle island*); every other request is
+  automatic focus and leaves it compact. **Serving wins only over the question already waiting**: the
   view reads the session's waiting call at that moment (`awaitingToolCallIdOf` of its host state) and the
   same store action records it as the runtime's `composerFocusWonOver`; only that question is denied the
   focus claim — on this mount and
@@ -1801,13 +1803,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     drops, stay editable text, but column and alignment actions are unavailable there. Alignment rewrites
     only the column's delimiter cell, keeping its width while one dash remains; picking the current
     alignment clears it. Each action is one undo step and leaves the caret in the affected cell.
-  - **Toolbar** (`composer-table-bar`, the `Toolbar` primitive with icon buttons): floats above the box
-    like the slot hint while focus is in the composer and a live cell holds the caret, and is hidden
-    while a menu, a slot session, upload or dictation is active or the island is collapsed. It sits after
-    the box in DOM order, so after Escape, Tab reaches it past the box's own buttons; mousedown is
-    prevented so a click keeps the editor's focus and selection, and every action returns focus to the
-    editor, so a control the action disables (Delete row on the last body row) never strands keyboard
-    focus. It scrolls internally when narrow.
+  - **Toolbar** (`composer-table-bar`, the `Toolbar` primitive with a muted "Table" label — hidden on a
+    row under 448px, *Docked toolbar* — and icon buttons): part of the docked toolbar area (*Docked toolbar*), shown with it (Aa hides both) while a
+    live cell holds the caret — beside the formatting from a 768px (`@3xl`) chat, on a row of its own under
+    it below that, where it wraps; it never floats. A menu, a slot session, upload or dictation disables its actions instead of
+    hiding it. It follows the field in DOM order, so after Escape, Tab reaches it right after the
+    formatting; mousedown is prevented so a click keeps the editor's focus and selection, and every action
+    returns focus to the editor, so a control the action disables (Delete row on the last body row) never
+    strands keyboard focus. *Superseded:* a bar floating above the box like the slot hint, only while focus
+    was in the composer.
     The table itself scrolls horizontally inside the field rather than widening it.
 - **Live code** (`composerCode.ts`, `composerCodeTokens.ts`, keys in `composerContext.ts`,
   `ComposerCodeHeader.tsx`). A fence is one code block (*Composer source structure*); nothing inside it is
@@ -1982,7 +1986,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     its whole source; live, each piece of its syntax is also a `data-markdown-mark` decoration naming the
     construct, so a construct renders as several spans.
   - **Presentation.** Off, every character shows as before: one styled decoration per construct, syntax
-    included, and no hiding, widgets, toolbar or list keys. Live, only the fragment the reveal range is in
+    included, and no hiding, widgets, table actions or list keys (the docked formatting stays: explicit
+    commands insert literal syntax). Live, only the fragment the reveal range is in
     shows its source, syntax muted; everything else keeps its syntax hidden — emphasis, code, link and
     footnote brackets, heading and quote markers (the quote gets a rule), list markers — a thematic break
     draws a rule over its transparent text, a list item a marker, a task a checkbox and a formula its
@@ -2074,7 +2079,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (one step past 64 changed lines, as for code keys),
     claiming the key even when nothing moves; Escape releases Tab. A thematic break, a heading or a
     fence line is never an item. Shift+Enter stays a literal newline; nothing is renumbered.
-  - **Formatting** (`formatComposer`): bold `**`, italic `*`, strikethrough `~~`, inline code (a
+  - **Formatting** (`formatComposer`, in both modes): bold `**`, italic `*`, strikethrough `~~`, inline code (a
     backtick run longer than any inside, padded when the text starts or ends with one) and link
     (`[text]()` with the caret in the parentheses, or `[](url)` around a URL) toggle on the selection,
     trimmed of edge whitespace: a selection inside or exactly over that construct, or a caret strictly
@@ -2088,19 +2093,29 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     modes: `composer.bold` `Mod+Shift+B`, `composer.italic` `Mod+I`, `composer.strikethrough`
     `Mod+Shift+X`, `composer.inlineCode` `Mod+E` and `composer.link` `Mod+Shift+K` — `Mod+B` and `Mod+K`
     stay the shell's side panel and search.
-  - **Selection toolbar** (`composer-format-bar`, live only): Bold, Italic, Strikethrough, Link, Inline
-    code and Code block, pressed when the selection is inside that construct, disabled where it refuses.
-    It shows under the table toolbar's conditions (the table toolbar wins) with a non-empty selection
-    outside code and table cells; mousedown is prevented, so a click or tap keeps the editor's focus and
-    selection, and every action returns focus to the editor, so Code block, which hides the toolbar, never
-    strands keyboard focus. As in the mockup it sits at the selection: absolutely positioned in the composer, outside
-    the editable text, just above the selection's first visible line (below its last when the window has
-    no room above), aligned with its start and kept inside the composer. The hook places it on every
-    transaction, on the field's scroll and resize, and when it mounts — no polling; a selection scrolled
-    out of the field pins it to the field's edge. It never covers the selected text and never moves focus.
-    On a phone viewport (`usePhoneViewport`: a coarse pointer or under 768 px) it keeps the compact edge
-    place above the box instead, clear of the platform's own selection callouts. All six actions fit, so
-    there is no overflow menu.
+  - **Docked toolbar** (`composer-format-bar`, user-settled 2026-12 from `composer-docked.html`): Bold,
+    Italic, Strikethrough, Link, Inline code and Code block on the top row of the open box, in both modes,
+    pressed when the selection or caret is inside that construct (`composerFormatState`, which always
+    answers) and disabled where `formatComposer` would refuse — a caret acts like a selection (an empty
+    pair), and Code block needs a non-empty range of text lines (never a cell or code). Upload, dictation
+    and read-only disable every action; the agent preview replaces the row. A template slot session
+    disables Code block only: its fence wrap swaps the draft without a recorded range, so a slot inside or
+    across the wrap collapsed past the closing fence (an enclosed unfilled marker was sent literally) or
+    absorbed the fences and mirrored them into its group-mate (controller review, 2026-12); the inline
+    actions stay, exact insertions like their keys. The table's actions join the
+    same area (*Live tables*); nothing appears or moves with the selection, the caret or scrolling.
+    Mousedown is prevented, so a click or tap keeps the editor's focus and selection, and every action
+    returns focus to the editor, so Code block never strands keyboard focus. The row follows the field in
+    DOM order (Tab from the field reaches it first) and wraps when narrow; where a wrapped group would
+    start its line with a divider, spacing replaces the dividers (the formatting under a 320px chat, the
+    table row under 448px, which also hides its visible "Table" label but keeps the toolbar's name). At its end, outside the
+    toolbar, sit **Aa** (`composer-toolbar-toggle`, `aria-pressed`) and **Expand** (*Agent text preview
+    and expanded field*), which stay when Aa hides the row: then the field's first row shares the line
+    with them and never runs under them. Aa is a client-local preference (`composerToolbar`, persisted by
+    shell's `composerToolbarPreference`, on by default); it prevents mousedown, so toggling keeps focus,
+    caret and history, and the island shows it too. *Superseded:* a selection toolbar placed at the
+    selection on every transaction, scroll and resize (`placeFormatBar`), and its phone edge variant — it
+    covered earlier lines and moved under the pointer.
 - **Explicit paste conversion** (`composerPaste.ts`, `composerPaste.worker.ts`, `composerPasteMarkdown.ts`,
   `ComposerPasteBar.tsx`). An ordinary paste is unchanged: literal text, folded by the rule above. Its
   transaction also records an offer in plugin state, judged from the state before the paste and the pasted
@@ -2169,15 +2184,21 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     moves into text the paste did not bring. Any conversion whose caret ends the draft rests there as a
     paste does, so a folded literal reveal ending in a final table also takes its gap.
   - **Bar** (`composer-paste-bar`: "Paste as" Code · Markdown · ×) shares the toolbar slot's conditions;
-    a live cell's table bar and a selection's format bar win while the offer waits. It is an in-flow row on
+    it no longer competes with the docked toolbar. It is an in-flow row on
     the box's outer edge, between the attachment chips and the box (below the box in newest-first), so it
     never covers text or a control at any width, and an action arriving late only lengthens or wraps the row.
     *Superseded:* a floating bar below the paste's last line covered the footer's model picker and buttons.
-    It follows the box in DOM order, so, like the table toolbar, Tab from the field reaches it past the box's
-    own buttons. Mousedown is prevented and every action returns focus to the editor.
-- **Agent text preview and expanded field** (`Composer`, `ComposerPreview.tsx`) — two footer toggles after
-  History (`aria-pressed`), absent in the island; collapsing to the island turns both off. They stay at every
-  width, streaming too: the footer wraps instead (*Adaptive composer geometry*).
+    It follows the box in DOM order, so Tab from the field reaches it past the box's own buttons.
+    Mousedown is prevented and every action returns focus to the editor.
+- **Agent text preview and expanded field** (`Composer`, `ComposerPreview.tsx`) — the preview is a footer
+  toggle after History, absent in the island, which collapsing turns off; **Expand** (`composer-expand`,
+  labelled from a 448px chat, icon-only below and in the island) sits at the docked toolbar's end with Aa
+  (*Docked toolbar*). Both are `aria-pressed` and stay at every width, streaming too: the footer wraps
+  instead (*Adaptive composer geometry*). The island renders Expand as the shared square `IconButton` at
+  the island's control size; the open box as the labelled ghost `Button`, narrowed by the shared
+  `ICON_COMPACT` like Stop — no call-site geometry. One control per state shares the toggle and the
+  testid, so when the box opens or collapses under keyboard focus, shell focus recovery hands focus to
+  the replacement.
   - **Text for the agent** shows `finalizeDraft(draft, slots, submissionCommands).text` read-only in the
     editor's grid cell: template values in, unfilled markers out, chips expanded, slash trimming — what
     `onSubmit` receives before ChatView's attachment trailer and pi's own expansion. Attachments are
@@ -2200,15 +2221,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     while the field is hidden.
   - **Expand field** is geometry only: `data-maximized` on the fieldset, and the parent rows in `ChatView`
     (and `ChatHeader` in newest-first) grow through `:has([data-maximized=true])` while the transcript
-    stays mounted. An accepted send turns it off so the reply shows; a rejected one keeps it with the draft. The editor area fills the shell, but the ProseMirror element stays content-sized
+    stays mounted. From the island it opens the empty box expanded and focused, and it holds the box open
+    (never collapsing) until turned off. An accepted send turns it off so the reply shows; a rejected one
+    keeps it with the draft. The editor area fills the shell, but the ProseMirror element stays content-sized
     (`self-start max-h-full`), so `data-expanded` keeps meaning "past one visual line, or streaming".
     Both toggles prevent mousedown, so the field keeps focus, selection and history.
     Expanded, nothing lies on the transcript side of the box, so the controls that normally open there —
-    the `@` and `/` menus, the slot hint, the table bar and the phone's format bar — open inside it,
+    the `@` and `/` menus and the slot hint — open inside it,
     beside the selection's line on whichever side has more room within the fieldset, capped to that room
     and scrolling (`placeOverlay`, rerun on every editor update, scroll and resize); they never cover the
-    caret's line. The selection's format bar keeps its own placement, bounded by the fieldset instead of
-    the window. The pull-request menu opens under the one-line `/command argument` draft, bounded by the
+    caret's line. The docked toolbar stays in its row. The pull-request menu opens under the one-line `/command argument` draft, bounded by the
     fieldset. Unexpanded, every placement is unchanged. *Why:* opening past the box's edge put them behind
     the top bar and tabs, or below the chat, where clicks missed them (independent review, 2026-12).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
@@ -2219,8 +2241,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   conditional twins — the transition cannot lose focus, caret/selection, recall, draft, or a template-slot
   session. Streaming deliberately uses the expanded message row even with an empty draft, because Stop +
   send options join the footer. `ChatView` passes the server-synced
-  `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
-  caps the **editor shell** (field + footer) at 50% of the mounted chat panel, never the browser viewport;
+  `ComposerGrowthLimit` prop: `compact` caps the field at 6 visual lines, `roomy` at 10 (the docked toolbar
+  sits above it), and the default `half-chat` caps the **editor shell** (toolbar + field + footer) at 50% of
+  the mounted chat panel, never the browser viewport;
   overflow then scrolls inside the field. Measure the rendered field, not its serialized text: a folded
   paste occupies a single chip. Attachment chips, completion menus and slot hints keep their separate chrome.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
@@ -2228,22 +2251,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
   (user-settled 2026-12, round 5: the island should read as the old box; *Superseded:* a pill).
   - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
-    no outside surface holds it open (`holdOpen`: the history overlay; also the footer model picker that
+    no outside surface holds it open (`holdOpen`: the history overlay; the footer model picker that
     `/model …` opens imperatively, until it closes, so the picker stays anchored to a visible trigger — review
-    finding, 2026-12), and the field is **unfocused —
-    even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
-    errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
-    focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
-    watched the agent work. So the box **expands only when there is something in it** (user-settled
-    2026-12, round 5): a press on the island, `Mod+L` and Tab focus the field without expanding it; the
-    first typed character, a paste or an attachment expands it by the rule itself, and a field already
-    holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
-    set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
-    look, and Tab now moves on as in any field.
+    finding, 2026-12; Expand), the box is **empty** and it was **not opened**. *Empty* means no text,
+    attachments, pending decodes, errors, slot session, upload or dictation, so a draft never collapses,
+    focused or not, and keeps its selection and scroll. *Opened* is set by an explicit act — a press on the
+    field, the island's frame or a dead zone, the explicit focus request (`refocus(true)`, *Composer focus
+    on arrival*), editing input in the focused field, recall, Expand — and cleared by the deferred blur, an
+    accepted send and `/model`. Automatic focus — chat landing, region landing, focus recovery, the return
+    after Send, Stop or the history overlay, and Tab — only focuses the field, so an empty box stays an
+    island (user-settled 2026-12, `TASK-composer-visible-markdown`). Off, nothing collapses.
+    *Superseded:* collapsing an unfocused draft into the island (its formulas showed the next line's edge
+    and the user lost the draft's shape), and before that, the focus-only rule and expand-on-content.
   - **One editor.** The island restyles the same shell and keeps the contenteditable rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
-    model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
+    model picker, docked toolbar and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
     name is a stable localized *Message* label, never the placeholder, which the island clears while it shows
     its status (review finding, 2026-12: the focused island read as an unnamed textbox). Attachment and error chips stay above
     the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
@@ -2251,9 +2274,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
     fieldset through React focus events; the blur is deferred one task so focus moving into the
     composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
-    and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so a
-    click never expands the box under the pointer (the frame then focuses the field); a press on the field's
-    own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
+    and a window blur never collapses it. Island buttons and the island's frame `preventDefault` on mousedown so
+    a button keeps focus where it was (Aa only flips the preference; Expand opens the box expanded) and the
+    frame focuses the field itself; a press on the field's
+    own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); both open
+    the box.
     The `@` menu's items prevent mousedown too: WebKit never focuses a clicked button, so the field's blur
     collapsed the island and dropped a mouse pick before its click landed.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
@@ -2268,14 +2293,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     *Superseded:* an effort ring inside the button around a 14px glyph — two concentric outlines in 36px.
     The expanded composer's narrow-footer bubble (`PICKER_BUBBLE`, 28px, borderless) keeps the ring
     (user decision: the expanded composer does not change). Hover names `model · effort`; a click opens the same picker
-    popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
-    even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
+    popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field.
+    Expanded, it is gone: the footer has the picker. With no current model it
     is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
     island keeps Stop and Send.
-  - **Content**: field (placeholder or the draft's first line) ·
-    the `focus.composer` keycaps while unfocused, **Attach** and **History** while focused (user-settled
-    2026-12 from a review finding: with expand-on-content an empty island otherwise hid the file picker from
-    touch and Tab; History hides under a 320px chat) · Stop while streaming · a square-cornered Send, with
+  - **Content**: field (placeholder) ·
+    the `focus.composer` keycaps while unfocused · **Aa** and **Expand** (*Docked toolbar*) · **Attach** and
+    **History** while focused (user-settled 2026-12 from a review finding: an automatically focused island
+    otherwise hid the file picker from Tab) · Stop while streaming · a square-cornered Send, with
     its **send options** chevron while streaming and focused (its modes stay disabled until there is a
     draft, but they and their keys stay discoverable). While the host awaits an answer, a focused island
     drops the live status so the placeholder can warn that a message replaces the question (review
@@ -2287,12 +2312,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     When sharing the row would leave the island under 160px, the bubbles take a row of their own
     (`islandNeedsOwnRow`, re-measured on resize; the same fallback as the expanded footer): above the
     island at the bottom edge, under it in the header, whose first row then grows. Under a 320px chat the
-    `focus.composer` keycaps hide as well, so Stop and Send always stay inside the island (review
-    finding, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped Stop).
+    `focus.composer` keycaps, Attach and History hide (opening the box reaches them) and a focused island
+    drops its live status, its field taking the room, so the field, Aa, Expand, Stop, Send and its options
+    stay inside the island down to a 200px chat in both orders, idle, focused and working with four
+    bubbles (review findings, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped
+    Stop; hiding Aa there contradicted the approved compact controls). Island Stop and Send keep the
+    island sizes from `composerGeometry` at every width; the footer's compact widths never reach them.
   - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the
     island shows `LiveActivity` — the `RunningIcon` brand mark, phase label, `(elapsed)` — in place of
-    the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +
-    time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
+    the placeholder, and the field shrinks to a caret slot, which gives way to keep at least the status
+    icon; while the question warning shows it shrinks to icon + time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
     `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
     phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
     model · effort — those the run's latest response reports (`liveRunModel`), the current selection only

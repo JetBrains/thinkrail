@@ -99,10 +99,18 @@ test("half-chat growth caps the editor shell and scrolls the message field", asy
 	const input = page.getByTestId("chat-input");
 	await input.fill(Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join("\n"));
 	await expect(composer).toHaveAttribute("data-expanded", "true");
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
 
 	const chatBox = await box(chat);
 	const shellBox = await box(shell);
 	expect(shellBox.height).toBeLessThanOrEqual(chatBox.height * 0.5 + 2);
+	const toolbarBox = await box(page.getByTestId("composer-format-bar"));
+	const sendBox = await box(page.getByTestId("chat-send"));
+	expect(toolbarBox.y).toBeGreaterThanOrEqual(shellBox.y);
+	expect(sendBox.y + sendBox.height).toBeLessThanOrEqual(shellBox.y + shellBox.height);
+	const inputBox = await box(input);
+	expect(inputBox.y).toBeGreaterThanOrEqual(toolbarBox.y + toolbarBox.height - 1);
+	expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(sendBox.y);
 	const overflow = await input.evaluate((element) => ({
 		clientHeight: element.clientHeight,
 		scrollHeight: element.scrollHeight,
@@ -135,17 +143,28 @@ test("chat growth setting persists and compact means six visual lines", async ({
 	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	await input.fill(Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n"));
-	const lines = await input.evaluate((element) => {
-		const styles = getComputedStyle(element);
-		return (
-			(element.clientHeight -
-				Number.parseFloat(styles.paddingTop) -
-				Number.parseFloat(styles.paddingBottom)) /
-			Number.parseFloat(styles.lineHeight)
-		);
-	});
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
+	const visibleLines = () =>
+		input.evaluate((element) => {
+			const styles = getComputedStyle(element);
+			return (
+				(element.clientHeight -
+					Number.parseFloat(styles.paddingTop) -
+					Number.parseFloat(styles.paddingBottom)) /
+				Number.parseFloat(styles.lineHeight)
+			);
+		});
+	const lines = await visibleLines();
 	expect(lines).toBeGreaterThanOrEqual(5.9);
 	expect(lines).toBeLessThanOrEqual(6.1);
+
+	await openSettingsSection(page, "chat");
+	await roomy.click();
+	await expect(roomy).toHaveAttribute("data-active", "true");
+	await closeSettings(page);
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
+	await expect.poll(visibleLines).toBeGreaterThanOrEqual(9.9);
+	expect(await visibleLines()).toBeLessThanOrEqual(10.1);
 
 	await openSettingsSection(page, "chat");
 	await half.click();

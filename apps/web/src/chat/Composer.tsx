@@ -11,6 +11,7 @@ import {
 	RiHistoryLine as History,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
+	RiFontSize as ToolbarIcon,
 } from "@remixicon/react";
 import type { ComposerGrowthLimit, ThinkingLevel, WireModel } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
@@ -35,7 +36,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
-import { usePhoneViewport } from "@/lib";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -73,16 +73,18 @@ import {
 	restoreDraft,
 	trackTemplateChips,
 } from "./composerDraft";
-import type { ComposerFormat } from "./composerFormat";
+import type { ComposerFormat, ComposerFormatState } from "./composerFormat";
 import {
 	FOOTER_LINE,
+	ICON_COMPACT,
 	ISLAND,
 	ISLAND_MIN_WIDTH,
 	PICKER_BUBBLE,
 	PICKER_BUBBLE_WIDTH,
 	PICKER_MIN_WIDTH,
 	SEND_COMPACT,
-	STOP_COMPACT,
+	TOOLBAR_DIVIDER,
+	TOOLBAR_GROUP,
 } from "./composerGeometry";
 import type { ComposerTableAction } from "./composerTableEdit";
 import { FileChip } from "./FileChip";
@@ -140,7 +142,7 @@ const SEGMENT =
 const SEND_PILL = cn("flex shrink-0 items-stretch rounded-full transition-colors", FOOTER_LINE);
 const SEND_PILL_ARMED = "bg-control-primary-bg text-control-primary-text";
 const SEND_PILL_INERT = "bg-control-bg-selected text-control-disabled-text";
-const SEND_MAIN = cn(SEGMENT, "rounded-full pl-12", SEND_COMPACT);
+const SEND_MAIN = cn(SEGMENT, "rounded-full pl-12");
 const SEND_MORE = cn(SEGMENT, "rounded-r-full pr-8 pl-2");
 const KEYCAP = "flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
 
@@ -162,15 +164,15 @@ function isComposerDeadZone(
 export function isComposerCollapsed({
 	collapsible,
 	holdOpen,
-	focusInside,
+	opened,
 	empty,
 }: {
 	collapsible: boolean;
 	holdOpen: boolean;
-	focusInside: boolean;
+	opened: boolean;
 	empty: boolean;
 }): boolean {
-	return collapsible && !holdOpen && (!focusInside || empty);
+	return collapsible && !holdOpen && !opened && empty;
 }
 
 export interface FooterFit {
@@ -428,6 +430,8 @@ interface ComposerProps {
 	background?: (placement: BubblePlacement, opensDown: boolean) => ReactNode;
 	placement?: "bottom" | "header";
 	liveMarkdown?: boolean;
+	toolbar?: boolean;
+	onToolbarChange?: (shown: boolean) => void;
 }
 
 export interface ComposerHandle {
@@ -438,7 +442,7 @@ export interface ComposerHandle {
 	insertTemplate: (parsed: ParsedTemplate) => void;
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
-	refocus: () => void;
+	refocus: (open?: boolean) => void;
 }
 
 function spansMultipleLines(field: HTMLElement): boolean {
@@ -497,12 +501,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		background,
 		placement = "bottom",
 		liveMarkdown = true,
+		toolbar = true,
+		onToolbarChange,
 	},
 	handleRef,
 ) {
 	const t = useT();
 	const keys = useLocalKeys("composer", LOCAL_KEY_DEFAULTS.composer);
-	const phone = usePhoneViewport();
 	const draft = { text: value, chips };
 	const pickerRef = useRef<ModelEffortPickerHandle>(null);
 	const chipsRef = useRef<PromptChipsHandle>(null);
@@ -534,9 +539,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const expanded = isStreaming || draftNeedsExpansion;
 	const [dictating, setDictating] = useState(false);
 	const [preview, setPreview] = useState(false);
-	const [maximize, setMaximize] = useState(false);
+	const [maximized, setMaximized] = useState(false);
 
 	const [focusInside, setFocusInside] = useState(false);
+	const [opened, setOpened] = useState(false);
 	const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	useEffect(
 		() => () => {
@@ -556,21 +562,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const top = placement === "header";
 	const island = ISLAND[top ? "header" : "bottom"];
 	const [pickerHold, setPickerHold] = useState(false);
-	const holdForChips =
-		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
 	const collapsed = isComposerCollapsed({
 		collapsible,
-		holdOpen: holdOpen || holdForChips || pickerHold,
-		focusInside,
+		holdOpen: holdOpen || pickerHold || maximized,
+		opened,
 		empty,
 	});
 	useEffect(() => {
-		if (!collapsed) return;
-		setPreview(false);
-		setMaximize(false);
+		if (collapsed) setPreview(false);
 	}, [collapsed]);
 	const previewing = preview && !collapsed;
-	const maximized = maximize && !collapsed;
 	const previewRef = useRef<HTMLElement>(null);
 	const refocusAfterPreview = useRef(false);
 	const editorArea = maximized ? "self-stretch" : COMPOSER_EDITOR_LIMIT_CLASS[growthLimit];
@@ -585,7 +586,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
 	const questionWarning = awaitingResponse && focusInside;
 	const islandStatus =
-		collapsed && value === "" && !questionWarning
+		collapsed && !questionWarning
 			? activity
 				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
 				: outcome && !isStreaming
@@ -646,7 +647,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		enterKey,
 		format,
 		formatAction,
-		formatAnchor,
 		overlayAnchor,
 		paste,
 		pasteAction,
@@ -689,6 +689,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			),
 		},
 		onInput(next, offset, session) {
+			if (document.activeElement === ref.current) setOpened(true);
 			setSubmitError(null);
 			const recalled = recallIdxRef.current;
 			if (recalled !== null && next.text !== recentPrompts[recalled]) recallIdxRef.current = null;
@@ -732,12 +733,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 	useLayoutEffect(() => {
 		const field = ref.current;
-		if (!field) return;
-		if (collapsed) {
-			field.scrollLeft = 0;
-			field.scrollTop = 0;
-			return;
-		}
+		if (!field || collapsed) return;
 		const measure = () => {
 			if (field.getClientRects().length) setDraftNeedsExpansion(spansMultipleLines(field));
 		};
@@ -789,6 +785,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const openModelPicker = (query: string) => {
 		setPickerHold(true);
+		setOpened(false);
 		replaceDraft("");
 		pickerRef.current?.open(query);
 	};
@@ -822,7 +819,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
 			setSlotSession(null);
-			setMaximize(false);
+			setMaximized(false);
+			setOpened(false);
 		};
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
@@ -960,7 +958,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			focusSelection(caret);
 		},
 		openHistory,
-		refocus: () => {
+		refocus: (open = false) => {
+			if (open) setOpened(true);
 			const slot = slots?.[slotIdx];
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
@@ -1080,6 +1079,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		) {
 			e.preventDefault();
 			setSlotSession(null);
+			setOpened(true);
 			const next = recallAt === null ? 0 : Math.min(recallAt + 1, recentPrompts.length - 1);
 			const text = recentPrompts[next] ?? "";
 			recallIdxRef.current = next;
@@ -1135,9 +1135,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		else setPreview(true);
 	};
 	const toggleMaximize = () => {
-		setMaximize(!maximized);
+		setOpened(true);
+		setMaximized(!maximized);
 		if (previewing) previewRef.current?.focus({ preventScroll: true });
 		else refocusEditor();
+	};
+	const expandIcon = maximized ? CollapseField : ExpandField;
+	const expandToggle = {
+		"aria-pressed": maximized,
+		selected: maximized,
+		onMouseDown: (event: MouseEvent) => event.preventDefault(),
+		onClick: toggleMaximize,
 	};
 	const runTableAction = (action: ComposerTableAction) => {
 		tableAction(action);
@@ -1155,8 +1163,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pasteDismiss();
 		refocusEditor();
 	};
-	const toolbarSlot =
-		focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating && !previewing;
+	const editable = !uploading && !dictating && !previewing;
+	const formatState: ComposerFormatState = slots
+		? { ...format, disabled: [...format.disabled, "codeBlock"] }
+		: format;
+	const pasteOffer = focusInside && !menuOpen && !slots && !collapsed && editable ? paste : null;
+	const docked = toolbar && !collapsed && !previewing;
 	const edge = maximized ? "" : cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4");
 	const placed = (overlay: ReactNode) =>
 		maximized ? (
@@ -1169,7 +1181,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		) : (
 			overlay
 		);
-	const pasteOffer = toolbarSlot && !table && !format ? paste : null;
 	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
 		models,
@@ -1208,22 +1219,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					blurTimer.current = null;
 					if (!document.hasFocus()) return;
 					setFocusInside(false);
+					setOpened(false);
 				}, 0);
 			}}
 			onMouseDown={(e) => {
+				const inField =
+					e.button === 0 && e.target instanceof Node && ref.current?.contains(e.target) === true;
+				if (inField) setOpened(true);
 				if (collapsed && e.button === 0 && isChipPress(e, shellRef.current?.parentElement)) {
 					e.preventDefault();
 					return;
 				}
 				if (collapsed && isIslandPress(e, shellRef.current)) {
-					if (e.target instanceof Node && ref.current?.contains(e.target)) return;
+					if (inField) return;
 					e.preventDefault();
 					if (e.target instanceof Element && e.target.closest("button")) return;
+					setOpened(true);
 					ref.current?.focus();
 					return;
 				}
 				if (isComposerDeadZone(e, shellRef.current)) {
 					e.preventDefault();
+					setOpened(true);
 					ref.current?.focus();
 				}
 			}}
@@ -1387,12 +1404,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<span
 							data-testid="composer-island-status"
 							data-kind={islandStatus.kind}
-							className="flex min-w-0 flex-1"
+							className={cn("flex min-w-16 flex-1", focusInside && "@max-xs:hidden")}
 						>
 							{islandStatus.kind === "live" ? withPreview(islandStatus.node) : islandStatus.node}
 						</span>
 					) : collapsed && activity ? (
-						<LiveActivity status={activity} labelled={false} className="shrink-0" />
+						<LiveActivity status={activity} labelled={false} className="shrink-0 @max-xs:hidden" />
 					) : null}
 					<div
 						className={cn(
@@ -1435,33 +1452,125 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						className={cn(
-							"relative grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-sm tr-text-ui",
 							collapsed
-								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
-								: cn("col-span-4 col-start-1 row-start-1 min-h-0", editorArea),
-							previewing && "hidden",
+								? "contents"
+								: cn(
+										"col-span-4 col-start-1 row-start-1 grid min-h-0 grid-cols-[auto_minmax(0,1fr)_auto] self-stretch",
+										docked
+											? "grid-rows-[auto_auto_minmax(0,1fr)] @3xl:grid-rows-[auto_minmax(0,1fr)]"
+											: "grid-rows-[minmax(0,1fr)]",
+									),
 						)}
-						ref={host}
-						onPasteCapture={(event) => {
-							if (dictating || uploading) event.preventDefault();
-							else onPaste(event);
-							if (event.isDefaultPrevented()) event.stopPropagation();
-						}}
-					/>
-					{previewing ? (
-						<ComposerPreview
-							ref={previewRef}
-							text={finalizeDraft(draft, slotSession, submissionCommands).text}
-							images={images}
-							files={files}
-							pending={pendingImages}
-							onClose={closePreview}
-							className={cn("col-span-4 col-start-1 row-start-1", editorArea)}
+					>
+						<div
+							className={cn(
+								"relative grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-sm tr-text-ui",
+								collapsed
+									? cn(
+											island.editor,
+											islandStatus
+												? cn(
+														"w-24 min-w-8 flex-initial",
+														focusInside && "@max-xs:min-w-0 @max-xs:flex-1",
+													)
+												: "min-w-0 flex-1",
+										)
+									: cn(
+											"min-h-0",
+											docked
+												? "col-span-3 row-start-3 rounded-t-none border-border-muted border-t @3xl:row-start-2"
+												: "col-span-2 col-start-1 row-start-1",
+											editorArea,
+										),
+								previewing && "hidden",
+							)}
+							ref={host}
+							onPasteCapture={(event) => {
+								if (dictating || uploading) event.preventDefault();
+								else onPaste(event);
+								if (event.isDefaultPrevented()) event.stopPropagation();
+							}}
 						/>
-					) : null}
-					{collapsed && !focusInside && focusKeys.length > 0 ? (
-						<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
-					) : null}
+						{previewing ? (
+							<ComposerPreview
+								ref={previewRef}
+								text={finalizeDraft(draft, slotSession, submissionCommands).text}
+								images={images}
+								files={files}
+								pending={pendingImages}
+								onClose={closePreview}
+								className={cn("col-span-2 col-start-1 row-start-1", editorArea)}
+							/>
+						) : null}
+						{collapsed && !focusInside && focusKeys.length > 0 ? (
+							<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
+						) : null}
+						{docked ? (
+							<ComposerFormatBar
+								state={formatState}
+								disabled={!editable}
+								onFormat={runFormat}
+								caps={keys.caps}
+								aria={keys.aria}
+								className="col-start-1 row-start-1 self-center pb-4 pl-8"
+							/>
+						) : null}
+						{docked && table ? (
+							<ComposerTableBar
+								focus={table}
+								disabled={!editable || menuOpen || slots !== null}
+								onAction={runTableAction}
+								className="col-span-3 row-start-2 border-border-muted border-t py-4 pl-8 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1 @3xl:ml-2 @3xl:self-center @3xl:border-border-default @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-2"
+							/>
+						) : null}
+						<div
+							className={cn(
+								"flex shrink-0 items-center gap-4",
+								!collapsed && cn("col-start-3 row-start-1 self-start pl-4", docked && "pb-4"),
+							)}
+						>
+							<IconButton
+								icon={ToolbarIcon}
+								data-testid="composer-toolbar-toggle"
+								label={t("chat.composer.toolbar")}
+								aria-pressed={toolbar}
+								selected={toolbar}
+								onMouseDown={(event) => event.preventDefault()}
+								onClick={() => onToolbarChange?.(!toolbar)}
+								{...(islandControl ? { size: islandControl } : {})}
+							/>
+							<span
+								className={cn(
+									TOOLBAR_GROUP,
+									TOOLBAR_DIVIDER,
+									collapsed && "@max-xs:border-l-0 @max-xs:pl-0",
+								)}
+							>
+								{collapsed ? (
+									<IconButton
+										icon={expandIcon}
+										data-testid="composer-expand"
+										label={t("chat.composer.expand")}
+										size={island.control}
+										{...expandToggle}
+									/>
+								) : (
+									<Button
+										variant="ghost"
+										size="m"
+										iconLeft={expandIcon}
+										data-testid="composer-expand"
+										aria-label={t("chat.composer.expand")}
+										tooltip={t("chat.composer.expand")}
+										className={ICON_COMPACT}
+										{...expandToggle}
+									>
+										<span className={WIDE_ONLY}>{t("chat.composer.expand")}</span>
+									</Button>
+								)}
+							</span>
+						</div>
+					</div>
 					{collapsed || !background ? null : (
 						<div
 							ref={footerBubblesRef}
@@ -1487,7 +1596,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							!collapsed && cn("col-start-4 ml-4 flex-wrap justify-end self-end", footerRow),
 						)}
 					>
-						<span className={cn("contents", collapsed && !focusInside && "hidden")}>
+						<span
+							className={cn("contents", collapsed && (focusInside ? "@max-xs:hidden" : "hidden"))}
+						>
 							<AttachFilesButton
 								testId="composer-attach"
 								disabled={uploading}
@@ -1502,7 +1613,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								label={t("chat.composer.searchHistory")}
 								onClick={openHistory}
 								{...(islandControl ? { size: islandControl } : {})}
-								className={cn(collapsed && "@max-xs:hidden")}
 							/>
 						</span>
 						{collapsed ? null : (
@@ -1522,15 +1632,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										closePreview();
 									}}
 								/>
-								<IconButton
-									icon={maximized ? CollapseField : ExpandField}
-									data-testid="composer-expand"
-									label={t("chat.composer.expand")}
-									aria-pressed={maximized}
-									selected={maximized}
-									onMouseDown={(event) => event.preventDefault()}
-									onClick={toggleMaximize}
-								/>
 							</span>
 						)}
 						<span className="flex shrink-0 items-center gap-4">
@@ -1543,7 +1644,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									aria-label={t("chat.composer.stop")}
 									tooltip={t("chat.composer.stop")}
 									onClick={onAbort}
-									className={cn("shrink-0", STOP_COMPACT, collapsed && island.stop)}
+									className={cn("shrink-0", collapsed ? island.stop : ICON_COMPACT)}
 								>
 									<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 										{t("chat.composer.stop")}
@@ -1579,9 +1680,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 													island.send,
 													sendMenu && "rounded-r-none",
 												)
-											: isStreaming
-												? "rounded-r-none pr-4"
-												: "pr-12",
+											: cn(SEND_COMPACT, isStreaming ? "rounded-r-none pr-4" : "pr-12"),
 									)}
 								>
 									<ArrowUp className={cn("size-16", COMPACT_ONLY, collapsed && "@md:block")} />
@@ -1668,32 +1767,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					</div>
 				) : null}
 			</div>
-			{toolbarSlot ? (
-				table ? (
-					placed(<ComposerTableBar focus={table} onAction={runTableAction} className={edge} />)
-				) : format && phone ? (
-					placed(
-						<ComposerFormatBar
-							key="edge"
-							state={format}
-							onFormat={runFormat}
-							caps={keys.caps}
-							aria={keys.aria}
-							className={edge}
-						/>,
-					)
-				) : format ? (
-					<ComposerFormatBar
-						key="selection"
-						ref={formatAnchor}
-						state={format}
-						onFormat={runFormat}
-						caps={keys.caps}
-						aria={keys.aria}
-						className="absolute"
-					/>
-				) : null
-			) : null}
 			{pasteOffer ? (
 				<ComposerPasteBar
 					offer={pasteOffer}

@@ -11,9 +11,8 @@ import { useT } from "@thinkrail/locales/react";
 import { type ButtonIcon, IconButton } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
-import type { Ref } from "react";
 import type { ComposerFormat, ComposerFormatState } from "./composerFormat";
-import { FLOATING_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
+import { DOCKED_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
 
 interface FormatControl {
 	format: ComposerFormat;
@@ -51,15 +50,15 @@ const GROUPS: readonly (readonly FormatControl[])[] = [
 ];
 
 export function ComposerFormatBar({
-	ref,
 	state,
+	disabled,
 	onFormat,
 	caps,
 	aria,
 	className,
 }: {
-	ref?: Ref<HTMLDivElement> | undefined;
 	state: ComposerFormatState;
+	disabled: boolean;
 	onFormat: (format: ComposerFormat) => void;
 	caps: (command: string) => readonly string[];
 	aria: (command: string) => string | undefined;
@@ -68,14 +67,19 @@ export function ComposerFormatBar({
 	const t = useT();
 	return (
 		<Toolbar
-			ref={ref}
 			data-testid="composer-format-bar"
 			aria-label={t("chat.composer.format.label")}
 			onMouseDown={(event) => event.preventDefault()}
-			className={cn(FLOATING_TOOLBAR, className)}
+			className={cn(DOCKED_TOOLBAR, "@max-xs:gap-x-8", className)}
 		>
 			{GROUPS.map((group, index) => (
-				<span key={group[0]?.format} className={cn(TOOLBAR_GROUP, index > 0 && TOOLBAR_DIVIDER)}>
+				<span
+					key={group[0]?.format}
+					className={cn(
+						TOOLBAR_GROUP,
+						index > 0 && cn(TOOLBAR_DIVIDER, "@max-xs:border-l-0 @max-xs:pl-0"),
+					)}
+				>
 					{group.map(({ format, icon, label, command }) => {
 						const pressed = state.pressed.includes(format);
 						return (
@@ -84,7 +88,7 @@ export function ComposerFormatBar({
 								icon={icon}
 								label={t(label)}
 								data-testid={`composer-format-${format}`}
-								disabled={state.disabled.includes(format)}
+								disabled={disabled || state.disabled.includes(format)}
 								{...(format === "codeBlock" ? {} : { "aria-pressed": pressed })}
 								selected={pressed}
 								tooltipShortcut={command ? caps(command) : undefined}

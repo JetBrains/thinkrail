@@ -23,6 +23,7 @@ import {
 } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
 import {
+	COMPOSER_FORMATS,
 	type ComposerFormat,
 	type ComposerFormatState,
 	composerFormatState,
@@ -137,26 +138,10 @@ const clamp = (value: number, low: number, high: number) =>
 function selectionLine(view: EditorView) {
 	const { from, to } = view.state.selection;
 	const field = view.dom.getBoundingClientRect();
-	const start = view.coordsAtPos(from, 1);
-	const end = view.coordsAtPos(to, -1);
 	return {
-		left: start.left,
-		top: clamp(start.top, field.top, field.bottom),
-		bottom: clamp(end.bottom, field.top, field.bottom),
+		top: clamp(view.coordsAtPos(from, 1).top, field.top, field.bottom),
+		bottom: clamp(view.coordsAtPos(to, -1).bottom, field.top, field.bottom),
 	};
-}
-
-function placeFormatBar(bar: HTMLElement, view: EditorView): void {
-	const frame = bar.offsetParent;
-	if (!(frame instanceof HTMLElement)) return;
-	const origin = frame.getBoundingClientRect();
-	const { left, top, bottom } = selectionLine(view);
-	const above = top - BAR_GAP - bar.offsetHeight;
-	const floor = frame.dataset.maximized === "true" ? origin.top : 0;
-	const y = above >= floor ? above : bottom + BAR_GAP;
-	const x = clamp(left, origin.left, origin.right - bar.offsetWidth);
-	bar.style.top = `${y - origin.top}px`;
-	bar.style.left = `${x - origin.left}px`;
 }
 
 function placeOverlay(overlay: HTMLElement, view: EditorView): void {
@@ -177,10 +162,12 @@ function samePaste(a: ComposerPasteState | null, b: ComposerPasteState | null): 
 	return a === b || (!!a && !!b && a.code === b.code && a.markdown === b.markdown);
 }
 
-function sameFormat(a: ComposerFormatState | null, b: ComposerFormatState | null): boolean {
+const NO_FORMAT: ComposerFormatState = { pressed: [], disabled: COMPOSER_FORMATS };
+
+function sameFormat(a: ComposerFormatState, b: ComposerFormatState): boolean {
 	const same = (x: readonly ComposerFormat[], y: readonly ComposerFormat[]) =>
 		x.length === y.length && x.every((format, index) => format === y[index]);
-	return a === b || (!!a && !!b && same(a.pressed, b.pressed) && same(a.disabled, b.disabled));
+	return a === b || (same(a.pressed, b.pressed) && same(a.disabled, b.disabled));
 }
 
 function sameHeaders(a: readonly ComposerCodeHeader[], b: readonly ComposerCodeHeader[]): boolean {
@@ -225,26 +212,17 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 	);
 	const [table, setTable] = useState<ComposerTableFocus | null>(null);
 	const [enterKey, setEnterKey] = useState(false);
-	const [format, setFormat] = useState<ComposerFormatState | null>(null);
+	const [format, setFormat] = useState(NO_FORMAT);
 	const [inlineCode, setInlineCode] = useState<TextRange | null>(null);
 	const [headers, setHeaders] = useState<readonly ComposerCodeHeader[]>([]);
 	const [paste, setPaste] = useState<ComposerPasteState | null>(null);
 	const kept = useRef(false);
-	const formatBar = useRef<HTMLElement | null>(null);
 	const overlay = useRef<{ element: HTMLElement; frame: ResizeObserver } | null>(null);
 	const placeOverlays = useCallback(() => {
 		const view = instance.current?.view;
-		if (!view || view.isDestroyed) return;
-		if (formatBar.current) placeFormatBar(formatBar.current, view);
-		if (overlay.current) placeOverlay(overlay.current.element, view);
+		if (!view || view.isDestroyed || !overlay.current) return;
+		placeOverlay(overlay.current.element, view);
 	}, []);
-	const formatAnchor = useCallback(
-		(element: HTMLElement | null) => {
-			formatBar.current = element;
-			placeOverlays();
-		},
-		[placeOverlays],
-	);
 	const overlayAnchor = useCallback(
 		(element: HTMLElement | null) => {
 			overlay.current?.frame.disconnect();
@@ -562,7 +540,6 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		enterKey,
 		format,
 		formatAction,
-		formatAnchor,
 		overlayAnchor,
 		paste,
 		pasteAction,

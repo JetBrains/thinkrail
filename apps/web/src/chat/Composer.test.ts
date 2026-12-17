@@ -2,16 +2,16 @@ import { expect, test } from "bun:test";
 import { footerFit, isComposerCollapsed, islandNeedsOwnRow } from "./Composer";
 import { FOOTER_LINE, ISLAND, PICKER_BUBBLE, PICKER_BUBBLE_WIDTH } from "./composerGeometry";
 
-const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true };
+const base = { collapsible: true, holdOpen: false, opened: false, empty: true };
 
-test("an unfocused message box collapses even with a draft", () => {
+test("an empty message box stays an island until it is opened explicitly", () => {
 	expect(isComposerCollapsed(base)).toBe(true);
-	expect(isComposerCollapsed({ ...base, empty: false })).toBe(true);
+	expect(isComposerCollapsed({ ...base, opened: true })).toBe(false);
 });
 
-test("a focused message box stays an island until it holds something", () => {
-	expect(isComposerCollapsed({ ...base, focusInside: true })).toBe(true);
-	expect(isComposerCollapsed({ ...base, focusInside: true, empty: false })).toBe(false);
+test("a message box holding something never collapses, focused or not", () => {
+	expect(isComposerCollapsed({ ...base, empty: false })).toBe(false);
+	expect(isComposerCollapsed({ ...base, empty: false, opened: true })).toBe(false);
 });
 
 test("the setting and an open outside surface keep the full message box", () => {

@@ -455,7 +455,7 @@ test("the table toolbar inserts and deletes rows and columns and aligns a column
 	await expect.poll(() => sent.at(-1)).toBe(source);
 });
 
-test("a toolbar control used from the keyboard returns focus to the field, even when its action disables or hides it", async ({
+test("a toolbar control used from the keyboard returns focus to the field, even when its action disables it", async ({
 	page,
 }) => {
 	const source = "| k | v |\n|---|---|\n| x | y |";
@@ -480,7 +480,8 @@ test("a toolbar control used from the keyboard returns focus to the field, even 
 	await format.getByTestId("composer-format-codeBlock").focus();
 	await page.keyboard.press("Enter");
 	await expect(input.locator("[data-composer-code]")).toHaveCount(1);
-	await expect(format).toHaveCount(0);
+	await expect(format).toBeVisible();
+	await expect(format.getByTestId("composer-format-codeBlock")).toBeDisabled();
 	await expect(input).toBeFocused();
 	expect(await clipboard(input, "copy")).toBe("this");
 });
@@ -954,6 +955,22 @@ async function textBox(input: Locator, text: string) {
 }
 
 async function dragAcross(page: Page, input: Locator, text: string): Promise<void> {
+	await input.evaluate((root, wanted) => {
+		const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+			if (node.parentElement?.closest('[contenteditable="false"]')) continue;
+			const at = node.textContent?.indexOf(wanted) ?? -1;
+			if (at < 0) continue;
+			const range = root.ownerDocument.createRange();
+			range.setStart(node, at);
+			range.setEnd(node, at + wanted.length);
+			const rect = range.getBoundingClientRect();
+			const field = root.getBoundingClientRect();
+			if (rect.top < field.top) root.scrollTop -= field.top - rect.top;
+			else if (rect.bottom > field.bottom) root.scrollTop += rect.bottom - field.bottom;
+			return;
+		}
+	}, text);
 	const box = await textBox(input, text);
 	await page.mouse.move(box.left + 1, box.y);
 	await page.mouse.down();
@@ -1679,7 +1696,7 @@ test("live Markdown shows the syntax of only the construct holding the caret, ne
 	await expect.poll(() => sent.at(-1)).toBe(edited);
 });
 
-test("with Live Markdown off every syntax character shows, styled, with no widgets or toolbar", async ({
+test("with Live Markdown off every syntax character shows, styled, with no widgets, and the docked toolbar still formats", async ({
 	page,
 }) => {
 	await page.addInitScript(() => {
@@ -1698,9 +1715,18 @@ test("with Live Markdown off every syntax character shows, styled, with no widge
 	await expect(input.locator("[data-markdown-mark]")).toHaveCount(0);
 	await expect(input.locator("[data-composer-task], [data-composer-math]")).toHaveCount(0);
 	await setComposerSelection(input, source.indexOf("task"), source.indexOf("task") + 4);
-	await expect(page.getByTestId("composer-format-bar")).toHaveCount(0);
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
 	await page.keyboard.press("ControlOrMeta+i");
+	await expect(page.getByTestId("composer-format-em")).toHaveAttribute("aria-pressed", "true");
 	expect(await copy(input)).toBe(source.replace("task", "*task*"));
+	const wrapped = source.indexOf("task") + 1;
+	await setComposerSelection(input, wrapped, wrapped + 4);
+	await expect(page.getByTestId("composer-format-em")).toHaveAttribute("aria-pressed", "true");
+	await page.getByTestId("composer-format-em").click();
+	await expect(input).toBeFocused();
+	await expect(page.getByTestId("composer-format-em")).toHaveAttribute("aria-pressed", "false");
+	expect(await copy(input)).toBe(source);
+	await expect(input.locator("[data-markdown-mark]")).toHaveCount(0);
 });
 
 test("a task box toggles its source with a click, keeping the caret, focus and one undo step, and shows its source only with the caret in its marker", async ({
@@ -2231,7 +2257,7 @@ test("items beside inline code holding $$ keep their bullets or numbers at one d
 	expect(sent).toEqual([]);
 });
 
-test("the selection toolbar and formatting keys wrap and unwrap exact syntax while Mod+B and Mod+K stay the shell's", async ({
+test("the docked toolbar and formatting keys wrap and unwrap exact syntax while Mod+B and Mod+K stay the shell's", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
@@ -2647,7 +2673,9 @@ test("IME composition in a live Markdown line keeps its text node until commit a
 	await expect.poll(() => composerText(input)).toBe(source);
 });
 
-test("at phone width the selection toolbar stays inside the composer", async ({ page }) => {
+test("at phone width the docked toolbar stays inside the composer, above the field", async ({
+	page,
+}) => {
 	await openWorkspaceChat(page);
 	await page.setViewportSize({ width: 390, height: 844 });
 	const input = page.getByTestId("chat-input");
@@ -2656,13 +2684,15 @@ test("at phone width the selection toolbar stays inside the composer", async ({ 
 	await setComposerSelection(input, 7, 12);
 	const bar = page.getByTestId("composer-format-bar");
 	await expect(bar).toBeVisible();
-	const composer = await page.getByTestId("chat-composer").boundingBox();
+	const composer = await page.getByTestId("chat-composer-shell").boundingBox();
 	const toolbar = await bar.boundingBox();
-	expect(composer && toolbar && toolbar.x >= composer.x - 1).toBe(true);
-	expect(composer && toolbar && toolbar.x + toolbar.width <= composer.x + composer.width + 1).toBe(
+	const field = await input.boundingBox();
+	expect(composer && toolbar && toolbar.x >= composer.x).toBe(true);
+	expect(composer && toolbar && toolbar.x + toolbar.width <= composer.x + composer.width).toBe(
 		true,
 	);
-	expect(composer && toolbar && toolbar.y + toolbar.height <= composer.y + 1).toBe(true);
+	expect(composer && toolbar && toolbar.y >= composer.y).toBe(true);
+	expect(field && toolbar && toolbar.y + toolbar.height <= field.y + 1).toBe(true);
 	await page.getByTestId("composer-format-strong").click();
 	await expect(input).toBeFocused();
 	await expect.poll(() => composerText(input)).toBe("format **these** words");
@@ -3122,53 +3152,244 @@ test("an IME composition right after a multi-line insertion composes in place an
 	await expect.poll(() => composerText(input)).toBe("Helloone\n日本語\nend");
 });
 
-async function nearSelection(page: Page, input: Locator, text: string) {
-	const bar = await page.getByTestId("composer-format-bar").boundingBox();
-	const field = await input.boundingBox();
-	const selected = await textBox(input, text);
-	if (!bar || !field) return "no box";
-	const anchor = Math.max(selected.top, field.y);
-	const above = bar.y + bar.height <= anchor + 1 && anchor - (bar.y + bar.height) <= 24;
-	const below = bar.y >= selected.bottom - 1 && bar.y - selected.bottom <= 24;
-	const aligned = Math.abs(bar.x - selected.left) <= 48;
-	return above || below ? (aligned ? "near" : `x ${bar.x} vs ${selected.left}`) : `y ${bar.y}`;
+async function layoutBox(locator: Locator) {
+	const value = await locator.boundingBox();
+	if (!value) throw new Error("no layout box");
+	return value;
 }
 
-test("the selection toolbar sits at the selection in a tall draft and follows a new selection, the keyboard and scrolling", async ({
+function toolbarDividers(bar: Locator): Promise<{ shown: number; leading: number }> {
+	return bar.evaluate((element) => {
+		const parts = Array.from(element.children).filter((part) => part.getClientRects().length > 0);
+		const middle = (part: Element) => {
+			const { top, bottom } = part.getBoundingClientRect();
+			return (top + bottom) / 2;
+		};
+		const divided = parts.filter(
+			(part) => Number.parseFloat(getComputedStyle(part).borderLeftWidth) > 0,
+		);
+		const leading = divided.filter(
+			(part) =>
+				!parts
+					.slice(0, parts.indexOf(part))
+					.some((before) => Math.abs(middle(before) - middle(part)) < 4),
+		);
+		return { shown: divided.length, leading: leading.length };
+	});
+}
+
+test("the docked toolbar stays put above the field while the selection and scrolling move, and acts at a caret as well as on a selection", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-format-bar");
+	const strong = page.getByTestId("composer-format-strong");
 	await input.focus();
+	await expect(bar).toHaveCount(0);
 	const lines = Array.from({ length: 40 }, (_, i) => `line ${i} has some words`);
 	for (let at = 0; at < lines.length; at += 5)
 		await paste(input, `${at ? "\n" : ""}${lines.slice(at, at + 5).join("\n")}`);
 	const source = lines.join("\n");
 	await expect.poll(() => composerText(input)).toBe(source);
-	const bar = page.getByTestId("composer-format-bar");
-	await dragAcross(page, input, "38 has");
 	await expect(bar).toBeVisible();
-	await expect.poll(() => nearSelection(page, input, "38 has")).toBe("near");
-	await page.getByTestId("composer-format-strong").click();
+	await expect(bar).toHaveAttribute("role", "toolbar");
+	const docked = await layoutBox(bar);
+	expect(docked.y + docked.height).toBeLessThanOrEqual((await layoutBox(input)).y + 1);
+	await expect(strong).toBeEnabled();
+	await expect(page.getByTestId("composer-format-codeBlock")).toBeDisabled();
+
+	await dragAcross(page, input, "38 has");
+	expect(await layoutBox(bar)).toEqual(docked);
+	await expect(page.getByTestId("composer-format-codeBlock")).toBeEnabled();
+	await strong.click();
 	await expect(input).toBeFocused();
 	await expect.poll(() => composerText(input)).toBe(source.replace("38 has", "**38 has**"));
 	expect(await clipboard(input, "copy")).toBe("38 has");
+	await expect(strong).toHaveAttribute("aria-pressed", "true");
 
 	await dragAcross(page, input, "36 has");
-	await expect(page.getByTestId("composer-format-strong")).toHaveAttribute("aria-pressed", "false");
-	await expect.poll(() => nearSelection(page, input, "36 has")).toBe("near");
-	await page.keyboard.press("Shift+ArrowRight");
-	await expect.poll(() => nearSelection(page, input, "36 has ")).toBe("near");
-	await page.keyboard.press("ControlOrMeta+i");
-	await expect.poll(() => composerText(input)).toContain("line *36 has* some");
-
-	const field = await input.boundingBox();
-	if (!field) throw new Error("no field");
+	await expect(strong).toHaveAttribute("aria-pressed", "false");
+	expect(await layoutBox(bar)).toEqual(docked);
+	const field = await layoutBox(input);
 	await page.mouse.move(field.x + field.width / 2, field.y + field.height / 2);
 	const before = await textBox(input, "36 has");
 	await page.mouse.wheel(0, -40);
 	await expect.poll(async () => (await textBox(input, "36 has")).top).not.toBe(before.top);
-	await expect.poll(() => nearSelection(page, input, "36 has")).toBe("near");
+	expect(await layoutBox(bar)).toEqual(docked);
+
+	await clearDraft(page, input);
+	await page.keyboard.type("say  now");
+	await setComposerSelection(input, "say ".length);
+	await page.getByTestId("composer-format-em").click();
+	await expect(input).toBeFocused();
+	await page.keyboard.type("this");
+	await expect.poll(() => composerText(input)).toBe("say *this* now");
+	await expect(page.getByTestId("composer-format-em")).toHaveAttribute("aria-pressed", "true");
+	await strong.click();
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerText(input)).toBe("say *this***** now");
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe("say *this* now");
+
+	await clearDraft(page, input);
+	await page.keyboard.type("run `npm test` now");
+	await setComposerSelection(input, "run `npm".length);
+	for (const kind of ["strong", "em", "strike", "link", "codeBlock"])
+		await expect(page.getByTestId(`composer-format-${kind}`)).toBeDisabled();
+	await expect(page.getByTestId("composer-format-code")).toBeEnabled();
+	await expect(page.getByTestId("composer-format-code")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Aa hides and returns the docked toolbar by mouse and keyboard, keeps the caret and the choice, and the field never runs under Aa and Expand", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-format-bar");
+	const toggle = page.getByTestId("composer-toolbar-toggle");
+	const expand = page.getByTestId("composer-expand");
+	await input.focus();
+	const source = Array.from(
+		{ length: 4 },
+		() => "a long line of words that wraps across the field",
+	).join(" ");
+	await paste(input, source);
+	await setComposerSelection(input, 7, 11);
+	await expect(bar).toBeVisible();
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	const shown = await layoutBox(input);
+
+	await toggle.click();
+	await expect(bar).toHaveCount(0);
+	await expect(toggle).toHaveAttribute("aria-pressed", "false");
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
+	const hidden = await layoutBox(input);
+	expect(hidden.y).toBeLessThan(shown.y);
+	for (const control of [toggle, expand]) expect(await apart(control, input)).toBe(true);
+	const cluster = await layoutBox(toggle);
+	expect(Math.abs(cluster.y - hidden.y)).toBeLessThanOrEqual(8);
+	await page.keyboard.type("X");
+	await expect.poll(() => composerText(input)).toBe(source.replace("line", "X"));
+
+	await toggle.focus();
+	await page.keyboard.press("Enter");
+	await expect(bar).toBeVisible();
+	await expect(toggle).toBeFocused();
+	await page.keyboard.press("Space");
+	await expect(bar).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByTestId("chat-input")).toBeVisible();
+	await expect(page.getByTestId("composer-toolbar-toggle")).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
+	await page.getByTestId("chat-input").click();
+	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "false");
+	await expect(page.getByTestId("composer-format-bar")).toHaveCount(0);
+	await page.getByTestId("composer-toolbar-toggle").click();
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
+	await expect(page.getByTestId("chat-input")).toBeFocused();
+});
+
+test("the table's commands join the docked toolbar's area while a live cell holds the caret, never as a popup: beside the formatting when wide, on their own row when narrow", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1920, height: 900 });
+	const input = await pasteTable(page, "| key | value |\n|---|---:|\n| a | 1 |\n\nafter");
+	const toolbar = page.getByTestId("composer-format-bar");
+	const table = page.getByTestId("composer-table-bar");
+	const shell = page.getByTestId("chat-composer-shell");
+	await setComposerSelection(input, (await composerText(input)).length);
+	await expect(toolbar).toBeVisible();
+	await expect(table).toHaveCount(0);
+	const alone = await layoutBox(toolbar);
+	const field = await layoutBox(input);
+	await caretAtEnd(cell(input, 3));
+	await expect(table).toBeVisible();
+	await expect(table).toHaveAttribute("role", "toolbar");
+	expect(await layoutBox(toolbar)).toEqual(alone);
+	expect((await layoutBox(input)).y).toBe(field.y);
+	const inline = await layoutBox(table);
+	expect(inline.x).toBeGreaterThanOrEqual(alone.x + alone.width);
+	expect(Math.abs(inline.y + inline.height / 2 - (alone.y + alone.height / 2))).toBeLessThanOrEqual(
+		2,
+	);
+	expect(await apart(table, page.getByTestId("composer-toolbar-toggle"))).toBe(true);
+	await expect(page.getByTestId("composer-table-align-right")).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	await expect(page.getByTestId("composer-format-strong")).toBeEnabled();
+	const label = table.getByText("Table", { exact: true });
+	await expect(label).toBeVisible();
+	await expect(table).toHaveAccessibleName("Table");
+	expect(await toolbarDividers(table)).toEqual({ shown: 2, leading: 0 });
+	expect(await toolbarDividers(toolbar)).toEqual({ shown: 1, leading: 0 });
+
+	for (const width of [390, 320]) {
+		await page.setViewportSize({ width, height: 844 });
+		await expect(table).toBeVisible();
+		await settledComposer(page, width);
+		await expect(label).toBeHidden();
+		await expect(table).toHaveAccessibleName("Table");
+		expect((await toolbarDividers(table)).leading).toBe(0);
+		expect((await toolbarDividers(toolbar)).leading).toBe(0);
+		const composer = await layoutBox(shell);
+		const format = await layoutBox(toolbar);
+		const row = await layoutBox(table);
+		expect(row.y).toBeGreaterThanOrEqual(format.y + format.height);
+		expect(row.y + row.height).toBeLessThanOrEqual((await layoutBox(input)).y + 1);
+		expect(row.x + row.width).toBeGreaterThan(
+			(await layoutBox(page.getByTestId("composer-expand"))).x,
+		);
+		for (const button of await table.getByRole("button").all()) {
+			const control = await layoutBox(button);
+			expect(control.x).toBeGreaterThanOrEqual(composer.x);
+			expect(control.x + control.width).toBeLessThanOrEqual(composer.x + composer.width);
+			expect(control.y).toBeGreaterThanOrEqual(row.y);
+			expect(control.y + control.height).toBeLessThanOrEqual(row.y + row.height);
+		}
+		expect(await shell.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+	}
+	await page.getByTestId("composer-table-row-below").click();
+	await expect(input).toBeFocused();
+	await page.keyboard.type("b");
+	await expect
+		.poll(() => sourceOf(input))
+		.toBe("| key | value |\n|---|---:|\n| a | 1 |\n|  | b |\n\nafter");
+});
+
+test("previewing the agent text leaves only Aa and Expand above it, and dictation disables the docked commands", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-format-bar");
+	await input.focus();
+	await paste(input, "Explain **this** step");
+	await expect(bar).toBeVisible();
+	await page.getByTestId("composer-preview-toggle").click();
+	await expect(page.getByTestId("composer-preview")).toBeFocused();
+	await expect(bar).toHaveCount(0);
+	await expect(page.getByTestId("composer-toolbar-toggle")).toBeVisible();
+	await expect(page.getByTestId("composer-expand")).toBeVisible();
+	expect(
+		await apart(page.getByTestId("composer-toolbar-toggle"), page.getByTestId("composer-preview")),
+	).toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(bar).toBeVisible();
+	await expect(input).toBeFocused();
+
+	await input.evaluate((field) =>
+		field.dispatchEvent(new CustomEvent("thinkrail:dictation", { detail: { listening: true } })),
+	);
+	await expect(page.getByTestId("composer-format-strong")).toBeDisabled();
+	await input.evaluate((field) =>
+		field.dispatchEvent(new CustomEvent("thinkrail:dictation", { detail: { listening: false } })),
+	);
+	await expect(page.getByTestId("composer-format-strong")).toBeEnabled();
 });
 
 test("an ordinary paste stays literal and folds; Code converts only that paste on request, shows it in full and one undo folds it again", async ({
@@ -3527,6 +3748,7 @@ const FOOTER = [
 	"composer-attach",
 	"history-open",
 	"composer-preview-toggle",
+	"composer-toolbar-toggle",
 	"composer-expand",
 	"chat-send",
 ];
@@ -4116,6 +4338,7 @@ test("at 320px while streaming, in Russian too, the footer wraps and keeps every
 			"composer-attach",
 			"history-open",
 			"composer-preview-toggle",
+			"composer-toolbar-toggle",
 			"composer-expand",
 			"chat-abort",
 		];

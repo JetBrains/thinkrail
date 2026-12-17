@@ -643,7 +643,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
   (`density`, `doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`,
-  `composerLiveMarkdown`, `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
+  `composerLiveMarkdown`, `composerToolbar`, `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -668,7 +668,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   message box takes is a presentation choice of the viewing client. **`composerLiveMarkdown`** (default on) +
   **`setComposerLiveMarkdown()`** are the same kind of switch for the composer's live Markdown presentation,
   persisted by `shell`'s `composerLiveMarkdownPreference`; it changes how the draft is shown and edited,
-  never the draft. **`resourcesCardPinned`** (default
+  never the draft. **`composerToolbar`** (default on) + **`setComposerToolbar()`** are the composer's Aa, the
+  docked formatting row's visibility, persisted by `shell`'s `composerToolbarPreference`; like the Pin it has
+  no Settings row (Aa is its control), but Reset knows it. **`resourcesCardPinned`** (default
   off) + **`setResourcesCardPinned()`** are the Resources card's Pin, one value for every chat (user-settled),
   persisted by `shell`'s `resourcesCardPinPreference`; it has no Settings row (the card's Pin is its
   control), but Reset knows it like the other client keys. **`resourcesCardEdge: "header" | "bottom"`**

@@ -551,6 +551,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
 	composerLiveMarkdown: true,
+	composerToolbar: true,
 	resourcesCardPinned: false,
 	resourcesCardEdge: "header",
 } as const satisfies {
@@ -560,6 +561,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
 	composerLiveMarkdown: boolean;
+	composerToolbar: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 };
@@ -1384,6 +1386,7 @@ interface AppState {
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
 	composerLiveMarkdown: boolean;
+	composerToolbar: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
@@ -1797,6 +1800,7 @@ interface AppState {
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
 	setComposerLiveMarkdown: (enabled: boolean) => void;
+	setComposerToolbar: (shown: boolean) => void;
 	setResourcesCardPinned: (pinned: boolean) => void;
 	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
@@ -2940,6 +2944,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
 	composerLiveMarkdown: CLIENT_PREFERENCE_DEFAULTS.composerLiveMarkdown,
+	composerToolbar: CLIENT_PREFERENCE_DEFAULTS.composerToolbar,
 	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
 	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
@@ -5385,6 +5390,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) =>
 			state.composerLiveMarkdown === composerLiveMarkdown ? state : { composerLiveMarkdown },
 		),
+	setComposerToolbar: (composerToolbar) =>
+		set((state) => (state.composerToolbar === composerToolbar ? state : { composerToolbar })),
 	setResourcesCardPinned: (resourcesCardPinned) =>
 		set((state) =>
 			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },

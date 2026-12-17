@@ -121,7 +121,7 @@ test("the island switch sits after message order and resets on its own", () => {
 		"composer-size",
 		"question-panel-height",
 	]);
-	expect(markup).toContain("Collapse message box when idle");
+	expect(markup).toContain("Collapse the empty message box");
 	expect(markup).toContain('data-testid="settings-reset-composer-collapse"');
 });
 

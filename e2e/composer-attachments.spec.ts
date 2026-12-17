@@ -240,8 +240,15 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 	const workspace = await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
-	await page.keyboard.press("Tab");
-	await expect(page.getByTestId("composer-attach")).toBeFocused();
+	for (const control of [
+		"composer-format-strong",
+		"composer-toolbar-toggle",
+		"composer-expand",
+		"composer-attach",
+	]) {
+		await page.keyboard.press("Tab");
+		await expect(page.getByTestId(control)).toBeFocused();
+	}
 
 	await attach(page, [
 		{ name: "screenshot.png", mimeType: "image/png", buffer: PNG },
@@ -845,6 +852,7 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 	await input.press("Enter");
 	await expect(uploading).toBeVisible();
 	await expect.poll(uploads.held).toBe(1);
+	await expect(page.getByTestId("composer-format-strong")).toBeDisabled();
 	await input.press("ArrowDown");
 	await expectComposerText(input, "Read the design");
 	await input.press("ArrowUp");
@@ -854,6 +862,7 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 	await expect(input).toBeFocused();
 	await expectComposerText(input, "Read the design");
 	await expect(page.getByTestId("composer-file")).toContainText("design.pdf");
+	await expect(page.getByTestId("composer-format-strong")).toBeEnabled();
 
 	await input.fill("See @READ");
 	await expect(mentions).toBeVisible();

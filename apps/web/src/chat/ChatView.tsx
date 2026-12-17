@@ -164,6 +164,7 @@ export default function ChatView({
 	);
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
 	const composerLiveMarkdown = useAppStore((s) => s.composerLiveMarkdown);
+	const composerToolbar = useAppStore((s) => s.composerToolbar);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -863,14 +864,14 @@ export default function ChatView({
 	useEffect(() => {
 		if (!composerFocusRequested) return;
 		const store = useAppStore.getState();
-		const dismissHistory = store.composerFocusRequest?.dismissHistory === true;
+		const explicit = store.composerFocusRequest?.dismissHistory === true;
 		const waiting = awaitingToolCallIdOf(store.sessions[sessionId]?.hostState ?? null) ?? null;
 		store.serveComposerFocusRequest(sessionId, waiting);
-		if (dismissHistory) {
+		if (explicit) {
 			if (store.historyOpenRequest?.sessionId === sessionId) store.clearHistoryOpen();
 			if (historyOverlayOpen) closeHistory();
 		}
-		composerRef.current?.refocus();
+		composerRef.current?.refocus(explicit);
 	}, [composerFocusRequested, sessionId, historyOverlayOpen, closeHistory]);
 
 	const widgetEntries = Object.entries(extUiWidget);
@@ -979,6 +980,8 @@ export default function ChatView({
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
 			liveMarkdown={composerLiveMarkdown}
+			toolbar={composerToolbar}
+			onToolbarChange={(shown) => useAppStore.getState().setComposerToolbar(shown)}
 			holdOpen={historyState.open}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}

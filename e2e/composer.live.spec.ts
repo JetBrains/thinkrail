@@ -24,7 +24,7 @@ async function openChat(page: import("@playwright/test").Page): Promise<void> {
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 }
 
-test("a working turn rides the island, and opening it shows the complete action rail", {
+test("a working turn rides the island, and a click opens it with the complete action rail", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(90_000);
@@ -42,9 +42,8 @@ test("a working turn rides the island, and opening it shows the complete action 
 	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
 	await page.getByTestId("composer-island-status").click();
 	await expect(input).toBeFocused();
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await page.keyboard.type("A");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.type("A");
 	await expect(page.getByTestId("send-menu")).toBeVisible();
 	await expect(composer).toHaveAttribute("data-expanded", "true");
 	const inputBox = await input.boundingBox();

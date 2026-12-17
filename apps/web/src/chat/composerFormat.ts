@@ -8,7 +8,6 @@ import {
 	markdownOverlapping,
 } from "./composerMarkdown";
 import { COMPOSER_CELL, COMPOSER_LINE, toTextOffset } from "./composerSource";
-import { isLiveMarkdown } from "./composerStructure";
 
 export const COMPOSER_FORMATS = ["strong", "em", "strike", "link", "code", "codeBlock"] as const;
 export type ComposerFormat = (typeof COMPOSER_FORMATS)[number];
@@ -137,20 +136,20 @@ export function formatComposer(state: EditorState, kind: ComposerFormat): Transa
 	return wrapInline(state, target, kind);
 }
 
-export function composerFormatState(state: EditorState): ComposerFormatState | null {
-	const { doc, selection } = state;
+export function composerFormatState(state: EditorState): ComposerFormatState {
+	const { doc } = state;
 	const range = selectedRange(state);
-	if (!isLiveMarkdown(state) || !range || range.from >= range.to) return null;
-	if (!(selection instanceof TextSelection || selection instanceof AllSelection)) return null;
-	if (
-		doc.resolve(range.from).parent.type.name !== COMPOSER_LINE ||
-		doc.resolve(range.to).parent.type.name !== COMPOSER_LINE
-	)
-		return null;
 	const target = inlineTarget(state);
 	const constructs = target ? around(state, target) : [];
 	const literal = target !== null && crossesLiteral(state, target);
 	const pressed = INLINE_FORMATS.filter((kind) => owning(constructs, kind) !== undefined);
-	const disabled = INLINE_FORMATS.filter((kind) => !target || (literal && !pressed.includes(kind)));
+	const fences =
+		range !== null &&
+		range.from < range.to &&
+		doc.resolve(range.from).parent.type.name === COMPOSER_LINE &&
+		doc.resolve(range.to).parent.type.name === COMPOSER_LINE;
+	const disabled = COMPOSER_FORMATS.filter((kind) =>
+		kind === "codeBlock" ? !fences : !target || (literal && !pressed.includes(kind)),
+	);
 	return { pressed, disabled };
 }
