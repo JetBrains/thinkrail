@@ -192,6 +192,7 @@ export type StageInput = () => { claim: () => void; finish: (queued: boolean) =>
 type SendOptions = { stage?: StageInput | undefined };
 
 interface SettlementInput {
+	interrupt?: true;
 	observation?: ReturnType<StageInput>;
 	stage: "raw" | "preparing" | "prepared" | "rejected";
 	kind: QueueLane;
@@ -2661,20 +2662,21 @@ async function deferSettlementInput(
 	{
 		stage: onStage,
 		mode = "composer",
-	}: SendOptions & { mode?: "composer" | "interrupt" | "keeper" | "nudge" } = {},
+	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
 ): Promise<void> {
 	const { session } = entry;
 	const dialog =
 		mode === "composer" || mode === "interrupt" ? pendingExtUiDialog(session.sessionId) : undefined;
 	const input: SettlementInput = {
 		kind,
-		stage: dialog ? "preparing" : mode === "keeper" ? "prepared" : "raw",
+		stage: dialog ? "preparing" : "raw",
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
 		...(onStage ? { observation: onStage() } : {}),
 	};
 	if (mode === "interrupt") {
 		clearInterrupt(entry);
+		input.interrupt = true;
 		entry.settlementInputs.unshift(input);
 		scheduleSettlementInputs(entry);
 	} else entry.settlementInputs.push(input);
@@ -3040,19 +3042,48 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 	});
 }
 
-function requeueKeeper(
+function stageKeepers(entry: Entry, keep: SessionQueueContent): void {
+	const batch: SettlementInput[] = [];
+	for (const kind of ["steering", "followUp"] as const) {
+		for (const content of keep[kind]) {
+			batch.push({ kind, content, stage: "prepared", release: admitPreflight(entry, true) });
+		}
+	}
+	if (!batch.length) return;
+	let index = 0;
+	while (entry.settlementInputs[index]?.interrupt) index++;
+	entry.settlementInputs.splice(index, 0, ...batch);
+	publishQueue(entry);
+}
+
+async function requeueKeepers(
 	entry: Entry,
-	lane: QueueLane,
-	message: QueuedMessageContent,
+	{ content, followUpIds, hostMessages }: DrainedQueue,
 ): Promise<void> {
-	const images = message.images ? [...message.images] : undefined;
-	if (!entry.session.isStreaming || settlementInputBlocked(entry))
-		return deferSettlementInput(entry, lane, message.text, images, { mode: "keeper" });
-	return entry.session.prompt(message.text, {
-		...(images ? { images } : {}),
-		preparedInput: true,
-		streamingBehavior: lane === "steering" ? "steer" : "followUp",
-	});
+	if (!entry.session.isStreaming || settlementInputBlocked(entry)) {
+		stageKeepers(entry, content);
+		for (const host of hostMessages) requeueHostMessage(entry, host);
+		return;
+	}
+	const submit = (message: QueuedMessageContent, streamingBehavior: "steer" | "followUp") =>
+		entry.session.prompt(message.text, {
+			...(message.images ? { images: [...message.images] } : {}),
+			preparedInput: true,
+			streamingBehavior,
+		});
+	const admissions = content.steering.map((message) => submit(message, "steer"));
+	const followUps = [
+		...content.followUp.map((message, position) => ({
+			id: followUpIds[position] ?? Number.MAX_SAFE_INTEGER,
+			message,
+		})),
+		...hostMessages.map((host) => ({ id: host.id, host })),
+	].sort((a, b) => a.id - b.id);
+	for (const item of followUps) {
+		if ("host" in item) requeueHostMessage(entry, item.host);
+		else admissions.push(submit(item.message, "followUp"));
+	}
+	await Promise.all(admissions);
 }
 
 export async function removeQueuedSession(
@@ -3080,30 +3111,9 @@ export async function removeQueuedSession(
 			kind === "followUp" && removed !== null
 				? drained.followUpIds.filter((_, position) => position !== index)
 				: drained.followUpIds;
-		const admissions = keep.steering.map((message) => requeueKeeper(entry, "steering", message));
-		const followUps = [
-			...keep.followUp.map((message, position) => ({
-				id: followUpIds[position] ?? Number.MAX_SAFE_INTEGER,
-				message,
-			})),
-			...drained.hostMessages.map((host) => ({ id: host.id, host })),
-		].sort((a, b) => a.id - b.id);
-		for (const item of followUps) {
-			if ("host" in item) {
-				requeueHostMessage(entry, item.host);
-				continue;
-			}
-			admissions.push(requeueKeeper(entry, "followUp", item.message));
-		}
-		await Promise.all(admissions);
-		if (!session.isStreaming && session.pendingMessageCount > 0) {
-			const { content: parked, hostMessages } = drainEntryQueue(entry, false, false);
-			for (const message of hostMessages) requeueHostMessage(entry, message);
-			await Promise.all([
-				...parked.steering.map((message) => requeueKeeper(entry, "steering", message)),
-				...parked.followUp.map((message) => requeueKeeper(entry, "followUp", message)),
-			]);
-		}
+		await requeueKeepers(entry, { ...drained, content: keep, followUpIds });
+		if (!session.isStreaming && session.pendingMessageCount > 0)
+			await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 		if (!session.isStreaming) await deliverSettlementInputs(entry);
 		return { removed, queue: queueStateOf(entry) };
 	} finally {

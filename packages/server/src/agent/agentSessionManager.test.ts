@@ -774,6 +774,75 @@ test.each(["before", "after", "initially empty", "last removed"])(
 		}),
 );
 
+test.each([
+	["steering", "before"],
+	["followUp", "before"],
+	["steering", "after"],
+	["followUp", "after"],
+] as const)(
+	"editing native %s %s the Interrupt replacement preserves keeper order ahead of later staged input",
+	(lane, timing) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupt-edit", "agent_settled");
+			const cwd = tmpCwd("trpi-interrupt-edit-");
+			const workspaceId = "ws-interrupt-edit";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST");
+				},
+				...Array.from({ length: 5 }, () => fauxAssistantMessage("NEXT")),
+			]);
+			const turn = promptSession(sessionId, "start");
+			try {
+				await started.promise;
+				const queue = lane === "steering" ? steerSession : followUpSession;
+				await queue(sessionId, "first");
+				await queue(sessionId, "drop");
+				await queue(sessionId, "second");
+				const aborting = abortSession(sessionId);
+				await queue(sessionId, "later");
+				if (timing === "after") {
+					finish.resolve();
+					await waitForPath(gate.startedPath);
+					await promptSession(sessionId, "replacement");
+				}
+				const edited = await removeQueuedSession(sessionId, lane, 1);
+				finish.resolve();
+				gate.release();
+				await aborting;
+				if (timing === "before") await promptSession(sessionId, "replacement");
+				await turn;
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				const users = messages
+					.filter((message) => message.role === "user")
+					.map((message) => message.content);
+				expect(users).toEqual(
+					["start", "replacement", "first", "second", "later"].map((text) => [
+						{ type: "text", text },
+					]),
+				);
+				const prefix = timing === "after" && lane === "steering" ? ["replacement"] : [];
+				expect(edited.queue[lane]).toEqual([...prefix, "first", "second", "later"]);
+			} finally {
+				finish.resolve();
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
 test.each(["failed abort", "missing prompt"])(
 	"Interrupt resumes staged sends after a %s",
 	(scenario) =>

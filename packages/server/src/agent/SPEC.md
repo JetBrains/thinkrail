@@ -573,8 +573,9 @@ re-opened transcripts provider-valid.
     native admission emits `queue_update`. **No-loss guarantee:** if the run settled during the operation the
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
     through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
-    never resubmit a rejected or pending staged send as a keeper. Stage every idle keeper before starting
-    the first turn so Stop can still claim all undelivered content. Delivery is by queued message
+    never resubmit a rejected or pending staged send as a keeper. When native admission is blocked or idle,
+    stage the native keepers as one ordered batch, after Interrupt replacements but before ordinary staged
+    sends. This preserves each lane's displayed native prefix and lets Stop claim all undelivered content. Delivery is by queued message
     identity, not text: identical prompts can have different lanes and attachments. An edit waits for admission, not turn
     completion; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
