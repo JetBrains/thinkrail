@@ -13,6 +13,7 @@ import type { ReviewFailedPayload, Workspace } from "@thinkrail/contracts";
 import { isPlanReviewResult } from "@thinkrail/contracts";
 import { TodoStore } from "pi-todos/core";
 import {
+	abortSession,
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
@@ -30,6 +31,7 @@ import { resetConfigCache, updateConfig } from "../settings";
 import * as todos from "../todos";
 import { AUTO_CYCLES_TERMINAL, todoReviewAutoCycles, todoReviewRecord } from "../todos";
 import { getWorkspace } from "../workspaces";
+import * as acknowledgements from "./ackSend";
 import { handleRequest } from "./handlers";
 import { itemReviewActive } from "./planReviewQueue";
 import {
@@ -213,6 +215,59 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 	// `sent` is the delivery proof: a rejected send rolls the finding back to `draft`.
 	expect(comments[0]?.status).toBe("sent");
 	expect(comments[0]?.body).toContain("loop bound is wrong");
+});
+
+test.each([
+	["manual", "early"],
+	["manual", "late"],
+	["automatic", "early"],
+	["automatic", "late"],
+	["automatic", "approved"],
+] as const)("Stop compensates a parked %s review fix: %s", async (sender, timing) => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	if (sender === "manual") {
+		updateConfig({ reviewAutoFix: false });
+		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		await settle(sessionId, id);
+		todos.dropTodoReviewVerdict(ref);
+	}
+	await abortSession(sessionId);
+	const ack = acknowledgements.ackSend;
+	const sending = Promise.withResolvers<void>();
+	const spy = spyOn(acknowledgements, "ackSend").mockImplementation((run) => {
+		sending.resolve();
+		return ack(run, timing === "early" ? 1000 : 1);
+	});
+	try {
+		if (sender === "manual")
+			await handleRequest(
+				"todo.requestFix",
+				{ ...ref, feedback: "please fix" },
+				{ clientKey: "test" },
+			);
+		else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		await sending.promise;
+		if (timing !== "early") while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+		expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
+		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		if (timing === "approved") todos.approveTodoReview(ref, "agent");
+		await abortSession(sessionId, true);
+		while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+		if (sender === "manual") expect(todoReviewRecord(ref)).toBeUndefined();
+		else if (timing === "approved") {
+			expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+			expect(todoReviewAutoCycles(ref)).toBeUndefined();
+		} else {
+			expect(todoReviewRecord(ref)?.feedback).toBe("off-by-one");
+			expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+		}
+		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("draft");
+	} finally {
+		spy.mockRestore();
+		await abortSession(sessionId, true);
+	}
 });
 
 test("a verdict's summary and reading order land on the workspace review as its guide", async () => {

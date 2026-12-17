@@ -464,7 +464,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   approve. Package rendering happens before those findings are marked sent; every preparation failure
   identity-checks and rolls back exactly the `changes_requested` record this request wrote, plus any
   marks, so it neither strands a failed request nor overwrites a newer decision. The same identity-safe
-  compensation runs on detached pre-turn rejection;
+  compensation runs on detached pre-turn rejection or a queue drop after acknowledgement. Both fix
+  senders share a once-only failure handler: `ackSend` bounds the RPC wait, not the lifetime of the
+  queued fix. A rollback failure is logged without interrupting queue teardown.
   A manual or automatic fix claims one in-memory per-item latch (`claimItemFix`) before its first
   await and holds it through package preparation and fix-send acceptance/failure, so overlapping
   manual sends are rejected. `isItemUnderActiveReview(sessionId, id)` surfaces both that latch and
@@ -519,7 +521,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   origin-scoped draft findings (`itemFixFindings` — this item, this worker session, non-stale; an
   unscoped sweep would carry other steps' findings into this worker and strand them as falsely-sent) are
   rendered with `renderFixPackage` + `buildSendPackage` and sent as the structured `todo-review-fix`
-  message under `ackSend`, with `rollbackSend` returning them to `draft` on a pre-turn rejection. The
+  message under `ackSend`, with `rollbackSend` returning them to `draft` on rejection or drop. The
   tool path never sends — the worker already has the verdict in its tool result, and a second copy as a
   message would double the instruction. With the budget spent or auto-fix off, both paths leave the
   findings in the Review tab for the user and say so (`composeText`).

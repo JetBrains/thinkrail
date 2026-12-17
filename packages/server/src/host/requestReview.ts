@@ -57,7 +57,13 @@ import {
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
 import { withReviewLock } from "./reviewLock";
-import { claimItemFix, itemFixFindings, itemOpenFindings, releaseItemFix } from "./todoReview";
+import {
+	claimItemFix,
+	fixDeliveryFailure,
+	itemFixFindings,
+	itemOpenFindings,
+	releaseItemFix,
+} from "./todoReview";
 
 const log = logger("review");
 
@@ -269,26 +275,37 @@ async function deliverFixToWorker(
 	reviewedSha: string,
 	raw: ReviewFixComment[],
 	round: number,
-	record: (autoCycles: number) => { item: Todo },
+	record: (autoCycles: number) => ReturnType<typeof recordAgentChangesRequested>,
 	capture: AdditionalAnalyticsCapture | null,
 	recordGuide: () => Promise<void>,
 ): Promise<VerdictOutcome> {
 	let marked: string[] = [];
 	let sent: ReviewComment[] = [];
 	let filed: ReviewFixComment[] = [];
-	let recorded = false;
+	let terminateRound: (() => void) | undefined;
+	const rollback = fixDeliveryFailure((err) => {
+		try {
+			if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
+		} finally {
+			terminateRound?.();
+		}
+		notifyExtUi(
+			params.sessionId,
+			`Fix send failed: ${err instanceof Error ? err.message : String(err)} — the findings stay in Review for you.`,
+			"error",
+		);
+	});
 	try {
 		const prepared = await withReviewLock(params.workspaceId, async () => {
 			const snapshot = await getReviewSnapshot(params.workspaceId);
 			filed = (await fileFindings(params, reviewedSha, raw, capture)).filed;
 			let item: Todo;
 			try {
-				item = record(round).item;
+				({ item, terminateRound } = record(round));
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
 			}
-			recorded = true;
 			await recordGuide();
 			const findings: ReviewComment[] = await itemFixFindings(params);
 			const sentIds = findings.map((c) => c.id);
@@ -312,18 +329,16 @@ async function deliverFixToWorker(
 				}),
 			};
 		});
-		await ackSend(sendReviewFixToSession(params.sessionId, prepared.text, prepared.details));
+		await ackSend(
+			sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
+				onDropped: rollback,
+			}),
+		);
 		captureReviewCommentsSent(capture, sent);
 		return { kind: "changes", canAutoFix: true, findings: filed };
 	} catch (err) {
-		if (!recorded) throw err;
-		if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
-		notifyExtUi(
-			params.sessionId,
-			`Fix send failed: ${err instanceof Error ? err.message : String(err)} — the findings stay in Review for you.`,
-			"error",
-		);
-		record(AUTO_CYCLES_TERMINAL);
+		if (!terminateRound) throw err;
+		rollback(err);
 		return { kind: "changes", canAutoFix: false, findings: filed };
 	} finally {
 		releaseItemFix(params.sessionId, params.id);

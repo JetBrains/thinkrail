@@ -140,8 +140,15 @@ export function readAutoCycles(root: string, sessionId: string, id: string): num
 	return readFile(root, sessionId).autoCycles?.[id];
 }
 
-export function setAutoCycles(root: string, sessionId: string, id: string, value: number): void {
+export function setAutoCycles(
+	root: string,
+	sessionId: string,
+	id: string,
+	value: number,
+	expectedRequestId?: string,
+): void {
 	const file = readFile(root, sessionId);
+	if (expectedRequestId && file.items[id]?.requestId !== expectedRequestId) return;
 	file.autoCycles = { ...(file.autoCycles ?? {}), [id]: value };
 	writeFile(root, sessionId, file);
 }

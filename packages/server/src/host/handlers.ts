@@ -401,6 +401,7 @@ import { resolveTerminalPaths } from "./terminalPaths";
 import {
 	claimItemFix,
 	clearChangesRequestedIfResolved,
+	fixDeliveryFailure,
 	isItemUnderActiveReview,
 	itemFixFindings,
 	markClientStale,
@@ -660,31 +661,32 @@ function fireTodoFixPrompt(
 	capture: AdditionalAnalyticsCapture | null,
 ): void {
 	const findingIds = findings.map((c) => c.id);
+	const rollback = fixDeliveryFailure((err) => {
+		try {
+			rollbackTodoFix(p, previous, requested);
+		} finally {
+			if (findingIds.length > 0) rollbackSend(p.workspaceId, findingIds, p.sessionId);
+		}
+		notifyExtUi(
+			p.sessionId,
+			`Fix request send failed: ${err instanceof Error ? err.message : String(err)}`,
+			"error",
+		);
+	});
 	void ackSend(
 		runObservation.send(p.sessionId, "internal", (stage) =>
-			sendReviewFixToSession(p.sessionId, pkg, details, { stage }),
+			sendReviewFixToSession(p.sessionId, pkg, details, { stage, onDropped: rollback }),
 		),
 	)
-		.then(
-			() => {
-				captureAdditional(capture, {
-					name: "review_decided",
-					params: { actor: "user", verdict: "changes_requested" },
-				});
-				captureReviewCommentsSent(capture, findings);
-			},
-			(err) => {
-				rollbackTodoFix(p, previous, requested);
-				if (findingIds.length > 0) rollbackSend(p.workspaceId, findingIds, p.sessionId);
-				notifyExtUi(
-					p.sessionId,
-					`Fix request send failed: ${err instanceof Error ? err.message : String(err)}`,
-					"error",
-				);
-			},
-		)
+		.then(() => {
+			captureAdditional(capture, {
+				name: "review_decided",
+				params: { actor: "user", verdict: "changes_requested" },
+			});
+			captureReviewCommentsSent(capture, findings);
+		}, rollback)
 		.catch((err) => {
-			log.warn("todo fix rollback failed", err);
+			log.warn("todo fix acknowledgement failed", err);
 		})
 		.finally(() => releaseItemFix(p.sessionId, p.id));
 }

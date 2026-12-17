@@ -3005,12 +3005,13 @@ async function followUpEntry(
 	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage);
 }
 
-// Callers MUST `ackSend`-wrap this: a pre-turn rejection has to roll the review record back — see submodule-server-todos.
+type HostSendOptions = SendOptions & { onDropped?: () => void };
+
 export async function sendReviewFixToSession(
 	sessionId: string,
 	content: string,
 	details: ReviewFixDetails,
-	options: SendOptions = {},
+	options: HostSendOptions = {},
 ): Promise<void> {
 	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details, options);
 }
@@ -3021,7 +3022,7 @@ export async function sendHostMessageToSession(
 	customType: string,
 	content: string,
 	details: unknown,
-	options: SendOptions & { onDropped?: () => void } = {},
+	options: HostSendOptions = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const release = admitPreflight(entry);
