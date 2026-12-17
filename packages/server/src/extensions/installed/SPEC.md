@@ -255,8 +255,8 @@ A folder source is never copied: it loads from where it is, and nothing under it
   on the rebuild's earlier publish. That late pass discovers first and re-checks the active generation
   before it applies anything, so a rebuild it raced is served by a fresh pass instead of the retired
   runtime, and each runtime applies a descriptor's fingerprint once, so an unrelated pass cannot undo what a
-  chat replaced on it. A later half's `unregisterProvider` cancels an earlier half's queued provider, as one
-  chat loader would.
+  chat replaced on it. A later half's `unregisterProvider` cancels an earlier half's queued provider — and
+  at boot a user extension's — as one chat loader would.
   The catalog pass registers no virtual model: a virtual model's route binds the session that registered it,
   so a chat's loader owns one.
   Accepted gaps: it only adds, so removing an extension leaves its registrations on the active runtime

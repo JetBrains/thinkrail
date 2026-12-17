@@ -141,7 +141,9 @@ re-opened transcripts provider-valid.
     when a rebuild swapped it, so nothing registers on a runtime live chats retain, and each runtime
     replays a descriptor's fingerprint only once, so an unrelated pass cannot restore a provider a chat's
     `sessionExtensions` factory replaced; a later half's `unregisterProvider` folds over the earlier
-    halves' queues, since pi scopes that cancellation to one loader and each half has its own. A package
+    halves' queues and, at boot, the user set's queue too (a chat's loader queues user files before inline
+    factories), since pi scopes that cancellation to one loader and each half has its own; a half installed
+    later cannot revoke a provider already applied. A package
     switched off after preparation keeps its registrations
     until then, and one switched on after preparation reaches the runtime through the same hook, which the
     settings publisher re-runs when `disabledExtensions` changes. Each pass records the installed set it
@@ -1692,8 +1694,10 @@ re-opened transcripts provider-valid.
   pre-bootstrap `configurePiRuntimeGenerationInitializer` composition seam,
   `configureInstalledExtensionHalves` with `installedExtensionHalves` and its `InstalledExtensionHalf`
   (the installed server halves the catalog pass loads, each with its registry identity),
-  `refreshInstalledExtensionProviders` (the reconcile hook's late pass) and
-  `setInstalledProviderPublisher` (the host's `provider.changed` seam for that pass);
+  `refreshInstalledExtensionProviders` (the reconcile hook's late pass),
+  `setInstalledProviderPublisher` (the host's `provider.changed` seam for that pass) and
+  `resetInstalledExtensionHalves` (the host's stop-time seam restore, which also aborts an in-flight pass);
+  a late pass does not reload a half its target runtime already applied;
   `listModelContextSettings` /
   `setModelContextWindow` (the `modelContext` adapter); `disableSessionServerFallback` (the `serverFallback` repair); `readCacheWarmingSetting` / `writeCacheWarmingMode`
   (the `cacheWarming` adapter); `listCustomEndpoints` / `probeCustomEndpoint` /

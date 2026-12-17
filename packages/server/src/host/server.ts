@@ -70,6 +70,7 @@ import {
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
+	resetInstalledExtensionHalves,
 	sessionImageSource,
 	setAgentReviewEnabledResolver,
 	setContinueToolHost,
@@ -1444,6 +1445,7 @@ function restoreSeamDefaults(): void {
 	setJbcentralChangedPublisher(() => {});
 	setLogoutPublisher(() => {});
 	setModelsFilePublisher(null);
+	resetInstalledExtensionHalves();
 	setInstalledProviderPublisher(null);
 	setModelListingPublisher(null);
 }
