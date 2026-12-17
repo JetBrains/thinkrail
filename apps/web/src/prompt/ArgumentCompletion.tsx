@@ -36,7 +36,7 @@ export function replaceSlashArgument(
 	return `${value.slice(0, argument.start)}${text} `;
 }
 
-export type PromptTintTone = "plain" | "command" | "argument";
+export type PromptTintTone = "plain" | "command" | "argument" | "mention";
 
 export interface PromptTintSegment {
 	text: string;
@@ -219,6 +219,8 @@ export function promptTintClass(tone: PromptTintTone): string {
 		case "command":
 			return "rounded-xs bg-primary-subtle";
 		case "argument":
+			return "rounded-xs bg-primary-soft";
+		case "mention":
 			return "rounded-xs bg-primary-soft";
 		case "plain":
 			return "";

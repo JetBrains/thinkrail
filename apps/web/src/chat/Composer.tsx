@@ -5,12 +5,18 @@ import {
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
+	RiRobot2Line as Robot,
 	RiSparkling2Line as Sparkles,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
-import type { ComposerGrowthLimit, ThinkingLevel, WireModel } from "@thinkrail/contracts";
+import type {
+	ComposerGrowthLimit,
+	MentionAgent,
+	ThinkingLevel,
+	WireModel,
+} from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { hasPlatformModifier, isImeComposing, keyCap } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
@@ -20,6 +26,7 @@ import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	type FocusEvent,
+	Fragment,
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
@@ -31,6 +38,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { highlightRanges } from "@/components/MatchHighlight";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import {
 	applyTemplateSlotEdit,
@@ -57,6 +65,13 @@ import {
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
+import {
+	type AgentHit,
+	deadMentions,
+	mentionTint,
+	resolveMentions,
+	uniqueAgents,
+} from "./agentMentions";
 import { withoutSentDraft, withRestoredDraft } from "./attachments";
 import {
 	FOOTER_LINE,
@@ -306,10 +321,14 @@ const STREAMING_SEND_MODES = [
 	testid: string;
 }[];
 
-export interface MentionCandidate {
-	path: string;
-	name: string;
-	kind: "file" | "dir";
+export type MentionCandidate =
+	| { kind: "file" | "dir"; path: string; name: string }
+	| { kind: "agent"; hit: AgentHit };
+
+function mentionKey(candidate: MentionCandidate): string {
+	return candidate.kind === "agent"
+		? `agent:${candidate.hit.agent.system}:${candidate.hit.agent.name}`
+		: candidate.path;
 }
 
 function activeToken(value: string, caret: number): { token: string; start: number } {
@@ -353,6 +372,12 @@ interface ComposerProps {
 	commands: SlashCommandItem[];
 	templatePending: boolean;
 	mentionCandidates: MentionCandidate[];
+	/** Agents matching the query beyond those `mentionCandidates` shows. */
+	moreAgentMatches?: number;
+	/** The chat's taggable agents, for the tag tint and the delegation note. */
+	mentionAgents?: readonly MentionAgent[] | undefined;
+	/** Tokens this chat's history recorded as tags, to flag a recalled tag that no longer resolves. */
+	recordedMentionTokens?: readonly string[];
 	recentPrompts: string[];
 	models: WireModel[];
 	modelsRefreshing: boolean;
@@ -404,6 +429,9 @@ export interface ComposerHandle {
 	refocus: () => void;
 }
 
+const NO_AGENTS: readonly MentionAgent[] = [];
+const NO_TOKENS: readonly string[] = [];
+
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
 	{
 		value,
@@ -418,6 +446,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		commands,
 		templatePending,
 		mentionCandidates,
+		moreAgentMatches = 0,
+		mentionAgents = NO_AGENTS,
+		recordedMentionTokens = NO_TOKENS,
 		recentPrompts,
 		models,
 		modelsRefreshing,
@@ -683,8 +714,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const file = /^\s/.test(c.path) ? `./${c.path}` : c.path;
-		const insert = c.kind === "dir" ? `@${c.path}/` : `${file} `;
+		const insert =
+			c.kind === "agent"
+				? `@${c.hit.agent.token} `
+				: c.kind === "dir"
+					? `@${c.path}/`
+					: `${/^\s/.test(c.path) ? `./${c.path}` : c.path} `;
 		replaceDraft(`${before}${insert}${after}`, before.length + insert.length);
 	};
 
@@ -717,9 +752,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const prMenuOpen = !uploading && prCompletion.argument !== null && pullRequests !== null;
 	const tintArgument = slots ? null : slashArgument(value, commands);
 	const tintLink = tintArgument?.query.split(/\s/)[0] ?? "";
+	const draftMentions = resolveMentions(value, mentionAgents);
+	const delegatedAgents = uniqueAgents(draftMentions);
+	const staleTags = deadMentions(value, mentionAgents, recordedMentionTokens);
 	const promptTint = tintArgument
 		? slashArgumentTint(value, tintArgument, pullRequestReferenceOf(tintLink) ? tintLink.length : 0)
-		: null;
+		: slots
+			? null
+			: mentionTint(value, draftMentions);
+	const listOf = (items: string[]) =>
+		new Intl.ListFormat(localeOf(t), { type: "conjunction" }).format(items);
 
 	const slashOpen = !uploading && slashCompletion.open;
 	const menuOpen = mentionOpen || slashOpen || prMenuOpen;
@@ -1023,27 +1065,97 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				<div
 					ref={mentionMenu}
 					data-testid="mention-menu"
+					role="listbox"
+					aria-label={t("chat.composer.mentions.agents")}
 					className={cn(
 						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
 						top ? "top-full mt-4" : "bottom-full mb-4",
 					)}
 				>
-					{mentionCandidates.map((candidate, index) => (
-						<button
-							key={candidate.path}
-							type="button"
-							data-testid="mention-item"
-							onClick={() => pickMention(candidate)}
-							className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
-						>
-							{candidate.kind === "dir" ? (
-								<FolderIcon className="size-14 shrink-0" />
-							) : (
-								<FileIcon className="size-14 shrink-0" />
-							)}
-							<span className="truncate">{candidate.path}</span>
-						</button>
-					))}
+					{mentionCandidates.map((candidate, index) => {
+						const previous = mentionCandidates[index - 1];
+						const agentSection = candidate.kind === "agent";
+						const sectionStarts = index === 0 || (previous?.kind === "agent") !== agentSection;
+						const active = index === mentionActiveIndex;
+						return (
+							<Fragment key={mentionKey(candidate)}>
+								{sectionStarts ? (
+									<div
+										role="presentation"
+										className={cn(
+											"flex items-center justify-between gap-8 px-8 pt-4 pb-2 text-text-muted tr-text-emphasis",
+											index > 0 && "mt-4 border-border-muted border-t pt-8",
+										)}
+									>
+										<span>
+											{t(
+												agentSection
+													? "chat.composer.mentions.agents"
+													: "chat.composer.mentions.files",
+											)}
+										</span>
+										{agentSection ? (
+											<span className="text-text-subtle tr-text-metadata">
+												{t("chat.composer.mentions.hint")}
+											</span>
+										) : null}
+									</div>
+								) : null}
+								<button
+									type="button"
+									role="option"
+									aria-selected={active}
+									data-testid="mention-item"
+									data-mention-kind={candidate.kind}
+									onClick={() => pickMention(candidate)}
+									className={cn(
+										"flex w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset",
+										candidate.kind === "agent" ? "min-h-panel-two-line-row py-2" : "min-h-menu-row",
+										active ? "bg-control-bg-selected text-text-default" : "text-text-muted",
+									)}
+								>
+									{candidate.kind === "agent" ? (
+										<>
+											<Robot className="size-14 shrink-0 self-start mt-2" />
+											<span className="flex min-w-0 flex-col">
+												<span className="truncate text-text-default">
+													{highlightRanges(candidate.hit.agent.token, candidate.hit.tokenRanges)}
+												</span>
+												{candidate.hit.agent.summary ? (
+													<span className="truncate text-text-muted tr-text-metadata">
+														{highlightRanges(
+															candidate.hit.agent.summary,
+															candidate.hit.summaryRanges,
+														)}
+													</span>
+												) : null}
+											</span>
+										</>
+									) : (
+										<>
+											{candidate.kind === "dir" ? (
+												<FolderIcon className="size-14 shrink-0" />
+											) : (
+												<FileIcon className="size-14 shrink-0" />
+											)}
+											<span className="truncate">{candidate.path}</span>
+										</>
+									)}
+								</button>
+								{agentSection &&
+								moreAgentMatches > 0 &&
+								mentionCandidates[index + 1]?.kind !== "agent" ? (
+									<div
+										role="presentation"
+										data-testid="mention-more-agents"
+										className="px-8 py-2 text-text-subtle tr-text-metadata"
+									>
+										{t("chat.composer.mentions.more", { count: moreAgentMatches })}
+									</div>
+								) : null}
+							</Fragment>
+						);
+					})}
 				</div>
 			) : slashOpen ? (
 				<SlashCommandMenu
@@ -1096,6 +1208,33 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null
 				}
 			/>
+
+			{!collapsed && (delegatedAgents.length > 0 || staleTags.length > 0) ? (
+				<div className="flex flex-col gap-2 px-chat-gutter pt-4 tr-text-metadata">
+					{delegatedAgents.length > 0 ? (
+						<p
+							data-testid="mention-delegation-note"
+							className="flex min-w-0 items-center gap-4 text-text-muted"
+						>
+							<Robot className="size-12 shrink-0" />
+							<span className="truncate">
+								{t("chat.composer.mentions.delegates", {
+									count: delegatedAgents.length,
+									agents: listOf(delegatedAgents.map((agent) => agent.token)),
+								})}
+							</span>
+						</p>
+					) : null}
+					{staleTags.length > 0 ? (
+						<p data-testid="mention-dead-hint" className="text-feedback-warning">
+							{t("chat.composer.mentions.dead", {
+								count: staleTags.length,
+								tags: listOf(staleTags.map((token) => `@${token}`)),
+							})}
+						</p>
+					) : null}
+				</div>
+			) : null}
 
 			<div
 				ref={islandRowRef}

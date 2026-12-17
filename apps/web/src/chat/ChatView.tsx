@@ -57,6 +57,7 @@ import {
 	uploadPromptFiles,
 	wsErrorCode,
 } from "@/transport";
+import { mentionsToSend, recordedMentionTokensOf, searchAgents } from "./agentMentions";
 import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
@@ -87,6 +88,7 @@ import { awaitingToolCallIdOf } from "./interactionState";
 import { ActivityPreview } from "./LiveActivity";
 import { parseModelRef } from "./ModelEffortLabel";
 import type { ModelSelection } from "./ModelEffortPicker";
+import { MentionAgentsContext } from "./mentionAgentsContext";
 import {
 	compactSubmissionError,
 	mergeNativeChatCommands,
@@ -105,6 +107,7 @@ import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
 import { useChatResources } from "./useChatResources";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
+import { useMentionAgents } from "./useMentionAgents";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
 import type { SentPrompt } from "./useRepeatHint";
@@ -199,6 +202,9 @@ export default function ChatView({
 	const recentPrompts = useAppStore(
 		useShallow((s) => deriveRecentPrompts(s.sessions[sessionId]?.turns ?? [])),
 	);
+	const recordedMentionTokens = useAppStore(
+		useShallow((s) => recordedMentionTokensOf(s.sessions[sessionId]?.turns ?? [])),
+	);
 
 	const status = useAppStore((s) => s.status);
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
@@ -276,7 +282,14 @@ export default function ChatView({
 	});
 
 	const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-	const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
+	const [fileCandidates, setFileCandidates] = useState<MentionCandidate[]>([]);
+	const mentionAgents = useMentionAgents(sessionId, sessionExists, mentionQuery !== null);
+	const agentSearch =
+		mentionQuery === null || !mentionAgents ? null : searchAgents(mentionQuery, mentionAgents);
+	const mentionCandidates: MentionCandidate[] = [
+		...(agentSearch?.hits.map((hit) => ({ kind: "agent" as const, hit })) ?? []),
+		...fileCandidates,
+	];
 	const [slashActive, setSlashActive] = useState(false);
 	const [templates, setTemplates] = useState<TemplateInfo[]>([]);
 	const [templatesEmpty, setTemplatesEmpty] = useState(false);
@@ -478,7 +491,7 @@ export default function ChatView({
 
 	useEffect(() => {
 		if (mentionQuery === null) {
-			setMentionCandidates([]);
+			setFileCandidates([]);
 			return;
 		}
 		const { dir, prefix } = mentionLookup(mentionQuery);
@@ -488,7 +501,7 @@ export default function ChatView({
 				.request("fs.readDir", { workspaceId, path: dir })
 				.then((nodes) => {
 					if (cancelled) return;
-					setMentionCandidates(
+					setFileCandidates(
 						nodes
 							.filter((n) => n.name.toLowerCase().startsWith(prefix))
 							.slice(0, 12)
@@ -496,7 +509,7 @@ export default function ChatView({
 					);
 				})
 				.catch(() => {
-					if (!cancelled) setMentionCandidates([]);
+					if (!cancelled) setFileCandidates([]);
 				});
 		}, 120);
 		return () => {
@@ -627,7 +640,13 @@ export default function ChatView({
 			useAppStore.getState().appendUserMessage(sessionId, text, attachments);
 		}
 		const images = attachments.map((a) => a.content);
-		const params = { sessionId, text, ...(images.length > 0 ? { images } : {}) };
+		const mentions = mentionsToSend(text, mentionAgents ?? []);
+		const params = {
+			sessionId,
+			text,
+			...(images.length > 0 ? { images } : {}),
+			...(mentions.length > 0 ? { mentions } : {}),
+		};
 		const method =
 			behavior === "steer"
 				? "session.steer"
@@ -932,6 +951,9 @@ export default function ChatView({
 			commands={mergedCommands}
 			templatePending={templatePending}
 			mentionCandidates={mentionCandidates}
+			moreAgentMatches={agentSearch?.more ?? 0}
+			mentionAgents={mentionAgents ?? undefined}
+			recordedMentionTokens={recordedMentionTokens}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -1100,29 +1122,31 @@ export default function ChatView({
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
-				<ChatTranscript
-					ref={transcriptRef}
-					sessionId={sessionId}
-					workspaceId={workspaceId}
-					onOpenFile={onOpenFile}
-					workspaceRoot={workspaceRoot}
-					focusComposer={focusComposer}
-					waitingQuestion={waitingQuestion}
-					mayClaimFocus={mayClaimFocus}
-					landingChord={landingChord}
-					openSubagentTranscript={openSubagentTranscript}
-					resultOpener={resultOpener}
-					onTryAgain={onTryAgain}
-					historyOpen={historyState.open}
-					latestEdgeCovered={resourcesCard.coversLatest}
-					stillRunning={stillRunning}
-					readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-					openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-					openProviderSettings={openProviderSettings}
-					disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-					findModel={findModel}
-					dockTarget={dockTarget}
-				/>
+				<MentionAgentsContext.Provider value={mentionAgents}>
+					<ChatTranscript
+						ref={transcriptRef}
+						sessionId={sessionId}
+						workspaceId={workspaceId}
+						onOpenFile={onOpenFile}
+						workspaceRoot={workspaceRoot}
+						focusComposer={focusComposer}
+						waitingQuestion={waitingQuestion}
+						mayClaimFocus={mayClaimFocus}
+						landingChord={landingChord}
+						openSubagentTranscript={openSubagentTranscript}
+						resultOpener={resultOpener}
+						onTryAgain={onTryAgain}
+						historyOpen={historyState.open}
+						latestEdgeCovered={resourcesCard.coversLatest}
+						stillRunning={stillRunning}
+						readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+						openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+						openProviderSettings={openProviderSettings}
+						disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+						findModel={findModel}
+						dockTarget={dockTarget}
+					/>
+				</MentionAgentsContext.Provider>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}

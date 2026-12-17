@@ -24,6 +24,7 @@ import type {
 	AgentSettlement,
 	ContextBreakdown,
 	ImageContent,
+	MentionAgent,
 	Model,
 	QueuedMessageContent,
 	QueueLane,
@@ -41,6 +42,8 @@ import type {
 	SessionStats,
 	SessionSummary,
 	SlashCommandInfo,
+	SubagentMention,
+	SubagentMentionDetails,
 	ThinkingLevel,
 	TranscriptMessage,
 	WireModel,
@@ -52,6 +55,7 @@ import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
 	isSessionWorking,
+	isSubagentMentionMessage,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
@@ -158,6 +162,17 @@ import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
+import { listSubagentDefinitionFiles } from "./subagentCatalog";
+import {
+	listPiAgents,
+	mentionRecord,
+	mergeMentionAgents,
+	PI_SUBAGENT_TOOL,
+	piSubagentsRoot,
+	subagentMentionsExtension,
+	THINKRAIL_AGENT_TOOL,
+	validateMentions,
+} from "./subagentMentions";
 import {
 	assessRespondability,
 	buildToolResponseMessage,
@@ -916,6 +931,43 @@ function piResourceTrustFor(workspaceId: string): boolean {
 	return skillAdmissionResolver(workspaceId).piResourceTrusted;
 }
 
+const pendingMentions = new Map<string, SubagentMentionDetails[]>();
+
+/** The agents a chat can tag right now: the built-in `Agent` tool's and, when its `subagent` tool is active, the npm pi-subagents'. */
+export async function listSessionMentionAgents(sessionId: string): Promise<MentionAgent[]> {
+	const { session, workspaceId } = mustGetEntry(sessionId);
+	const active = new Set(session.getActiveToolNames());
+	const cwd = session.sessionManager.getCwd();
+	const trusted = piResourceTrustFor(workspaceId);
+	const builtin = active.has(THINKRAIL_AGENT_TOOL)
+		? listSubagentDefinitionFiles(cwd, trusted).filter((agent) => subagentEnabled(agent.name))
+		: [];
+	const piTool = active.has(PI_SUBAGENT_TOOL)
+		? session.getAllTools().find((tool) => tool.name === PI_SUBAGENT_TOOL)
+		: undefined;
+	const piRoot = piTool ? piSubagentsRoot(piTool.sourceInfo.path) : undefined;
+	const pi = piRoot ? await listPiAgents(piRoot, cwd, trusted) : [];
+	return mergeMentionAgents(builtin, pi);
+}
+
+/** Records a message's validated tags and makes the must-delegate instruction travel with it; call right before sending the text. */
+export async function noteSubagentMentions(
+	sessionId: string,
+	text: string,
+	mentions: readonly SubagentMention[] | undefined,
+): Promise<void> {
+	if (!mentions || mentions.length === 0) return;
+	const valid = validateMentions(mentions, await listSessionMentionAgents(sessionId));
+	if (valid.length === 0) return;
+	const details: SubagentMentionDetails = { text, mentions: valid };
+	const { session } = mustGetEntry(sessionId);
+	pendingMentions.set(sessionId, [...(pendingMentions.get(sessionId) ?? []), details]);
+	await session.sendCustomMessage(
+		mentionRecord(details),
+		session.isStreaming ? { triggerTurn: false } : { deliverAs: "nextTurn" },
+	);
+}
+
 const enabledByDefault = (): boolean => true;
 let subagentsEnabledResolver: (workspaceId: string) => boolean = enabledByDefault;
 export function setSubagentsEnabledResolver(
@@ -1543,6 +1595,12 @@ async function prepareSessionEntry(
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
 		}
+		if (event.type === "message_start" && isSubagentMentionMessage(event.message)) {
+			const landed = event.message.details.text;
+			const waiting = pendingMentions.get(session.sessionId) ?? [];
+			const index = waiting.findIndex((pending) => pending.text === landed);
+			if (index >= 0) pendingMentions.set(session.sessionId, waiting.toSpliced(index, 1));
+		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
@@ -1840,6 +1898,7 @@ async function createParentSessionInternal(
 					...mcpHost.extensions,
 					extraUsageModelSelectExtension(sessionId),
 					withoutSpecRule(workspaceId),
+					subagentMentionsExtension(() => pendingMentions.get(sessionId) ?? []),
 				],
 				{ ...toolResponseSessionServices(toolResponseWaiters), workspaceFiles },
 			),
@@ -4086,6 +4145,7 @@ function disposeSession(sessionId: string): Promise<void> {
 	entry.unsubscribeCommands();
 	clearEntryQueue(entry);
 	sessions.delete(sessionId);
+	pendingMentions.delete(sessionId);
 	disposePiSessionAfterShutdown(entry);
 	publishSessionResourcesChanged(entry.workspaceId, sessionId);
 	log.debug(`session ${sessionId} disposed`);
