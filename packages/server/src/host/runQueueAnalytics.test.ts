@@ -185,18 +185,26 @@ test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant"])(
 	},
 );
 
-test.each(["custom", "user", "stable", "no turn", "failed admission"])(
-	"a staged command scopes its grant to the turn it triggers: %s",
-	async (scenario) => {
-		const extensions = join(directory, "pi", "extensions");
-		const hold = join(directory, "hold");
-		const started = join(directory, "started");
-		const handled = join(directory, "handled");
-		mkdirSync(extensions, { recursive: true });
-		writeFileSync(hold, "");
-		writeFileSync(
-			join(extensions, "command.ts"),
-			`import {existsSync,writeFileSync} from "node:fs";
+test.each([
+	"custom",
+	"user",
+	"stable",
+	"no turn",
+	"failed admission",
+	"timer stable",
+	"timer regrant",
+	"handled timer",
+	"slow input",
+])("a staged command scopes its grant to the turn it triggers: %s", async (scenario) => {
+	const extensions = join(directory, "pi", "extensions");
+	const hold = join(directory, "hold");
+	const started = join(directory, "started");
+	const handled = join(directory, "handled");
+	mkdirSync(extensions, { recursive: true });
+	writeFileSync(hold, "");
+	writeFileSync(
+		join(extensions, "command.ts"),
+		`import {existsSync,writeFileSync} from "node:fs";
 		export default function(pi) {
 			pi.on("agent_settled", async () => {
 				writeFileSync(${JSON.stringify(started)}, "");
@@ -205,45 +213,51 @@ test.each(["custom", "user", "stable", "no turn", "failed admission"])(
 			pi.on("before_agent_start", async () => {
 				if (existsSync(${JSON.stringify(started)})) await new Promise(resolve=>setTimeout(resolve,30));
 			});
-			pi.on("input", e => {
+			pi.on("input", async e => {
 				if (e.text === "ignore") return { action: "handled" };
+				if (e.text === "slow") await new Promise(resolve=>setTimeout(resolve,40));
 			});
 			pi.registerCommand("automatic", {handler: async args => {
-				if (args === "custom") pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
+				if (args.includes("timer")) {
+					if (args === "handled timer") pi.sendUserMessage("ignore");
+					setTimeout(() => pi.sendUserMessage("wake"), 25);
+				} else if (args === "slow input") pi.sendUserMessage("slow");
+				else if (args === "custom") pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
 				else if (args === "failed admission") pi.sendUserMessage("ignore");
 				else if (args !== "no turn") pi.sendUserMessage("auto");
 				writeFileSync(${JSON.stringify(handled)}, "");
 			}});
 		}`,
-		);
-		const stable = scenario === "stable";
-		const { sessionId, context, events, provider } = await setupQueue(stable);
-		provider.appendResponses([fauxAssistantMessage("answer")]);
-		const first = runObservation.send(sessionId, "internal", () =>
-			promptSession(sessionId, "first"),
-		);
-		try {
-			while (!existsSync(started)) await Bun.sleep(5);
-			await handleRequest("session.steer", { sessionId, text: `/automatic ${scenario}` }, context);
-			if (!stable) setAdditionalAnalyticsEnabled(true);
-		} finally {
-			rmSync(hold, { force: true });
-			await first;
-		}
-		while (!existsSync(handled)) await Bun.sleep(5);
-		const fresh = scenario === "no turn" || scenario === "failed admission";
-		if (fresh) await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
-		while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
-			await Bun.sleep(5);
-		await shutdownAnalytics();
-		const origins = events
-			.filter((e) => e.event.startsWith("agent_run_"))
-			.map((e) => e.properties.origin);
+	);
+	const stable = scenario === "stable";
+	const timer = scenario.includes("timer");
+	const { sessionId, context, events, provider } = await setupQueue(stable || timer);
+	provider.appendResponses([fauxAssistantMessage("answer")]);
+	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
+	try {
+		while (!existsSync(started)) await Bun.sleep(5);
+		await handleRequest("session.steer", { sessionId, text: `/automatic ${scenario}` }, context);
+		if (timer && scenario !== "timer stable") setAdditionalAnalyticsEnabled(false);
+		if (!stable) setAdditionalAnalyticsEnabled(true);
+	} finally {
+		rmSync(hold, { force: true });
+		await first;
+	}
+	while (!existsSync(handled)) await Bun.sleep(5);
+	const fresh = scenario === "no turn" || scenario === "failed admission";
+	if (fresh) await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
+	while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+	await shutdownAnalytics();
+	const origins = events
+		.filter((e) => e.event.startsWith("agent_run_"))
+		.map((e) => e.properties.origin);
+	if (timer)
+		expect(origins.filter((origin) => origin !== "internal")).toEqual(["unknown", "unknown"]);
+	else
 		expect(origins).toEqual(
 			stable ? ["internal", "internal", "user", "user"] : fresh ? ["user", "user"] : [],
 		);
-	},
-);
+});
 
 test.each(["clear", "remove", "restore-on-abort"] as const)(
 	"%s removes a parked pre-consent intent before a fresh consented run",

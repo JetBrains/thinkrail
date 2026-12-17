@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..45333093199a5c3f38ad8c89e39422da3e5a95a7 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..04c930f405ab68d309ac1037da511ff56168beb3 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
 @@ -177,6 +177,8 @@ export type QueuedInputDisposition = "handled" | "queued";
@@ -11,15 +11,16 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..45333093199a5c3f38ad8c89e39422da
      /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
      expandPromptTemplates?: boolean;
      /** Image attachments */
-@@ -232,6 +234,7 @@ export interface TreeNavigationTarget {
+@@ -232,6 +234,8 @@ export interface TreeNavigationTarget {
   */
  export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
  export declare class AgentSession {
++    runExtensionSend?: (send: () => Promise<void>) => Promise<void>;
 +    onQueueInput?: (lane: "steering" | "followUp", text: string, images?: ImageContent[]) => void;
      readonly agent: Agent;
      readonly sessionManager: SessionManager;
      readonly settingsManager: SettingsManager;
-@@ -611,6 +614,7 @@ export declare class AgentSession {
+@@ -611,6 +615,7 @@ export declare class AgentSession {
       * Emits errors via extension runner if file read fails.
       */
      private _expandSkillCommand;
@@ -28,7 +29,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..45333093199a5c3f38ad8c89e39422da
      /**
       * Queue a steering message while the agent is running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..0128b6df44a64c86be12f5c403dd42821832ca6d 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e6af4b5ac 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -161,3 +162,24 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..0128b6df44a64c86be12f5c403dd4282
          this.agent.followUp(message);
      }
      /** Replace a queued user message's images in place with normalized ones, appending hints to its text. */
+@@ -2918,9 +2922,10 @@ export class AgentSession {
+             }));
+             return [...extensionCommands, ...templates, ...skills];
+         };
++        const submit = (send) => this.runExtensionSend ? this.runExtensionSend(send) : send();
+         runner.bindCore({
+             sendMessage: (message, options) => {
+-                this.sendCustomMessage(message, options).catch((err) => {
++                submit(() => this.sendCustomMessage(message, options)).catch((err) => {
+                     runner.emitError({
+                         extensionPath: "<runtime>",
+                         event: "send_message",
+@@ -2929,7 +2934,7 @@ export class AgentSession {
+                 });
+             },
+             sendUserMessage: (content, options) => {
+-                this.sendUserMessage(content, options).catch((err) => {
++                submit(() => this.sendUserMessage(content, options)).catch((err) => {
+                     runner.emitError({
+                         extensionPath: "<runtime>",
+                         event: "send_user_message",

@@ -95,13 +95,16 @@ test.each(["stable", "pre-grant", "already running"])(
 		if (scenario === "already running") f.observer.observe("chat", start);
 		await command.run(async () => {
 			command.claim(true);
+			const send = command.runExtensionSend(async () => {
+				await Promise.resolve();
+				if (scenario !== "already running") f.observer.observe("chat", start);
+				f.observer.observe("chat", settle);
+				await Promise.resolve();
+				f.observer.observe("chat", start);
+				f.observer.observe("chat", settle);
+			});
 			command.finish(false);
-			await Promise.resolve();
-			if (scenario !== "already running") f.observer.observe("chat", start);
-			f.observer.observe("chat", settle);
-			await Promise.resolve();
-			f.observer.observe("chat", start);
-			f.observer.observe("chat", settle);
+			await send;
 		});
 		const origins = f.events.map(({ params }) => ("origin" in params ? params.origin : null));
 		expect(origins.slice(-2)).toEqual(["unknown", "unknown"]);

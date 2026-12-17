@@ -189,6 +189,7 @@ interface TrackedQueuedMessage {
 
 export type StageInput = () => {
 	run: (submit: () => Promise<void>) => Promise<void>;
+	runExtensionSend: (send: () => Promise<void>) => Promise<void>;
 	claim: (command: boolean) => void;
 	finish: (queued: boolean) => void;
 };
@@ -2751,6 +2752,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const finish = () => {
 				if (admittedDone) return;
 				admittedDone = true;
+				delete entry.session.runExtensionSend;
 				if (!paused) release();
 				admitted.resolve();
 			};
@@ -2770,6 +2772,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						entry.settlementInputs.splice(position, 1);
 						claimed = true;
 						next.observation?.claim(command === true);
+						if (command && next.observation)
+							entry.session.runExtensionSend = next.observation.runExtensionSend;
 						if (command || !entry.session.isStreaming) publishQueue(entry);
 						return true;
 					},

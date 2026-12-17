@@ -156,6 +156,13 @@ export class RunObservation {
 			const scope: CommandScope = { sessionId };
 			return {
 				run: (submit) => this.stagedCommand.run(scope, submit),
+				runExtensionSend: (send) => {
+					if (this.stagedCommand.getStore() !== scope || !scope.intent) return send();
+					const child = { ...scope };
+					return this.stagedCommand.run(child, send).finally(() => {
+						delete child.intent;
+					});
+				},
 				claim: (command) => {
 					if (!this.activeSessions.has(sessionId)) {
 						if (command) scope.intent = intent;
@@ -167,6 +174,7 @@ export class RunObservation {
 						receiving.properties.origin = combineOrigin(receiving.properties.origin, origin);
 				},
 				finish: (queued) => {
+					delete scope.intent;
 					if (queued && intent.state !== "cleared") intent.state = "accepted";
 					else unregister?.();
 				},
