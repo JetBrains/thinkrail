@@ -1,11 +1,12 @@
-import type { ComposerSourceLine } from "./composerFence";
-import { type ComposerFormula, insideFormula } from "./composerMath";
+import { type ComposerSourceLine, sourceLines } from "./composerFence";
+import { type ComposerFormula, composerFormulas, escaped, insideFormula } from "./composerMath";
 
 export const LIST_QUOTE = /^(?:[ \t]*>[ \t]?)*/;
 export const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+|$)(\[[ xX]\](?:[ \t]+|$))?/;
 export const LIST_RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 export const LIST_BREAK = /^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|`{3}|~{3})/;
 const QUOTED = /^[ \t]{0,3}>/;
+const SETEXT = /^[ \t]{0,3}(?:=+|-+)[ \t]*$/;
 
 export function indentColumns(indent: string): number {
 	let width = 0;
@@ -61,4 +62,66 @@ export function listItemLines(
 	}
 	close();
 	return items;
+}
+
+function inlineBreaks(lines: readonly ComposerSourceLine[]): number[] {
+	const items = new Set(listItemLines(lines, Number.POSITIVE_INFINITY).map(({ from }) => from));
+	const breaks: number[] = [];
+	let alone = false;
+	let quoted = false;
+	for (const { from, text } of lines) {
+		const quote = QUOTED.test(text);
+		const own = !text.trim() || LIST_BREAK.test(text) || SETEXT.test(text) || LIST_RULE.test(text);
+		const item: boolean = items.has(from) || (quoted && !quote && LIST_ITEM.test(text));
+		if (alone || own || item || (quote && !quoted)) breaks.push(from);
+		alone = own;
+		quoted = quote || (quoted && !own && !item);
+	}
+	return breaks;
+}
+
+function codeSpans(text: string): { from: number; to: number }[] {
+	const runs = Array.from(text.matchAll(/`+/g), ({ index, 0: run }) => ({
+		from: index,
+		to: index + run.length,
+	}));
+	const closers = new Map<number, number[]>();
+	runs.forEach(({ from, to }, index) => {
+		const same = closers.get(to - from);
+		if (same) same.push(index);
+		else closers.set(to - from, [index]);
+	});
+	const passed = new Map<number, number>();
+	const lines = sourceLines(text);
+	let breaks: number[] | undefined;
+	let line = 0;
+	let region = 0;
+	const spans: { from: number; to: number }[] = [];
+	for (let index = 0; index < runs.length; index++) {
+		const run = runs[index];
+		if (!run) break;
+		const from = escaped(text, run.from) ? run.from + 1 : run.from;
+		const same = closers.get(run.to - from);
+		if (!same) continue;
+		let next = passed.get(run.to - from) ?? 0;
+		while ((same[next] ?? runs.length) <= index) next++;
+		passed.set(run.to - from, next);
+		const close = runs[same[next] ?? runs.length];
+		if (!close) continue;
+		while ((lines[line]?.to ?? text.length) < from) line++;
+		if ((lines[line]?.to ?? text.length) < close.from) {
+			breaks ??= inlineBreaks(lines);
+			while ((breaks[region] ?? text.length + 1) <= from) region++;
+			if ((breaks[region] ?? text.length + 1) <= close.from) continue;
+		}
+		spans.push({ from, to: close.to });
+		index = same[next] ?? index;
+	}
+	return spans;
+}
+
+export function itemFormulas(text: string): ComposerFormula[] {
+	const formulas = composerFormulas(text);
+	if (!formulas.length || !text.includes("`")) return formulas;
+	return composerFormulas(text, codeSpans(text));
 }

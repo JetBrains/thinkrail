@@ -121,6 +121,11 @@ const markdownText = (input: Locator, kind: string) =>
 		.locator(`[data-markdown="${kind}"]`)
 		.evaluateAll((parts) => parts.map((part) => part.textContent ?? "").join(""));
 
+const markerLabels = (input: Locator) =>
+	input
+		.locator("[data-composer-marker]")
+		.evaluateAll((all) => all.map((box) => box.getAttribute("data-composer-marker")));
+
 async function expectMarks(input: Locator, kind: string, state: "hidden" | "visible") {
 	const marks = markdownMarks(input, kind);
 	await expect(marks.first()).toBeAttached();
@@ -2114,6 +2119,116 @@ test("plus and minus lines inside a multi-line formula stay its source, never li
 	await plain();
 	await expect.poll(() => composerText(input)).toBe(source);
 	expect(await copy(input)).toBe(source);
+});
+
+test("Enter right after a typed or pasted formula continuing a list item starts the item's next one with its bullet or number instead of sending; with no item above the formula Enter still sends", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const sendKey = page.getByTestId("chat-send").locator("kbd");
+	const formulas = input.locator("[data-composer-math]");
+	await input.focus();
+	await page.keyboard.type("- energy: $$E =");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("  mc^2$$");
+	await expect(formulas).toHaveCount(1);
+	await expect(sendKey).toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("next");
+	await expect.poll(() => composerText(input)).toBe("- energy: $$E =\n  mc^2$$\n- next");
+	await expect.poll(() => markerLabels(input)).toEqual(["\u2022", "\u2022"]);
+	const define = "1. Define\n   $$\n   f(x) = x^2\n   $$";
+	await input.press("ControlOrMeta+a");
+	await paste(input, define);
+	await expect(formulas).toHaveCount(1);
+	await expect(sendKey).toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("Plot");
+	await expect.poll(() => composerText(input)).toBe(`${define}\n2. Plot`);
+	await expect.poll(() => markerLabels(input)).toEqual(["1.", "2."]);
+	expect(await copy(input)).toBe(`${define}\n2. Plot`);
+	expect(sent).toEqual([]);
+	const prose = "Para $$a\n- b$$\nc";
+	await input.press("ControlOrMeta+a");
+	await paste(input, prose);
+	await expect(formulas).toHaveCount(1);
+	await expect(input.locator("[data-composer-marker]")).toHaveCount(0);
+	await expect(sendKey).not.toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await expect.poll(() => sent).toEqual([prose]);
+});
+
+test("items beside inline code holding $$ keep their bullets or numbers at one depth, hang their wrapped lines at their own text and continue on Enter instead of sending, typed or pasted", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await page.setViewportSize({ width: 600, height: 800 });
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const sendKey = page.getByTestId("chat-send").locator("kbd");
+	const blocks = () =>
+		input.evaluate((field) => {
+			const starts = (line: Element) => {
+				const range = field.ownerDocument.createRange();
+				range.selectNodeContents(line);
+				const rows: { top: number; bottom: number; left: number }[] = [];
+				const rects = [...range.getClientRects()].filter((rect) => rect.width);
+				for (const rect of rects.sort((a, b) => a.top - b.top)) {
+					const middle = (rect.top + rect.bottom) / 2;
+					const row = rows.find(({ top, bottom }) => top <= middle && middle <= bottom);
+					if (row) row.left = Math.min(row.left, rect.left);
+					else rows.push({ top: rect.top, bottom: rect.bottom, left: rect.left });
+				}
+				return rows.map(({ left }) => Math.round(left));
+			};
+			return [...field.querySelectorAll("[data-composer-line]")].map((line) => ({
+				lefts: starts(line),
+				marker: Math.round(
+					line.querySelector("[data-composer-marker]")?.getBoundingClientRect().right ?? 0,
+				),
+			}));
+		});
+	await input.focus();
+	await page.keyboard.type("- run `echo $$`");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("then `kill $$`");
+	await expect(sendKey).toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("done");
+	const typed = "- run `echo $$`\n- then `kill $$`\n- done";
+	await expect.poll(() => composerText(input)).toBe(typed);
+	await expect.poll(() => markerLabels(input)).toEqual(["\u2022", "\u2022", "\u2022"]);
+	await expect(input.locator("[data-composer-math]")).toHaveCount(0);
+	const items = await blocks();
+	expect(items.length).toBe(3);
+	expect(new Set(items.map((item) => item.marker)).size).toBe(1);
+	expect(new Set(items.map((item) => item.lefts[0])).size).toBe(1);
+	const long = "to print the shell's own process id, which wraps across this narrow field";
+	const pid = `Use \`$$\` for the PID:\n1. run \`echo $$\` ${long}\n2. then \`kill $$\` ${long}`;
+	await input.press("ControlOrMeta+a");
+	await paste(input, pid);
+	await expect.poll(() => markerLabels(input)).toEqual(["1.", "2."]);
+	await expect(input.locator("[data-composer-math]")).toHaveCount(0);
+	const laid = await blocks();
+	expect(laid.length).toBe(3);
+	const [intro, first, second] = laid;
+	expect(first?.marker).toBe(second?.marker);
+	for (const item of [first, second]) {
+		expect(item?.lefts[0]).toBe(intro?.lefts[0]);
+		expect(item?.lefts.length).toBeGreaterThan(1);
+		for (const at of item?.lefts.slice(1) ?? []) expect(at).toBe(item?.marker);
+	}
+	await expect(sendKey).toHaveText(/⌘|Ctrl/);
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("wait");
+	await expect.poll(() => composerText(input)).toBe(`${pid}\n3. wait`);
+	await expect.poll(() => markerLabels(input)).toEqual(["1.", "2.", "3."]);
+	expect(await copy(input)).toBe(`${pid}\n3. wait`);
+	expect(sent).toEqual([]);
 });
 
 test("the selection toolbar and formatting keys wrap and unwrap exact syntax while Mod+B and Mod+K stay the shell's", async ({

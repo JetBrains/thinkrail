@@ -31,7 +31,7 @@ const OPTIONS: KatexOptions = {
 	maxExpand: 1000,
 };
 
-function escaped(text: string, at: number): boolean {
+export function escaped(text: string, at: number): boolean {
 	let count = 0;
 	while (at - 1 - count >= 0 && text[at - 1 - count] === "\\") count++;
 	return count % 2 === 1;
@@ -61,8 +61,20 @@ function matching(text: string, pattern: RegExp) {
 	});
 }
 
+function disjoint(ranges: readonly Range[]): Range[] {
+	const out: Range[] = [];
+	for (const { from, to } of [...ranges].sort((a, b) => a.from - b.from)) {
+		const last = out.at(-1);
+		if (last && from <= last.to) last.to = Math.max(last.to, to);
+		else out.push({ from, to });
+	}
+	return out;
+}
+
 export function composerFormulas(text: string, guarded: readonly Range[] = []): ComposerFormula[] {
 	const out: ComposerFormula[] = [];
+	const guards = disjoint(guarded);
+	let guard = 0;
 	const closers: Record<string, (from: number) => Range | null> = {
 		$: searching(text, "$$", true),
 		"(": searching(text, "\\)", true),
@@ -85,13 +97,14 @@ export function composerFormulas(text: string, guarded: readonly Range[] = []): 
 		}
 		const body = at + 2;
 		const end = closers[next]?.(body)?.from ?? -1;
+		while ((guards[guard]?.to ?? text.length + 1) <= at) guard++;
 		if (
 			end < 0 ||
 			end >= body + FORMULA_LIMIT ||
 			(filled(body)?.from ?? end) >= end ||
 			(blank(body)?.to ?? end + 1) <= end ||
 			(chip(body)?.from ?? end) < end ||
-			guarded.some((range) => range.from < end + 2 && at < range.to)
+			(guards[guard]?.from ?? end + 2) < end + 2
 		) {
 			at += 2;
 			continue;

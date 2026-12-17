@@ -7,8 +7,15 @@ import {
 	type Transaction,
 } from "@tiptap/pm/state";
 import { CHIP_PLACEHOLDER } from "./composerFence";
-import { indentColumns, LIST_BREAK, LIST_ITEM, LIST_QUOTE, LIST_RULE } from "./composerItems";
-import { composerFormulas, FORMULA_LIMIT, insideFormula } from "./composerMath";
+import {
+	indentColumns,
+	itemFormulas,
+	LIST_BREAK,
+	LIST_ITEM,
+	LIST_QUOTE,
+	LIST_RULE,
+} from "./composerItems";
+import { FORMULA_LIMIT, insideFormula } from "./composerMath";
 import {
 	COMPOSER_LINE,
 	editLines,
@@ -39,8 +46,13 @@ interface LineRun {
 	toOffset(pos: number): number;
 }
 
-interface ListContext {
+interface ListText {
 	text: string;
+	inFormula(start: number): boolean;
+}
+
+interface ListContext {
+	source: ListText;
 	run: LineRun;
 	start: number;
 	end: number;
@@ -103,28 +115,47 @@ function* previousLines(text: string, start: number) {
 	}
 }
 
-function continuedItem(text: string, start: number, end: number, checked = true): ListItem | null {
+function continuedItem(
+	source: ListText,
+	start: number,
+	end: number,
+	checked = true,
+): ListItem | null {
+	const { text } = source;
+	const starts = (item: ListItem | null): item is ListItem =>
+		!!item && (!checked || startsItem(source, item));
+	if (source.inFormula(start)) {
+		for (const [from, to] of previousLines(text, start)) {
+			if (source.inFormula(from)) continue;
+			const own = itemAt(text, from, to);
+			return starts(own) ? own : continuedItem(source, from, to, checked);
+		}
+		return null;
+	}
 	const prefix = prefixOf(text, start, end);
 	const rest = text.slice(start + prefix.length, end);
 	if (!rest.trim() || LIST_BREAK.test(rest) || LIST_RULE.test(rest)) return null;
 	for (const [from, to] of previousLines(text, start)) {
+		if (source.inFormula(from)) continue;
 		if (prefixOf(text, from, to) !== prefix) return null;
 		const body = text.slice(from + prefix.length, to);
 		if (!body.trim() || LIST_BREAK.test(body)) return null;
 		const owner = itemAt(text, from, to);
-		if (owner && (!checked || startsItem(text, owner))) return owner;
+		if (starts(owner)) return owner;
 	}
 	return null;
 }
 
-function interruptsParagraph(text: string, item: ListItem): boolean {
+function interruptsParagraph(source: ListText, item: ListItem): boolean {
+	const { text } = source;
 	if (item.start === 0) return false;
 	const to = item.start - 1;
 	const from = lineStart(text, to);
+	if (source.inFormula(from)) return !continuedItem(source, from, to, false);
 	if (prefixOf(text, from, to) !== item.prefix) return false;
 	const body = text.slice(from + item.prefix.length, to);
 	if (!body.trim() || LIST_BREAK.test(body) || LIST_RULE.test(body)) return false;
-	return !itemAt(text, from, to) && !continuedItem(text, from, to, false);
+	return !itemAt(text, from, to) && !continuedItem(source, from, to, false);
 }
 
 function markerEnd(item: ListItem): number {
@@ -133,11 +164,11 @@ function markerEnd(item: ListItem): number {
 	);
 }
 
-function startsItem(text: string, item: ListItem): boolean {
+function startsItem(source: ListText, item: ListItem): boolean {
 	const parent = (other: ListItem) => other.indent.length < item.indent.length;
-	if (indentColumns(item.indent) >= 4 && !nearestItem(text, item, parent)) return false;
-	if (!interruptsParagraph(text, item)) return true;
-	return /\S/.test(text.slice(markerEnd(item), item.end)) && (item.number ?? 1) === 1;
+	if (indentColumns(item.indent) >= 4 && !nearestItem(source, item, parent)) return false;
+	if (!interruptsParagraph(source, item)) return true;
+	return /\S/.test(source.text.slice(markerEnd(item), item.end)) && (item.number ?? 1) === 1;
 }
 
 function lineRun(doc: PMNode, selection: Selection): LineRun | null {
@@ -177,15 +208,11 @@ function lineRun(doc: PMNode, selection: Selection): LineRun | null {
 	};
 }
 
-function formulaLines(text: string, first: number, last: number): (start: number) => boolean {
+function listText(text: string, first: number, last: number): ListText {
 	let from = first;
-	for (const [start, end] of previousLines(text, first)) {
-		if (!text.slice(start, end).trim()) break;
-		from = start;
-	}
-	const window = text.slice(from, Math.min(text.length, last + FORMULA_LIMIT + 4));
-	const formulas = composerFormulas(window);
-	return (start) => insideFormula(formulas, start - from);
+	for (const [start] of previousLines(text, first)) from = start;
+	const formulas = itemFormulas(text.slice(from, Math.min(text.length, last + FORMULA_LIMIT + 4)));
+	return { text, inFormula: (start) => insideFormula(formulas, start - from) };
 }
 
 function listContext(state: EditorState): ListContext | null {
@@ -197,11 +224,11 @@ function listContext(state: EditorState): ListContext | null {
 	const caret = run.toOffset(selection.head);
 	const start = lineStart(text, caret);
 	const end = lineEnd(text, caret);
-	if (formulaLines(text, start, start)(start)) return null;
-	const own = itemAt(text, start, end);
-	if (own && startsItem(text, own)) return { text, run, start, end, item: own, own: true };
-	const owner = continuedItem(text, start, end);
-	return owner ? { text, run, start, end, item: owner, own: false } : null;
+	const source = listText(text, start, start);
+	const own = source.inFormula(start) ? null : itemAt(text, start, end);
+	if (own && startsItem(source, own)) return { source, run, start, end, item: own, own: true };
+	const owner = continuedItem(source, start, end);
+	return owner ? { source, run, start, end, item: owner, own: false } : null;
 }
 
 export function inLiveList(state: EditorState): boolean {
@@ -226,7 +253,8 @@ function replaceSelection(state: EditorState, text: string): Transaction {
 export function listNewline(state: EditorState): Transaction | null {
 	const context = listContext(state);
 	if (!context) return null;
-	const { text, run, start, end, item, own } = context;
+	const { source, run, start, end, item, own } = context;
+	const { text } = source;
 	const { selection } = state;
 	const at = run.toOffset(selection.from);
 	if (own && selection.empty) {
@@ -243,26 +271,32 @@ export function listNewline(state: EditorState): Transaction | null {
 	return replaceSelection(state, `\n${nextItem(item)}`).scrollIntoView();
 }
 
-function itemsTouched(state: EditorState, context: ListContext): ListItem[] {
+function itemsTouched(
+	state: EditorState,
+	context: ListContext,
+): { source: ListText; items: ListItem[] } {
 	const { selection } = state;
-	const { text, run } = context;
-	if (selection.from < run.from || selection.to > run.to) return [];
+	const { run } = context;
+	const { text } = context.source;
 	const items: ListItem[] = [];
+	if (selection.from < run.from || selection.to > run.to) return { source: context.source, items };
 	const to = run.toOffset(selection.to);
 	const first = lineStart(text, run.toOffset(selection.from));
-	const inFormula = formulaLines(text, first, lineStart(text, to));
+	const source = listText(text, first, lineStart(text, to));
 	for (let from = first; from <= to; ) {
 		const end = lineEnd(text, from);
-		const item = inFormula(from) ? null : itemAt(text, from, end);
+		const item = source.inFormula(from) ? null : itemAt(text, from, end);
 		if (item) items.push(item);
 		if (end >= text.length) break;
 		from = end + 1;
 	}
-	return items;
+	return { source, items };
 }
 
-function nearestItem(text: string, item: ListItem, accept: (other: ListItem) => boolean) {
+function nearestItem(source: ListText, item: ListItem, accept: (other: ListItem) => boolean) {
+	const { text } = source;
 	for (const [from, to] of previousLines(text, item.start)) {
+		if (source.inFormula(from)) continue;
 		if (prefixOf(text, from, to) !== item.prefix) return null;
 		const other = itemAt(text, from, to);
 		if (other) {
@@ -279,13 +313,14 @@ function nearestItem(text: string, item: ListItem, accept: (other: ListItem) => 
 export function indentList(state: EditorState, dir: 1 | -1): Transaction | null {
 	const context = listContext(state);
 	if (!context) return null;
-	const { text, run } = context;
+	const { run } = context;
+	const { source, items } = itemsTouched(state, context);
 	const edits: LineEdit[] = [];
-	for (const item of itemsTouched(state, context)) {
+	for (const item of items) {
 		const at = run.toPos(item.start + item.prefix.length);
 		if (dir > 0) {
 			const sibling = nearestItem(
-				text,
+				source,
 				item,
 				(other) => other.indent.length === item.indent.length,
 			);
@@ -293,7 +328,7 @@ export function indentList(state: EditorState, dir: 1 | -1): Transaction | null 
 			edits.push({ at, remove: 0, insert: " ".repeat(unit) });
 			continue;
 		}
-		const parent = nearestItem(text, item, (other) => other.indent.length < item.indent.length);
+		const parent = nearestItem(source, item, (other) => other.indent.length < item.indent.length);
 		const remove = item.indent.length - (parent?.indent.length ?? 0);
 		if (remove > 0) edits.push({ at, remove, insert: "" });
 	}

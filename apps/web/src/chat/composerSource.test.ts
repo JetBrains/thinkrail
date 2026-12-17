@@ -247,6 +247,38 @@ describe("source structure", () => {
 		]);
 	});
 
+	test("a dollar pair, \\( or \\[ inside inline code is no formula delimiter for the item blocks; one outside code still keeps a formula's lines in one block", () => {
+		const blocks = (source: string) => {
+			const doc = composerContent(schema, { text: source, chips: [] });
+			expect(readComposerDoc(doc).text).toBe(source);
+			const found: string[] = [];
+			doc.forEach((block) => {
+				found.push(block.textContent);
+			});
+			return found;
+		};
+		for (const source of [
+			"- run `echo $$`\n- then `kill $$`",
+			"Use `$$` for the PID:\n1. run `echo $$`\n2. then `kill $$`",
+			"- set `$$HOME`\n- and `$$PATH`",
+			'- query `$$("a")`\n- then `$$("b")`',
+			"- write `\\(` or `\\[`\n- then `\\)` or `\\]`",
+			"- a ``x ` $$`` y\n- b $$",
+		]) {
+			expect(blocks(source)).toEqual(source.split("\n"));
+		}
+		for (const source of [
+			"- `x` $$a\n- b$$",
+			"- a \\`$$\n- b $$",
+			"- a `x $$\n  - b $$`",
+			"- open `a $$\n- b $$`",
+		]) {
+			expect(blocks(source)).toEqual([source]);
+		}
+		expect(blocks("Para `x $$a\n- b$$ `\n- c")).toEqual(["Para `x $$a\n- b$$ `", "- c"]);
+		expect(blocks("- a `x\n\n- b $$\n- c` $$")).toEqual(["- a `x", "", "- b $$\n- c` $$"]);
+	});
+
 	test("a fence is one code textblock keeping its fences, blank lines, indentation and chips", () => {
 		const fence = `\`\`\`ts\nif (a) {\n\n\t${FILE}();\n}\n\`\`\``;
 		const source = `intro\n${fence}\n| a |\n|---|\n\`\`\`\n| not | a |\n|---|---|\n\`\`\``;

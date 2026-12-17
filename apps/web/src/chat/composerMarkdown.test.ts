@@ -1095,6 +1095,37 @@ describe("fragment reveal and syntax boundaries", () => {
 		expect(hanging("  - nested\nmore")).toEqual(["  - nested\nmore"]);
 	});
 
+	it("gives each item it draws its own hanging block when inline code holds a dollar pair, \\( or \\[, and keeps a formula's lines with the item it continues", () => {
+		const drawn = (text: string) => {
+			const { view, markdown } = editor(text, 0);
+			view.dispatch(setComposerFocus(view.state.tr, false));
+			const hung = decorations(view.state, markdown)
+				.filter((decoration) =>
+					(
+						decoration as unknown as { type: { attrs?: { class?: string } } }
+					).type.attrs?.class?.includes("hanging"),
+				)
+				.map((decoration) => view.state.doc.nodeAt(decoration.from)?.textContent);
+			const items = markdownSpans({ text, chips: [] })
+				.spans.filter((span) => span.kind === "item" || span.kind === "task")
+				.map((span) => text.slice(text.lastIndexOf("\n", span.from - 1) + 1, span.from + 1));
+			return { hung, items };
+		};
+		const pid = "Use `$$` for the PID:\n1. run `echo $$`\n2. then `kill $$`";
+		const tex = "- write `\\(` or `\\[`\n- then `\\)` or `\\]`";
+		for (const [text, hung, items] of [
+			["- run `echo $$`\n- then `kill $$`", ["- run `echo $$`", "- then `kill $$`"], ["-", "-"]],
+			[pid, ["1. run `echo $$`", "2. then `kill $$`"], ["1", "2"]],
+			["- set `$$HOME`\n  - and `$$PATH`", ["- set `$$HOME`", "  - and `$$PATH`"], ["-", "  -"]],
+			[tex, tex.split("\n"), ["-", "-"]],
+			["- a `x $$\n  - b $$`", ["- a `x $$\n  - b $$`"], ["-"]],
+			["Para `x $$a\n- b$$ `\n- c", ["- c"], ["-"]],
+			["- `x` $$a\n- b$$", ["- `x` $$a\n- b$$"], ["-"]],
+		] as const) {
+			expect(drawn(text)).toEqual({ hung: [...hung], items: [...items] });
+		}
+	});
+
 	it("draws a formula holding plus and minus lines as a formula, with no item markers, hidden marks or hanging, the caret inside or outside it", () => {
 		const text = "Loss:\n$$\nL = a\n  + b\n  - c\n$$\n\nend";
 		const { view, markdown } = editor(text);

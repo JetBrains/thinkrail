@@ -1635,10 +1635,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   non-blank lines continuing it (not a fence, heading, rule or quote), is a text block of its own
   (`composerItems.ts`, one linear line scan that reads interruption and indented code as GFM does), so its
   wrapped lines can hang at its text; other lines between tables and fences stay one block. A line
-  starting inside a formula (the scanner of *Live Markdown formatting*, here without the parse, so a
-  delimiter in inline code counts) never opens one: it continues the open item or stays text, so `+ b`
-  in a multi-line `$$…$$` keeps the formula in one block. At most 1,000
-  item blocks per draft, and none in a stretch over 64,000 UTF-16 units, which stays one literal block.
+  starting inside a formula (the scanner of *Live Markdown formatting*) never opens one: it continues
+  the open item or stays text, so `+ b` in a multi-line `$$…$$` keeps the formula in one block. With no
+  parse here, `itemFormulas` guards the formulas with the backtick code spans it matches itself (a run
+  closed by the next run of the same length, an escaped opening backtick left out, never across a blank
+  line or a line starting an item, quote, heading, rule or setext underline), so `` `echo $$` `` is
+  code as the decorations read it; that pass runs only when a draft has both a formula and a backtick.
+  At most 1,000 item blocks per draft, and none in a stretch over 64,000 UTF-16 units, which stays one
+  literal block.
   The list keys read the run of adjacent text blocks as one text, and `editLines` replaces more than 64
   lines across such a run in one step, as within one block. A code block is one
   `composerCode` textblock holding its opening line, body and closing line literally, blank lines and
@@ -1972,8 +1976,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     backslash, never holding a chip, never in a link's destination, an autolink or an image. Formulas
     outrank the emphasis or links micromark finds inside them, and the list or task items it reads from
     their lines. `composerMath.ts` is the one formula scanner, shared by the decorations, the item blocks
-    and the list keys; it scans linearly, each delimiter, blank-line and chip search resuming where the
-    last one ended.
+    and the list keys; it scans linearly, each delimiter, blank-line, chip and guard search resuming
+    where the last one ended (guards merged once into sorted disjoint ranges).
     An inline construct holding a chip is not shown. Each construct is a `data-markdown` decoration over
     its whole source; live, each piece of its syntax is also a `data-markdown-mark` decoration naming the
     construct, so a construct renders as several spans.
@@ -2056,9 +2060,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     continues one without a blank line between (as GFM reads a lazy line), quote prefixes and
     indentation kept — but, as GFM reads them, an empty marker or a number other than 1 right after a
     paragraph line (a setext underline, continuation text) and a line indented four columns with no item
-    above (indented code) are text, so Enter there stays the shell's and never edits the line, and so is a
-    line starting inside a formula, found from its paragraph (at most 200 lines back); emptiness is
-    judged right after the marker, as GFM does, so a task box is content and `Title\n- [ ] ` is an item
+    above (indented code) are text, so Enter there stays the shell's and never edits the line; a line
+    starting inside a formula (found as the item blocks find it, at most 200 lines back) is, as they read
+    it, never an item nor the item a later line continues, yet continues the item open above it (so Enter
+    right after a formula in an item starts the next item instead of sending), and, with no item open
+    above, is text, as are the lines continuing it; emptiness is judged right after the marker, as GFM
+    does, so a task box is content and `Title\n- [ ] ` is an item
     whose Enter ends the checklist instead of sending — Enter starts the next item (an ordered number plus one, a task unchecked) and moves
     the text after the caret into it; on an item with no content it clears the line's marker, ending the
     list, so the next Enter sends; with the caret before an item's content it adds a line break before

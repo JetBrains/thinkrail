@@ -190,14 +190,44 @@ describe("live list keys", () => {
 		expect(key(view, "Enter")).toBe(false);
 	});
 
-	test("a plus or minus line inside a formula is formula source: no list keys there or on its lines continuing an item, and Tab over it moves only real items", () => {
+	test("a line starting inside a formula is never an item, nor the item it continues, yet continues the real item open above it: Enter there starts that item's next one with its marker and number", () => {
+		const define = "1. Define\n   $$\n   f(x) = x^2\n   $$";
+		for (const [source, expected, at = source.length] of [
+			[define, `${define}\n2. `],
+			[define, "1. Define\n   $$\n   f(x) = x^2\n2. \n   $$", define.indexOf("x^2") + 3],
+			[`${define}\n   more`, `${define}\n   more\n2. `],
+			["- energy: $$E =\n  mc^2$$", "- energy: $$E =\n  mc^2$$\n- "],
+			["- [x] done $$a\nb$$", "- [x] done $$a\nb$$\n- [ ] "],
+			["> - q $$a\n> b$$", "> - q $$a\n> b$$\n> - "],
+			["- a $$\n- b\n$$", "- a $$\n- b\n- \n$$", 10],
+		] as const) {
+			const view = viewOf(source, at);
+			expect(inLiveList(view.state)).toBe(true);
+			expect(claimsEnter(view.state)).toBe(true);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(expected);
+			expect(caret(view)).toBe(at + expected.length - source.length);
+		}
+		const continuing = viewOf("- a $$\n- b\n$$", 10);
+		expect(key(continuing, "Tab")).toBe(true);
+		expect(text(continuing)).toBe("- a $$\n- b\n$$");
+		const touched = "- a\n- b $$\n- c\n$$\n- d";
+		const range = viewOf(touched, 4, touched.length);
+		expect(key(range, "Tab")).toBe(true);
+		expect(text(range)).toBe("- a\n  - b $$\n- c\n$$\n  - d");
+	});
+
+	test("with no item open above a formula, its lines and the lines after it are text: a plus, minus or numbered line inside never makes an item there or below it, so Enter stays the shell's", () => {
 		const formula = "$$\nL = a\n  + b\n  - c\n$$";
-		for (const [source, at] of [
+		for (const [source, at = source.length] of [
 			[formula, formula.indexOf(" b") + 2],
 			[formula, formula.indexOf(" c") + 2],
 			[`intro\n${formula}\n\nend`, formula.indexOf(" b") + 8],
-			["- a $$\n- b\n$$", 10],
-			["- a \\[\nb\n\\]", 8],
+			["Para $$a\n- b$$"],
+			["Para $$a\n- b$$\nc"],
+			["Para $$a\n- b$$\n2. c"],
+			["Para $$a\n1. b$$\nlazy"],
+			["# Head $$a\n- b$$\nc"],
 		] as const) {
 			const view = viewOf(source, at);
 			expect(inLiveList(view.state)).toBe(false);
@@ -209,10 +239,35 @@ describe("live list keys", () => {
 		const after = viewOf(`${formula}\n- real`);
 		expect(key(after, "Enter")).toBe(true);
 		expect(text(after)).toBe(`${formula}\n- real\n- `);
-		const touched = "- a\n- b $$\n- c\n$$\n- d";
-		const range = viewOf(touched, 4, touched.length);
-		expect(key(range, "Tab")).toBe(true);
-		expect(text(range)).toBe("- a\n  - b $$\n- c\n$$\n  - d");
+	});
+
+	test("a dollar pair, \\( or \\[ inside inline code is code, not a formula, so the items around it keep their list keys, marker and number", () => {
+		const pid = "Use `$$` for the PID:\n1. run `echo $$`\n2. then `kill $$`";
+		for (const [source, next, at = source.length] of [
+			["- run `echo $$`\n- then `kill $$`", "- "],
+			[pid, "3. "],
+			[pid, "2. ", pid.indexOf("\n2.")],
+			["- set `$$HOME`\n- and `$$PATH`", "- "],
+			['- query `$$("a")`\n- then `$$("b")`', "- "],
+			["- write `\\(`\n- then `\\)`", "- "],
+			["- a ``x ` $$`` y\n- b $$", "- "],
+		] as const) {
+			const view = viewOf(source, at);
+			expect(claimsEnter(view.state)).toBe(true);
+			expect(key(view, "Enter")).toBe(true);
+			expect(text(view)).toBe(`${source.slice(0, at)}\n${next}${source.slice(at)}`);
+			expect(caret(view)).toBe(at + next.length + 1);
+		}
+		for (const source of [
+			"Para `x` $$a\n- b$$\nc",
+			"Para \\`$$a\n- b$$ `\nc",
+			"Para `x $$a\n- b$$ `\nc",
+		]) {
+			const view = viewOf(source);
+			expect(claimsEnter(view.state)).toBe(false);
+			expect(key(view, "Enter")).toBe(false);
+			expect(text(view)).toBe(source);
+		}
 	});
 
 	test("lines GFM reads as text keep the shell's Enter: an empty marker or a number other than 1 right after a paragraph line, four columns of indentation with no item above", () => {

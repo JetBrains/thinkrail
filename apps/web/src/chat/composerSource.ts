@@ -18,8 +18,7 @@ import {
 	sourceLines,
 } from "./composerFence";
 import { gfmParser } from "./composerGfm";
-import { listItemLines } from "./composerItems";
-import { composerFormulas } from "./composerMath";
+import { itemFormulas, listItemLines } from "./composerItems";
 import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
 
 export const COMPOSER_LINE = "composerLine";
@@ -318,7 +317,7 @@ function itemBlocks(text: string, blocks: readonly ComposerTableRange[]): Compos
 				from: range.from + at,
 				to: range.to + at,
 			});
-			const formulas = composerFormulas(segment).map(shift);
+			const formulas = itemFormulas(segment).map(shift);
 			const lines = sourceLines(segment).map(shift);
 			items.push(...listItemLines(lines, ITEM_BLOCK_LIMIT - items.length, formulas));
 		}
