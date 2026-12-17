@@ -1330,6 +1330,75 @@ test.each([
 	}),
 );
 
+test.each(["user", "custom"])("removing a parent leaves its admitted %s turn independent", (kind) =>
+	withFreshDataDir(async (cwd) => {
+		const gate = installAskToolGate("admitted-child", "agent_settled");
+		const release = join(cwd, "release");
+		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		if (!agentDir) throw new Error("agent dir not isolated");
+		const path = join(agentDir, "extensions", "admitted-child-input.ts");
+		writeFileSync(
+			path,
+			`import {existsSync} from "node:fs";
+		export default function(pi){
+			let child=false;
+			pi.on("input",async e=>{
+				if(e.text !== "parent") return;
+				child=true;
+				if(${kind === "user"}) pi.sendUserMessage("CHILD");
+				else pi.sendMessage({customType:"child",content:"CHILD",display:true},{triggerTurn:true});
+				while(!existsSync(${JSON.stringify(release)})) await new Promise(resolve=>setTimeout(resolve,2));
+				pi.sendMessage({customType:"late",content:"WITHDRAWN_PARENT",display:true},{triggerTurn:true});
+				return {action:"handled"};
+			});
+			pi.on("turn_end",()=>{
+				if(!child) return;
+				child=false;
+				pi.sendMessage({customType:"note",content:"CHILD_NOTE",display:true},{triggerTurn:false});
+			});
+		}`,
+		);
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId: "ws-admitted-child",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("SECOND");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "parent");
+			gate.release();
+			await started.promise;
+			expect((await removeQueuedSession(sessionId, "steering", 0)).removed?.text).toBe("parent");
+			writeFileSync(release, "");
+			for (let i = 0; i < 500 && getSessionState(sessionId).settleBusy; i++) await Bun.sleep(2);
+			expect(getSessionState(sessionId).settleBusy).toBeUndefined();
+			finish.resolve();
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).toContain("CHILD_NOTE");
+			expect(seen(sessionId)).not.toContain("WITHDRAWN_PARENT");
+		} finally {
+			writeFileSync(release, "");
+			finish.resolve();
+			gate.release();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+			gate.remove();
+			rmSync(path, { force: true });
+		}
+	}),
+);
+
 test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
 	withFreshDataDir(async () => {
 		const gate = installAskToolGate("dialog-settlement", "agent_settled", true);

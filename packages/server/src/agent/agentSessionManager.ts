@@ -203,7 +203,7 @@ interface InputPreparation {
 	withdrawn: boolean;
 }
 
-const preparingInput = new AsyncLocalStorage<InputPreparation>();
+const preparingInput = new AsyncLocalStorage<{ input?: InputPreparation }>();
 
 interface SettlementInput {
 	preparation?: InputPreparation;
@@ -1479,13 +1479,16 @@ async function prepareSessionEntry(
 	);
 	session.bindExtensionSend = (send) => {
 		const bound = entry.bindExtensionSend?.(send) ?? send;
-		const scope = preparingInput.getStore();
-		if (scope?.sessionId !== sessionId) return bound;
-		return () => (scope.withdrawn ? Promise.resolve() : preparingInput.run(scope, bound));
+		const input = preparingInput.getStore()?.input;
+		if (input?.sessionId !== sessionId) return bound;
+		return () => (input.withdrawn ? Promise.resolve() : preparingInput.run({ input }, bound));
 	};
-	session.canAdmitExtensionInput = () => {
+	session.claimExtensionInput = () => {
 		const scope = preparingInput.getStore();
-		return scope?.sessionId !== sessionId || !scope.withdrawn;
+		if (scope?.input?.sessionId !== sessionId) return true;
+		if (scope.input.withdrawn) return false;
+		delete scope.input;
+		return true;
 	};
 	session.onQueueInput = trackQueueInput(entry);
 	session.onQueueCustom = (lane, message) => {
@@ -2759,7 +2762,7 @@ function prepareStagedInput<T>(
 	submit: () => Promise<T>,
 ): Promise<T> {
 	input.preparation ??= { sessionId: entry.session.sessionId, withdrawn: false };
-	return preparingInput.run(input.preparation, () =>
+	return preparingInput.run({ input: input.preparation }, () =>
 		runInputScope(entry, input.observation, submit),
 	);
 }

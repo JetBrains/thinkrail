@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..28b585627821666e94d431707f91afcc9983d6e2 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..ce9ba0779f00afa61d30b0b540880d8eafbf87be 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
 @@ -177,6 +177,9 @@ export type QueuedInputDisposition = "handled" | "queued";
@@ -17,7 +17,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..28b585627821666e94d431707f91afcc
  export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
  export declare class AgentSession {
 +    bindExtensionSend?: (send: () => Promise<void>) => () => Promise<void>;
-+    canAdmitExtensionInput?: () => boolean;
++    claimExtensionInput?: () => boolean;
 +    onQueueCustom?: (lane: "steering" | "followUp", message: CustomMessage) => void;
 +    onQueueInput?: (lane: "steering" | "followUp", text: string, images?: ImageContent[]) => void;
      readonly agent: Agent;
@@ -57,7 +57,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..28b585627821666e94d431707f91afcc
      /**
       * Append custom messages queued while the agent was running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..e2f1c91798ae51476ebe2516a7bf8676b0b35fcc 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..cefa80167afbbbb50d4e3964724cb59dd5045530 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -258,7 +258,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..e2f1c91798ae51476ebe2516a7bf8676
              if (options?.deliverAs === "followUp") {
                  this.agent.followUp(appMessage);
              }
-@@ -2026,7 +2032,8 @@ export class AgentSession {
+@@ -2026,9 +2032,11 @@ export class AgentSession {
          }
          else if (options?.triggerTurn) {
              if (this._isEmittingAgentSettled) {
@@ -267,16 +267,19 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..e2f1c91798ae51476ebe2516a7bf8676
 +                this._deferredSettledActions.push(this.bindExtensionSend?.(resume) ?? resume);
                  return;
              }
++            if (this.claimExtensionInput && !this.claimExtensionInput()) return;
              await this._startRun({ messageType: "custom", message: appMessage });
-@@ -2094,6 +2101,7 @@ export class AgentSession {
+         }
+         else if (this.isStreaming) {
+@@ -2094,6 +2102,7 @@ export class AgentSession {
          await this.prompt(text, {
              expandPromptTemplates: options?.expandPromptTemplates ?? false,
              streamingBehavior: options?.deliverAs,
-+            claimInput: this.canAdmitExtensionInput,
++            claimInput: this.claimExtensionInput,
              images,
              source: "extension",
          });
-@@ -2918,9 +2926,10 @@ export class AgentSession {
+@@ -2918,9 +2927,10 @@ export class AgentSession {
              }));
              return [...extensionCommands, ...templates, ...skills];
          };
@@ -288,7 +291,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..e2f1c91798ae51476ebe2516a7bf8676
                      runner.emitError({
                          extensionPath: "<runtime>",
                          event: "send_message",
-@@ -2929,7 +2938,7 @@ export class AgentSession {
+@@ -2929,7 +2939,7 @@ export class AgentSession {
                  });
              },
              sendUserMessage: (content, options) => {
