@@ -1861,14 +1861,12 @@ notifies `onDropped` as well as rejecting the promise: the caller's acknowledgem
 before the Interrupt grace period. Review-fix callers pass their compensation callback through
 `sendReviewFixToSession` and also handle early `ackSend` rejection. On consumption, remove the
 pending entry before invoking `onDelivered` once, independent of the acknowledgement timer. Host
-entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
-clear (Stop, disposal, shutdown), or an edit with no surviving run, replacement or pending fresh host
-or staged user input to receive the backlog, drops the message
-and calls the sender's `onDropped`. When cancelling a batch, unwind review fixes in reverse submission
-order, independent of requeue ids: each request can restore the verdict written by its predecessor.
-Other drop callbacks keep their queue order. Like a text keeper, a host message pi already took
-for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
-second continuation call joins the first, so the repeat costs one turn, nothing else.
+entries stay out of composer lanes and counts. Edits preserve only messages Pi has yet to drain.
+Even during pre-turn compaction, a consumed message belongs to the turn and cannot be requeued.
+A native-only edit must not collect staged host messages for delivery again. Stop, disposal, shutdown
+and idle edits with no receiving turn drop pending messages and call `onDropped`. Unwind each batch
+of dropped review fixes in reverse submission order, independent of requeue ids: each request can
+restore the verdict written by its predecessor. Other drop callbacks keep their queue order.
 
 ## Session titles
 

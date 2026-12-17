@@ -188,7 +188,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
-  `todoReview` (the fix latch + finding scoping).
+  `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
+  automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so
   `planReviewQueue` — which has no imports at all — is where both sides read the in-flight state);
   reaching into `todos/reviews.ts` or `reviews/*` internals past their barrels.
