@@ -3849,6 +3849,71 @@ test.each(["deliver", "Stop", "without edit", "missing replacement", "late admis
 	},
 );
 
+test.each(["native backlog", "in-flight follow-up"])(
+	"a lone host send cannot pass the Interrupt %s",
+	async (scenario) => {
+		const cwd = tmpCwd("trpi-single-host-");
+		const workspaceId = "ws-single-host";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const native = scenario === "native backlog";
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const original = AgentSession.prototype.prompt;
+		const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+			this: AgentSession,
+			text,
+			options,
+		) {
+			if (!native && text === "USER_BEFORE") {
+				started.resolve();
+				await release.promise;
+			}
+			return original.call(this, text, options);
+		});
+		fauxA.setResponses([
+			async () => {
+				if (native) started.resolve();
+				await release.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			fauxAssistantMessage("SECOND"),
+			fauxAssistantMessage("THIRD"),
+		]);
+		try {
+			if (native) {
+				const turn = promptSession(sessionId, "start");
+				await started.promise;
+				await followUpSession(sessionId, "USER_BEFORE");
+				const abort = abortSession(sessionId);
+				release.resolve();
+				await Promise.all([turn, abort]);
+			} else {
+				await abortSession(sessionId);
+				await followUpSession(sessionId, "USER_BEFORE");
+				await promptSession(sessionId, "REPLACEMENT");
+				await started.promise;
+			}
+			const host = sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
+			release.resolve();
+			await host;
+			await waitForNextSettlement(sessionId, native ? 2 : 1);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			expect(JSON.stringify(messages).match(/USER_BEFORE|HOST_LATE/g)).toEqual([
+				"USER_BEFORE",
+				"HOST_LATE",
+			]);
+		} finally {
+			probe.mockRestore();
+			release.resolve();
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test.each(["missing prompt", "failed delivery"])(
 	"a host-only Interrupt handoff reports %s to the sender",
 	async (scenario) => {

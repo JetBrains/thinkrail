@@ -734,7 +734,7 @@ function eligibleForDelivery(input: StagedMessage): boolean {
 }
 
 function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
-	if (entry.interruptPending) return true;
+	if (entry.interruptPending || (lane === "host" && entry.deliveringInputs)) return true;
 	return entry.settlementInputs.some((input) => {
 		if (!eligibleForDelivery(input)) return false;
 		if (lane === "host") return true;
@@ -3172,7 +3172,12 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 		const { resolve } = message.handoff;
 		delete message.handoff;
 		message.id = entry.nextQueuedMessageId++;
-		resolve(deliverHostMessage(entry, message));
+		resolve(
+			deliverHostMessage(entry, message).catch((error: unknown) => {
+				if (entry.hostMessages.includes(message)) dropHostMessage(entry, message);
+				throw error;
+			}),
+		);
 		return;
 	}
 	if (!entry.session.isStreaming && !hasWaitingHostSend(entry)) {

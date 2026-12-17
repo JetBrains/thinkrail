@@ -219,7 +219,7 @@ async function admitContinuation(
 			REQUEST_ACK_MS,
 		);
 	} catch (error) {
-		fail(operation, error);
+		if (operation.state.phase === "summarizing") fail(operation, error);
 		throw error;
 	}
 	return { operationId: operation.state.operationId };

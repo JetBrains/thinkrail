@@ -1034,8 +1034,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   source run that settles without the call after the request reached the agent (`observeContinuation` on
   `agent_settled`, while `isHostMessagePending` no longer holds the request) fails the operation
   ("…without a summary"); a settlement before that — the previous run's, which pi finishes before it
-  starts a deferred request's — waits for the request's own run. A request Stop drops from the queue
-  (`onDropped`) fails the operation at once; a queue edit keeps it ([[submodule-server-agent]]). A host restart loses every binding, so the tool refuses;
+  starts a deferred request's — waits for the request's own run. Stop or failed delivery of a parked
+  request (`onDropped`) fails the operation once, even after `ackSend` returns; a queue edit keeps it
+  ([[submodule-server-agent]]). A host restart loses every binding, so the tool refuses;
   `chat.continuationStatus` answers a linked operation `started` from its `continuedTo` link and any other
   `CONTINUATION_UNKNOWN` (the client renders the card as `lost` and offers Retry); a restart while the
   workspace was being created also leaves that creation row interrupted, and its Retry builds a plain

@@ -1834,7 +1834,10 @@ merge host and user follow-ups by their original ids before staging. New host fo
 handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
 admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
 if no replacement arrives Pi may start the turn as for any fresh idle send. Before that idle fallback,
-restore the older native backlog ahead of staged sends. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
+restore the older native backlog ahead of staged sends. Keep host arrivals behind the active admission
+until it finishes, including the gap after claim. A parked delivery that rejects before `message_start`
+notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
+before the Interrupt grace period. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
 and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
