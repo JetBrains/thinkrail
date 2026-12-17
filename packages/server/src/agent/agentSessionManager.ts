@@ -13,7 +13,6 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
-	type PromptOptions,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -2860,26 +2859,30 @@ export async function promptSession(
 		await steerEntry(entry, text, images);
 		return;
 	}
-	const release = admitPreflight(entry);
+	await submitIdlePrompt(entry, text, images, true, opts.onPreflight);
+}
+
+async function submitIdlePrompt(
+	entry: Entry,
+	text: string,
+	images: ImageContent[] | undefined,
+	answersDialogs: boolean,
+	onPreflight?: () => void,
+): Promise<void> {
+	const release = admitPreflight(entry, true);
 	try {
-		await entry.session.prompt(text, answeringDialogs(entry, images, opts.onPreflight));
+		await entry.session.prompt(text, {
+			...(images ? { images } : {}),
+			preflightResult: (disposition) => {
+				if (answersDialogs && disposition !== "handled")
+					cancelExtUiForSession(entry.session.sessionId);
+				release();
+				onPreflight?.();
+			},
+		});
 	} finally {
 		release();
 	}
-}
-
-function answeringDialogs(
-	entry: Entry,
-	images: ImageContent[] | undefined,
-	onPreflight?: () => void,
-): PromptOptions {
-	return {
-		...(images ? { images } : {}),
-		preflightResult: (disposition) => {
-			if (disposition !== "handled") cancelExtUiForSession(entry.session.sessionId);
-			onPreflight?.();
-		},
-	};
 }
 
 export async function steerSession(
@@ -2920,15 +2923,7 @@ async function followUpEntry(
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		return;
 	}
-	const release = admitPreflight(entry);
-	try {
-		await entry.session.prompt(
-			text,
-			answersDialogs ? answeringDialogs(entry, images) : images ? { images } : undefined,
-		);
-	} finally {
-		release();
-	}
+	await submitIdlePrompt(entry, text, images, answersDialogs);
 }
 
 // Callers MUST `ackSend`-wrap this: a pre-turn rejection has to roll the review record back — see submodule-server-todos.

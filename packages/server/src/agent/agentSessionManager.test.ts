@@ -3427,6 +3427,39 @@ for (const [entryPoint, send] of [
 	});
 }
 
+test.each(["prompt", "followUp"])(
+	"another run cannot release an idle %s held in an input hook",
+	async (kind) => {
+		const gate = installInputSwallower("idle-input-swallower", "HELD");
+		const workspaceId = "ws-idle-input";
+		fauxA.setResponses([gatedQuestionMessage("idle-input-question")]);
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("idle-input-"),
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		writeFileSync(gate.hold, "");
+		const held = (kind === "prompt" ? promptSession : followUpSession)(sessionId, "HELD");
+		let turn: Promise<void> | undefined;
+		try {
+			await waitForPath(gate.started);
+			turn = promptSession(sessionId, "choose");
+			await waitForQuestion(sessionId);
+			expect(getSessionState(sessionId).settleBusy).toBe(true);
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(true);
+			rmSync(gate.hold);
+			await held;
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(false);
+		} finally {
+			gate.remove();
+			await held;
+			await abortSession(sessionId, true);
+			await turn;
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test("input an extension handles (never queued) leaves the live question awaiting", async () => {
 	const swallower = installInputSwallower("ask-input-swallower", "SWALLOWED_BY_EXTENSION");
 	const toolCallId = "question-survives-handled-input";

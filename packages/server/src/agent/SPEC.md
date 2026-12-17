@@ -2144,7 +2144,8 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   `respondToTool`, `sendReviewFixToSession`, `compactSession`) refuses with "reloading", and completion
   delivery waits in its owners through `canDeliverCompletion` and flushes afterwards; the gate opens only
   when pi is `isIdle`, no admitted prompt is still in preflight (the host reserves the window from
-  admission to `agent_start` — pi ≤ 1.1 reported idle throughout it and pi 1.2 still does until
+  admission to that send's own Pi preflight result or rejection, never another prompt's `agent_start` —
+  pi ≤ 1.1 reported idle throughout it and pi 1.2 still does until
   `before_agent_start`, through `input` handlers and expansion; a prompt handled as a slash command never
   starts a run), no queued-message removal is putting the kept messages back (`removeQueuedSession` holds a
   reservation `agent_start` does not release from its drain to its last requeue, so a run that settles
