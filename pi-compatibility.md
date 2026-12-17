@@ -198,8 +198,11 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
 - **Live settlement window** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi 1.10.0
   `AgentSession._emitAgentSettled` clears `isStreaming` before awaiting extension hooks and notifying
   subscribers. Keep normalized execution running from `agent_start` until that notification to avoid
-  receipting a provisional interruption. **Removal gate:** Pi's public run state covers the hooks and
-  turns idle at subscriber settlement; verify with the held-hook regression in `agentSessionManager.test.ts`.
+  receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`,
+  while `steer` and `followUp` only enqueue without a remaining drain. Send steers and nudges as prompts.
+  **Removal gate:** Pi's public run state covers the hooks and turns idle at subscriber settlement, and
+  delivery during hooks starts another turn without the fallback. Verify both with the held-hook tests in
+  `agentSessionManager.test.ts`.
 
 **Registry-tool reconcile at attach and reload** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi ≥ 1.3
 restores a resumed chat's recorded tool loadout and keeps recorded removals inactive, so a tool withheld

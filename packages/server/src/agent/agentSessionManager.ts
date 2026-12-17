@@ -678,6 +678,10 @@ export function acknowledgeCompletion(
 	return { acknowledged: true, record: stateRecordForEntry(entry) };
 }
 
+function awaitingSettlement(entry: Entry): boolean {
+	return entry.runActive && !entry.session.isStreaming;
+}
+
 export function nudgeSession(
 	sessionId: string,
 	text: string,
@@ -689,7 +693,10 @@ export function nudgeSession(
 	const entry = mustGetEntry(sessionId);
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
-	if (state.execution === "running" || entry.nudgePromptPending) {
+	if (awaitingSettlement(entry)) {
+		return { disposition: "prompted", send: () => promptSession(sessionId, text, images) };
+	}
+	if (entry.session.isStreaming || entry.nudgePromptPending) {
 		return {
 			disposition: "queued",
 			send: async () => {
@@ -2644,6 +2651,7 @@ export async function steerSession(
 	images?: ImageContent[],
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
+	if (awaitingSettlement(entry)) return promptSession(sessionId, text, images);
 	admitRun(entry);
 	await steerEntry(entry, text, images);
 }

@@ -590,6 +590,43 @@ test("an async agent_settled hook cannot expose a provisional completion for Set
 		}
 	}));
 
+test.each(["steer", "nudge", "repeat nudge"])(
+	"%s during an async agent_settled hook starts a new turn after the hook",
+	(input) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-input", "agent_settled");
+			const cwd = tmpCwd("trpi-settled-input-");
+			const workspaceId = "ws-settled-input";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([fauxAssistantMessage("FIRST_REPLY"), fauxAssistantMessage("NEXT_REPLY")]);
+			const turn =
+				input === "repeat nudge"
+					? nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send()
+					: promptSession(sessionId, "First");
+			try {
+				await waitForPath(gate.startedPath);
+				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(summary.isStreaming).toBe(true);
+				if (input === "steer") await steerSession(sessionId, "Next");
+				else await nudgeSession(sessionId, "[thinkrail:todo-nudge] next").send();
+				expect(seen(sessionId)).not.toContain("NEXT_REPLY");
+				gate.release();
+				await turn;
+				expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 0 });
+				expect(seen(sessionId)).toContain("NEXT_REPLY");
+			} finally {
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
 test("agent_settled carries the final attempt's terminal metadata", async () => {
 	fauxA.setResponses([
 		fauxAssistantMessage("incomplete", {

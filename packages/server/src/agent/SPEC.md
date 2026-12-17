@@ -513,7 +513,11 @@ re-opened transcripts provider-valid.
     The shared collector awaits disk discovery *first* and then assembles
     live and disk sources in one synchronous pass (live wins by id), so a chat that attaches mid-scan is
     counted once instead of slipping between the two lists — the same holds for `listSessionStates`; `nudgeSession` atomically skips needs-input,
-    queues while running, or prompts while idle. `SessionSummary.state` and `session.state` use the same
+    queues while Pi is streaming or an idle nudge has reserved the next prompt, and otherwise prompts.
+    During asynchronous `agent_settled` hooks the host still reports a running turn for receipt safety,
+    but Pi no longer drains its queues. Route both nudges (even from a nudge-started turn) and composer
+    steers through `promptSession` in that window; Pi defers the next turn until the hook returns.
+    Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 
     New-session and pre-session entrypoints capture the current generation; operations on a live session use
