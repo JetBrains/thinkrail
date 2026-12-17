@@ -19,6 +19,7 @@ import {
 	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -480,7 +481,7 @@ test("Mention in chat from the keyboard puts the path into the open chat's compo
 	await page.getByTestId("artifact-mention").press("Enter");
 	await expect(page.getByTestId("history-overlay")).toHaveCount(0);
 	await expect(page.getByTestId("chat-input")).toBeFocused();
-	await expect(page.getByTestId("chat-input")).toHaveValue(`@${CONTEXT}/plan.md `);
+	await expectComposerText(page.getByTestId("chat-input"), `@${CONTEXT}/plan.md `);
 });
 
 test("a workspace without agent runs shows no ignored outputs, and its remove dialog counts its artifacts", async ({

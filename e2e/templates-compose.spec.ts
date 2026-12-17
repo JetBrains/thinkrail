@@ -2,15 +2,18 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
+import { composerSelection, composerText, expectComposerText } from "./fixtures/composer";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 
 async function readSelection(
 	input: Locator,
 ): Promise<{ start: number; end: number; value: string }> {
-	return input.evaluate((el) => {
-		const t = el as HTMLTextAreaElement;
-		return { start: t.selectionStart ?? 0, end: t.selectionEnd ?? 0, value: t.value };
-	});
+	const selection = await composerSelection(input);
+	return {
+		start: selection?.start ?? 0,
+		end: selection?.end ?? 0,
+		value: await composerText(input),
+	};
 }
 
 const sentPromptTexts = new WeakMap<Page, string[]>();
@@ -60,7 +63,7 @@ test.describe("prompt templates in the composer", () => {
 		await expect(page.getByTestId("slash-templates-empty")).toHaveCount(0);
 
 		await rows.first().click();
-		await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
+		await expectComposerText(input, /^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
 
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toBeVisible();
@@ -70,7 +73,7 @@ test.describe("prompt templates in the composer", () => {
 		expect(sel1.value.slice(sel1.start, sel1.end)).toBe("⟨file⟩");
 
 		await page.keyboard.type("watcher.ts");
-		await expect(input).toHaveValue(/^Review watcher\.ts for issues, focusing on src\/\.\s*$/);
+		await expectComposerText(input, /^Review watcher\.ts for issues, focusing on src\/\.\s*$/);
 
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");
@@ -113,7 +116,7 @@ test.describe("prompt templates in the composer", () => {
 		await input.fill("/rev");
 		const rows = page.locator('[data-testid="slash-command"][data-source="prompt"]');
 		await rows.first().click();
-		await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
+		await expectComposerText(input, /^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
 		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
 
 		await input.press("ArrowRight");
@@ -139,7 +142,7 @@ test.describe("prompt templates in the composer", () => {
 		await expect(rows.first()).toContainText("/rename");
 
 		await rows.first().click();
-		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
 
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toContainText("slot 1/2");
@@ -147,11 +150,11 @@ test.describe("prompt templates in the composer", () => {
 		expect(sel1.value.slice(sel1.start, sel1.end)).toBe("⟨name⟩");
 
 		await page.keyboard.type("Widget");
-		await expect(input).toHaveValue(/^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
 
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");
-		await expect(input).toHaveValue(/^Rename Widget and update every Widget reference\.\s*$/);
+		await expectComposerText(input, /^Rename Widget and update every Widget reference\.\s*$/);
 		const sel2 = await readSelection(input);
 		expect(sel2.value.slice(sel2.start, sel2.end)).toBe("Widget");
 
@@ -167,7 +170,7 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("/rena");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
 
 		const backdrop = page.getByTestId("slot-backdrop");
 		await expect(backdrop).toBeVisible();
@@ -193,7 +196,7 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("/rena");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
 		await page.keyboard.insertText("Widget ".repeat(300));
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-expanded", "true");
 
@@ -237,10 +240,10 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("/rena");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
 
 		await page.keyboard.type("Widget");
-		await expect(input).toHaveValue(/^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
 
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
@@ -258,13 +261,13 @@ test.describe("prompt templates in the composer", () => {
 		await expect(rows.first()).toContainText("/defaults");
 
 		await rows.first().click();
-		await expect(input).toHaveValue(/^foo versus bar\s*$/);
+		await expectComposerText(input, /^foo versus bar\s*$/);
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toContainText("slot 1/2");
 
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");
-		await expect(input).toHaveValue(/^foo versus bar\s*$/);
+		await expectComposerText(input, /^foo versus bar\s*$/);
 
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "foo versus bar");
@@ -278,15 +281,15 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("/def");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^foo versus bar\s*$/);
+		await expectComposerText(input, /^foo versus bar\s*$/);
 
 		const sel = await readSelection(input);
 		expect(sel.value.slice(sel.start, sel.end)).toBe("foo");
 		await page.keyboard.type("cats");
-		await expect(input).toHaveValue(/^cats versus bar\s*$/);
+		await expectComposerText(input, /^cats versus bar\s*$/);
 
 		await input.press("Tab");
-		await expect(input).toHaveValue(/^cats versus cats\s*$/);
+		await expectComposerText(input, /^cats versus cats\s*$/);
 
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "cats versus cats");
@@ -300,11 +303,11 @@ test.describe("prompt templates in the composer", () => {
 
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toBeVisible();
-		const before = await input.inputValue();
+		const before = await composerText(input);
 
 		await input.press("Escape");
 		await expect(hint).not.toBeVisible();
-		expect(await input.inputValue()).toBe(before);
+		expect(await composerText(input)).toBe(before);
 	});
 
 	test("a wholesale replacement of the draft ends the session instead of tracking a meaningless range", async ({
@@ -318,7 +321,7 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("something completely different");
 		await expect(page.getByTestId("slot-hint")).not.toBeVisible();
-		await expect(input).toHaveValue("something completely different");
+		await expectComposerText(input, "something completely different");
 	});
 
 	test("picking a template replaces whatever draft was already there", async ({ page }) => {
@@ -328,8 +331,8 @@ test.describe("prompt templates in the composer", () => {
 		await input.fill("/rev");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
 
-		await expect(input).toHaveValue(/^Review/);
-		expect(await input.inputValue()).not.toContain("leftover draft text");
+		await expectComposerText(input, /^Review/);
+		expect(await composerText(input)).not.toContain("leftover draft text");
 	});
 
 	test("the merged menu still shows non-template commands", async ({ page }) => {
@@ -353,7 +356,7 @@ test.describe("prompt templates in the composer", () => {
 		await expect(rows.first()).toContainText("/adjacent");
 
 		await rows.first().click();
-		await expect(input).toHaveValue(/^⟨arg1⟩⟨arg2⟩\s*$/);
+		await expectComposerText(input, /^⟨arg1⟩⟨arg2⟩\s*$/);
 
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toContainText("slot 1/2");
@@ -361,7 +364,7 @@ test.describe("prompt templates in the composer", () => {
 		expect(sel1.value.slice(sel1.start, sel1.end)).toBe("⟨arg1⟩");
 
 		await page.keyboard.type("hello");
-		await expect(input).toHaveValue(/^hello⟨arg2⟩\s*$/);
+		await expectComposerText(input, /^hello⟨arg2⟩\s*$/);
 
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");
@@ -380,7 +383,7 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.fill("/rev");
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
+		await expectComposerText(input, /^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
 
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "Review for issues, focusing on src/.");
@@ -396,7 +399,7 @@ test.describe("prompt templates in the composer", () => {
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toContainText("slot 1/2");
-		const draft = await input.inputValue();
+		const draft = await composerText(input);
 
 		await page.keyboard.press("Control+r");
 		const overlay = page.getByTestId("history-overlay");
@@ -404,13 +407,13 @@ test.describe("prompt templates in the composer", () => {
 		await page.keyboard.press("Escape");
 		await expect(overlay).toBeHidden();
 
-		await expect(input).toHaveValue(draft);
+		await expectComposerText(input, draft);
 		await expect(hint).toContainText("slot 1/2");
 		await expect(input).toBeFocused();
 		const restored = await readSelection(input);
 		expect(restored.value.slice(restored.start, restored.end)).toBe("⟨file⟩");
 		await page.keyboard.type("watcher.ts");
-		await expect(input).toHaveValue(/^Review watcher\.ts for issues, focusing on src\/\.\s*$/);
+		await expectComposerText(input, /^Review watcher\.ts for issues, focusing on src\/\.\s*$/);
 
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");

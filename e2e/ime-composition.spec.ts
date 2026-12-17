@@ -6,6 +6,7 @@ import {
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 const KEYCODES = { Enter: 13, Escape: 27 } as const;
 const IME_SENTINEL_KEYCODE = 229;
@@ -76,7 +77,7 @@ test("composer yields IME Enter events before applying send shortcuts", async ({
 
 	for (const state of imeOwned("Enter")) {
 		expect(await dispatchKey(input, "Enter", state)).toEqual({ defaultPrevented: false, ...state });
-		await expect(input).toHaveValue("ni hao ma");
+		await expectComposerText(input, "ni hao ma");
 		await expect(userMessages).toHaveCount(0);
 	}
 
@@ -85,7 +86,7 @@ test("composer yields IME Enter events before applying send shortcuts", async ({
 		defaultPrevented: true,
 		...ordinary("Enter"),
 	});
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect.poll(() => sentPromptTexts).toEqual(["你好吗"]);
 });
 

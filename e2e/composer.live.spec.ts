@@ -9,6 +9,7 @@ import {
 	revealModelGroups,
 	worktreeRows,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 async function openChat(page: import("@playwright/test").Page): Promise<void> {
 	await openFixtureProject(page);
@@ -101,16 +102,18 @@ test("model picker plus file and portable-skill completion use the live session 
 	await expect(portableSkill).toBeVisible();
 	await expect(portableSkill).toContainText("skill/project");
 	await input.press("Tab");
-	await expect(input).toHaveValue("/skill:e2e-portable ");
+	await expectComposerText(input, "/skill:e2e-portable ");
 	await input.evaluate(
 		() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
 
 	await input.fill("@RE");
-	const mention = page.getByTestId("mention-item").filter({ hasText: "README.md" });
+	const mention = page
+		.getByRole("listbox", { name: "@ suggestions" })
+		.getByRole("option", { name: "README.md" });
 	await expect(mention).toBeVisible();
 	await mention.click();
-	await expect(input).toHaveValue(/@README\.md/);
+	await expectComposerText(input, /@README\.md/);
 });
 
 test("stats refresh after a turn completes (cheap win #3)", { tag: "@agent" }, async ({ page }) => {

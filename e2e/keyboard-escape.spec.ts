@@ -10,6 +10,7 @@ import {
 	visibleTerminal,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { composerSelection, expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -71,7 +72,7 @@ test("Esc leaves the composer for the message feed: the draft stays, F shows hin
 		await expect(feed(page)).toBeFocused();
 		await expect(feed(page)).toHaveCSS("outline-style", "none");
 		await expect(region).toHaveAttribute("data-region-active", "");
-		await expect(input).toHaveValue("draft text");
+		await expectComposerText(input, "draft text");
 
 		await page.keyboard.press("f");
 		await expect(hints(page)).toBeVisible();
@@ -90,8 +91,8 @@ test("Esc leaves the composer for the message feed: the draft stays, F shows hin
 		await expect(current).toBeFocused();
 		await page.keyboard.press("Escape");
 		await expect(input).toBeFocused();
-		await expect(input).toHaveValue("draft text");
-		expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(3);
+		await expectComposerText(input, "draft text");
+		await expect.poll(async () => (await composerSelection(input))?.start).toBe(3);
 	} finally {
 		rmSync(session.path, { force: true });
 	}
@@ -103,14 +104,14 @@ test("the @ menu takes the first Esc and the second one leaves the composer", as
 		const input = page.getByTestId("chat-input");
 		await input.focus();
 		await input.pressSequentially("@READ");
-		const mentions = page.getByTestId("mention-menu");
+		const mentions = page.getByRole("listbox", { name: "@ suggestions" });
 		await expect(mentions).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(mentions).toHaveCount(0);
 		await expect(input).toBeFocused();
 		await page.keyboard.press("Escape");
 		await expect(feed(page)).toBeFocused();
-		await expect(input).toHaveValue("@READ");
+		await expectComposerText(input, "@READ");
 	} finally {
 		rmSync(session.path, { force: true });
 	}

@@ -12,6 +12,7 @@ import {
 	readChatScrollGeometry,
 	waitForScrollStability,
 } from "./fixtures/chatScroll";
+import { composerSelection, expectComposerText } from "./fixtures/composer";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -163,13 +164,13 @@ test("Mod+↑ enters at the newest message, arrows and j/k walk it, Esc returns 
 
 		await page.keyboard.press("Escape");
 		await expect(input).toBeFocused();
-		await expect(input).toHaveValue("draft text");
-		expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(3);
+		await expectComposerText(input, "draft text");
+		await expect.poll(async () => (await composerSelection(input))?.start).toBe(3);
 
 		await input.fill("first line\nsecond line");
 		await pressPlatformShortcut(page, "ArrowUp");
 		await expect(input).toBeFocused();
-		expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(0);
+		await expect.poll(async () => (await composerSelection(input))?.start).toBe(0);
 		await pressPlatformShortcut(page, "ArrowUp");
 		await expect(newest).toBeFocused();
 	} finally {
@@ -954,7 +955,7 @@ test.describe("rebound chat keys", () => {
 			const input = page.getByTestId("chat-input");
 			await input.click();
 			await input.pressSequentially("@READ");
-			await expect(page.getByTestId("mention-menu")).toBeVisible();
+			await expect(page.getByRole("listbox", { name: "@ suggestions" })).toBeVisible();
 			await page.keyboard.press("Alt+ArrowUp");
 			await expect(row(page, "Summary: nothing else to report.")).toBeFocused();
 		} finally {
@@ -1016,7 +1017,7 @@ test.describe("rebound chat keys", () => {
 
 			await input.fill("second follow-up");
 			await pressPlatformShortcut(page, "Enter");
-			await expect(input).toHaveValue("second follow-up");
+			await expectComposerText(input, "second follow-up");
 			await page.keyboard.press("Alt+KeyQ");
 			await expect
 				.poll(() => submits)

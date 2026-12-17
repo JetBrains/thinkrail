@@ -253,7 +253,7 @@ test("a tall questionnaire docks above the composer with pinned controls and a s
 			chatScroll.locator('[data-testid="ask-user-question"][data-tone="docked"]'),
 		).toBeVisible();
 		await expect(page.getByTestId("chat-input")).toHaveAttribute(
-			"placeholder",
+			"aria-placeholder",
 			"Reply in your own words — this replaces the question…",
 		);
 		await expect(card.getByTestId("ask-question-text")).toHaveText(
@@ -1058,7 +1058,7 @@ test("answering from the dock leaves the receipt in the transcript and restores 
 		await expect(page.getByTestId("chat-dock")).toBeEmpty();
 		await expect(page.getByTestId("chat-scroll").getByTestId("ask-docked-open")).toHaveCount(0);
 		await expect(page.getByTestId("chat-input")).not.toHaveAttribute(
-			"placeholder",
+			"aria-placeholder",
 			"Reply in your own words — this replaces the question…",
 		);
 		await expectSessionToContain(session.path, "Keyboard beta");
