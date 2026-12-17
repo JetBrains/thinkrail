@@ -209,7 +209,7 @@ interface Entry {
 	unsubscribe: () => void;
 	workspaceId: string;
 	lastSettlement: AgentSettlement | null | undefined;
-	runActive: boolean;
+	activeRunIdle: Promise<void> | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -448,7 +448,7 @@ function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
 	const state = deriveSessionState({
 		entries: entry.session.sessionManager.getBranch(),
-		isStreaming: entry.runActive || entry.session.isStreaming,
+		isStreaming: entry.activeRunIdle !== null || entry.session.isStreaming,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
@@ -678,8 +678,8 @@ export function acknowledgeCompletion(
 	return { acknowledged: true, record: stateRecordForEntry(entry) };
 }
 
-function awaitingSettlement(entry: Entry): boolean {
-	return entry.runActive && !entry.session.isStreaming;
+function settlingRun(entry: Entry): Promise<void> | null {
+	return entry.session.isStreaming ? null : entry.activeRunIdle;
 }
 
 export function nudgeSession(
@@ -693,7 +693,7 @@ export function nudgeSession(
 	const entry = mustGetEntry(sessionId);
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
-	if (awaitingSettlement(entry)) {
+	if (settlingRun(entry)) {
 		return { disposition: "prompted", send: () => promptSession(sessionId, text, images) };
 	}
 	if (entry.session.isStreaming || entry.nudgePromptPending) {
@@ -1106,7 +1106,8 @@ export async function requestSessionReload(sessionId: string): Promise<SessionRe
 
 function reloadBlockedReason(entry: Entry): string | null {
 	if (entry.disposed || entry.resourcesClosing) return "the chat is closing";
-	if (entry.session.isStreaming || !entry.session.isIdle) return "the chat is busy";
+	if (entry.activeRunIdle || entry.session.isStreaming || !entry.session.isIdle)
+		return "the chat is busy";
 	if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) {
 		return "a message is being admitted";
 	}
@@ -1217,6 +1218,11 @@ function admitPreflight(entry: Entry, held = false): () => void {
 		reconsiderPendingReload(entry);
 	};
 	reservations.add(release);
+	const idle = settlingRun(entry);
+	if (!held && idle)
+		return () => {
+			void idle.then(release);
+		};
 	return release;
 }
 
@@ -1351,7 +1357,7 @@ async function prepareSessionEntry(
 		unsubscribe: () => {},
 		workspaceId,
 		lastSettlement,
-		runActive: false,
+		activeRunIdle: null,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
@@ -1411,7 +1417,7 @@ async function prepareSessionEntry(
 			entry.subagents.flushCompletions();
 		}
 		if (event.type === "agent_start") {
-			entry.runActive = true;
+			entry.activeRunIdle = entry.session.waitForIdle();
 			entry.lastSettlement = null;
 			releasePreflights(entry);
 		}
@@ -1434,7 +1440,7 @@ async function prepareSessionEntry(
 				? { ...baseEvent, hasImages: true as const }
 				: baseEvent;
 		if (event.type === "agent_settled") {
-			entry.runActive = false;
+			entry.activeRunIdle = null;
 			entry.lastSettlement = terminal;
 			try {
 				recordSettlement(entry, terminal);
@@ -2651,7 +2657,7 @@ export async function steerSession(
 	images?: ImageContent[],
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
-	if (awaitingSettlement(entry)) return promptSession(sessionId, text, images);
+	if (settlingRun(entry)) return promptSession(sessionId, text, images);
 	admitRun(entry);
 	await steerEntry(entry, text, images);
 }

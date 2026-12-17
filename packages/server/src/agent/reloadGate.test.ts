@@ -11,12 +11,14 @@ import {
 	followUpSession,
 	getSessionMessages,
 	getSessionState,
+	hasActivelyWorkingSession,
 	promptSession,
 	reloadSessionResources,
 	removeQueuedSession,
 	requestSessionReload,
 	setSessionManagerFactory,
 	settleSessionsForShutdown,
+	steerSession,
 } from "./agentSessionManager";
 import { configurePiRuntime } from "./piRuntime";
 
@@ -47,6 +49,7 @@ const marker = join(root, "lifecycle.jsonl");
 const latch = join(root, "COMMAND_MAY_FINISH");
 const inputHold = join(root, "HOLD_SLOW_INPUT");
 const reloadHold = join(root, "HOLD_RELOAD");
+const settlementHold = join(root, "HOLD_SETTLEMENT");
 let sequence = 0;
 
 beforeAll(async () => {
@@ -71,12 +74,19 @@ beforeAll(async () => {
 			"    await new Promise((resolve) => setTimeout(resolve, 40));",
 			'    appendFileSync(marker, JSON.stringify({ kind: "shutdown", reason: event.reason }) + "\\n");',
 			"  });",
+			'  pi.on("agent_settled", async () => {',
+			`    if (!existsSync(${JSON.stringify(settlementHold)})) return;`,
+			'    appendFileSync(marker, JSON.stringify({ kind: "settling" }) + "\\n");',
+			`    await held(${JSON.stringify(settlementHold)});`,
+			"  });",
 			'  pi.on("input", async (event) => {',
+			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "next" }) + "\\n");',
 			'    if (event.text.startsWith("slow:")) await held(inputHold);',
 			"  });",
 			'  pi.registerCommand("gate-wait", {',
 			'    description: "wait for the test latch",',
 			"    handler: async () => {",
+			'      appendFileSync(marker, JSON.stringify({ kind: "next" }) + "\\n");',
 			"      while (!existsSync(latch)) await new Promise((resolve) => setTimeout(resolve, 10));",
 			'      appendFileSync(marker, JSON.stringify({ kind: "command" }) + "\\n");',
 			"    },",
@@ -167,6 +177,43 @@ test("a reload requested while the turn streams is deferred and runs at settleme
 	await turn;
 	await waitFor(() => reloads() === before + 1);
 });
+
+test.each(["slow:next", "/gate-wait"])(
+	"a reload cannot overtake deferred %s during settlement",
+	async (text) => {
+		const p = await parent();
+		const before = reloads();
+		faux.setResponses([fauxAssistantMessage("First"), fauxAssistantMessage("Second")]);
+		const start = events().length;
+		writeFileSync(settlementHold, "");
+		writeFileSync(inputHold, "");
+		rmSync(latch, { force: true });
+		const turn = promptSession(p.sessionId, "Work");
+		try {
+			await waitFor(() =>
+				events()
+					.slice(start)
+					.some((e) => e.kind === "settling"),
+			);
+			await steerSession(p.sessionId, text);
+			rmSync(settlementHold);
+			await waitFor(() =>
+				events()
+					.slice(start)
+					.some((e) => e.kind === "next"),
+			);
+			expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
+			expect(await requestSessionReload(p.sessionId)).toBe("deferred");
+			expect(reloads()).toBe(before);
+		} finally {
+			rmSync(settlementHold, { force: true });
+			rmSync(inputHold, { force: true });
+			writeFileSync(latch, "");
+			await turn;
+		}
+		await waitFor(() => reloads() === before + 1);
+	},
+);
 
 test("a prompt held in preflight (a slash command) defers the reload until it is released", async () => {
 	const p = await parent();

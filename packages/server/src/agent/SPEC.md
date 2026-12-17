@@ -517,7 +517,9 @@ re-opened transcripts provider-valid.
     During asynchronous `agent_settled` hooks the host still reports a running turn for receipt safety,
     but Pi no longer drains its queues. Route both nudges (even from a nudge-started turn) and composer
     steers through `promptSession` in that window; Pi defers the next turn until the hook returns.
-    Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
+    Pi returns before deferred input preflight begins. Keep its admission reservation until `agent_start`
+    or the originating run's idle wait resolves (including handled or failed input), so neither reload nor
+    Settle overtakes the handoff. Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 
     New-session and pre-session entrypoints capture the current generation; operations on a live session use
