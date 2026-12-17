@@ -183,6 +183,7 @@ function tmpCwd(prefix: string): string {
 function installAskToolGate(
 	name: string,
 	hook: "tool_call" | "agent_settled" = "tool_call",
+	dialog = false,
 ): {
 	startedPath: string;
 	release: () => void;
@@ -202,7 +203,24 @@ function installAskToolGate(
 			'import { setTimeout as sleep } from "node:timers/promises";',
 			'import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";',
 			"export default function (pi: ExtensionAPI) {",
-			`\tpi.on("${hook}", async (event) => {`,
+			...(dialog
+				? [
+						'pi.on("input", async e => {',
+						'  if (e.text === "handled") return { action: "handled" };',
+						'  if (e.text === "stop me") {',
+						`    writeFileSync(${JSON.stringify(`${startedPath}.input`)}, "");`,
+						`    while (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
+						"  }",
+						'  if (e.text !== "start") return { action: "transform", text: "prefix " + e.text };',
+						"});",
+					]
+				: []),
+			`\tpi.on("${hook}", async (event, ctx) => {`,
+			...(dialog
+				? [
+						`if (!existsSync(${JSON.stringify(startedPath)})) await ctx.ui.select("Pick", ["yes", "no"]);`,
+					]
+				: []),
 			'\t\tif (event.type === "tool_call" && event.toolName !== "ask_user_question") return;',
 			`\t\twriteFileSync(${JSON.stringify(startedPath)}, "");`,
 			`\t\twhile (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
@@ -590,6 +608,19 @@ test("an async agent_settled hook cannot expose a provisional completion for Set
 		}
 	}));
 
+async function waitForNextSettlement(sessionId: string): Promise<void> {
+	for (let i = 0; i < 500; i++) {
+		if (
+			(events.get(sessionId) ?? []).filter(
+				(event) => (event as { type: string }).type === "agent_settled",
+			).length >= 2
+		)
+			return;
+		await Bun.sleep(2);
+	}
+	throw new Error("The next turn did not settle");
+}
+
 test.each(["steer", "nudge", "repeat nudge"])(
 	"%s during an async agent_settled hook starts a new turn after the hook",
 	(input) =>
@@ -616,6 +647,7 @@ test.each(["steer", "nudge", "repeat nudge"])(
 				expect(seen(sessionId)).not.toContain("NEXT_REPLY");
 				gate.release();
 				await turn;
+				await waitForNextSettlement(sessionId);
 				expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 0 });
 				expect(seen(sessionId)).toContain("NEXT_REPLY");
 			} finally {
@@ -626,6 +658,99 @@ test.each(["steer", "nudge", "repeat nudge"])(
 			}
 		}),
 );
+
+test("Stop restores both lanes with images during a nudge-started settlement hook", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("stop-settlement", "agent_settled");
+		const cwd = tmpCwd("trpi-stop-hook-");
+		const workspaceId = "ws-stop-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("UNEXPECTED")]);
+		const turn = nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send();
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "next", images);
+			const text = "[thinkrail:todo-nudge] another";
+			await nudgeSession(sessionId, text, images).send();
+			await followUpSession(sessionId, "remove me");
+			expect(await removeQueuedSession(sessionId, "followUp", 1)).toEqual({
+				removed: { text: "remove me" },
+				queue: { steering: ["next"], followUp: [text], hasImages: true },
+			});
+			expect(
+				(await getSessionMessages(sessionId, workspaceId, cwd)).summary.state?.queuedCount,
+			).toBe(2);
+			expect(() => clearQueueSession(sessionId, true)).toThrow(
+				"Cannot restore queued image messages as text",
+			);
+			const restored = await abortSession(sessionId, true);
+			gate.release();
+			await turn;
+			expect(restored).toEqual({
+				steering: [{ text: "next", images }],
+				followUp: [{ text, images }],
+			});
+			expect(seen(sessionId)).not.toContain("UNEXPECTED");
+		} finally {
+			gate.release();
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("dialog-settlement", "agent_settled", true);
+		const dialog = Promise.withResolvers<string>();
+		setExtUiPublisher((request) => {
+			if (request.kind === "select") dialog.resolve(request.id);
+		});
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-dialog-hook-"),
+			workspaceId: "ws-dialog-hook",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("NEXT")]);
+		const turn = promptSession(sessionId, "start");
+		const id = await dialog.promise;
+		try {
+			await steerSession(sessionId, "handled");
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+			const pending = steerSession(sessionId, "stop me");
+			await waitForPath(`${gate.startedPath}.input`);
+			expect(await abortSession(sessionId, true)).toEqual({
+				steering: [{ text: "stop me" }],
+				followUp: [],
+			});
+			gate.release();
+			await pending;
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+			await steerSession(sessionId, "next");
+			expect(getSessionState(sessionId).needsInput).toBeNull();
+			await waitForPath(gate.startedPath);
+			gate.release();
+			await turn;
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).toContain("NEXT");
+			expect(seen(sessionId)).toContain("prefix next");
+			expect(seen(sessionId)).not.toContain("prefix prefix next");
+		} finally {
+			resolveExtUi({ id, value: null });
+			gate.release();
+			await turn.catch(() => {});
+			gate.remove();
+			setExtUiPublisher(() => {});
+			await removeSession(sessionId);
+		}
+	}));
 
 test("agent_settled carries the final attempt's terminal metadata", async () => {
 	fauxA.setResponses([

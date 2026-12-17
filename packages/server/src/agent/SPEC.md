@@ -515,11 +515,13 @@ re-opened transcripts provider-valid.
     counted once instead of slipping between the two lists — the same holds for `listSessionStates`; `nudgeSession` atomically skips needs-input,
     queues while Pi is streaming or an idle nudge has reserved the next prompt, and otherwise prompts.
     During asynchronous `agent_settled` hooks the host still reports a running turn for receipt safety,
-    but Pi no longer drains its queues. Route both nudges (even from a nudge-started turn) and composer
-    steers through `promptSession` in that window; Pi defers the next turn until the hook returns.
-    Pi returns before deferred input preflight begins. Keep its admission reservation until `agent_start`
-    or the originating run's idle wait resolves (including handled or failed input), so neither reload nor
-    Settle overtakes the handoff. Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
+    but Pi no longer drains its queues. Hold input submitted in that window as cancellable admissions,
+    not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
+    text and images on drain. After subscriber settlement dispatch surviving admissions in order, each
+    with its own held reservation through its preflight, so a prior turn cannot release a later send.
+    A dialog awaited by the hook is the exception to delayed admission: use Pi's live queue disposition
+    before dismissing it, then carry the accepted message across settlement. A handled send leaves it open.
+    Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 
     New-session and pre-session entrypoints capture the current generation; operations on a live session use

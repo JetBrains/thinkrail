@@ -187,6 +187,13 @@ interface TrackedQueuedMessage {
 	images?: ImageContent[];
 }
 
+interface SettlementInput {
+	stage: "raw" | "preparing" | "prepared";
+	kind: QueueLane;
+	content: QueuedMessageContent;
+	release: () => void;
+}
+
 interface PendingHostMessage {
 	id: number;
 	readonly customType: string;
@@ -210,6 +217,8 @@ interface Entry {
 	workspaceId: string;
 	lastSettlement: AgentSettlement | null | undefined;
 	activeRunIdle: Promise<void> | null;
+	settlementInputs: SettlementInput[];
+	deliveringInputs: boolean;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -449,7 +458,7 @@ function stateFromEntry(entry: Entry): SessionState {
 	const state = deriveSessionState({
 		entries: entry.session.sessionManager.getBranch(),
 		isStreaming: entry.activeRunIdle !== null || entry.session.isStreaming,
-		pendingMessageCount: entry.session.pendingMessageCount,
+		pendingMessageCount: entry.session.pendingMessageCount + entry.settlementInputs.length,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
 		lifecycleCompletion:
@@ -694,7 +703,7 @@ export function nudgeSession(
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
 	if (settlingRun(entry)) {
-		return { disposition: "prompted", send: () => promptSession(sessionId, text, images) };
+		return { disposition: "queued", send: () => followUpEntry(entry, text, images, false) };
 	}
 	if (entry.session.isStreaming || entry.nudgePromptPending) {
 		return {
@@ -1358,6 +1367,8 @@ async function prepareSessionEntry(
 		workspaceId,
 		lastSettlement,
 		activeRunIdle: null,
+		settlementInputs: [],
+		deliveringInputs: false,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
@@ -1405,10 +1416,6 @@ async function prepareSessionEntry(
 			const { details } = event.message;
 			entry.hostMessages = entry.hostMessages.filter((message) => message.details !== details);
 		}
-		if (event.type === "queue_update") {
-			synchronizeQueuedLane(entry, "steering", event.steering);
-			synchronizeQueuedLane(entry, "followUp", event.followUp);
-		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
@@ -1436,11 +1443,10 @@ async function prepareSessionEntry(
 		}
 		const baseEvent = projectSessionEvent(event, terminal, sessionId);
 		const projected =
-			baseEvent.type === "queue_update" && hasQueuedImages(entry)
-				? { ...baseEvent, hasImages: true as const }
-				: baseEvent;
+			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
 			entry.activeRunIdle = null;
+			if (entry.settlementInputs.length) queueMicrotask(() => void deliverSettlementInputs(entry));
 			entry.lastSettlement = terminal;
 			try {
 				recordSettlement(entry, terminal);
@@ -1801,7 +1807,7 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 		live: true,
 		state,
 		...(entry.lastSettlement !== undefined ? { lastSettlement: entry.lastSettlement } : {}),
-		...(entry.session.pendingMessageCount > 0 ? { queue: queueStateOf(entry) } : {}),
+		...(state.queuedCount > 0 ? { queue: queueStateOf(entry) } : {}),
 	};
 }
 
@@ -2553,12 +2559,13 @@ function laneMessages(entry: Entry, kind: QueueLane): readonly string[] {
 }
 
 function hasQueuedImages(entry: Entry): boolean {
+	if (entry.settlementInputs.some(({ content }) => content.images?.length)) return true;
 	return (["steering", "followUp"] as const).some((kind) =>
 		entry.queuedMessages[kind].some((message) => (message.images?.length ?? 0) > 0),
 	);
 }
 
-function queueContentOf(entry: Entry): SessionQueueContent {
+function queueContentOf(entry: Entry): Record<QueueLane, QueuedMessageContent[]> {
 	synchronizeQueueFromSession(entry);
 	const project = (message: TrackedQueuedMessage): QueuedMessageContent => ({
 		text: message.text,
@@ -2604,6 +2611,87 @@ async function queueSessionMessage<T>(
 	}
 }
 
+function publishQueue(entry: Entry): void {
+	const { sessionId } = entry.session;
+	if (sessions.get(sessionId) !== entry) return;
+	publish(
+		{ sessionId, event: { type: "queue_update", ...queueStateOf(entry) } },
+		entry.workspaceId,
+	);
+	publishEntryState(entry);
+}
+
+function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
+	const index = entry.settlementInputs.indexOf(input);
+	if (index < 0) return;
+	entry.settlementInputs.splice(index, 1);
+	input.release();
+	publishQueue(entry);
+}
+
+async function deferSettlementInput(
+	entry: Entry,
+	kind: QueueLane,
+	text: string,
+	images?: ImageContent[],
+): Promise<void> {
+	const { session } = entry;
+	const dialog = pendingExtUiDialog(session.sessionId);
+	const input: SettlementInput = {
+		kind,
+		stage: dialog ? "preparing" : "raw",
+		content: { text, ...(images?.length ? { images: [...images] } : {}) },
+		release: admitPreflight(entry, true),
+	};
+	entry.settlementInputs.push(input);
+	publishQueue(entry);
+	if (!dialog) return;
+	try {
+		const prepared = await session.prepareQueuedInput(text, images);
+		if (!entry.settlementInputs.includes(input)) return;
+		if (!prepared) return withdrawSettlementInput(entry, input);
+		input.content = prepared;
+		input.stage = "prepared";
+		if (pendingExtUiDialog(session.sessionId)?.id === dialog.id)
+			cancelExtUiForSession(session.sessionId);
+		publishQueue(entry);
+	} catch (error) {
+		withdrawSettlementInput(entry, input);
+		throw error;
+	} finally {
+		if (!entry.activeRunIdle) void deliverSettlementInputs(entry);
+	}
+}
+
+async function deliverSettlementInputs(entry: Entry): Promise<void> {
+	if (entry.deliveringInputs) return;
+	entry.deliveringInputs = true;
+	try {
+		while (!entry.activeRunIdle && !entry.disposed && !entry.resourcesClosing) {
+			if (entry.settlementInputs[0]?.stage === "preparing") break;
+			const next = entry.settlementInputs.shift();
+			if (!next) break;
+			const { content, kind, release } = next;
+			try {
+				publishQueue(entry);
+				await entry.session.prompt(content.text, {
+					...(content.images ? { images: [...content.images] } : {}),
+					preflightResult: release,
+					preparedInput: next.stage === "prepared",
+					streamingBehavior: kind === "steering" ? "steer" : "followUp",
+				});
+			} catch (error) {
+				log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
+				notifyExtUi(entry.session.sessionId, String(error), "error");
+			} finally {
+				release();
+			}
+		}
+	} finally {
+		entry.deliveringInputs = false;
+	}
+}
+
 async function steerEntry(
 	entry: Entry,
 	text: string,
@@ -2625,6 +2713,11 @@ export async function promptSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
+	if (settlingRun(entry)) {
+		await deferSettlementInput(entry, "steering", text, images);
+		opts.onPreflight?.();
+		return;
+	}
 	if (entry.session.isStreaming) {
 		await steerEntry(entry, text, images);
 		return;
@@ -2657,8 +2750,8 @@ export async function steerSession(
 	images?: ImageContent[],
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
-	if (settlingRun(entry)) return promptSession(sessionId, text, images);
 	admitRun(entry);
+	if (settlingRun(entry)) return deferSettlementInput(entry, "steering", text, images);
 	await steerEntry(entry, text, images);
 }
 
@@ -2677,6 +2770,7 @@ async function followUpEntry(
 	answersDialogs: boolean,
 ): Promise<void> {
 	admitRun(entry);
+	if (settlingRun(entry)) return deferSettlementInput(entry, "followUp", text, images);
 	if (entry.session.isStreaming) {
 		const disposition = await queueSessionMessage(entry, "followUp", text, images, () =>
 			entry.session.followUp(text, images),
@@ -2779,11 +2873,12 @@ export async function compactSession(sessionId: string, instructions?: string): 
 
 function queueStateOf(entry: Entry): SessionQueueState {
 	synchronizeQueueFromSession(entry);
-	return {
+	const lanes = {
 		steering: [...laneMessages(entry, "steering")],
 		followUp: [...laneMessages(entry, "followUp")],
-		...(hasQueuedImages(entry) ? { hasImages: true as const } : {}),
 	};
+	for (const { kind, content } of entry.settlementInputs) lanes[kind].push(content.text);
+	return hasQueuedImages(entry) ? { ...lanes, hasImages: true } : lanes;
 }
 
 export function clearQueueSession(sessionId: string, requireTextOnly = false): SessionQueueContent {
@@ -2805,11 +2900,17 @@ interface DrainedQueue {
 	hostMessages: PendingHostMessage[];
 }
 
-function drainEntryQueue(entry: Entry, requireTextOnly: boolean): DrainedQueue {
+function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
 	const content = queueContentOf(entry);
 	const followUpIds = entry.queuedMessages.followUp.map((message) => message.id);
 	if (requireTextOnly && hasQueuedImages(entry)) {
 		throw new Error("Cannot restore queued image messages as text");
+	}
+	if (includeHeld) {
+		for (const pending of entry.settlementInputs.splice(0)) {
+			content[pending.kind].push(pending.content);
+			pending.release();
+		}
 	}
 	entry.session.clearQueue();
 	const hostMessages = entry.hostMessages
@@ -2839,7 +2940,15 @@ export async function removeQueuedSession(
 	const release = admitPreflight(entry, true);
 	try {
 		const { session } = entry;
-		const drained = drainEntryQueue(entry, false);
+		const nativeCount = laneMessages(entry, kind).length;
+		const held = entry.settlementInputs.filter((m) => m.kind === kind)[index - nativeCount];
+		if (held) {
+			withdrawSettlementInput(entry, held);
+			return { removed: held.content, queue: queueStateOf(entry) };
+		}
+		if (entry.settlementInputs.length && (index < 0 || index >= nativeCount))
+			return { removed: null, queue: queueStateOf(entry) };
+		const drained = drainEntryQueue(entry, false, false);
 		const lane = [...drained.content[kind]];
 		const removed = index >= 0 && index < lane.length ? (lane.splice(index, 1)[0] ?? null) : null;
 		const keep = { ...drained.content, [kind]: lane };

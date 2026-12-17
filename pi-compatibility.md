@@ -198,13 +198,16 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
 - **Live settlement window** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi 1.10.0
   `AgentSession._emitAgentSettled` clears `isStreaming` before awaiting extension hooks and notifying
   subscribers. Keep normalized execution running from `agent_start` until that notification to avoid
-  receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`,
-  while `steer` and `followUp` only enqueue without a remaining drain. Send steers and nudges as prompts.
-  Capture `waitForIdle()` at `agent_start`: calling it during the hook resolves immediately, but the
-  earlier wait ordinarily covers deferred preflight even when no next run starts. **Known limit:** a hook
-  that finishes manual compaction can resolve that shared idle wait early (`_clearManualCompactionState`),
-  so a pending reload can still race deferred input after the settlement notification. Pi exposes no
-  separate deferred-action drain signal. **Removal gate:** Pi's public run
+  receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`
+  beyond `abort`/`clearQueue` and cannot dismiss a dialog holding the hook open. `steer` and `followUp`
+  admit immediately but have no remaining drain. Stage cancellable sends until the subscriber event,
+  using immediate Pi admission for dialogs only. `patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch`
+  exposes `prepareQueuedInput` and `prompt`'s `preparedInput` option so the host can dismiss the dialog
+  on acceptance without rerunning input handlers, expanding templates twice, or executing transformed
+  slash text as a command. Normal prompts are unchanged. Protect each user send separately: the shared
+  `waitForIdle()` retained for Pi-deferred custom messages can resolve on compaction or the first nested
+  turn. **Removal gate:** remove the patch and both dependency entries when Pi supports cancellable,
+  single-pass input during settlement, including dialog dismissal, and its public run
   state covers the hooks, and delivery starts another turn without the fallback or an idle gap that
   allows a reload. Verify with the held-hook tests in `agentSessionManager.test.ts` and `reloadGate.test.ts`.
 

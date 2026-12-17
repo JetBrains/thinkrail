@@ -183,7 +183,11 @@ test.each(["slow:next", "/gate-wait"])(
 	async (text) => {
 		const p = await parent();
 		const before = reloads();
-		faux.setResponses([fauxAssistantMessage("First"), fauxAssistantMessage("Second")]);
+		faux.setResponses([
+			fauxAssistantMessage("First"),
+			fauxAssistantMessage("Second"),
+			fauxAssistantMessage("Third"),
+		]);
 		const start = events().length;
 		writeFileSync(settlementHold, "");
 		writeFileSync(inputHold, "");
@@ -195,6 +199,7 @@ test.each(["slow:next", "/gate-wait"])(
 					.slice(start)
 					.some((e) => e.kind === "settling"),
 			);
+			await steerSession(p.sessionId, "before the held preflight");
 			await steerSession(p.sessionId, text);
 			rmSync(settlementHold);
 			await waitFor(() =>

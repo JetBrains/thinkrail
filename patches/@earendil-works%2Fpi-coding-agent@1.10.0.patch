@@ -1,0 +1,53 @@
+diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e251ba15d9ebf25b38071605c25b9f3ea68d0dae 100644
+--- a/dist/core/agent-session.d.ts
++++ b/dist/core/agent-session.d.ts
+@@ -177,6 +177,7 @@ export type QueuedInputDisposition = "handled" | "queued";
+ export type PromptDisposition = QueuedInputDisposition | "started";
+ /** Options for AgentSession.prompt() */
+ export interface PromptOptions {
++    preparedInput?: boolean;
+     /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
+     expandPromptTemplates?: boolean;
+     /** Image attachments */
+@@ -611,6 +612,7 @@ export declare class AgentSession {
+      * Emits errors via extension runner if file read fails.
+      */
+     private _expandSkillCommand;
++    prepareQueuedInput(text: string, images?: ImageContent[]): Promise<{ text: string; images?: ImageContent[] } | undefined>;
+     private _queueUserInput;
+     /**
+      * Queue a steering message while the agent is running.
+diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..634e0fd29e392060d6a708ba3f559b6d6d9b4a6b 100644
+--- a/dist/core/agent-session.js
++++ b/dist/core/agent-session.js
+@@ -1745,7 +1745,7 @@ export class AgentSession {
+         const preflightResult = options?.preflightResult;
+         // Handle extension commands first (execute immediately, even during streaming)
+         // Extension commands manage their own LLM interaction via pi.sendMessage()
+-        if (expandPromptTemplates && text.startsWith("/")) {
++        if (!options?.preparedInput && expandPromptTemplates && text.startsWith("/")) {
+             const handled = await this._tryExecuteExtensionCommand(text);
+             if (handled) {
+                 // Extension command executed, no prompt to send
+@@ -1761,7 +1761,7 @@ export class AgentSession {
+         this._promptPreflightCount++;
+         let prepared;
+         try {
+-            prepared = await this._preparePrompt(text, options);
++            prepared = options?.preparedInput ? { text, images: options.images } : await this._preparePrompt(text, options);
+             if (!prepared)
+                 return;
+             // A prompt sent while a run streams is queued into it, without requiring a model and auth.
+@@ -1893,6 +1893,10 @@ export class AgentSession {
+             return text; // Return original on error
+         }
+     }
++    async prepareQueuedInput(text, images) {
++        if (text.startsWith("/")) this._throwIfExtensionCommand(text);
++        return this._preparePrompt(text, { images });
++    }
+     async _queueUserInput(text, images, behavior, source) {
+         if (text.startsWith("/")) {
+             this._throwIfExtensionCommand(text);

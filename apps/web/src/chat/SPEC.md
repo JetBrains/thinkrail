@@ -1781,7 +1781,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and images to the draft and refocuses. Per-row actions exist because the original all-or-nothing dequeue
   (click strip → `clearQueue` → every message merged into one draft blob) proved undiscoverable and lossy
   in use. **Abort atomically restores the complete queue** (`onAbort` →
-  `session.abort { restoreQueue: true }`): the host drains both Pi lanes and signals abort as one operation,
+  `session.abort { restoreQueue: true }`): the host drains both lanes (including input held during settlement hooks) and signals abort as one operation,
   waits for idle, then returns each queued message's text + image content; the web prepends the texts and
   reattaches every image. Stop therefore cannot let a queued continuation run or silently discard an
   attachment. A **rejected** streaming send likewise restores its text to the draft alongside the
