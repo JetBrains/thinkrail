@@ -569,3 +569,90 @@ describe("template slots through separate edits in one transaction", () => {
 		});
 	}
 });
+
+describe("template slots grown by an empty pair or typed into while empty", () => {
+	const RENAME = "Rename $1 and update every $1 reference.";
+	const pairs = [
+		["strong", "**b**"],
+		["em", "*b*"],
+		["strike", "~~b~~"],
+		["link", "[b]()"],
+		["code", "`b`"],
+	] as const;
+	for (const [kind, inner] of pairs) {
+		test(`an empty ${kind} pair toggled on a caret at the active slot's end joins the slot with the text typed inside it, through undo and redo`, () => {
+			const draft = slotted(RENAME, "[name]");
+			draft.type("Widget");
+			draft.act(formatComposer(draft.view.state, kind));
+			draft.type("b");
+			const value = `Widget${inner}`;
+			expect(draft.text()).toBe(`Rename ${value} and update every ⟨name⟩ reference.`);
+			expect(draft.slots()?.[0]).toEqual([7, 7 + value.length]);
+			expect(draft.send()).toBe(`Rename ${value} and update every ${value} reference.`);
+			undo(draft.view.state, draft.view.dispatch);
+			undo(draft.view.state, draft.view.dispatch);
+			expect(draft.text()).toBe("Rename Widget and update every ⟨name⟩ reference.");
+			expect(draft.slots()?.[0]).toEqual([7, 13]);
+			redo(draft.view.state, draft.view.dispatch);
+			redo(draft.view.state, draft.view.dispatch);
+			expect(draft.slots()?.[0]).toEqual([7, 7 + value.length]);
+			expect(draft.send()).toBe(`Rename ${value} and update every ${value} reference.`);
+		});
+	}
+
+	test("typing into a cleared marker fills the slot from its first character, through undo and redo", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.key("Backspace");
+		expect(draft.slots()?.[0]).toEqual([7, 7]);
+		draft.type("Widget");
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+		undo(draft.view.state, draft.view.dispatch);
+		expect(draft.text()).toBe("Rename ⟨name⟩ and update every ⟨name⟩ reference.");
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		redo(draft.view.state, draft.view.dispatch);
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+	});
+
+	test("a value typed into a cleared slot, erased and typed again, still fills that slot", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.key("Backspace");
+		draft.type("W");
+		draft.key("Backspace");
+		expect(draft.slots()?.[0]).toEqual([7, 7]);
+		draft.type("Gadget");
+		expect(draft.send()).toBe("Rename Gadget and update every Gadget reference.");
+	});
+
+	test("typing into an empty default fills it from its first character, so the send mirrors the value", () => {
+		const draft = slotted(`Name \${1:-} then \${1:-} again.`, "");
+		draft.type("Widget");
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 17],
+		]);
+		expect(draft.send()).toBe("Name Widget then Widget again.");
+	});
+
+	test("a bold pair toggled in a cleared slot holds the text typed inside it", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.key("Backspace");
+		draft.act(formatComposer(draft.view.state, "strong"));
+		draft.type("b");
+		expect(draft.slots()?.[0]).toEqual([7, 12]);
+		expect(draft.send()).toBe("Rename **b** and update every **b** reference.");
+	});
+
+	test("a bold wrap over a selection ending at a cleared slot leaves the slot empty after the delimiters, so typing there fills it", () => {
+		const draft = slotted("Call fn$1() then $1 again.", "[args]");
+		draft.key("Backspace");
+		draft.select(5, 7);
+		draft.act(formatComposer(draft.view.state, "strong"));
+		expect(draft.text()).toBe("Call **fn**() then ⟨args⟩ again.");
+		expect(draft.slots()?.[0]).toEqual([11, 11]);
+		draft.select(11);
+		draft.type("W");
+		expect(draft.send()).toBe("Call **fn**W() then W again.");
+	});
+});

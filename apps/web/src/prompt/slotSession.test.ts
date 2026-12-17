@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TemplateSlot } from "./slotSession";
+import type { TemplateSlot, TemplateSlotSessionState } from "./slotSession";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -599,4 +599,81 @@ test("separate edits of one change map in order, and only a lone insertion at th
 	expect(applyTemplateSlotEdit(wrapped, value, unwrap, kept ?? session)?.slots).toEqual(
 		session.slots,
 	);
+});
+
+test("with explicit edits, typing into an emptied active slot fills it from its start, keeping a zero-gap slot after it outside", () => {
+	const begun = beginTemplateSlotSession(parseTemplateSlots("$1$2 and $1", "[a] [b]"));
+	if (!begun.session) throw new Error("no session");
+	let value = begun.value;
+	let session: TemplateSlotSessionState | null = begun.session;
+	const edit = (start: number, removed: number, text: string) => {
+		if (!session) throw new Error("no session");
+		const next = value.slice(0, start) + text + value.slice(start + removed);
+		session = applyTemplateSlotEdit(
+			value,
+			next,
+			[{ start, removed, inserted: text.length }],
+			session,
+		);
+		value = next;
+	};
+	edit(0, 3, "");
+	expect(session?.slots.map(({ start, end }) => [start, end])).toEqual([
+		[0, 0],
+		[0, 3],
+		[8, 11],
+	]);
+	edit(0, 0, "W");
+	edit(1, 0, "i");
+	expect(session?.slots.map(({ start, end }) => value.slice(start, end))).toEqual([
+		"Wi",
+		"⟨b⟩",
+		"⟨a⟩",
+	]);
+	expect(finalizeTemplateSlotSession(value, session)).toBe("Wi and Wi");
+});
+
+test("with explicit edits, adjacent emptied slots keep their own text in template order, whichever is filled first", () => {
+	for (const first of [0, 1] as const) {
+		const begun = beginTemplateSlotSession(parseTemplateSlots(`\${1:-}\${2:-} end`));
+		if (!begun.session) throw new Error("no session");
+		let value = begun.value;
+		let session: TemplateSlotSessionState = begun.session;
+		const fill = (index: number, text: string) => {
+			if (session.activeIndex !== index) {
+				const stepped = stepTemplateSlotSession(value, session, 1);
+				value = stepped.value;
+				session = stepped.session ?? session;
+			}
+			for (const char of text) {
+				const at = session.slots[index]?.end ?? 0;
+				const next = value.slice(0, at) + char + value.slice(at);
+				session =
+					applyTemplateSlotEdit(value, next, [{ start: at, removed: 0, inserted: 1 }], session) ??
+					session;
+				value = next;
+			}
+		};
+		fill(first, first === 0 ? "xx" : "yy");
+		fill(1 - first, first === 0 ? "yy" : "xx");
+		expect(value).toBe("xxyy end");
+		expect(session.slots.map(({ start, end }) => value.slice(start, end))).toEqual(["xx", "yy"]);
+		for (const slot of session.slots) expect(slot.start).toBeLessThanOrEqual(slot.end);
+	}
+});
+
+test("with explicit edits, an insertion that lands on an empty slot without growing it moves the slot past it, never inverting it", () => {
+	const parsed = parseTemplateSlots(`Call fn\${1:-}() then \${1:-} again.`);
+	const begun = beginTemplateSlotSession(parsed);
+	if (!begun.session) throw new Error("no session");
+	const wrapped = "Call **fn**() then  again.";
+	const wrap = [
+		{ start: 7, removed: 0, inserted: 2 },
+		{ start: 5, removed: 0, inserted: 2 },
+	];
+	const kept = applyTemplateSlotEdit(begun.value, wrapped, wrap, begun.session);
+	expect(kept?.slots.map(({ start, end }) => [start, end])).toEqual([
+		[11, 11],
+		[19, 19],
+	]);
 });

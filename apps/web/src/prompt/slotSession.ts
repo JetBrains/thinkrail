@@ -282,18 +282,30 @@ function editSlots(
 	activeIndex: number,
 	{ start, removed, inserted }: TemplateTextEdit,
 	typing: boolean,
+	explicit: boolean,
 ): TemplateSlot[] {
 	const end = start + removed;
 	const growing = typing && removed === 0 && inserted > 0 && slots[activeIndex]?.end === start;
+	const intoEmpty = explicit && growing && slots[activeIndex]?.start === start;
 	return shiftSlots(slots, start, removed, inserted).map((slot, index) => {
-		const grown =
-			growing && index === activeIndex
-				? { ...slot, end: slot.end + inserted, filled: true, edited: true }
-				: slot;
+		let placed = slot;
+		if (growing && index === activeIndex)
+			placed = {
+				...slot,
+				start: intoEmpty ? start : slot.start,
+				end: slot.end + inserted,
+				filled: true,
+				edited: true,
+			};
+		else if (explicit && slot.end < slot.start)
+			placed =
+				intoEmpty && index < activeIndex
+					? { ...slot, start, end: start }
+					: { ...slot, end: slot.start };
 		const original = slots[index];
 		return original && touches(original, start, end)
-			? { ...grown, filled: true, edited: true }
-			: grown;
+			? { ...placed, filled: true, edited: true }
+			: placed;
 	});
 }
 
@@ -306,9 +318,10 @@ export function applyTemplateSlotEdit(
 	const edits = editsOf(oldValue, newValue, edit);
 	let length = oldValue.length;
 	let slots = session.slots;
+	const explicit = typeof edit !== "number";
 	for (const each of edits) {
 		if (each.start === 0 && each.removed === length) return null;
-		slots = editSlots(slots, session.activeIndex, each, edits.length === 1);
+		slots = editSlots(slots, session.activeIndex, each, edits.length === 1, explicit);
 		length += each.inserted - each.removed;
 	}
 	return { ...session, slots };

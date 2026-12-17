@@ -2021,7 +2021,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     backtick run longer than any inside, padded when the text starts or ends with one) and link
     (`[text]()` with the caret in the parentheses, or `[](url)` around a URL) toggle on the selection,
     trimmed of edge whitespace: a selection inside or exactly over that construct, or a caret strictly
-    inside it, removes the construct's own syntax; otherwise it wraps, and a caret gets an empty pair. It
+    inside it, removes the construct's own syntax; otherwise it wraps, and a caret gets an empty pair
+    (one insertion, see Template slots). It
     refuses inside code or a formula, partly over one (a selection wholly enclosing an intact code span or
     formula still wraps it), and across a blank line or a cell edge. Select All over a draft that is one
     text block (chips and edge whitespace kept) formats like the same text selected by hand, toolbar
@@ -2620,7 +2621,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   which is typing and grows the slot; so a wrap's closing delimiter never joins the value. *Superseded:*
   one combined range per transaction collapsed a slot inside a wrap and mirrored its empty value over
   the sibling (`**Rename Widget** and update every  reference.`), and mapping the edits without that
-  affinity would have mirrored `Widget**` (independent review, 2026-12).
+  affinity would have mirrored `Widget**` (independent review, 2026-12). A caret's empty pair is one
+  insertion, so at the active slot's end it joins the slot like typing and text typed inside it mirrors
+  (`Widget**b**`); as two insertions at one offset both stayed outside and send mirrored `Widget`. Typing
+  into an empty active slot (a deleted marker, an empty `${N:-}` default) fills it from its own offset;
+  its start used to move past each keystroke, so it stayed empty and send mirrored nothing. An empty slot
+  at an insertion that does not grow it moves past the text, or stays before it when it precedes the empty
+  active slot taking the text, and never inverts (independent review, 2026-12).
   It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range

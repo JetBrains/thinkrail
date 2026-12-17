@@ -91,12 +91,17 @@ function unwrap(state: EditorState, construct: MarkdownConstruct): Transaction {
 	return tr.setSelection(TextSelection.create(tr.doc, from, Math.max(from, to)));
 }
 
+function insertPair(tr: Transaction, before: string, after: string, from: number, to: number) {
+	if (from === to) return tr.insertText(before + after, from);
+	return tr.insertText(after, to).insertText(before, from);
+}
+
 function wrapInline(state: EditorState, { from, to, text }: Target, kind: InlineFormat) {
 	const tr = state.tr;
 	if (kind === "link") {
 		const address = ADDRESS.test(text);
 		const [before, after] = address ? ["[](", ")"] : ["[", "]()"];
-		tr.insertText(after, to).insertText(before, from);
+		insertPair(tr, before, after, from, to);
 		const caret = address || from === to ? from + 1 : to + 3;
 		return tr.setSelection(TextSelection.create(tr.doc, caret));
 	}
@@ -113,7 +118,7 @@ function wrapInline(state: EditorState, { from, to, text }: Target, kind: Inline
 		before = DELIMITER[kind];
 		after = before;
 	}
-	tr.insertText(after, to).insertText(before, from);
+	insertPair(tr, before, after, from, to);
 	return tr.setSelection(TextSelection.create(tr.doc, from + before.length, to + before.length));
 }
 

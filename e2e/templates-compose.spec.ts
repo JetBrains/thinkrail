@@ -70,6 +70,25 @@ async function withBlockTemplate(
 	}
 }
 
+async function withDefaultsTemplate(
+	page: Page,
+	body: string,
+	run: (input: Locator) => Promise<void>,
+): Promise<void> {
+	const file = join(E2E_PI_AGENT_DIR, "prompts", "blankdefaults.md");
+	writeFileSync(file, `---\ndescription: Empty per-occurrence defaults\n---\n${body}\n`);
+	try {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.fill("/blankdefaults");
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		await run(input);
+	} finally {
+		rmSync(file, { force: true });
+	}
+}
+
 async function pasteText(input: Locator, text: string): Promise<void> {
 	await input.evaluate((field, value) => {
 		const data = new DataTransfer();
@@ -755,6 +774,69 @@ test.describe("prompt templates in the composer", () => {
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "**Rename Widget** and update every Widget reference.");
 	});
+
+	test("a bold pair toggled on a caret at a filled slot's end joins the slot with the text typed between its delimiters, so the send mirrors both", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		await page.keyboard.type("Widget");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await input.press("ControlOrMeta+Shift+b");
+		await page.keyboard.type("b");
+		await expectComposerText(
+			input,
+			/^Rename Widget\*\*b\*\* and update every ⟨name⟩ reference\.\s*$/,
+		);
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "Rename Widget**b** and update every Widget**b** reference.");
+	});
+
+	test("typing into a marker cleared with Backspace fills the slot from its first character, so the send mirrors the whole value", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		await input.press("Backspace");
+		await expectComposerText(input, /^Rename {2}and update every ⟨name⟩ reference\.\s*$/);
+		await page.keyboard.type("Widget");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
+	});
+
+	test("typing into an empty default fills it from its first character, so the send mirrors the value into its group-mate", async ({
+		page,
+	}) => {
+		await withDefaultsTemplate(page, `Name \${1:-} then \${1:-} again.`, async (input) => {
+			await expectComposerText(input, /^Name {2}then {2}again\.\s*$/);
+			await page.keyboard.type("Widget");
+			await expectComposerText(input, /^Name Widget then {2}again\.\s*$/);
+			await page.getByTestId("chat-send").click();
+			await expectPromptSent(page, "Name Widget then Widget again.");
+		});
+	});
+
+	for (const [order, keys] of [
+		["first", ["x", "Tab", "y"]],
+		["second", ["Tab", "y", "Shift+Tab", "x"]],
+	] as const) {
+		test(`zero-gap empty defaults keep each typed value in template order when the ${order} slot is filled first`, async ({
+			page,
+		}) => {
+			await withDefaultsTemplate(page, `Make \${1:-}\${2:-} now.`, async (input) => {
+				for (const key of keys) {
+					if (key.length === 1) await page.keyboard.type(key);
+					else await input.press(key);
+				}
+				await expectComposerText(input, /^Make xy now\.\s*$/);
+				await page.getByTestId("chat-send").click();
+				await expectPromptSent(page, "Make xy now.");
+			});
+		});
+	}
 
 	test("differing per-occurrence defaults stay independent through Tab and a direct Send (no edit)", async ({
 		page,
