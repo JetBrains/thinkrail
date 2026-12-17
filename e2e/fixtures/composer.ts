@@ -5,18 +5,30 @@ export interface ComposerSelection {
 	end: number;
 }
 
-/** The draft as the chat sends it: text verbatim, a `<br>` as a newline, a chip as its trigger and full value. */
+/**
+ * The draft as the chat sends it: text verbatim (a line-leading `•` as `-`), a `<br>` as a newline, a file
+ * or command chip as its trigger and value, a pull request or paste chip as its value alone.
+ */
 export function composerText(input: Locator): Promise<string> {
 	return input.evaluate((field) => {
-		const source = (node: Node): string => {
+		const chips: string[] = [];
+		const visit = (node: Node): string => {
 			if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
 			if (!(node instanceof HTMLElement)) return "";
 			const trigger = node.getAttribute("data-chip-trigger");
-			if (trigger !== null) return `${trigger}${node.getAttribute("data-chip-value") ?? ""}`;
+			if (trigger !== null) {
+				const value = node.getAttribute("data-chip-value") ?? "";
+				chips.push(trigger === "#" || trigger === "¶" ? value : `${trigger}${value}`);
+				return "\uFFFC";
+			}
 			if (node.tagName === "BR") return node.hasAttribute("data-sentinel") ? "" : "\n";
-			return [...node.childNodes].map(source).join("");
+			return [...node.childNodes].map(visit).join("");
 		};
-		return [...field.childNodes].map(source).join("");
+		const shown = [...field.childNodes].map(visit).join("");
+		let chip = 0;
+		return shown
+			.replace(/(^|\n)([ \t]*)•(?= )/g, "$1$2-")
+			.replace(/\uFFFC/g, () => chips[chip++] ?? "");
 	});
 }
 
@@ -41,8 +53,10 @@ export function composerSelection(input: Locator): Promise<ComposerSelection | n
 			if (node.nodeType === Node.TEXT_NODE) return node.textContent?.length ?? 0;
 			if (!(node instanceof HTMLElement)) return 0;
 			const trigger = node.getAttribute("data-chip-trigger");
-			if (trigger !== null)
-				return trigger.length + (node.getAttribute("data-chip-value") ?? "").length;
+			if (trigger !== null) {
+				const value = node.getAttribute("data-chip-value") ?? "";
+				return (trigger === "#" || trigger === "¶" ? 0 : trigger.length) + value.length;
+			}
 			if (node.tagName === "BR") return node.hasAttribute("data-sentinel") ? 0 : 1;
 			return [...node.childNodes].reduce((sum, child) => sum + length(child), 0);
 		};

@@ -108,9 +108,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	);
 
 	await input.fill("@RE");
-	const mention = page
-		.getByRole("listbox", { name: "@ suggestions" })
-		.getByRole("option", { name: "README.md" });
+	const mention = page.getByTestId("mention-item").filter({ hasText: "README.md" });
 	await expect(mention).toBeVisible();
 	await mention.click();
 	await expectComposerText(input, /@README\.md/);

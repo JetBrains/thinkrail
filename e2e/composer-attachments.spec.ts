@@ -772,7 +772,7 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 	const workspace = await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	const uploading = page.getByTestId("composer-files-uploading");
-	const mentions = page.getByRole("listbox", { name: "@ suggestions" });
+	const mentions = page.getByTestId("mention-menu");
 	await input.fill("Read the design");
 	await input.press("Enter");
 	await expect(lastUserMessage(page)).toContainText("Read the design");

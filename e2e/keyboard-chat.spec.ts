@@ -955,7 +955,7 @@ test.describe("rebound chat keys", () => {
 			const input = page.getByTestId("chat-input");
 			await input.click();
 			await input.pressSequentially("@READ");
-			await expect(page.getByRole("listbox", { name: "@ suggestions" })).toBeVisible();
+			await expect(page.getByTestId("mention-menu")).toBeVisible();
 			await page.keyboard.press("Alt+ArrowUp");
 			await expect(row(page, "Summary: nothing else to report.")).toBeFocused();
 		} finally {

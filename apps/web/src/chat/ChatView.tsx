@@ -157,6 +157,8 @@ export default function ChatView({
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
+	const composerView = useAppStore((s) => s.composerView);
+	const setComposerView = useAppStore((s) => s.setComposerView);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -453,12 +455,13 @@ export default function ChatView({
 	}, [slashActive, workspaceId]);
 
 	const prArgument = slashArgument(draft, commands);
+	const [hashQuery, setHashQuery] = useState<string | null>(null);
 	const pullRequests = usePullRequestCompletion(
 		repositoryProjectId,
 		prArgument?.command.argumentCompletion === "pull-request" &&
 			!isPullRequestArgumentComplete(prArgument.query)
 			? prArgument.query
-			: null,
+			: hashQuery,
 	);
 
 	const mergedCommands = useMemo(
@@ -916,6 +919,10 @@ export default function ChatView({
 			commands={mergedCommands}
 			templatePending={templatePending}
 			searchMentions={searchMentions}
+			onPullRequestQuery={setHashQuery}
+			onOpenFile={onOpenFile}
+			view={composerView}
+			onViewChange={setComposerView}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}

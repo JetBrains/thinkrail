@@ -1,11 +1,20 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { keepComposerFull, openWorkspaceChat, pressPlatformShortcut } from "./fixtures/app";
+import {
+	enterDefaultWorkspace,
+	keepComposerFull,
+	openFixtureProject,
+	openWorkspaceChat,
+	pressPlatformShortcut,
+} from "./fixtures/app";
 import {
 	composerText,
 	copyComposer,
 	expectComposerText,
 	pasteIntoComposer,
 } from "./fixtures/composer";
+import { gitAs } from "./fixtures/git";
+import { githubOrigin, writeGhScenario } from "./fixtures/github";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 
 function captureSentPrompts(page: Page): string[] {
 	const prompts: string[] = [];
@@ -34,16 +43,22 @@ async function openComposer(page: Page): Promise<{ input: Locator; prompts: stri
 	return { input, prompts };
 }
 
+const mention = (page: Page, path: string) =>
+	page.getByTestId("mention-item").filter({ hasText: new RegExp(`^${path}$`) });
+
+async function switchView(page: Page, view: "rich" | "raw"): Promise<void> {
+	await page.getByTestId(`composer-view-${view}`).click();
+	await expect(page.getByTestId(`composer-view-${view}`)).toHaveAttribute("aria-pressed", "true");
+}
+
 test("a file mention shows the file name and sends and copies the full path", async ({ page }) => {
 	const { input, prompts } = await openComposer(page);
 
 	await page.keyboard.type("Read @styles/CO");
-	const option = page.getByRole("option", { name: "styles/COLOR.md" });
-	await expect(option).toBeVisible();
+	await expect(mention(page, "styles/COLOR.md")).toBeVisible();
 	await page.keyboard.press("Enter");
 
-	const chip = input.locator("[data-chip-trigger]");
-	await expect(chip).toHaveText("@COLOR.md");
+	await expect(input.locator("[data-chip-trigger]")).toHaveText("@COLOR.md");
 	await expectComposerText(input, "Read @styles/COLOR.md ");
 	expect((await copyComposer(input))["text/plain"]).toBe("Read @styles/COLOR.md ");
 
@@ -54,41 +69,122 @@ test("a file mention shows the file name and sends and copies the full path", as
 	await expectComposerText(input, "");
 });
 
-test("Markdown styling keeps every typed character and the toggle only changes the look", async ({
+test("picking a folder drills into it, and a chip click re-picks or opens the file", async ({
+	page,
+}) => {
+	const { input } = await openComposer(page);
+
+	await page.keyboard.type("See @sty");
+	await expect(mention(page, "styles")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expectComposerText(input, "See @styles/");
+	await expect(mention(page, "styles/COLOR.md")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expectComposerText(input, "See @styles/COLOR.md ");
+
+	const chip = input.locator('[data-chip-trigger="@"]');
+	await chip.click();
+	await expect(page.getByTestId("mention-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+
+	await chip.click({ modifiers: ["ControlOrMeta"] });
+	await expect(page.locator('[data-testid="editor-tab"]', { hasText: "COLOR.md" })).toBeVisible();
+});
+
+test("Rich hides Markdown markers and shows bullets; Raw shows the exact source", async ({
 	page,
 }) => {
 	const { input, prompts } = await openComposer(page);
-	const source = "Make **this** bold, *that* italic; 5 * 4 * 3 stays";
 
-	await page.keyboard.type(source);
+	await page.keyboard.type("Make **this** bold and *that* italic");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("- one");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("two");
+	const source = "Make **this** bold and *that* italic\n- one\n- two";
+	await expectComposerText(input, source);
 	await expect(input.locator(".font-bold")).toHaveText("this");
-	await expect(input.locator(".prompt-area-md-marker").first()).toBeVisible();
-	await expectComposerText(input, source);
+	await expect(input.locator(".prompt-area-md-marker").first()).toHaveCSS("font-size", "0px");
+	await expect(input.locator(".prompt-area-list-bullet")).toHaveCount(2);
 
-	const toggle = page.getByTestId("composer-formatting");
-	await expect(toggle).toHaveAttribute("aria-pressed", "true");
-	await toggle.click();
-	await expect(toggle).toHaveAttribute("aria-pressed", "false");
+	await switchView(page, "raw");
 	await expect(input.locator("[data-md]")).toHaveCount(0);
+	await expect(input).toContainText("- one");
 	await expectComposerText(input, source);
 
+	await switchView(page, "rich");
 	await input.press("Enter");
 	await expect.poll(() => prompts).toEqual([source]);
 });
 
-test("pasting keeps LaTeX backslashes, list markers and indentation as typed", async ({ page }) => {
-	const { input, prompts } = await openComposer(page);
-	const plain = "Area \\(x^2\\) and $$\\frac{a}{b}$$\n- one\n  * two\n\tcode()";
+test("Raw expands chips to their source and Rich restores them unless Raw was edited", async ({
+	page,
+}) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("Open @styles/CO");
+	await expect(mention(page, "styles/COLOR.md")).toBeVisible();
+	await page.keyboard.press("Enter");
+	const chips = input.locator("[data-chip-trigger]");
+	await expect(chips).toHaveCount(1);
 
-	await pasteIntoComposer(input, {
-		"text/markdown": "Area (x^2)",
+	await switchView(page, "raw");
+	await expect(chips).toHaveCount(0);
+	await expect(input).toContainText("@styles/COLOR.md");
+	await switchView(page, "rich");
+	await expect(chips).toHaveCount(1);
+
+	await switchView(page, "raw");
+	await page.keyboard.press("ControlOrMeta+a");
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.type("now");
+	await switchView(page, "rich");
+	await expect(chips).toHaveCount(0);
+	await expectComposerText(input, "Open @styles/COLOR.md now");
+
+	await page.reload();
+	await expect(page.getByTestId("composer-view-rich")).toHaveAttribute("aria-pressed", "true");
+	await switchView(page, "raw");
+	await page.reload();
+	await expect(page.getByTestId("composer-view-raw")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Rich paste takes the richest flavour; Raw pastes text/plain literally", async ({ page }) => {
+	const { input } = await openComposer(page);
+	const flavours = {
+		"text/markdown": "Area \\(x^2\\) and **bold**",
 		"text/html": "<p>Area <b>x</b></p>",
-		"text/plain": plain.replaceAll("\n", "\r\n"),
-	});
-	await expectComposerText(input, plain);
+		"text/plain": "Area \\(x^2\\) and $$\\frac{a}{b}$$\r\n- one\r\n\tcode()",
+	};
+
+	await pasteIntoComposer(input, flavours);
+	await expectComposerText(input, "Area (x^2) and **bold**");
+	await pressPlatformShortcut(page, "a");
+	await page.keyboard.press("Backspace");
+
+	await switchView(page, "raw");
+	await pasteIntoComposer(input, flavours);
+	await expectComposerText(input, "Area \\(x^2\\) and $$\\frac{a}{b}$$\n- one\n\tcode()");
+});
+
+test("a long paste collapses into a chip that sends the full text and expands on click", async ({
+	page,
+}) => {
+	const { input, prompts } = await openComposer(page);
+	const log = Array.from({ length: 12 }, (_, line) => `line ${line + 1}`).join("\n");
+
+	await page.keyboard.type("Look at ");
+	await pasteIntoComposer(input, { "text/plain": log });
+	const chip = input.locator('[data-chip-trigger="¶"]');
+	await expect(chip).toHaveText("¶ Pasted · 12 lines");
+	await expectComposerText(input, `Look at ${log}`);
+
+	await chip.click();
+	await expect(chip).toHaveCount(0);
+	await expectComposerText(input, `Look at ${log}`);
 
 	await input.press("Enter");
-	await expect.poll(() => prompts).toEqual([plain]);
+	await expect.poll(() => prompts).toEqual([`Look at ${log}`]);
 });
 
 test("a multi-line paste right after a link or on a heading keeps its line breaks", async ({
@@ -110,24 +206,57 @@ test("a multi-line paste right after a link or on a heading keeps its line break
 	await expect.poll(() => prompts).toEqual([sent]);
 });
 
-test("Enter before the @ results arrive sends the typed text instead of a stale pick", async ({
-	page,
-}) => {
-	const { input, prompts } = await openComposer(page);
-
-	await page.keyboard.type("ping @READ");
-	await page.keyboard.press("Enter");
-	await expect.poll(() => prompts).toEqual(["ping @READ"]);
-	await expectComposerText(input, "");
-	await expect(page.getByRole("listbox", { name: "@ suggestions" })).toHaveCount(0);
+test("⌘/Ctrl+click on a link opens it", async ({ page }) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("See https://example.com/docs ");
+	const popup = page.waitForEvent("popup");
+	await input.locator("a").click({ modifiers: ["ControlOrMeta"] });
+	expect((await popup).url()).toContain("example.com/docs");
 });
 
-test("leading and trailing whitespace is sent verbatim", async ({ page }) => {
-	const { input, prompts } = await openComposer(page);
+test("a picked slash command becomes a chip that sends its text", async ({ page }) => {
+	const { input } = await openComposer(page);
 
-	await pasteIntoComposer(input, { "text/plain": "    indented\n\tline  " });
-	await input.press("Enter");
-	await expect.poll(() => prompts).toEqual(["    indented\n\tline  "]);
+	await page.keyboard.type("/compa");
+	await expect(page.getByTestId("slash-menu")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await expect(input.locator('[data-chip-trigger="/"]')).toHaveText("/compact");
+	await page.keyboard.type("keep the plan");
+	await expectComposerText(input, "/compact keep the plan");
+});
+
+test("# lists the project's pull requests and sends the picked one as its link", async ({
+	page,
+}) => {
+	const prompts = captureSentPrompts(page);
+	await openFixtureProject(page);
+	const origin = githubOrigin(E2E_FIXTURE_REPO);
+	gitAs(E2E_FIXTURE_REPO, "push", "-q", "origin", "HEAD:refs/heads/main");
+	try {
+		writeGhScenario({
+			viewer: "ada",
+			prs: [
+				{ number: 42, headRefName: "feature-42", state: "OPEN", title: "Make settings searchable" },
+				{ number: 41, headRefName: "feature-41", state: "OPEN", title: "Add search" },
+			],
+		});
+		await enterDefaultWorkspace(page);
+		await page.getByTestId("new-chat").first().click();
+		const input = page.getByTestId("chat-input");
+		await input.click();
+		await page.keyboard.type("Compare with #Make");
+		await expect(page.locator('[data-pr="42"]')).toBeVisible();
+		await page.keyboard.press("Enter");
+		await expect(input.locator('[data-chip-trigger="#"]')).toHaveText(
+			"#42 Make settings searchable",
+		);
+		await page.keyboard.press("Enter");
+		await expect
+			.poll(() => prompts)
+			.toEqual(["Compare with https://github.com/acme/sample/pull/42 "]);
+	} finally {
+		origin.dispose();
+	}
 });
 
 test("spaces typed into the idle one-line island stay ordinary spaces", async ({ page }) => {
@@ -142,15 +271,14 @@ test("spaces typed into the idle one-line island stay ordinary spaces", async ({
 	await expect.poll(() => prompts).toEqual(["/skill:x  y "]);
 });
 
-test("Shift+Enter continues a list and Enter sends from a list line", async ({ page }) => {
+test("Enter before the @ results arrive sends the typed text", async ({ page }) => {
 	const { input, prompts } = await openComposer(page);
 
-	await page.keyboard.type("- one");
-	await page.keyboard.press("Shift+Enter");
-	await page.keyboard.type("two");
-	await expectComposerText(input, "- one\n- two");
+	await page.keyboard.type("ping @READ");
 	await page.keyboard.press("Enter");
-	await expect.poll(() => prompts).toEqual(["- one\n- two"]);
+	await expect.poll(() => prompts).toEqual(["ping @READ"]);
+	await expectComposerText(input, "");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
 });
 
 test("undo and redo step through typed bursts", async ({ page }) => {
@@ -207,7 +335,7 @@ test("↑ recalls a sent prompt into the empty field", async ({ page }) => {
 test("a draft with a file chip survives switching chats as the same text", async ({ page }) => {
 	const { input } = await openComposer(page);
 	await page.keyboard.type("Keep @styles/CO");
-	await expect(page.getByRole("option", { name: "styles/COLOR.md" })).toBeVisible();
+	await expect(mention(page, "styles/COLOR.md")).toBeVisible();
 	await page.keyboard.press("Enter");
 	await page.keyboard.type("in mind");
 	await expectComposerText(input, "Keep @styles/COLOR.md in mind");

@@ -104,7 +104,7 @@ test("the @ menu takes the first Esc and the second one leaves the composer", as
 		const input = page.getByTestId("chat-input");
 		await input.focus();
 		await input.pressSequentially("@READ");
-		const mentions = page.getByRole("listbox", { name: "@ suggestions" });
+		const mentions = page.getByTestId("mention-menu");
 		await expect(mentions).toBeVisible();
 		await page.keyboard.press("Escape");
 		await expect(mentions).toHaveCount(0);

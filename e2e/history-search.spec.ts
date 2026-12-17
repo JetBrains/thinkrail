@@ -247,7 +247,7 @@ test("Ctrl+R dismisses an open mention menu instead of overlapping it", async ({
 
 	const input = page.getByTestId("chat-input");
 	const overlay = page.getByTestId("history-overlay");
-	const mentionMenu = page.getByRole("listbox", { name: "@ suggestions" });
+	const mentionMenu = page.getByTestId("mention-menu");
 
 	await input.fill("@");
 	await expect(mentionMenu).toBeVisible();

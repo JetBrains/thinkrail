@@ -253,6 +253,8 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 export type ChangesLayout = "stacked" | "single";
 export type MarkdownOutlineSide = "left" | "right";
 export type ResourcesCardEdge = "header" | "bottom";
+
+export type ComposerView = "rich" | "raw";
 export const DENSITY_STOPS = [-2, -1, 0, 1, 2] as const;
 export type Density = (typeof DENSITY_STOPS)[number];
 export function isDensity(value: unknown): value is Density {
@@ -550,6 +552,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
+	composerView: "rich",
 	resourcesCardPinned: false,
 	resourcesCardEdge: "header",
 } as const satisfies {
@@ -558,6 +561,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerView: ComposerView;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 };
@@ -1355,6 +1359,7 @@ interface AppState {
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerView: ComposerView;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
@@ -1767,6 +1772,7 @@ interface AppState {
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
+	setComposerView: (view: ComposerView) => void;
 	setResourcesCardPinned: (pinned: boolean) => void;
 	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
@@ -2909,6 +2915,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
+	composerView: CLIENT_PREFERENCE_DEFAULTS.composerView,
 	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
 	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
@@ -5348,6 +5355,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setComposerCollapse: (composerCollapse) =>
 		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
+	setComposerView: (composerView) =>
+		set((state) => (state.composerView === composerView ? state : { composerView })),
 	setResourcesCardPinned: (resourcesCardPinned) =>
 		set((state) =>
 			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },

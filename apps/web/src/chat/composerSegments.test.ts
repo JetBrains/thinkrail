@@ -1,45 +1,61 @@
 import { describe, expect, test } from "bun:test";
 import { plainTextToSegments, type Segment } from "prompt-area";
 import {
+	chipEditorRange,
 	clipboardSource,
+	commandChip,
+	editorLength,
 	editorOffset,
+	fileChip,
+	isLongPaste,
 	literalPasteText,
 	mentionChipText,
-	mentionSuggestion,
+	pasteChip,
+	pasteLineCount,
+	pullRequestChip,
+	replaceEditorRange,
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
+	typedTrigger,
 } from "./composerSegments";
 
-const chip = (value: string): Segment => ({
-	type: "chip",
-	trigger: "@",
-	value,
-	displayText: mentionChipText(value),
-});
+const text = (value: string): Segment => ({ type: "text", text: value });
 
-const draft: Segment[] = [
-	{ type: "text", text: "see " },
-	chip("src/chat/index.ts"),
-	{ type: "text", text: " and\n\t  - keep " },
-];
+const draft: Segment[] = [text("see "), fileChip("src/chat/index.ts"), text(" and\n\t  - keep ")];
 
 function clipboard(flavours: Record<string, string>): Pick<DataTransfer, "types" | "getData"> {
 	return { types: Object.keys(flavours), getData: (type: string) => flavours[type] ?? "" };
 }
 
 describe("segmentsSource", () => {
-	test("sends a chip as its full path, not the basename it shows", () => {
+	test("sends a file chip as its full path, not the basename it shows", () => {
 		expect(segmentsSource(draft)).toBe("see @src/chat/index.ts and\n\t  - keep ");
+	});
+
+	test("sends a pull request chip as its link and a paste chip as its text", () => {
+		const pr = pullRequestChip({ number: 42, title: "Fix it", url: "https://x/pull/42" });
+		const log = pasteChip("line 1\n• raw\nline 3", "Pasted · 3 lines");
+		expect(segmentsSource([text("see "), pr, text(" and "), log])).toBe(
+			"see https://x/pull/42 and line 1\n• raw\nline 3",
+		);
+		expect(segmentsSource([commandChip("skill:review"), text(" now")])).toBe("/skill:review now");
+	});
+
+	test("sends a line-leading • bullet as a Markdown dash and leaves other bullets alone", () => {
+		expect(segmentsSource(plainTextToSegments("• one\n  • two\nmid • dot\n•tight"))).toBe(
+			"- one\n  - two\nmid • dot\n•tight",
+		);
+		expect(segmentsSource([fileChip("a.md"), text("• not a line start\n• next")])).toBe(
+			"@a.md• not a line start\n- next",
+		);
+		expect(segmentsSource([text("intro\n"), text("• split segment")])).toBe(
+			"intro\n- split segment",
+		);
 	});
 
 	test("keeps leading and trailing whitespace verbatim", () => {
 		expect(segmentsSource(plainTextToSegments("  \n\tindented\n  "))).toBe("  \n\tindented\n  ");
-	});
-
-	test("an empty draft has no segments", () => {
-		expect(plainTextToSegments("")).toEqual([]);
-		expect(segmentsSource([])).toBe("");
 	});
 });
 
@@ -47,87 +63,120 @@ describe("offset mapping", () => {
 	const shownChipEnd = "see @index.ts".length;
 	const sourceChipEnd = "see @src/chat/index.ts".length;
 
-	test("text before a chip maps one to one", () => {
+	test("maps the chip end between its shown and sent lengths", () => {
 		expect(sourceOffset(draft, 2)).toBe(2);
-		expect(editorOffset(draft, 2)).toBe(2);
-		expect(sourceOffset(draft, 4)).toBe(4);
-	});
-
-	test("the chip end maps between its shown and sent lengths", () => {
 		expect(sourceOffset(draft, shownChipEnd)).toBe(sourceChipEnd);
 		expect(editorOffset(draft, sourceChipEnd)).toBe(shownChipEnd);
 	});
 
-	test("an offset inside a chip snaps to its end", () => {
+	test("snaps an offset inside a chip to its end and clamps past the end", () => {
 		expect(editorOffset(draft, sourceChipEnd - 3)).toBe(shownChipEnd);
 		expect(sourceOffset(draft, shownChipEnd - 2)).toBe(sourceChipEnd);
-	});
-
-	test("text after a chip shifts by the path difference", () => {
-		const end = segmentsSource(draft).length;
-		expect(editorOffset(draft, end)).toBe(end - (sourceChipEnd - shownChipEnd));
-		expect(sourceOffset(draft, editorOffset(draft, end - 3))).toBe(end - 3);
-	});
-
-	test("offsets past the end clamp to the end", () => {
 		expect(sourceOffset(draft, 999)).toBe(segmentsSource(draft).length);
 	});
-});
 
-describe("clipboardSource", () => {
-	test("rebuilds full paths from the library's segment flavour", () => {
-		expect(clipboardSource(JSON.stringify(draft))).toBe(segmentsSource(draft));
-	});
-
-	test("ignores anything that is not a segment list", () => {
-		expect(clipboardSource("")).toBeNull();
-		expect(clipboardSource("{")).toBeNull();
-		expect(clipboardSource(JSON.stringify([{ type: "chip", trigger: "@" }]))).toBeNull();
+	test("maps through a paste chip whose sent text differs from its label", () => {
+		const chip = pasteChip("x".repeat(50), "Pasted");
+		const segments = [text("a"), chip, text("b")];
+		expect(sourceOffset(segments, editorLength(segments))).toBe(52);
+		expect(editorOffset(segments, 51)).toBe(1 + "¶ Pasted".length);
 	});
 });
 
-describe("literalPasteText", () => {
-	test("takes text/plain over Markdown and HTML, so LaTeX keeps its backslashes", () => {
-		expect(
-			literalPasteText(
-				clipboard({
-					"text/markdown": "(x^2)",
-					"text/html": "<p>\\(x^2\\)</p>",
-					"text/plain": "Area \\(x^2\\) and $$\\frac{a}{b}$$",
-				}),
-			),
-		).toBe("Area \\(x^2\\) and $$\\frac{a}{b}$$");
+describe("replaceEditorRange", () => {
+	const chipEnd = "see @index.ts".length;
+
+	test("inserts into a text segment and merges the text around it", () => {
+		expect(replaceEditorRange([text("hello world")], 6, 6, [text("big ")])).toEqual([
+			text("hello big world"),
+		]);
 	});
 
-	test("keeps list markers, tabs and indentation, normalizing only line endings", () => {
-		expect(literalPasteText(clipboard({ "text/plain": "- one\r\n  * two\r\n\t3. three\r" }))).toBe(
-			"- one\n  * two\n\t3. three\n",
+	test("replaces a typed trigger with a chip", () => {
+		const typed = [text("read @sty")];
+		expect(replaceEditorRange(typed, 5, 9, [fileChip("styles/"), text(" ")])).toEqual([
+			text("read "),
+			fileChip("styles/"),
+			text(" "),
+		]);
+	});
+
+	test("replaces a whole chip in place", () => {
+		const { start, end } = chipEditorRange(draft, 1);
+		expect([start, end]).toEqual([4, chipEnd]);
+		expect(segmentsSource(replaceEditorRange(draft, start, end, [fileChip("README.md")]))).toBe(
+			"see @README.md and\n\t  - keep ",
 		);
 	});
 
-	test("leaves the library's own chip flavour and empty clipboards alone", () => {
-		expect(
-			literalPasteText(clipboard({ [SEGMENTS_CLIPBOARD_TYPE]: "[]", "text/plain": "@index.ts" })),
-		).toBeNull();
-		expect(literalPasteText(clipboard({ "text/html": "<b>x</b>" }))).toBeNull();
+	test("never splits a chip: a caret inside it inserts after it", () => {
+		expect(segmentsSource(replaceEditorRange(draft, 6, 6, [text("!")]))).toBe(
+			"see @src/chat/index.ts! and\n\t  - keep ",
+		);
+		expect(segmentsSource(replaceEditorRange(draft, 4, 4, [text("[")]))).toBe(
+			"see [@src/chat/index.ts and\n\t  - keep ",
+		);
 	});
 });
 
-describe("mentions", () => {
-	test("a file chip shows its basename and sends its path", () => {
-		const suggestion = mentionSuggestion({
-			path: "src/chat/index.ts",
-			name: "index.ts",
-			kind: "file",
+describe("typedTrigger", () => {
+	test("finds the @ query before the caret", () => {
+		expect(typedTrigger([text("read @src/ch")], 12)).toEqual({
+			char: "@",
+			query: "src/ch",
+			start: 5,
+			end: 12,
 		});
-		expect(suggestion.value).toBe("src/chat/index.ts");
-		expect(mentionChipText(suggestion.value)).toBe("index.ts");
+		expect(typedTrigger([text("mail a@b")], 8)).toBeNull();
 	});
 
-	test("a folder chip keeps its trailing separator", () => {
-		const suggestion = mentionSuggestion({ path: "src/chat", name: "chat", kind: "dir" });
-		expect(suggestion.value).toBe("src/chat/");
-		expect(mentionChipText(suggestion.value)).toBe("chat/");
+	test("never reads a chip's own text as a trigger", () => {
+		expect(typedTrigger([fileChip("a.md")], editorLength([fileChip("a.md")]))).toBeNull();
+	});
+
+	test("opens # only on a pull request query, not a heading", () => {
+		expect(typedTrigger([text("fixes #4")], 8)?.query).toBe("4");
+		expect(typedTrigger([text("#")], 1)).toBeNull();
+		expect(typedTrigger([text("##")], 2)).toBeNull();
+	});
+});
+
+describe("clipboard and paste", () => {
+	test("rebuilds full paths from the library's segment flavour", () => {
+		expect(clipboardSource(JSON.stringify(draft))).toBe(segmentsSource(draft));
+		expect(clipboardSource("{")).toBeNull();
+		expect(clipboardSource(JSON.stringify([{ type: "chip", trigger: "@" }]))).toBeNull();
+	});
+
+	test("takes text/plain literally for the raw view, normalizing only line endings", () => {
+		expect(
+			literalPasteText(
+				clipboard({ "text/markdown": "(x^2)", "text/plain": "Area \\(x^2\\)\r\n- one\r\n\tcode" }),
+			),
+		).toBe("Area \\(x^2\\)\n- one\n\tcode");
+		expect(
+			literalPasteText(clipboard({ [SEGMENTS_CLIPBOARD_TYPE]: "[]", "text/plain": "@x" })),
+		).toBeNull();
+	});
+
+	test("collapses a paste past pi's thresholds: more than 10 lines or 1000 characters", () => {
+		expect(isLongPaste(Array.from({ length: 10 }, () => "x").join("\n"))).toBe(false);
+		expect(isLongPaste(Array.from({ length: 11 }, () => "x").join("\n"))).toBe(true);
+		expect(isLongPaste("x".repeat(1000))).toBe(false);
+		expect(isLongPaste("x".repeat(1001))).toBe(true);
+		expect(pasteLineCount("a\nb\nc\n")).toBe(3);
+	});
+});
+
+describe("chips", () => {
+	test("a file chip shows its basename; a folder chip keeps its separator", () => {
+		expect(fileChip("src/chat/index.ts").displayText).toBe("index.ts");
+		expect(mentionChipText("src/chat/")).toBe("chat/");
 		expect(mentionChipText("README.md")).toBe("README.md");
+	});
+
+	test("a pull request chip shows its number and title", () => {
+		const chip = pullRequestChip({ number: 7, title: "Add search", url: "u" });
+		expect(`${chip.trigger}${chip.displayText}`).toBe("#7 Add search");
 	});
 });
