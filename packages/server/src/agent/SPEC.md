@@ -646,8 +646,9 @@ re-opened transcripts provider-valid.
     long-settled removal guard); **`hasActivelyWorkingSession(workspaceId)`** (the narrower settle guard:
     same preparation/compaction/reservation checks plus contracts' `isSessionActivelyWorking`, rejecting active
     execution or background work while allowing a paused question without background work);
-    **`hasPendingInputSession(workspace)`** (async live + disk-only check for any `needsInput !== null`
-    session, used by `workspace.removeSettled` so post-restart disk-only questions are also kept);
+    **`hasPendingInputSession(workspace)`** (strict live + disk-only check for any `needsInput !== null`
+    session; rejects on discovery errors so `workspace.removeSettled` cannot mistake an unreadable
+    transcript for the absence of a question);
     **`isSessionStateInitialized()`** (whether the host's receipt baseline is ready); `removeSession`/`disposeAllSessions`;
     **`removeWorkspaceSessions(workspaceId, cwd?)`** (the **archive teardown**: close session admission for
     the workspace before its first await, capture every registered parent, synchronously close its resource

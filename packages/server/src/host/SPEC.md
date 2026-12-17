@@ -1120,10 +1120,11 @@ enabled/confirmed choice before entering analytics attribution.
   parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
-  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` captures the
-  workspace's activity high-water mark before queuing on `withChangeLock(id)`, validates the workspace,
-  checks `hasActivelyWorkingSession(id)` (rejecting active execution or background work while allowing paused
-  questions, matching the UI predicate), and skips settling without touching receipts if newer activity
+  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` rejects active
+  work via `hasActivelyWorkingSession(id)` before queuing on `withChangeLock(id)`: a running turn may
+  finish in the queue without another activity stamp, leaving a new unread result. It captures the
+  activity high-water mark before queuing, validates the workspace under the lock, rechecks active work
+  there and after session discovery, and skips settling without touching receipts if newer activity
   arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan; otherwise it
   calls `markWorkspaceRead` when session state is initialized (failing the request before saving an override
   if receipting fails, so a hidden `"settled"` override can never sit behind an unread result) and then
@@ -1138,7 +1139,8 @@ enabled/confirmed choice before entering analytics attribution.
   taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
   never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
   read), a session there is busy or awaiting input
-  (`hasBusySession` or disk-only `hasPendingInputSession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
+  (`hasBusySession` or disk-only `hasPendingInputSession`, `running`), strict session discovery fails
+  (`unsafe`, before staging the checkout), a fresh review lookup is open (`changed`) or unreliable, or
   `checkWorkspaceRemoval` reports any uncommitted file, unpushed commit, a checkout git cannot move, or an
   unknown answer (`unsafe`). **`workspace.removalCheck { ids }`** (`checkSettledRemoval`) reports those
   same facts, so the review never offers a row the removal will keep: `checkWorkspaceRemoval`'s, plus

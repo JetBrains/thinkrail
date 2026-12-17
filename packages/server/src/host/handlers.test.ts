@@ -53,7 +53,9 @@ import {
 	disposeAllSessions,
 	getSessionState,
 	initializeSessionStates,
+	promptSession,
 	setSessionManagerFactory,
+	setSessionProjectResolver,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
 import { reconcileArtifacts } from "../artifacts";
@@ -88,6 +90,7 @@ import {
 	shouldRefreshOpenReview,
 	workspaceCreationHandoff,
 } from "./handlers";
+import { withChangeLock } from "./reviewLock";
 
 const CTX = { clientKey: "test-client" };
 
@@ -646,35 +649,13 @@ test("workspace.settle skips settling and receipting when activity advances whil
 	sm.appendMessage(fauxAssistantMessage("done"));
 	const sessionId = sm.getSessionId();
 
-	let releaseLock = () => {};
-	let lockEntered = () => {};
-	const entered = new Promise<void>((resolve) => {
-		lockEntered = resolve;
-	});
-	const hold = new Promise<void>((resolve) => {
-		releaseLock = resolve;
-	});
-	const originalList = SessionManager.list.bind(SessionManager);
-	let firstCall = true;
-	const listSpy = spyOn(SessionManager, "list").mockImplementation(async (cwd, sessionDir) => {
-		if (firstCall) {
-			firstCall = false;
-			lockEntered();
-			await hold;
-		}
-		return originalList(cwd, sessionDir);
-	});
-	try {
-		const holder = handleRequest("workspace.markUnread", { id: ws.id }, CTX);
-		await entered;
-		const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
-		recordWorkspaceActivity(ws.id, Date.now() + 10_000);
-		releaseLock();
-		await holder;
-		await settling;
-	} finally {
-		listSpy.mockRestore();
-	}
+	const lock = Promise.withResolvers<void>();
+	const holder = withChangeLock(ws.id, () => lock.promise);
+	const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
+	recordWorkspaceActivity(ws.id, Date.now() + 10_000);
+	lock.resolve();
+	await holder;
+	await settling;
 
 	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
@@ -725,6 +706,22 @@ test("workspace.removeSettled refuses a workspace with a disk-only unanswered qu
 		),
 	).toEqual({ removed: false, reason: "running" });
 	expect(existsSync(ws.worktreePath)).toBe(true);
+
+	const transcript = sm.getSessionFile();
+	if (!transcript) throw new Error("Expected a disk transcript");
+	writeFileSync(transcript, "");
+	await expect(handleRequest("session.stateList", {}, CTX)).rejects.toThrow(
+		"unreadable or malformed",
+	);
+	expect(
+		await handleRequest(
+			"workspace.removeSettled",
+			{ id: ws.id, lastActiveAt: settled.lastActiveAt },
+			CTX,
+		),
+	).toEqual({ removed: false, reason: "unsafe" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+	expect(getWorkspace(ws.id).settledOverride).toBe("settled");
 });
 
 test("workspace.settle rejects an actively running session on the host but allows a live paused question", async () => {
@@ -745,6 +742,32 @@ test("workspace.settle rejects an actively running session on the host but allow
 			{ workspaceId: ws.id, model: selected },
 			CTX,
 		)) as CreateSessionResult;
+
+		setSessionProjectResolver((id) => (id === ws.id ? ws.projectId : null));
+		const streaming = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		handlerFaux?.setResponses([
+			async () => {
+				streaming.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("Finished while waiting for the lock");
+			},
+		]);
+		const turn = promptSession(created.sessionId, "Work");
+		await streaming.promise;
+		const holder = withChangeLock(ws.id, async () => {
+			finish.resolve();
+			await turn;
+		});
+		const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
+		const [held, result] = await Promise.allSettled([holder, settling]);
+		expect(held.status).toBe("fulfilled");
+		expect(result).toEqual({
+			status: "rejected",
+			reason: new Error("Workspace has an active agent"),
+		});
+		expect(getSessionState(created.sessionId).completionUnread).toBe(true);
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 
 		let releaseStream = () => {};
 		const streamStarted = new Promise<void>((resolveStarted) => {
@@ -803,6 +826,7 @@ test("workspace.settle rejects an actively running session on the host but allow
 		await prompting.catch(() => {});
 	} finally {
 		disposeAllSessions();
+		setSessionProjectResolver(() => null);
 		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 		cleanup();
 	}

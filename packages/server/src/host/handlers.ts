@@ -469,8 +469,14 @@ function removeSettledWorkspace(
 		const changed = (record: Workspace, seen = known) =>
 			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
-		if (hasBusySession(id) || (await hasPendingInputSession(sessionStateWorkspace(ws)))) {
-			return { removed: false, reason: "running" };
+		if (hasBusySession(id)) return { removed: false, reason: "running" };
+		try {
+			if (await hasPendingInputSession(sessionStateWorkspace(ws))) {
+				return { removed: false, reason: "running" };
+			}
+		} catch (error) {
+			log.warn(`could not verify pending input before removing workspace ${id}`, error);
+			return { removed: false, reason: "unsafe" };
 		}
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
 		const open = reviewOpen(review);
@@ -1001,6 +1007,10 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"workspace.settle": (params) => {
+		const assertNotWorking = () => {
+			if (hasActivelyWorkingSession(params.id)) throw new Error("Workspace has an active agent");
+		};
+		assertNotWorking();
 		const initial = listAllWorkspaceRecords().find((row) => row.id === params.id);
 		const seenActivity = Math.max(
 			initial?.lastActiveAt ?? 0,
@@ -1018,9 +1028,7 @@ const handlers: WsHandlers = {
 						seenActivity
 				);
 			};
-			if (hasActivelyWorkingSession(params.id)) {
-				throw new Error("Workspace has an active agent");
-			}
+			assertNotWorking();
 			if (activityAdvanced()) return current;
 			if (isSessionStateInitialized()) {
 				await markWorkspaceRead(
@@ -1028,9 +1036,7 @@ const handlers: WsHandlers = {
 					() => !activityAdvanced() && !hasActivelyWorkingSession(params.id),
 				);
 			}
-			if (hasActivelyWorkingSession(params.id)) {
-				throw new Error("Workspace has an active agent");
-			}
+			assertNotWorking();
 			if (activityAdvanced()) return getWorkspace(params.id);
 			return settleWorkspace(params.id);
 		});

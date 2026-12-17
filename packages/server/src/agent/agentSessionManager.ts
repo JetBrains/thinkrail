@@ -623,7 +623,7 @@ export function hasActivelyWorkingSession(workspaceId: string): boolean {
 }
 
 export async function hasPendingInputSession(workspace: SessionStateWorkspace): Promise<boolean> {
-	const records = await collectSessionStates([workspace], true);
+	const records = await collectSessionStates([workspace], false);
 	return records.some((record) => record.state.needsInput !== null);
 }
 
