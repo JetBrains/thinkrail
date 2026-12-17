@@ -796,6 +796,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 
 	const trustOf = (context: { isProjectTrusted?: () => boolean }): boolean =>
 		context.isProjectTrusted?.() ?? true;
+	const isModelAllowed = (model: { provider: string; id: string }): boolean =>
+		bindings.isModelAllowed?.(model) ?? true;
 
 	async function assemble(
 		options: SessionOptions,
@@ -867,6 +869,11 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		});
 		try {
 			const effectiveModel = session.model;
+			if (effectiveModel && !isModelAllowed(effectiveModel))
+				throw new DelegationError(
+					"model-unavailable",
+					`Model ${effectiveModel.provider}/${effectiveModel.id} is not available`,
+				);
 			const savedContext = manager.buildSessionContext();
 			if (
 				effectiveModel &&
@@ -940,9 +947,14 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const model = options.model
 			? runtime.getModel(options.model.provider, options.model.id)
 			: parent.model;
-		if (options.model && !model)
+		if (options.model && (!model || !isModelAllowed(model)))
 			throw new Error(
 				`Unknown model ${options.model.provider}/${options.model.id} — resolve against available models before createChild`,
+			);
+		if (!options.model && model && !isModelAllowed(model))
+			throw new DelegationError(
+				"model-unavailable",
+				`Model ${model.provider}/${model.id} is not available`,
 			);
 		const manager = newManager(
 			spec,
@@ -1014,7 +1026,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				`Provider ${reference.provider} requires the original runtime for runtime-only authentication`,
 			);
 		const model = context.runtime.getModel(reference.provider, reference.id);
-		if (!model)
+		if (!model || !isModelAllowed(model))
 			throw new DelegationError(
 				"model-unavailable",
 				`Unknown model ${reference.provider}/${reference.id}`,

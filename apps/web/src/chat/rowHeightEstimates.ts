@@ -2,6 +2,7 @@ import { parseToolResultContent } from "@thinkrail/extension-api/web";
 import { type ChatRow, LARGE_USER_MESSAGE } from "./rows";
 import {
 	currentToolRegistry,
+	getToolChrome,
 	isInteractiveTool,
 	resolveProminence,
 	type ToolRegistry,
@@ -13,9 +14,26 @@ const PROSE_COLUMNS = 72;
 const PROSE_LINE_HEIGHT = 20;
 const CODE_LINE_HEIGHT = 20;
 const BLOCK_GAP = 8;
+const ROW_PADDING = 8;
+export const DEFAULT_ACTIVITY_ROW_HEIGHT = 20;
 const TOOL_IMAGE_PREVIEW_HEIGHT = 248;
+const RESULT_OPEN_BUTTON_HEIGHT = 20;
 
 export type RowHeightEstimateCache = Map<string, number>;
+
+export function readRoleLength(
+	name: string,
+	fallback: number,
+	root: Element | null = typeof document === "undefined" ? null : document.documentElement,
+): number {
+	if (!root) return fallback;
+	const length = Number.parseFloat(getComputedStyle(root).getPropertyValue(name));
+	return Number.isFinite(length) && length > 0 ? length : fallback;
+}
+
+export function readActivityRowHeight(root?: Element | null): number {
+	return readRoleLength("--activity-row-height", DEFAULT_ACTIVITY_ROW_HEIGHT, root);
+}
 
 function clampHeight(height: number): number {
 	if (!Number.isFinite(height)) return MAX_ESTIMATED_HEIGHT;
@@ -132,18 +150,24 @@ function estimateToolPayload(row: Extract<ChatRow, { kind: "tool" }>, baseHeight
 function estimateToolHeight(
 	row: Extract<ChatRow, { kind: "tool" }>,
 	registry: ToolRegistry,
+	activityRow: number,
 ): number {
-	if (isInteractiveTool(row.toolName, registry)) return estimateToolPayload(row, 120);
+	const header =
+		getToolChrome(row.toolName, registry) === "card"
+			? activityRow - DEFAULT_ACTIVITY_ROW_HEIGHT
+			: 0;
+	if (isInteractiveTool(row.toolName, registry)) return estimateToolPayload(row, 120 + header);
 	const status = row.tool?.status ?? (row.dead ? "error" : "running");
 	const expanded =
 		status === "error" ||
 		(status === "done" && resolveProminence(row.toolName, registry).defaultExpanded);
-	return expanded ? estimateToolPayload(row, 64) : 48;
+	return expanded ? estimateToolPayload(row, 64 + header) : 48 + header;
 }
 
 export function estimateChatRowHeight(
 	row: ChatRow,
 	registry: ToolRegistry = currentToolRegistry(),
+	activityRow: number = DEFAULT_ACTIVITY_ROW_HEIGHT,
 ): number {
 	switch (row.kind) {
 		case "markdown":
@@ -163,7 +187,7 @@ export function estimateChatRowHeight(
 			return clampHeight(28 + wrappedLines(row.text) * PROSE_LINE_HEIGHT);
 		case "backgroundCommandCompletion":
 		case "subagentCompletion":
-			return 28;
+			return Math.max(activityRow, RESULT_OPEN_BUTTON_HEIGHT) + ROW_PADDING;
 		case "reviewFix":
 			return clampHeight(
 				40 +
@@ -175,9 +199,9 @@ export function estimateChatRowHeight(
 		case "handoff":
 			return clampHeight(56 + wrappedLines(row.details.summary) * PROSE_LINE_HEIGHT);
 		case "tool":
-			return estimateToolHeight(row, registry);
+			return estimateToolHeight(row, registry, activityRow);
 		case "activity":
-			return 28;
+			return activityRow + ROW_PADDING;
 		case "compaction":
 			return 48;
 		case "retry":
@@ -191,13 +215,14 @@ export function estimateChatRowHeights(
 	rows: readonly ChatRow[],
 	cache: RowHeightEstimateCache,
 	registry: ToolRegistry = currentToolRegistry(),
+	activityRow: number = DEFAULT_ACTIVITY_ROW_HEIGHT,
 ): number[] {
 	const activeIds = new Set<string>();
 	const heights = rows.map((row) => {
 		activeIds.add(row.id);
 		const cached = cache.get(row.id);
 		if (cached !== undefined) return cached;
-		const height = estimateChatRowHeight(row, registry);
+		const height = estimateChatRowHeight(row, registry, activityRow);
 		cache.set(row.id, height);
 		return height;
 	});

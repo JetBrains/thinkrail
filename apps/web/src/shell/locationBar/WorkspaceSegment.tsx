@@ -26,7 +26,7 @@ import {
 	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { RunningIcon } from "../../components/RunningIcon";
 import { copyText } from "../../lib";
 import { RemoveWorkspaceDialog } from "../../panels/RemoveWorkspaceDialog";
@@ -57,7 +57,7 @@ import {
 	useAppStore,
 	workspaceName,
 } from "../../store";
-import { PillChevron, pillClass, Segment } from "./Segment";
+import { pillClass, Segment } from "./Segment";
 
 export function useActiveWorkspaceSettled(workspace: Workspace | null, now: number): boolean {
 	return useAppStore((s) =>
@@ -93,6 +93,7 @@ export function WorkspaceSegment({
 	onNewWorkspace: () => void;
 }) {
 	const t = useT();
+	const settledId = useId();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const siblings = useAppStore((s) => s.workspaces[project.id]);
 	const sessionStateByWorkspace = useAppStore((s) => (menuOpen ? s.sessionStateByWorkspace : null));
@@ -162,20 +163,7 @@ export function WorkspaceSegment({
 	]);
 
 	return (
-		<Segment
-			caption={
-				<>
-					{t("shell.location.workspace.caption")}
-					{activeSettled ? (
-						<span data-testid="scope-workspace-settled" className="text-feedback-warning">
-							{t("shell.location.workspace.settledSuffix")}
-						</span>
-					) : null}
-				</>
-			}
-			testid="scope-workspace-segment"
-			className="min-w-64 max-w-[460px] pl-0 sm:pl-8"
-		>
+		<Segment separated testid="scope-workspace-segment" className="min-w-64 max-w-[460px]">
 			{editing && workspace ? (
 				<input
 					ref={nameRef}
@@ -187,7 +175,7 @@ export function WorkspaceSegment({
 					aria-label={t("shell.location.workspace.nameInput")}
 					defaultValue={workspace.name}
 					{...renameInputProps}
-					className="window-no-drag h-20 w-full min-w-0 truncate rounded-sm border-0 bg-control-bg px-8 text-text-default tr-title-section ring-1 ring-control-border-active focus-visible:focus-ring"
+					className="window-no-drag h-24 w-full min-w-0 truncate rounded-sm border-0 bg-control-bg px-8 text-text-default tr-title-section ring-1 ring-control-border-active focus-visible:focus-ring"
 				/>
 			) : (
 				<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -195,12 +183,24 @@ export function WorkspaceSegment({
 						data-testid="scope-workspace"
 						data-focus-slot="scope-workspace"
 						aria-label={t("shell.location.workspace.label", { name })}
+						aria-describedby={activeSettled ? settledId : undefined}
 						className={pillClass}
 					>
+						{workspace && isDefaultWorkspace(workspace) ? (
+							<House aria-hidden="true" className="hidden size-14 shrink-0 sm:block" />
+						) : null}
 						<span data-testid="scope-name" className="truncate tr-title-section">
 							{name}
 						</span>
-						<PillChevron className="hidden sm:block" />
+						{activeSettled ? (
+							<span
+								id={settledId}
+								data-testid="scope-workspace-settled"
+								className="min-w-0 shrink-[8] truncate rounded-full bg-feedback-warning-subtle px-4 text-feedback-warning tr-text-metadata"
+							>
+								{t("shell.location.workspace.settledSuffix")}
+							</span>
+						) : null}
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
 						align="start"
@@ -341,7 +341,7 @@ export function WorkspaceSegment({
 									<RiCheckboxCircleLine />
 									{t("shell.location.workspace.settledGroup", { count: partition.settled.length })}
 								</DropdownMenuSubTrigger>
-								<DropdownMenuSubContent className="max-h-[60vh] overflow-y-auto">
+								<DropdownMenuSubContent>
 									{partition.settled.map(({ workspace: candidate, reason }) => (
 										<DropdownMenuItem
 											key={candidate.id}

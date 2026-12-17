@@ -24,7 +24,7 @@ export function NotificationPermissionNotice({
 	const t = useT();
 	if (permission === "default") {
 		return (
-			<div className="py-12">
+			<div className="py-settings-row-inset">
 				<SettingsNotice
 					variant="info"
 					rowId="notifications-permission"
@@ -48,7 +48,7 @@ export function NotificationPermissionNotice({
 	}
 	if (permission === "unsupported") {
 		return (
-			<div className="py-12">
+			<div className="py-settings-row-inset">
 				<SettingsNotice variant="warning" testId="notifications-permission-warning">
 					{t("settings.notifications.unsupported")}
 				</SettingsNotice>
@@ -57,7 +57,7 @@ export function NotificationPermissionNotice({
 	}
 	if (permission === "denied") {
 		return (
-			<div className="py-12">
+			<div className="py-settings-row-inset">
 				<SettingsNotice variant="warning" testId="notifications-permission-warning">
 					<p>{t("settings.notifications.blocked")}</p>
 					<div data-testid="notifications-how-to-enable" className="mt-8 flex flex-col gap-4">

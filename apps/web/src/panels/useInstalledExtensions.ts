@@ -3,7 +3,13 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, getTransport, refreshExtensionCatalog } from "@/transport";
-import { type InstalledExtensionAction, installedExtensionKey } from "./InstalledExtensionRow";
+import { installedExtensionKey } from "./extensionsModel";
+
+export type InstalledExtensionAction =
+	| { kind: "toggle"; entry: ExtensionCatalogEntry; enabled: boolean }
+	| { kind: "setting"; entry: ExtensionCatalogEntry; key: string; value: boolean }
+	| { kind: "update"; entry: ExtensionCatalogEntry }
+	| { kind: "remove"; entry: ExtensionCatalogEntry };
 
 const EXTENSION_MUTATION_TIMEOUT_MS = 10 * 60_000;
 const UPDATE_CHECK_TIMEOUT_MS = 2 * 60_000;

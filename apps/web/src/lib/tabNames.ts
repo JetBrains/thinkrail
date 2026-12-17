@@ -68,6 +68,16 @@ export function terminalName(t: Translator, title: string): string {
 	return index === null ? title : t("store.terminal.defaultTitle", { index });
 }
 
+export function resourceTabName(
+	t: Translator,
+	tab: { name: string; resource: "command" | "subagent" | "mcp"; resourceId: string },
+): string {
+	if (tab.name) return tab.name;
+	if (tab.resource === "command") return t("resources.tab.command");
+	if (tab.resource === "subagent") return t("resources.subagent.defaultName");
+	return tab.resourceId;
+}
+
 export function turnTimeLabel(t: Translator, startedAt: number): string {
 	return new Date(startedAt).toLocaleTimeString(localeOf(t), {
 		hour: "2-digit",

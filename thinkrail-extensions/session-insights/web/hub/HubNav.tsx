@@ -99,7 +99,7 @@ export function comparisonLabel(t: Translator, item: HubComparison): string {
 }
 
 const ITEM =
-	"flex h-24 min-w-0 flex-1 items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset";
+	"flex h-panel-row min-w-0 flex-1 items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset";
 
 function itemClass(current: boolean): string {
 	return cn(

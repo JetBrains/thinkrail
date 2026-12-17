@@ -16,3 +16,25 @@ export function insertRoundCloser(turns: readonly ChatTurn[], closer: ChatTurn):
 	while (at > 0 && isUnansweredResult(turns[at - 1])) at--;
 	return [...turns.slice(0, at), closer, ...turns.slice(at)];
 }
+
+export function settledRunSlice(
+	turns: readonly ChatTurn[],
+	end: number,
+	from: number | null,
+): { turns: ChatTurn[]; end: number; from: number } {
+	const runFrom = Math.min(Math.max(from ?? lastPromptIndex(turns, end), 0), end);
+	let keep = runFrom;
+	for (let i = runFrom - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (turn?.kind === "assistant" && turn.message.timestamp) {
+			keep = i;
+			break;
+		}
+	}
+	return { turns: turns.slice(keep, end + 1), end: end - keep, from: runFrom - keep };
+}
+
+function lastPromptIndex(turns: readonly ChatTurn[], end: number): number {
+	for (let i = end; i >= 0; i--) if (turns[i]?.kind === "user") return i;
+	return 0;
+}

@@ -173,8 +173,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 147;
-export const SESSION_REWIND_PROTOCOL_VERSION = 147;
+export const PROTOCOL_VERSION = 148;
+export const SESSION_REWIND_PROTOCOL_VERSION = 148;
 export const REWIND_PREVIEW_LENGTH = 240;
 
 export interface RewindPoint {
@@ -182,6 +182,7 @@ export interface RewindPoint {
 	timestamp: number;
 	preview: string;
 }
+export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;

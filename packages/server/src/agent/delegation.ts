@@ -37,7 +37,8 @@ import {
 	childExtensionFactories,
 	childInstalledExtensionFactories,
 } from "./extensions";
-import { getPiRuntime } from "./piRuntime";
+import { isHiddenProvider } from "./modelAvailability";
+import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import {
 	createRunUsageRecorder,
@@ -111,6 +112,7 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			childExtensionFactories: childExtensionFactories(workspaceId),
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,
+			isModelAllowed: (model) => !isHiddenProvider(model.provider),
 		});
 		created.onLifecycle((event) => {
 			if (event.type === "run-progress") {
@@ -146,6 +148,12 @@ export function subagentsFor(
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
+		availableModels: (ctx) => {
+			const runtime = liveParentContext(ctx.sessionManager.getSessionId())?.modelRuntime;
+			return runtime
+				? settledAvailableModels(runtime)
+				: ctx.modelRegistry.getAvailable().filter((model) => !isHiddenProvider(model.provider));
+		},
 	});
 }
 

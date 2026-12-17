@@ -266,7 +266,7 @@ function ChainDetail({
 					{outcomeText(t, locale, chain)} · {formatDateTime(locale, chain.t0)}
 				</p>
 				<Button
-					variant="soft-primary"
+					variant="ghost"
 					size="s"
 					iconLeft={RiFocus3Line}
 					className="self-start"

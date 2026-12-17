@@ -49,7 +49,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
   rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
-  signal that stops the transcript dialog's polling. A known child whose first transcript file is not
+  signal that stops the transcript pane's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
   transport blips stay plain-`error` transients worth retrying — and the four `change.*` outcomes a
   reviewer's UI must distinguish:
@@ -388,7 +388,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     means this host process has not observed a settlement and the persisted transcript is authoritative.
     The optional **`queue`** (**`SessionQueueState`**: pi's pending `steering`/`followUp` texts plus
     `hasImages?: true`, the host's conservative aggregate over queued browser sends) rides a live summary
-    only when non-empty — the hydration seed for the client's pending strip, since `queue_update` fires only
+    only when non-empty — the hydration seed for the client's queue bubble, since `queue_update` fires only
     on changes and a client attaching mid-run would otherwise never learn of messages queued before it
     connected. The same aggregate enriches projected `queue_update` events; image bytes never ride this
     read-side queue state. At the normalized-state protocol, optional **`state`** carries the same exact
@@ -397,7 +397,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     **`SessionQueueContent`** /
     **`QueuedMessageContent`** shapes, which return each drained message's text and optional images exactly
     once so the composer can restore complete content without making ordinary queue broadcasts heavy.
-    **Conversation rewind** (v147, `SESSION_REWIND_PROTOCOL_VERSION`): `session.rewindPoints` lists
+    **Conversation rewind** (v148, `SESSION_REWIND_PROTOCOL_VERSION`): `session.rewindPoints` lists
     active-branch text prompts by opaque entry id, timestamp and bounded preview for a project workspace.
     `session.rewind` revalidates the id in that branch and returns the new session id and editable prompt text.
     It never sends a prompt or changes workspace files; the new chat hydrates through `session.getMessages`.
@@ -928,7 +928,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
   `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121, `context`
-  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146), but no workspace, file, diff, chat, document, terminal, preview,
+  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146, `resources` — the Resources tool — from
+  `RESOURCES_TOOL_PROTOCOL_VERSION` = v147), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.
@@ -1515,7 +1516,10 @@ contracts only.
   where a user-installed extension or `-builtin:mcp` owns MCP and management is read-only; pi settings
   are read even with no chat open (`by: "pi settings (-builtin:mcp)"` — Settings recognises that exact
   value to say which entry to remove, so it stays stable), a replacing extension is seen through a live
-  chat (`by` = its path).
+  chat (`by` = its path), and with pi's MCP client enabled but a live chat of the workspace still without
+  `/mcp` (started while it was off, not yet reloaded) `by` is the bare `"pi settings"` — also stable:
+  Settings recognises it as a transient state and re-reads until that chat reloads or goes away, when the
+  list turns writable without `handledElsewhere`.
 - `MCP_TOOL_GRANTS_PROTOCOL_VERSION` (84) adds the optional `McpServerSummary.alwaysAllowed`
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.
@@ -1706,7 +1710,7 @@ what they always did.
 
 ### Community catalog (Browse)
 
-`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Browse read and one field:
+`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Discover tab's catalog read and one field:
 
 - **`extensions.browse { force? }` → `ExtensionBrowseResult`** (`{ generatedAt, extensions:
   ExtensionBrowseEntry[] }`): the website's `catalog.json` ([[module-thinkrail-extensions]] § Catalog) as the

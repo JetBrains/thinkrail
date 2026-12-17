@@ -455,7 +455,7 @@ treatment.
   right of the switch row collapses All, or — only in Changed's Tree view with at least one change —
   every changed-tree folder (`changeTreeFolderPaths`)), `FileTree`, `SpecsPanel`, `ReviewPanel`,
   `ChangesPanel` (the changed files under a fixed **panel-header row** — `h-panel-header-row`
-  (`--panel-header-row-height`, currently 28px), shared structural geometry with workbench Group Headers
+  (`--panel-header-row-height`, 28px at the default density), shared structural geometry with workbench Group Headers
   and the chat header, not a value pinned here — that says **what** is being diffed via the
   **`ChangesScopeMenu`** scope pill + the shared **`BranchPicker`** target-branch pill, plus the
   **List | Tree** toggle (`store.changesView`, app-wide) switching a flat list and a folder
@@ -607,10 +607,11 @@ searchable list** of every other unconfigured provider in a scroll area 240px ta
 down to a 160px floor so a short window loses list height before the page scrolls (~40 providers never grow
 the overlay, and filtering never resizes it): subscription (OAuth-capable) providers, then key-only ones, each row the Settings `ProviderRow` with the same
 buttons as Settings: Sign in where the provider supports it and API key where it accepts one, so the copy's
-"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `central` CLI that configures several, so it keeps the real
+"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `air` CLI that configures several, so it keeps the real
 `JetBrainsAiCard` (its Central state machine is never duplicated) — placed like any other option: in **Detected**
-whenever `central` is installed (Connect, sign-in, start-proxy or update, by state), otherwise a plain
-**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance. The unfiltered list skips detected providers; a search covers every provider,
+whenever the host's status is not `absent` (Connect, sign-in, start-proxy or update, by state), otherwise a plain
+**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance; a search for
+JetBrains, AI, Air, CLI or Central finds that row. The unfiltered list skips detected providers; a search covers every provider,
 them included. One list rather than separate subscription / API-key buckets, because users look for a provider
 by name, not by auth method. **Detected is earned, never hardcoded.** The surface first asks the host `provider.detect`
 (`detectAccounts`; an older host or a failure counts as nothing found) — the wizard on **Get started**, the
@@ -881,7 +882,7 @@ a project picker, the prompt hero, and the reused
   content pane. It stands near full height (the window less a `--space-24` margin) but grows no wider than
   the 220px nav plus the content column (`max-w-760`), since a wider page only stretches rows (user,
   2026-11-17). At `md`+ the tabs are a rail grouped **Agent** (Models, Providers, Subagents — the global
-  settings, this workspace's override and the available agent roles —, Extensions & skills, MCP servers, Prompt templates, Environment) ·
+  settings, this workspace's override and the available agent roles —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
   **Interface** (Appearance, Text & fonts — fonts, custom fonts and both line widths —, Chat, Layout,
   Keyboard, Language, Voice input, Terminal) · **System** (Workspaces, Integrations, Notifications, Privacy,
   Updates). Integrations keeps section id `github`: today it is the GitHub CLI page
@@ -939,7 +940,9 @@ a project picker, the prompt hero, and the reused
   Changed/Reset, choices, sliders, number fields, disclosures, lists, the draft, and the markup the walk and
   the jump read. What knows which settings exist stays here: the catalog (above); `settingDefaults.ts`, every
   Reset against contracts' `DEFAULT_CONFIG` or the store's `CLIENT_PREFERENCE_DEFAULTS` (the four model
-  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset`; `saveSettings`, the one `settings.update` call that toasts its failure;
+  fields clear with `null`), as `useConfigReset` / `useClientPreferenceReset` / `useLayoutLimitReset` (client
+  keys reset through one table keyed by every client key, so a new key without its reset fails the type
+  check instead of falling through to another key's); `saveSettings`, the one `settings.update` call that toasts its failure;
   `SettingsFolder`, a data folder's row (`SettingsFolderRow`: the path as visible text, Copy path and Open
   folder as its buttons after any link in its description; `useFolderActions` binds a `*.reveal` method)
   and its per-file issue notices, shared by Language, Custom themes and Custom fonts. A control that needs the full width under
@@ -982,7 +985,10 @@ a project picker, the prompt hero, and the reused
   scroll lock cancels wheel and touch scrolling anywhere outside it (the Models pickers missed this, so
   their lists ignored the wheel: #607). The dialog clips overflow, so these popovers also take it as their
   collision boundary and cap their height at Radix's available height; the model popover caps its width
-  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). A modal
+  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). In a space too
+  short for its search, one result, the effort controls and the footer, the whole popover scrolls. Search
+  and a result stay in view and the footer is a scroll away. Before, the list shrank to nothing under a
+  pinned footer, leaving arrow keys moving an invisible selection. A modal
   `DropdownMenu` holds its own scroll lock and may stay on `body`.
   Free-text and number settings and the font weight slider save through the kit's draft (`useSettingsDraft`):
   no Save/Apply button, Enter or blur saves (Enter also returns to the row), Esc reverts only a dirty draft. Environment alone keeps an
@@ -1147,7 +1153,62 @@ a project picker, the prompt hero, and the reused
   probes and `mcp.readLog` without `workspaceId`; the sign-in dialog shows a login whose target names no
   workspace); Share with repo, Review & approve and per-chat actions are absent; the save line reads "Saved
   — applies to every project that doesn't override it, and to the pi CLI." An older host keeps "Open a
-  workspace to manage its MCP servers" (`McpNoWorkspace`). **`ProvidersSettings`** (the in-app
+  workspace to manage its MCP servers" (`McpNoWorkspace`). Every variant ends with **Engine features**
+  (`McpEngineGroup` → `PiBuiltinsGroup`, `PiBuiltinsGroup.tsx`; catalog `pi-builtins`, only while
+  `supportsPiPackages(protocolVersion)` holds): one row per pi built-in the host runs (MCP client, Tool
+  search) with a switch each, written as `±builtin:<name>` through `packages.setResourceEnabled` in the
+  **scope the catalog reports** (a repository entry overrides the user file in pi, so flipping a
+  project-decided row writes `.pi/settings.json`); a row switched off is Changed and its Reset turns it back
+  on (on is the recommended state); a row a repository entry decides carries a **Repository** tag, and the
+  group's description names each settings file that decides once (the user file, the repository's, or
+  both: "Rows marked Repository are saved in … ; the others in …"); no row shows its `builtin:<name>` key.
+  It reads `packages.list` through `usePiPackages` with `updateCheck: false` (the MCP page never spawns
+  the per-package update check). While that list loads the group holds one focusable `pi-builtins` row
+  ("Reading the engine features…", `builtins-loading`), so a search jump lands however slow the read is,
+  and if that row had focus when the list arrives, focus moves onto the group's first row; a failed read
+  shows the group with an inline error and **Retry** (`builtins-failed`). The catalog is keyed by the
+  workspace, a trust epoch that every trust transition bumps (`scopeKey`, which re-lists with `force`, so
+  returning to an earlier trust value never revives that value's catalog) and `packagesVersion`; until a
+  catalog for the current key lands (`usePiPackages`' `current`) every switch and Reset is inert, so a row
+  can never write the scope a superseded catalog reported (a trust grant elsewhere turning a
+  repository-decided row into a user write). The MCP client's switch decides whether the page is read-only
+  (`handledElsewhere`), and every switch — here, another window or the agent — reaches the page as
+  `packages.changed`, so the server list is invalidated by that push alone, never again by the catalog's
+  answer: the owner (`McpWorkspaceSettings` / `useUserMcpList`) hides the list until a fresh read
+  (`fresh: true`, never sharing a read already in flight) succeeds. Edit and Review, which open only after
+  an awaited `fs.readFile`, are discarded when the list key changed or the list stopped being writable
+  meanwhile, and no mutation dialog opens on an unconfirmed or read-only list. Either owner shows **no
+  list** — loading, or `mcp-error` with **Retry** — until a read of its own mount succeeds and while its
+  latest read failed: the workspace page never renders the store's cached projection before its mount's
+  first fresh read lands. That loading or error row sits inside `McpListLanding`, which carries the list's
+  search ids (`mcp-add`, `mcp-user-servers`, and `mcp-project-servers` in a workspace), so a search jump
+  lands however long the read takes; if the landing has focus when the list renders, the panel reveals the
+  target the jump asked for. A read counts only for the key it was issued under — welcome, Retry and the
+  store's `packagesVersion`, and every trust transition bumps Retry's counter, so returning to an earlier
+  trust value never reuses that value's confirmation — so a reply that a switch overtook is never shown
+  and a new read is issued; the user list's held result carries the same key, a write takes the key
+  current when it is sent (a Sign out's follow-up read, sent after a switch and its fresh list, is held
+  under that list's key instead of re-reading, and clears a failed read's error under that key), and a write whose key went stale before its reply never
+  replaces the held list: it re-reads under the current key. While a confirmed workspace list says pi's MCP client is on
+  but a live chat has no `/mcp` yet (`handledElsewhere.by` is `"pi settings"`, `MCP_AWAITING_CHAT_RELOAD`),
+  `McpChatReloadPoll` (keyed by the read key) runs `transport`'s `watchMcpChatReload`, which re-reads the
+  list in place on a bounded backoff and restarts it whenever a chat takes over MCP or a chat without MCP
+  changes, so re-enabling the client with a chat that reloads only after a long turn still unlocks the
+  page without reopening it. Rejected: re-reading on every chat's MCP status generation — a list read
+  probes the chats and publishes new generations itself, so it fed back into endless reads. The same `listKey` gates Approve and Remove: they render only while the
+  key they opened under holds and the list is writable, close in a layout effect when it changes, and their
+  submit refuses a stale key ("The server list changed while this was open"). **Add and Edit keep their
+  drafts** through a key change (a trust revocation falls back to User scope, as above): they stay open,
+  and while the list is unconfirmed or read-only they show "Your draft is kept; saving resumes once the list
+  is back" with submit, import and Save disabled (`paused`), so nothing is attempted and the JSON importer
+  never rewrites the draft; when the list read failed, the paused note also shows that error and the
+  page's **Retry**, which a modal would otherwise hide; Edit's Save also refuses a target that is gone from the fresh list or whose
+  fingerprint changed. So a list is never editable after a failed read, also after
+  leaving the section and coming back; only the latest read settles it (an older watch is disposed, an
+  older effect is discarded). Rejected: a separate lock beside a still-rendered list (user, 2026-12-08:
+  overlapping reads, open dialogs and re-mounts each
+  found a way around it). It lived on the Extensions page as "pi built-in" until it moved next to the
+  servers it controls (user, 2026-12-08: not an extension anyone shops for). **`ProvidersSettings`** (the in-app
   provider-auth surface) is a `SettingsPage` ("Providers", the intro line with the in-page **Refresh**,
   `providers-refresh`, as a walk row) over these groups in order: **Signed in** — a `SettingsList`
   (`providers:signed-in`) of every configured provider; a row with `canLogout` offers **Sign out** as its
@@ -1221,19 +1282,19 @@ a project picker, the prompt hero, and the reused
   minimum supported Central (guided Update), invalid/unverifiable version (safe guidance, no native action;
   a version *above* the minimum is simply ready, never gated), **signed out** — the card
   **states it and offers only Sign in**: the primary action *replaces* Connect rather than sitting beside it,
-  and on `supported` the signed-out line replaces the "Central is ready" claim instead of annotating it. The
+  and on `supported` the signed-out line replaces the "Air CLI is ready" claim instead of annotating it. The
   rule is that the card never advertises an action that cannot succeed — connecting without credentials
   fails — so the prerequisite becomes the offer, and Connect returns once the host reports credentials.
   **Signed out renders as one state, whatever the configuration underneath:** the body says only that Central
   is signed out — never paired with a "Connected" line that would contradict it — and **Sign in is the only
   action**, Disconnect withheld along with Connect. Once authenticated, a configured status whose proxy is
-  positively observed stopped likewise replaces the success claim with “Central's proxy is not running” and
+  positively observed stopped likewise replaces the success claim with “The Air CLI proxy is not running” and
   offers only **Start proxy**; after it starts, Connected + Disconnect return. The prerequisite order is
   therefore Sign in → Start proxy → ordinary connected controls, never competing actions. Unknown proxy
   health does not manufacture a demand. A broken session asks for the one thing that resolves its current
   prerequisite rather than pairing a fix with an unrelated choice or success message.
   **Signing in is one button, never a menu:** ThinkRail launches Central's flow on the host, and the
-  `central login` command appears *only* where that launch failed — printing it beside a working button makes
+  `air login` command appears *only* where that launch failed — printing it beside a working button makes
   the user choose between two routes to the same place. Because the flow opens on the **host's** browser, the
   launched confirmation says so and names Refresh as the next step, since Connect is not on screen yet. The
   *reactive* guidance survives for the case the probe cannot see: credentials present, action refused
@@ -1281,7 +1342,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes, the interface density and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1315,7 +1376,22 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
-  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
+  one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
+  marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
+  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. A pointer drag moves only the thumb and the value (a
+  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — the drag's own
+  pointer-up, or key-up / blur for a keyboard edit — so a keyboard step still applies per press while nothing
+  above the track reflows under the pointer. A cancelled touch drag or Reset discards the draft, and an
+  applied change reveals the range (`revealNextFrame`) once the page has reflowed.
+  *Rejected:* reflowing live during a drag and holding the track in place with scroll corrections — the
+  settings rows above the slider follow density, so the track moved up to 200px under the pointer, and each
+  correction (a scroll offset, then a trailing scroll reserve) failed on another edge: a pane with no scroll
+  range, a scrollbar appearing, search reusing the scroller, the shrink direction. Reset is the client-preference reset to 0, its width
+  reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
+  the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
+  moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
+  Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
   app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
   `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
   its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
@@ -1332,7 +1408,9 @@ a project picker, the prompt hero, and the reused
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
-  weights too, previewed through the fonts runtime while it moves and saved once on release — when a chosen
+  weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
+  drag — window blur, a cancelled touch — `discard`s the draft back to the authoritative weight, a save
+  still in flight included, and previews that, unsaved) — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
@@ -1375,7 +1453,12 @@ a project picker, the prompt hero, and the reused
   `settings.changed` replaces a stale draft; mutations converge only on that broadcast and rejected calls
   toast without changing geometry. **`ChatSettings`** (props-driven `ChatPage` + a store container): one
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
-  first, the compatibility default / Newest first), **Composer size**, a cheap segmented choice over the
+  first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
+  client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
+  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Background work card**, a cheap segmented choice
+  over the client-local `resourcesCardEdge` (Under the header, the default / At the bottom) that only newest
+  first reads, so the row stays shown and its description says so (see `apps/web/src/chat/SPEC.md` *Chat
+  Resources*), **Composer size**, a cheap segmented choice over the
   composer-growth limit (Compact / Roomy / Half chat), and **Question panel height**
   (`QuestionPanelHeightControl`, a 40–100 `SettingsNumberField` over `questionPanelHeight`, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and **Suggest saving repeated prompts** (a `Switch` over
@@ -1698,201 +1781,268 @@ a project picker, the prompt hero, and the reused
   `clientPreferences` adapter under key `hidden-models` when one is injected, else browser localStorage
   `${STORAGE_PREFIX}hidden-models:<httpBase>`, whose `storage` events sync other tabs. The full catalog
   remains available here for configuration.
-  **`ExtensionsSettings`** (the **Extensions & skills** section in Agent, next to MCP servers and Prompt
+  **`ExtensionsSettings`** (the **Extensions** section in Agent, next to MCP servers and Prompt
   templates; nav `settings-nav-extensions`, listed only at
-  `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) is one `SettingsPage` of rows, not cards, in up
-  to six groups. Its description carries the page's only statement about chats — "Changes apply to open
-  chats when their current turn ends."; there is no dynamic notice about which chats are pending.
-  **Install** (titled for its action: "Packages" did not cover the extensions it installs) is the
-  **Install an extension or pi package** row (`packages-install`, with two
-  buttons from `GalleryLinks`: **Browse ThinkRail extensions** (`extensions-gallery-link`, the website's
-  showcase, only when the host supports installed extensions) first, then **Browse the pi package
-  gallery**; the install dialog's form repeats both in that order). **Built into ThinkRail** is the host-registry catalog, read from the store's
-  `extensionCatalog` (`selectBuiltinExtensions`: every row of an older host, `kind: "builtin"` from v131) —
-  `transport`'s `refreshExtensionCatalog` re-lists on each mount and each welcome while the page is open, so
-  an older host or a page opened while disconnected still lands its rows, and a failure shows **Retry**,
-  which re-lists and shows its busy state until the reply lands (a failure that repeats would otherwise
-  look like a click that did nothing) — rendered by
-  the props-driven `ExtensionsCatalog` as one `SettingsRow` per entry — title (the web half's translated
-  `title` when it declares one, `extensions`' `webExtensionTitle`, else the host's), description and its
-  tools as visible text ("Tools: a, b", each `extension-tool-<tool>`) with a `@thinkrail/ui/switch`
-  (`extension-toggle-<name>`) whose state is **`store.disabledExtensions`**, not the catalog's snapshot; a
-  row switched off is Changed and its Reset turns it back on. A toggle writes the whole list through
-  `settings.update { disabledExtensions }` and converges on the broadcast. Unknown names already in the list are carried through. Once the catalog has loaded, the group
-  also lists the **web-only extensions** it lacks (`withWebOnlyEntries` over `extensions`'
-  `webOnlyExtensions`: titled registry entries, today Hint mode) after the host's rows, with their locale
-  title and description, no tool chips and the same switch; the switch applies at once (the shell
-  unmounts the extension), which the row's own description says, since the page's "when their current
-  turn ends" is about the agent's extensions. A catalog entry's declared `settings`
-  render as nested switch rows under its row (`extension-setting-<name>-<key>`; Rich previews is catalog
-  `rich-previews`, Reset to the declared default; copy from a static
-  `MessageKey` map — a setting without copy is not shown), valued from **`store.extensionSettings`** else the
-  declared default, disabled while the extension is off, and written one key at a time through
-  `settings.update { extensionSettings: { name: { key: value } } }` (the host merges); they appear only
-  while `supportsExtensionSettings(protocolVersion)` holds. **Skills** (only at
-  `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) is **Skills from other agents**,
-  `other-agent-skills-toggle`, over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`,
-  with no Reset (see the rules above); per-project choices made in the Skills dialog still win over it.
-  **Installed** and **pi built-in**
-  (`PiPackagesSettings.tsx`, props-driven; every `packages.*` request and the row state live in the
-  **`usePiPackages`** hook, `usePiPackages.ts`, so the page component only composes) exist only while
-  `supportsPiPackages(protocolVersion)` holds — against an older host the page is the bundled group
-  alone with its former description, no Packages row and no package request — and list
-  `packages.list` for the active workspace (user scope alone without one, or for a chat without a project —
-  `selectActiveRepoWorkspaceId`) through **one** request path
-  (`listPackages`, generation-guarded so a slow older response never overwrites a newer one), re-run on
-  mount, on a workspace change and on the store's `packagesVersion` (the `packages.changed` push, which
-  the host also sends after a package switch so a re-enabled row regains its chips). The mount and
-  workspace-change reads pass `force`, so the host rebuilds its catalog: an extension file dropped into a
-  scanned folder by hand changes nothing the host watches, and a cached list would hide it for minutes. The update check
-  is guarded the same way: a check started later (a workspace switch, a manual check, the re-check
-  after an update) wins, and only the latest clears "Checking…" or re-flags rows. **Installed**
-  opens with an **Updates** row (Check for updates; Update all as a button while the last check flagged rows;
-  that check's error as visible text) over one `SettingsList` (`packages`) of installed ThinkRail extension
-  rows, then package rows, then loose-file rows. A **package row** (`PackageRow`, row id `<scope>:<source>`) has as its primary (Enter) the expand
-  control — name · a **pi package** type tag ·
-  kind / scope tags (`npm` / `git` / `local`, Global / Repository) · an **Update available** or **Not
-  installed** tag · one provenance line (declared source · "<version> installed" · description) ·
-  tool and `/command` chips of its extensions as a chat's loader last recorded them (a file no chat has
-  loaded since it changed has none — the host never runs extension code to list; the install dialog
-  probes its new package once, so a fresh install shows chips at once) — with the **switch** (Space on the
-  row) and a ⋯ menu (Update, Open folder, Remove…; Shift+F10) as its buttons; names, sources and paths wrap. Delete asks to remove
-  the package through `ConfirmDialog` (`package-remove-confirm`). A package missing on disk and a loose
-  file have nothing to expand, so their primary opens the menu; a loose file has no uninstall, so Delete
-  does nothing on it. A failed `packages.list` shows **Retry**. **pi built-in** is one row per built-in
-  with its `builtin:<name>` key as visible text. The group's one-line description says the switch affects ThinkRail chats only (the pi CLI
-  still loads the package — `disabledPackages` is a ThinkRail setting). The switch is the only state
-  control; it renders the host's `enabled` (closed over pi's package equivalence) and writes
-  `settings.update { disabledPackages }` — on removes every key in the row's `switchKeys`, off adds its
-  `identity` (`nextDisabledPackages`); an off row dims
-  its text and chips; a user declaration the repository shadows says so under its provenance line, and a
-  row the host marks `supersededBy` says "Replaced by {extension} while it is on." there
-  (`package-superseded`, the extension named by its web `title` when it has one), so a package a
-  ThinkRail extension leaves out of chats never reads as merely enabled. There is no status column and no "installing" row. A declaration with no install
-  on disk (`installedPath` absent) is a **Not installed** row: a warning tag, the source and one hint
-  line ("pi retries when a chat starts; remove it if that keeps failing"), no switch, no expand, a menu
-  with Remove only. The one row-level problem of an installed package is an extension that failed to
-  load — one attention line, `Failed to load: <pi's error>` → **Open folder**. Expanding a row lists its
-  extensions, skills and prompts **read-only** (a resource pi's settings switch off says "off in pi
-  settings"; the package switch is the only control — in-package toggles are deferred until pi exposes
-  an API, see [[submodule-server-agent-packages]]) plus Open folder and Remove…; themes are never shown. A **loose file** row (`LooseRow`:
-  `<agentDir>/extensions/*`, `.pi/extensions/*`, explicit `extensions[]` entries) is the file name with a
-  `local file` tag, its path, chips, a switch and Open folder — no Update or Remove, since ThinkRail did
-  not install it. **pi built-in** lists the two built-ins the host runs (MCP client, Tool search) with a
-  switch each, written as `±builtin:<name>` in the **scope the catalog reports** (a repository entry
-  overrides the user file in pi, so flipping a project-decided row writes `.pi/settings.json`); the
-  group's description names the settings file that decides. Every
-  row action — switch, resource toggle, Update, Open folder, Remove — carries `{ source, scope,
-  workspaceId? }` and a `rowKey` the page keys busy and error state on (an error renders inline on the
-  row, never a toast; the bundled group's switch keeps its older toast); Remove goes through
-  `ConfirmDialog`; Update and Remove run with a ten-minute `timeoutMs`. Updates are checked once on mount
-  (`packages.checkUpdates`, cached by the host) and on **Check for updates** (`force: true`); **Update
-  all** sends the flagged rows as **one** `packages.update` request and marks them busy together. An empty
-  list says so (installing is the Packages row's); an untrusted project shows one info notice; a failed
-  list renders `packages-failed`. The **`InstallPackageDialog`** (`InstallPackageDialog.tsx`; its `InstallPackageBody` is
-  props-driven so each step renders without a portal, `installStepHeader` supplies the Radix title per
-  step) is source (an info icon beside the label opens a tooltip listing what can be pasted — gallery
-  or npm link, `pi install` line, npm name, git URL, local folder — in place of a permanent hint; there
-  is no trust warning in the dialog, the list's untrusted notice and pi's own trust prompt cover it) → scope
-  (a cheap kit `SettingsChoice`, `install-package-scope-user` / `-project`: **Global** / **This repository
-  only**; there is no per-workspace choice, a
-  package is on wherever its declaration loads) → one confirm → **Installing…** (indeterminate, no
-  progress log, no Cancel — pi has none) → **Installed** (name · version · description, chips for every
-  tool / command / skill / prompt it added, and one line: "Installed globally — new chats have it now;
-  open chats pick it up when idle"; no switch here — the row in the list is the only state control) or
-  **Failed** (`installFailureText`: for `PACKAGE_NOT_FOUND`, `PACKAGE_REGISTRY_UNREACHABLE` and
-  `PACKAGE_INSTALL_FAILED` one plain sentence — npm found no such package or dependency / the registry
-  could not be reached / the install stopped with an error — with the host's raw text, npm's own output
-  included, behind a closed **Details** toggle; for any other code the host's message as it is;
-  "Nothing was added to your settings" only for the codes the host raises before it writes
-  (`installFailureOutcome`), "It may have been added anyway — check the list" for any other error, Back /
-  Retry; a `RequestTimeoutError` instead says to check the list, since the install may still complete). A package that installs but contributes nothing loadable
-  is a success with an empty chip list — it has a row, so it can be removed. The field is forgiving: `parsePiPackageInput`
-  ([[module-contracts]]) turns a pi.dev or npmjs.com package link, a pasted `pi install …` line and a
-  bare `@scope/name[@version]` into the `npm:` source pi accepts for the echo and the display name; a
-  pasted `-l` selects the repository scope when it is available. The request carries the raw text and
-  the host applies the same function (plus its folder-first rule for a bare name), so what the echo
-  says is what installs.
-  `describeSource` is a light client-side echo only — the host validates; **This repository only** is
-  offered only with an active workspace whose project is pi-trusted,
-  with the reason shown otherwise, and the hints show the real settings paths from the catalog. Disabling
-  never unregisters a tool renderer ([[submodule-web-extensions]]), so past transcripts still render.
+  `protocolVersion >= EXTENSION_CATALOG_PROTOCOL_VERSION`) answers "what do I have?" and "what else is
+  there?" on one page (user, 2026-12-08, direction A of the redesign: the page used to be six groups
+  organised by origin — built-in, ThinkRail extension, pi package, loose file — which made the user learn
+  that taxonomy before finding anything). Its header is the title, one sentence — what extensions are and
+  that changes reach open chats when their current turn ends; there is no dynamic notice about which chats
+  are pending — and the one **Add extension** button (`extensions-add`, the header's action row), which
+  selects the **Discover** tab (below); against a host without Discover it opens the install dialog itself
+  and carries catalog `install-package`. Under it an underlined **Installed / Discover**
+  tab row (`SettingsTabs`, `extensions-tabs`; Installed carries a count) splits the two jobs; the page keeps
+  a section-local view, `{ tab } | { detail: key } | { advanced: true }`, so a details view or Advanced is a
+  `SettingsPage` sub-view with a ‹ Extensions back row ([[submodule-web-settingskit]], *Blocks*) and Esc on
+  any of its rows returns to the list, focus landing on the row it was opened from.
 
-  **Installed ThinkRail extensions** (from `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`, v131) are the first rows of
-  the **Installed** list (`PiPackagesGroup`'s `extensionRows`: each a list row id `extension:<source>`, its
-  markup and its Delete; they also keep showing, as the list alone, while `packages.list` loads or fails), from
-  `selectInstalledExtensions` in host order; every extension row carries a **ThinkRail extension** tag and every
-  pi package row a **pi package** tag, so each row is marked with its kind. **`InstalledExtensionRow`**
-  (`InstalledExtensionRow.tsx`, props-driven) is a list row like a loose file's: its primary (nothing to expand)
-  opens its ⋯ menu and shows title · kind tag · source tag (`npm` / `git` / `local`, read from the declaration) ·
-  **Update available** (from `extensions.checkUpdates`) · one provenance line (package name · source ·
-  "<version> installed" · description) · what it brings (tool-name chips and a **Chat cards** mark when the
-  host lists a `web` half); its **switch** (Space on the row; `extension-toggle-<name>`, the same
-  `disabledExtensions` key as a built-in, by package name), then as its buttons the menu (**Update** — always:
-  a folder source reloads in place — and **Remove…**; Shift+F10) and its declared boolean settings' switches,
-  nested underneath with the descriptor's own
-  `title` / `description` (shown as is, never locale keys; disabled while the extension is off;
-  `extension-setting-<name>-<key>`; no Reset — Delete on the row is its Remove). Delete asks to remove it
-  through `ConfirmDialog` (`installed-extension-remove-confirm`: removing drops it for every project, and past
-  calls show as plain rows — the follower unloads its web half). No switch disables itself while a request is
-  in flight (the writes converge on the broadcast); Update and Remove wait. States, each with no switch where
-  it cannot work: **failed** — a "Failed to load" tag and the host's error verbatim with a fix-or-remove hint,
-  nothing listed as running; **incompatible** — a tag and a notice saying "Needs a newer ThinkRail" or "Built
-  for an older ThinkRail" (`extensionApiFit` over the entry's `api`; an unreadable `api` reads as needing a
-  newer app), the host's reason and an update hint; and a **web half that failed in this window**
-  (`useWebExtensionLoads`) — a warning that its cards could not load here: its tools still run and their
-  calls show as plain rows, but a tool that waits for an answer cannot be answered in this window until the
-  cards load (interactivity comes from the renderer registration, which failed), so it says to reload the
-  window or choose Update; the switch is kept. One sentence for every extension: the row cannot tell which
-  tools are interactive without the web half that failed. **Search** finds them as the pi packages are found (the catalog's `installed-packages`, whose
-  keywords name ThinkRail extensions too) and, beyond the static catalog, each installed extension and each
-  setting it declares by its own words: `SettingsDialog` injects `installedExtensionSearchEntries`
-  (`settingsSearch.ts`) from the store's catalog, jumping to the row (`installed-extension-<name>`) or to the
-  setting (`extension-setting-<name>-<key>`, landing on its row). **`useInstalledExtensions`**
-  (`useInstalledExtensions.ts`) owns every `extensions.*` and switch/setting request of these rows, keyed
-  `extension\0<source>` for busy and inline errors (never a toast), runs the update check on mount and with the
-  **Updates** row's Check for updates (its count and Update all include flagged extensions), joins **Update
-  all** (sequential `extensions.update`), and re-lists the store catalog after each mutation; its requests
-  outwait the transport's default (ten minutes for a mutation, two for the update check), since an npm or
-  git reinstall outlasts it, and the host still finishes a run the page stopped waiting for; the
-  `extensions.changed` push does the same for changes made elsewhere (the agent skill editing
-  `extensions.json`). The page's one statement that changes reach open chats when their current turn ends
-  covers extensions too.
+  **One derivation.** `extensionsModel.ts` (pure, unit-tested) merges the host's built-in catalog entries
+  (`selectBuiltinExtensions`), the **web-only** entries the host catalog lacks (`extensions`'
+  `webOnlyExtensions`: titled registry entries, today Hint mode), installed ThinkRail extensions
+  (`selectInstalledExtensions`) and `packages.list`'s pi packages into one list of `ExtensionItem`s, in that
+  order (host order; packages user scope first, then by name). Each item carries its **kind badge** —
+  **Built in** (host built-in or web-only), **Community** (an installed ThinkRail extension), **pi package**
+  — its title (a built-in's web half's translated `title`, `webExtensionTitle`, else the host's) and
+  description (a static `MessageKey` map for the bundled built-ins, else the host's copy), what it **adds**,
+  its **attention** state, its switch state and the actions its kind allows. No contract or server change:
+  every datum was already on the wire.
+  - **Adds** is derived only from what the host reports: its tools, `/command`s, a package's enabled skills
+    and prompts, **chat cards** (an installed extension with a `web` half, or a built-in whose web half
+    registers tool renderers — read from the web registry, no contract field) and **For you, not the agent**
+    for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
+    details view's. A package's tools and commands are what a chat's loader last recorded (the host never
+    runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
+    of a package that is on says so). A package a ThinkRail extension that is on replaces (`supersededBy`) adds
+    no tools or commands — host sessions leave its extensions out — so its row and details list only its
+    skills and prompts, its row says "Replaced by {extension} while it is on." under the Adds line, and its
+    details never claim that no chat has loaded it; nor do a `shadowed` user declaration's (chats load the
+    repository's), whose row says the repository's declaration takes precedence. Built-ins' skills are not counted: the catalog does not
+    list them (deferred).
+  - **Attention**, most severe first: an installed extension that **failed** to load (fix: Update) or is
+    **incompatible** (`extensionApiFit` over its `api`: "Needs a newer ThinkRail" / "Built for an older
+    ThinkRail"; fix: Update); a package **not installed** (declared, no `installedPath`; fix: Remove…) or one
+    whose extension **failed** to load (fix: Open folder); a **web half that failed** in this window
+    (`useWebExtensionLoads`; fix: Update); an **update available** (`packages.checkUpdates` /
+    `extensions.checkUpdates`; fix: Update). The list splits into **Needs attention** — those items, pinned
+    first, hidden when empty, each row carrying its fix button — and **All extensions**, the rest; an item is
+    in exactly one.
+  - **Switch and actions.** The switch of a built-in, web-only entry or installed extension is its name in
+    **`store.disabledExtensions`** (not the catalog's snapshot), written as the whole list through
+    `settings.update { disabledExtensions }` and converging on the broadcast (unknown names in the list are
+    carried through); a web-only entry's switch applies at once (the shell unmounts the extension), which its
+    own description says. A package's switch renders the host's `enabled` (closed over pi's package
+    equivalence) and writes `settings.update { disabledPackages }` — on removes every key in its
+    `switchKeys`, off adds its `identity` (`nextDisabledPackages`); it affects ThinkRail chats only (the pi CLI
+    still loads the package — `disabledPackages` is a ThinkRail setting), which its details view says. A
+    failed or incompatible extension and a package not on disk have no switch. Actions: a built-in none (it
+    can be switched off, not removed); an installed extension **Update** (always: a folder source reloads in
+    place) and **Remove…**; a package **Open folder** (when installed), **Remove…** and **Update** while the
+    last check flagged it.
+
+  **Installed tab.** An untrusted project shows one info notice; a toolbar row holds the search field
+  (`extensions-search`; narrows both groups by title, name, description and every tool id the catalog
+  records — also of a package that is off or replaced, so a row switched off while filtered by its tool stays
+  findable — "No extensions match
+  …"; Esc clears a query, then returns to the row), **Check for updates** (`packages-check-updates`, both
+  checks, `force: true`) and, while a check flagged a row the loaded catalogs list, **Update all**
+  (`packages-update-all`: the flagged packages as **one** `packages.update`, then the flagged extensions one
+  by one) — a check that lands before `packages.list` never offers an Update all with nothing to update;
+  the check's error shows under it as text. The toolbar wraps: the field keeps at least `min-w-160` and the
+  buttons move to the next line at narrow widths. There are no On/Off/Updates filter chips and no "Show more": the list shows everything
+  and search narrows it. Each group is a `SettingsList` (test ids `extensions-attention-list`,
+  `extensions-list`) under **one** focus-list key, `extensions`, with each row keyed by its item, so a
+  focused row that an update check or a failure moves between the groups keeps the focus (separate keys made
+  focus recovery treat it as removed and land on a neighbour, whose Space then toggled the wrong switch). Every
+  row is one **`ExtensionListRow`**, for every kind: a neutral icon tile (a Remix icon per built-in from a static map,
+  else one per kind — colour stays for problems), the title, its badge, an attention tag when it has one
+  (error colour for a failure, warning otherwise), one line — the problem in plain words for an attention
+  row, else its description, truncated — and the Adds line; its **primary** opens the details view (Enter),
+  its fix button and its **switch** (Space on the row; `extension-toggle-<name>`, a package's
+  `package-toggle`) are its buttons, and Delete asks to remove a removable row through `ConfirmDialog`
+  (`package-remove-confirm`, `installed-extension-remove-confirm`). A package's switch waits while its row's
+  request runs; an extension's never does (the writes converge on the broadcast). Under the list a row
+  links to **Advanced** (`extensions-advanced-link`, with the number of hand-added files) while the host lists
+  packages. The catalog's `bundled-extensions` and `installed-packages` entries land on the list and clear
+  its search field (`jumpClearsFilter`), so a query that hides every row never leaves the jump without a
+  row to focus; a failed
+  catalog read shows **Retry** (`extensions-retry`: re-lists and shows its busy state until the reply lands),
+  a failed `packages.list` its own **Retry** (`packages-retry`), and while either loads the rows it has so
+  far show above a skeleton.
+
+  **Details view** (`ExtensionDetails.tsx`, props-driven; `extension-details`) per item: its badge and
+  attention tags under the title; the attention in full with its fix (a failed extension's error verbatim
+  with "fix it and choose Update, or remove it"; the incompatible side, the host's reason and a hint; a
+  package's `Failed to load: <pi's error>`; the not-installed hint; the web-half warning — its tools still
+  run and their calls show as plain rows, but a tool that waits for an answer cannot be answered in this
+  window until the cards load, so reload the window or choose Update — one sentence for every extension,
+  since the row cannot tell which tools are interactive without the web half that failed); an **Enabled**
+  switch row (a switched-off built-in is Changed and its Reset turns it back on; a package's says it affects
+  ThinkRail chats only, that the repository's declaration takes precedence when it is `shadowed`, and
+  "Replaced by {extension} while it is on." when the host marks it `supersededBy`); **What it does**; **What
+  it adds**, each kind with a one-line meaning (agent tools: things the agent can do on its own; commands;
+  skills; prompts; chat cards; for you, not the agent) and its ids beside it — the host reports no human tool
+  names; its declared **Settings** as switch rows with Reset to the declared default, valued from
+  **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
+  through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
+  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
+  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
+  while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
+  registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi
+  settings"; the package switch is the only control — in-package toggles are deferred until pi exposes an
+  API, see [[submodule-server-agent-packages]]; themes are never shown); **About** — made by (ThinkRail for a
+  built-in), version ("Ships with the app"), source with its kind (`npm` / `git` / `local`), where it applies
+  (All projects, or This repository for a repository declaration) and a package's folder — and the row of
+  **Update / Open folder / Remove…** its kind allows, or "Built-in extensions can be switched off but not
+  removed." A details view whose item goes away (removed here or elsewhere) returns to the list, and when focus
+  fell out of the pane with it, focus lands on the list's first row. Names, sources and paths wrap. A row action's error renders inline in the view (and on the row),
+  never a toast; a built-in's switch and setting keep their older toast.
+
+  **Advanced** (`ExtensionsAdvanced.tsx`, `extensions-advanced`) holds only extension files added by hand —
+  `LooseRow`s (`<agentDir>/extensions/*`, `.pi/extensions/*`, explicit `extensions[]` entries): the file
+  name with a `local file` tag and its scope, its path, chips, its load error, **Open folder** and a switch
+  (`packages.setResourceEnabled`) — no Update or Remove, since ThinkRail did not install them, and no
+  primary, so Enter and Space work its switch. An empty list says so; it is catalog `extension-files`, and so
+  are its loading row (`extension-files-loading`, focusable, so a search jump lands while `packages.list` is
+  read; if it still has focus when the list arrives, focus moves onto the result) and its failed-read notice
+  with **Retry**. pi's
+  built-ins are not on this page: the MCP servers page's **Engine features** lists them; Skills from other
+  agents is the **Skills** section's (below).
+
+  **Discover tab** — community listings and **Install from a link…** — is described under **Discover**
+  below.
+
+  **Requests.** Every `packages.*` request and the row state live in the **`usePiPackages`** hook
+  (`usePiPackages.ts`), every `extensions.*` and switch/setting request of installed extensions in
+  **`useInstalledExtensions`** (`useInstalledExtensions.ts`); the page composes. Packages exist only while
+  `supportsPiPackages(protocolVersion)` holds — against an older host the page is the built-in list alone with
+  its former description, no Add extension, no Advanced and no package request — and list `packages.list`
+  for the active workspace (user scope alone without one, or for a chat without a project —
+  `selectActiveRepoWorkspaceId`) through **one** request path (`listPackages`, generation-guarded so a slow
+  older response never overwrites a newer one), re-run on mount, on a workspace change and on the store's
+  `packagesVersion` (the `packages.changed` push, which the host also sends after a package switch so a
+  re-enabled row regains its chips). The mount and workspace-change reads pass `force`, so the host rebuilds
+  its catalog: an extension file dropped into a scanned folder by hand changes nothing the host watches, and
+  a cached list would hide it for minutes. The update checks are guarded the same way: a check started later
+  (a workspace switch, a manual check, the re-check after an update) wins, and only the latest clears
+  "Checking…" or re-flags rows; they run once on mount (cached by the host) and on Check for updates. Every
+  package action — switch, resource toggle, Update, Open folder, Remove — carries `{ source, scope,
+  workspaceId? }` and a row key the page keys busy and error state on; installed extensions key theirs
+  `extension\0<source>`. Remove goes through `ConfirmDialog` (removing an extension drops it for every
+  project, and past calls show as plain rows — the follower unloads its web half); Update and Remove run with
+  a ten-minute `timeoutMs`, and the extension update check with two, since an npm or git reinstall outlasts
+  the transport's default and the host still finishes a run the page stopped waiting for. Each extension
+  mutation re-lists the store catalog; the `extensions.changed` push does the same for changes made elsewhere
+  (the agent skill editing `extensions.json`). The built-in catalog is read from the store's
+  `extensionCatalog` (every row of an older host, `kind: "builtin"` from v131); `transport`'s
+  `refreshExtensionCatalog` re-lists on each mount and each welcome while the page is open, so an older host
+  or a page opened while disconnected still lands its rows.
+
+  **Search** lands on the page through the jump context (`useSettingsJump`; `jumpView` in the model, the
+  `SettingsDisclosure` pattern): `installed-extension-<name>` (each installed extension, injected by
+  `SettingsDialog` as `installedExtensionSearchEntries` from the store's catalog) and
+  `extension-setting-<name>-<key>` (each setting it declares) open that details view first and land on it,
+  `rich-previews` opens Ask user question's details, `extension-browse` and `install-package` select Discover (the latter landing on its footer), `extension-files`
+  opens Advanced, and the list's own entries select Installed. A jump that arrives before its item has
+  loaded applies when the item appears.
+
+  **Discover** (`ExtensionBrowse.tsx`, props-driven; `useExtensionBrowse.ts` owns the request; catalog
+  `extension-browse`) is the **Discover** tab, shown from `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132); without
+  it the page has no tab row (user, 2026-12-08, direction A: Discover is where things are added, so the
+  header's **Add extension** selects it rather than opening a dialog). The host fetches the catalog
+  (`extensions.browse`, [[submodule-server-extension-catalog]]); the browser never contacts thinkrail.ai. The
+  hook reads on mount and again, from the host's cache, whenever the store catalog changes (so the
+  **Installed** marks follow installs and removals); **Retry** forces a refetch; the latest read wins. Its own
+  30 s request bound only catches a host that stopped answering: the host's fetch has a shorter timeout of
+  its own. From the top:
+  - **One safety note** (`extension-browse-trust`, an info notice, not a walk row): community extensions
+    aren't reviewed and each runs code on your computer — said once here instead of in every listing.
+  - A **search** row (`extension-browse-search`; Enter enters the field, ↓ leaves it for the listings, Esc
+    clears a query and then returns to the row) narrows by title, name, description and author ("No
+    extensions match …"), over one `SettingsList` (`extension-browse`) of listing rows in **one column**
+    (user, 2026-12-09: a two-column grid was rejected because ↑/↓ must keep walking rows as everywhere in
+    Settings).
+  - A **listing** shows, as plain text: a neutral icon tile (the community puzzle; colour stays for
+    problems), title, "by <author> · v<version>", description, and an "Adds agent features · chat cards" line
+    from `halves` that claims only what a half's presence guarantees: a server half may add tools, skills or
+    settings — or none — so it reads "agent features", never "agent tools"; an installed web half contributes
+    only tool cards, so it reads "chat cards". Its buttons, in
+    the row's → walk, are npm ↗, Source ↗ (the repository) and **Install**, which opens the install dialog's
+    confirm step with the listing's `npm:<name>`; an installed listing shows an **✓ Installed** mark instead,
+    and an incompatible one (`extensionApiFit`) its tag and reason in place of the Adds line, with Install
+    **disabled**. A listing has no primary. Rejected: a content-wide primary that also opened the dialog (a
+    second tab stop and click target for the same action as Install), and Install as the primary (the walk
+    keeps a primary out of → / ←, so the button would be unreachable by arrows). The icon and text stay one
+    unit and the action group wraps below them when the row runs out of room (and the incompatible tag
+    shrinks with the column), so Install is reachable at 320 px without scrolling sideways — still one walk
+    row (pinned by `e2e/extension-browse.spec.ts`). No preview image: an
+    author-chosen image URL would expose every user's IP to its host, so Discover never reads a listing's
+    `image` and no catalog entry makes the app request another origin (pinned by
+    `e2e/extension-browse.spec.ts`).
+  - An empty catalog is a row linking to the authoring guide; an unreachable, offline or invalid catalog —
+    or a host that does not answer — is a notice row saying it cannot reach the catalog, that installed
+    extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  - A **footer** row (`extension-browse-footer`, catalog `install-package`), present in every state above,
+    so installing by source never depends on the catalog (offline, a local folder still installs; npm and
+    git sources answer `PACKAGE_OFFLINE`): "Have a link, an npm name or a folder?" **Install from a
+    link…** (`packages-install`, opens the install dialog at its source step), and visible links to **All
+    ThinkRail extensions** (`https://thinkrail.ai/extensions/`), the **pi package gallery**
+    (`https://pi.dev/packages`) — user, 2026-12-09: both websites must stay reachable — and **Build your
+    own** (the authoring guide).
+
+  **Install dialog.** The **`InstallPackageDialog`** (`InstallPackageDialog.tsx`; its `InstallPackageBody` is
+  props-driven so each step renders without a portal, `installStepHeader` supplies the Radix title per
+  step) speaks in the page's words. Its **source** step, "Install from a link" (an info icon beside the
+  label opens a tooltip listing what can be pasted — gallery or npm link, `pi install` line, npm name, git
+  URL, local folder — in place of a permanent hint; there is no trust warning in this step, the list's
+  untrusted notice and pi's own trust prompt cover it), keeps the **pi package gallery** link in its footer
+  (plus the ThinkRail extensions website, `showcaseLink`, only where the footer above does not exist and
+  the host installs ThinkRail extensions — `INSTALLED_EXTENSIONS_PROTOCOL_VERSION` (v131) without
+  `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132); an older host installs pi packages only, so it links pi's
+  gallery alone), then asks **Where should it work?** (a cheap kit `SettingsChoice` in the `list` layout,
+  which grows with a long project name where the fixed-height segmented control clipped it,
+  `install-package-scope-user` / `-project`: **All my projects** / **Only <project>** — the active repo
+  workspace's project name, "Only this project" without one; there is no per-workspace choice, a package is
+  on wherever its declaration loads) → **Installing…** (indeterminate, no progress log, no Cancel — pi has
+  none) → **Done**, titled "<name> is ready" with "New chats have it now. Open chats get it after their
+  current reply." (the kind line, chips for every tool / command / skill / prompt it added, and for a
+  package one line: "Works in all your projects." / "Works only in <project>."; no switch here — the row
+  in the list is the only state control) or **Failed** (`installFailureText`: for `PACKAGE_NOT_FOUND`,
+  `PACKAGE_REGISTRY_UNREACHABLE` and `PACKAGE_INSTALL_FAILED` one plain sentence — npm found no such package
+  or dependency / the registry could not be reached / the install stopped with an error — with the host's
+  raw text, npm's own output included, behind a closed **Details** toggle; for any other code the host's
+  message as it is; "Nothing was added to your settings" only for the codes the host raises before it
+  writes (`installFailureOutcome`), "It may have been added anyway — check the list" for any other error,
+  Back / Retry; a `RequestTimeoutError` instead says to check the list, since the install may still
+  complete). A package that installs but contributes nothing loadable is a success with an empty chip
+  list — it has a row, so it can be removed. The field is forgiving: `parsePiPackageInput`
+  ([[module-contracts]]) turns a pi.dev or npmjs.com package link, a pasted `pi install …` line and a bare
+  `@scope/name[@version]` into the `npm:` source pi accepts for the echo and the display name; a pasted
+  `-l` selects the project scope when it is available. The request carries the raw text and the host
+  applies the same function (plus its folder-first rule for a bare name), so what the echo says is what
+  installs. `describeSource` is a light client-side echo only — the host validates; **Only <project>** is
+  offered only with an active workspace whose project is pi-trusted, with the reason shown otherwise, and
+  the hints show the real settings paths from the catalog. Disabling never unregisters a tool renderer
+  ([[submodule-web-extensions]]), so past transcripts still render. Installing leaves the page on the tab
+  it was opened from: Discover's listing turns **Installed**, and the new row is on the Installed tab.
 
   **The install dialog installs extensions too.** Its result step reads `PackageInstallResult`: the kind line
   (`install-package-kind`) says whether a ThinkRail extension or a pi package landed — decided by
-  `installed`, the attached `extension` entry feeding only the chips — and an extension shows its title ·
-  version, tool chips, **Chat cards** and its declared settings, with "open chats pick it up when their
-  current turn ends". An extension is always global: when **This repository only** was chosen and the host
-  answers `EXTENSION_SCOPE_UNSUPPORTED`, the dialog moves to a `scopeUnsupported` step explaining that and
-  offering **Install globally** (one click, re-submitted at user scope) or Back. A `preset` (`InstallPreset`:
-  source, title, version, author, description) opens the dialog at a **confirm** step — the source, the
-  catalog metadata, the trust statement and Install, with no scope choice — read on mount, so the page
-  remounts the dialog (`key`) per opening.
-
-  **Browse** (`ExtensionBrowse.tsx`, props-driven; `useExtensionBrowse.ts` owns the request; catalog
-  `extension-browse`) is a group shown from `EXTENSION_BROWSE_PROTOCOL_VERSION` (v132), after Installed. The
-  host fetches the catalog (`extensions.browse`, [[submodule-server-extension-catalog]]); the browser never
-  contacts thinkrail.ai. The hook reads on mount and again, from the host's cache, whenever the store catalog
-  changes (so the **Installed** marks follow installs and removals); **Retry** forces a refetch; the latest read
-  wins. Its own 30 s request bound only catches a host that stopped answering: the host's fetch has a shorter
-  timeout of its own. The group's description states plainly that listings are automatic and unreviewed and that an extension
-  runs code on this machine and in the app. A search field row (Enter enters the field, ↓ leaves it for the
-  listings, Esc clears a query and then returns to the row) narrows by title, name,
-  description and author ("No extensions match …") over one `SettingsList` (`extension-browse`) of listing
-  rows — no preview image: an author-chosen image URL would expose every user's IP to its host, so Browse
-  never reads a listing's `image` and no catalog entry makes the app request another origin (pinned by
-  `e2e/extension-browse.spec.ts`). A row shows, as plain text: title, version, **Agent tools** /
-  **Chat cards** from `halves`, package name · author, description, and an **Installed** mark or an
-  incompatible mark (`extensionApiFit`) with its reason. It has no primary; its buttons, in the row's →
-  walk, are the npm and repository links and **Install**, which opens the install dialog's confirm step
-  with the listing's `npm:<name>` (absent when the listing cannot be installed). Rejected: a content-wide
-  primary that also opened the dialog (a second tab stop and click target for the same action as
-  Install), and Install as the primary (the walk keeps a primary out of → / ←, so the button would be
-  unreachable by arrows). An empty catalog is a row linking to the
-  authoring guide (`https://thinkrail.ai/docs/build-an-extension/`); an unreachable, offline or invalid
-  catalog — or a host that does not answer — is a notice row saying it cannot reach the catalog, that
-  installed extensions keep working, with Retry as its button, while the rest of the page is unaffected.
+  `installed`, the attached `extension` entry feeding only the chips — and an extension shows its tool
+  chips, **Chat cards** and its declared settings. An extension is always global: when **Only <project>**
+  was chosen and the host answers `EXTENSION_SCOPE_UNSUPPORTED`, the dialog moves to a `scopeUnsupported`
+  step explaining that and offering **Install for all my projects** (one click, re-submitted at user scope)
+  or Back. A `preset` (`InstallPreset`: source, title, version, author, description, halves) opens the
+  dialog at a **confirm** step — "Install <title>?" with "by <author> · v<version>", the description, what
+  it adds in the same "Adds …" words as its listing, the source and the trust statement as a warning, then
+  Install, with no scope choice (a listing is a ThinkRail extension, always global) — read on mount, so the
+  page remounts the dialog (`key`) per opening.
+  **`SkillsSettings`** (the **Skills** section in Agent, right after Extensions; nav `settings-nav-skills`,
+  listed only at `protocolVersion >= OTHER_AGENT_SKILLS_PROTOCOL_VERSION`) holds the app-wide skill defaults:
+  today the one **Skills from other agents** row (`other-agent-skills-toggle`, catalog `other-agent-skills`)
+  over `store.otherAgentSkills`, writing `settings.update { otherAgentSkills }`, with no Reset (see the rules
+  above). Its description says that a project's own choices in a chat's Skills dialog win over it. It moved
+  off the Extensions page (user, 2026-12-08: not an extension, so nobody looked for it there).
   **`EnvironmentSettings`** (the **Environment** section, nav `settings-nav-environment`, listed only at
   `protocolVersion >= HOST_ENVIRONMENT_PROTOCOL_VERSION`) edits the stored host environment
   ([[submodule-server-environment]]) as a `SettingsPage`: a **Pi configuration** group (scope tag *This
@@ -1913,7 +2063,7 @@ a project picker, the prompt hero, and the reused
   live in `panels/environmentDraft.ts`; the props-driven `EnvironmentForm` is what tests render. No folder
   picker: `dialog.selectDirectory` is the project-setup picker and records setup analytics.
   `ProvidersSettings`/`McpSettings`/`AppearanceSettings`/`LineWidthControl`/`ChatSettings`/`SubagentsSettings`/`TemplatesSettings`/
-  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`EnvironmentSettings`, the onboarding
+  `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`SkillsSettings`/`EnvironmentSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /
   **`SurveyWindow`** are the panels-owned **integration pieces** (store + transport).
   `SettingsDialog` receives the Layout and Keyboard sections, the optional Updates section and the
@@ -1941,8 +2091,8 @@ a project picker, the prompt hero, and the reused
   `TodoAddRow` + `TodoRows` the chat view relies on (`apps/web/src/chat/TodoList.tsx`), so visual
   changes to one surface land on the other. `data-testid="plan-rail-pane"` on its outer div
   (distinct from the center-tab `plan-pane`) so e2e can address either surface unambiguously. The
-  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` and shows that
-  chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
+  rail picks the workspace's currently-active chat via `selectRailPlanSessionId` (an active resource
+  tab's chat first, so its preview never switches the rails to another chat) and shows that chat's TODOs; when the workspace has no chat tab at all, the `plan-rail-empty` placeholder invites
   "Open a chat to see its plan here." The `todo-open-plan` button inside `TodoAddRow` opens the
   document-scale **center-tab Plan** (`openPlan` → `openDoc({kind:"plan", ...})`); the rail is the
   always-on glance surface, the center-tab Plan is the deep-review surface (`PlanSessionLive`, PR
@@ -2086,7 +2236,7 @@ a project picker, the prompt hero, and the reused
   host-derived `review.reviewing` — the review runs as a hidden subagent, so there is no chat to open),
   the warning `Needs a fix · N` chip, or the
   primary-filled `Check it` button (`plan-start-review` — the standard **small** action button:
-  `h-6`/`tr-text-action`/`control-primary-bg`, the same size as `SendReviewButton`, not an oversized
+  `h-6`/`tr-text-action`/`control-primary-bg`, size M, not an oversized
   `min-h-8` block) for an unsettled reviewable item. The two **status**
   readouts stay always visible (state, not an action); the **`Check it` action reveals on the
   row's hover / keyboard focus**, exactly like the ProjectTree kebab: `[@media(hover:hover)]:opacity-0`
@@ -2818,11 +2968,13 @@ own section. The kebab menu (`plan-menu`, a
   back (measured with a `ResizeObserver`, refolded from scratch when the actions or the current view
   change) — a fixed breakpoint cannot, because the actions come and go.
   **Outputs** answers *what did the agent hand me*, the literal shape of Claude's Outputs list: the live
-  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders,
-  counts or marks; a row is a 16px type icon, the display name and the type (`outputFileLabel`: a known
+  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders
+  or marks; a row is a pane row ([[web-spacing]] § Row families) with a 14px type icon, the display name
+  and the type (`outputFileLabel`: a known
   type drops its extension and reads `_` as a space, anything else keeps its name and reads "File"), the
   folder appearing only when that name and type repeat (`artifactsModel.outputEntries`); the name is muted
-  until hovered or open. The heading "Outputs" is the panel's stronger section title, without a count.
+  until hovered or open. The heading is the shared pane section heading, "OUTPUTS · N" with the published
+  count (2026-12-14, one heading style for every list group; it was a stronger title without a count).
   Rows keep the shared menu, open gestures, inline rename, hover title (path and change time) and focus
   markup; a deleted output leaves the list (List and Tree keep it with Restore). With none published it
   reads "No outputs yet" and offers **Show all N files**, which switches to List; an extension panel's
@@ -2852,8 +3004,7 @@ own section. The kebab menu (`plan-menu`, a
   picked, shown or linked; an unmarked document is a working file — — results grouped by their folder, nested under
   the nearest folder that holds results itself (sibling groups with no common result folder share one
   for their top folder), collapsed and newest first, each group row reading "N results · M groups"; a
-  working file folds under the nearest group as one soft-primary **"N working files"** chip (the chat
-  divider's chip, a tree toggle) that expands a Tree of them relative to the group, and working files of no
+  working file folds under the nearest group as one **"N working files"** chip (a `ghost s` tree toggle) that expands a Tree of them relative to the group, and working files of no
   group sit under one chip at the bottom. A result row is the Tree's file row (`ArtifactFileRow`) whose
   hover title says why it counts (picked, shown in the chat, linked in the reply, a document) and whose
   user's pick carries a ★ picked badge and an accent stripe. Grouping lives on the web because it depends
@@ -2902,24 +3053,24 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that
   only reveals a tool therefore needs no fabricated path or fixed-right-panel assumption.
-  `ChangesPanel` watches `changesRequest` (set by a chat turn-divider's "files changed" chip),
+  `ChangesPanel` watches `changesRequest` (set by a row of a chat turn-divider's "files changed" list),
   **highlights** the requested file's row (resolved with `matchesWorktreePath` against `git.status`) **and
   opens the review tab at that file** in the destination center group's **preview slot** (a request with
   `path: null` opens the tab without a reveal and without waiting for the panel's own `git.status`, so a
   just-mounted panel's fallback off a pruned turn cannot redirect it; a request carrying a scope opens that
   scope's tab) — the
-  chip/list-row click *is* the user's explicit ask to see
-  that change, so stopping at a highlight read as broken, and following a chip is browsing, same as clicking
-  the row it points at, so it reuses the slot rather than accumulating a kept tab per chip. A path no longer
+  list-row click *is* the user's explicit ask to see
+  that change, so stopping at a highlight read as broken, and following a divider row is browsing, same as
+  clicking the Changes row it points at, so it reuses the slot rather than accumulating a kept tab per row. A path no longer
   in the current diff (a round from days ago) degrades to highlight-only: there is no diff to show. **So does
   a deep link the user has already navigated past** — this open is the one that *cannot* mark its own
-  navigation when it happens, because the path is only resolvable once `git.status` lands and the chip is
-  normally what reveals this view (a fresh mount, a full round trip). The destination group id and local
+  navigation when it happens, because the path is only resolvable once `git.status` lands and the divider
+  link may be what mounts this view (a fresh mount, a full round trip). The destination group id and local
   navigation clock stamped at the click are what it compares against, so a tab the user picked while
   the list was loading is the later navigation and keeps focus. The
   intent is **consumed** (`clearChangesRequest`) once handled — it opens a center resource, so a git-status
-  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (the "N specs"
-  chip) and **opens the rendered spec**, likewise in the destination group's preview slot
+  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (a row of the
+  "N specs" list) and **opens the rendered spec**, likewise in the destination group's preview slot
   (`openFileInTab`, which canonicalizes the reported path — pi may report it absolute or `./`-prefixed — to
   the worktree-relative **tab identity**, so a deep link can never open a second tab for a file already open
   under its relative path; that lives in the choke point, not in each caller, and it means a spec created
@@ -2931,8 +3082,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   replaying it on a remount or a graph refetch would yank the user's tab back mid-edit. Two intents, two
   effects: a spec chip must never land in the git-derived Changes view, which structurally cannot show a
   gitignored `.thinkrail/context/` scratch spec — the empty-Changes bug that motivated the split.
-  Both intents carry **exactly one path**: a round that wrote several artifacts resolves the ambiguity in the
-  chat (the chip expands into a list there — see chat/SPEC.md), so no panel ever has to mark a *set*. That is
+  Both intents carry **exactly one path**: a divider chip only expands the round's list in the chat and
+  reveals its tool without focusing it (`focus: false`), even for one artifact, and a row of that list sets
+  the intent (see chat/SPEC.md), so no panel ever has to mark a *set*. That is
   deliberate — a second, round-scoped marking vocabulary over these workspace-scoped trees would reintroduce
   the two-rows-read-as-selected ambiguity the single-selection rule above exists to prevent.
 - **The diff scope is chosen in the Changes header, and enters the tab's identity.** Two header controls say
@@ -3033,8 +3185,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   no view state — only One-file and bounded renderers own a scroller; `changesView` defaults to **Tree**, and a
   file row is `change-item` in both views because it is the same thing. When the shown file leaves the
   scope (reverted, or the agent removed its change), One-file mode stays at that position rather than
-  jumping back to the first file. The list ends in a measured tail the height of the viewport so the last file can
-  be scrolled to the top and become active, as on GitHub. The scroll-spy never auto-reveals the Review
+  jumping back to the first file. The list ends in a measured tail — the viewport less one section header — so even a
+  collapsed last file can be scrolled to the top and become active, as on GitHub. The header height and the
+  scroll-spy's activation edge (half a header below the top) read the live `--panel-header-row-height`,
+  and the tail is re-measured when the density changes ([[web-spacing]]); a fixed 32px once left a
+  collapsed last file short of the edge at the 28px header, so V marked the file above it. The scroll-spy never auto-reveals the Review
   tool: `selectActiveReviewedPath` deliberately ignores the review tab, because a reveal fired by
   scrolling would replace the Changes navigator in its shared side group mid-read.
   **Hunk triage is an overlay on the same tab, not a second mutation model.** In a mutable scope every

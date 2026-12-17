@@ -1,5 +1,5 @@
 import type { ContextUsage, SessionStats } from "@thinkrail/contracts";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/locales/react";
 
 export function formatTokens(count: number): string {
 	if (count < 1_000) return count.toString();
@@ -45,59 +45,4 @@ export function contextPart(usage: ContextUsage): { bar: string; text: string } 
 				? `?/${contextWindow}`
 				: `${usage.percent.toFixed(1)}%/${contextWindow}`,
 	};
-}
-
-export function SessionStatsBar({
-	stats,
-	onOpenContext,
-}: {
-	stats: SessionStats | null;
-	onOpenContext?: (() => void) | undefined;
-}) {
-	const t = useT();
-	if (!stats) return null;
-	const parts = usageParts(stats);
-	const context = stats.contextUsage ? contextPart(stats.contextUsage) : null;
-	if (parts.length === 0 && !context) return null;
-
-	return (
-		<div
-			data-testid="session-stats"
-			className="flex min-w-0 flex-nowrap items-center justify-end gap-x-4 overflow-hidden text-text-muted tr-text-metadata"
-			title={t("chat.stats.usageLegend")}
-		>
-			{parts.map((part, index) => (
-				<span key={part} className="flex items-center gap-4 whitespace-nowrap">
-					{index > 0 ? <span aria-hidden="true">·</span> : null}
-					{part}
-				</span>
-			))}
-			{context ? (
-				<span className="flex items-center gap-4 whitespace-nowrap">
-					{parts.length > 0 ? <span aria-hidden="true">·</span> : null}
-					{onOpenContext ? (
-						<button
-							type="button"
-							data-testid="session-stats-context"
-							title={t("chat.stats.openContext")}
-							onClick={onOpenContext}
-							className="flex items-center gap-4 rounded-sm hover:text-text-default focus-visible:focus-ring"
-						>
-							<span aria-hidden="true" className="text-primary">
-								{context.bar}
-							</span>
-							{context.text}
-						</button>
-					) : (
-						<span className="flex items-center gap-4" title={t("chat.stats.contextUsed")}>
-							<span aria-hidden="true" className="text-primary">
-								{context.bar}
-							</span>
-							{context.text}
-						</span>
-					)}
-				</span>
-			) : null}
-		</div>
-	);
 }

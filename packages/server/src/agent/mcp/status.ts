@@ -5,6 +5,7 @@ export const MCP_ATTENTION_PREFIX = "MCP servers need attention:";
 const NO_SERVERS_PREFIX = "No MCP servers configured.";
 const EXPOSURE_SUFFIX = / \((codemode|deferred|direct|hidden)\)$/;
 const SERVER_LINE = /^([A-Za-z0-9_-]+): (.*)$/;
+const DEMOTED_TOOLS_SUFFIX = " only reachable from codemode (parameter names providers reject)";
 
 export interface ParsedMcpServerStatus {
 	state: McpServerState;
@@ -15,6 +16,7 @@ export interface ParsedMcpServerStatus {
 export interface ParsedMcpStatus {
 	servers: Map<string, ParsedMcpServerStatus>;
 	configErrors: string[];
+	warnings?: string[];
 }
 
 function stateOf(text: string): Omit<ParsedMcpServerStatus, "detail"> {
@@ -68,19 +70,23 @@ export function parseMcpAttentionNotice(text: string): ParsedMcpStatus | null {
 	if (!text.startsWith(MCP_ATTENTION_PREFIX)) return null;
 	const servers = new Map<string, ParsedMcpServerStatus>();
 	const configErrors: string[] = [];
+	const warnings: string[] = [];
 	for (const raw of text.slice(MCP_ATTENTION_PREFIX.length).split("\n")) {
 		const line = raw.trim();
 		if (!line || line.startsWith("Run /mcp")) continue;
+		const match = SERVER_LINE.exec(line);
+		if (match?.[1] && match[2]?.endsWith(DEMOTED_TOOLS_SUFFIX)) {
+			warnings.push(redactMcpText(line));
+			continue;
+		}
 		if (line.startsWith("config: ")) {
 			configErrors.push(redactMcpText(line.slice("config: ".length)));
 			continue;
 		}
-		const match = SERVER_LINE.exec(line);
-		if (match?.[1] && match[2] !== undefined) {
-			servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
-		}
+		if (!match?.[1] || match[2] === undefined) continue;
+		servers.set(match[1], { ...stateOf(match[2]), detail: redactMcpText(line) });
 	}
-	return { servers, configErrors };
+	return warnings.length > 0 ? { servers, configErrors, warnings } : { servers, configErrors };
 }
 
 export function deriveMcpServerStatuses(options: {

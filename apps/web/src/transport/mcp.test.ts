@@ -11,9 +11,11 @@ import {
 import { useAppStore } from "../store";
 import {
 	MCP_STARTING_POLL_MS,
+	type McpChatReloadDeps,
 	type McpWatchDeps,
 	requestMcpList,
 	requestUserMcpList,
+	startMcpChatReloadWatch,
 	startMcpWorkspaceWatch,
 	supportsUserMcp,
 } from "./mcp";
@@ -121,6 +123,130 @@ test("a quiet workspace is read once, and a disposed watch reports nothing", asy
 	await late.settleRead();
 	expect(late.results).toEqual([]);
 	expect(late.timers).toHaveLength(0);
+});
+
+function reloadHarness(initialOwners: string[] = []) {
+	let owners = initialOwners;
+	let storeListener: () => void = () => {};
+	let resourcesListener: (sessionId: string) => void = () => {};
+	const timers: { run: () => void; ms: number; cleared: boolean }[] = [];
+	const reads: { resolve: () => void; reject: (error: Error) => void }[] = [];
+	const deps: McpChatReloadDeps = {
+		read: () =>
+			new Promise<void>((resolve, reject) => {
+				reads.push({ resolve, reject });
+			}),
+		owners: () => owners,
+		subscribeStore: (next) => {
+			storeListener = next;
+			return () => {
+				storeListener = () => {};
+			};
+		},
+		subscribeResources: (next) => {
+			resourcesListener = next;
+			return () => {
+				resourcesListener = () => {};
+			};
+		},
+		setTimer: (run, ms) => {
+			timers.push({ run, ms, cleared: false });
+			return timers.length as unknown as ReturnType<typeof setTimeout>;
+		},
+		clearTimer: (handle) => {
+			const timer = timers[(handle as unknown as number) - 1];
+			if (timer) timer.cleared = true;
+		},
+	};
+	const live = () => timers.filter((timer) => !timer.cleared);
+	return {
+		deps,
+		reads,
+		live,
+		setOwners: (next: string[]) => {
+			owners = next;
+			storeListener();
+		},
+		storeChanged: () => storeListener(),
+		resourcesChanged: (sessionId: string) => resourcesListener(sessionId),
+		settleRead: async (fail = false) => {
+			const read = reads.at(-1);
+			if (fail) read?.reject(new Error("offline"));
+			else read?.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		},
+		fire: () => {
+			const timer = timers.at(-1);
+			if (timer && !timer.cleared) {
+				timer.cleared = true;
+				timer.run();
+			}
+		},
+	};
+}
+
+async function spendReloadBudget(h: ReturnType<typeof reloadHarness>) {
+	for (let attempt = 0; attempt < MCP_STARTING_POLL_MS.length; attempt++) {
+		h.fire();
+		await h.settleRead(attempt % 2 === 1);
+	}
+	expect(h.reads).toHaveLength(MCP_STARTING_POLL_MS.length);
+	expect(h.live()).toHaveLength(0);
+}
+
+test("the chat-reload watch re-reads on the starting backoff, then stops", async () => {
+	const h = reloadHarness();
+	const stop = startMcpChatReloadWatch(h.deps);
+	expect(h.reads).toHaveLength(0);
+	expect(h.live().map((timer) => timer.ms)).toEqual(MCP_STARTING_POLL_MS.slice(0, 1));
+	await spendReloadBudget(h);
+	h.storeChanged();
+	expect(h.reads).toHaveLength(MCP_STARTING_POLL_MS.length);
+	stop();
+});
+
+test("a chat that starts owning MCP after the budget is spent re-reads at once and restarts the budget", async () => {
+	const h = reloadHarness(["owner"]);
+	const stop = startMcpChatReloadWatch(h.deps);
+	await spendReloadBudget(h);
+	h.setOwners(["owner", "reloaded"]);
+	expect(h.reads).toHaveLength(MCP_STARTING_POLL_MS.length + 1);
+	await h.settleRead();
+	expect(h.live().map((timer) => timer.ms)).toEqual(MCP_STARTING_POLL_MS.slice(0, 1));
+	stop();
+	expect(h.live()).toHaveLength(0);
+});
+
+test("a resource change of a chat without MCP re-reads; one of a chat holding MCP status does not", async () => {
+	const h = reloadHarness(["owner"]);
+	const stop = startMcpChatReloadWatch(h.deps);
+	await spendReloadBudget(h);
+	h.resourcesChanged("owner");
+	expect(h.reads).toHaveLength(MCP_STARTING_POLL_MS.length);
+	h.resourcesChanged("closed-without-mcp");
+	expect(h.reads).toHaveLength(MCP_STARTING_POLL_MS.length + 1);
+	stop();
+});
+
+test("a change during a read re-reads right after it, once, and a disposed watch ignores changes", async () => {
+	const h = reloadHarness();
+	const stop = startMcpChatReloadWatch(h.deps);
+	h.fire();
+	expect(h.reads).toHaveLength(1);
+	h.setOwners(["a"]);
+	h.resourcesChanged("b");
+	expect(h.reads).toHaveLength(1);
+	await h.settleRead();
+	expect(h.reads).toHaveLength(2);
+	await h.settleRead();
+	expect(h.reads).toHaveLength(2);
+	expect(h.live().map((timer) => timer.ms)).toEqual(MCP_STARTING_POLL_MS.slice(0, 1));
+	stop();
+	h.setOwners(["a", "c"]);
+	h.resourcesChanged("d");
+	expect(h.reads).toHaveLength(2);
+	expect(h.live()).toHaveLength(0);
 });
 
 const workspaceId = "mcp-ordering";
@@ -276,6 +402,58 @@ describe("MCP list request ordering", () => {
 		transport.at(1).resolve(updated);
 		expect(await mutation).toBe(updated);
 		expectInstalled(updated);
+	});
+
+	test("a fresh read queues behind a pending read instead of sharing its older result", async () => {
+		const pending = read();
+		const fresh = requestMcpList("mcp.list", { workspaceId }, { fresh: true });
+		expect(fresh).not.toBe(pending);
+		expect(read()).toBe(fresh);
+		expect(transport.requests).toHaveLength(1);
+		const old = listResult("old");
+		transport.at(0).resolve(old);
+		expect(await pending).toBe(old);
+		expect(transport.requests.map((request) => request.method)).toEqual(["mcp.list", "mcp.list"]);
+		const after = listResult("after");
+		transport.at(1).resolve(after);
+		expect(await fresh).toBe(after);
+		expectInstalled(after);
+	});
+
+	test("fresh reads share a read not yet sent, never one on the wire or one behind a mutation", async () => {
+		const fresh = () => requestMcpList("mcp.list", { workspaceId }, { fresh: true });
+		const onWire = read();
+		const first = fresh();
+		expect(fresh()).toBe(first);
+		expect(fresh()).toBe(first);
+		transport.at(0).resolve(listResult("old"));
+		await onWire;
+		expect(transport.requests).toHaveLength(2);
+		const afterSend = fresh();
+		expect(afterSend).not.toBe(first);
+		const mutation = remove();
+		const afterMutation = fresh();
+		expect(afterMutation).not.toBe(afterSend);
+		const sent = listResult("sent");
+		transport.at(1).resolve(sent);
+		expect(await first).toBe(sent);
+		const latest = listResult("latest");
+		transport.at(2).resolve(latest);
+		expect(await afterSend).toBe(latest);
+		const removed = listResult("removed");
+		transport.at(3).resolve(removed);
+		expect(await mutation).toBe(removed);
+		const final = listResult("final");
+		transport.at(4).resolve(final);
+		expect(await afterMutation).toBe(final);
+		expect(transport.requests.map((request) => request.method)).toEqual([
+			"mcp.list",
+			"mcp.list",
+			"mcp.list",
+			"mcp.remove",
+			"mcp.list",
+		]);
+		expectInstalled(final);
 	});
 
 	test("mutations are serialized and never coalesced, even with identical parameters", async () => {

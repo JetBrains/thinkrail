@@ -307,7 +307,7 @@ export function SubagentTab({
 									data-testid="subagent-failure"
 									disabled={!onShowChild}
 									onClick={() => onShowChild?.(run.childId, failure.eventId)}
-									className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
+									className="flex min-h-panel-row w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-6 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
 								>
 									<RiErrorWarningLine
 										aria-hidden
@@ -406,7 +406,7 @@ export function SubagentTab({
 										disabled={at < 0}
 										onClick={() => onSelect(at)}
 										className={cn(
-											"flex w-full min-w-0 items-center gap-4 rounded-sm border px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
+											"flex min-h-panel-row w-full min-w-0 items-center gap-4 rounded-sm border px-6 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
 											current
 												? "border-primary-muted bg-control-bg-selected"
 												: "border-border-default",

@@ -361,15 +361,20 @@ export function buildContextBreakdown(input: ContextBreakdownInput): ContextBrea
 	};
 }
 
-export function contextBreakdownOf(sessionId: string, session: AgentSession): ContextBreakdown {
-	const selected = session.model;
-	const model = session.routedModel?.model ?? selected;
+export function contextBreakdownOf(
+	sessionId: string,
+	session: AgentSession,
+	options?: { hideModel?: boolean },
+): ContextBreakdown {
+	const hideModel = options?.hideModel === true;
+	const selected = hideModel ? undefined : session.model;
+	const model = hideModel ? undefined : (session.routedModel?.model ?? selected);
 	const { enabled, reserveTokens } = session.settingsManager.getCompactionSettings(selected);
 	return buildContextBreakdown({
 		sessionId,
 		cwd: session.sessionManager.getCwd(),
 		messages: session.sessionManager.buildSessionProjection().messages,
-		usage: session.getContextUsage(),
+		usage: hideModel ? undefined : session.getContextUsage(),
 		model: model ? { provider: model.provider, id: model.id, name: model.name } : null,
 		compaction: { enabled, reserveTokens },
 		baseline: () => {

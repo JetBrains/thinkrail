@@ -230,7 +230,7 @@ function Matrix({
 								data-path={row.path}
 								data-rework={row.rework ? "true" : undefined}
 								className={cn(
-									"h-24 border-border-default border-b",
+									"h-panel-row border-border-default border-b",
 									row.path === selected && "bg-control-bg-selected",
 								)}
 							>
@@ -248,7 +248,7 @@ function Matrix({
 										tabIndex={row.path === active ? 0 : -1}
 										onClick={() => onSelect(row.path)}
 										className={cn(
-											"flex h-24 w-full min-w-0 items-center px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
+											"flex h-panel-row w-full min-w-0 items-center px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
 											row.path === selected && "bg-control-bg-selected",
 										)}
 									>

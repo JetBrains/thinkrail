@@ -387,7 +387,7 @@ describe("palette extension panel commands", () => {
 		});
 		const command = row("view.extension.insights.sessions", catalog);
 		expect(command).toMatchObject({
-			title: "Open Extensions & skills",
+			title: "Open Extensions",
 			subtitle: "View",
 			icon: RiBarChartBoxLine,
 		});

@@ -18,7 +18,6 @@ import {
 test("macOS hides the native strip, reserves its zone, and opts into dragging", () => {
 	expect(desktopWindowChrome("darwin")).toEqual({
 		titleBarStyle: "hiddenInset",
-		trafficLightOffset: { x: 0, y: 4 },
 		geometry: { insetLeft: 64, insetRight: 0 },
 		dragRegion: true,
 		windowControls: false,
@@ -28,7 +27,6 @@ test("macOS hides the native strip, reserves its zone, and opts into dragging", 
 test("Windows uses frameless web controls", () => {
 	expect(desktopWindowChrome("win32")).toEqual({
 		titleBarStyle: "hiddenInset",
-		trafficLightOffset: null,
 		geometry: { insetLeft: 0, insetRight: 138 },
 		dragRegion: true,
 		windowControls: true,
@@ -39,7 +37,6 @@ test("other platforms keep the default native chrome and do not drag", () => {
 	for (const platform of ["linux", "freebsd"] as const) {
 		expect(desktopWindowChrome(platform)).toEqual({
 			titleBarStyle: "default",
-			trafficLightOffset: null,
 			geometry: { insetLeft: 0, insetRight: 0 },
 			dragRegion: false,
 			windowControls: false,

@@ -421,7 +421,7 @@ export function TurnCard({
 						/>
 					))}
 					{steps.length > limit ? (
-						<li className="border-border-muted border-t py-4">
+						<li className="flex min-h-panel-row items-center border-border-muted border-t">
 							<button
 								type="button"
 								onClick={() => setLimit(limit + STEP_PAGE)}
@@ -435,7 +435,7 @@ export function TurnCard({
 						</li>
 					) : null}
 					{steps.length === 0 ? (
-						<li className="py-4 tr-text-metadata text-text-subtle">
+						<li className="flex min-h-panel-row items-center tr-text-metadata text-text-subtle">
 							{t("sessionInsights.turns.noSteps")}
 						</li>
 					) : null}

@@ -94,6 +94,7 @@ import {
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
+	RESOURCES_TOOL_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
@@ -101,6 +102,7 @@ import {
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
+	SESSION_REWIND_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
@@ -993,7 +995,19 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
+});
+
+test("the Resources layout tool is pinned to v147", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
+	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("conversation rewind is pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(SESSION_REWIND_PROTOCOL_VERSION).toBe(148);
+	expect(WS_METHODS.sessionRewindPoints).toBe("session.rewindPoints");
+	expect(WS_METHODS.sessionRewind).toBe("session.rewind");
 });

@@ -59,7 +59,7 @@ test("installer results become a plain cause, never the raw text as the headline
 	expect(failed("swapping", "AccessDenied").cause).toBe(
 		"Another program is using ThinkRail's install folder",
 	);
-	expect(failed("swapping", "AccessDenied").advice).toContain("JetBrains Central proxy");
+	expect(failed("swapping", "AccessDenied").advice).toContain("Air CLI proxy");
 	expect(failed("swapping", "FileBusy").cause).toBe(
 		"The installer couldn't replace ThinkRail's files",
 	);

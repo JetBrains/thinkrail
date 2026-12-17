@@ -106,10 +106,16 @@ export async function openChatInTab(
 		state.tabsByWorkspace[workspaceId]?.find(
 			(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
 		);
-	if (store.sessions[sessionId]) {
-		const tab = findTab(store);
-		if (tab) store.openTab(tab, "keep", true, options);
-		else store.reopenChat(workspaceId, sessionId, options);
+	const tab = findTab(store);
+	if (tab) {
+		store.openTab(tab, "keep", true, options);
+		return true;
+	}
+	if (
+		store.sessions[sessionId] &&
+		store.closedChatsByWorkspace[workspaceId]?.some((chat) => chat.sessionId === sessionId)
+	) {
+		store.reopenChat(workspaceId, sessionId, options);
 		if (findTab(useAppStore.getState())) return true;
 	}
 	store.beginChatStart(workspaceId);

@@ -10,6 +10,7 @@ import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import type { SessionAnalysis, SessionOverview } from "@thinkrail/pi-session-insights/core";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
@@ -22,12 +23,13 @@ import { DetailsSplit } from "../DetailsSplit";
 import { DetailsPanel } from "../details/DetailsPanel";
 import { formatClock, formatCount, formatDay, formatDuration, formatSpan } from "../format";
 import { keyLabels, PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE } from "../keys";
+import { usePanelRowHeight, useViewport } from "../rowHeight";
 import { type LoadedTrace, searchTrace } from "../session/api";
 import { BandMenu } from "./BandMenu";
 import { bandLabel } from "./bandCopy";
 import { type BandPick, bandSteps, pickIntervals, samePick } from "./bands";
 import { childEventId } from "./children";
-import { ROW_HEIGHT, rowInView, type ScrollAlign, scrollTarget } from "./frame";
+import { densityAnchor, revealRow, type ScrollAlign } from "./frame";
 import { type Flow, type GanttState, type GanttText, headerBands } from "./gantt";
 import { Legend } from "./Legend";
 import { useCanvasLook } from "./look";
@@ -55,8 +57,6 @@ import { eventTitle, TraceTree, type TreeRows } from "./TraceTree";
 const SEARCH_DEBOUNCE_MS = 250;
 const SEARCH_MIN_CHARS = 2;
 const ZOOM_STEP = 0.6;
-/** Frames a scroll to a row is retried while the list lays out (about a second). */
-const SCROLL_TRIES = 60;
 
 interface TimeWindow {
 	t0: number;
@@ -186,6 +186,9 @@ export function TraceExplorer({
 	const aim = useRef<ScrollAim | null>(
 		!reveal && saved?.top ? { id: saved.top, align: "start" } : { id: null, align: "center" },
 	);
+	const rowHeight = usePanelRowHeight();
+	const laidOut = useRef(rowHeight);
+	const viewport = useViewport(scroller);
 	const { palette, font } = useCanvasLook(root);
 
 	const start = trace.meta.start ?? 0;
@@ -275,6 +278,19 @@ export function TraceExplorer({
 		(at) => collapsed.hidden?.[at] === 1,
 	);
 	useEffect(() => {
+		const before = laidOut.current;
+		laidOut.current = rowHeight;
+		if (before === rowHeight || !scroller || aim.current) return;
+		const { scrollTop, height } = viewport.current;
+		const anchor = densityAnchor(rows.indexOf(selected), before, scrollTop, height);
+		let at = anchor.row;
+		while ((rows[at] ?? 0) < 0) at += 1;
+		const index = rows[at];
+		const id = index === undefined ? undefined : model.at(index)?.id;
+		if (id) aim.current = { id, align: anchor.align };
+	}, [model, rowHeight, rows, scroller, selected, viewport]);
+
+	useEffect(() => {
 		if (awaiting) return;
 		if (selectionFolded) {
 			const unfolded = unfoldFor(model, repeats, repeatOpen, selected, match);
@@ -299,31 +315,17 @@ export function TraceExplorer({
 			if (owed.id !== null && trace.complete) aim.current = null;
 			return;
 		}
-		let frame = 0;
-		let tries = 0;
-		let attempted = false;
-		const run = () => {
-			const box = scroller;
-			if (box && box.clientHeight > 0) {
-				if (attempted && rowInView(row, box.scrollTop, box.clientHeight)) {
-					aim.current = null;
-					return;
-				}
-				const align = attempted ? "center" : owed.align;
-				const top = scrollTarget(row, box.scrollTop, box.clientHeight, align);
-				if (top === null && !attempted && owed.align !== "start") {
-					aim.current = null;
-					return;
-				}
-				attempted = true;
-				if (top !== null) virtuoso.current?.scrollTo({ top });
-			}
-			tries += 1;
-			if (tries < SCROLL_TRIES) frame = requestAnimationFrame(run);
-			else aim.current = null;
-		};
-		run();
-		return () => cancelAnimationFrame(frame);
+		return revealRow({
+			scroller,
+			rows: rows.length,
+			row,
+			rowHeight,
+			align: owed.align,
+			scrollTo: (top) => virtuoso.current?.scrollTo({ top }),
+			onSettled: () => {
+				aim.current = null;
+			},
+		});
 	}, [
 		awaiting,
 		match,
@@ -331,6 +333,7 @@ export function TraceExplorer({
 		open,
 		repeatOpen,
 		repeats,
+		rowHeight,
 		rows,
 		selected,
 		selectionFolded,
@@ -345,14 +348,14 @@ export function TraceExplorer({
 	useEffect(() => {
 		if (!scroller || !memory) return;
 		const report = () => {
-			let at = Math.floor(scroller.scrollTop / ROW_HEIGHT);
+			let at = Math.floor(scroller.scrollTop / rowHeight);
 			while ((rows[at] ?? 0) < 0) at += 1;
 			const index = rows[at];
 			memory.onTop(index === undefined ? null : (model.at(index)?.id ?? null));
 		};
 		scroller.addEventListener("scroll", report, { passive: true });
 		return () => scroller.removeEventListener("scroll", report);
-	}, [memory, model, rows, scroller]);
+	}, [memory, model, rowHeight, rows, scroller]);
 
 	useEffect(() => {
 		const query = search.query.trim();
@@ -618,6 +621,7 @@ export function TraceExplorer({
 			pick,
 			keep: focus ? list.keep : null,
 			flows,
+			rowHeight,
 		}),
 		[
 			analysis,
@@ -630,6 +634,7 @@ export function TraceExplorer({
 			model,
 			open,
 			pick,
+			rowHeight,
 			rows,
 			scale,
 			selected,
@@ -685,7 +690,7 @@ export function TraceExplorer({
 							})
 						}
 						onKeyDown={onSearchKey}
-						className="h-24 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
+						className={inputClass("m", "min-w-0 flex-1")}
 					/>
 				</span>
 				{searching ? (
@@ -909,6 +914,7 @@ export function TraceExplorer({
 											view={treeView}
 											selected={selected}
 											hits={hits}
+											rowHeight={rowHeight}
 											virtuoso={virtuoso}
 											onScroller={setScroller}
 											onSelect={(index) => select(index, false)}

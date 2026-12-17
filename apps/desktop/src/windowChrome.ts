@@ -8,7 +8,6 @@ export type WindowChromeGeometry = Readonly<{
 
 export type WindowChromePolicy = Readonly<{
 	titleBarStyle: "default" | "hiddenInset";
-	trafficLightOffset: { x: number; y: number } | null;
 	geometry: WindowChromeGeometry;
 	dragRegion: boolean;
 	windowControls: boolean;
@@ -34,7 +33,6 @@ export function desktopWindowChrome(platform: NodeJS.Platform): WindowChromePoli
 	if (platform === "darwin") {
 		return {
 			titleBarStyle: "hiddenInset",
-			trafficLightOffset: { x: 0, y: 4 },
 			geometry: { insetLeft: 64, insetRight: 0 },
 			dragRegion: true,
 			windowControls: false,
@@ -43,7 +41,6 @@ export function desktopWindowChrome(platform: NodeJS.Platform): WindowChromePoli
 	if (platform === "win32") {
 		return {
 			titleBarStyle: "hiddenInset",
-			trafficLightOffset: null,
 			geometry: { insetLeft: 0, insetRight: 138 },
 			dragRegion: true,
 			windowControls: true,
@@ -51,7 +48,6 @@ export function desktopWindowChrome(platform: NodeJS.Platform): WindowChromePoli
 	}
 	return {
 		titleBarStyle: "default",
-		trafficLightOffset: null,
 		geometry: NO_INSETS,
 		dragRegion: false,
 		windowControls: false,

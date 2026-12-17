@@ -803,7 +803,7 @@ export function SessionView({
 				className="flex h-full min-h-0 flex-col"
 			>
 				{summary.kind === "loading" ? (
-					<div className="flex h-40 shrink-0 items-center gap-8 px-12">
+					<div className="flex h-panel-header-row shrink-0 items-center gap-8 px-12">
 						{lead}
 						<LoadingRegion
 							rows={1}
@@ -838,7 +838,9 @@ export function SessionView({
 					/>
 				) : (
 					<>
-						{lead ? <div className="flex h-40 shrink-0 items-center px-12">{lead}</div> : null}
+						{lead ? (
+							<div className="flex h-panel-header-row shrink-0 items-center px-12">{lead}</div>
+						) : null}
 						{summary.kind === "failed" ? (
 							<Failure
 								testId="session-insights-session-error"

@@ -23,7 +23,7 @@ import {
 	useAppStore,
 } from "../../store";
 import { projectInitial } from "./locationModel";
-import { PillChevron, pillClass, Segment } from "./Segment";
+import { pillClass, Segment } from "./Segment";
 
 export function ProjectSegment({ project, atHome }: { project: Project; atHome: boolean }) {
 	const t = useT();
@@ -54,9 +54,8 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 	};
 	return (
 		<Segment
-			caption={t("shell.location.project.caption")}
 			testid="scope-project-segment"
-			className="hidden max-w-[220px] shrink-[3] pl-0 sm:flex"
+			className="hidden max-w-[220px] shrink-[3] overflow-hidden sm:flex"
 		>
 			<DropdownMenu>
 				<DropdownMenuTrigger
@@ -73,7 +72,6 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 					<span data-testid="scope-project-name" className="truncate tr-title-section">
 						{name}
 					</span>
-					<PillChevron />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" data-testid="scope-project-menu">
 					<DropdownMenuLabel>{t("shell.location.project.menuTitle")}</DropdownMenuLabel>

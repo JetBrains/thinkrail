@@ -60,7 +60,7 @@ Durable decisions every feature follows; [[architecture]] carries the structure 
   pi's numbers stay the headline. Analysis derived from pi-recorded facts — subagent spend outside pi's
   own total, an estimate — is computed by the host, never the browser, and always labelled with its origin.
 - **The user's own tools and credentials.** Git, GitHub, and model access go through the user's `git`,
-  `gh`, `central` CLI, and pi's provider auth; ThinkRail keeps no accounts or tokens of its own.
+  `gh`, `air` (JetBrains Air) CLI, and pi's provider auth; ThinkRail keeps no accounts or tokens of its own.
 - **Trust is explicit.** What a cloned repository could inject into the agent — its committed skill
   aliases, pi's own project resources (`.pi/` settings, extensions, skills, prompts, subagent definitions),
   and MCP servers it defines — loads only after a per-project trust grant; a repo-defined MCP server also
@@ -179,7 +179,7 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   app (`about-thinkrail`) and running a post-wizard tune-up (`configuring-thinkrail`), reachable from
   Welcome and the command palette ([[submodule-server-agent]], [[submodule-web-panels]]).
 - **Providers** — in-app sign-in and API keys through pi's auth, JetBrains AI through the user's
-  `central` CLI, and the user's own OpenAI-compatible servers (a company gateway or a local model server)
+  `air` (JetBrains Air) CLI, and the user's own OpenAI-compatible servers (a company gateway or a local model server)
   added from Settings into pi's `models.json` ([[submodule-server-auth]], [[central-integration]],
   [[submodule-server-agent]]).
 - **Pi configuration** — the user's own pi config folder, or another one (a personal vs a work setup), plus
@@ -195,11 +195,11 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   [[module-ext-next-steps]]).
 - **Pi packages** — install a pi package by source (npm, git or a local folder) from Settings, for the
   user or for a repository, and see everything pi loads: each package's extensions, skills and prompts
-  with their tools, hand-dropped extension files, and pi's built-ins — switching any of them off in pi's
+  with their tools, hand-dropped extension files, and pi's built-ins (on the MCP servers page) — switching any of them off in pi's
   own settings format, a whole package through a ThinkRail setting. Changes reach open chats when their
   turn ends ([[submodule-server-agent-packages]], [[submodule-web-panels]]).
 - **ThinkRail extensions** — install an extension by npm name, git URL or folder from Settings, or from
-  the in-app Browse of the community catalog; it adds agent tools, skills, boolean settings, interactive
+  the in-app Discover tab of the community catalog; it adds agent tools, skills, boolean settings, interactive
   tools and its own chat cards, is installed for the user in every project, and is switched off or
   removed in Settings. Anyone can build and publish one with the extension SDK, and a published one is
   listed on thinkrail.ai/extensions automatically; asked to, the agent writes one and installs it itself
@@ -224,6 +224,8 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
   one choice per host, applied at once in every window, and a font missing on a device falls back to the
   bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
+- **Density** — one slider makes every list row, header strip and settings row denser or roomier in five
+  steps without touching text size; each client keeps its own choice ([[web-spacing]]).
 - **Brand** — ThinkRail green accent (bright on dark themes, deepened on light ones so it clears AA on
   both), a Darcula-family dark background, Orbitron for the brand display role, Geist and JetBrains Mono
   as the default UI and code faces ([[submodule-web-themes]], [[web-typography]]).

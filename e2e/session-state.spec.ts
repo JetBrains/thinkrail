@@ -1,6 +1,7 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import {
 	defaultWorkspaceRow,
@@ -305,15 +306,15 @@ test("an unread result clears only once its chat is seen at the latest edge of a
 	}
 });
 
-test("a result finished under the open Resources inspector clears only once the inspector closes", async ({
+test("a result clears with the Resources tool open beside the chat, which covers nothing", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
 	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: "inspector state receipt",
+		name: "resources tool receipt",
 		messages: [
-			{ role: "user", text: "Finish behind the inspector.", timestamp: BASE_TS + 120 },
-			{ role: "assistant", text: "Covered finished result.", timestamp: BASE_TS + 121 },
+			{ role: "user", text: "Finish beside the Resources tool.", timestamp: BASE_TS + 120 },
+			{ role: "assistant", text: "Visible finished result.", timestamp: BASE_TS + 121 },
 		],
 	});
 	const acknowledgements = recordAcknowledgements(page);
@@ -324,20 +325,82 @@ test("a result finished under the open Resources inspector clears only once the 
 
 		await setWindowFocus(page, false);
 		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, "inspector state receipt");
-		await expect(page.getByText("Covered finished result.", { exact: true })).toBeVisible();
-		await page.getByTestId("resources-trigger").click();
-		const inspector = page.getByTestId("resources-inspector");
-		await expect(inspector).toBeVisible();
-		await setWindowFocus(page, true);
+		await openPersistedChat(page, "resources tool receipt");
+		await expect(page.getByText("Visible finished result.", { exact: true })).toBeVisible();
+		await revealWorkbenchTool(page, "resources");
+		await expect(page.getByTestId("resources-pane")).toBeVisible();
 		await settleFrames(page);
 		expect(acknowledgements()).toBe(0);
-		await expectAttentionDot(workspace);
 
-		await inspector.getByTestId("resources-inspector-close").click();
-		await expect(inspector).toHaveCount(0);
+		await setWindowFocus(page, true);
 		await expect(workspace).not.toHaveAttribute("data-attention", /.+/);
 		expect(acknowledgements()).toBe(1);
+		await expect(page.getByTestId("resources-pane")).toBeVisible();
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
+test("a result under the floating Resources card clears only once the card closes", async ({
+	page,
+}) => {
+	let acknowledgements = 0;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if ("method" in frame && frame.method === "session.acknowledgeCompletion") acknowledgements++;
+			if ("method" in frame && frame.method === "session.resources") {
+				const scope = frame.params as WsParams<"session.resources">;
+				const result: SessionResources = {
+					...scope,
+					commands: [
+						{
+							id: "cmd-dev",
+							sessionId: scope.sessionId,
+							name: "dev",
+							command: "bun run dev",
+							status: "running",
+							startedAt: Date.now() - 60_000,
+						},
+					],
+					subagents: [],
+				};
+				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
+				return;
+			}
+			server.send(message);
+		});
+	});
+	await openFixtureProject(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "card state receipt",
+		messages: [
+			{ role: "user", text: "Finish under the Resources card.", timestamp: BASE_TS + 150 },
+			{ role: "assistant", text: "Card-covered finished result.", timestamp: BASE_TS + 151 },
+		],
+	});
+	try {
+		await reconnectWithSeed(page);
+		const workspace = defaultWorkspaceRow(page);
+		await expectAttentionDot(workspace);
+
+		await setWindowFocus(page, false);
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "card state receipt");
+		await expect(page.getByText("Card-covered finished result.", { exact: true })).toBeVisible();
+		const card = page.getByTestId("resources-card");
+		await page.getByTestId("island-bubble-commands").click();
+		await expect(card).toHaveAttribute("data-placement", "floating");
+		await setWindowFocus(page, true);
+		await settleFrames(page);
+		expect(acknowledgements).toBe(0);
+		await expectAttentionDot(workspace);
+
+		await page.keyboard.press("Escape");
+		await expect(card).toHaveCount(0);
+		await expect(workspace).not.toHaveAttribute("data-attention", /.+/);
+		expect(acknowledgements).toBe(1);
 	} finally {
 		rmSync(session.path, { force: true });
 	}

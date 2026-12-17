@@ -1796,3 +1796,41 @@ test("parent-owned children can opt into captured history without inheriting its
 		await child.dispose();
 	}
 });
+
+test("isModelAllowed enforces host model admission on explicit, inherited, auto-picked and resource children", async () => {
+	const gated = createDelegationService({
+		resolveParent: (id) =>
+			id === parent.sessionId
+				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
+				: undefined,
+		delegationRoot,
+		scope: "ws-model-gate",
+		modelRuntime: runtime,
+		isModelAllowed: (model) => model.provider !== "faux",
+	});
+	await expect(
+		gated.createChild(subagentSpec({ session: { model: { provider: "faux", id: "faux" } } })),
+	).rejects.toThrow("Unknown model faux/faux");
+	expect(await codeOf(gated.createChild(subagentSpec()))).toBe("model-unavailable");
+
+	const autoPick = createDelegationService({
+		resolveParent: (id) =>
+			id === parent.sessionId
+				? { cwd: parentCwd, model: undefined, thinkingLevel: parent.thinkingLevel }
+				: undefined,
+		delegationRoot,
+		scope: "ws-model-gate-auto",
+		modelRuntime: runtime,
+		isModelAllowed: (model) => model.provider !== "faux",
+	});
+	expect(await codeOf(autoPick.createChild(subagentSpec()))).toBe("model-unavailable");
+
+	await expect(
+		gated.registerResource("gated-resource", {
+			kind: "runtime",
+			cwd: parentCwd,
+			modelRuntime: runtime,
+			model: { provider: "faux", id: "faux" },
+		}),
+	).rejects.toMatchObject({ code: "model-unavailable" });
+});

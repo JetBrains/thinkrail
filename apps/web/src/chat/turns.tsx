@@ -27,7 +27,7 @@ import type {
 import { REWIND_PREVIEW_LENGTH } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
-import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
+import { Button, IconButton, InlineButton, withIconClass } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import {
@@ -240,7 +240,7 @@ function AttachmentChip({ label, img }: { label: string; img: WireImage }) {
 				label={label}
 			/>
 			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent data-testid="chat-attachment-dialog" className="w-auto max-w-[95vw] gap-8">
+				<DialogContent size="fit" data-testid="chat-attachment-dialog" className="gap-8">
 					<DialogHeader>
 						<DialogTitle>{label}</DialogTitle>
 					</DialogHeader>
@@ -924,7 +924,7 @@ function RetryIndicator({
 }
 
 function FileDiffGlyph({ className }: { className?: string | undefined }) {
-	return <CustomIcon name="file-diff-line" className={cn("size-14 shrink-0", className)} />;
+	return <CustomIcon name="file-diff-line" className={cn("size-12 shrink-0", className)} />;
 }
 
 export type DividerReveal = "specs" | "changes" | "artifacts";
@@ -954,31 +954,23 @@ function ArtifactChip({
 	listId: string;
 	onSelect: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
-	const { id, icon: Icon, paths, label, expanded, onOpen, reveal } = group;
-	const many = paths.length > 1;
-	const first = paths[0];
+	const { id, icon: Icon, paths, label, expanded, reveal } = group;
 	return (
-		<Button
-			variant="soft-primary"
-			size="s"
+		<InlineButton
 			iconLeft={Icon}
-			{...(many ? { iconRight: expanded ? ChevronDown : ChevronRight } : {})}
+			iconRight={expanded ? ChevronDown : ChevronRight}
 			data-testid={`turn-divider-${id}`}
-			data-expanded={many && expanded ? true : undefined}
-			aria-expanded={many ? expanded : undefined}
-			selected={many && expanded}
-			aria-controls={many && expanded ? listId : undefined}
+			data-expanded={expanded ? true : undefined}
+			aria-expanded={expanded}
+			selected={expanded}
+			aria-controls={expanded ? listId : undefined}
 			onClick={(event) => {
-				if (!many) {
-					if (first) onOpen(first);
-					return;
-				}
 				if (!expanded) reveal();
 				onSelect(event);
 			}}
 		>
 			{label(paths.length)}
-		</Button>
+		</InlineButton>
 	);
 }
 
@@ -1034,7 +1026,11 @@ const ROUND_STATUS = {
 	error: { icon: CircleAlert, label: null, timedLabel: "chat.divider.errorAfter" },
 } as const;
 
-function roundStatus(t: Translator, outcome: TurnDividerData["outcome"], elapsed: string | null) {
+export function roundStatus(
+	t: Translator,
+	outcome: TurnDividerData["outcome"],
+	elapsed: string | null,
+) {
 	if (!outcome) return elapsed ? { outcome, icon: Clock, text: elapsed } : null;
 	const { icon, label, timedLabel } = ROUND_STATUS[outcome];
 	const text = elapsed ? t(timedLabel, { elapsed }) : label && t(label);
@@ -1057,7 +1053,7 @@ function RoundStatus({ status }: { status: NonNullable<ReturnType<typeof roundSt
 
 export interface StillRunning {
 	count: number;
-	onOpen: () => void;
+	onOpen: (opener: HTMLElement) => void;
 }
 
 export function TurnDivider({
@@ -1176,32 +1172,29 @@ export function TurnDivider({
 						/>
 					))}
 					{receipt && onReviewTurn ? (
-						<Button
-							variant="soft-primary"
-							size="s"
+						<InlineButton
 							iconLeft={Eye}
 							data-testid="turn-divider-review"
 							onClick={() => onReviewTurn(receipt.scope)}
 						>
 							{t("chat.divider.reviewTurn")}
-						</Button>
+						</InlineButton>
 					) : null}
 					{running ? (
-						<Button
-							variant="soft-primary"
-							size="s"
+						<InlineButton
 							iconLeft={WorkingStack}
 							data-testid="turn-divider-running"
-							onClick={running.onOpen}
+							data-resources-opener=""
+							onClick={(event) => running.onOpen(event.currentTarget)}
 						>
 							{t("chat.divider.stillRunning", { count: running.count })}
-						</Button>
+						</InlineButton>
 					) : null}
 				</div>
 				<span className="h-px min-w-0 flex-1 bg-border-muted" />
 			</div>
 			{groups
-				.filter((group) => group.paths.length > 1 && group.expanded)
+				.filter((group) => group.expanded)
 				.map((group) => (
 					<ArtifactList
 						key={group.id}

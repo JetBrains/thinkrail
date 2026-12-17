@@ -65,6 +65,7 @@ export function recordingContext(): { context: CanvasRenderingContext2D; record:
 		fillRect: call,
 		fillText: call,
 		drawImage: call,
+		arc: call,
 		beginPath() {
 			call();
 			path = [];

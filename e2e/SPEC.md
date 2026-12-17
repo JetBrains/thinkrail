@@ -114,7 +114,7 @@ normal environment, then removes PI's complete ambient provider/cloud credential
 starting Playwright or any host. The hosts also receive the same complete hermetic `PATH` as the default
 suite: the fake bin plus `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin` on POSIX; on Windows, where none of those
 exist, the fake bin plus the directory of the runner's `git.exe`, `%SystemRoot%\System32` and `%SystemRoot%`.
-Those ambient Windows directories are not lane-owned, so setup fails closed if any holds a `pi`, `central` or
+Those ambient Windows directories are not lane-owned, so setup fails closed if any holds a `pi`, `air` or
 `code` under any `PATHEXT` suffix (a `.cmd` forwarder to git cannot replace them: Bun rejects cmd.exe
 metacharacters in `.cmd` arguments, which the host's `git --format=%(…)` calls carry), and every host-PATH
 `pi` guard resolves names with those suffixes. This split is load-bearing: build
@@ -123,7 +123,7 @@ prove Central without an API key, token, Google ADC/project/location, or AWS pro
 web-identity/config source making another provider available. A drift canary derives every uppercase
 environment literal from pi-ai's pinned credential-discovery distribution and requires it in the denylist;
 defensive cloud-source extras remain even when that distribution does not currently name them. No host may
-discover a real `central`, `pi`, or editor executable. The compiled-binary and
+discover a real `air`, `pi`, or editor executable. The compiled-binary and
 packaged-desktop suites remain distinct artifact gates. Each has one lane-free, non-overlapping namespace
 per machine; any artifact run and `e2e:serial` still run sequentially in the same worktree. Artifact
 runners take the same `THINKRAIL_E2E_JOB_SHARD=k/N` and deal their slice the same way across CI machines,
@@ -209,22 +209,22 @@ Its wire connection uses the launched page's port, not the source host's fixed p
 packaged-desktop adapters launch different endpoints for the same test.
 Historical fixtures are seeded before entering their workspace, so discovery does not race a just-created
 placement's persistence during browser reload. It never seeds a running resource or turns transcript
-text into execution authority. The empty-catalog UI probes cover the inspector's keyboard focus and
-focus return, the absent dock, narrow layouts, welcome/reconnect hydration and old-host capability hiding
-using real responses; the old-host probe changes only the advertised protocol version. The
-retirement focus probe supplies a completed child and persisted-form transcript at the wire seam, selects
-it in the inspector, then downgrades the next welcome; the UI, reconnect, capability retirement and Radix
-focus teardown remain real. This terminal-only fixture is not evidence of
+text into execution authority. The empty-catalog UI probes cover the More menu's keyboard path into the
+Resources tool, the absent bubbles, the tool's no-chat state, welcome/reconnect hydration and old-host
+capability hiding using real responses; the old-host probe changes only the advertised protocol version.
+The retirement probe supplies a completed child and persisted-form transcript at the wire seam, previews it
+from the tool's row with Enter and keeps it with a double-click, then downgrades the next welcome; the UI,
+reconnect and capability retirement remain real. This terminal-only fixture is not evidence of
 agent resource execution. The history probe writes a chat's resource archive (finished commands with one
 log tail, subagents, and runs a dead host left in flight) to the lane's data dir at the wire seam, just
 before the host's first resource read of that chat, so the real host loads it the way it would after a
-restart; it proves the dock's finished total, the inspector's per-kind fold, a real `session.resourceHistory`
-page, the archived log and an interrupted run's missing log. An archived in-flight record carries no
+restart; it proves quiet sections collapsing to their header and opening straight into history, a real `session.resourceHistory` page, the archived log and an
+interrupted run's missing log in resource tabs, and the row highlight following the active resource tab. An archived in-flight record carries no
 authority — the host reads it as interrupted — so this is not a seeded running resource. `resetApp` clears
 the archive with the rest of the lane's state. Tagged provider-backed probes launch real commands and
-children through agent tools, inspect bounded plain-text logs/transcripts in the inspector, fold a
-one-row dock and keep that fold across the inspector, verify chat
-isolation, reload and closed-inspector completion, and exercise individual Stop and confirmed Stop all. They never
+children through agent tools, inspect bounded plain-text logs/transcripts in resource tabs opened from
+the Resources tool, verify chat isolation, reload and completion while the tool is closed, and exercise
+individual Stop and confirmed Stop all. They never
 select a model or seed a running-resource catalog. SDK faux-provider unit tests are not evidence of
 browser agent execution. `attention-background-work.live` pins the background-work unread hold end to end:
 while a real background command or detached subagent runs after the parent settled, the host never
@@ -235,7 +235,7 @@ publishes an unread completion and the worktree row shows running, not a dot; wi
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server
 through the Settings form while the workspace's persisted chat is open (entering a workspace auto-opens
 its latest chat, so the test waits for that tab first instead of racing it), sees it Connected · 4 tools
-once that chat reloads, selects it in the Resources inspector — its detail lists the chat's seeded
+once that chat reloads, opens it from the Resources tool as a preview tab — its detail lists the chat's seeded
 `mcp__fixture__echo` call (transcript text, not execution authority) and expands it into the transcript's
 card body — and disables it for that chat from the detail header, then removes it; it opens a chat from a not-running
 server's row, reconnects that server per chat once it fails and shows its masked log, and names an
@@ -371,9 +371,9 @@ webview, requires DOM-ready plus host health, and quits through the real Electro
 that smoke under Xvfb with software rendering enabled only in the test environment. The split proves both
 the native-window path and broad browser behavior without introducing two competing clients.
 
-JetBrains Central coverage uses a stateful, independently authored fake executable implementing only the
-argv/exit/postcondition surface ThinkRail invokes (`--version`, `status`, `quota --json`, `add pi`,
-`remove pi`, `login`, `update --install`). Its control file holds **space-separated tokens**, because the version a probe reports,
+JetBrains AI coverage uses a stateful, independently authored fake `air` executable implementing only the
+argv/exit/postcondition surface ThinkRail invokes (`--version`, `status`, `limit --json`, `agents add pi`,
+`agents remove pi`, `gateway start --ensure-updated`, `login`, `update --install`). Its control file holds **space-separated tokens**, because the version a probe reports,
 whether credentials exist, and how an action fails are independent facts about a host: a single-valued control
 made real combinations unrepresentable, and a state that cannot be reached is a failure mode nothing asserts
 (`update --install` refusing while the host is below the minimum needs both at once). It
@@ -406,7 +406,7 @@ ignored quota fields prove account/plan/used/top-up/refill/diagnostics never cro
 The Central specs share one fixture module for panel navigation, lifecycle-state waits, the argv log, and
 the out-of-band host mutations — installing/uninstalling the fake by moving it in and out of the lane's PATH
 directory, and running it directly as a user's own shell would. A host-side invocation deliberately inherits
-none of the host's PATH, so a spec can never reach a real `central`. Because that same log records both
+none of the host's PATH, so a spec can never reach a real `air`. Because that same log records both
 sides, a spec that injects a host invocation asserts *counts* rather than mere presence — that is what
 distinguishes "the app reacted to an external change" from "the app re-ran the action".
 
@@ -460,7 +460,7 @@ remains a focused handler test.
 **Topbar chrome** (`topbar-chrome.spec.ts`) proves the web side of the desktop title-bar contract without a
 desktop: it injects the host-published inset properties (`--window-chrome-inset-left|right`) and the
 `data-window-chrome-drag-region` attribute from the test and asserts spacer widths, logo/action-cluster offsets, an
-unchanged 40px workbench origin, the header's resolved `-webkit-app-region`, and that Update, quota Retry
+unchanged 33px workbench origin, the header's resolved `-webkit-app-region`, and that Update, quota Retry
 and Settings all live inside the `no-drag` action cluster. In a plain browser the properties are unset, so
 the first scenario pins the zero-inset, `no-drag` baseline and the theme-token header colour.
 
@@ -543,7 +543,7 @@ labels Settings from a section tab, a content row and a search result, and typin
 outline) and labelled, its label closes that tab and focus lands on the neighbouring tab, and the × hides
 again; Shift on a Resources row's revealed Stop label (a mocked running command) focuses Stop, which
 stays shown, without stopping it; and
-Settings → Extensions & skills lists Hint mode without tool chips, switching it off silences both keys and drops
+Settings → Extensions lists Hint mode without tool chips, switching it off silences both keys and drops
 its cheatsheet rows until it is switched back on. A label is found by its position at the target's
 top-left; a target must be scrolled into view and its panel's entrance animation finished before the
 labels are taken, since they are measured once (and on scroll / resize).
@@ -572,8 +572,7 @@ with focus kept, Latest from the keyboard and a history jump landing on the mess
 feed when a wheel scroll unmounts the focused row and the next key bringing it back, newest-first order
 (and, in a 200-message newest-first chat whose old messages render taller than their estimates, End
 reaching the true bottom on the oldest message and Home the top),
-the history overlay's Delete (caret at the end only) and entry menu beside its Tab zoom, the Resources
-inspector's inert transcript and the @ popup taking Escape first, Stop returning focus to the composer
+the history overlay's Delete (caret at the end only) and entry menu beside its Tab zoom, Stop returning focus to the composer
 (a replayed `agent_start` on the intercepted wire keeps the chat streaming without an agent), and h/l on
 a tab strip and j/k on a side rail.
 `keyboard-escape.spec.ts` pins the Esc that leaves a text field: from the composer with a draft it parks on
@@ -763,12 +762,13 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
   extension with a throwing and a working card) are copied into the lane's `extension-fixtures/` per test.
   `fixtures/installedExtensions.ts` declares them by writing the lane's `extensions.json` — the agent
   skill's path — and polls `extension.list` until the host reconciled; the dialog specs use the real
-  Install package dialog. `resetState()` empties a non-empty `extensions.json`, and the specs' `afterEach`
+  install dialog, reached as a user does (`openInstallFromLink`: Add extension → Discover → **Install from
+  a link…**), and return to the Installed tab (`openInstalledTab`) to find the new row. `resetState()` empties a non-empty `extensions.json`, and the specs' `afterEach`
   also clears the palette's switch and setting, so no installed extension outlives its test.
 - **The catalog is a lane file.** Every host gets `THINKRAIL_EXTENSION_CATALOG_URL` = the lane's
   `extension-catalog.json` as a `file:` URL, read even though the suite's hosts run with `PI_OFFLINE`. A spec
   writes the file (or deletes it — the unreachable state) and forces one `extensions.browse` read, so the
-  host's cached copy matches before the page asks. Install from Browse confirms `npm:<name>` and, offline,
+  host's cached copy matches before the page asks. Install from Discover confirms `npm:<name>` and, offline,
   ends at the dialog's failure step; the install itself is proven by the folder specs.
 - **Live.** `extension-palette.live.spec.ts` (`@agent`) declares the sample before the chat exists (a reset
   empties `extensions.json`), asks the agent for a `color_palette` call and asserts the rendered swatches.
@@ -846,7 +846,7 @@ Central/editor stubs: `resolveShellEnv()` always probes the login shell at boot 
 fixture answers the probe (recognized by shared's `LOGIN_ENV_MARKER`) with that marker and the same hermetic
 PATH the host was given, and otherwise execs the runner's real shell, keeping terminal specs on a genuine
 shell. Without it the probe would merge developer-machine directories into the hermetic PATH (and import the
-developer's login environment) and a spec could reach a real `central`, `pi`, or editor. (The `.bun/bin` directory name is historical: it once marked the PATH as complete to a short-circuit
+developer's login environment) and a spec could reach a real `air`, `pi`, or editor. (The `.bun/bin` directory name is historical: it once marked the PATH as complete to a short-circuit
 that no longer exists.) Folder selection comes from one picker control file across the source,
 binary, and desktop hosts: plain content returns a path and an `error:<message>` directive forces a
 platform-independent failure. The source host also receives empty `DISPLAY` and `WAYLAND_DISPLAY`, so a
@@ -976,7 +976,7 @@ pins a small diagram's natural height with only its corner fullscreen button, th
 window heights with its toolbar, zoom/pan inside that fixed viewport, ordinary wheel scrolling of the
 surrounding Markdown, and the retained fullscreen path.
 Extension on/off coverage (`extensions-settings.spec.ts`) drives the
-real Settings → Extensions & skills switch of every shipped extension (`visualize`, `ask-user-question`,
+real Settings → Extensions switch of every shipped extension (`visualize`, `ask-user-question`,
 `web-access`, and the web-only `hint-mode` row the host catalog lacks) through `settings.update`, proves it
 survives a reload, and seeds a historical `visualize` call that must still render
 its diagram and an answered `ask_user_question` call that must still render its record while the extension is
@@ -1052,7 +1052,7 @@ to pi's reported authentication kind (provider identity remains visible), and th
 only. Questionnaire coverage uses canonical persisted tool-call/ack fixtures (submitting one exercises the
 restart-repaired response path) to pin six-question rounds beyond four, the docked sheet (stub in the
 transcript, pinned controls around a scrolling body under the 70% cap, restored page, collapse kept across
-a chat switch, stub expand-and-focus, the sheet above the composer under an open Resources inspector, the
+a chat switch, stub expand-and-focus, the
 receipt left in the transcript after answering, the cap following *Question panel height*), coarse-pointer
 focus, tabs/question/footer at one y across paging and choosing, notes and Other growing in
 place under a height that never shrinks, Discuss marking/cancelling/sending (asserted in the session file),

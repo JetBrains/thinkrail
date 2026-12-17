@@ -4,6 +4,13 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openSettingsSection } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
+import {
+	backToExtensions,
+	openAdvanced,
+	openDiscover,
+	openExtensionDetails,
+	openExtensionsSettings,
+} from "./fixtures/extensionsPage";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { unreachedInSection } from "./fixtures/settingsTree";
 
@@ -48,4 +55,21 @@ test("a section's list rows and their buttons are reachable too: MCP with server
 	} finally {
 		rmSync(USER_MCP_CONFIG, { force: true });
 	}
+});
+
+test("the Extensions page's Discover tab, a details view and Advanced are reachable with the arrows and Enter too", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await openFixtureProject(page);
+	await enterDefaultWorkspace(page);
+	await openExtensionsSettings(page);
+	await openDiscover(page);
+	expect(await unreachedInSection(page, "extensions")).toEqual([]);
+	await openExtensionsSettings(page);
+	await openExtensionDetails(page, "ask-user-question");
+	expect(await unreachedInSection(page, "extensions")).toEqual([]);
+	await backToExtensions(page);
+	await openAdvanced(page);
+	expect(await unreachedInSection(page, "extensions")).toEqual([]);
 });

@@ -9,7 +9,7 @@ import {
 	type HelperProcess,
 	readNativeClipboard,
 } from "../apps/desktop/src/nativeClipboard";
-import { createWorkspaceViaDialog, openFixtureProject } from "./fixtures/app";
+import { createWorkspaceViaDialog, keepComposerFull, openFixtureProject } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 
@@ -235,6 +235,7 @@ async function pasteEmptied(page: Page, announced: string[]) {
 test("the paperclip attaches an image and a PDF; Send copies only the PDF into the worktree and lists its path", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	const workspace = await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
@@ -278,6 +279,7 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 test("the chips are one Tab stop between the field and the model picker; arrows walk them and Delete/Backspace remove them", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	const picker = page.getByTestId("model-selector");

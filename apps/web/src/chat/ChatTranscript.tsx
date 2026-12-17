@@ -1,5 +1,5 @@
 import { RiArrowDownLine as ArrowDown, RiArrowUpLine as ArrowUp } from "@remixicon/react";
-import type { ChatContinuation, GitDiffScope, TurnChangeSet } from "@thinkrail/contracts";
+import type { ChatContinuation, GitDiffScope } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
@@ -9,13 +9,11 @@ import { useModalLayerOpen } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	forwardRef,
-	type ReactNode,
 	type RefCallback,
 	useCallback,
 	useEffect,
 	useImperativeHandle,
 	useInsertionEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -31,12 +29,11 @@ import {
 	selectChatsContainer,
 	selectReadyCompletionAck,
 	selectWorkspaceById,
-	specPathMatcher,
 	toast,
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, respondToTool } from "@/transport";
-import { ACTIVITY_BREADCRUMB_HEIGHT, ActivityBreadcrumbTrail } from "./activityBreadcrumbs";
+import { ActivityBreadcrumbTrail, activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
@@ -56,24 +53,23 @@ import { deriveMessageActions } from "./messageActions";
 import { openWorkspace } from "./openWorkspace";
 import { usePendingExtUi } from "./pendingExtUi";
 import type { RewindTarget } from "./RewindDialog";
-import { estimateChatRowHeights } from "./rowHeightEstimates";
+import { estimateChatRowHeights, readActivityRowHeight } from "./rowHeightEstimates";
 import {
 	type ChatRow,
 	deriveRows,
-	liveRunStartMs,
 	projectRows,
 	rowsHaveToolCall,
 	sessionRoundArtifacts,
 	stabilizeRows,
 } from "./rows";
-import { type StreamStatus, StreamStatusSlot, streamStatus } from "./StreamIndicator";
 import { ToolRendererBoundary } from "./ToolRendererBoundary";
 import { TranscriptItem, TranscriptProvider } from "./TranscriptItem";
 import { useToolInteraction } from "./toolInteraction";
 import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "./toolRegistry";
 import { newestContentRowId } from "./transcriptNavigation";
-import { ChatTurnView, type DividerReveal } from "./turns";
+import { ChatTurnView, type DividerReveal, type StillRunning } from "./turns";
 import { type ChatReadingPosition, useChatScroll } from "./useChatScroll";
+import { useDividerSources } from "./useDividerSources";
 import { useTranscriptNavigation } from "./useTranscriptNavigation";
 import { useTranscriptSync } from "./useTranscriptSync";
 import { useWindowFocused } from "./useWindowFocused";
@@ -81,14 +77,11 @@ import { advanceVirtualRows, initialVirtualRows } from "./virtualRows";
 
 const CHAT_VIEWPORT_INCREASE = 800;
 const CHAT_MIN_OVERSCAN_ITEMS = 2;
-const NO_AGENT_TURNS: readonly TurnChangeSet[] = [];
 const chatLocationRevealClaims = new WeakMap<object, object>();
 
 type ChatListContext = {
 	messageOrder: ChatMessageOrder;
-	status: StreamStatus | null;
 	runwayActive: boolean;
-	measureClassName: string;
 	headerRef: RefCallback<HTMLDivElement>;
 	streamEdgeRef: RefCallback<HTMLDivElement>;
 	runwayRef: RefCallback<HTMLDivElement>;
@@ -104,24 +97,16 @@ function transcriptMeasureClassName(bounded: boolean): string {
 }
 
 function StreamHeader({ context }: { context: ChatListContext }) {
-	const { headerRef, measureClassName, messageOrder, runwayActive, status } = context;
+	const { headerRef, messageOrder, runwayActive } = context;
 	const inset =
 		messageOrder === "oldest-first" || runwayActive ? (
 			<div className="h-[clamp(48px,10cqh,80px)]" aria-hidden />
 		) : null;
-	return (
-		<div ref={headerRef}>
-			{inset}
-			{messageOrder === "newest-first" ? (
-				<StreamStatusSlot status={status} measureClassName={measureClassName} />
-			) : null}
-		</div>
-	);
+	return <div ref={headerRef}>{inset}</div>;
 }
 
 function StreamFooter({ context }: { context: ChatListContext }) {
-	const { measureClassName, messageOrder, runwayActive, runwayRef, status, streamEdgeRef } =
-		context;
+	const { messageOrder, runwayActive, runwayRef, streamEdgeRef } = context;
 	if (messageOrder === "newest-first") {
 		return (
 			<div
@@ -135,7 +120,6 @@ function StreamFooter({ context }: { context: ChatListContext }) {
 	}
 	return (
 		<>
-			<StreamStatusSlot status={status} measureClassName={measureClassName} />
 			{runwayActive ? (
 				<div ref={streamEdgeRef} data-testid="chat-stream-edge" className="h-0" />
 			) : null}
@@ -230,21 +214,19 @@ const ChatTranscript = forwardRef<
 		waitingQuestion: () => HTMLElement | null;
 		mayClaimFocus: ChatActions["mayClaimFocus"];
 		landingChord: string;
-		openSubagentTranscript: (childSessionId: string | null) => void;
+		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
 		onRewindFrom?: ((target: RewindTarget) => void) | undefined;
 		historyOpen: boolean;
-		inspectorOpen: boolean;
-		stillRunning: { count: number; onOpen: () => void } | undefined;
+		latestEdgeCovered: boolean;
+		stillRunning: StillRunning | undefined;
 		readMcpOutput?: ChatActions["readMcpOutput"];
 		openMcpSettings?: ChatActions["openMcpSettings"];
 		openProviderSettings?: ChatActions["openProviderSettings"];
 		disableServerFallback?: ChatActions["disableServerFallback"];
 		findModel?: ChatActions["findModel"];
 		dockTarget?: HTMLElement | null;
-		onDockedInteractionChange?: (toolCallId: string | null) => void;
-		resourcesOverlay?: ReactNode;
 	}
 >(function ChatTranscript(
 	{
@@ -261,7 +243,7 @@ const ChatTranscript = forwardRef<
 		onTryAgain,
 		onRewindFrom,
 		historyOpen,
-		inspectorOpen,
+		latestEdgeCovered,
 		stillRunning,
 		readMcpOutput,
 		openMcpSettings,
@@ -269,8 +251,6 @@ const ChatTranscript = forwardRef<
 		disableServerFallback,
 		findModel,
 		dockTarget,
-		onDockedInteractionChange,
-		resourcesOverlay,
 	},
 	ref,
 ) {
@@ -285,10 +265,7 @@ const ChatTranscript = forwardRef<
 				turns: rt.turns,
 				toolResults: rt.toolResults,
 				isStreaming: rt.isStreaming,
-				runStartedAt: rt.runStartedAt,
-				idleTurnCount: rt.idleTurnCount,
 				settlementTick: rt.settlementTick,
-				currentAssistantId: rt.currentAssistantId,
 				toolResponses: rt.toolResponses,
 				hostState: rt.hostState,
 				turnIdByMessageIndex: rt.turnIdByMessageIndex,
@@ -309,24 +286,11 @@ const ChatTranscript = forwardRef<
 	});
 	const chatLineWidthBounded = useAppStore((state) => state.chatLineWidthBounded);
 	const chatMessageOrder = useAppStore((state) => state.chatMessageOrder);
-	const specNodes = useAppStore((s) => s.specsByWorkspace[workspaceId]);
-	const isSpec = useMemo(() => specPathMatcher(specNodes ?? []), [specNodes]);
+	const { isSpec, agentTurns } = useDividerSources(workspaceId, sessionId);
+	const density = useAppStore((state) => state.density);
 
-	const {
-		turns,
-		toolResults,
-		isStreaming,
-		runStartedAt,
-		idleTurnCount,
-		settlementTick,
-		currentAssistantId,
-	} = runtime;
+	const { turns, toolResults, isStreaming, settlementTick } = runtime;
 
-	const workspaceTurns = useAppStore((state) => state.turnsByWorkspace[workspaceId]);
-	const agentTurns = useMemo(
-		() => workspaceTurns?.filter((turn) => turn.sessionId === sessionId) ?? NO_AGENT_TURNS,
-		[sessionId, workspaceTurns],
-	);
 	const artifactsSnapshot = useAppStore((state) => state.artifactsByWorkspace[workspaceId]);
 	const artifactsFilter = useAppStore(selectArtifactsRoundFilter);
 	const roundArtifacts = useMemo(
@@ -373,13 +337,29 @@ const ChatTranscript = forwardRef<
 	const completionAnchorRowId = completionId ? (chronologicalRows.at(-1)?.id ?? null) : null;
 	const [rowHeightEstimateCache, setRowHeightEstimateCache] = useState(() => ({
 		messageOrder: chatMessageOrder,
+		density,
+		activityRow: readActivityRowHeight(),
 		heights: new Map<string, number>(),
 	}));
-	if (rowHeightEstimateCache.messageOrder !== chatMessageOrder) {
-		setRowHeightEstimateCache({ messageOrder: chatMessageOrder, heights: new Map() });
+	if (
+		rowHeightEstimateCache.messageOrder !== chatMessageOrder ||
+		rowHeightEstimateCache.density !== density
+	) {
+		setRowHeightEstimateCache({
+			messageOrder: chatMessageOrder,
+			density,
+			activityRow: readActivityRowHeight(),
+			heights: new Map(),
+		});
 	}
 	const rowHeightEstimates = useMemo(
-		() => estimateChatRowHeights(rows, rowHeightEstimateCache.heights, toolRegistry),
+		() =>
+			estimateChatRowHeights(
+				rows,
+				rowHeightEstimateCache.heights,
+				toolRegistry,
+				rowHeightEstimateCache.activityRow,
+			),
 		[rows, rowHeightEstimateCache, toolRegistry],
 	);
 	const visibleAnchorRowId = useRef<string | null>(null);
@@ -390,15 +370,6 @@ const ChatTranscript = forwardRef<
 		() => deriveMessageActions(chronologicalRows, isStreaming, toolRegistry),
 		[chronologicalRows, isStreaming, toolRegistry],
 	);
-
-	const currentStreamStatus = useMemo<StreamStatus | null>(() => {
-		if (!isStreaming) return null;
-		const startedAt = liveRunStartMs(turns, runStartedAt, idleTurnCount);
-		return {
-			...streamStatus(turns, currentAssistantId),
-			...(startedAt !== null ? { startedAt } : {}),
-		};
-	}, [turns, isStreaming, runStartedAt, idleTurnCount, currentAssistantId]);
 
 	const latestDividerRowId = useMemo(
 		() => chronologicalRows.findLast((candidate) => candidate.kind === "divider")?.id ?? null,
@@ -483,8 +454,8 @@ const ChatTranscript = forwardRef<
 		windowFocused &&
 		attended &&
 		!historyOpen &&
-		!inspectorOpen &&
 		!modalOpen &&
+		!latestEdgeCovered &&
 		followState === "following";
 	useEffect(() => {
 		if (!seen || !readyCompletionId) return;
@@ -548,22 +519,12 @@ const ChatTranscript = forwardRef<
 	const listContext = useMemo<ChatListContext>(
 		() => ({
 			messageOrder: chatMessageOrder,
-			status: currentStreamStatus,
 			runwayActive,
-			measureClassName,
 			headerRef,
 			streamEdgeRef,
 			runwayRef,
 		}),
-		[
-			chatMessageOrder,
-			currentStreamStatus,
-			headerRef,
-			measureClassName,
-			runwayActive,
-			runwayRef,
-			streamEdgeRef,
-		],
+		[chatMessageOrder, headerRef, runwayActive, runwayRef, streamEdgeRef],
 	);
 	const [interactionFocusScope] = useState<object>(() => ({}));
 
@@ -578,7 +539,7 @@ const ChatTranscript = forwardRef<
 				provenance: "user-navigation",
 				runway: "preserve",
 				stability: "none",
-				topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+				topInset: activityBreadcrumbHeight(),
 			});
 		},
 		[revealElement, scrollerElement],
@@ -685,8 +646,8 @@ const ChatTranscript = forwardRef<
 	const onReveal = useCallback(
 		(tool: DividerReveal) => {
 			const store = useAppStore.getState();
-			if (tool === "changes") store.revealChanges(workspaceId);
-			else store.requestToolView(workspaceId, tool);
+			if (tool === "changes") store.revealChanges(workspaceId, { focus: false });
+			else store.requestToolView(workspaceId, tool, { focus: false });
 		},
 		[workspaceId],
 	);
@@ -745,9 +706,6 @@ const ChatTranscript = forwardRef<
 		[runtime.turns, runtime.toolResults, interactionStates, awaitingToolCallId, toolRegistry],
 	);
 	const dockedToolCallId = dockedCall?.toolCallId;
-	useLayoutEffect(() => {
-		onDockedInteractionChange?.(dockTarget ? (dockedToolCallId ?? null) : null);
-	}, [onDockedInteractionChange, dockTarget, dockedToolCallId]);
 	const interactionContext = useMemo(
 		() => ({
 			states: interactionStates,
@@ -854,7 +812,6 @@ const ChatTranscript = forwardRef<
 					>
 						<div
 							data-testid="chat-transcript-scroll"
-							inert={inspectorOpen || undefined}
 							className={cn(
 								"relative min-h-0 flex-1 overflow-y-hidden",
 								chatLineWidthBounded ? "overflow-x-hidden" : "overflow-x-auto",
@@ -951,7 +908,7 @@ const ChatTranscript = forwardRef<
 										provenance: "user-navigation",
 										runway: "preserve",
 										stability: "none",
-										topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+										topInset: activityBreadcrumbHeight(),
 									})
 								}
 							/>
@@ -964,7 +921,6 @@ const ChatTranscript = forwardRef<
 								data-testid={
 									chatMessageOrder === "newest-first" ? "scroll-to-top" : "scroll-to-bottom"
 								}
-								inert={inspectorOpen || undefined}
 								onClick={(event) => {
 									scrollToLatest();
 									if (event.detail === 0) navigation.focusNewest(true);
@@ -985,16 +941,15 @@ const ChatTranscript = forwardRef<
 						{pendingExtUi && !promptOnToolCard ? (
 							<div
 								data-testid="ext-ui-dock"
-								inert={inspectorOpen || undefined}
 								className={cn(
 									measureClassName,
-									"flex max-h-[60cqh] min-h-0 shrink-0 flex-col px-chat-gutter pt-8",
+									"flex max-h-[60cqh] min-h-0 shrink-0 flex-col px-chat-gutter",
+									chatMessageOrder === "newest-first" ? "-order-1 pb-8" : "pt-8",
 								)}
 							>
 								<PendingExtUiPrompt pending={pendingExtUi} />
 							</div>
 						) : null}
-						{resourcesOverlay}
 					</div>
 					{dockTarget && dockedCall
 						? createPortal(

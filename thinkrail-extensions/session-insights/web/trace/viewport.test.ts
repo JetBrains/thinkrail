@@ -137,6 +137,7 @@ describe("a draw at the minimum zoom is the viewport's work, not the session's",
 				pick: { kind: "skill", index: 0 },
 				keep: null,
 				flows: [],
+				rowHeight: 22,
 			});
 			const elapsed = timed(() => {
 				engine.setHover({ row: 1, x: 500 });

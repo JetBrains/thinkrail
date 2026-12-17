@@ -9,19 +9,17 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	openPersistedChat,
-	openSettingsSection,
 } from "./fixtures/app";
+import {
+	backToExtensions,
+	extensionRow,
+	openExtensionDetails,
+	openExtensionsSettings,
+} from "./fixtures/extensionsPage";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_930_000_000;
-
-async function openExtensionsSettings(page: Page) {
-	await openSettingsSection(page, "extensions");
-	const section = page.getByTestId("settings-extensions");
-	await expect(section).toBeVisible();
-	return section;
-}
 
 const EXTENSIONS = [
 	{ name: "visualize", title: "Visualize", tool: "visualize" },
@@ -50,18 +48,20 @@ test.afterEach(async ({ page }) => {
 		await setExtension(page, name, true);
 	}
 	await openExtensionsSettings(page);
+	await openExtensionDetails(page, "ask-user-question");
 	const richPreviews = page.getByTestId(RICH_PREVIEWS);
 	if ((await richPreviews.getAttribute("data-active")) !== "true") await richPreviews.click();
 	await expect(richPreviews).toHaveAttribute("data-active", "true");
 	await closeSettings(page);
 });
 
-test("the questionnaire's rich-preview switch sits under its extension, survives a reload and follows the extension", async ({
+test("the questionnaire's rich-preview switch sits in its extension's details, survives a reload and follows the extension", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
-	const section = await openExtensionsSettings(page);
-	const row = section.getByTestId("extension-setting-ask-user-question-richPreviews");
+	await openExtensionsSettings(page);
+	const details = await openExtensionDetails(page, "ask-user-question");
+	const row = details.getByTestId("extension-setting-ask-user-question-richPreviews");
 	await expect(row).toContainText("Rich previews in questions");
 	const toggle = row.getByTestId(RICH_PREVIEWS);
 	await expect(toggle).toHaveAttribute("data-active", "true");
@@ -72,6 +72,7 @@ test("the questionnaire's rich-preview switch sits under its extension, survives
 	await closeSettings(page);
 	await page.reload();
 	await openExtensionsSettings(page);
+	await openExtensionDetails(page, "ask-user-question");
 	await expect(page.getByTestId(RICH_PREVIEWS)).toHaveAttribute("data-active", "false");
 
 	await page.getByTestId("extension-toggle-ask-user-question").click();
@@ -84,10 +85,14 @@ test("the questionnaire's rich-preview switch sits under its extension, survives
 for (const { name, title, tool } of EXTENSIONS) {
 	test(`Settings → Extensions lists ${name} and its switch survives a reload`, async ({ page }) => {
 		await openFixtureProject(page);
-		const section = await openExtensionsSettings(page);
-		const row = section.getByTestId(`extension-row-${name}`);
+		await openExtensionsSettings(page);
+		const row = extensionRow(page, name);
 		await expect(row).toContainText(title);
-		await expect(row.getByTestId(`extension-tool-${tool}`)).toHaveText(tool);
+		await expect(row.getByTestId("extension-badge")).toHaveText("Built in");
+		await expect(row.getByTestId("extension-adds")).toContainText("agent tool");
+		const details = await openExtensionDetails(page, name);
+		await expect(details.getByTestId(`extension-add-${tool}`)).toHaveText(tool);
+		await backToExtensions(page);
 		const toggle = row.getByTestId(`extension-toggle-${name}`);
 		await expect(toggle).toHaveAttribute("aria-checked", "true");
 
@@ -104,17 +109,21 @@ for (const { name, title, tool } of EXTENSIONS) {
 	});
 }
 
-test("Settings → Extensions lists the web-only Hint mode after the host's extensions, without tool chips, and its switch survives a reload", async ({
+test("Settings → Extensions lists the web-only Hint mode after the host's extensions, for you rather than the agent, and its switch survives a reload", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
-	const rows = section.locator('[data-testid^="extension-row-"]');
-	await expect(rows.last()).toHaveAttribute("data-testid", `extension-row-${WEB_ONLY}`);
-	const row = section.getByTestId(`extension-row-${WEB_ONLY}`);
+	const builtins = section.locator('[data-testid="extension-list-row"][data-kind="builtin"]');
+	await expect(builtins.last()).toHaveAttribute("data-name", WEB_ONLY);
+	const row = extensionRow(page, WEB_ONLY);
 	await expect(row).toContainText("Hint mode");
 	await expect(row).toContainText("Applies right away.");
-	await expect(row.locator('[data-testid^="extension-tool-"]')).toHaveCount(0);
+	await expect(row.getByTestId("extension-adds")).toHaveText("For you, not the agent");
+	const details = await openExtensionDetails(page, WEB_ONLY);
+	await expect(details.locator('[data-testid^="extension-add-"]')).toHaveCount(0);
+	await expect(details.getByTestId("extension-details-builtin")).toBeVisible();
+	await backToExtensions(page);
 	const toggle = row.getByTestId(`extension-toggle-${WEB_ONLY}`);
 	await expect(toggle).toHaveAttribute("aria-checked", "true");
 
@@ -227,4 +236,27 @@ test("a historical visualize call still renders its diagram while the extension 
 	await expect(diagram.getByTestId("mermaid-svg").locator("svg")).toBeVisible({
 		timeout: 20_000,
 	});
+});
+
+test("a Settings search jump to the extension list clears a filter that hides every row, and lands on a row", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	for (const [label, id] of [
+		["Built into ThinkRail", "bundled-extensions"],
+		["Installed", "installed-packages"],
+	] as const) {
+		await openExtensionsSettings(page);
+		const filter = page.getByTestId("extensions-search");
+		await filter.fill("no extension is called this");
+		await expect(page.getByTestId("extensions-no-match")).toBeVisible();
+		await page.getByTestId("settings-search").fill(label);
+		await page.locator(`[data-testid="settings-search-result"][data-result-id="${id}"]`).click();
+		await expect(filter).toHaveValue("");
+		await expect(page.getByTestId("extensions-no-match")).toHaveCount(0);
+		await expect(
+			page.locator(`[data-setting-id="${id}"] [data-testid="extension-list-row"]:focus`),
+		).toHaveCount(1);
+		await page.getByTestId("settings-search").fill("");
+	}
 });

@@ -10,6 +10,7 @@ import {
 	hideAuxiliaryWorkbench,
 	keysPattern,
 	loadPersistedWorkspaces,
+	openChatMenu,
 	openFixtureProject,
 	openPersistedChat,
 	openSettingsSection,
@@ -803,10 +804,10 @@ test("a chat's Insights link, its tab's menu and a closed chat's action open the
 		await chatTab.click();
 		const toolbar = page.getByTestId("chat-toolbar");
 		await expect(toolbar.getByTestId("session-stats")).toContainText("$");
-		const link = toolbar.getByTestId("chat-header-link");
+		const link = (await openChatMenu(page)).getByTestId("chat-header-link");
 		await expect(link).toHaveText("Insights");
 		await expect(link).toHaveAttribute("data-action", "session-insights.sessions");
-		await shot(toolbar, ENTRY_SHOTS, "chat-header");
+		await shot(page, ENTRY_SHOTS, "chat-header");
 		await link.click();
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		const session = await expectShown(panel, priced.id);
@@ -819,7 +820,7 @@ test("a chat's Insights link, its tab's menu and a closed chat's action open the
 
 		await openPersistedChat(page, unpriced.title);
 		await expect(restoredChatTab(page, unpriced.id)).toHaveAttribute("data-active", "true");
-		await page.getByTestId("chat-toolbar").getByTestId("chat-header-link").click();
+		await (await openChatMenu(page)).getByTestId("chat-header-link").click();
 		await expect(hubTab(page)).toHaveAttribute("data-active", "true");
 		await expectShown(panel, unpriced.id);
 		await expect(opened).toHaveCount(2);
@@ -887,7 +888,8 @@ test("a chat in the Chats list opens Insights on its session from its ⋯ menu, 
 	await expect(page.getByTestId("chat-item")).toHaveCount(2);
 	const empty = page.locator('[data-testid="chat-item"][data-active="true"]');
 	await expect(empty.getByTestId("chat-title")).toHaveAttribute("data-title-source", "default");
-	await expect(page.getByTestId("chat-toolbar").getByTestId("chat-header-link")).toHaveCount(0);
+	await expect((await openChatMenu(page)).getByTestId("chat-header-link")).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await empty.getByTestId("chat-menu").click();
 	await expect(page.getByTestId("chat-actions")).toBeVisible();
 	await expect(page.getByTestId("chat-row-action")).toHaveCount(0);
@@ -983,13 +985,17 @@ test("while Insights is off, no chat link, menu, rail icon or chord offers it, a
 	await enterDefaultWorkspace(page);
 	const chatTab = page.locator('[data-testid="editor-tab"][data-kind="chat"]').first();
 	await expect(chatTab).toBeVisible();
-	const link = page.getByTestId("chat-toolbar").getByTestId("chat-header-link");
+	const link = page.getByTestId("chat-header-menu").getByTestId("chat-header-link");
 	const icon = page.getByTestId("left-layout-rail").getByTestId(RAIL_ICON);
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
+	await page.keyboard.press("Escape");
 	await expect(icon).toBeVisible();
 
 	await setInsightsEnabled(page, false);
+	await openChatMenu(page);
 	await expect(link).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await expect(icon).toHaveCount(0);
 	await expect(page.getByTestId("left-layout-rail").getByTestId("open-shortcuts")).toBeVisible();
 	await chatTab.click({ button: "right" });
@@ -1005,7 +1011,9 @@ test("while Insights is off, no chat link, menu, rail icon or chord offers it, a
 	await page.keyboard.press("Escape");
 
 	await setInsightsEnabled(page, true);
+	await openChatMenu(page);
 	await expect(link).toBeVisible();
+	await page.keyboard.press("Escape");
 	await expect(icon).toBeVisible();
 	await chatRow.getByTestId("chat-menu").click();
 	await expect(page.getByTestId("chat-row-action")).toHaveCount(1);
@@ -1033,15 +1041,18 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(chatTab).toBeVisible();
 	const icon = page.getByTestId("left-layout-rail").getByTestId(RAIL_ICON);
 	const railPill = icon.getByTestId("extension-rail-badge");
-	const link = page.getByTestId("chat-toolbar").getByTestId("chat-header-link");
+	const more = page.getByTestId("chat-header-more");
+	const link = page.getByTestId("chat-header-menu").getByTestId("chat-header-link");
 	const linkPill = link.getByTestId("chat-header-link-badge");
 	await expect.poll(() => wire.counts.length).toBeGreaterThan(0);
 	for (const answer of wire.counts)
 		expect(answer).toMatchObject({ count: 0, remembered: false, at: null });
 	await expect(icon).toHaveAccessibleName("Insights");
 	await expect(railPill).toHaveCount(0);
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
 	await expect(linkPill).toHaveCount(0);
+	await page.keyboard.press("Escape");
 
 	await icon.click();
 	await expect(hubTab(page)).toHaveAttribute("data-active", "true");
@@ -1060,12 +1071,13 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await shot(page.getByTestId("left-layout-rail"), BADGE_SHOTS, "rail");
 
 	await chatTab.click();
+	await expect(more).toHaveAttribute("data-attention", "true");
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(String(total));
 	await expect(link).toHaveText(`Insights${total}`);
 	await expect(link).toHaveAccessibleName(`Insights · ${findingsToLookAt(total)}`);
-	await link.getByTestId("chat-header-link-badge").hover();
-	await expect(page.getByRole("tooltip")).toHaveText(`Insights · ${findingsToLookAt(total)}`);
-	await shot(page.getByTestId("chat-toolbar"), BADGE_SHOTS, "chat-header");
+	await shot(page, BADGE_SHOTS, "chat-header");
+	await page.keyboard.press("Escape");
 	await chatTab.click({ button: "right" });
 	const action = page.getByTestId("tab-chat-action");
 	await expect(action).toHaveText("Open in Insights");
@@ -1085,7 +1097,9 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(railPill).toHaveText(left);
 	await expect(icon).toHaveAccessibleName(`Insights · ${findingsToLookAt(total - 1)}`);
 	await chatTab.click();
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 
 	await hubTab(page).getByTestId("editor-tab-close").click();
 	await expect(hubTab(page)).toHaveCount(0);
@@ -1095,15 +1109,19 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await expect(chatTab).toHaveAttribute("data-active", "true");
 	await expect(railPill).toHaveText(left);
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 	await expect(hubTab(page)).toHaveCount(0);
 
 	await seedProjectlessChat(page, "plan the offsite");
 	const chatRow = page.getByTestId("chat-item");
 	await chatRow.click();
 	await expect(chatRow).toHaveAttribute("data-active", "true");
+	await openChatMenu(page);
 	await expect(link).toHaveText("Insights");
 	await expect(link).toHaveAccessibleName("Insights");
+	await page.keyboard.press("Escape");
 	await expect(icon).toHaveAccessibleName("Insights");
 	await expect(railPill).toHaveCount(0);
 	await chatRow.getByTestId("chat-menu").click();
@@ -1114,15 +1132,18 @@ test("the project's findings count shows as a quiet footnote on the rail icon an
 
 	await setInsightsEnabled(page, false);
 	await expect(icon).toHaveCount(0);
-	await expect(link).toHaveCount(0);
 	await expect(page.getByTestId("extension-rail-badge")).toHaveCount(0);
-	await expect(page.getByTestId("chat-header-link-badge")).toHaveCount(0);
+	await openChatMenu(page);
+	await expect(link).toHaveCount(0);
+	await page.keyboard.press("Escape");
 	await setInsightsEnabled(page, true);
 	const asked = wire.counts.length;
 	await page.reload();
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await expect(railPill).toHaveText(left);
+	await openChatMenu(page);
 	await expect(linkPill).toHaveText(left);
+	await page.keyboard.press("Escape");
 	await expect(hubTab(page)).toHaveCount(0);
 	expect(wire.counts.slice(asked)).toContainEqual(
 		expect.objectContaining({ count: total - 1, remembered: true }),
@@ -1315,6 +1336,122 @@ test("a failed call folded into a repeat shows for a jump to it and for the Erro
 	await expect(trace.getByTestId("trace-row")).toHaveCount(3);
 	await trace.getByTestId("trace-filter-all").click();
 	await expect(failing).toHaveCount(0);
+});
+
+const LONG_TRACE = { id: "e2e-insights-long-trace", title: "Walk the long trace" } as const;
+
+/** One turn of 80 distinct shell calls: 161 trace rows, taller than the tree at any density. */
+function seedLongTrace(workspace: { worktreePath: string }): void {
+	const start = Date.UTC(2024, 10, 20, 12);
+	seedWorkspaceSession(workspace.worktreePath, {
+		id: LONG_TRACE.id,
+		name: LONG_TRACE.title,
+		messages: [
+			{ role: "user", text: "run every step", timestamp: start },
+			...Array.from({ length: 80 }, (_, n) => {
+				const at = start + 1_000 + n * 4_000;
+				return [
+					{
+						role: "assistant" as const,
+						provider: "anthropic",
+						model: "claude-sonnet-4-5",
+						content: [
+							{
+								type: "toolCall" as const,
+								id: `step-${n}`,
+								name: "bash",
+								arguments: { command: `echo step ${n}` },
+							},
+						],
+						stopReason: "toolUse" as const,
+						timestamp: at,
+						durationMs: 1_000,
+					},
+					{
+						role: "toolResult" as const,
+						toolCallId: `step-${n}`,
+						toolName: "bash",
+						content: [{ type: "text" as const, text: `step ${n}` }],
+						isError: false,
+						timestamp: at + 2_000,
+						durationMs: 500,
+					},
+				];
+			}).flat(),
+		],
+	});
+}
+
+/** The trace rows wholly inside the tree's scroller, top to bottom, by event id. */
+function rowsInView(scroller: Locator): Promise<string[]> {
+	return scroller.evaluate((element) => {
+		const box = element.getBoundingClientRect();
+		const bottom = box.top + element.clientHeight;
+		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
+			.map((row) => ({ row, at: row.getBoundingClientRect() }))
+			.filter(({ at }) => at.top >= box.top - 0.5 && at.bottom <= bottom + 0.5)
+			.sort((a, b) => a.at.top - b.at.top)
+			.map(({ row }) => row.dataset.eventId ?? "");
+	});
+}
+
+test("a Density change keeps the trace's selection in view, else puts its top row back on top", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedLongTrace(workspace);
+	await enterDefaultWorkspace(page);
+	const panel = await openInsightsPanel(page, { rows: [LONG_TRACE.id] });
+	await hideAuxiliaryWorkbench(page);
+	const session = await openAnalysis(panel, LONG_TRACE.id);
+	await showSection(panel, "trace");
+	const trace = session.getByTestId("trace-explorer");
+	const scroller = trace.getByTestId("trace-tree").locator("[data-virtuoso-scroller]");
+	await expect(trace.getByTestId("trace-row").first()).toBeVisible();
+	const setDensity = (stop: string) =>
+		page.evaluate((value) => {
+			document.documentElement.dataset.density = value;
+		}, stop);
+
+	await scroller.evaluate((element) => {
+		element.scrollTop = 600;
+	});
+	await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(600);
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const bottom = (await rowsInView(scroller)).at(-1) ?? "";
+	const selected = trace.locator(`[data-testid="trace-row"][data-event-id="${bottom}"]`);
+	await selected.click();
+	await expect(selected).toHaveAttribute("data-selected", "true");
+	for (const [stop, height] of [
+		["2", "26px"],
+		["-2", "20px"],
+	] as const) {
+		await setDensity(stop);
+		await expect(selected).toHaveCSS("height", height);
+		await expect.poll(() => rowsInView(scroller)).toContain(bottom);
+	}
+
+	await scroller.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	await expect.poll(() => rowsInView(scroller)).not.toContain(bottom);
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const top = await scroller.evaluate((element) => {
+		const box = element.getBoundingClientRect();
+		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
+			.map((row) => ({ row, at: row.getBoundingClientRect() }))
+			.filter(({ at }) => at.top + at.height / 2 >= box.top)
+			.sort((a, b) => a.at.top - b.at.top)[0]?.row.dataset.eventId;
+	});
+	expect(top).toBeDefined();
+	await setDensity("2");
+	await expect(trace.getByTestId("trace-row").first()).toHaveCSS("height", "26px");
+	await expect.poll(async () => (await rowsInView(scroller))[0]).toBe(top);
+	await page.evaluate(() => {
+		delete document.documentElement.dataset.density;
+	});
 });
 
 test("turn cards and the actor timeline read one session's turns", async ({ page }) => {
