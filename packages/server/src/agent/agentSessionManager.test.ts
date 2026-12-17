@@ -3644,9 +3644,13 @@ test.each(["deliver", "Stop", "without edit"])(
 				expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
 			}
 			await followUpSession(sessionId, "USER_LATE");
-			await sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", later, {
+			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", later, {
 				onDropped: () => drops.push("late"),
 			});
+			const result = arriving.then(
+				() => "sent",
+				() => "dropped",
+			);
 			expect(isHostMessagePending(sessionId, later)).toBe(true);
 			expect(getSessionState(sessionId).queuedCount).toBe(3);
 			expect(isHostMessagePending(sessionId, details)).toBe(true);
@@ -3659,6 +3663,7 @@ test.each(["deliver", "Stop", "without edit"])(
 					followUp: [{ text: "USER_BEFORE" }, { text: "USER_AFTER" }, { text: "USER_LATE" }],
 				});
 				expect(drops).toEqual(["kept", "late"]);
+				expect(await result).toBe("dropped");
 			} else {
 				await promptSession(sessionId, "REPLACEMENT");
 				await waitForNextSettlement(sessionId);
@@ -3676,12 +3681,43 @@ test.each(["deliver", "Stop", "without edit"])(
 					"HOST_LATE",
 				]);
 				expect(drops).toEqual([]);
+				expect(await result).toBe("sent");
 			}
 			expect(isHostMessagePending(sessionId, details)).toBe(false);
 			expect(isHostMessagePending(sessionId, later)).toBe(false);
 		} finally {
 			finish.resolve();
 			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	},
+);
+
+test.each(["missing prompt", "failed delivery"])(
+	"a host-only Interrupt handoff reports %s to the sender",
+	async (scenario) => {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-host-only-"),
+			workspaceId: "ws-host-only",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const details = { marker: "host-only" };
+		const spy = jest.spyOn(AgentSession.prototype, "sendCustomMessage");
+		try {
+			fauxA.setResponses([fauxAssistantMessage("RECEIVED")]);
+			await abortSession(sessionId);
+			if (scenario === "failed delivery") spy.mockRejectedValueOnce(new Error("admission failed"));
+			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_ONLY", details);
+			if (scenario === "failed delivery") {
+				await promptSession(sessionId, "replacement");
+				await expect(arriving).rejects.toThrow("admission failed");
+			} else {
+				await arriving;
+				expect(seen(sessionId)).toContain("RECEIVED");
+			}
+			expect(isHostMessagePending(sessionId, details)).toBe(false);
+		} finally {
+			spy.mockRestore();
 			await removeSession(sessionId);
 		}
 	},

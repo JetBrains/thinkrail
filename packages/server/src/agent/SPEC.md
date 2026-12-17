@@ -1820,8 +1820,10 @@ a drain into the composer (`clearQueueSession`) queues every pending one again w
 host message draws its position from the counter the text messages use, so an edit re-queues it in its
 place among the kept follow-ups. During an Interrupt handoff the replacement is the receiving run:
 merge host and user follow-ups by their original ids before staging. New host follow-ups during the
-handoff join the tail rather than overtaking staged user input, even without an edit. Host entries
-stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
+handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
+admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
+if no replacement arrives Pi may start the turn as for any fresh idle send. Host entries stay out of
+composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
 and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a

@@ -208,6 +208,7 @@ type StagedMessage = SettlementInput | { kind: "host"; host: PendingHostMessage 
 
 interface PendingHostMessage {
 	id: number;
+	handoff?: ReturnType<typeof Promise.withResolvers<void>>;
 	readonly customType: string;
 	readonly content: string;
 	readonly details: unknown;
@@ -2961,7 +2962,9 @@ export async function sendHostMessageToSession(
 				(input) => input.kind !== "host" && input.interrupt && input.stage !== "rejected",
 			)
 		) {
+			message.handoff = Promise.withResolvers<void>();
 			entry.settlementInputs.push({ kind: "host", host: message });
+			await message.handoff.promise;
 			return;
 		}
 		await deliverHostMessage(entry, message);
@@ -2999,6 +3002,7 @@ function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
 
 function dropHostMessage(entry: Entry, message: PendingHostMessage): void {
 	forgetHostMessage(entry, message);
+	message.handoff?.reject(new Error("The queued host message was cancelled before delivery"));
 	message.onDropped?.();
 }
 
@@ -3075,6 +3079,13 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 }
 
 function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
+	if (message.handoff) {
+		const { resolve } = message.handoff;
+		delete message.handoff;
+		message.id = entry.nextQueuedMessageId++;
+		resolve(deliverHostMessage(entry, message));
+		return;
+	}
 	if (!entry.session.isStreaming) {
 		dropHostMessage(entry, message);
 		return;
