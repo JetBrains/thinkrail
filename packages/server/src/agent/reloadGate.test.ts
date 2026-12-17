@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	abortSession,
 	createSession,
@@ -186,7 +186,7 @@ test("a reload requested while the turn streams is deferred and runs at settleme
 	await waitFor(() => reloads() === before + 1);
 });
 
-test.each(["steering", "followUp", "staged steer", "withdrawn steer"])(
+test.each(["steering", "followUp", "staged steer", "withdrawn steer", "compacting steer"])(
 	"a %s image enters its native lane during the first post-settlement turn",
 	async (lane) => {
 		const p = await parent();
@@ -230,9 +230,32 @@ test.each(["steering", "followUp", "staged steer", "withdrawn steer"])(
 				expect(getSessionState(p.sessionId).queuedCount).toBe(0);
 				return;
 			}
-			rmSync(inputHold);
-			await sending;
-			await waitFor(() => getSessionState(p.sessionId).queuedCount === 1);
+			const compacting =
+				lane === "compacting steer"
+					? Object.getOwnPropertyDescriptor(AgentSession.prototype, "isCompacting")
+					: undefined;
+			if (compacting)
+				Object.defineProperty(AgentSession.prototype, "isCompacting", {
+					get: () => true,
+					configurable: true,
+				});
+			try {
+				rmSync(inputHold);
+				await sending;
+				if (compacting) await waitFor(() => observed("prepared"));
+				await waitFor(() => getSessionState(p.sessionId).queuedCount === 1);
+				if (compacting) {
+					const admitted = spyOn(AgentSession.prototype, "getSteeringMessages");
+					try {
+						await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+						expect(admitted.mock.results.at(-1)?.value).toEqual(["slow:next"]);
+					} finally {
+						admitted.mockRestore();
+					}
+				}
+			} finally {
+				if (compacting) Object.defineProperty(AgentSession.prototype, "isCompacting", compacting);
+			}
 			const { summary } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 			expect(summary.queue?.hasImages).toBe(true);
 			const stopping = abortSession(p.sessionId, true);

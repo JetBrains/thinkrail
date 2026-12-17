@@ -2662,6 +2662,15 @@ async function deferSettlementInput(
 	}
 }
 
+function settlementInputBlocked(entry: Entry): boolean {
+	return (
+		!!entry.interruptPending ||
+		!!settlingRun(entry) ||
+		entry.manualCompactionInProgress ||
+		(!entry.session.isStreaming && isCompacting(entry))
+	);
+}
+
 function scheduleSettlementInputs(entry: Entry): void {
 	if (entry.settlementInputs.length) queueMicrotask(() => void deliverSettlementInputs(entry));
 }
@@ -2670,13 +2679,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	if (entry.deliveringInputs || hasActiveRun(entry)) return;
 	entry.deliveringInputs = true;
 	try {
-		while (
-			!entry.interruptPending &&
-			!settlingRun(entry) &&
-			!isCompacting(entry) &&
-			!entry.disposed &&
-			!entry.resourcesClosing
-		) {
+		while (!settlementInputBlocked(entry) && !entry.disposed && !entry.resourcesClosing) {
 			const index = entry.settlementInputs.findIndex((input) => input.stage !== "rejected");
 			const next = entry.settlementInputs[index];
 			if (!next || next.stage === "preparing") break;
@@ -2697,7 +2700,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					claimInput: (text, images) => {
 						const position = entry.settlementInputs.indexOf(next);
 						if (position < 0) return false;
-						if (settlingRun(entry) || isCompacting(entry) || entry.interruptPending) {
+						if (settlementInputBlocked(entry)) {
 							paused = true;
 							next.stage = "prepared";
 							next.content = { text, ...(images?.length ? { images } : {}) };
