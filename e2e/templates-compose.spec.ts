@@ -838,6 +838,72 @@ test.describe("prompt templates in the composer", () => {
 		});
 	}
 
+	for (const [name, keys, shown, text, selected, sent] of [
+		[
+			"Tab copies it exactly into the empty group-mate",
+			[],
+			"slot 2/2",
+			/^Name Widget then Widget again\.\s*$/,
+			{ start: 17, end: 23 },
+			"Name Widget then Widget again.",
+		],
+		[
+			"a second Tab keeps both copies exact",
+			["Tab"],
+			"slot 1/2",
+			/^Name Widget then Widget again\.\s*$/,
+			{ start: 5, end: 11 },
+			"Name Widget then Widget again.",
+		],
+		[
+			"a value typed over the selected copy replaces both",
+			["Gadget"],
+			"slot 2/2",
+			/^Name Widget then Gadget again\.\s*$/,
+			{ start: 23, end: 23 },
+			"Name Gadget then Gadget again.",
+		],
+	] as const) {
+		test(`after a value is typed into an empty default, ${name} in the send`, async ({ page }) => {
+			await withDefaultsTemplate(page, `Name \${1:-} then \${1:-} again.`, async (input) => {
+				await page.keyboard.type("Widget");
+				await input.press("Tab");
+				await expectComposerText(input, /^Name Widget then Widget again\.\s*$/);
+				expect(await readSelection(input)).toMatchObject({ start: 17, end: 23 });
+				for (const key of keys) {
+					if (key === "Tab") await input.press(key);
+					else await page.keyboard.type(key);
+				}
+				await expect(page.getByTestId("slot-hint")).toContainText(shown);
+				await expectComposerText(input, text);
+				expect(await readSelection(input)).toMatchObject(selected);
+				await page.getByTestId("chat-send").click();
+				await expectPromptSent(page, sent);
+			});
+		});
+	}
+
+	test("a cleared marker mirrored empty on Tab, refilled after Shift+Tab, is copied exactly on the next Tab", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		await input.press("Backspace");
+		await input.press("Tab");
+		await expectComposerText(input, /^Rename {2}and update every {2}reference\.\s*$/);
+		await input.press("Shift+Tab");
+		await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
+		await page.keyboard.type("Widget");
+		await input.press("Tab");
+		await expectComposerText(input, /^Rename Widget and update every Widget reference\.\s*$/);
+		const copy = await readSelection(input);
+		expect(copy.value.slice(copy.start, copy.end)).toBe("Widget");
+		expect(copy.start).toBe("Rename Widget and update every ".length);
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
+	});
+
 	test("differing per-occurrence defaults stay independent through Tab and a direct Send (no edit)", async ({
 		page,
 	}) => {

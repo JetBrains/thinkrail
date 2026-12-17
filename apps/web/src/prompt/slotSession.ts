@@ -124,13 +124,17 @@ export function shiftSlots(
 	editStart: number,
 	removedLen: number,
 	insertedLen: number,
+	owner = -1,
 ): TemplateSlot[] {
 	const editEnd = editStart + removedLen;
-	return slots.map((slot) => ({
-		...slot,
-		start: mapOffset(slot.start, editStart, editEnd, insertedLen, true),
-		end: mapOffset(slot.end, editStart, editEnd, insertedLen, false),
-	}));
+	return slots.map((slot, index) => {
+		if (index === owner) return { ...slot, end: editStart + insertedLen };
+		const start = mapOffset(slot.start, editStart, editEnd, insertedLen, true);
+		const end = mapOffset(slot.end, editStart, editEnd, insertedLen, false);
+		if (start <= end) return { ...slot, start, end };
+		const at = index < owner ? editStart : start;
+		return { ...slot, start: at, end: at };
+	});
 }
 
 type SlotEdit = (from: number, to: number, source?: TemplateSlot) => void;
@@ -153,8 +157,8 @@ export function mirrorSlotGroup(
 		if (nextValue.slice(sib.start, sib.end) === text) continue;
 		onEdit?.(sib.start, sib.end, nextSlots[sourceIdx]);
 		nextValue = nextValue.slice(0, sib.start) + text + nextValue.slice(sib.end);
-		nextSlots = shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length).map((s, si) =>
-			si === i ? { ...s, filled: true } : s,
+		nextSlots = shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length, i).map(
+			(s, si) => (si === i ? { ...s, filled: true } : s),
 		);
 	}
 	return { value: nextValue, slots: nextSlots };
@@ -286,26 +290,13 @@ function editSlots(
 ): TemplateSlot[] {
 	const end = start + removed;
 	const growing = typing && removed === 0 && inserted > 0 && slots[activeIndex]?.end === start;
-	const intoEmpty = explicit && growing && slots[activeIndex]?.start === start;
-	return shiftSlots(slots, start, removed, inserted).map((slot, index) => {
-		let placed = slot;
-		if (growing && index === activeIndex)
-			placed = {
-				...slot,
-				start: intoEmpty ? start : slot.start,
-				end: slot.end + inserted,
-				filled: true,
-				edited: true,
-			};
-		else if (explicit && slot.end < slot.start)
-			placed =
-				intoEmpty && index < activeIndex
-					? { ...slot, start, end: start }
-					: { ...slot, end: slot.start };
+	const owner = growing ? activeIndex : -1;
+	return shiftSlots(slots, start, removed, inserted, explicit ? owner : -1).map((slot, index) => {
+		if (index === owner) return { ...slot, end: start + inserted, filled: true, edited: true };
 		const original = slots[index];
 		return original && touches(original, start, end)
-			? { ...placed, filled: true, edited: true }
-			: placed;
+			? { ...slot, filled: true, edited: true }
+			: slot;
 	});
 }
 
@@ -327,16 +318,23 @@ export function applyTemplateSlotEdit(
 	return { ...session, slots };
 }
 
+function leaveActiveSlot(
+	value: string,
+	{ slots, activeIndex }: TemplateSlotSessionState,
+	onEdit?: SlotEdit,
+): { value: string; slots: TemplateSlot[] } {
+	return slots[activeIndex]?.edited
+		? mirrorSlotGroup(value, slots, activeIndex, onEdit)
+		: { value, slots };
+}
+
 export function stepTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState,
 	direction: 1 | -1,
 	onEdit?: SlotEdit,
 ): TemplateSlotSessionTransition {
-	const current = session.slots[session.activeIndex];
-	const mirrored = current?.edited
-		? mirrorSlotGroup(value, session.slots, session.activeIndex, onEdit)
-		: { value, slots: session.slots };
+	const mirrored = leaveActiveSlot(value, session, onEdit);
 	const activeIndex =
 		(((session.activeIndex + direction) % mirrored.slots.length) + mirrored.slots.length) %
 		mirrored.slots.length;
@@ -360,7 +358,8 @@ export function finalizeTemplateSlotSession(
 	},
 ): string {
 	if (!session) return value;
-	const mirrored = mirrorAllGroups(value, session.slots, options?.onEdit);
+	const left = leaveActiveSlot(value, session, options?.onEdit);
+	const mirrored = mirrorAllGroups(left.value, left.slots, options?.onEdit);
 	return stripUntouchedSlots(
 		mirrored.value,
 		mirrored.slots,

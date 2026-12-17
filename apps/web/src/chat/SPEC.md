@@ -2625,15 +2625,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   insertion, so at the active slot's end it joins the slot like typing and text typed inside it mirrors
   (`Widget**b**`); as two insertions at one offset both stayed outside and send mirrored `Widget`. Typing
   into an empty active slot (a deleted marker, an empty `${N:-}` default) fills it from its own offset;
-  its start used to move past each keystroke, so it stayed empty and send mirrored nothing. An empty slot
-  at an insertion that does not grow it moves past the text, or stays before it when it precedes the empty
-  active slot taking the text, and never inverts (independent review, 2026-12).
+  its start used to move past each keystroke, so it stayed empty and send mirrored nothing. One mapping
+  serves typing and mirroring: the slot that owns an insertion (the active slot it grows, or the
+  group-mate a mirror writes) covers exactly the inserted text, and every other empty slot at that point
+  keeps its template order around it, earlier ones before the text and later ones after, so no range
+  inverts. *Superseded:* a mirror into an empty group-mate mapped it like an outside insertion, so its
+  start moved past the copy while its end stayed (`[23,17]`); the send then spliced the copy in again
+  (`Name Widget then WidgetWidgetWidget again.`), and typing over the backwards selection sent `GWidget`
+  (independent review, 2026-12).
   It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range
   set. On send, `submit()` runs the same group-mirroring pass over **every user-edited slot**, not just
   the one most recently Tab-exited (`mirrorAllGroups` — a direct Send never has to go through Tab first for
-  its mirroring to take effect), propagating each into its same-group siblings; only **then** does it strip whatever markers are
+  its mirroring to take effect), propagating each into its same-group siblings. The active slot goes first,
+  as a Tab out of it would, so a value typed over a mirrored copy is the one sent and Send equals Tab then
+  Send; among the other edited slots, the earliest in template order wins. Only **then** does it strip whatever markers are
   still untouched (`stripUntouchedSlots`), and always clears the session — sent **or** queued
   (steer/followUp), same rule. Switching tabs needs no
   explicit cleanup: the workbench visibility gate mounts only a group's locally selected body, so leaving a

@@ -7,6 +7,7 @@ import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
 	parseTemplateSlots,
+	stepTemplateSlotSession,
 	type TemplateSlotSessionState,
 } from "@/prompt";
 import { composerCodeAction, composerCodeInfos } from "./composerCode";
@@ -18,7 +19,7 @@ import {
 	moveDraggedText,
 	pasteComposerText,
 } from "./composerDocument";
-import { editDraft, finalizeDraft } from "./composerDraft";
+import { editDraft, finalizeDraft, trackTemplateChips } from "./composerDraft";
 import { formatComposer } from "./composerFormat";
 import {
 	COMPOSER_SYNC,
@@ -324,6 +325,29 @@ function slotted(template: string, hint: string, pick?: (value: string) => [numb
 			view.dispatch(closeHistory(tr));
 			view.dispatch(closeHistory(state.tr));
 		},
+		tab(direction: 1 | -1 = 1) {
+			const session = composerMeta<Slots>(state);
+			if (!session) throw new Error("no session");
+			const draft = readComposerDoc(state.doc);
+			const tracked = trackTemplateChips(draft.chips);
+			const step = stepTemplateSlotSession(draft.text, session, direction, tracked.onEdit);
+			if (step.value !== draft.text) {
+				const next = { text: step.value, chips: tracked.chips };
+				const tr = closeHistory(replaceComposerDraft(state.tr, next));
+				view.dispatch(withComposerMeta(state, tr, step.session).setMeta(COMPOSER_SYNC, true));
+				view.dispatch(closeHistory(state.tr));
+			} else
+				view.dispatch(
+					withComposerMeta(state, state.tr, step.session)
+						.setMeta("addToHistory", false)
+						.setMeta(COMPOSER_SYNC, true),
+				);
+			const { start, end } = step.selection;
+			const { doc } = state;
+			const head = start === end ? toDocPos(doc, start) : toDocPos(doc, end, 1);
+			view.dispatch(state.tr.setSelection(TextSelection.create(doc, toDocPos(doc, start), head)));
+		},
+		chips: () => readComposerDoc(state.doc).chips.length,
 		text: () => readComposerDoc(state.doc).text,
 		slots: () => composerMeta<Slots>(state)?.slots.map(({ start, end }) => [start, end]) ?? null,
 		send: () => finalizeDraft(readComposerDoc(state.doc), composerMeta<Slots>(state), []).text,
@@ -654,5 +678,79 @@ describe("template slots grown by an empty pair or typed into while empty", () =
 		draft.select(11);
 		draft.type("W");
 		expect(draft.send()).toBe("Call **fn**W() then W again.");
+	});
+});
+
+describe("template slots copied into an empty group-mate", () => {
+	const REPEATED = `Name \${1:-} then \${1:-} again.`;
+
+	test("a value typed into an empty default and copied on Tab stays exact through a second Tab, undo, redo and the send", () => {
+		const draft = slotted(REPEATED, "");
+		draft.type("Widget");
+		draft.tab();
+		expect(draft.text()).toBe("Name Widget then Widget again.");
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 23],
+		]);
+		expect(draft.send()).toBe("Name Widget then Widget again.");
+		draft.tab();
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 23],
+		]);
+		expect(draft.send()).toBe("Name Widget then Widget again.");
+		undo(draft.view.state, draft.view.dispatch);
+		expect(draft.text()).toBe("Name Widget then  again.");
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 17],
+		]);
+		redo(draft.view.state, draft.view.dispatch);
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 23],
+		]);
+		expect(draft.send()).toBe("Name Widget then Widget again.");
+	});
+
+	test("a value typed over the selected copy is the one sent", () => {
+		const draft = slotted(REPEATED, "");
+		draft.type("Widget");
+		draft.tab();
+		draft.type("Gadget");
+		expect(draft.text()).toBe("Name Widget then Gadget again.");
+		expect(draft.slots()).toEqual([
+			[5, 11],
+			[17, 23],
+		]);
+		expect(draft.send()).toBe("Name Gadget then Gadget again.");
+	});
+
+	test("a cleared marker refilled after Tab and Shift+Tab copies exactly into its emptied group-mate", () => {
+		const draft = slotted("Rename $1 and update every $1 reference.", "[name]");
+		draft.key("Backspace");
+		draft.tab();
+		draft.tab(-1);
+		draft.type("Widget");
+		draft.tab();
+		expect(draft.text()).toBe("Rename Widget and update every Widget reference.");
+		expect(draft.slots()).toEqual([
+			[7, 13],
+			[31, 37],
+		]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+	});
+
+	test("a folded paste copied into an empty group-mate on Tab is sent once per slot", () => {
+		const log = Array.from({ length: 12 }, (_, i) => `log line ${i + 1}`).join("\n");
+		const draft = slotted(REPEATED, "");
+		pasteComposerText(draft.view, log);
+		expect(draft.chips()).toBe(1);
+		draft.tab();
+		expect(draft.chips()).toBe(2);
+		draft.tab();
+		expect(draft.chips()).toBe(2);
+		expect(draft.send()).toBe(`Name ${log} then ${log} again.`);
 	});
 });
