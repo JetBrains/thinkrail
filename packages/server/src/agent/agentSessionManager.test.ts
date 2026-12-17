@@ -3930,6 +3930,7 @@ test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 		const native = scenario === "native backlog";
 		const sendHost = () => sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
 		let host: Promise<void> | undefined;
+		let queuedAtClaim: number | undefined;
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const original = AgentSession.prototype.prompt;
@@ -3945,7 +3946,10 @@ test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 						...options,
 						claimInput: (...args) => {
 							const accepted = claim(...args);
-							if (accepted) host = sendHost();
+							if (accepted) {
+								queuedAtClaim = getSessionState(sessionId).queuedCount;
+								host = sendHost();
+							}
 							started.resolve();
 							return accepted;
 						},
@@ -3979,8 +3983,13 @@ test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 				await promptSession(sessionId, "REPLACEMENT");
 				await started.promise;
 			}
-			if (scenario === "claimed follow-up") expect(host).toBeDefined();
-			else host = sendHost();
+			if (scenario === "claimed follow-up") {
+				expect(queuedAtClaim).toBe(0);
+				expect(host).toBeDefined();
+			} else {
+				expect(getSessionState(sessionId).queuedCount).toBe(1);
+				host = sendHost();
+			}
 			release.resolve();
 			await host;
 			await waitForNextSettlement(sessionId, native ? 2 : 1);
