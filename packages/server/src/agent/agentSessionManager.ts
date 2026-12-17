@@ -187,7 +187,11 @@ interface TrackedQueuedMessage {
 	images?: ImageContent[];
 }
 
-export type StageInput = () => { claim: () => void; finish: (queued: boolean) => void };
+export type StageInput = () => {
+	run: (submit: () => Promise<void>) => Promise<void>;
+	claim: (command: boolean) => void;
+	finish: (queued: boolean) => void;
+};
 
 type SendOptions = { stage?: StageInput | undefined };
 
@@ -2737,8 +2741,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 				if (!paused) release();
 				admitted.resolve();
 			};
-			void entry.session
-				.prompt(content.text, {
+			const submit = () =>
+				entry.session.prompt(content.text, {
 					...(content.images ? { images: [...content.images] } : {}),
 					claimInput: (text, images, command) => {
 						const position = entry.settlementInputs.indexOf(next);
@@ -2752,7 +2756,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						}
 						entry.settlementInputs.splice(position, 1);
 						claimed = true;
-						next.observation?.claim();
+						next.observation?.claim(command === true);
 						if (command || !entry.session.isStreaming) publishQueue(entry);
 						return true;
 					},
@@ -2763,7 +2767,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					},
 					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
-				})
+				});
+			void (next.observation ? next.observation.run(submit) : submit())
 				.catch((error: unknown) => {
 					if (
 						!admittedDone &&

@@ -525,8 +525,9 @@ re-opened transcripts provider-valid.
     slash command leaves the queue immediately before handler dispatch, never after side effects have
     begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
     only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
-    An optional host `StageInput` callback on prompt, steer, follow-up and nudge returns opaque claim
-    and finish hooks. Only the host interprets them; no analytics or consent data enters the agent API.
+    An optional host `StageInput` callback on prompt, steer, follow-up and nudge returns opaque scope,
+    claim and finish hooks. Scope surrounds Pi submission; claim distinguishes command dispatch from
+    message admission. Only the host interprets them; no analytics or consent data enters the agent API.
     Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable

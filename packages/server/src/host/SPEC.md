@@ -286,8 +286,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   contribute. Settlement-staged sends detach from the ending cycle immediately. The host binds the original
   grant and origin only at Pi claim, never by reading consent anew at delivery. If a custom turn is still
   in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
-  receiving `agent_start` or queue removal. Unclaimed sends contribute
-  nothing; a handled command or failed admission leaves no marker for an unrelated run. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
+  receiving `agent_start` or queue removal. A staged extension command can launch a fire-and-forget
+  turn whose `agent_start` follows handler return. Bind its original intent to that command's async
+  descendants in the same session, not to the next arbitrary session start. Unclaimed sends contribute
+  nothing; a command with no turn or failed admission leaves no marker for an unrelated run. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
   session deletion and full host reset release their corresponding transient intent state.
   Task observation reads reduced group state synchronously through the existing pi-free `TodoStore` /
   `groupStatus` boundary before a completion-capable mutation, then reads artifacts after reconciliation;

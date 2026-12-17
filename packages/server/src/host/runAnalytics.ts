@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { PiEvent } from "@thinkrail/contracts";
 import { getSessionWorkspaceId, type StageInput } from "../agent";
 import {
@@ -21,6 +22,11 @@ interface SendIntent {
 	capture: AdditionalAnalyticsCapture | null;
 	origin: Origin;
 	state: "pending" | "accepted" | "cleared";
+}
+
+interface CommandScope {
+	sessionId: string;
+	intent?: SendIntent;
 }
 
 interface ObservedRun {
@@ -71,6 +77,7 @@ export class RunObservation {
 	private grant: AdditionalAnalyticsCapture | null = null;
 	private readonly runs = new Map<string, ObservedRun>();
 	private readonly activeSessions = new Set<string>();
+	private readonly stagedCommand = new AsyncLocalStorage<CommandScope>();
 	private readonly intents = new Map<string, Set<SendIntent>>();
 	private readonly getCapture: typeof additionalCapture;
 	private readonly describe: typeof describeRun;
@@ -146,10 +153,13 @@ export class RunObservation {
 			staged = true;
 			cleanup();
 			let unregister: (() => void) | undefined;
+			const scope: CommandScope = { sessionId };
 			return {
-				claim: () => {
+				run: (submit) => this.stagedCommand.run(scope, submit),
+				claim: (command) => {
+					if (command) scope.intent = intent;
 					if (!this.activeSessions.has(sessionId)) {
-						unregister = this.register(sessionId, intent);
+						if (!command) unregister = this.register(sessionId, intent);
 						return;
 					}
 					const receiving = this.runs.get(sessionId);
@@ -195,6 +205,10 @@ export class RunObservation {
 			const capture = this.currentCapture();
 			const starting = event.type === "agent_start" && !this.activeSessions.has(sessionId);
 			const intents = starting ? [...(this.intents.get(sessionId) ?? [])] : [];
+			if (starting) {
+				const command = this.stagedCommand.getStore();
+				if (command?.sessionId === sessionId && command.intent) intents.push(command.intent);
+			}
 			if (event.type === "agent_start") this.activeSessions.add(sessionId);
 			if (event.type === "agent_settled") this.activeSessions.delete(sessionId);
 			if (starting || event.type === "agent_settled") this.intents.delete(sessionId);
