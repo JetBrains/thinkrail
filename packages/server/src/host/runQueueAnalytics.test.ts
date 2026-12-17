@@ -418,6 +418,99 @@ test.each([
 });
 
 test.each([
+	["steering", "fallback"],
+	["followUp", "fallback"],
+	["steering", "edit"],
+	["followUp", "edit"],
+	["steering", "stop"],
+	["followUp", "stop"],
+	["steering", "first"],
+	["followUp", "first"],
+	["followUp", "stable"],
+] as const)("forwarded custom %s survives internal queue rebuilds: %s", async (kind, scenario) => {
+	const extensions = join(directory, "pi", "extensions");
+	mkdirSync(extensions, { recursive: true });
+	writeFileSync(
+		join(extensions, "forward.ts"),
+		`export default function(pi) {
+		pi.on("input", e => {
+			if(e.text === "ignore") return {action:"handled"};
+			if(e.text !== "forward") return;
+			pi.sendMessage({customType:"note",content:"CUSTOM",display:false,details:{key:"detail"}}, {triggerTurn:true,deliverAs:"${kind === "steering" ? "steer" : "followUp"}"});
+			return {action:"handled"};
+		});
+	}`,
+	);
+	const stable = scenario === "stable";
+	const { sessionId, context, events, provider } = await setupQueue(stable);
+	const received: string[] = [];
+	setSessionPublisher(({ sessionId, event }) => {
+		runObservation.observe(sessionId, event);
+		if (event.type !== "message_start") return;
+		const m = event.message;
+		if (m.role === "custom" && m.customType === "note")
+			received.push(JSON.stringify([m.content, m.display, m.details]));
+		if (m.role === "user")
+			received.push(...(JSON.stringify(m.content).match(/FIRST|LAST|FRESH/g) ?? []));
+	});
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	provider.setResponses([
+		async () => {
+			started.resolve();
+			await finish.promise;
+			return fauxAssistantMessage("first");
+		},
+		...Array.from({ length: 5 }, () => fauxAssistantMessage("answer")),
+	]);
+	const turn = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "start"));
+	const method = kind === "steering" ? "session.steer" : "session.followUp";
+	const send = (text: string) => handleRequest(method, { sessionId, text }, context);
+	try {
+		await started.promise;
+		if (scenario === "edit") await send("remove");
+		const leading = scenario === "first" || stable;
+		if (!leading) await send("FIRST");
+		await send("forward");
+		if (!stable) setAdditionalAnalyticsEnabled(true);
+		if (leading) await send("FIRST");
+		if (scenario === "edit")
+			await handleRequest("session.removeQueued", { sessionId, kind, index: 0 }, context);
+		const abort = handleRequest("session.abort", { sessionId }, context);
+		await send("LAST");
+		finish.resolve();
+		await Promise.all([turn, abort]);
+		if (scenario === "stop")
+			await handleRequest("session.abort", { sessionId, restoreQueue: true }, context);
+		await handleRequest(
+			"session.prompt",
+			{ sessionId, text: scenario === "stop" ? "FRESH" : "ignore" },
+			context,
+		);
+		while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
+			await Bun.sleep(5);
+		await handleRequest("session.removeQueued", { sessionId, kind, index: 0 }, context);
+		while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+		const custom = JSON.stringify(["CUSTOM", false, { key: "detail" }]);
+		expect(received).toEqual(
+			scenario === "stop"
+				? ["FRESH"]
+				: leading
+					? [custom, "FIRST", "LAST"]
+					: ["FIRST", custom, "LAST"],
+		);
+		await shutdownAnalytics();
+		const origins = events
+			.filter((e) => e.event.startsWith("agent_run_"))
+			.map((e) => e.properties.origin);
+		if (leading) expect(origins).toEqual(stable ? ["internal", "mixed", "user", "user"] : []);
+	} finally {
+		finish.resolve();
+		await turn.catch(() => {});
+	}
+});
+
+test.each([
 	["steering", "handled"],
 	["followUp", "handled"],
 	["steering", "missing"],

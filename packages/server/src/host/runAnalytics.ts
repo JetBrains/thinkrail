@@ -172,8 +172,8 @@ export class RunObservation {
 
 	private makeStage(sessionId: string, intent: SendIntent, detach?: () => void): StageInput {
 		const { capture, origin } = intent;
-		return () => {
-			detach?.();
+		return (mode) => {
+			if (mode !== "scope") detach?.();
 			let unregister: (() => void) | undefined;
 			return {
 				run: (submit) => this.withSendScope(sessionId, intent, submit),

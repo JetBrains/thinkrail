@@ -187,7 +187,7 @@ interface TrackedQueuedMessage {
 	images?: ImageContent[];
 }
 
-export type StageInput = () => {
+export type StageInput = (mode?: "scope") => {
 	run: <T>(submit: () => Promise<T>) => Promise<T>;
 	runExtensionSend: (send: () => Promise<void>) => Promise<void>;
 	queueExtension: () => StageInput | undefined;
@@ -208,7 +208,15 @@ interface SettlementInput {
 	release: () => void;
 }
 
-type StagedMessage = SettlementInput | { kind: "host"; host: PendingHostMessage };
+interface QueuedExtension {
+	kind: "extension";
+	id: number;
+	lane: QueueLane;
+	message: Parameters<NonNullable<AgentSession["onQueueCustom"]>>[1];
+	stageInput: StageInput | undefined;
+}
+
+type StagedMessage = SettlementInput | QueuedExtension | { kind: "host"; host: PendingHostMessage };
 
 interface PendingHostMessage {
 	id: number;
@@ -239,7 +247,7 @@ interface Entry {
 	settlementInputs: StagedMessage[];
 	deliveringInputs: boolean;
 	queueExtension?: () => StageInput | undefined;
-	queuedCustomStages: StageInput[];
+	queuedExtensions: QueuedExtension[];
 	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
@@ -496,7 +504,7 @@ function stateFromEntry(entry: Entry): SessionState {
 		isStreaming: hasActiveRun(entry),
 		pendingMessageCount:
 			entry.session.pendingMessageCount +
-			entry.settlementInputs.filter((input) => input.kind !== "host").length,
+			entry.settlementInputs.filter((input) => "content" in input).length,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
 		lifecycleCompletion:
@@ -733,7 +741,7 @@ function settlingRun(entry: Entry): Promise<void> | null {
 }
 
 function eligibleForDelivery(input: StagedMessage): boolean {
-	return input.kind === "host" || input.stage !== "rejected";
+	return !("stage" in input) || input.stage !== "rejected";
 }
 
 function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
@@ -741,6 +749,7 @@ function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
 	return entry.settlementInputs.some((input) => {
 		if (!eligibleForDelivery(input)) return false;
 		if (lane === "host") return true;
+		if (input.kind === "extension") return input.lane === lane;
 		return input.kind === "host" ? lane === "followUp" : !!input.interrupt || input.kind === lane;
 	});
 }
@@ -1429,7 +1438,7 @@ async function prepareSessionEntry(
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
-		queuedCustomStages: [],
+		queuedExtensions: [],
 		manualCompactionInProgress: false,
 		piCompactionInProgress: false,
 		reloadPending: false,
@@ -1459,9 +1468,14 @@ async function prepareSessionEntry(
 		() => entry.resourcesClosing,
 	);
 	session.onQueueInput = trackQueueInput(entry);
-	session.onQueueCustom = () => {
-		const stage = entry.queueExtension?.();
-		if (stage && !entry.activeRunIdle) entry.queuedCustomStages.push(stage);
+	session.onQueueCustom = (lane, message) => {
+		entry.queuedExtensions.push({
+			kind: "extension",
+			id: entry.nextQueuedMessageId++,
+			lane,
+			message,
+			stageInput: entry.queueExtension?.(),
+		});
 	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
@@ -1477,6 +1491,9 @@ async function prepareSessionEntry(
 		}
 		if (event.type === "message_start" && event.message.role === "custom") {
 			const { details } = event.message;
+			entry.queuedExtensions = entry.queuedExtensions.filter(
+				(item) => item.message !== event.message,
+			);
 			entry.hostMessages = entry.hostMessages.filter((message) => message.details !== details);
 		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
@@ -1489,7 +1506,6 @@ async function prepareSessionEntry(
 			entry.subagents.flushCompletions();
 		}
 		if (event.type === "agent_start") {
-			entry.queuedCustomStages.length = 0;
 			entry.activeRunIdle = entry.session.waitForIdle();
 			entry.lastSettlement = null;
 			releasePreflights(entry);
@@ -2652,7 +2668,7 @@ function laneMessages(entry: Entry, kind: QueueLane): readonly string[] {
 }
 
 function hasQueuedImages(entry: Entry): boolean {
-	if (entry.settlementInputs.some((input) => input.kind !== "host" && input.content.images?.length))
+	if (entry.settlementInputs.some((input) => "content" in input && input.content.images?.length))
 		return true;
 	return (["steering", "followUp"] as const).some((kind) =>
 		entry.queuedMessages[kind].some((message) => (message.images?.length ?? 0) > 0),
@@ -2706,15 +2722,15 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	publishQueue(entry);
 }
 
-function runStagedInput<T>(
+function runInputScope<T>(
 	entry: Entry,
-	input: SettlementInput,
+	observation: ReturnType<StageInput> | undefined,
 	submit: () => Promise<T>,
 ): Promise<T> {
-	if (!input.observation) return submit();
-	entry.session.runExtensionSend ??= input.observation.runExtensionSend;
-	entry.queueExtension ??= input.observation.queueExtension;
-	return input.observation.run(submit);
+	if (!observation) return submit();
+	entry.session.runExtensionSend ??= observation.runExtensionSend;
+	entry.queueExtension ??= observation.queueExtension;
+	return observation.run(submit);
 }
 
 async function deferSettlementInput(
@@ -2751,7 +2767,7 @@ async function deferSettlementInput(
 	publishQueue(entry);
 	if (!dialog) return;
 	try {
-		const prepared = await runStagedInput(entry, input, () =>
+		const prepared = await runInputScope(entry, input.observation, () =>
 			session.prepareQueuedInput(text, images),
 		);
 		if (!entry.settlementInputs.includes(input)) return;
@@ -2795,15 +2811,18 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			if (!next) break;
 			if (
 				!entry.session.isStreaming &&
-				(next.kind === "host" || !next.interrupt) &&
-				(entry.session.pendingMessageCount || entry.hostMessages.some((message) => message.queued))
+				(!("content" in next) || !next.interrupt) &&
+				(entry.session.pendingMessageCount ||
+					entry.queuedExtensions.length ||
+					entry.hostMessages.some((message) => message.queued))
 			) {
 				await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 				continue;
 			}
-			if (next.kind === "host") {
+			if (next.kind === "host" || next.kind === "extension") {
 				entry.settlementInputs.splice(index, 1);
-				requeueHostMessage(entry, next.host);
+				if (next.kind === "extension") requeueExtension(entry, next);
+				else requeueHostMessage(entry, next.host);
 				continue;
 			}
 			if (next.stage === "preparing") break;
@@ -2856,7 +2875,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
 				});
-			void runStagedInput(entry, next, submit)
+			void runInputScope(entry, next.observation, submit)
 				.catch((error: unknown) => {
 					if (
 						!admittedDone &&
@@ -2894,9 +2913,11 @@ async function queueNativeInput(
 ) {
 	const release = admitPreflight(entry, true);
 	try {
-		return await entry.session[method](text, images, {
-			onQueueInput: trackQueueInput(entry, stage),
-		});
+		return await runInputScope(entry, stage?.("scope"), () =>
+			entry.session[method](text, images, {
+				onQueueInput: trackQueueInput(entry, stage),
+			}),
+		);
 	} finally {
 		release();
 	}
@@ -3066,7 +3087,7 @@ function stageHostMessage(message: PendingHostMessage): StagedMessage {
 }
 
 async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
-	message.queued = entry.session.isStreaming;
+	message.queued = false;
 	const observation = message.observation;
 	delete message.observation;
 	observation?.claim(false);
@@ -3079,6 +3100,9 @@ async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Pr
 				details: message.details,
 			},
 			{ deliverAs: "followUp", triggerTurn: true },
+			() => {
+				message.queued = true;
+			},
 		);
 	} catch (error) {
 		observation?.finish(false);
@@ -3123,7 +3147,7 @@ function queueStateOf(entry: Entry): SessionQueueState {
 		followUp: [...laneMessages(entry, "followUp")],
 	};
 	for (const input of entry.settlementInputs) {
-		if (input.kind !== "host") lanes[input.kind].push(input.content.text);
+		if ("content" in input) lanes[input.kind].push(input.content.text);
 	}
 	return hasQueuedImages(entry) ? { ...lanes, hasImages: true } : lanes;
 }
@@ -3144,18 +3168,23 @@ function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent 
 interface DrainedQueue {
 	stages: Map<QueuedMessageContent, StageInput>;
 	content: SessionQueueContent;
-	followUpIds: number[];
+	ids: Record<QueueLane, number[]>;
+	extensions: QueuedExtension[];
 	hostMessages: PendingHostMessage[];
 }
 
 function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
 	const stages = new Map<QueuedMessageContent, StageInput>();
 	const content = queueContentOf(entry, stages);
-	const followUpIds = entry.queuedMessages.followUp.map((message) => message.id);
+	const ids = {
+		steering: entry.queuedMessages.steering.map((m) => m.id),
+		followUp: entry.queuedMessages.followUp.map((m) => m.id),
+	};
 	if (requireTextOnly && hasQueuedImages(entry)) {
 		throw new Error("Cannot restore queued image messages as text");
 	}
 	const hostMessages = entry.hostMessages.filter((message) => message.queued);
+	const extensions = entry.queuedExtensions.splice(0);
 	if (includeHeld) {
 		clearInterrupt(entry);
 		for (const pending of entry.settlementInputs.splice(0)) {
@@ -3163,14 +3192,18 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 				hostMessages.push(pending.host);
 				continue;
 			}
+			if (pending.kind === "extension") {
+				extensions.push(pending);
+				continue;
+			}
 			content[pending.kind].push(pending.content);
 			if (pending.stage !== "preparing") pending.release();
 		}
 	}
-	for (const stage of entry.queuedCustomStages.splice(0)) stage().finish(false);
+	for (const item of extensions) item.stageInput?.().finish(false);
 	entry.session.clearQueue();
 	hostMessages.sort((a, b) => a.id - b.id);
-	return { content, followUpIds, hostMessages, stages };
+	return { content, ids, extensions, hostMessages, stages };
 }
 
 function hasPendingTurnInput(entry: Entry): boolean {
@@ -3204,26 +3237,38 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 	});
 }
 
+function requeueExtension(entry: Entry, item: QueuedExtension): void {
+	const observation = item.stageInput?.();
+	observation?.claim(false);
+	void entry.session
+		.sendCustomMessage(
+			item.message,
+			{ triggerTurn: true, deliverAs: item.lane === "steering" ? "steer" : "followUp" },
+			(lane, message) => {
+				entry.queuedExtensions.push({ ...item, id: entry.nextQueuedMessageId++, lane, message });
+				observation?.finish(true);
+			},
+		)
+		.catch((error: unknown) => {
+			observation?.finish(false);
+			log.warn("extension message delivery failed", error);
+		});
+}
+
 async function requeueKeepers(
 	entry: Entry,
-	{ content, followUpIds, hostMessages, stages }: DrainedQueue,
+	{ content, ids, extensions, hostMessages, stages }: DrainedQueue,
 ): Promise<void> {
-	const followUps = [
-		...content.followUp.map((message, position) => ({
-			id: followUpIds[position] ?? Number.MAX_SAFE_INTEGER,
-			message,
-		})),
-		...hostMessages.map((host) => ({ id: host.id, host })),
-	].sort((a, b) => a.id - b.id);
 	const stage = !entry.session.isStreaming || settlementInputBlocked(entry);
 	const firstOrdinary = entry.settlementInputs.findIndex(
-		(input) => input.kind === "host" || !input.interrupt,
+		(input) => !("content" in input) || !input.interrupt,
 	);
 	const insertAt = firstOrdinary < 0 ? entry.settlementInputs.length : firstOrdinary;
 	const stageHost =
 		stage &&
 		(entry.session.isStreaming ||
 			entry.interruptPending ||
+			extensions.length > 0 ||
 			insertAt > 0 ||
 			hasPendingTurnInput(entry));
 	const batch: StagedMessage[] = [];
@@ -3249,11 +3294,23 @@ async function requeueKeepers(
 			}),
 		);
 	};
-	for (const message of content.steering) submit("steering", message);
-	for (const item of followUps) {
-		if ("message" in item) submit("followUp", item.message);
-		else if (stageHost) batch.push(stageHostMessage(item.host));
-		else requeueHostMessage(entry, item.host);
+	for (const lane of ["steering", "followUp"] as const) {
+		const items = [
+			...content[lane].map((message, index) => ({
+				id: ids[lane][index] ?? Number.MAX_SAFE_INTEGER,
+				content: message,
+			})),
+			...extensions.filter((item) => item.lane === lane),
+			...(lane === "followUp" ? hostMessages.map((host) => ({ id: host.id, host })) : []),
+		].sort((a, b) => a.id - b.id);
+		for (const item of items) {
+			if ("content" in item) submit(lane, item.content);
+			else if ("host" in item) {
+				if (stageHost) batch.push(stageHostMessage(item.host));
+				else requeueHostMessage(entry, item.host);
+			} else if (stage) batch.push(item);
+			else requeueExtension(entry, item);
+		}
 	}
 	if (batch.length) {
 		entry.settlementInputs.splice(insertAt, 0, ...batch);
@@ -3286,11 +3343,8 @@ export async function removeQueuedSession(
 		const removed = index >= 0 && index < lane.length ? (lane.splice(index, 1)[0] ?? null) : null;
 		if (removed) drained.stages.get(removed)?.().finish(false);
 		const keep = { ...drained.content, [kind]: lane };
-		const followUpIds =
-			kind === "followUp" && removed !== null
-				? drained.followUpIds.filter((_, position) => position !== index)
-				: drained.followUpIds;
-		await requeueKeepers(entry, { ...drained, content: keep, followUpIds });
+		if (removed) drained.ids[kind].splice(index, 1);
+		await requeueKeepers(entry, { ...drained, content: keep });
 		if (!session.isStreaming && session.pendingMessageCount > 0)
 			await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 		if (!session.isStreaming) await deliverSettlementInputs(entry);

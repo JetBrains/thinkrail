@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..c73cf5dcaf6dd0168f104bdd5ff1eda8d9d99de5 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..cd42d25f7320fedfa348aba0bd145c24b693adf4 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
 @@ -177,6 +177,9 @@ export type QueuedInputDisposition = "handled" | "queued";
@@ -17,7 +17,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..c73cf5dcaf6dd0168f104bdd5ff1eda8
  export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
  export declare class AgentSession {
 +    runExtensionSend?: (send: () => Promise<void>) => Promise<void>;
-+    onQueueCustom?: () => void;
++    onQueueCustom?: (lane: "steering" | "followUp", message: CustomMessage) => void;
 +    onQueueInput?: (lane: "steering" | "followUp", text: string, images?: ImageContent[]) => void;
      readonly agent: Agent;
      readonly sessionManager: SessionManager;
@@ -46,8 +46,17 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..c73cf5dcaf6dd0168f104bdd5ff1eda8
          source?: InputSource;
      }): Promise<QueuedInputDisposition>;
      /**
+@@ -665,7 +674,7 @@ export declare class AgentSession {
+     sendCustomMessage<T = unknown>(message: Pick<CustomMessage<T>, "customType" | "content" | "display" | "details">, options?: {
+         triggerTurn?: boolean;
+         deliverAs?: "steer" | "followUp" | "nextTurn";
+-    }): Promise<void>;
++    }, onQueueCustom?: AgentSession["onQueueCustom"]): Promise<void>;
+     private _appendCustomMessage;
+     /**
+      * Append custom messages queued while the agent was running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..105c37becf8e5d26a5f25b0d4fff57e8dd9bd3eb 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..60552033748c8690fb7f44fd2a182e05f3a7bfb4 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -222,14 +231,32 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..105c37becf8e5d26a5f25b0d4fff57e8
          this.agent.followUp(message);
      }
      /** Replace a queued user message's images in place with normalized ones, appending hints to its text. */
+@@ -2003,7 +2007,7 @@ export class AgentSession {
+      * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
+      * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
+      */
+-    async sendCustomMessage(message, options) {
++    async sendCustomMessage(message, options, onQueueCustom = this.onQueueCustom) {
+         const appMessage = {
+             role: "custom",
+             customType: message.customType,
 @@ -2017,6 +2021,7 @@ export class AgentSession {
              this._pendingNextTurnMessages.push(appMessage);
          }
          else if (this.isStreaming && options?.triggerTurn !== false) {
-+            this.onQueueCustom?.();
++            onQueueCustom?.(options?.deliverAs === "followUp" ? "followUp" : "steering", appMessage);
              if (options?.deliverAs === "followUp") {
                  this.agent.followUp(appMessage);
              }
+@@ -2026,7 +2031,7 @@ export class AgentSession {
+         }
+         else if (options?.triggerTurn) {
+             if (this._isEmittingAgentSettled) {
+-                this._deferredSettledActions.push(async () => await this.sendCustomMessage(message, options));
++                this._deferredSettledActions.push(async () => await this.sendCustomMessage(message, options, onQueueCustom));
+                 return;
+             }
+             await this._startRun({ messageType: "custom", message: appMessage });
 @@ -2918,9 +2923,10 @@ export class AgentSession {
              }));
              return [...extensionCommands, ...templates, ...skills];
