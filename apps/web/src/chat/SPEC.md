@@ -1813,6 +1813,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not
   prove the replacement will bypass the editable queue: settlement can finish between the two RPCs.
   Only Pi's user echo enters the transcript, so removing the replacement leaves no phantom message.
+  Interrupt uses queued scrolling even when the replacement runs immediately: a following reader follows
+  delivery, but a reader who scrolled up stays put. Arming an immediate jump before an editable send
+  lands could instead move that reader on an unrelated turn after removal or a handled command.
   The partial reply stays marked aborted, and messages still queued keep their lanes (they deliver in
   the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
   held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
