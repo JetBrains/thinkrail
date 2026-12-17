@@ -77,7 +77,7 @@ export interface AgentSettlement {
 export type SessionInputKind = "tool-response" | "dialog";
 
 export type SessionInputState =
-	| { interactionId: string; kind: "tool-response"; toolCallId: string }
+	| { interactionId: string; kind: "tool-response"; toolCallId: string; blocksTurn?: true }
 	| {
 			interactionId: string;
 			kind: "dialog";
@@ -103,10 +103,8 @@ export function isSessionWorking(state: SessionState): boolean {
 }
 
 export function isSessionActivelyWorking(state: SessionState): boolean {
-	return (
-		(state.execution === "running" && state.needsInput?.kind !== "tool-response") ||
-		state.backgroundWork === true
-	);
+	const paused = state.needsInput?.kind === "tool-response" && state.needsInput.blocksTurn === true;
+	return (state.execution === "running" && !paused) || state.backgroundWork === true;
 }
 
 export function canMarkCompletionUnread(state: SessionState): boolean {

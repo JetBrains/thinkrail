@@ -56,6 +56,7 @@ import {
 	promptSession,
 	setSessionManagerFactory,
 	setSessionProjectResolver,
+	setSessionStatePublisher,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
 import { reconcileArtifacts } from "../artifacts";
@@ -812,11 +813,18 @@ test("workspace.settle rejects an actively running session on the host but allow
 		);
 		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 
+		const paused = Promise.withResolvers<void>();
+		setSessionStatePublisher(({ sessionId, state: { needsInput } }) => {
+			if (
+				sessionId === created.sessionId &&
+				needsInput?.kind === "tool-response" &&
+				needsInput.blocksTurn
+			) {
+				paused.resolve();
+			}
+		});
 		releaseStream();
-		for (let i = 0; i < 200; i++) {
-			if (getSessionState(created.sessionId).needsInput?.kind === "tool-response") break;
-			await Bun.sleep(10);
-		}
+		await paused.promise;
 		expect(getSessionState(created.sessionId).needsInput?.kind).toBe("tool-response");
 
 		const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
@@ -826,6 +834,7 @@ test("workspace.settle rejects an actively running session on the host but allow
 		await prompting.catch(() => {});
 	} finally {
 		disposeAllSessions();
+		setSessionStatePublisher(() => {});
 		setSessionProjectResolver(() => null);
 		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 		cleanup();

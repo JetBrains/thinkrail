@@ -229,7 +229,12 @@ test("an actively working session stamps its workspace; idle and paused-question
 			...base.state,
 			execution: "running",
 			runId: "r1",
-			needsInput: { interactionId: "tool:q1", kind: "tool-response", toolCallId: "q1" },
+			needsInput: {
+				interactionId: "tool:q1",
+				kind: "tool-response",
+				toolCallId: "q1",
+				blocksTurn: true,
+			},
 		},
 	});
 	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.lastActiveAt).toBe(1);

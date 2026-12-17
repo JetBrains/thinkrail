@@ -194,9 +194,18 @@ describe("selectWorkspaceSettledReason", () => {
 			),
 		).toBe(true);
 
-		const liveQuestionState = {
+		const concurrent = {
 			...base,
 			sessionStateByWorkspace: session("live-q", { execution: "running", needsInput }),
+		};
+		expect(selectWorkspaceSettleBlocked(concurrent, "live-q")).toBe(true);
+		expect(selectWorkspaceSettledReason(concurrent, ws("live-q", parked), NOW)).toBeNull();
+		const liveQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("live-q", {
+				execution: "running",
+				needsInput: { ...needsInput, blocksTurn: true },
+			}),
 		};
 		expect(selectWorkspaceSettleBlocked(liveQuestionState, "live-q")).toBe(false);
 		expect(selectWorkspaceSettledReason(liveQuestionState, ws("live-q", idle), NOW)).toBeNull();
@@ -225,7 +234,7 @@ describe("selectWorkspaceSettledReason", () => {
 			...base,
 			sessionStateByWorkspace: session("bg-q", {
 				execution: "running",
-				needsInput,
+				needsInput: { ...needsInput, blocksTurn: true },
 				backgroundWork: true,
 			}),
 		};
@@ -245,6 +254,7 @@ describe("selectWorkspaceSettledReason", () => {
 			interactionId: "tool:q1",
 			kind: "tool-response" as const,
 			toolCallId: "q1",
+			blocksTurn: true as const,
 		};
 		const settledQuestion = ws("settled-q", { settledOverride: "settled" });
 		const liveQuestion = ws("live-q");
@@ -481,6 +491,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 		interactionId: "tool:q1",
 		kind: "tool-response" as const,
 		toolCallId: "q1",
+		blocksTurn: true as const,
 	};
 	const ids = (settledRemovalDays: number | null, sessionStateSnapshotInstalled = true) =>
 		selectSettledRemovalCandidates(

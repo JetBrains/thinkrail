@@ -180,7 +180,10 @@ function tmpCwd(prefix: string): string {
 	return dir;
 }
 
-function installAskToolGate(name: string): {
+function installAskToolGate(
+	name: string,
+	hook: "tool_call" | "agent_settled" = "tool_call",
+): {
 	startedPath: string;
 	release: () => void;
 	remove: () => void;
@@ -199,8 +202,8 @@ function installAskToolGate(name: string): {
 			'import { setTimeout as sleep } from "node:timers/promises";',
 			'import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";',
 			"export default function (pi: ExtensionAPI) {",
-			'\tpi.on("tool_call", async (event) => {',
-			'\t\tif (event.toolName !== "ask_user_question") return;',
+			`\tpi.on("${hook}", async (event) => {`,
+			'\t\tif (event.type === "tool_call" && event.toolName !== "ask_user_question") return;',
 			`\t\twriteFileSync(${JSON.stringify(startedPath)}, "");`,
 			`\t\twhile (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
 			"\t});",
@@ -549,6 +552,43 @@ test.each([
 		setSessionManagerFactory(() => SessionManager.inMemory());
 	}
 });
+
+test("an async agent_settled hook cannot expose a provisional completion for Settle", () =>
+	withFreshDataDir(async () => {
+		await initializeSessionStates([]);
+		const gate = installAskToolGate("hold-settlement", "agent_settled");
+		const workspace = { id: "ws-hook", projectId: "project-ws-hook", cwd: tmpCwd("trpi-hook-") };
+		const { sessionId } = await createSession({
+			cwd: workspace.cwd,
+			workspaceId: workspace.id,
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("done")]);
+		const turn = promptSession(sessionId, "Work");
+		try {
+			await waitForPath(gate.startedPath);
+			expect(hasActivelyWorkingSession(workspace.id)).toBe(true);
+			expect((await listSessions(workspace.id, workspace.cwd))[0]?.isStreaming).toBe(true);
+			expect((await listSessionStates([workspace]))[0]?.state).toMatchObject({
+				execution: "running",
+				completion: null,
+				completionUnread: false,
+			});
+			expect(await markWorkspaceRead(workspace)).toEqual([]);
+			gate.release();
+			await turn;
+			expect(getSessionState(sessionId)).toMatchObject({
+				execution: "idle",
+				completion: { outcome: "succeeded" },
+				completionUnread: true,
+			});
+		} finally {
+			gate.release();
+			gate.remove();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	}));
 
 test("agent_settled carries the final attempt's terminal metadata", async () => {
 	fauxA.setResponses([
@@ -1983,6 +2023,7 @@ test("graceful shutdown preserves an expected question before its tool executes"
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
+		expect(hasActivelyWorkingSession("ws-expected-shutdown")).toBe(true);
 		await settleSessionsForShutdown(25);
 		expect(
 			(await listSessions("ws-expected-shutdown", cwd)).find(
@@ -2254,7 +2295,8 @@ function askToolState(context: TranscriptContext): string {
 
 async function waitForQuestion(sessionId: string): Promise<void> {
 	for (let attempt = 0; attempt < 200; attempt++) {
-		if (getSessionState(sessionId).needsInput?.kind === "tool-response") return;
+		const input = getSessionState(sessionId).needsInput;
+		if (input?.kind === "tool-response" && input.blocksTurn) return;
 		await Bun.sleep(5);
 	}
 	throw new Error("Timed out waiting for the question to need input");
@@ -2823,9 +2865,11 @@ for (const [entryPoint, send] of [
 				await new Promise((resolve) => setTimeout(resolve, 5));
 			}
 			expect(seen(session.sessionId)).toContain('"toolName":"ask_user_question"');
+			await waitForQuestion(session.sessionId);
 			expect(getSessionState(session.sessionId).needsInput).toEqual({
 				interactionId: `tool:${toolCallId}`,
 				kind: "tool-response",
+				blocksTurn: true,
 				toolCallId,
 			});
 

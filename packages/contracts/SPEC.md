@@ -180,8 +180,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
   badge and glance uses) + **`isSessionActivelyWorking(state)`** (shared by host and web Settle gating)
-  from `piProtocol`. Background work always blocks Settle. A running session blocks it unless paused on
-  a sequential `tool-response`: a `dialog` may be waiting for approval while a sibling tool still runs.
+  from `piProtocol`. Background work always blocks Settle. A running session blocks it unless the host
+  reports `needsInput.kind: "tool-response"` with `blocksTurn: true` (actually waiting and the only
+  executing tool). An announced question, a parallel wait or a `dialog` cannot prove the turn is paused.
   `isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
   `session.getMessages` by it *and* `history` counts `messageIndex` by it, so two copies differing by a role
   would silently shift every later jump anchor. `export *` (value) of `wsProtocol`

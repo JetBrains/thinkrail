@@ -434,8 +434,11 @@ re-opened transcripts provider-valid.
   - **Normalized session state** is one host projection over orthogonal facts, never a second agent runtime.
     Live derivation reads Pi execution/queue state, the question phase registry's exact expected/waiting id,
     the extension-dialog registry, final settlement, and explicit-Stop intent. Needs-input outranks working
-    for presentation while the underlying execution may remain running. Only `agent_settled` creates a
-    normal completion; one terminal classifier distinguishes success, error, length, abort, and missing work.
+    for presentation while the underlying execution may remain running. A tool response `blocksTurn` only
+    when its mailbox is actually waiting and Pi reports exactly that one pending tool. Entering the wait
+    republishes state because the tool may emit no further events until answered. Live execution spans
+    `agent_start` through the host's `agent_settled`, even when Pi clears `isStreaming` before awaiting
+    settlement hooks. Only `agent_settled` creates a normal completion; one terminal classifier distinguishes success, error, length, abort, and missing work.
     Explicit Stop records its current run id as cancelled before abort and stays quiet; an unfinished run
     found after restart becomes interrupted.
 

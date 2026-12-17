@@ -208,6 +208,7 @@ interface Entry {
 	unsubscribe: () => void;
 	workspaceId: string;
 	lastSettlement: AgentSettlement | null | undefined;
+	runActive: boolean;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -444,9 +445,9 @@ function backgroundWorkActive(entry: Entry): boolean {
 
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
-	return deriveSessionState({
+	const state = deriveSessionState({
 		entries: entry.session.sessionManager.getBranch(),
-		isStreaming: entry.session.isStreaming,
+		isStreaming: entry.runActive || entry.session.isStreaming,
 		pendingMessageCount: entry.session.pendingMessageCount,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
@@ -459,6 +460,18 @@ function stateFromEntry(entry: Entry): SessionState {
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
+	const input = state.needsInput;
+	if (
+		state.execution === "running" &&
+		input?.kind === "tool-response" &&
+		entry.toolResponseWaiters.blocksTurn(
+			input.toolCallId,
+			entry.session.agent.state.pendingToolCalls,
+		)
+	) {
+		input.blocksTurn = true;
+	}
+	return state;
 }
 
 function enabledInteractiveTools() {
@@ -1330,6 +1343,7 @@ async function prepareSessionEntry(
 		unsubscribe: () => {},
 		workspaceId,
 		lastSettlement,
+		runActive: false,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
@@ -1389,6 +1403,7 @@ async function prepareSessionEntry(
 			entry.subagents.flushCompletions();
 		}
 		if (event.type === "agent_start") {
+			entry.runActive = true;
 			entry.lastSettlement = null;
 			releasePreflights(entry);
 		}
@@ -1411,6 +1426,7 @@ async function prepareSessionEntry(
 				? { ...baseEvent, hasImages: true as const }
 				: baseEvent;
 		if (event.type === "agent_settled") {
+			entry.runActive = false;
 			entry.lastSettlement = terminal;
 			try {
 				recordSettlement(entry, terminal);
@@ -1607,7 +1623,9 @@ async function createParentSessionInternal(
 	const { unavailableSavedModel, ...agentOptions } = options;
 	const { sessionManager, settingsManager, cwd } = agentOptions;
 	const sessionId = sessionManager.getSessionId();
-	const toolResponseWaiters = createToolResponseWaiters();
+	const toolResponseWaiters = createToolResponseWaiters(() =>
+		scheduleSessionStatePublish(sessionId),
+	);
 	const mcpHost = createMcpSessionHost({
 		policy: () => mcpPolicyResolver(workspaceId),
 		onCommandSettled: scheduleMcpStatusRefresh,
@@ -1752,6 +1770,7 @@ export async function withSessionResources<T>(
 
 function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 	const { session } = entry;
+	const state = stateFromEntry(entry);
 	return {
 		sessionId,
 		workspaceId: entry.workspaceId,
@@ -1762,11 +1781,11 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 				? sessionWireModel(session.model, entry.generation)
 				: null,
 		thinkingLevel: session.thinkingLevel,
-		isStreaming: session.isStreaming,
+		isStreaming: state.execution === "running",
 		messageCount: session.messages.length,
 		updatedAt: Date.now(),
 		live: true,
-		state: stateFromEntry(entry),
+		state,
 		...(entry.lastSettlement !== undefined ? { lastSettlement: entry.lastSettlement } : {}),
 		...(entry.session.pendingMessageCount > 0 ? { queue: queueStateOf(entry) } : {}),
 	};
