@@ -770,37 +770,61 @@ test.each(["steer", "prompt", "followUp", "nudge"])(
 		}),
 );
 
-test("a host follow-up stays behind a user follow-up during ordinary settlement", () =>
-	withFreshDataDir(async () => {
-		const gate = installAskToolGate("hold-host-order", "agent_settled");
-		const cwd = tmpCwd("trpi-settle-order-");
-		const workspaceId = "ws-settle-order";
-		const { sessionId } = await createSession({
-			cwd,
-			workspaceId,
-			model: toWireModel(fauxA.getModel()),
-		});
-		fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
-		const first = promptSession(sessionId, "start");
-		try {
-			await waitForPath(gate.startedPath);
-			await followUpSession(sessionId, "EARLIER_INPUT");
-			const host = sendHostMessageToSession(sessionId, "test-host", "LATER_HOST", {});
-			gate.release();
-			await Promise.all([first, host]);
-			await waitForNextSettlement(sessionId);
-			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
-			expect(JSON.stringify(messages).match(/EARLIER_INPUT|LATER_HOST/g)).toEqual([
-				"EARLIER_INPUT",
-				"LATER_HOST",
-			]);
-		} finally {
-			gate.release();
-			await first.catch(() => {});
-			gate.remove();
-			await removeSession(sessionId);
-		}
-	}));
+test.each(["follow-up", "preparing steer"])(
+	"a host follow-up stays behind an earlier %s during settlement",
+	(scenario) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-host-order", "agent_settled");
+			const preparing = Promise.withResolvers<void>();
+			const allow = Promise.withResolvers<void>();
+			const original = AgentSession.prototype.prompt;
+			const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+				this: AgentSession,
+				text,
+				options,
+			) {
+				if (scenario === "preparing steer" && text === "EARLIER_INPUT") {
+					preparing.resolve();
+					await allow.promise;
+				}
+				return original.call(this, text, options);
+			});
+			const cwd = tmpCwd("trpi-settle-order-");
+			const workspaceId = "ws-settle-order";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
+			const first = promptSession(sessionId, "start");
+			try {
+				await waitForPath(gate.startedPath);
+				if (scenario === "preparing steer") {
+					await steerSession(sessionId, "EARLIER_INPUT");
+					gate.release();
+					await preparing.promise;
+				} else await followUpSession(sessionId, "EARLIER_INPUT");
+				const host = sendHostMessageToSession(sessionId, "test-host", "LATER_HOST", {});
+				allow.resolve();
+				gate.release();
+				await Promise.all([first, host]);
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(JSON.stringify(messages).match(/EARLIER_INPUT|LATER_HOST/g)).toEqual([
+					"EARLIER_INPUT",
+					"LATER_HOST",
+				]);
+			} finally {
+				probe.mockRestore();
+				allow.resolve();
+				gate.release();
+				await first.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
 
 test.each(["before", "after", "initially empty", "last removed"])(
 	"Interrupt takes priority over both staged lanes (%s)",

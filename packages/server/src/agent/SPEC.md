@@ -542,7 +542,9 @@ re-opened transcripts provider-valid.
     Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
     the replacement. Once it starts, an earlier staged send still awaiting admission keeps priority in
     its lane. Later prompts and steers join the steering tail; nudges, user and host follow-ups share
-    the follow-up tail, including during ordinary settlement. Rejected entries never hold the lane.
+    the follow-up tail, including during ordinary settlement. A host message also waits for earlier
+    steering admissions: otherwise it can start the idle turn before the user's input. Rejected entries
+    never hold the lane.
     An uncontested idle replacement retains direct prompt error handling. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
     client or a locally rejected frame must not strand accepted sends. Stop instead restores both lanes
     and records cancellation through the subscriber settlement,

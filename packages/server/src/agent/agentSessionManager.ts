@@ -728,15 +728,17 @@ function settlingRun(entry: Entry): Promise<void> | null {
 	return entry.session.isStreaming ? null : entry.activeRunIdle;
 }
 
-function hasStagedPredecessor(entry: Entry, lane: QueueLane): boolean {
-	return (
-		!!entry.interruptPending ||
-		entry.settlementInputs.some((input) =>
-			input.kind === "host"
-				? lane === "followUp"
-				: input.stage !== "rejected" && (input.interrupt || input.kind === lane),
-		)
-	);
+function eligibleForDelivery(input: StagedMessage): boolean {
+	return input.kind === "host" || input.stage !== "rejected";
+}
+
+function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
+	if (entry.interruptPending) return true;
+	return entry.settlementInputs.some((input) => {
+		if (!eligibleForDelivery(input)) return false;
+		if (lane === "host") return true;
+		return input.kind === "host" ? lane === "followUp" : !!input.interrupt || input.kind === lane;
+	});
 }
 
 export function nudgeSession(
@@ -2770,10 +2772,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	if (entry.deliveringInputs) return;
 	entry.deliveringInputs = true;
 	try {
-		const firstEligible = () =>
-			entry.settlementInputs.findIndex(
-				(input) => input.kind === "host" || input.stage !== "rejected",
-			);
+		const firstEligible = () => entry.settlementInputs.findIndex(eligibleForDelivery);
 		while (!settlementInputBlocked(entry) && !entry.disposed && !entry.resourcesClosing) {
 			const index = firstEligible();
 			const next = entry.settlementInputs[index];
@@ -3015,7 +3014,7 @@ export async function sendHostMessageToSession(
 	};
 	entry.hostMessages.push(message);
 	try {
-		if (hasStagedPredecessor(entry, "followUp") || (options.stage && settlingRun(entry))) {
+		if (hasStagedPredecessor(entry, "host") || (options.stage && settlingRun(entry))) {
 			message.handoff = Promise.withResolvers<void>();
 			entry.settlementInputs.push(stageHostMessage(message));
 			await message.handoff.promise;
