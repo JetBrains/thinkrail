@@ -1318,8 +1318,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   (`rememberPullRequestFilter`) and seeds the next opening. Enter inserts the PR's link and a space; the
   argument then counts as complete and the menu stays closed for a focus note. The chat's menu carries a
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
-  or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
-  the composer's backdrop.
+  or an empty list let Enter send the draft as typed. The command and a recognised link are tinted on
+  the field's own text (Highlight API, *Composer field*).
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (the Prompt Area dropdown, *Composer field* below; `mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
@@ -1587,52 +1587,67 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
   layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
-- **Composer field (Prompt Area)** (`Composer` + `composerSegments.ts`; experiment 2026-12, the
-  [Prompt Area](https://github.com/just-marketing/prompt-area) counterpart of the Tiptap variant in #1704) —
-  the message field is the library's contenteditable `PromptArea` (npm `prompt-area`, its peer `cn`), not a
-  textarea. Its own stylesheet is **not imported**: it redefines shadcn tokens globally (`:root
+- **Composer field (Prompt Area)** (`Composer` + `composerSegments.ts` + `composerHighlights.ts`; experiment
+  2026-12, the [Prompt Area](https://github.com/just-marketing/prompt-area) counterpart of the Tiptap variant in
+  #1704) — the message field is the library's contenteditable `PromptArea` (npm `prompt-area`, its peer `cn`),
+  not a textarea. Its own stylesheet is **not imported**: it redefines shadcn tokens globally (`:root
   {--primary…}`, `@theme inline`) and would collide with the token layer, so `styles/global.css` styles the
-  `.prompt-area-*` hooks and the `@` popover (scoped to `.chat-prompt-area`) on ThinkRail tokens.
+  `.prompt-area-*` hooks (scoped to `.chat-prompt-area`) on ThinkRail tokens. Its trigger popover is unused —
+  the menus are ours (below).
   - **String boundary.** The store draft and the wire stay one string. `Composer` keeps the library's
-    segments locally; `segmentsSource` sends a chip as `trigger + value` (the full path — the library's
-    `segmentsToPlainText` would send the shown `trigger + displayText`) and text verbatim; the sent text is
-    **not trimmed**. A draft string that arrives from outside (recall, template, extension edit, remount)
-    becomes plain text, so a chip comes back as literal `@path` text with the same bytes — keeping chips
-    across remounts would need a structured draft in `SessionRuntime`. Editor offsets (a chip counts its
-    shown length) and source offsets are mapped for the caret, slot sessions and `applyEdit`; copy and cut
-    rewrite `text/plain` with full paths from the library's segment flavour.
-  - **`@`** is the library's dropdown trigger over `ChatView.searchMentions` (`mentionLookup` +
-    `fs.readDir`, 120 ms debounce); options are labelled by relative path, the chip shows the basename, a
-    folder chip ends in `/`. Picking a folder no longer drills into it (typing `@dir/` lists it). The
-    popover's own strings are fixed English: its loading/empty/error rows are hidden by CSS, its
-    `aria-label` stays `@ suggestions`.
-  - **`/`** stays `prompt`'s string-driven menu (shared with New Workspace; a template replaces the draft,
-    `/model` opens the picker, argument completion needs the literal `/command argument`), so commands stay
-    text. The library calls the consumer `onKeyDown` first and skips its own handling when it is
-    `preventDefault`ed; `Composer`'s key order is unchanged. The keys are the library's only while its
-    listbox shows options: while it only loads (debounce + `fs.readDir`) Tab/↑/↓ are swallowed and Enter
-    sends, so a stale pick never replaces what was typed; during a held upload the listbox is hidden and
-    inert. A draft `Composer` replaces itself (send, recall, template) re-runs the library's trigger
-    detection with a synthetic `input`, so a popover left from the old text closes.
-  - **Keys.** Enter sends even on a list line (user-settled 2026-12); Shift+Enter inserts a newline and
-    continues a list (library). A modified Enter never reaches the library's newline. Undo/redo, IME, Tab
-    list indent and ⌘I are the library's; ⌘B stays the global left-pane toggle, so bold has no shortcut.
-    Programmatic replacements are not undo steps. **Read-only** has no attribute to lean on: while a send
-    is held, a library edit (list Tab, context-menu Cut, an IME commit) is rolled back to the held
-    segments, and during an upload or dictation the keys the library edits with are swallowed.
-  - **Literal source.** Paste always inserts `text/plain` (the library would prefer `text/markdown`, which
-    unescapes `\(` → `(`, then HTML→Markdown) and `normalizeBullets={false}` keeps `-`/`*`. Native line
-    breaks (`insertParagraph`, a multi-line `insertText` — Android Enter, Playwright `fill`) take the same
-    `<br>` insertion, because the library's block unwrap moves such a newline to the line's end; the
-    insertion first flattens the decoration it lands in (a link, `**…**`, a heading), whose re-render would
-    drop the `<br>`s. The island uses `white-space: pre`, never `nowrap`: in a `nowrap` contenteditable
-    Chromium types a trailing space as U+00A0. **Known mutation:** in Markdown mode the library renumbers
-    ordered lists in the model (`1. 1.` → `1. 2.`), with no opt-out short of `markdown={false}`. Other
-    library defects left as they are: Backspace on a chip moves the caret right by the chip's length, a
-    copy of a draft ending in a newline adds one more, a Tab-indented list line gets a zero-width indent.
-  - **Markdown styling** is on with markers **visible** (user-settled 2026-12: `**bold**` keeps its dimmed
-    asterisks, `5 * 4 * 3` reads as typed); the footer toggle (`composer-formatting`, Composer-local state)
-    switches to plain rendering without touching the text.
+    segments locally; `segmentsSource` sends a file chip as `@` + its full path (the library's
+    `segmentsToPlainText` would send the shown basename), a command chip as `/name`, a pull-request chip as
+    its URL, a paste chip as its full text, and text verbatim — except that in Rich a `•` the library drew
+    at the start of a line or of a text segment (its normalizer reads both as line starts) goes out as `-`;
+    the sent text is **not trimmed**. A draft string that arrives from outside (recall, template, extension edit, remount)
+    becomes plain text, so a chip comes back as its literal source — keeping chips across remounts would need
+    a structured draft in `SessionRuntime`. Editor offsets (a chip counts its shown length) and source
+    offsets are mapped for the caret, slot sessions, highlights and `applyEdit`; copy and cut rewrite
+    `text/plain` from the library's segment flavour. Every programmatic edit goes through one
+    `replaceEditorRange` (chips atomic) and re-runs the library's trigger detection with a synthetic `input`.
+  - **Rich / Raw view** (user-settled 2026-12; store `composerView`, persisted per client, default Rich; a
+    `ToggleSegment` pair above the field, hidden in the island). **Rich** turns on every stock Markdown
+    feature: rich paste (`text/markdown` first — which unescapes Slack's `\(` → `(` — then HTML→Markdown),
+    `- `/`* ` drawn as `•`, hidden `**`/`*`/`#` markers, headings, links (⌘/Ctrl+click opens), list
+    continuation and Tab indent. **Raw** shows exactly what will be sent: no styling, chips and collapsed
+    pastes expanded to their text, a typed or pasted `•` kept as is, and every paste inserts `text/plain`
+    literally — even the library's own chip flavour, whose `text/plain` copy already carries the sent text
+    (LaTeX keeps its backslashes). Returning to Rich restores the chips when Raw left the text unchanged;
+    after an edit they stay text. A view switch or an outside draft change drops a pending chip re-pick.
+  - **Long paste** (Rich): more than 10 lines or 1000 characters (pi TUI's thresholds) becomes a `¶` chip
+    *Pasted · N lines* that sends the full text; a click expands it back to text.
+  - **Menus** are ours and localized; the library's exported `detectActiveTrigger` finds the typed token
+    (chips masked). **`@`** lists `ChatView.searchMentions` (`mentionLookup` + `fs.readDir`, 120 ms
+    debounce) in `mention-menu`; a file becomes a basename chip, a folder inserts `@dir/` text and drills
+    in. **`#`** + a query (a bare `#` or a heading's `##` never opens it) reuses `PullRequestCompletionMenu`
+    through `ChatView`'s `usePullRequestCompletion` (fed by the slash argument or this query); a pick is a
+    chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
+    Workspace); a picked regular command becomes a chip, a template still replaces the draft and `/model`
+    still opens the picker. In Raw every pick inserts text. Results are kept with the query they answer,
+    so a pick never comes from a stale list, and Esc/Ctrl+R dismiss only the token they were pressed on
+    (trigger, start, query). **Chip click:** a file chip reopens `@` and replaces itself; ⌘/Ctrl+click
+    opens the file (`onOpenFile`) or a pull request's link.
+  - **Keys.** The library calls the consumer `onKeyDown` first and skips its own handling when it is
+    `preventDefault`ed; `Composer`'s key order is unchanged and its menus own ↑/↓/Enter/Tab/Esc while
+    open. Enter sends even on a list line (user-settled 2026-12); Shift+Enter inserts a newline and
+    continues a list (library). A modified Enter never reaches the library's newline. Undo/redo, IME and
+    ⌘I are the library's; programmatic edits are not undo steps. **Bold** is the local key `composer.bold`
+    (⇧⌘B, our own `toggleBold`): ⌘B is the global left-pane toggle and a local default may not equal a
+    global one (`keybindings`). **Read-only** has no attribute to lean on: while a send is held, a library
+    edit is rolled back to the held segments; during an upload or dictation the keys the library edits
+    with are swallowed and our own programmatic edits do nothing.
+  - **Highlights.** Slot states and the command/argument tint are CSS Custom Highlight API ranges on the
+    real text (`composerHighlights.ts`: one shared `CSS.highlights` entry per name across mounted
+    composers), so they follow chips, hidden markers and scrolling; the textarea's mirrored backdrops are
+    gone.
+  - **Literal-source repairs.** Native line breaks (`insertParagraph`, a multi-line `insertText` — Android
+    Enter, Playwright `fill`) take our own `<br>` insertion, because the library's block unwrap moves such a
+    newline to the line's end; any insertion first flattens the decoration it lands in (a link, `**…**`, a
+    heading), whose re-render would drop the `<br>`s. The island uses `white-space: pre`, never `nowrap`:
+    in a `nowrap` contenteditable Chromium types a trailing space as U+00A0. **Known mutations in Rich:**
+    the library renumbers ordered lists in the model (`1. 1.` → `1. 2.`) and rich paste rewrites `*` bullets
+    to `-`. Other library defects left as they are: Backspace on a chip moves the caret right by the chip's
+    length, a copy of a draft ending in a newline adds one more.
   - **Caret and hooks.** A contenteditable forgets its selection on blur, so the field remembers the caret
     (`selectionchange`, `blur`) and restores it on any non-pointer focus. The library forwards only
     `data-test-id`, so `chat-input`, `data-dictation-fallback`, `data-focus-default`, `aria-placeholder` and
@@ -1649,9 +1664,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   caps the **editor shell** (field + footer) at 50% of the mounted chat panel, never the browser viewport;
   overflow then scrolls inside the editable, which sizes itself (the cap is its `max-height`; expansion is
   measured on it — the textarea's hidden sizer is gone). Attachment chips, completion menus and slot hints keep their
-  separate chrome. The slot-highlight backdrop must follow every dynamic field box
-  change with the exact box-model and scroll-sync invariants under Template slots below; it lines up only
-  where the highlighted lines carry no chip or Markdown decoration.
+  separate chrome.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
   of four variants) — an idle message box shrinks to a centered one-line box so the transcript keeps the room.
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
@@ -1859,7 +1872,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   ([[module-web]]'s text-field rule). The guard does not cancel the event, so candidate-confirming
   Enter commits; only a later ordinary Enter invokes send semantics.
   **Composer keys** are the local keys of scope `composer`: `composer.followUp` (`Mod+Enter`) and
-  `composer.interrupt` (`Shift+Mod+Enter`) rebind like any chord — non-typing chords, so they match in the
+  `composer.interrupt` (`Shift+Mod+Enter`) and `composer.bold` (`Shift+Mod+B`, *Composer field*) rebind like any chord — non-typing chords, so they match in the
   textarea — and the send menu shows their resolved labels; only bare Enter (send, or steer while
   streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
@@ -2095,33 +2108,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   while a session is active (and the menu is not, so the two absolutely-positioned overlays never share
   the same anchor rect), a small pill above the field — `slot {slotIdx+1}/{n} · ⇥ next · esc done`
   (`data-testid="slot-hint"`) — clickable, tap steps to the next slot (same mirroring rule as `Tab`), the
-  mobile path with no keyboard needed. **Highlight backdrop**: while a session is active, the composer's
-  gaps are visually tinted in the message field itself — kept from the textarea field, which could not style text
-  ranges inside it, `Composer` renders a **highlight-backdrop** (a styled mirror layer positioned behind a
-  transparent editable; the input background moves up to the wrapping container instead, clipped
-  to the same `rounded-md` so nothing changes visually outside a session). That wrapper
-  owns the input border and fill: `bg-clip-padding` keeps the backdrop tint inside the rounded border,
-  while focus shows on the wrapper, not the editable: the `control-border-active` border plus the shared
-  outset focus ring (`styles/COLOR.md`, *Focus ring*). The pure `highlightSegments(value, slots, activeIdx)`
-  (from the shared `prompt` module) breaks `value` into ordered
-  plain/unfilled/filled/active runs — a slot range is `"active"` when its `slots` index is `activeIdx`
-  (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag; everything else is
-  `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the tests pin
-  `segments.map(s => s.text).join("") === value` in every case. The backdrop's inner mirror div matches the
-  editable's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
-  `border border-transparent` of the same width so the content box lines up,
-  `whitespace-pre-wrap break-words` — spelled out explicitly since a `<div>`, unlike a `<textarea>`,
-  doesn't soft-wrap this way by default) so each `SlotSegment`'s tint span
-  (`data-testid="slot-highlight"` + `data-slot-state`, `rounded-xs` — the text-run radius
-  tier — with `bg-primary-soft`/`-muted`/`-subtle` for
-  unfilled/active/filled, no tint for plain, every span `text-transparent` so only the real field text
-  above shows through) lands exactly under its own characters. **Scroll sync**: the editable's scroll (caught by `onScrollCapture`)
-  copies its `scrollLeft`/`scrollTop` onto the backdrop's outer `overflow-hidden` layer **imperatively**
-  (a ref — no state, no inline `style`: a programmatic scroll offset needs no styling at all, so the
-  repo's token-utilities-only invariant holds with zero exceptions; an earlier version tracked the
-  offsets in state and applied a `translate(...)` inline style, which both violated the invariant and
-  re-rendered the composer on every scrolled frame). The backdrop's **ref callback** seeds the offsets at
-  mount, so a session starting in an already-scrolled composer never paints even one frame misaligned.
+  mobile path with no keyboard needed. **Slot highlights**: while a session is active, the composer's
+  gaps are tinted on the field's own text with the CSS Custom Highlight API (*Composer field* above; the
+  textarea needed a mirrored backdrop layer with exact box-model and scroll-sync invariants, now gone). The
+  pure `highlightSegments(value, slots, activeIdx)` (from the shared `prompt` module) breaks `value` into
+  ordered plain/unfilled/filled/active runs — a slot range is `"active"` when its `slots` index is
+  `activeIdx` (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag;
+  everything else is `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the
+  tests pin `segments.map(s => s.text).join("") === value` in every case. Each non-plain run becomes a range
+  in `composer-slot-unfilled` / `-active` / `-filled` (`primary-soft` / `-muted` / `-subtle`); focus shows on
+  the wrapping shell, not the editable: the `control-border-active` border plus the shared outset focus
+  ring (`styles/COLOR.md`, *Focus ring*).
 - **Native `/name`** — the browser-native command catalog gains
   `/name <title>` beside `/compact`, labelled `Pi/built-in` and reserved over an exact-name extension or
   prompt-template collision to match pi's own command. The parser reserves both bare `/name` and

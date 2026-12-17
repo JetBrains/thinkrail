@@ -1097,8 +1097,9 @@ These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc h
 reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) and
 `keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
 run in a **`webkit` Playwright project**, as does `composer-prompt-area.spec.ts` (the contenteditable chat
-composer: chips, literal paste and whitespace, IME Enter, undo; it reads the draft through
-`fixtures/composer.ts`, the helpers every chat-input assertion uses instead of textarea APIs): the macOS desktop
+composer: chips and menus, the Rich / Raw view, paste, whitespace, IME Enter, undo and Highlight API
+slots; it reads the draft through `fixtures/composer.ts` — the helpers every chat-input assertion uses instead
+of textarea APIs, including `composerHighlights` for the slot and tint ranges): the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,
