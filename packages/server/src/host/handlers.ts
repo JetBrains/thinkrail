@@ -630,7 +630,9 @@ function fireReviewPrompt(
 	send: typeof followUpSession = promptSession,
 ): void {
 	const ids = comments.map((c) => c.id);
+	let accepted = false;
 	const rollback = reviewDeliveryFailure((err) => {
+		if (accepted) return;
 		rollbackSend(workspaceId, ids, sessionId);
 		notifyExtUi(
 			sessionId,
@@ -638,15 +640,18 @@ function fireReviewPrompt(
 			"error",
 		);
 	});
-	void ackSend(
-		runObservation.send(sessionId, "internal", (stage) =>
-			send(sessionId, pkg, undefined, { stage, onPreflightFailure: rollback }),
-		),
-	)
-		.then(() => captureReviewCommentsSent(capture, comments), rollback)
-		.catch((err) => {
-			log.warn("review send acknowledgement failed", err);
-		});
+	void runObservation
+		.send(sessionId, "internal", (stage) =>
+			send(sessionId, pkg, undefined, {
+				stage,
+				onPreflightFailure: rollback,
+				onPreflight: () => {
+					accepted = true;
+					captureReviewCommentsSent(capture, comments);
+				},
+			}),
+		)
+		.catch(rollback);
 }
 
 function fireTodoFixPrompt(

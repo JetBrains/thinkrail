@@ -89,7 +89,8 @@ tool path when its locked file+mark+record transaction commits), and the user's 
 keeps added→sent→resolved countable across a personless population (a per-action count bucket would make
 that ratio unrecoverable); `outdated` reports anchor drift in the already-re-anchored send set. It fires on
 **acceptance**, not when a detached prompt starts: a pre-turn rejection (bad model/expired key) rolls the
-comments back to draft, so an early capture would inflate the conversion. `review_comment_resolved` fires
+comments back to draft, so an early capture would inflate the conversion. For a review batch or single
+comment, Pi preflight is acceptance; acknowledgement of host staging can precede rejection and retry. `review_comment_resolved` fires
 only on an actual transition into `resolved`/`dismissed` — `review.commentUpdate` (user) and the agent
 `resolve_comment` seam (`agent`/`resolved`) — so an idempotent repeat from a stale client never counts
 twice. No comment body, path, anchor text or line numbers are ever copied — only the closed

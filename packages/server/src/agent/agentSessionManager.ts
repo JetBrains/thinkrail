@@ -196,10 +196,12 @@ export type StageInput = (mode?: "scope") => {
 	finish: (queued: boolean) => void;
 };
 
-type SendOptions = {
-	stage?: StageInput | undefined;
+interface PreflightCallbacks {
+	onPreflight?: () => void;
 	onPreflightFailure?: (error: unknown) => void;
-};
+}
+
+type SendOptions = PreflightCallbacks & { stage?: StageInput | undefined };
 
 interface InputPreparation {
 	sessionId: string;
@@ -208,8 +210,7 @@ interface InputPreparation {
 
 const preparingInput = new AsyncLocalStorage<{ input?: InputPreparation }>();
 
-interface SettlementInput {
-	onPreflightFailure?: (error: unknown) => void;
+interface SettlementInput extends PreflightCallbacks {
 	preparation?: InputPreparation;
 	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
@@ -2778,6 +2779,7 @@ async function deferSettlementInput(
 	images?: ImageContent[],
 	{
 		stage: onStage,
+		onPreflight,
 		onPreflightFailure,
 		mode = "composer",
 	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
@@ -2796,6 +2798,7 @@ async function deferSettlementInput(
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
 		...(onStage ? { stageInput: onStage, observation: onStage() } : {}),
+		...(onPreflight ? { onPreflight } : {}),
 		...(onPreflightFailure ? { onPreflightFailure } : {}),
 	};
 	if (mode === "interrupt") {
@@ -2811,7 +2814,11 @@ async function deferSettlementInput(
 			session.prepareQueuedInput(text, images),
 		);
 		if (!entry.settlementInputs.includes(input)) return;
-		if (!prepared) return withdrawSettlementInput(entry, input);
+		if (!prepared) {
+			withdrawSettlementInput(entry, input);
+			onPreflight?.();
+			return;
+		}
 		input.content = prepared;
 		input.stage = "prepared";
 		if (pendingExtUiDialog(session.sessionId)?.id === dialog.id)
@@ -2909,6 +2916,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 							entry.toolResponseWaiters.supersede()
 						)
 							publishEntryState(entry);
+						if (claimed || entry.settlementInputs.includes(next)) next.onPreflight?.();
 						if (disposition === "handled") withdrawSettlementInput(entry, next);
 						finish();
 					},
@@ -2984,7 +2992,7 @@ export async function promptSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
-	opts: SendOptions & { onPreflight?: () => void } = {},
+	opts: SendOptions = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
@@ -2995,11 +3003,11 @@ export async function promptSession(
 			...opts,
 			mode: entry.interruptPending ? "interrupt" : "composer",
 		});
-		opts.onPreflight?.();
 		return;
 	}
 	if (entry.session.isStreaming) {
 		await steerEntry(entry, text, images, opts.stage);
+		opts.onPreflight?.();
 		return;
 	}
 	await submitIdlePrompt(entry, text, images, true, opts.stage, opts.onPreflight);
@@ -3041,6 +3049,7 @@ export async function steerSession(
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerEntry(entry, text, images, opts.stage);
+	opts.onPreflight?.();
 }
 
 export async function followUpSession(
@@ -3066,12 +3075,13 @@ async function followUpEntry(
 	if (entry.session.isStreaming) {
 		const disposition = await queueNativeInput(entry, "followUp", text, images, opts.stage);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
+		opts.onPreflight?.();
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage);
+	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage, opts.onPreflight);
 }
 
-type HostSendOptions = SendOptions & { onDropped?: () => void };
+type HostSendOptions = Pick<SendOptions, "stage"> & { onDropped?: () => void };
 
 export async function sendReviewFixToSession(
 	sessionId: string,

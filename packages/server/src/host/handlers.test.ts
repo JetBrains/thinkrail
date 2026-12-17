@@ -51,6 +51,7 @@ import {
 	type CreateSessionResult,
 	configurePiRuntime,
 	disposeAllSessions,
+	getPiRuntimeGeneration,
 	getSessionState,
 	initializeSessionStates,
 	promptSession,
@@ -2163,6 +2164,17 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 	"a review send that names its chat lands every file's drafts there as one package: %s",
 	async (scenario) => {
 		const cleanup = await setupDefaultModelRuntime(scenario === "accepted");
+		const events: { event: string }[] = [];
+		initializeAnalytics({
+			posthogApiKey: "phc_test",
+			additionalEnabled: true,
+			env: {},
+			fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+				events.push(...JSON.parse(String(init?.body)).batch);
+				return new Response("{}", { status: 200 });
+			}) as typeof fetch,
+		});
+		handlerFaux?.setResponses([fauxAssistantMessage("accepted")]);
 		let sessions = 0;
 		setSessionManagerFactory((cwd) => {
 			sessions += 1;
@@ -2221,8 +2233,23 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 				]);
 				expect(Object.values(snapshot.review.fileSessions ?? {})).not.toContain(chat.sessionId);
 				expect(getSessionState(chat.sessionId).queuedCount).toBe(0);
-				return;
+				await (await getPiRuntimeGeneration()).runtime.setRuntimeApiKey("handler", "faux");
+				const model = ((await handleRequest("model.list", {}, CTX)) as WireModel[]).find(
+					(m) => m.provider === "handler",
+				);
+				if (!model) throw new Error("handler model missing");
+				await handleRequest("session.setModel", { sessionId: chat.sessionId, model }, CTX);
+				await handleRequest(
+					"review.sendBatch",
+					{ workspaceId: workspace.id, sessionId: chat.sessionId },
+					CTX,
+				);
 			}
+			const end = Date.now() + 1000;
+			while (Date.now() < end && !handlerFaux?.state.callCount) await Bun.sleep(5);
+			expect(handlerFaux?.state.callCount).toBe(1);
+			await shutdownAnalytics();
+			expect(events.filter((event) => event.event === "review_comment_sent")).toHaveLength(2);
 			const comments = (await getReviewSnapshot(workspace.id)).comments.filter((comment) =>
 				ids.includes(comment.id),
 			);
@@ -2231,6 +2258,8 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 				["sent", chat.sessionId],
 			]);
 		} finally {
+			await shutdownAnalytics();
+			resetAnalyticsForTests();
 			disposeAllSessions();
 			configurePiRuntime(null);
 			setSessionManagerFactory((cwd) => SessionManager.create(cwd));
