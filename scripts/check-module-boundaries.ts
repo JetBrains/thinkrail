@@ -38,7 +38,6 @@ const MODULE_RULES: readonly ModuleRule[] = [
 			"packages/pi-delegation",
 			"packages/pi-background-commands",
 			"packages/pi-subagents",
-			"packages/pi-thinkrail-workflow",
 			"packages/pi-todos",
 			"packages/extension-api",
 		],
@@ -162,6 +161,7 @@ function declaredRules(roots: readonly string[], extensions: readonly string[]):
 				"packages/extension-api",
 				"packages/resource-renderers",
 				piExtensionRoot(root),
+				...internalPiPackages(root),
 			],
 		})),
 		...roots.filter((root) => root === SDK_ROOT).map((root) => ({ root, allowed: SDK_SOURCES })),
@@ -169,6 +169,12 @@ function declaredRules(roots: readonly string[], extensions: readonly string[]):
 			.filter((root) => root.startsWith(EXAMPLES))
 			.map((root) => ({ root, allowed: [SDK_ROOT] })),
 	];
+}
+
+function internalPiPackages(extensionRoot: string): string[] {
+	return extensionRoot === "thinkrail-extensions/workflow"
+		? ["packages/pi-thinkrail-workflow"]
+		: [];
 }
 
 function piExtensionRoot(extensionRoot: string): string {
@@ -324,7 +330,14 @@ function sourceRule(rule: ModuleRule, subpath: string): ModuleRule {
 				],
 			};
 		case "server":
-			return { ...rule, allowed: ["packages/extension-api", piExtensionRoot(rule.root)] };
+			return {
+				...rule,
+				allowed: [
+					"packages/extension-api",
+					piExtensionRoot(rule.root),
+					...internalPiPackages(rule.root),
+				],
+			};
 		default:
 			return rule;
 	}

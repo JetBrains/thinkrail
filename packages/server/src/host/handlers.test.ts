@@ -1591,6 +1591,16 @@ test("extension.list reflects disabledExtensions written through settings.update
 				?.extension.apiVersion,
 			kind: "builtin",
 		},
+		{
+			name: "workflow",
+			title: "Workflow",
+			description: expect.any(String),
+			enabled: true,
+			tools: [],
+			hasParentExtensions: true,
+			hasChildExtensions: false,
+			kind: "builtin",
+		},
 	]);
 	await handleRequest(
 		"settings.update",
@@ -1604,6 +1614,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "workflow", enabled: true },
 	]);
 	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
 	expect(await handleRequest("extension.list", {}, CTX)).toMatchObject([
@@ -1613,6 +1624,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "workflow", enabled: true },
 	]);
 });
 

@@ -44,11 +44,10 @@ function requiredPath(path: string): string {
 }
 
 export function resolveBuildRuntimeSources(): BuildRuntimeSources {
-	const extensions = [
-		"pi-spec-graph/index.ts",
-		"pi-thinkrail-workflow/index.ts",
-		"pi-todos/index.ts",
-	].map((specifier) => ({ specifier, entry: require.resolve(specifier) }));
+	const extensions = ["pi-spec-graph/index.ts", "pi-todos/index.ts"].map((specifier) => ({
+		specifier,
+		entry: require.resolve(specifier),
+	}));
 	const skillRoots: StagedSkillRoot[] = [
 		...extensions.map((pkg) => requiredPath(join(dirname(pkg.entry), "skills"))),
 		requiredPath(fileURLToPath(new URL("../skills", import.meta.url))),

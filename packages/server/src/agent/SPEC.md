@@ -1476,12 +1476,11 @@ re-opened transcripts provider-valid.
     reads in place, then relabels discovered-path provenance after the load — pi's `extensionsOverride` is
     not used because it runs after factories have executed. All other user extensions
     retain normal discovery. The loader then adds
-    automatic **portable cross-agent skill aliases**, then loads the three bundled pi packages —
+    automatic **portable cross-agent skill aliases**, then loads the two bundled pi packages —
     **`pi-spec-graph`** (the `spec_*`
-    tools + its `before_agent_start` rule), **`pi-thinkrail-workflow`** (the workflow-router rule +
-    workflow skills), and **`pi-todos`** (the `todo_*` tools + its skill) — and the **ThinkRail extensions
+    tools + its `before_agent_start` rule), and **`pi-todos`** (the `todo_*` tools + its skill) — and the **ThinkRail extensions
     from the server registry** ([[submodule-server-extensions]]; `visualize`, `ask-user-question`, and
-    `web-access` with `pi-web-access`'s tools and its own `librarian` skill) as named inline extensions. Existing personal aliases are Claude
+    `web-access` with `pi-web-access`'s tools and its own `librarian` skill, and `workflow` with the workflow-router rule and workflow skills) as named inline extensions. Existing personal aliases are Claude
     (`${CLAUDE_CONFIG_DIR:-~/.claude}/skills`), Codex (`${CODEX_HOME:-~/.codex}/skills`), Copilot
     (`~/.copilot/skills`), and Gemini (`${GEMINI_CLI_HOME:-~}/.gemini/skills`), **plus each installed Claude
     plugin's `skills/` dir** (read from `~/.claude/plugins/installed_plugins.json` — the resolved `installPath`,
@@ -1549,7 +1548,7 @@ re-opened transcripts provider-valid.
       entries (pi's loader jiti-loads them — no value-import into our typecheck graph), resolved
       **lazily on first use** (never at module load: the resolve requires `node_modules`, which a
       compiled binary lacks). The workspace packages' `pi.skills` manifests aren't auto-discovered for
-      file-path entries — their `skills/` dirs (`pi-spec-graph`, `pi-thinkrail-workflow`, `pi-todos`), the
+      file-path entries — their `skills/` dirs (`pi-spec-graph`, `pi-todos`), the
       host's own skills (`packages/server/skills`: ThinkRail-only guidance — `managing-mcp-servers`,
       `making-thinkrail-extensions`, `about-thinkrail` with topic files under `reference/`, and
       `configuring-thinkrail` which stays pure-shell and treats `$THINKRAIL_DATA_DIR/config.json` as
@@ -1560,7 +1559,7 @@ re-opened transcripts provider-valid.
       Registry extensions themselves are never path-loaded: they are the same named inline factories in
       both modes (one composition mode; `{ name, factory }` keeps `<inline:visualize>` in diagnostics).
     - **Bundled launchers (compiled CLI binary and packaged desktop runtime):** the launcher awaits the
-      **`registerBundledRuntime({ factories, skillsDir, trashHelpers })` seam** before the first session — the same three pi packages as
+      **`registerBundledRuntime({ factories, skillsDir, trashHelpers })` seam** before the first session — the same two pi packages as
       **value-imported default-export factories** (pi gives `extensionFactories` full API parity with path loading; what's lost —
       file-relative `baseDir`, per-reload re-evaluation — none of them use) plus a staged on-disk
       skills dir (pi reads `SKILL.md` via plain fs, so skills must live on the real filesystem; the
@@ -1709,7 +1708,7 @@ re-opened transcripts provider-valid.
   `pi-delegation` + `pi-subagents` (the portable delegation runtime and Agent-tool composition,
   value-imported by the host embedding); `pi-background-commands` (the session-bound command
   capability, likewise value-imported by its host embedding); `pi-spec-graph` +
-  `pi-thinkrail-workflow` + `pi-todos` (the bundled pi packages — parent sessions load the set through
+  `pi-todos` (the bundled pi packages — parent sessions load the set through
   resource-loader paths or launcher factories; delegated children value-import `pi-spec-graph`); the sibling `extensions` registry module (the ThinkRail extensions' inline factories and
   skill roots — `agent` never imports an `@thinkrail/ext-*` package or its pi package directly; the barrel
   stays Node-loadable for the workflow harness ([[module-workflow-tests]]): web access's third-party

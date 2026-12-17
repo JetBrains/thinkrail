@@ -140,7 +140,7 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   register against the same stub. **Not known, so left listed:** names that only a session's loader
   reveals — the per-session host factories (subagents' `Agent`, background commands, the MCP host's
   server tools and `mcp` / `tool-search` slots, the usage policy), the host's pi packages (pi-spec-graph,
-  pi-thinkrail-workflow, pi-todos: extension paths from source, bundled factories in a binary) and the
+  pi-todos: extension paths from source, bundled factories in a binary) and the
   user's own pi packages and extensions. The specifier is kept
   as a string precisely because a descriptor holds functions, which yield no module identity.
 - **Public surface (barrel):** `serverExtensions`, `builtinServerExtensions`, `ServerExtensionEntry`,

@@ -12,7 +12,6 @@ test("runtime source manifest covers the launcher artifact surface", () => {
 	const sources = resolveBuildRuntimeSources();
 	expect(sources.extensions.map((extension) => extension.specifier)).toEqual([
 		"pi-spec-graph/index.ts",
-		"pi-thinkrail-workflow/index.ts",
 		"pi-todos/index.ts",
 	]);
 	expect(sources.extensions.map((extension) => extension.specifier)).not.toContain(
@@ -36,10 +35,10 @@ test("runtime source manifest covers the launcher artifact surface", () => {
 	expect(sources.skillRoots.map(({ source, route }) => [basename(dirname(source)), route])).toEqual(
 		[
 			["spec-graph", "host"],
-			["pi-thinkrail-workflow", "host"],
 			["pi-todos", "host"],
 			["server", "host"],
 			["web-access", "extensions/web-access"],
+			["pi-thinkrail-workflow", "extensions/workflow"],
 		],
 	);
 	expect(

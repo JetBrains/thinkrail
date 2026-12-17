@@ -95,13 +95,11 @@ function resolveDevPaths(): { extensionPaths: string[]; hostSkillPaths: string[]
 	if (devPaths) return devPaths;
 	const require = createRequire(import.meta.url);
 	const specGraphPath = require.resolve("pi-spec-graph/index.ts");
-	const workflowPath = require.resolve("pi-thinkrail-workflow/index.ts");
 	const todosPath = require.resolve("pi-todos/index.ts");
 	devPaths = {
-		extensionPaths: [specGraphPath, workflowPath, todosPath],
+		extensionPaths: [specGraphPath, todosPath],
 		hostSkillPaths: [
 			join(dirname(specGraphPath), "skills"),
-			join(dirname(workflowPath), "skills"),
 			join(dirname(todosPath), "skills"),
 			fileURLToPath(new URL("../../skills", import.meta.url)),
 		],
