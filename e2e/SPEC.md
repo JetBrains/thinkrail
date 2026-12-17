@@ -13,7 +13,7 @@ tags: [testing, playwright, e2e]
 
 The real-browser system gate for ThinkRail's host/UI integration: build the shipped web client, boot an
 isolated host, seed real git and persistence fixtures, drive Chromium (and WebKit for the questionnaire
-specs) through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
+specs and the composer field) through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
 explicit, authenticated, on-demand runs.
 
 ## Execution model
@@ -1096,7 +1096,9 @@ These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc h
 `defaultPrevented` for Radix alone), `settings-search.spec.ts`, `settings-tree.spec.ts` (the keys-only
 reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) and
 `keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
-run in a **`webkit` Playwright project**: the macOS desktop
+run in a **`webkit` Playwright project**, as does `composer-prompt-area.spec.ts` (the contenteditable chat
+composer: chips, literal paste and whitespace, IME Enter, undo; it reads the draft through
+`fixtures/composer.ts`, the helpers every chat-input assertion uses instead of textarea APIs): the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
 exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,

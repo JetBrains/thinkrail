@@ -1320,7 +1320,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
-- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
+- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (the Prompt Area dropdown, *Composer field* below; `mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in
@@ -1587,19 +1587,71 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
   layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
+- **Composer field (Prompt Area)** (`Composer` + `composerSegments.ts`; experiment 2026-12, the
+  [Prompt Area](https://github.com/just-marketing/prompt-area) counterpart of the Tiptap variant in #1704) —
+  the message field is the library's contenteditable `PromptArea` (npm `prompt-area`, its peer `cn`), not a
+  textarea. Its own stylesheet is **not imported**: it redefines shadcn tokens globally (`:root
+  {--primary…}`, `@theme inline`) and would collide with the token layer, so `styles/global.css` styles the
+  `.prompt-area-*` hooks and the `@` popover (scoped to `.chat-prompt-area`) on ThinkRail tokens.
+  - **String boundary.** The store draft and the wire stay one string. `Composer` keeps the library's
+    segments locally; `segmentsSource` sends a chip as `trigger + value` (the full path — the library's
+    `segmentsToPlainText` would send the shown `trigger + displayText`) and text verbatim; the sent text is
+    **not trimmed**. A draft string that arrives from outside (recall, template, extension edit, remount)
+    becomes plain text, so a chip comes back as literal `@path` text with the same bytes — keeping chips
+    across remounts would need a structured draft in `SessionRuntime`. Editor offsets (a chip counts its
+    shown length) and source offsets are mapped for the caret, slot sessions and `applyEdit`; copy and cut
+    rewrite `text/plain` with full paths from the library's segment flavour.
+  - **`@`** is the library's dropdown trigger over `ChatView.searchMentions` (`mentionLookup` +
+    `fs.readDir`, 120 ms debounce); options are labelled by relative path, the chip shows the basename, a
+    folder chip ends in `/`. Picking a folder no longer drills into it (typing `@dir/` lists it). The
+    popover's own strings are fixed English: its loading/empty/error rows are hidden by CSS, its
+    `aria-label` stays `@ suggestions`.
+  - **`/`** stays `prompt`'s string-driven menu (shared with New Workspace; a template replaces the draft,
+    `/model` opens the picker, argument completion needs the literal `/command argument`), so commands stay
+    text. The library calls the consumer `onKeyDown` first and skips its own handling when it is
+    `preventDefault`ed; `Composer`'s key order is unchanged. The keys are the library's only while its
+    listbox shows options: while it only loads (debounce + `fs.readDir`) Tab/↑/↓ are swallowed and Enter
+    sends, so a stale pick never replaces what was typed; during a held upload the listbox is hidden and
+    inert. A draft `Composer` replaces itself (send, recall, template) re-runs the library's trigger
+    detection with a synthetic `input`, so a popover left from the old text closes.
+  - **Keys.** Enter sends even on a list line (user-settled 2026-12); Shift+Enter inserts a newline and
+    continues a list (library). A modified Enter never reaches the library's newline. Undo/redo, IME, Tab
+    list indent and ⌘I are the library's; ⌘B stays the global left-pane toggle, so bold has no shortcut.
+    Programmatic replacements are not undo steps. **Read-only** has no attribute to lean on: while a send
+    is held, a library edit (list Tab, context-menu Cut, an IME commit) is rolled back to the held
+    segments, and during an upload or dictation the keys the library edits with are swallowed.
+  - **Literal source.** Paste always inserts `text/plain` (the library would prefer `text/markdown`, which
+    unescapes `\(` → `(`, then HTML→Markdown) and `normalizeBullets={false}` keeps `-`/`*`. Native line
+    breaks (`insertParagraph`, a multi-line `insertText` — Android Enter, Playwright `fill`) take the same
+    `<br>` insertion, because the library's block unwrap moves such a newline to the line's end; the
+    insertion first flattens the decoration it lands in (a link, `**…**`, a heading), whose re-render would
+    drop the `<br>`s. The island uses `white-space: pre`, never `nowrap`: in a `nowrap` contenteditable
+    Chromium types a trailing space as U+00A0. **Known mutation:** in Markdown mode the library renumbers
+    ordered lists in the model (`1. 1.` → `1. 2.`), with no opt-out short of `markdown={false}`. Other
+    library defects left as they are: Backspace on a chip moves the caret right by the chip's length, a
+    copy of a draft ending in a newline adds one more, a Tab-indented list line gets a zero-width indent.
+  - **Markdown styling** is on with markers **visible** (user-settled 2026-12: `**bold**` keeps its dimmed
+    asterisks, `5 * 4 * 3` reads as typed); the footer toggle (`composer-formatting`, Composer-local state)
+    switches to plain rendering without touching the text.
+  - **Caret and hooks.** A contenteditable forgets its selection on blur, so the field remembers the caret
+    (`selectionchange`, `blur`) and restores it on any non-pointer focus. The library forwards only
+    `data-test-id`, so `chat-input`, `data-dictation-fallback`, `data-focus-default`, `aria-placeholder` and
+    `aria-readonly` (upload or dictation) are set on the editable imperatively.
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
   newline, or width change that makes the draft exceed one visual line grows the message row without moving
-  the footer; fitting one line again shrinks only the message row. This is one persistent textarea, never
+  the footer; fitting one line again shrinks only the message row. This is one persistent field, never
   conditional twins — the transition cannot lose focus, caret/selection, recall, draft, or a template-slot
   session. Streaming deliberately uses the expanded message row even with an empty draft, because Stop +
   send options join the footer. `ChatView` passes the server-synced
   `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
-  caps the **editor shell** (textarea + footer) at 50% of the mounted chat panel, never the browser viewport;
-  overflow then scrolls inside the textarea. Attachment chips, completion menus and slot hints keep their
-  separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
-  change with the exact box-model and scroll-sync invariants under Template slots below.
+  caps the **editor shell** (field + footer) at 50% of the mounted chat panel, never the browser viewport;
+  overflow then scrolls inside the editable, which sizes itself (the cap is its `max-height`; expansion is
+  measured on it — the textarea's hidden sizer is gone). Attachment chips, completion menus and slot hints keep their
+  separate chrome. The slot-highlight backdrop must follow every dynamic field box
+  change with the exact box-model and scroll-sync invariants under Template slots below; it lines up only
+  where the highlighted lines carry no chip or Markdown decoration.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
   of four variants) — an idle message box shrinks to a centered one-line box so the transcript keeps the room.
   It keeps the full box's frame — the 6px radius, border and fill — and its bubbles share that shape
@@ -1617,14 +1669,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
     set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
     look, and Tab now moves on as in any field.
-  - **One textarea.** The island restyles the same shell and keeps the textarea rendered as its one-line
+  - **One field.** The island restyles the same shell and keeps the editable rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
     model picker and menus are hidden (Attach and History until the island is focused), not unmounted. Its accessible
     name is a stable localized *Message* label, never the placeholder, which the island clears while it shows
     its status (review finding, 2026-12: the focused island read as an unnamed textbox). Attachment and error chips stay above
-    the island, so a refused file or a pending image is never hidden. The hidden sizer goes single-line
-    (`nowrap`) with the island's padding so it never overflows the island. *Rejected:* a separate pill
+    the island, so a refused file or a pending image is never hidden. The editable goes single-line
+    (`white-space: pre`, see *Composer field*) with the island's padding. *Rejected:* a separate pill
     component or a hidden textarea (conditional twins; breaks `canFocus`). Focus is tracked on the
     fieldset through React focus events; the blur is deferred one task so focus moving into the
     composer's own portaled popovers (model picker, send menu — React bubbles their focus) keeps it full,
@@ -1738,12 +1790,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (it needs the right cluster's width).
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
-  - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
+  - Its field carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
     keyboard, and the layer keeps its mic shown even without focus.
   - It listens for the field's `thinkrail:dictation` event and holds `canSubmit` while listening, so the
     send pill is inert as well as Enter.
 - **Composer click target** (`Composer`) — a primary-button press inside the input shell outside a control
-  focuses the textarea and keeps its caret, so padding and gaps have no dead zone. Presses on the chip row,
+  focuses the field and keeps its caret, so padding and gaps have no dead zone. Presses on the chip row,
   the completion menus, the gutter, or bubbling through React from portaled popovers do not count, so chip
   text stays selectable.
 - **Composer trailing controls** (`Composer`) — the footer's right-hand cluster is **one solid object and
@@ -1859,7 +1911,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   descendant of the input — so a keydown while the menu holds focus cannot reach the input's handler by
   construction, not by a case-by-case guard.
 - **Chord ownership: `Ctrl+R` and `Escape` are not element-local.** Both used to be single-element key
-  handlers — `Ctrl+R` on the composer textarea, `Escape` on the overlay's query `<input>` — and both were
+  handlers — `Ctrl+R` on the composer field, `Escape` on the overlay's query `<input>` — and both were
   wrong for the same reason: they only fired while that one element held focus. Outside it, `Ctrl+R`
   reached the browser and **reloaded the app**, and an overlay whose input had lost focus (a click back
   into the composer, a row's icon button) had *no* keyboard dismissal at all. Now:
@@ -2026,10 +2078,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   per-occurrence defaults stay independent until the
   user provides the argument by editing one — matching pi's own expansion, which never rewrites
   "foo … bar" to "foo … foo". `Escape` ends the session
-  (`setSlots(null)`), leaving the text as-is. A genuine text edit (the textarea's own `onChange` — never a
+  (`setSlots(null)`), leaving the text as-is. A genuine text edit (the field's own `onChange` — never a
   programmatic `onChange(text)` call; those end the session outright instead, since none of
-  `pickMention`/`pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) diffs the old/new value
-  around the post-edit `selectionStart` (a common-prefix/suffix scan) into `(editStart, removedLen,
+  `pickSlash`/arrow-recall/`insertText`/`applyEdit` participate in slot tracking) diffs the old/new value
+  around the post-edit caret in source offsets (a common-prefix/suffix scan) into `(editStart, removedLen,
   insertedLen)`, re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range
@@ -2041,29 +2093,29 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   explicit cleanup: the workbench visibility gate mounts only a group's locally selected body, so leaving a
   chat tab unmounts `Composer` (and its session) while the store's `draft` text itself persists. **Hint chip**:
   while a session is active (and the menu is not, so the two absolutely-positioned overlays never share
-  the same anchor rect), a small pill above the textarea — `slot {slotIdx+1}/{n} · ⇥ next · esc done`
+  the same anchor rect), a small pill above the field — `slot {slotIdx+1}/{n} · ⇥ next · esc done`
   (`data-testid="slot-hint"`) — clickable, tap steps to the next slot (same mirroring rule as `Tab`), the
   mobile path with no keyboard needed. **Highlight backdrop**: while a session is active, the composer's
-  gaps are visually tinted in the message field itself — a native `<textarea>` can't style text ranges
-  inside it, so `Composer` renders a **highlight-backdrop** (a styled mirror layer positioned behind a
-  now-`bg-transparent` textarea; the input background moves up to the wrapping container instead, clipped
+  gaps are visually tinted in the message field itself — kept from the textarea field, which could not style text
+  ranges inside it, `Composer` renders a **highlight-backdrop** (a styled mirror layer positioned behind a
+  transparent editable; the input background moves up to the wrapping container instead, clipped
   to the same `rounded-md` so nothing changes visually outside a session). That wrapper
   owns the input border and fill: `bg-clip-padding` keeps the backdrop tint inside the rounded border,
-  while focus shows on the wrapper, not the textarea: the `control-border-active` border plus the shared
+  while focus shows on the wrapper, not the editable: the `control-border-active` border plus the shared
   outset focus ring (`styles/COLOR.md`, *Focus ring*). The pure `highlightSegments(value, slots, activeIdx)`
   (from the shared `prompt` module) breaks `value` into ordered
   plain/unfilled/filled/active runs — a slot range is `"active"` when its `slots` index is `activeIdx`
   (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag; everything else is
   `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the tests pin
   `segments.map(s => s.text).join("") === value` in every case. The backdrop's inner mirror div matches the
-  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
+  editable's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
   `border border-transparent` of the same width so the content box lines up,
   `whitespace-pre-wrap break-words` — spelled out explicitly since a `<div>`, unlike a `<textarea>`,
   doesn't soft-wrap this way by default) so each `SlotSegment`'s tint span
   (`data-testid="slot-highlight"` + `data-slot-state`, `rounded-xs` — the text-run radius
   tier — with `bg-primary-soft`/`-muted`/`-subtle` for
-  unfilled/active/filled, no tint for plain, every span `text-transparent` so only the real textarea text
-  above shows through) lands exactly under its own characters. **Scroll sync**: the textarea's `onScroll`
+  unfilled/active/filled, no tint for plain, every span `text-transparent` so only the real field text
+  above shows through) lands exactly under its own characters. **Scroll sync**: the editable's scroll (caught by `onScrollCapture`)
   copies its `scrollLeft`/`scrollTop` onto the backdrop's outer `overflow-hidden` layer **imperatively**
   (a ref — no state, no inline `style`: a programmatic scroll offset needs no styling at all, so the
   repo's token-utilities-only invariant holds with zero exceptions; an earlier version tracked the
