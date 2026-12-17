@@ -503,7 +503,11 @@ post-export secret check, redaction, and the provenance of every figure it repor
   file's digest stays until restart, or until the store's `signal` aborts, which drops them all. Digests are kept in memory only (they hold redacted error lines and sentence
   excerpts); a restart rebuilds them. Sessions are the list's rows in scope, by index into the result's
   `sessions`, so a row or card can filter the list without sending ids per row.
-- **Usage is pi-recorded spend, by day.** Every spend-bearing entry (every branch) lands on its host-local
+- **Rewind history is not new spend.** A ThinkRail fork header's `rewindPrefixEnd` names the
+  last inherited entry in file order. Project Overview and usage statistics attribute only the fork's
+  new spend to it, including outside subagent spend. Single-session analysis and list rows retain the
+  full history; attribution does not depend on the source file still being present.
+- **Usage is pi-recorded spend, by day.** Each attributed spend-bearing entry (every branch) lands on its host-local
   day: model calls by model (the six largest, the rest as `otherModels`), `usage` entries of kind
   `subagent` as their own `subagents` series, summaries and other `usage` as `other`; projects the same way
   (six, then `otherProjects`). Subagent spend outside pi's total is a separate `outside` series on the day

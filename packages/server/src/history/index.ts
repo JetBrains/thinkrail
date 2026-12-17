@@ -1,4 +1,4 @@
-export { displayTranscriptMessages } from "./displayTranscript";
+export { displaySessionProjection, displayTranscriptMessages } from "./displayTranscript";
 export {
 	type EntryLocation,
 	type ExtractedSession,

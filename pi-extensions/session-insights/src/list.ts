@@ -130,6 +130,14 @@ export function childTranscriptsOf(
 	return out;
 }
 
+export function attributedSubagents(index: SessionIndex, summary: SessionSummary): SubagentJoin {
+	return joinSubagents(
+		summary,
+		childrenOf(index, summary.sessionId),
+		summary.rewindUsage?.inheritedSubagents,
+	);
+}
+
 /** The subagent join of an indexed session, `null` when the index has no such session. */
 export function subagentJoinOf(index: SessionIndex, sessionId: string): SubagentJoin | null {
 	const summary = index.summaryOf(sessionId);

@@ -207,6 +207,7 @@ export interface SpendMark {
 	model: string | null;
 	/** A model call that stopped with `error` or `aborted`. */
 	error: boolean;
+	inherited?: true;
 }
 
 export interface BuiltTrace {
@@ -665,6 +666,7 @@ export interface Collected {
 	sessionId: string;
 	start: number | null;
 	cwd?: string | null;
+	rewindPrefixEnd?: string | null;
 	records: readonly EntryRecord[];
 }
 
@@ -677,6 +679,7 @@ export class EntryCollector {
 		timestamp: number | null;
 		cwd: string | null;
 		paths: WorkspacePaths;
+		rewindPrefixEnd: string | null;
 	} | null = null;
 	private invalid = false;
 
@@ -693,6 +696,7 @@ export class EntryCollector {
 					timestamp: timeOf(entry.timestamp),
 					cwd: text(entry.cwd),
 					paths: workspacePaths(text(entry.cwd)),
+					rewindPrefixEnd: text(entry.rewindPrefixEnd),
 				};
 			else this.invalid = true;
 			return;
@@ -721,6 +725,7 @@ export class EntryCollector {
 			sessionId: this.header.id,
 			start: this.header.timestamp,
 			cwd: this.header.cwd,
+			rewindPrefixEnd: this.header.rewindPrefixEnd,
 			records: this.records,
 		};
 	}
@@ -837,7 +842,10 @@ export function buildTrace(file: string, revision: string, collected: Collected)
 	let fileTs: number | null = collected.start;
 	const summarySpend = emptySpend();
 	const skillLists: { entryId: string; t: number; skills: readonly SkillListing[] }[] = [];
-	for (const record of records) {
+	const prefixEnd = collected.rewindPrefixEnd
+		? records.findIndex((record) => record.id === collected.rewindPrefixEnd)
+		: -1;
+	for (const [index, record] of records.entries()) {
 		fileTs = record.ts ?? fileTs;
 		if (record.skills)
 			skillLists.push({ entryId: record.id, t: fileTs ?? 0, skills: record.skills });
@@ -859,6 +867,7 @@ export function buildTrace(file: string, revision: string, collected: Collected)
 							: "other",
 			model: info.kind === "assistant" ? info.model : null,
 			error: info.kind === "assistant" && (info.stop === "error" || info.stop === "aborted"),
+			...(index <= prefixEnd ? { inherited: true } : {}),
 		});
 	}
 	const claims = new Set<string>();

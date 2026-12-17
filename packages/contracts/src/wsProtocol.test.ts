@@ -102,6 +102,7 @@ import {
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
+	SESSION_REWIND_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
@@ -1000,6 +1001,13 @@ test("the context breakdown is pinned to v146", () => {
 });
 
 test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBe(147);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("conversation rewind is pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBe(148);
+	expect(SESSION_REWIND_PROTOCOL_VERSION).toBe(148);
+	expect(WS_METHODS.sessionRewindPoints).toBe("session.rewindPoints");
+	expect(WS_METHODS.sessionRewind).toBe("session.rewind");
 });

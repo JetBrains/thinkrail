@@ -7,10 +7,10 @@ import type {
 } from "./core.ts";
 import type { DigestStore, SessionDigest } from "./digest.ts";
 import {
+	attributedSubagents,
 	listRows,
 	parseSessionsListParams,
 	type SessionsListInput,
-	subagentJoinOf,
 } from "./list.ts";
 import type { SubagentJoin } from "./subagents.ts";
 import type { SessionSummary } from "./summary.ts";
@@ -40,7 +40,7 @@ export interface StatsScope {
 	/** The scope's list rows, start descending; `sessions` are their refs. */
 	rows: readonly SessionListRow[];
 	/** Each row with an indexed summary and that summary, both read before the digests are waited for. */
-	placed: readonly { row: SessionListRow; summary: SessionSummary }[];
+	placed: readonly { row: SessionListRow; summary: SessionSummary; rewindJoin?: SubagentJoin }[];
 	sessions: SessionRef[];
 	ready: ScopedSession[];
 	progress: DigestProgress;
@@ -81,16 +81,17 @@ async function scopeOf(
 ): Promise<StatsScope> {
 	const rows = await listRows(input);
 	const summaries: SessionSummary[] = [];
-	const placed: { row: SessionListRow; summary: SessionSummary; index: number }[] = [];
+	const placed: (StatsScope["placed"][number] & { index: number })[] = [];
 	rows.forEach((row, index) => {
 		const summary = input.index.summaryOf(row.sessionId);
 		if (!summary) return;
 		summaries.push(summary);
-		placed.push({ row, summary, index });
+		const rewindJoin = summary.rewindUsage ? attributedSubagents(input.index, summary) : undefined;
+		placed.push({ row, summary, index, ...(rewindJoin ? { rewindJoin } : {}) });
 	});
 	const progress = await progressOf(summaries);
 	const ready: ScopedSession[] = [];
-	for (const { row, summary, index } of placed) {
+	for (const { row, summary, index, rewindJoin } of placed) {
 		const digest = input.digests.latest(summary);
 		if (digest)
 			ready.push({
@@ -98,13 +99,13 @@ async function scopeOf(
 				row,
 				summary,
 				digest,
-				join: subagentJoinOf(input.index, row.sessionId),
+				join: rewindJoin ?? attributedSubagents(input.index, summary),
 			});
 	}
 	return {
 		state,
 		rows,
-		placed: placed.map(({ row, summary }) => ({ row, summary })),
+		placed,
 		sessions: rows.map(refOf),
 		ready,
 		progress,
