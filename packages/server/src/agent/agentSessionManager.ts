@@ -2786,9 +2786,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			if (
 				!entry.session.isStreaming &&
 				(next.kind === "host" || !next.interrupt) &&
-				(entry.session.pendingMessageCount ||
-					entry.hostMessages.some((message) => message.queued)) &&
-				hasWaitingHostSend(entry)
+				(entry.session.pendingMessageCount || entry.hostMessages.some((message) => message.queued))
 			) {
 				await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 				continue;
@@ -3163,8 +3161,11 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	return { content, followUpIds, hostMessages, stages };
 }
 
-function hasWaitingHostSend(entry: Entry): boolean {
-	return entry.hostMessages.some((message) => message.handoff !== undefined);
+function hasPendingTurnInput(entry: Entry): boolean {
+	return (
+		entry.hostMessages.some((message) => message.handoff !== undefined) ||
+		entry.settlementInputs.some((input) => input.kind !== "host" && eligibleForDelivery(input))
+	);
 }
 
 function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
@@ -3180,7 +3181,7 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 		);
 		return;
 	}
-	if (!entry.session.isStreaming && !hasWaitingHostSend(entry)) {
+	if (!entry.session.isStreaming && !hasPendingTurnInput(entry)) {
 		dropHostMessage(entry, message);
 		return;
 	}
@@ -3212,7 +3213,7 @@ async function requeueKeepers(
 		(entry.session.isStreaming ||
 			entry.interruptPending ||
 			insertAt > 0 ||
-			hasWaitingHostSend(entry));
+			hasPendingTurnInput(entry));
 	const batch: StagedMessage[] = [];
 	const admissions: Promise<void>[] = [];
 	const submit = (kind: QueueLane, content: QueuedMessageContent) => {

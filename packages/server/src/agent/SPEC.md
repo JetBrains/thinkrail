@@ -1833,8 +1833,9 @@ place among the kept follow-ups. During an Interrupt handoff the replacement is 
 merge host and user follow-ups by their original ids before staging. New host follow-ups during the
 handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
 admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
-if no replacement arrives Pi may start the turn as for any fresh idle send. Before that idle fallback,
-restore the older native backlog ahead of staged sends. Keep host arrivals behind the active admission
+if no replacement arrives Pi may start the turn as for any fresh idle send. Before any ordinary idle
+fallback (user or host), restore the older native backlog ahead of staged sends. Only a replacement
+prompt has priority over that prefix. Keep host arrivals behind the active admission
 until it finishes, including the gap after claim. A parked delivery that rejects before `message_start`
 notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
 before the Interrupt grace period. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other

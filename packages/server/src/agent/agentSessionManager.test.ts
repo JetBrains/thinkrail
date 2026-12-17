@@ -952,6 +952,63 @@ test.each([
 		}),
 );
 
+test.each([
+	["steering", "handled"],
+	["steering", "missing"],
+	["followUp", "handled"],
+	["followUp", "missing"],
+] as const)(
+	"untouched native %s precedes staged input after a %s replacement",
+	async (lane, timing) => {
+		const gate = installInputSwallower("handled-replacement", "IGNORE");
+		const cwd = tmpCwd("trpi-untouched-");
+		const workspaceId = "ws-untouched";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const resumed = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			() => {
+				resumed.resolve();
+				return fauxAssistantMessage("SECOND");
+			},
+			fauxAssistantMessage("THIRD"),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await started.promise;
+			const send = lane === "steering" ? steerSession : followUpSession;
+			await send(sessionId, "NATIVE_FIRST");
+			const abort = abortSession(sessionId);
+			await send(sessionId, "STAGED_LAST");
+			finish.resolve();
+			await Promise.all([turn, abort]);
+			if (timing === "handled") await promptSession(sessionId, "IGNORE");
+			await resumed.promise;
+			await waitForNextSettlement(sessionId);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			expect(JSON.stringify(messages).match(/NATIVE_FIRST|STAGED_LAST/g)).toEqual([
+				"NATIVE_FIRST",
+				"STAGED_LAST",
+			]);
+		} finally {
+			gate.remove();
+			finish.resolve();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test.each(["failed abort", "missing prompt"])(
 	"Interrupt resumes staged sends after a %s",
 	(scenario) =>
