@@ -157,9 +157,9 @@ export class RunObservation {
 			return {
 				run: (submit) => this.stagedCommand.run(scope, submit),
 				claim: (command) => {
-					if (command) scope.intent = intent;
 					if (!this.activeSessions.has(sessionId)) {
-						if (!command) unregister = this.register(sessionId, intent);
+						if (command) scope.intent = intent;
+						else unregister = this.register(sessionId, intent);
 						return;
 					}
 					const receiving = this.runs.get(sessionId);
@@ -205,13 +205,16 @@ export class RunObservation {
 			const capture = this.currentCapture();
 			const starting = event.type === "agent_start" && !this.activeSessions.has(sessionId);
 			const intents = starting ? [...(this.intents.get(sessionId) ?? [])] : [];
-			if (starting) {
+			if (starting || event.type === "agent_settled") {
 				const command = this.stagedCommand.getStore();
-				if (command?.sessionId === sessionId && command.intent) intents.push(command.intent);
+				if (command?.sessionId === sessionId && command.intent) {
+					if (starting) intents.push(command.intent);
+					delete command.intent;
+				}
+				this.intents.delete(sessionId);
 			}
 			if (event.type === "agent_start") this.activeSessions.add(sessionId);
 			if (event.type === "agent_settled") this.activeSessions.delete(sessionId);
-			if (starting || event.type === "agent_settled") this.intents.delete(sessionId);
 			if (!capture) return;
 			if (starting) {
 				if (intents.some((intent) => intent.capture !== capture)) return;

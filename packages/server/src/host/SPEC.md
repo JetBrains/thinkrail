@@ -287,8 +287,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   grant and origin only at Pi claim, never by reading consent anew at delivery. If a custom turn is still
   in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
   receiving `agent_start` or queue removal. A staged extension command can launch a fire-and-forget
-  turn whose `agent_start` follows handler return. Bind its original intent to that command's async
-  descendants in the same session, not to the next arbitrary session start. Unclaimed sends contribute
+  turn whose `agent_start` follows handler return. Bind its original intent to the first same-session
+  start in the command's async context, consuming it even without consent. Settlement clears any unused
+  marker; a command joining an active cycle needs none. Later background wakes inherit no intent.
+  Unclaimed sends contribute
   nothing; a command with no turn or failed admission leaves no marker for an unrelated run. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
   session deletion and full host reset release their corresponding transient intent state.
   Task observation reads reduced group state synchronously through the existing pi-free `TodoStore` /
