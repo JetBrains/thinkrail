@@ -148,8 +148,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   (`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`, v148) record the last completed welcome's verdicts rather
   than clearing during a transient disconnect, so reconnect cannot remount the rail and discard an in-place
   rename; a later older welcome turns them off authoritatively. On a v148+ host, rules in order are: a row
-  with an agent actively working (`selectWorkspaceSettleBlocked` uses contracts' `isSessionActivelyWorking`,
-  so even idle dialogs and concurrent tools block Settle but a host-confirmed blocking question without
+  with an agent actively working (`selectWorkspaceSettleBlocked` uses contracts' `blocksWorkspaceSettle`,
+  so even compaction, input preparation, idle dialogs and concurrent tools block Settle without inventing
+  running badges, but a host-confirmed blocking question without
   background work does not), any row with an unread completion
   (`completionUnread: true` — v148+ `workspace.settle` snapshots unread completions and questions by session
   when clicked, so even a replay can acknowledge or park only observed items, while

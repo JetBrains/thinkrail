@@ -21,6 +21,8 @@ import {
 	removeQueuedSession,
 	requestSessionReload,
 	setSessionManagerFactory,
+	setSessionProjectResolver,
+	setSessionStatePublisher,
 	settleSessionsForShutdown,
 	steerSession,
 } from "./agentSessionManager";
@@ -402,6 +404,11 @@ test.each(["remove", "Stop", "command", "Interrupt"])(
 		const before = reloads();
 		const finish = Promise.withResolvers<void>();
 		const streaming = action === "Interrupt" || action === "command";
+		const published: ReturnType<typeof getSessionState>[] = [];
+		setSessionProjectResolver(() => "p1");
+		setSessionStatePublisher(({ sessionId, state }) => {
+			if (sessionId === p.sessionId) published.push(state);
+		});
 		faux.setResponses([
 			fauxAssistantMessage("First"),
 			async () => {
@@ -447,15 +454,23 @@ test.each(["remove", "Stop", "command", "Interrupt"])(
 			}
 			expect(getSessionState(p.sessionId).queuedCount).toBe(0);
 			expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
+			if (!streaming)
+				expect(published.at(-1)).toMatchObject({ execution: "idle", settleBusy: true });
 			expect(reloads()).toBe(before);
 		} finally {
 			finish.resolve();
 			rmSync(inputHold, { force: true });
 			rmSync(settlementHold, { force: true });
 			writeFileSync(latch, "");
-			await turn;
-			await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
-			if (action !== "Interrupt") await waitFor(() => reloads() > before);
+			try {
+				await turn;
+				await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+				await waitFor(() => published.at(-1)?.settleBusy === undefined);
+				if (action !== "Interrupt") await waitFor(() => reloads() > before);
+			} finally {
+				setSessionStatePublisher(() => {});
+				setSessionProjectResolver(() => null);
+			}
 		}
 		const sequence = events()
 			.slice(start)

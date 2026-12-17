@@ -150,6 +150,7 @@ export type * from "./nativeClient";
 export type * from "./piProtocol";
 export {
 	assistantToolCallsAreExecutable,
+	blocksWorkspaceSettle,
 	canMarkCompletionUnread,
 	isRefImage,
 	isSessionActivelyWorking,

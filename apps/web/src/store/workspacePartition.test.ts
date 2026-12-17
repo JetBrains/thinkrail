@@ -139,6 +139,16 @@ describe("selectWorkspaceSettledReason", () => {
 		).toBeNull();
 	});
 
+	test("compaction and input admission block Settle without a running badge", () => {
+		const state = {
+			...base,
+			sessionStateByWorkspace: session("busy", { settleBusy: true, completionUnread: true }),
+		};
+		expect(selectWorkspaceSettleBlocked(state, "busy")).toBe(true);
+		expect(selectProjectIsRunning(state, "p1")).toBe(false);
+		expect(selectProjectNeedsAttention(state, "p1")).toBe(true);
+	});
+
 	test.each(["running", "idle"] as const)(
 		"a dialog while %s blocks Settle and keeps an overridden workspace visible",
 		(execution) => {

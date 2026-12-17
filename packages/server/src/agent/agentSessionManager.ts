@@ -48,9 +48,9 @@ import type {
 	WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import {
+	blocksWorkspaceSettle,
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
-	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
@@ -469,6 +469,10 @@ function isCompacting(entry: Entry): boolean {
 	);
 }
 
+function hasInputReservation(entry: Entry): boolean {
+	return entry.preflightReleases.size > 0 || entry.heldReservations.size > 0;
+}
+
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
 	const state = deriveSessionState({
@@ -486,6 +490,7 @@ function stateFromEntry(entry: Entry): SessionState {
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
+	if (isCompacting(entry) || hasInputReservation(entry)) state.settleBusy = true;
 	const input = state.needsInput;
 	if (
 		state.execution === "running" &&
@@ -642,10 +647,14 @@ export function hasBusySession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {
 		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
-		if (isCompacting(entry)) return true;
-		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
 		const state = stateFromEntry(entry);
-		if (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0) return true;
+		if (
+			state.settleBusy ||
+			isSessionWorking(state) ||
+			state.needsInput !== null ||
+			state.queuedCount > 0
+		)
+			return true;
 	}
 	return false;
 }
@@ -654,9 +663,7 @@ export function hasActivelyWorkingSession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {
 		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
-		if (isCompacting(entry)) return true;
-		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
-		if (isSessionActivelyWorking(stateFromEntry(entry))) return true;
+		if (blocksWorkspaceSettle(stateFromEntry(entry))) return true;
 	}
 	return false;
 }
@@ -1133,7 +1140,7 @@ export async function requestSessionReload(sessionId: string): Promise<SessionRe
 function reloadBlockedReason(entry: Entry): string | null {
 	if (entry.disposed || entry.resourcesClosing) return "the chat is closing";
 	if (hasActiveRun(entry) || !entry.session.isIdle) return "the chat is busy";
-	if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) {
+	if (hasInputReservation(entry)) {
 		return "a message is being admitted";
 	}
 	if (isCompacting(entry)) {
@@ -1240,8 +1247,10 @@ function admitPreflight(entry: Entry, held = false): () => void {
 		if (released) return;
 		released = true;
 		reservations.delete(release);
+		if (!hasInputReservation(entry)) scheduleEntryStatePublish(entry);
 		reconsiderPendingReload(entry);
 	};
+	if (!hasInputReservation(entry)) scheduleEntryStatePublish(entry);
 	reservations.add(release);
 	const idle = settlingRun(entry);
 	if (!held && idle)
@@ -1443,6 +1452,7 @@ async function prepareSessionEntry(
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
+			scheduleEntryStatePublish(entry);
 			scheduleSettlementInputs(entry);
 			reconsiderPendingReload(entry);
 			entry.commands.flushCompletions();
@@ -2959,9 +2969,11 @@ export async function compactSession(sessionId: string, instructions?: string): 
 	}
 	entry.manualCompactionInProgress = true;
 	try {
+		publishEntryState(entry);
 		await entry.session.compact(instructions);
 	} finally {
 		entry.manualCompactionInProgress = false;
+		publishEntryState(entry);
 		scheduleSettlementInputs(entry);
 		reconsiderPendingReload(entry);
 	}

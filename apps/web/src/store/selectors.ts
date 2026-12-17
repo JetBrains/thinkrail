@@ -5,6 +5,7 @@ import {
 	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
 	BROWSER_VIEW_PROTOCOL_VERSION,
+	blocksWorkspaceSettle,
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
@@ -15,7 +16,6 @@ import {
 	type GitDiffScope,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	isLiveResource,
-	isSessionActivelyWorking,
 	isSessionWorking,
 	MCP_PROTOCOL_VERSION,
 	type McpServerResourceSummary,
@@ -792,7 +792,7 @@ export function selectWorkspaceSettleBlocked(
 		);
 	}
 	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
-		isSessionActivelyWorking(record.state),
+		blocksWorkspaceSettle(record.state),
 	);
 }
 

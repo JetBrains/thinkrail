@@ -685,8 +685,10 @@ re-opened transcripts provider-valid.
     there is preparing, compacting, holding an admitted prompt's pre-flight or held reservation, working,
     waiting for input, or holding queued messages — the host's
     long-settled removal guard); **`hasActivelyWorkingSession(workspaceId)`** (the narrower settle guard:
-    same preparation/compaction/reservation checks plus contracts' `isSessionActivelyWorking`, rejecting active
-    execution or background work while allowing a paused question without background work);
+    pending session creation before a record exists, then contracts' `blocksWorkspaceSettle`. Live records
+    publish `settleBusy` across compaction and preflight reservations, including release without a Pi event.
+    This keeps clients aligned with the host without treating admission as a new turn. The guard rejects active
+    execution or background work while allowing an otherwise idle paused question);
     **`hasPendingInputSession(workspace)`** (strict live + disk-only check for any `needsInput !== null`
     session; rejects on discovery errors so `workspace.removeSettled` cannot mistake an unreadable
     transcript for the absence of a question);

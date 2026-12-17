@@ -5116,6 +5116,10 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 		await promptSession(sessionId, "middle context");
 		await promptSession(sessionId, "recent context");
 
+		const published: SessionStateRecord[] = [];
+		setSessionStatePublisher((record) => {
+			if (record.sessionId === sessionId) published.push(record);
+		});
 		firstCompaction = compactSession(sessionId, "first");
 		firstCompaction.catch(() => {});
 		const deadline = Date.now() + 5000;
@@ -5142,9 +5146,14 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 			status: "rejected",
 			message: "Compaction is already in progress for this session",
 		});
+		expect(published.at(-1)?.state).toMatchObject({ execution: "idle", settleBusy: true });
+		expect(hasActivelyWorkingSession("ws-compact-lock")).toBe(true);
 		releaseCompaction();
 		await firstCompaction;
+		expect(published.at(-1)?.state.settleBusy).toBeUndefined();
+		expect(hasActivelyWorkingSession("ws-compact-lock")).toBe(false);
 	} finally {
+		setSessionStatePublisher(() => {});
 		releaseCompaction();
 		if (sessionId) await removeSession(sessionId);
 		runtime.unregisterProvider("faux-compact-lock");

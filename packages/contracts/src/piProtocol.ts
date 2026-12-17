@@ -96,6 +96,7 @@ export interface SessionState {
 	completionUnread: boolean;
 	queuedCount: number;
 	backgroundWork: boolean;
+	settleBusy?: true;
 }
 
 export function isSessionWorking(state: SessionState): boolean {
@@ -105,6 +106,10 @@ export function isSessionWorking(state: SessionState): boolean {
 export function isSessionActivelyWorking(state: SessionState): boolean {
 	if (state.backgroundWork || state.needsInput?.kind === "dialog") return true;
 	return state.execution === "running" && state.needsInput?.blocksTurn !== true;
+}
+
+export function blocksWorkspaceSettle(state: SessionState): boolean {
+	return state.settleBusy === true || isSessionActivelyWorking(state);
 }
 
 export function canMarkCompletionUnread(state: SessionState): boolean {
