@@ -2171,10 +2171,10 @@ a project picker, the prompt hero, and the reused
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
-  mode comes from the **hydrated** runtime. A **prompt** is recorded before it is sent (`appendUserMessage`)
-  and not awaited — `session.prompt` resolves only when the run ends — so a rejection surfaces as an
-  `appendErrorTurn` in that chat and nothing is lost. A **steer** is not recorded (it arrives with the
-  delivered message), so it is awaited: a failed hydration or a rejected steer toasts and rethrows, and the
+  mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
+  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
+  awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
   draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
