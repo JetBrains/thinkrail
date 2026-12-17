@@ -197,6 +197,7 @@ export type StageInput = () => {
 type SendOptions = { stage?: StageInput | undefined };
 
 interface SettlementInput {
+	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
 	interrupt?: true;
 	observation?: ReturnType<StageInput>;
@@ -2719,8 +2720,13 @@ async function deferSettlementInput(
 	const { session } = entry;
 	const dialog =
 		mode === "composer" || mode === "interrupt" ? pendingExtUiDialog(session.sessionId) : undefined;
+	const question =
+		mode === "composer" && kind === "steering"
+			? entry.toolResponseWaiters.currentInteraction()
+			: null;
 	const input: SettlementInput = {
 		kind,
+		...(question?.needsInput ? { supersedeToolCallId: question.toolCallId } : {}),
 		stage: dialog ? "preparing" : "raw",
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
@@ -2828,6 +2834,14 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					},
 					preflightResult: (disposition) => {
 						queued = disposition === "queued";
+						if (
+							queued &&
+							next.supersedeToolCallId &&
+							entry.toolResponseWaiters.currentInteraction()?.toolCallId ===
+								next.supersedeToolCallId &&
+							entry.toolResponseWaiters.supersede()
+						)
+							publishEntryState(entry);
 						if (disposition === "handled") withdrawSettlementInput(entry, next);
 						finish();
 					},

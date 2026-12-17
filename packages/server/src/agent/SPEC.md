@@ -916,7 +916,9 @@ re-opened transcripts provider-valid.
     already in `response-accepted-uncommitted` is never superseded (the response wins and the steering
     delivers after it). Scope is deliberately narrow: only the user's own composer send supersedes — the
     follow-up lane (Cmd+Enter), steering queued *before* the card appeared, `removeQueuedSession`'s internal
-    re-queue, and nudges (which already stop at `needsInput`) all leave the card open.
+    re-queue, and nudges (which already stop at `needsInput`) all leave the card open. When an earlier
+    admission delays the composer steer, capture the live call at submission and supersede only if that
+    call is still pending at Pi's `queued` disposition.
 
     A process restart deliberately changes only the continuation mechanism: attach-time repair writes the
     pending marker (`details {kind:"ack"}`, the host's `TOOL_RESPONSE_PENDING_TEXT`) for an eligible

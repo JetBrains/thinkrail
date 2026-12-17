@@ -3559,6 +3559,39 @@ test.each(["prompt", "followUp"])(
 	},
 );
 
+test.each(["prompt", "steer"])(
+	"a staged composer %s supersedes a live question only after admission",
+	async (kind) => {
+		const gate = installInputSwallower("earlier-steer", "HELD");
+		const toolCallId = "staged-question";
+		const cwd = tmpCwd("staged-question-");
+		const workspaceId = "ws-staged-question";
+		fauxA.setResponses([gatedQuestionMessage(toolCallId), fauxAssistantMessage("CONTINUED")]);
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		try {
+			writeFileSync(gate.hold, "");
+			await abortSession(sessionId);
+			await steerSession(sessionId, "HELD");
+			await promptSession(sessionId, "choose");
+			await waitForPath(gate.started);
+			await waitForQuestion(sessionId);
+			await (kind === "prompt" ? promptSession : steerSession)(sessionId, "TYPED_PAST");
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("tool-response");
+			rmSync(gate.hold);
+			await waitForNextSettlement(sessionId, 1);
+			await expectTypedPastTranscript(sessionId, workspaceId, cwd, toolCallId, "TYPED_PAST");
+		} finally {
+			gate.remove();
+			await abortSession(sessionId, true);
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test("input an extension handles (never queued) leaves the live question awaiting", async () => {
 	const swallower = installInputSwallower("ask-input-swallower", "SWALLOWED_BY_EXTENSION");
 	const toolCallId = "question-survives-handled-input";
