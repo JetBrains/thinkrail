@@ -718,7 +718,7 @@ export function nudgeSession(
 	const entry = mustGetEntry(sessionId);
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
-	if (settlingRun(entry)) {
+	if (settlingRun(entry) || entry.interruptPending) {
 		return {
 			disposition: "queued",
 			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage }),
@@ -2639,7 +2639,6 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	const index = entry.settlementInputs.indexOf(input);
 	if (index < 0) return;
 	entry.settlementInputs.splice(index, 1);
-	if (!entry.settlementInputs.length) clearInterrupt(entry);
 	if (input.stage !== "preparing") input.release();
 	publishQueue(entry);
 }
@@ -2800,6 +2799,8 @@ export async function promptSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
+	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
+		clearInterrupt(entry);
 	if (settlingRun(entry) || entry.interruptPending) {
 		await deferSettlementInput(entry, "steering", text, images, {
 			stage: opts.stage,
@@ -2842,7 +2843,8 @@ export async function steerSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (settlingRun(entry)) return deferSettlementInput(entry, "steering", text, images, opts);
+	if (settlingRun(entry) || entry.interruptPending)
+		return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerEntry(entry, text, images);
 }
 
@@ -2863,7 +2865,7 @@ async function followUpEntry(
 	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
-	if (settlingRun(entry))
+	if (settlingRun(entry) || entry.interruptPending)
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
@@ -3126,9 +3128,7 @@ export async function abortSession(
 ): Promise<SessionQueueContent | undefined> {
 	const entry = mustGetEntry(sessionId);
 	if (hasActiveRun(entry)) markCancelledRun(entry);
-	if (restoreQueue || !entry.settlementInputs.some((input) => input.stage !== "rejected")) {
-		return abortEntry(entry, restoreQueue, acceptedAnswerGraceMs);
-	}
+	if (restoreQueue) return abortEntry(entry, true, acceptedAnswerGraceMs);
 	clearInterrupt(entry);
 	const handoff: NonNullable<Entry["interruptPending"]> = {};
 	entry.interruptPending = handoff;

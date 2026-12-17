@@ -531,8 +531,9 @@ re-opened transcripts provider-valid.
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
     in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
-    An ordinary Interrupt abort pauses staged sends across the RPC gap so the replacement prompt goes
-    first. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
+    An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
+    Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
+    the replacement. An uncontested idle replacement retains direct prompt error handling. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
     client or a locally rejected frame must not strand accepted sends. Stop instead restores both lanes
     and records cancellation through the subscriber settlement,
     never retroactively on an idle run.

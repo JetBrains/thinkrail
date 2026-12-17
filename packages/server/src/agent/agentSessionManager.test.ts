@@ -717,8 +717,8 @@ test("Stop restores both lanes with images during a nudge-started settlement hoo
 		}
 	}));
 
-test.each(["before", "after"])(
-	"Interrupt arrives %s hook release and takes priority over both staged lanes",
+test.each(["before", "after", "initially empty", "last removed"])(
+	"Interrupt takes priority over both staged lanes (%s)",
 	(timing) =>
 		withFreshDataDir(async () => {
 			const gate = installAskToolGate("interrupt-settlement", "agent_settled");
@@ -743,10 +743,15 @@ test.each(["before", "after"])(
 			let interrupt: Promise<void> | undefined;
 			try {
 				await waitForPath(gate.startedPath);
+				if (timing === "last removed") await steerSession(sessionId, "discard");
+				if (timing === "last removed" || timing === "initially empty") {
+					await abortSession(sessionId);
+					if (timing === "last removed") await removeQueuedSession(sessionId, "steering", 0);
+				}
 				await steerSession(sessionId, "earlier");
 				await followUpSession(sessionId, "later");
-				await abortSession(sessionId);
-				if (timing === "after") {
+				if (timing === "before" || timing === "after") await abortSession(sessionId);
+				if (timing !== "before") {
 					gate.release();
 					await turn;
 				}
