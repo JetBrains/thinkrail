@@ -212,6 +212,9 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   handler: its return is too early for slow input hooks but waiting for an arbitrary later start captures
   timer wakes. Drop this hunk when Pi exposes send admission and completion for both commands and input
   hooks; verify the staged input cases in `host/runQueueAnalytics.test.ts` including timers and delayed input.
+  `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
+  messages. Unlike forwarded user input these bypass `onQueueInput`. Remove when Pi exposes custom
+  queue admission before `agent_start`; verify the forward and withdrawal cases in the same suite.
   Queue edits reuse `preparedInput` for already-admitted keepers: Pi's public `steer` and `followUp`
   reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message
   images). Its per-send override on prompt, steer and follow-up retains the original observation across

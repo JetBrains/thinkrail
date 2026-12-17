@@ -190,6 +190,7 @@ interface TrackedQueuedMessage {
 export type StageInput = () => {
 	run: <T>(submit: () => Promise<T>) => Promise<T>;
 	runExtensionSend: (send: () => Promise<void>) => Promise<void>;
+	queueExtension: () => StageInput | undefined;
 	claim: (command: boolean) => void;
 	finish: (queued: boolean) => void;
 };
@@ -237,6 +238,8 @@ interface Entry {
 	activeRunIdle: Promise<void> | null;
 	settlementInputs: StagedMessage[];
 	deliveringInputs: boolean;
+	queueExtension?: () => StageInput | undefined;
+	queuedCustomStages: StageInput[];
 	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
@@ -1426,6 +1429,7 @@ async function prepareSessionEntry(
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
+		queuedCustomStages: [],
 		manualCompactionInProgress: false,
 		piCompactionInProgress: false,
 		reloadPending: false,
@@ -1455,6 +1459,10 @@ async function prepareSessionEntry(
 		() => entry.resourcesClosing,
 	);
 	session.onQueueInput = trackQueueInput(entry);
+	session.onQueueCustom = () => {
+		const stage = entry.queueExtension?.();
+		if (stage && !entry.activeRunIdle) entry.queuedCustomStages.push(stage);
+	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
 		if (canUseSessionResources(sessionId, workspaceId))
@@ -1481,6 +1489,7 @@ async function prepareSessionEntry(
 			entry.subagents.flushCompletions();
 		}
 		if (event.type === "agent_start") {
+			entry.queuedCustomStages.length = 0;
 			entry.activeRunIdle = entry.session.waitForIdle();
 			entry.lastSettlement = null;
 			releasePreflights(entry);
@@ -2602,7 +2611,7 @@ function trackQueueInput(
 		entry.queuedMessages[kind].push({
 			id: entry.nextQueuedMessageId++,
 			text,
-			stageInput,
+			stageInput: stageInput ?? entry.queueExtension?.(),
 			...(images?.length ? { images: [...images] } : {}),
 		});
 	};
@@ -2698,12 +2707,13 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 }
 
 function runStagedInput<T>(
-	session: AgentSession,
+	entry: Entry,
 	input: SettlementInput,
 	submit: () => Promise<T>,
 ): Promise<T> {
 	if (!input.observation) return submit();
-	session.runExtensionSend ??= input.observation.runExtensionSend;
+	entry.session.runExtensionSend ??= input.observation.runExtensionSend;
+	entry.queueExtension ??= input.observation.queueExtension;
 	return input.observation.run(submit);
 }
 
@@ -2741,7 +2751,7 @@ async function deferSettlementInput(
 	publishQueue(entry);
 	if (!dialog) return;
 	try {
-		const prepared = await runStagedInput(session, input, () =>
+		const prepared = await runStagedInput(entry, input, () =>
 			session.prepareQueuedInput(text, images),
 		);
 		if (!entry.settlementInputs.includes(input)) return;
@@ -2846,7 +2856,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
 				});
-			void runStagedInput(entry.session, next, submit)
+			void runStagedInput(entry, next, submit)
 				.catch((error: unknown) => {
 					if (
 						!admittedDone &&
@@ -3156,6 +3166,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 			if (pending.stage !== "preparing") pending.release();
 		}
 	}
+	for (const stage of entry.queuedCustomStages.splice(0)) stage().finish(false);
 	entry.session.clearQueue();
 	hostMessages.sort((a, b) => a.id - b.id);
 	return { content, followUpIds, hostMessages, stages };

@@ -10,6 +10,7 @@ import {
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	getSessionState,
 	hasActivelyWorkingSession,
 	promptSession,
 	sendHostMessageToSession,
@@ -136,20 +137,42 @@ function requestFix(sessionId: string, context: { clientKey: string }) {
 	);
 }
 
-test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant", "fix pre-grant"])(
-	"staged input keeps its original grant and receiving cycle: %s",
-	async (scenario) => {
-		const extensions = join(directory, "pi", "extensions");
-		const hold = join(directory, "hold");
-		const started = join(directory, "started");
-		const custom = scenario === "custom pre-grant";
-		mkdirSync(extensions, { recursive: true });
-		writeFileSync(hold, "");
-		writeFileSync(
-			join(extensions, "hold.ts"),
-			`import {existsSync,writeFileSync} from "node:fs";
+test.each([
+	"stable",
+	"pre-grant",
+	"regrant",
+	"withdrawn",
+	"custom pre-grant",
+	"fix pre-grant",
+	"forward steer",
+	"forward followUp",
+	"forward custom",
+	"forward stable",
+	"forward regrant",
+	"forward remove",
+	"forward keep",
+	"forward clear custom",
+])("staged input keeps its original grant and receiving cycle: %s", async (scenario) => {
+	const extensions = join(directory, "pi", "extensions");
+	const hold = join(directory, "hold");
+	const started = join(directory, "started");
+	const forward = scenario.startsWith("forward ");
+	const custom = scenario === "custom pre-grant" || forward;
+	const preparing = join(directory, "preparing");
+	const admitted = join(directory, "admitted");
+	mkdirSync(extensions, { recursive: true });
+	writeFileSync(hold, "");
+	writeFileSync(
+		join(extensions, "hold.ts"),
+		`import {existsSync,writeFileSync} from "node:fs";
 		export default function(pi) {
+			pi.registerCommand("forward", {handler: async args => {
+				if (args.includes("custom")) pi.sendMessage({customType:"note",content:"private input",display:true}, {triggerTurn:true,deliverAs:"followUp"});
+				else pi.sendUserMessage("private input",{deliverAs:args === "steer" ? "steer" : "followUp"});
+				writeFileSync(${JSON.stringify(admitted)}, "");
+			}});
 			pi.on("before_agent_start", async () => {
+				while (existsSync(${JSON.stringify(preparing)})) await new Promise(resolve=>setTimeout(resolve,5));
 				if (${custom} && existsSync(${JSON.stringify(started)})) await new Promise(resolve=>setTimeout(resolve,50));
 			});
 			pi.on("agent_settled", async () => {
@@ -157,47 +180,64 @@ test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant", "f
 				while(existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
 			});
 		}`,
-		);
-		const stable = scenario === "stable";
-		const { sessionId, context, events, provider } = await setupQueue(
-			stable || scenario === "regrant",
-		);
-		provider.appendResponses([fauxAssistantMessage("answer")]);
-		const first = runObservation.send(sessionId, "internal", () =>
-			promptSession(sessionId, "first"),
-		);
-		try {
-			while (!existsSync(started)) await Bun.sleep(5);
-			if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
-			if (scenario === "fix pre-grant") await requestFix(sessionId, context);
-			else await handleRequest("session.steer", { sessionId, text: "private input" }, context);
-			if (scenario === "withdrawn")
+	);
+	const stable = scenario.endsWith("stable");
+	const { sessionId, context, events, provider } = await setupQueue(
+		stable || scenario.endsWith("regrant"),
+	);
+	provider.appendResponses([fauxAssistantMessage("answer"), fauxAssistantMessage("follow-up")]);
+	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
+	try {
+		while (!existsSync(started)) await Bun.sleep(5);
+		if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
+		if (forward) {
+			writeFileSync(preparing, "");
+			await handleRequest("session.steer", { sessionId, text: `/${scenario}` }, context);
+		} else if (scenario === "fix pre-grant") await requestFix(sessionId, context);
+		else await handleRequest("session.steer", { sessionId, text: "private input" }, context);
+		if (scenario === "withdrawn") await handleRequest("session.clearQueue", { sessionId }, context);
+		if (scenario.endsWith("regrant")) setAdditionalAnalyticsEnabled(false);
+		if (!stable) setAdditionalAnalyticsEnabled(true);
+		if (forward) {
+			rmSync(hold);
+			while (
+				!existsSync(admitted) ||
+				(!scenario.includes("custom") && !getSessionState(sessionId).queuedCount)
+			)
+				await Bun.sleep(5);
+			if (scenario === "forward clear custom")
 				await handleRequest("session.clearQueue", { sessionId }, context);
-			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
-			if (!stable) setAdditionalAnalyticsEnabled(true);
-		} finally {
-			rmSync(hold, { force: true });
-			await first;
+			if (scenario === "forward remove" || scenario === "forward keep") {
+				await handleRequest("session.followUp", { sessionId, text: "private input" }, context);
+				await handleRequest(
+					"session.removeQueued",
+					{ sessionId, kind: "followUp", index: scenario === "forward keep" ? 1 : 0 },
+					context,
+				);
+			}
 		}
-		if (scenario === "withdrawn")
-			await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
-		while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
-		expect(provider.state.callCount).toBe(2);
-		await shutdownAnalytics();
-		const runs = events.filter((event) => event.event.startsWith("agent_run_"));
-		if (stable)
-			expect(runs.map((e) => e.properties.origin)).toEqual([
-				"internal",
-				"internal",
-				"user",
-				"user",
-			]);
-		else if (scenario === "withdrawn")
-			expect(runs.map((e) => e.properties.origin)).toEqual(["user", "user"]);
-		else expect(runs.filter((e) => e.properties.origin !== "internal")).toEqual([]);
-		expect(JSON.stringify(events)).not.toContain("private input");
-	},
-);
+	} finally {
+		rmSync(preparing, { force: true });
+		rmSync(hold, { force: true });
+		await first;
+	}
+	if (scenario === "withdrawn")
+		await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
+	while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+	expect(provider.state.callCount).toBe(
+		forward && scenario !== "forward steer" && scenario !== "forward clear custom" ? 3 : 2,
+	);
+	await shutdownAnalytics();
+	const runs = events.filter((event) => event.event.startsWith("agent_run_"));
+	if (stable)
+		expect(runs.map((e) => e.properties.origin)).toEqual(["internal", "internal", "user", "user"]);
+	else if (scenario === "forward clear custom")
+		expect(runs.map((e) => e.properties.origin)).toEqual(["unknown", "unknown"]);
+	else if (scenario === "withdrawn" || scenario === "forward remove")
+		expect(runs.map((e) => e.properties.origin)).toEqual(["user", "user"]);
+	else expect(runs.filter((e) => e.properties.origin !== "internal")).toEqual([]);
+	expect(JSON.stringify(events)).not.toContain("private input");
+});
 
 test.each([
 	"custom",

@@ -292,7 +292,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   receiving `agent_start` or queue removal. Input hooks can launch a turn and return `handled` before
   claim. Scope preparation independently of admission, including early dialog preparation, so only
   actual extension sends inherit the intent. Each extension send inherits only from its live
-  same-session parent, including nested commands and input hooks. Close the dispatch scope at handler
+  same-session parent, including nested commands and input hooks. Each child has its own intent. If
+  admission queues it before another turn's canonical start, transfer that intent to the receiving
+  cycle until start or withdrawal; promise completion alone says nothing about delivery. Close the dispatch scope at handler
   return; each in-flight send keeps its own scope until first same-session start, settlement or send completion, including handled or rejected
   admission. A timeout cannot distinguish slow admission from a later timer wake. A command joining an
   active cycle needs no marker. Unclaimed sends and unrelated background wakes inherit nothing. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,

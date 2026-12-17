@@ -1,5 +1,5 @@
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849cfd6d847 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..c73cf5dcaf6dd0168f104bdd5ff1eda8d9d99de5 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
 @@ -177,6 +177,9 @@ export type QueuedInputDisposition = "handled" | "queued";
@@ -12,16 +12,17 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849
      /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
      expandPromptTemplates?: boolean;
      /** Image attachments */
-@@ -232,6 +235,8 @@ export interface TreeNavigationTarget {
+@@ -232,6 +235,9 @@ export interface TreeNavigationTarget {
   */
  export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
  export declare class AgentSession {
 +    runExtensionSend?: (send: () => Promise<void>) => Promise<void>;
++    onQueueCustom?: () => void;
 +    onQueueInput?: (lane: "steering" | "followUp", text: string, images?: ImageContent[]) => void;
      readonly agent: Agent;
      readonly sessionManager: SessionManager;
      readonly settingsManager: SettingsManager;
-@@ -611,6 +616,7 @@ export declare class AgentSession {
+@@ -611,6 +617,7 @@ export declare class AgentSession {
       * Emits errors via extension runner if file read fails.
       */
      private _expandSkillCommand;
@@ -29,7 +30,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849
      private _queueUserInput;
      /**
       * Queue a steering message while the agent is running.
-@@ -622,6 +628,7 @@ export declare class AgentSession {
+@@ -622,6 +629,7 @@ export declare class AgentSession {
       * @throws Error if text is an extension command
       */
      steer(text: string, images?: ImageContent[], options?: {
@@ -37,7 +38,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849
          source?: InputSource;
      }): Promise<QueuedInputDisposition>;
      /**
-@@ -633,6 +640,7 @@ export declare class AgentSession {
+@@ -633,6 +641,7 @@ export declare class AgentSession {
       * @throws Error if text is an extension command
       */
      followUp(text: string, images?: ImageContent[], options?: {
@@ -46,7 +47,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849
      }): Promise<QueuedInputDisposition>;
      /**
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..adabefd9036e66137d31e808051890487ddcca61 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..105c37becf8e5d26a5f25b0d4fff57e8dd9bd3eb 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -221,7 +222,15 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..adabefd9036e66137d31e80805189048
          this.agent.followUp(message);
      }
      /** Replace a queued user message's images in place with normalized ones, appending hints to its text. */
-@@ -2918,9 +2922,10 @@ export class AgentSession {
+@@ -2017,6 +2021,7 @@ export class AgentSession {
+             this._pendingNextTurnMessages.push(appMessage);
+         }
+         else if (this.isStreaming && options?.triggerTurn !== false) {
++            this.onQueueCustom?.();
+             if (options?.deliverAs === "followUp") {
+                 this.agent.followUp(appMessage);
+             }
+@@ -2918,9 +2923,10 @@ export class AgentSession {
              }));
              return [...extensionCommands, ...templates, ...skills];
          };
@@ -233,7 +242,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..adabefd9036e66137d31e80805189048
                      runner.emitError({
                          extensionPath: "<runtime>",
                          event: "send_message",
-@@ -2929,7 +2934,7 @@ export class AgentSession {
+@@ -2929,7 +2935,7 @@ export class AgentSession {
                  });
              },
              sendUserMessage: (content, options) => {

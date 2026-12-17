@@ -1008,11 +1008,9 @@ test.each([
 			await waitForNextSettlement(sessionId);
 			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
 			expect(drops).toEqual([]);
-			expect(JSON.stringify(messages).match(/HOST_PREFIX|NATIVE_FIRST|STAGED_LAST/g)).toEqual([
-				...(host ? ["HOST_PREFIX"] : []),
-				"NATIVE_FIRST",
-				"STAGED_LAST",
-			]);
+			const order: string[] =
+				JSON.stringify(messages).match(/HOST_PREFIX|NATIVE_FIRST|STAGED_LAST/g) ?? [];
+			expect(order).toEqual([...(host ? ["HOST_PREFIX"] : []), "NATIVE_FIRST", "STAGED_LAST"]);
 		} finally {
 			gate.remove();
 			finish.resolve();

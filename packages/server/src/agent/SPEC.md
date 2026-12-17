@@ -532,7 +532,9 @@ re-opened transcripts provider-valid.
     extension sends. It retains no send-specific state: a nested send can outlive the command handler.
     Pi's per-send queue callback attaches the opaque staging factory to the actual admitted item, even
     after asynchronous transforms. Carry it across native requeues and staged fallback by item identity,
-    never by text. Queue drains expose only text and images to callers.
+    never by text. Extension user messages use the same queue callback. Extension custom messages
+    bypass those editable lanes, so keep their withdrawal hooks only until `agent_start` or native
+    queue clearing. Queue drains expose only text and images to callers.
     Only the host interprets these hooks; no analytics or consent data enters the agent API.
     Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
     a different turn starting cannot erase attachments still in asynchronous input handlers.

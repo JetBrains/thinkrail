@@ -26,6 +26,7 @@ interface SendIntent {
 
 interface SendScope {
 	sessionId: string;
+	extension: boolean;
 	intent?: SendIntent;
 }
 
@@ -143,8 +144,9 @@ export class RunObservation {
 		sessionId: string,
 		intent: SendIntent,
 		send: () => Promise<T>,
+		extension = false,
 	): Promise<T> {
-		const scope: SendScope = { sessionId, intent };
+		const scope: SendScope = { sessionId, intent, extension };
 		try {
 			return await this.stagedSend.run(scope, send);
 		} finally {
@@ -155,27 +157,28 @@ export class RunObservation {
 	private runExtensionSend(sessionId: string, send: () => Promise<void>): Promise<void> {
 		const parent = this.stagedSend.getStore();
 		if (parent?.sessionId !== sessionId || !parent.intent) return send();
-		return this.withSendScope(sessionId, parent.intent, send);
+		return this.withSendScope(sessionId, { ...parent.intent, state: "pending" }, send, true);
 	}
 
-	send<T>(
-		sessionId: string,
-		origin: "user" | "internal",
-		operation: (stage: StageInput) => Promise<T>,
-	): Promise<T> {
-		const capture = this.currentCapture();
-		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
-		const cleanup = this.register(sessionId, intent);
-		const run = this.runs.get(sessionId);
-		let staged = false;
-		let detach = cleanup;
-		const stage: StageInput = () => {
-			staged = true;
-			detach();
+	private queueExtension(sessionId: string): StageInput | undefined {
+		const scope = this.stagedSend.getStore();
+		if (scope?.sessionId !== sessionId || !scope.extension || !scope.intent) return;
+		const stage = this.makeStage(sessionId, scope.intent);
+		const admission = stage();
+		admission.claim(false);
+		admission.finish(true);
+		return stage;
+	}
+
+	private makeStage(sessionId: string, intent: SendIntent, detach?: () => void): StageInput {
+		const { capture, origin } = intent;
+		return () => {
+			detach?.();
 			let unregister: (() => void) | undefined;
 			return {
 				run: (submit) => this.withSendScope(sessionId, intent, submit),
 				runExtensionSend: this.runExtensionSend.bind(this, sessionId),
+				queueExtension: this.queueExtension.bind(this, sessionId),
 				claim: (command) => {
 					const active = this.activeSessions.has(sessionId);
 					const scope = this.stagedSend.getStore();
@@ -197,6 +200,22 @@ export class RunObservation {
 				},
 			};
 		};
+	}
+
+	send<T>(
+		sessionId: string,
+		origin: "user" | "internal",
+		operation: (stage: StageInput) => Promise<T>,
+	): Promise<T> {
+		const capture = this.currentCapture();
+		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
+		const cleanup = this.register(sessionId, intent);
+		const run = this.runs.get(sessionId);
+		let staged = false;
+		const stage = this.makeStage(sessionId, intent, () => {
+			staged = true;
+			cleanup();
+		});
 		try {
 			return operation(stage).then(
 				(result) => {
