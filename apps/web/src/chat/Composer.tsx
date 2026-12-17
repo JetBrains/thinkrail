@@ -86,6 +86,7 @@ import {
 	SEND_COMPACT,
 	TOOLBAR_DIVIDER,
 	TOOLBAR_GROUP,
+	WIDE_ONLY,
 } from "./composerGeometry";
 import type { ComposerTableAction } from "./composerTableEdit";
 import { FileChip } from "./FileChip";
@@ -134,7 +135,6 @@ const COMPOSER_EDITOR_LIMIT_CLASS = {
 		"max-h-[calc(50cqh-var(--space-16)-var(--space-16)-var(--space-4)-var(--space-4)-var(--space-4)-var(--space-4))]",
 } satisfies Record<ComposerGrowthLimit, string>;
 
-const WIDE_ONLY = "@max-md:hidden";
 const COMPACT_ONLY = "@md:hidden";
 
 const SEGMENT =
@@ -695,6 +695,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		enterKey,
 		format,
 		formatAction,
+		insertAction,
+		insertState,
 		overlayAnchor,
 		paste,
 		pasteAction,
@@ -1577,6 +1579,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								onFormat={runFormat}
 								caps={keys.caps}
 								aria={keys.aria}
+								insert={{
+									disabled: menuOpen,
+									unavailable: () => insertState(slots !== null),
+									onInsert: insertAction,
+									onMenuFocus: keepSelection,
+									onMenuClose: refocusEditor,
+								}}
 								className="col-start-1 row-start-1 self-center pb-4 pl-8"
 							/>
 						) : null}

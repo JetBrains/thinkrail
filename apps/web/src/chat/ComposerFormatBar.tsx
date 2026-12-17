@@ -1,18 +1,39 @@
 import {
+	RiAddLine as Add,
 	RiBold as Bold,
+	RiListUnordered as BulletList,
+	RiArrowDownSLine as ChevronDown,
 	RiBracesLine as CodeBlock,
+	RiFormula as Formula,
 	RiCodeSSlashLine as InlineCode,
 	RiItalic as Italic,
 	RiLink as Link,
+	RiListOrdered as OrderedList,
 	RiStrikethrough as Strikethrough,
+	RiTable2 as Table,
+	RiListCheck3 as TaskList,
 } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { type ButtonIcon, IconButton } from "@thinkrail/ui/button";
+import { Button, type ButtonIcon, IconButton, withIconClass } from "@thinkrail/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@thinkrail/ui/dropdown-menu";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
+import { useState } from "react";
 import type { ComposerFormat, ComposerFormatState } from "./composerFormat";
-import { DOCKED_TOOLBAR, TOOLBAR_DIVIDER, TOOLBAR_GROUP } from "./composerGeometry";
+import {
+	DOCKED_TOOLBAR,
+	ICON_COMPACT,
+	TOOLBAR_DIVIDER,
+	TOOLBAR_GROUP,
+	WIDE_ONLY,
+} from "./composerGeometry";
+import type { ComposerInsert } from "./composerInsert";
 
 interface FormatControl {
 	format: ComposerFormat;
@@ -49,12 +70,110 @@ const GROUPS: readonly (readonly FormatControl[])[] = [
 	],
 ];
 
+const INSERTS: readonly {
+	kind: ComposerInsert;
+	icon: ButtonIcon;
+	label: MessageKey;
+	hint?: MessageKey;
+}[] = [
+	{ kind: "bulletList", icon: BulletList, label: "chat.composer.insert.bulletList" },
+	{ kind: "orderedList", icon: OrderedList, label: "chat.composer.insert.orderedList" },
+	{ kind: "taskList", icon: TaskList, label: "chat.composer.insert.taskList" },
+	{
+		kind: "table",
+		icon: Table,
+		label: "chat.composer.insert.table",
+		hint: "chat.composer.insert.tableHint",
+	},
+	{
+		kind: "formula",
+		icon: Formula,
+		label: "chat.composer.insert.formula",
+		hint: "chat.composer.insert.formulaHint",
+	},
+];
+
+const WIDE_CHEVRON = withIconClass(ChevronDown, WIDE_ONLY);
+const DIVIDED = cn(TOOLBAR_GROUP, TOOLBAR_DIVIDER, "@max-xs:border-l-0 @max-xs:pl-0");
+
+export interface ComposerInsertProps {
+	disabled: boolean;
+	unavailable: () => readonly ComposerInsert[];
+	onInsert: (kind: ComposerInsert) => void;
+	onMenuFocus: () => void;
+	onMenuClose: () => void;
+}
+
+function InsertMenu({
+	disabled,
+	unavailable,
+	onInsert,
+	onMenuFocus,
+	onMenuClose,
+}: ComposerInsertProps) {
+	const t = useT();
+	const [refused, setRefused] = useState<readonly ComposerInsert[]>([]);
+	return (
+		<DropdownMenu
+			onOpenChange={(open) => {
+				if (open) setRefused(unavailable());
+			}}
+		>
+			<DropdownMenuTrigger asChild>
+				<Button
+					variant="ghost"
+					size="m"
+					iconLeft={Add}
+					iconRight={WIDE_CHEVRON}
+					data-testid="composer-insert"
+					aria-label={t("chat.composer.insert.label")}
+					tooltip={t("chat.composer.insert.label")}
+					disabled={disabled}
+					className={ICON_COMPACT}
+				>
+					<span className={WIDE_ONLY}>{t("chat.composer.insert.label")}</span>
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="start"
+				data-testid="composer-insert-menu"
+				onFocus={onMenuFocus}
+				onCloseAutoFocus={(event) => {
+					event.preventDefault();
+					onMenuClose();
+				}}
+			>
+				{INSERTS.map(({ kind, icon: Icon, label, hint }) => (
+					<DropdownMenuItem
+						key={kind}
+						data-testid={`composer-insert-${kind}`}
+						disabled={refused.includes(kind)}
+						onSelect={() => onInsert(kind)}
+					>
+						<Icon aria-hidden />
+						<span>
+							{t(label)}
+							{hint ? (
+								<>
+									{" "}
+									<span className="text-text-muted">{t(hint)}</span>
+								</>
+							) : null}
+						</span>
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
 export function ComposerFormatBar({
 	state,
 	disabled,
 	onFormat,
 	caps,
 	aria,
+	insert,
 	className,
 }: {
 	state: ComposerFormatState;
@@ -62,6 +181,7 @@ export function ComposerFormatBar({
 	onFormat: (format: ComposerFormat) => void;
 	caps: (command: string) => readonly string[];
 	aria: (command: string) => string | undefined;
+	insert: ComposerInsertProps;
 	className?: string;
 }) {
 	const t = useT();
@@ -73,13 +193,7 @@ export function ComposerFormatBar({
 			className={cn(DOCKED_TOOLBAR, "@max-xs:gap-x-8", className)}
 		>
 			{GROUPS.map((group, index) => (
-				<span
-					key={group[0]?.format}
-					className={cn(
-						TOOLBAR_GROUP,
-						index > 0 && cn(TOOLBAR_DIVIDER, "@max-xs:border-l-0 @max-xs:pl-0"),
-					)}
-				>
+				<span key={group[0]?.format} className={index > 0 ? DIVIDED : TOOLBAR_GROUP}>
 					{group.map(({ format, icon, label, command }) => {
 						const pressed = state.pressed.includes(format);
 						return (
@@ -99,6 +213,9 @@ export function ComposerFormatBar({
 					})}
 				</span>
 			))}
+			<span className={DIVIDED}>
+				<InsertMenu {...insert} disabled={disabled || insert.disabled} />
+			</span>
 		</Toolbar>
 	);
 }

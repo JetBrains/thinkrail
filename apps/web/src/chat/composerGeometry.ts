@@ -51,6 +51,7 @@ export const ISLAND = {
 	},
 } as const satisfies Record<string, IslandGeometry>;
 
+export const WIDE_ONLY = "@max-md:hidden";
 export const SEND_COMPACT = "@max-md:w-28 @max-md:justify-center @max-md:px-0";
 export const ICON_COMPACT = "@max-md:w-24 @max-md:px-0";
 

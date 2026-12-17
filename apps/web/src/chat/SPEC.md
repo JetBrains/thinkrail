@@ -1947,8 +1947,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (starting where its closing line ends, or ending where its opening line starts) is outside it. An
     unclosed fence runs to the end, so any range from its start on is inside.
 - **Live Markdown formatting** (`composerGfm.ts`, `composerMarkdown.ts`, `composerMath.ts`,
-  `composerList.ts`, `composerFormat.ts`, `ComposerFormatBar.tsx`). Markdown outside fences is parsed
-  with positions by the feed's GFM parser and shown as decorations of the literal source.
+  `composerList.ts`, `composerFormat.ts`, `composerInsert.ts`, `ComposerFormatBar.tsx`). Markdown outside
+  fences is parsed with positions by the feed's GFM parser and shown as decorations of the literal source.
   - **Parse.** The draft, with each chip as one placeholder character and every fence left out (all of
     them, not only the live 32), splits into blank-line runs — the runs table recognition uses, an
     indented run parsed with the line that owns it. Runs are taken in document order within 16,000
@@ -2094,13 +2094,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `Mod+Shift+X`, `composer.inlineCode` `Mod+E` and `composer.link` `Mod+Shift+K` — `Mod+B` and `Mod+K`
     stay the shell's side panel and search.
   - **Docked toolbar** (`composer-format-bar`, user-settled 2026-12 from `composer-docked.html`): Bold,
-    Italic, Strikethrough, Link, Inline code and Code block on the top row of the open box, in both modes,
+    Italic, Strikethrough, Link, Inline code and Code block, then **Insert** (*Insert menu*), on the top
+    row of the open box, in both modes,
     pressed when the selection or caret is inside that construct (`composerFormatState`, which always
     answers) and disabled where `formatComposer` would refuse — a caret acts like a selection (an empty
     pair), and Code block needs a non-empty range of text lines (never a cell or code). Upload, dictation
     and read-only disable every action; the agent preview replaces the row. A template slot session
-    disables Code block only: its fence wrap swaps the draft without a recorded range, so a slot inside or
-    across the wrap collapsed past the closing fence (an enclosed unfilled marker was sent literally) or
+    disables Code block (and the Insert menu's lists and table): its fence wrap swaps the draft without a
+    recorded range, so a slot inside or across the wrap collapsed past the closing fence (an enclosed unfilled marker was sent literally) or
     absorbed the fences and mirrored them into its group-mate (controller review, 2026-12); the inline
     actions stay, exact insertions like their keys. The table's actions join the
     same area (*Live tables*); nothing appears or moves with the selection, the caret or scrolling.
@@ -2116,6 +2117,38 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     caret and history, and the island shows it too. *Superseded:* a selection toolbar placed at the
     selection on every transaction, scroll and resize (`placeFormatBar`), and its phone edge variant — it
     covered earlier lines and moved under the pointer.
+  - **Insert menu** (`composer-insert`, `insertComposer`; user-settled 2026-12 from `composer-insert.html`):
+    the toolbar's last group: "+ Insert ⌄" from a 448px chat, below it the 24px "+" alone (`ICON_COMPACT`,
+    like Expand), keeping its name; under a 272px shell the group wraps to its own line. The owned
+    `DropdownMenu` opens only on a click, Enter, Space or ArrowDown on the trigger, never on a selection,
+    below the trigger and flipped or shifted into the window in both orders and the expanded field.
+    Escape closes only the menu. Each command is one undo step and writes the same literal source in
+    both modes; one that would refuse is a disabled item.
+    - **Bulleted list, Numbered list, Checklist** (`applyComposerList`) put `- `, `N. ` or `- [ ] ` after
+      the quote prefix and indentation of every non-blank line the selection touches, or of the caret's
+      line (a blank one takes the bare marker). A line already of that kind stays; an item of another kind
+      changes only its marker (a task loses its box). Numbers count per depth and continue an ordered item
+      on the line above. Lines starting inside a formula stay its source, a chip (a folded paste too) is
+      one character, so nothing splits it, and the selection maps with its direction. Refused outside one
+      run of text lines (a cell, code, across a table or fence, the gap below a table) or with no change.
+    - **Table** inserts `|  |  |`, `|---|---|`, `|  |  |` after the line holding the selection's end — or
+      after the table or code block holding it — never over the selection, set apart by the blank lines
+      of *Explicit paste conversion* (`gapBefore`, `gapAfter`), and puts the caret in the first header
+      cell, which off mode shows as source. Refused when the result is not that table (an unclosed fence,
+      the table budget).
+    - **Formula** wraps the selection in `$$` with the inline formats' target and refusals (*Formatting*),
+      keeping the expression selected in its direction, or leaves the caret inside `$$$$`; refused after
+      an escaping backslash and when the wrapped text does not scan as exactly that formula
+      (`itemFormulas`): over a formula or a chip, a trailing backslash, an unclosed `$$` before it.
+    Refusals are computed when the menu opens (`composerInsertState`), never per transaction: the table's
+    check rebuilds the draft's structure. A template slot session disables the lists and the table, since
+    a structural insertion at the active slot's end would join it as typing and be mirrored into its
+    group-mates; the formula maps like Bold's wrap or empty pair (*Template slots*). A completion menu,
+    upload, dictation and read-only disable the trigger; IME composition refuses the command. Focus
+    entering the menu keeps the editor's selection (`keepSelection`); closing it by a pick, Escape or a
+    click outside returns focus to the editor with the command's selection. The menu's portal stays in
+    the composer's React tree, so focus moving into it is no composer blur and an empty open box stays
+    open.
 - **Explicit paste conversion** (`composerPaste.ts`, `composerPaste.worker.ts`, `composerPasteMarkdown.ts`,
   `ComposerPasteBar.tsx`). An ordinary paste is unchanged: literal text, folded by the rule above. Its
   transaction also records an offer in plugin state, judged from the state before the paste and the pasted

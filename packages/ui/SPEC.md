@@ -93,9 +93,11 @@ are `./focus`'s `TABBABLE_SELECTOR` plus any `[tabindex]`, filtered by `canFocus
 rules: not `aria-disabled`, not `aria-hidden` or inert between the control and the toolbar, visible, and
 not inside a nested toolbar. Text fields (`input`, `textarea`, `select`, contenteditable — a text-entry
 combobox included) are outside the roving order and keep their own Tab stop, so Tab and Shift+Tab never
-trap the keyboard in a field that owns the arrows. The first control is the initial stop; focus and a
-`pointerdown` (WKWebView never focuses a clicked button) move it, and descendant, disabling and
-visibility changes repair it without activating a control or stealing focus. While an ancestor is
+trap the keyboard in a field that owns the arrows. The first eligible control is the stop until focus
+or a `pointerdown` (WKWebView never focuses a clicked button) picks one, which the toolbar remembers;
+descendant, disabling and visibility changes repair the stop without activating a control, stealing
+focus or remembering their fallback, so a first control that mounts disabled takes the stop back once
+enabled. While an ancestor is
 `aria-hidden` or inert (a Radix modal's `hideOthers`) or the toolbar is not rendered, nothing is re-synced,
 so the remembered control survives the modal; a removed one falls back to the first. Arrows (←/→, or ↑/↓
 for a vertical toolbar) wrap and Home/End reach the ends, moving focus with `preventScroll` and revealing

@@ -335,6 +335,75 @@ export function indentList(state: EditorState, dir: 1 | -1): Transaction | null 
 	return editLines(state.tr, edits).scrollIntoView();
 }
 
+export type ComposerListKind = "bullet" | "ordered" | "task";
+
+function ofKind(item: ListItem, kind: ComposerListKind): boolean {
+	if (kind === "task") return item.box;
+	return !item.box && (item.number === null) === (kind === "bullet");
+}
+
+function touchedLines(state: EditorState) {
+	const { doc } = state;
+	let { selection } = state;
+	if (selection instanceof AllSelection) {
+		if (doc.firstChild?.type.name !== COMPOSER_LINE || doc.lastChild?.type.name !== COMPOSER_LINE)
+			return null;
+		selection = TextSelection.create(doc, 1, doc.content.size - 1);
+	}
+	const run = lineRun(doc, selection);
+	if (!run || selection.from < run.from || selection.to > run.to) return null;
+	const { text } = run;
+	const from = run.toOffset(selection.from);
+	let to = run.toOffset(selection.to);
+	if (to > from && text[to - 1] === "\n") to--;
+	const first = lineStart(text, from);
+	const lines: [number, number][] = [];
+	for (let at = first; ; ) {
+		const end = lineEnd(text, at);
+		lines.push([at, end]);
+		if (end >= to) break;
+		at = end + 1;
+	}
+	return { run, source: listText(text, first, lineStart(text, to)), lines, caret: selection.empty };
+}
+
+export function applyComposerList(state: EditorState, kind: ComposerListKind): Transaction | null {
+	const touched = touchedLines(state);
+	if (!touched) return null;
+	const { run, source, lines, caret } = touched;
+	const { text } = source;
+	const counters = new Map<string, number>();
+	const first = lines[0]?.[0] ?? 0;
+	const previous = first > 0 ? itemAt(text, lineStart(text, first - 1), first - 1) : null;
+	if (previous && previous.number !== null && !previous.box)
+		counters.set(previous.prefix + previous.indent, previous.number + 1);
+	const edits: LineEdit[] = [];
+	for (const [start, end] of lines) {
+		if (source.inFormula(start)) continue;
+		const prefix = prefixOf(text, start, end);
+		const rest = text.slice(start + prefix.length, end);
+		if (!rest.trim() && !(caret && lines.length === 1)) continue;
+		const item = itemAt(text, start, end);
+		const indent = item?.indent ?? /^[ \t]*/.exec(rest)?.[0] ?? "";
+		const depth = prefix + indent;
+		for (const known of counters.keys()) if (known.length > depth.length) counters.delete(known);
+		const number = counters.get(depth) ?? 1;
+		if (item && ofKind(item, kind)) {
+			if (item.number !== null) counters.set(depth, item.number + 1);
+			continue;
+		}
+		if (kind === "ordered") counters.set(depth, number + 1);
+		const marker = kind === "ordered" ? `${number}. ` : kind === "task" ? "- [ ] " : "- ";
+		const at = start + prefix.length + indent.length;
+		edits.push({
+			at: run.toPos(at),
+			remove: item ? item.content - at : 0,
+			insert: marker,
+		});
+	}
+	return edits.length ? editLines(state.tr, edits).scrollIntoView() : null;
+}
+
 export function toggleComposerTask(state: EditorState, pos: number): Transaction | null {
 	const $pos = state.doc.resolve(pos);
 	if ($pos.parent.type.name !== COMPOSER_LINE) return null;

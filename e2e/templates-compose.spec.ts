@@ -251,6 +251,50 @@ test.describe("prompt templates in the composer", () => {
 		await expect(codeBlock).toBeEnabled();
 	});
 
+	test("in a slot session the Insert menu offers only the formula, whose delimiters stay outside the slot; the lists and the table return when the session ends", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.fill("/rev");
+		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+		const hint = page.getByTestId("slot-hint");
+		await expect(hint).toContainText("slot 1/2");
+		const menu = page.getByTestId("composer-insert-menu");
+		const structural = ["bulletList", "orderedList", "taskList", "table"];
+		await page.getByTestId("composer-insert").click();
+		for (const kind of structural)
+			await expect(menu.getByTestId(`composer-insert-${kind}`)).toHaveAttribute(
+				"aria-disabled",
+				"true",
+			);
+		await expect(menu.getByTestId("composer-insert-formula")).not.toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+		await menu.getByTestId("composer-insert-formula").click();
+		await expect(menu).toHaveCount(0);
+		await expect(input).toBeFocused();
+		await expect(hint).toContainText("slot 1/2");
+		await page.keyboard.type("x^2");
+		await expectComposerText(input, /^Review \$\$x\^2\$\$ for issues, focusing on src\/\.\s*$/);
+		await input.press("Tab");
+		await expect(hint).toContainText("slot 2/2");
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "Review $$x^2$$ for issues, focusing on src/.");
+		await expect(hint).not.toBeVisible();
+
+		await input.fill("plain");
+		await page.getByTestId("composer-insert").click();
+		for (const kind of structural)
+			await expect(menu.getByTestId(`composer-insert-${kind}`)).not.toHaveAttribute(
+				"aria-disabled",
+				"true",
+			);
+		await page.keyboard.press("Escape");
+		await expect(input).toBeFocused();
+	});
+
 	test("a template file added outside the app appears on the next menu open", async ({ page }) => {
 		await openWorkspaceChat(page);
 		const input = page.getByTestId("chat-input");

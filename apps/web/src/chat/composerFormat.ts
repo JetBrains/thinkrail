@@ -1,12 +1,14 @@
 import { AllSelection, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { wrapComposerCode } from "./composerCode";
 import { CHIP_PLACEHOLDER } from "./composerFence";
+import { itemFormulas } from "./composerItems";
 import {
 	type MarkdownConstruct,
 	type MarkdownKind,
 	markdownAround,
 	markdownOverlapping,
 } from "./composerMarkdown";
+import { escaped } from "./composerMath";
 import { COMPOSER_CELL, COMPOSER_LINE, toTextOffset } from "./composerSource";
 
 export const COMPOSER_FORMATS = ["strong", "em", "strike", "link", "code", "codeBlock"] as const;
@@ -134,6 +136,24 @@ export function formatComposer(state: EditorState, kind: ComposerFormat): Transa
 	if (own) return unwrap(state, own);
 	if (crossesLiteral(state, target)) return null;
 	return wrapInline(state, target, kind);
+}
+
+export function wrapComposerFormula(state: EditorState): Transaction | null {
+	const target = inlineTarget(state);
+	if (!target || crossesLiteral(state, target)) return null;
+	const { from, to } = target;
+	const $from = state.doc.resolve(from);
+	const block = $from.parent.textBetween(0, $from.parent.content.size, undefined, CHIP_PLACEHOLDER);
+	const start = from - $from.start();
+	const end = to - $from.start();
+	if (escaped(block, start)) return null;
+	const wrapped = `${block.slice(0, start)}$$${block.slice(start, end)}$$${block.slice(end)}`;
+	const whole = (formula: { from: number; to: number }) =>
+		formula.from === start && formula.to === end + 4;
+	if (from < to && !itemFormulas(wrapped).some(whole)) return null;
+	const tr = insertPair(state.tr, "$$", "$$", from, to);
+	const [anchor, head] = state.selection.anchor > state.selection.head ? [to, from] : [from, to];
+	return tr.setSelection(TextSelection.create(tr.doc, anchor + 2, head + 2));
 }
 
 export function composerFormatState(state: EditorState): ComposerFormatState {

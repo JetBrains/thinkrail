@@ -37,6 +37,12 @@ import {
 	composerMetaHistory,
 	withComposerMeta,
 } from "./composerHistory";
+import {
+	COMPOSER_INSERTS,
+	type ComposerInsert,
+	composerInsertState,
+	insertComposer,
+} from "./composerInsert";
 import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
 import { convertPaste, dismissPaste, type PasteConversion, pasteOfferOf } from "./composerPaste";
 import {
@@ -497,6 +503,16 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		(kind: PasteConversion) => blockAction((state) => convertPaste(state, kind)),
 		[blockAction],
 	);
+	const insertAction = useCallback(
+		(kind: ComposerInsert) => {
+			if (!instance.current?.view.composing) blockAction((state) => insertComposer(state, kind));
+		},
+		[blockAction],
+	);
+	const insertState = useCallback((session: boolean) => {
+		const view = instance.current?.view;
+		return view ? composerInsertState(view.state, session) : COMPOSER_INSERTS;
+	}, []);
 	const pasteDismiss = useCallback(() => {
 		const view = instance.current?.view;
 		const tr = view && dismissPaste(view.state);
@@ -540,6 +556,8 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		enterKey,
 		format,
 		formatAction,
+		insertAction,
+		insertState,
 		overlayAnchor,
 		paste,
 		pasteAction,

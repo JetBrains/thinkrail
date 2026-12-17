@@ -224,7 +224,7 @@ function indentWidth(prefix: string): number {
 	return width;
 }
 
-function gapBefore(text: string, at: number): string {
+export function gapBefore(text: string, at: number): string {
 	if (at === 0) return "";
 	const lineStart = text.lastIndexOf("\n", at - 1) + 1;
 	const prefix = text.slice(lineStart, at);
@@ -235,7 +235,7 @@ function gapBefore(text: string, at: number): string {
 	return blankLine(text.slice(previous, lineStart - 1)) ? "" : "\n";
 }
 
-function gapAfter(text: string, at: number, table: boolean): string {
+export function gapAfter(text: string, at: number, table: boolean): string {
 	const lineEnd = text.indexOf("\n", at);
 	if (!blankLine(text.slice(at, lineEnd < 0 ? text.length : lineEnd))) return "\n\n";
 	if (lineEnd < 0) return "";

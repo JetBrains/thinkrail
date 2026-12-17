@@ -3305,7 +3305,7 @@ test("the table's commands join the docked toolbar's area while a live cell hold
 	await expect(label).toBeVisible();
 	await expect(table).toHaveAccessibleName("Table");
 	expect(await toolbarDividers(table)).toEqual({ shown: 2, leading: 0 });
-	expect(await toolbarDividers(toolbar)).toEqual({ shown: 1, leading: 0 });
+	expect(await toolbarDividers(toolbar)).toEqual({ shown: 2, leading: 0 });
 
 	for (const width of [390, 320]) {
 		await page.setViewportSize({ width, height: 844 });
@@ -3370,6 +3370,333 @@ test("previewing the agent text leaves only Aa and Expand above it, and dictatio
 	);
 	await expect(page.getByTestId("composer-format-strong")).toBeEnabled();
 });
+
+const INSERT_ITEMS = [
+	"Bulleted list",
+	"Numbered list",
+	"Checklist",
+	"Table (2 × 2)",
+	"Formula ($$ … $$)",
+];
+
+async function pickInsert(page: Page, kind: string): Promise<void> {
+	const menu = page.getByTestId("composer-insert-menu");
+	await page.getByTestId("composer-insert").click();
+	await expect(menu).toBeVisible();
+	await menu.getByTestId(`composer-insert-${kind}`).click();
+	await expect(menu).toHaveCount(0);
+	await expect(page.getByTestId("chat-input")).toBeFocused();
+}
+
+test("Insert follows the six formatting buttons and opens its menu only on an explicit click or key, never on a selection; Escape and a pick return focus to the field, and a menu or dictation disables it", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bar = page.getByTestId("composer-format-bar");
+	const insert = page.getByTestId("composer-insert");
+	const menu = page.getByTestId("composer-insert-menu");
+	await input.focus();
+	await page.keyboard.type("say hello world");
+	await setComposerSelection(input, 4, 9);
+	await expect(insert).toBeVisible();
+	await expect(menu).toHaveCount(0);
+	await expect(insert).toHaveAccessibleName("Insert");
+	await expect(insert).toHaveText("Insert");
+	await expect(insert).toHaveAttribute("aria-haspopup", "menu");
+	await expect(insert).toHaveAttribute("aria-expanded", "false");
+	expect(
+		await bar
+			.getByRole("button")
+			.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("data-testid"))),
+	).toEqual([
+		"composer-format-strong",
+		"composer-format-em",
+		"composer-format-strike",
+		"composer-format-link",
+		"composer-format-code",
+		"composer-format-codeBlock",
+		"composer-insert",
+	]);
+	const codeBlock = await layoutBox(page.getByTestId("composer-format-codeBlock"));
+	const trigger = await layoutBox(insert);
+	expect(trigger.x).toBeGreaterThanOrEqual(codeBlock.x + codeBlock.width);
+	expect(Math.abs(trigger.y - codeBlock.y)).toBeLessThanOrEqual(1);
+	expect(await toolbarDividers(bar)).toEqual({ shown: 2, leading: 0 });
+
+	await insert.click();
+	await expect(menu).toBeVisible();
+	await expect(menu).toHaveAttribute("role", "menu");
+	await expect(insert).toHaveAttribute("aria-expanded", "true");
+	await expect(menu.getByRole("menuitem")).toHaveText(INSERT_ITEMS);
+	expect(await apart(menu, insert)).toBe(true);
+	expect(Math.abs((await layoutBox(menu)).x - trigger.x)).toBeLessThanOrEqual(1);
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 4, end: 9 });
+	expect(await composerText(input)).toBe("say hello world");
+
+	await page.getByTestId("composer-format-strong").focus();
+	await page.keyboard.press("End");
+	await expect(insert).toBeFocused();
+	await page.keyboard.press("ArrowDown");
+	await expect(menu.getByTestId("composer-insert-bulletList")).toBeFocused();
+	await page.keyboard.press("End");
+	await expect(menu.getByTestId("composer-insert-formula")).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(menu).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerText(input)).toBe("say $$hello$$ world");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 6, end: 11 });
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe("say hello world");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 4, end: 9 });
+
+	await clearDraft(page, input);
+	await page.keyboard.type("Check @READ");
+	await expect(page.getByTestId("mention-menu")).toBeVisible();
+	await expect(insert).toBeDisabled();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+	await expect(insert).toBeEnabled();
+	await input.evaluate((field) =>
+		field.dispatchEvent(new CustomEvent("thinkrail:dictation", { detail: { listening: true } })),
+	);
+	await expect(insert).toBeDisabled();
+	await input.evaluate((field) =>
+		field.dispatchEvent(new CustomEvent("thinkrail:dictation", { detail: { listening: false } })),
+	);
+	await expect(insert).toBeEnabled();
+});
+
+test("on an empty open box the Insert menu keeps the box open, and Table fills the draft with the caret in its first header cell", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const composer = page.getByTestId("chat-composer");
+	const menu = page.getByTestId("composer-insert-menu");
+	await input.click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.getByTestId("composer-insert").click();
+	await expect(menu).toBeVisible();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await pickInsert(page, "table");
+	await expectLiveGrid(input, ["", "", "", ""]);
+	await page.keyboard.type("a");
+	await expect.poll(() => sourceOf(input)).toBe("| a |  |\n|---|---|\n|  |  |");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+});
+
+test("the list commands turn the caret's line or every selected line into bulleted, numbered or checklist items, keep a mention and a folded paste whole, keep a reversed selection's direction and undo in one step", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("Check @README.m");
+	await expect(page.getByTestId("mention-item").first()).toContainText("README.md");
+	await input.press("Tab");
+	await expect(input.locator('[data-composer-chip="file"]')).toHaveCount(1);
+	await page.keyboard.type("first");
+	await paste(input, "\nthen read ");
+	await paste(input, LOG);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await page.keyboard.type("and reply");
+	await paste(input, "\ndone");
+	const source = `Check @README.md first\nthen read ${LOG}and reply\ndone`;
+	expect(await copy(input)).toBe(source);
+	const editable = "Check  first\nthen read and reply\ndone";
+	await setComposerSelection(input, editable.indexOf("\ndone"), 0);
+	await pickInsert(page, "bulletList");
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await expect(input.locator('[data-composer-chip="file"]')).toHaveCount(1);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 2, end: 36 });
+	await page.keyboard.press("Shift+ArrowRight");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 3, end: 36 });
+	await setComposerSelection(input, editable.length + 4);
+	await expect.poll(() => markerLabels(input)).toEqual(["\u2022", "\u2022"]);
+	expect(await copy(input)).toBe(`- Check @README.md first\n- then read ${LOG}and reply\ndone`);
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(source);
+
+	await setComposerSelection(input, editable.length);
+	await pickInsert(page, "orderedList");
+	await expect.poll(() => markerLabels(input)).toEqual(["1."]);
+	await pickInsert(page, "taskList");
+	await expect(input.locator("[data-composer-task]")).toHaveCount(1);
+	await page.keyboard.type("!");
+	expect(await copy(input)).toBe(`Check @README.md first\nthen read ${LOG}and reply\n- [ ] done!`);
+	await input.press("ControlOrMeta+z");
+	await input.press("ControlOrMeta+z");
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(source);
+});
+
+test("the table command adds a live two-column grid after the selection's line without erasing it, with the caret in its first header cell; one undo removes it and Tab fills its cells", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("Compare these options");
+	await setComposerSelection(input, 8, 21);
+	await pickInsert(page, "table");
+	await expectLiveGrid(input, ["", "", "", ""]);
+	await expect
+		.poll(() => sourceOf(input))
+		.toBe(`Compare these options\n\n|  |  |\n|---|---|\n|  |  |`);
+	await expect(page.getByTestId("composer-table-bar")).toBeVisible();
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe("Compare these options");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 8, end: 21 });
+
+	await pickInsert(page, "table");
+	await expectLiveGrid(input, ["", "", "", ""]);
+	await page.keyboard.type("Option");
+	await page.keyboard.press("Tab");
+	await page.keyboard.type("Cost");
+	await page.keyboard.press("Tab");
+	await page.keyboard.type("A");
+	await page.keyboard.press("Tab");
+	await page.keyboard.type("1");
+	await expectLiveGrid(input, ["Option", "Cost", "A", "1"]);
+	const table = "Compare these options\n\n| Option | Cost |\n|---|---|\n| A | 1 |";
+	await expect.poll(() => sourceOf(input)).toBe(table);
+	await input.press("ControlOrMeta+Enter");
+	await expect.poll(() => sent.at(-1)).toBe(table);
+});
+
+test("with Live Markdown off the Insert menu writes the same literal Markdown: the table's caret is in its first cell's source and a list command edits the caret's line", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-composer-live-markdown:${location.origin}`, "false");
+	});
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await expect(input).toHaveAttribute("data-live-markdown", "false");
+	await page.keyboard.type("note");
+	await pickInsert(page, "table");
+	await expect(input.locator('[data-composer-row="delimiter"]')).toBeVisible();
+	await page.keyboard.type("Key");
+	await expect.poll(() => sourceOf(input)).toBe("note\n\n| Key |  |\n|---|---|\n|  |  |");
+	await setComposerSelection(input, 2);
+	await pickInsert(page, "orderedList");
+	await expect.poll(() => sourceOf(input)).toBe("1. note\n\n| Key |  |\n|---|---|\n|  |  |");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 5, end: 5 });
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe("note\n\n| Key |  |\n|---|---|\n|  |  |");
+});
+
+test("the formula command wraps the selected expression or leaves the caret between empty delimiters, draws it once the caret leaves and undoes in one step; inside code it is unavailable", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("area is a^2 here");
+	await setComposerSelection(input, 8, 11);
+	await pickInsert(page, "formula");
+	await expect.poll(() => composerText(input)).toBe("area is $$a^2$$ here");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 10, end: 13 });
+	await setComposerSelection(input, "area is $$a^2$$ here".length);
+	await expect(input.locator("[data-composer-math]")).toBeVisible();
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe("area is a^2 here");
+
+	await clearDraft(page, input);
+	await page.keyboard.type("Let  be");
+	await setComposerSelection(input, 4);
+	await pickInsert(page, "formula");
+	await page.keyboard.type("x");
+	await expect.poll(() => composerText(input)).toBe("Let $$x$$ be");
+
+	await clearDraft(page, input);
+	await page.keyboard.type("run `a^2` now");
+	await setComposerSelection(input, 6);
+	await page.getByTestId("composer-insert").click();
+	const menu = page.getByTestId("composer-insert-menu");
+	await expect(menu.getByTestId("composer-insert-formula")).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	await expect(menu.getByTestId("composer-insert-table")).not.toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	await page.keyboard.press("Escape");
+	await expect(input).toBeFocused();
+	expect(await composerText(input)).toBe("run `a^2` now");
+});
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`the Insert menu opens beside its trigger inside the window, labelled when wide and icon-only on a phone, and in the expanded field Escape closes only the menu, ${order}`, async ({
+		page,
+	}) => {
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await page.setViewportSize({ width: 1100, height: 720 });
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const insert = page.getByTestId("composer-insert");
+		const menu = page.getByTestId("composer-insert-menu");
+		const label = insert.getByText("Insert", { exact: true });
+		const inWindow = async (target: Locator, width: number, height: number) => {
+			const box = await layoutBox(target);
+			expect(box.x).toBeGreaterThanOrEqual(0);
+			expect(box.y).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width).toBeLessThanOrEqual(width);
+			expect(box.y + box.height).toBeLessThanOrEqual(height);
+		};
+		await input.focus();
+		await page.keyboard.type("x");
+		await expect(label).toBeVisible();
+		await insert.click();
+		await expect(menu).toBeVisible();
+		await inWindow(menu, 1100, 720);
+		expect(await apart(menu, insert)).toBe(true);
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+
+		await page.setViewportSize({ width: 360, height: 780 });
+		await settledComposer(page, 360);
+		await expect(label).toBeHidden();
+		await expect(insert).toHaveAccessibleName("Insert");
+		expect(Math.round((await layoutBox(insert)).width)).toBe(24);
+		expect(await outsideBox(page, ["composer-insert", "composer-format-codeBlock"])).toEqual([]);
+		const shell = page.getByTestId("chat-composer-shell");
+		expect(await shell.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+		await insert.click();
+		await expect(menu).toBeVisible();
+		await inWindow(menu, 360, 780);
+		expect(await apart(menu, insert)).toBe(true);
+		await menu.getByTestId("composer-insert-bulletList").click();
+		await expect(input).toBeFocused();
+		await expect.poll(() => composerText(input)).toBe("- x");
+
+		await page.getByTestId("composer-expand").click();
+		const composer = page.getByTestId("chat-composer");
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await insert.click();
+		await expect(menu).toBeVisible();
+		await inWindow(menu, 360, 780);
+		await page.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+		await expect(input).toBeFocused();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		expect(await composerText(input)).toBe("- x");
+	});
 
 test("an ordinary paste stays literal and folds; Code converts only that paste on request, shows it in full and one undo folds it again", async ({
 	page,
