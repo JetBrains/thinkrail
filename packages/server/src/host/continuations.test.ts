@@ -30,6 +30,7 @@ import {
 	setSessionPublisher,
 	settleSessionsForShutdown,
 } from "../agent";
+import { setAdditionalAnalyticsEnabled } from "../analytics";
 import { loadChats } from "../persistence";
 import { openProject } from "../projects";
 import { resetConfigCache } from "../settings";
@@ -47,6 +48,8 @@ import {
 	startContinuation,
 } from "./continuations";
 import { handleRequest } from "./handlers";
+import { recordHostSend } from "./hostSendAnalytics.fixture";
+import { runObservation } from "./runAnalytics";
 
 const CTX = { clientKey: "continuation-test" };
 
@@ -360,6 +363,38 @@ test("a request queued behind a running turn survives an edit of the user's queu
 	expect(transcript).not.toContain("a queued question");
 	await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
 }, 60_000);
+
+test.each(["stable", "pre-grant", "regrant"])(
+	"continuation retains submission consent through Interrupt: %s",
+	async (scenario) => {
+		const project = openProject(gitRepo(join(root, `repo-grant-${scenario}`)));
+		const chat = await promptedChat();
+		const finish = recordHostSend(scenario !== "pre-grant");
+		setSessionPublisher(({ sessionId, event }) => {
+			runObservation.observe(sessionId, event);
+			observeForTest(sessionId, event);
+		});
+		try {
+			faux.setResponses([fauxAssistantMessage("not continuing")]);
+			await abortSession(chat.sessionId);
+			const settled = nextSettle(chat.sessionId);
+			const request = startContinuation(chat.workspace.id, project.id);
+			await nextPush(
+				(push) => push.sourceSessionId === chat.sessionId && push.phase === "summarizing",
+			);
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			await request;
+			await settled;
+		} finally {
+			setSessionPublisher(({ sessionId, event }) => observeForTest(sessionId, event));
+			const { origins } = await finish();
+			await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
+			expect(origins).toEqual(scenario === "stable" ? ["internal", "internal"] : []);
+		}
+	},
+	15000,
+);
 
 test.each(["before", "after"])(
 	"a parked continuation fails once if delivery rejects %s the send acknowledgement",

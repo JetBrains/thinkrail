@@ -23,7 +23,12 @@ import {
 	toWireModel,
 } from "../agent";
 import { createRequestReviewTool } from "../agent/requestReviewTool";
-import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
+import {
+	initializeAnalytics,
+	resetAnalyticsForTests,
+	setAdditionalAnalyticsEnabled,
+	shutdownAnalytics,
+} from "../analytics";
 import { saveWorkspaces } from "../persistence";
 import * as reviews from "../reviews";
 import { getReviewSnapshot } from "../reviews";
@@ -33,6 +38,7 @@ import { AUTO_CYCLES_TERMINAL, todoReviewAutoCycles, todoReviewRecord } from "..
 import { getWorkspace } from "../workspaces";
 import * as acknowledgements from "./ackSend";
 import { handleRequest } from "./handlers";
+import { recordHostSend } from "./hostSendAnalytics.fixture";
 import { itemReviewActive } from "./planReviewQueue";
 import {
 	installRequestReviewSeam,
@@ -44,6 +50,7 @@ import {
 } from "./requestReview";
 import * as reviewLock from "./reviewLock";
 import { withReviewLock } from "./reviewLock";
+import { runObservation } from "./runAnalytics";
 import { claimItemFix, isItemUnderActiveReview, releaseItemFix } from "./todoReview";
 
 const TEST_KEY = "phc_test";
@@ -216,6 +223,37 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 	expect(comments[0]?.status).toBe("sent");
 	expect(comments[0]?.body).toContain("loop bound is wrong");
 });
+
+test.each(["stable", "pre-grant", "regrant"])(
+	"automatic fix retains submission consent through Interrupt: %s",
+	async (scenario) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const finish = recordHostSend(scenario !== "pre-grant");
+		setSessionPublisher(({ sessionId, event }) => runObservation.observe(sessionId, event));
+		const parked = Promise.withResolvers<void>();
+		const ack = acknowledgements.ackSend;
+		const spy = spyOn(acknowledgements, "ackSend").mockImplementation((run) => {
+			parked.resolve();
+			return ack(run);
+		});
+		try {
+			await abortSession(sessionId);
+			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await parked.promise;
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			await settle(sessionId, id);
+			expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		} finally {
+			spy.mockRestore();
+			setSessionPublisher(() => {});
+			const { origins } = await finish();
+			expect(origins).toEqual(scenario === "stable" ? ["internal", "internal"] : []);
+		}
+	},
+	15000,
+);
 
 test.each([
 	["manual", "early"],

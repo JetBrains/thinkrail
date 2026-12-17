@@ -57,6 +57,7 @@ import {
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
 import { withReviewLock } from "./reviewLock";
+import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
 	itemFixFindings,
@@ -330,9 +331,12 @@ async function deliverFixToWorker(
 			};
 		});
 		await ackSend(
-			sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
-				onDropped: rollback,
-			}),
+			runObservation.send(params.sessionId, "internal", (stage) =>
+				sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
+					stage,
+					onDropped: rollback,
+				}),
+			),
 		);
 		captureReviewCommentsSent(capture, sent);
 		return { kind: "changes", canAutoFix: true, findings: filed };
