@@ -208,10 +208,11 @@ function installAskToolGate(
 				? [
 						'pi.on("input", async e => {',
 						'  if (e.text === "handled") return { action: "handled" };',
-						'  if (e.text === "stop me") {',
+						'  if (e.text === "stop me" || e.text === "prefix keeper") {',
 						`    writeFileSync(${JSON.stringify(`${startedPath}.input`)}, "");`,
 						`    while (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
 						"  }",
+						'  if (e.text === "prefix keeper") return { action: "transform", text: "admitted keeper" };',
 						'  if (e.text !== "start") return { action: "transform", text: "prefix " + e.text };',
 						"});",
 					]
@@ -862,7 +863,7 @@ test("a rejected settlement preflight leaves the image steer recoverable without
 		}
 	}));
 
-test("Stop keeps staged images when a deferred custom turn starts first", () =>
+test("a deferred custom turn takes the staged steer and Stop restores the pending follow-up image", () =>
 	withFreshDataDir(async () => {
 		const gate = installAskToolGate("custom-before-input", "agent_settled");
 		const cwd = tmpCwd("trpi-custom-before-input-");
@@ -875,12 +876,14 @@ test("Stop keeps staged images when a deferred custom turn starts first", () =>
 		const images = [
 			{ type: "image", data: "AA==", mimeType: "image/png" },
 		] satisfies ImageContent[];
-		const started = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<string>();
 		const finish = Promise.withResolvers<void>();
 		fauxA.setResponses([
 			fauxAssistantMessage("FIRST"),
-			async () => {
-				started.resolve();
+			async (context) => {
+				started.resolve(
+					JSON.stringify(context.messages.filter((message) => message.role === "user")),
+				);
 				await finish.promise;
 				return fauxAssistantMessage("CUSTOM");
 			},
@@ -889,17 +892,20 @@ test("Stop keeps staged images when a deferred custom turn starts first", () =>
 		try {
 			await waitForPath(gate.startedPath);
 			await sendHostMessageToSession(sessionId, "test-host", "HOST", {});
-			await steerSession(sessionId, "picture", images);
+			await steerSession(sessionId, "take this steer", images);
+			await followUpSession(sessionId, "picture", images);
 			gate.release();
-			await started.promise;
+			const request = await started.promise;
+			expect(request).toContain("take this steer");
+			expect(request).not.toContain('"text":"picture"');
 			expect((await getSessionMessages(sessionId, workspaceId, cwd)).summary.queue).toEqual({
-				steering: ["picture"],
-				followUp: [],
+				steering: [],
+				followUp: ["picture"],
 				hasImages: true,
 			});
 			const stopping = abortSession(sessionId, true);
 			finish.resolve();
-			expect(await stopping).toEqual({ steering: [{ text: "picture", images }], followUp: [] });
+			expect(await stopping).toEqual({ steering: [], followUp: [{ text: "picture", images }] });
 		} finally {
 			gate.release();
 			finish.resolve();
@@ -908,6 +914,66 @@ test("Stop keeps staged images when a deferred custom turn starts first", () =>
 			await removeSession(sessionId);
 		}
 	}));
+
+test.each(["steering", "followUp"] as const)(
+	"editing %s across settlement leaves the extension select open",
+	(lane) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("edit-settlement", "agent_settled", true);
+			const dialog = Promise.withResolvers<string>();
+			let dialogId: string | undefined;
+			setExtUiPublisher((request) => {
+				if (request.kind === "select") {
+					dialogId = request.id;
+					dialog.resolve(request.id);
+				}
+			});
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-edit-hook-"),
+				workspaceId: "ws-edit-hook",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST");
+				},
+				fauxAssistantMessage("NEXT"),
+			]);
+			const turn = promptSession(sessionId, "start");
+			try {
+				await started.promise;
+				const send = lane === "steering" ? steerSession : followUpSession;
+				await send(sessionId, "keeper");
+				await send(sessionId, "remove");
+				const editing = removeQueuedSession(sessionId, lane, 1);
+				await waitForPath(`${gate.startedPath}.input`);
+				finish.resolve();
+				const id = await dialog.promise;
+				gate.release();
+				const result = await editing;
+				expect(result.removed?.text).toBe("prefix remove");
+				expect(result.queue[lane]).toEqual(["admitted keeper"]);
+				expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+				resolveExtUi({ id, value: "yes" });
+				await turn;
+				await waitForNextSettlement(sessionId);
+				expect(seen(sessionId)).toContain("NEXT");
+				expect(seen(sessionId)).not.toContain("prefix admitted keeper");
+			} finally {
+				finish.resolve();
+				if (dialogId) resolveExtUi({ id: dialogId, value: null });
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				setExtUiPublisher(() => {});
+				await removeSession(sessionId);
+			}
+		}),
+);
 
 test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
 	withFreshDataDir(async () => {

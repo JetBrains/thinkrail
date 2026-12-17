@@ -518,7 +518,9 @@ re-opened transcripts provider-valid.
     but Pi no longer drains its queues. Hold input submitted in that window as cancellable admissions,
     not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
     text and images on drain. After subscriber settlement, wait for each admission, not its entire turn:
-    remaining sends enter Pi's steering or follow-up lane during the first run. Each holds its own
+    remaining sends enter Pi's steering or follow-up lane during the first run, including a custom
+    turn Pi already started before the delivery microtask. A streaming receiver is not a reason to
+    wait for another settlement: it may pause on a question. Each send holds its own
     reservation through preflight, even if removal or Stop withdraws its content mid-hook. A recognized
     slash command leaves the queue immediately before handler dispatch, never after side effects have
     begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
@@ -536,6 +538,9 @@ re-opened transcripts provider-valid.
     never retroactively on an idle run.
     A dialog awaited by the hook is the exception to delayed admission: use Pi's live queue disposition
     before dismissing it, then carry the accepted message across settlement. A handled send leaves it open.
+    Internal requeues, including idle fallback after a queue edit, never prepare against or dismiss a
+    dialog: keeping a message is not a new response. Preserve its native lane and use the admitted
+    content directly instead of applying input transforms again when the hook returns.
     Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 

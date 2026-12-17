@@ -187,7 +187,7 @@ interface TrackedQueuedMessage {
 	images?: ImageContent[];
 }
 
-export type StageInput = () => { claim: () => void; finish: () => void };
+export type StageInput = () => { claim: () => void; finish: (queued: boolean) => void };
 
 type SendOptions = { stage?: StageInput | undefined };
 
@@ -721,7 +721,7 @@ export function nudgeSession(
 	if (settlingRun(entry)) {
 		return {
 			disposition: "queued",
-			send: (stage) => followUpEntry(entry, text, images, false, { stage }),
+			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage }),
 		};
 	}
 	if (entry.session.isStreaming || entry.nudgePromptPending) {
@@ -2649,19 +2649,22 @@ async function deferSettlementInput(
 	kind: QueueLane,
 	text: string,
 	images?: ImageContent[],
-	onStage?: StageInput,
-	interrupt = false,
+	{
+		stage: onStage,
+		mode = "composer",
+	}: SendOptions & { mode?: "composer" | "interrupt" | "keeper" | "nudge" } = {},
 ): Promise<void> {
 	const { session } = entry;
-	const dialog = pendingExtUiDialog(session.sessionId);
+	const dialog =
+		mode === "composer" || mode === "interrupt" ? pendingExtUiDialog(session.sessionId) : undefined;
 	const input: SettlementInput = {
 		kind,
-		stage: dialog ? "preparing" : "raw",
+		stage: dialog ? "preparing" : mode === "keeper" ? "prepared" : "raw",
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
 		...(onStage ? { observation: onStage() } : {}),
 	};
-	if (interrupt) {
+	if (mode === "interrupt") {
 		clearInterrupt(entry);
 		entry.settlementInputs.unshift(input);
 		scheduleSettlementInputs(entry);
@@ -2701,7 +2704,7 @@ function scheduleSettlementInputs(entry: Entry): void {
 }
 
 async function deliverSettlementInputs(entry: Entry): Promise<void> {
-	if (entry.deliveringInputs || hasActiveRun(entry)) return;
+	if (entry.deliveringInputs) return;
 	entry.deliveringInputs = true;
 	try {
 		const firstEligible = () =>
@@ -2714,6 +2717,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			next.stage = "preparing";
 			const admitted = Promise.withResolvers<void>();
 			let claimed = false;
+			let queued = false;
 			let paused = false;
 			let admittedDone = false;
 			const finish = () => {
@@ -2742,6 +2746,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						return true;
 					},
 					preflightResult: (disposition) => {
+						queued = disposition === "queued";
 						if (disposition === "handled") withdrawSettlementInput(entry, next);
 						finish();
 					},
@@ -2764,7 +2769,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 				})
 				.finally(() => {
 					if (!paused) {
-						next.observation?.finish();
+						next.observation?.finish(queued);
 						delete next.observation;
 					}
 					finish();
@@ -2796,14 +2801,10 @@ export async function promptSession(
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
 	if (settlingRun(entry) || entry.interruptPending) {
-		await deferSettlementInput(
-			entry,
-			"steering",
-			text,
-			images,
-			opts.stage,
-			entry.interruptPending !== null,
-		);
+		await deferSettlementInput(entry, "steering", text, images, {
+			stage: opts.stage,
+			mode: entry.interruptPending ? "interrupt" : "composer",
+		});
 		opts.onPreflight?.();
 		return;
 	}
@@ -2841,7 +2842,7 @@ export async function steerSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (settlingRun(entry)) return deferSettlementInput(entry, "steering", text, images, opts.stage);
+	if (settlingRun(entry)) return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerEntry(entry, text, images);
 }
 
@@ -2851,18 +2852,23 @@ export async function followUpSession(
 	images?: ImageContent[],
 	opts: SendOptions = {},
 ): Promise<void> {
-	await followUpEntry(mustGetEntry(sessionId), text, images, true, opts);
+	await followUpEntry(mustGetEntry(sessionId), text, images, "composer", opts);
 }
 
 async function followUpEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
-	answersDialogs: boolean,
+	source: "composer" | "nudge" | { keeperLane: QueueLane },
 	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
-	if (settlingRun(entry)) return deferSettlementInput(entry, "followUp", text, images, opts.stage);
+	if (settlingRun(entry)) {
+		if (typeof source === "object")
+			return deferSettlementInput(entry, source.keeperLane, text, images, { mode: "keeper" });
+		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
+	}
+	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
 		const disposition = await entry.session.followUp(text, images);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
@@ -3068,19 +3074,21 @@ export async function removeQueuedSession(
 				entry,
 				item.message.text,
 				item.message.images ? [...item.message.images] : undefined,
-				false,
+				{ keeperLane: "followUp" },
 			);
 		}
 		if (!session.isStreaming && session.pendingMessageCount > 0) {
 			const { content: parked, hostMessages } = drainEntryQueue(entry, false, false);
 			for (const message of hostMessages) requeueHostMessage(entry, message);
-			for (const message of [...parked.steering, ...parked.followUp]) {
-				await followUpEntry(
-					entry,
-					message.text,
-					message.images ? [...message.images] : undefined,
-					false,
-				);
+			for (const keeperLane of ["steering", "followUp"] as const) {
+				for (const message of parked[keeperLane]) {
+					await followUpEntry(
+						entry,
+						message.text,
+						message.images ? [...message.images] : undefined,
+						{ keeperLane },
+					);
+				}
 			}
 		}
 		return { removed, queue: queueStateOf(entry) };

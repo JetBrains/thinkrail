@@ -11,6 +11,7 @@ import {
 	disposeAllSessions,
 	hasActivelyWorkingSession,
 	promptSession,
+	sendHostMessageToSession,
 	setSessionCreatedPublisher,
 	setSessionManagerFactory,
 	setSessionPublisher,
@@ -122,18 +123,22 @@ async function setupQueue(additionalEnabled = false) {
 	return { sessionId: session.sessionId, context: { clientKey: "client" }, events, provider };
 }
 
-test.each(["stable", "pre-grant", "regrant", "withdrawn"])(
+test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant"])(
 	"staged input keeps its original grant and receiving cycle: %s",
 	async (scenario) => {
 		const extensions = join(directory, "pi", "extensions");
 		const hold = join(directory, "hold");
 		const started = join(directory, "started");
+		const custom = scenario === "custom pre-grant";
 		mkdirSync(extensions, { recursive: true });
 		writeFileSync(hold, "");
 		writeFileSync(
 			join(extensions, "hold.ts"),
 			`import {existsSync,writeFileSync} from "node:fs";
 		export default function(pi) {
+			pi.on("before_agent_start", async () => {
+				if (${custom} && existsSync(${JSON.stringify(started)})) await new Promise(resolve=>setTimeout(resolve,50));
+			});
 			pi.on("agent_settled", async () => {
 				writeFileSync(${JSON.stringify(started)}, "");
 				while(existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
@@ -150,6 +155,7 @@ test.each(["stable", "pre-grant", "regrant", "withdrawn"])(
 		);
 		try {
 			while (!existsSync(started)) await Bun.sleep(5);
+			if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
 			await handleRequest("session.steer", { sessionId, text: "private input" }, context);
 			if (scenario === "withdrawn")
 				await handleRequest("session.clearQueue", { sessionId }, context);

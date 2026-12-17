@@ -156,7 +156,10 @@ export class RunObservation {
 					if (receiving && receiving.capture === capture)
 						receiving.properties.origin = combineOrigin(receiving.properties.origin, origin);
 				},
-				finish: () => unregister?.(),
+				finish: (queued) => {
+					if (queued && intent.state !== "cleared") intent.state = "accepted";
+					else unregister?.();
+				},
 			};
 		};
 		try {
