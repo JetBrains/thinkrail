@@ -615,12 +615,12 @@ test("an async agent_settled hook cannot expose a provisional completion for Set
 		}
 	}));
 
-async function waitForNextSettlement(sessionId: string): Promise<void> {
+async function waitForNextSettlement(sessionId: string, count = 2): Promise<void> {
 	for (let i = 0; i < 500; i++) {
 		if (
 			(events.get(sessionId) ?? []).filter(
 				(event) => (event as { type: string }).type === "agent_settled",
-			).length >= 2
+			).length >= count
 		)
 			return;
 		await Bun.sleep(2);
@@ -5146,6 +5146,53 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 	}
 }, 20000);
 
+test("Stop restores an idle edit's pending follow-up image while the steering keeper runs", async () => {
+	const { sessionId } = await createSession({
+		cwd: tmpCwd("trpi-edit-idle-stop-"),
+		workspaceId: "ws-edit-idle-stop",
+		model: toWireModel(fauxA.getModel()),
+	});
+	const native = Promise.withResolvers<AgentSession>();
+	const original = AgentSession.prototype.steer;
+	const probe = jest.spyOn(AgentSession.prototype, "steer").mockImplementationOnce(function (
+		this: AgentSession,
+		text,
+		images,
+		options,
+	) {
+		native.resolve(this);
+		return original.call(this, text, images, options);
+	});
+	const images = [{ type: "image", data: "AA==", mimeType: "image/png" }] satisfies ImageContent[];
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	fauxA.setResponses([
+		async () => {
+			started.resolve();
+			await finish.promise;
+			return fauxAssistantMessage("STEER");
+		},
+		fauxAssistantMessage("UNEXPECTED_REPLAY"),
+	]);
+	try {
+		await steerSession(sessionId, "remove");
+		await steerSession(sessionId, "keeper");
+		await (await native.promise).followUp("picture", images);
+		const removal = removeQueuedSession(sessionId, "steering", 0);
+		await started.promise;
+		const stopping = abortSession(sessionId, true);
+		finish.resolve();
+		const restored = await stopping;
+		await removal;
+		expect(restored).toEqual({ steering: [], followUp: [{ text: "picture", images }] });
+		expect(seen(sessionId)).not.toContain("UNEXPECTED_REPLAY");
+	} finally {
+		probe.mockRestore();
+		finish.resolve();
+		await removeSession(sessionId);
+	}
+});
+
 test("removeQueuedSession on an idle session never strands the keepers — they deliver via the idle fallback", async () => {
 	fauxA.setResponses([fauxAssistantMessage("PARKED_DELIVERED")]);
 	const s = await createSession({
@@ -5159,6 +5206,7 @@ test("removeQueuedSession on an idle session never strands the keepers — they 
 	const result = await removeQueuedSession(s.sessionId, "steering", 0);
 	expect(result.removed).toEqual({ text: "parked one" });
 	expect(result.queue).toEqual({ steering: [], followUp: [] });
+	await waitForNextSettlement(s.sessionId, 1);
 	expect(seen(s.sessionId)).toContain("PARKED_DELIVERED");
 	await removeSession(s.sessionId);
 });

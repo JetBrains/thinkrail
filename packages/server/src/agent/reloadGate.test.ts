@@ -550,19 +550,19 @@ test("removing a queued message keeps the others when the run settles with a rel
 	expect(await requestSessionReload(p.sessionId)).toBe("deferred");
 	const release = Promise.withResolvers<void>();
 	const original = AgentSession.prototype.prompt;
-	const keeper = spyOn(AgentSession.prototype, "prompt").mockImplementationOnce(async function (
+	const keeper = spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
 		this: AgentSession,
 		text,
 		options,
 	) {
-		await release.promise;
+		if (text === "keep two") await release.promise;
 		return original.call(this, text, options);
 	});
 	writeFileSync(reloadHold, "");
 	try {
 		const removal = removeQueuedSession(p.sessionId, "followUp", 1);
 		await turn;
-		expect(keeper).toHaveBeenCalledTimes(1);
+		expect(keeper).toHaveBeenCalledTimes(2);
 		expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
 		release.resolve();
 		expect((await removal).removed).toEqual({ text: "drop me" });
@@ -575,8 +575,7 @@ test("removing a queued message keeps the others when the run settles with a rel
 	await waitFor(() => reloads() === before + 1);
 	const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 	const texts = userTexts(messages);
-	expect(texts).toContain("keep one");
-	expect(texts).toContain("keep two");
+	expect(texts.slice(-2)).toEqual(["keep one", "keep two"]);
 	expect(texts).not.toContain("drop me");
 });
 

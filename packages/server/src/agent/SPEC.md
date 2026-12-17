@@ -572,8 +572,9 @@ re-opened transcripts provider-valid.
     native admission emits `queue_update`. **No-loss guarantee:** if the run settled during the operation the
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
     through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
-    never resubmit a rejected or pending staged send as a keeper. An idle keeper starts a turn; delivery
-    timing may degrade across that race window, content is never lost
+    never resubmit a rejected or pending staged send as a keeper. Stage every idle keeper before starting
+    the first turn so Stop can still claim all undelivered content. An edit waits for admission, not turn
+    completion; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
