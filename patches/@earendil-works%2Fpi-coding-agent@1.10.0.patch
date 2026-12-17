@@ -1,6 +1,3 @@
-diff --git a/node_modules/@earendil-works/pi-coding-agent/.bun-tag-ea96ec2cacb8e931 b/.bun-tag-ea96ec2cacb8e931
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
 index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..0209805ab2fec0d7c18017d03515337b8fdc2519 100644
 --- a/dist/core/agent-session.d.ts
@@ -10,7 +7,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..0209805ab2fec0d7c18017d03515337b
  /** Options for AgentSession.prompt() */
  export interface PromptOptions {
 +    preparedInput?: boolean;
-+    claimInput?: () => boolean;
++    claimInput?: (text: string, images?: ImageContent[]) => boolean;
      /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
      expandPromptTemplates?: boolean;
      /** Image attachments */
@@ -56,7 +53,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..724a05016d4150b86c6f2ea5ee441291
              await this._queuePrompt(prepared.text, prepared.images, options);
              return;
          }
-+        if (options?.claimInput && !options.claimInput()) return;
++        if (options?.claimInput && !options.claimInput(prepared.text, prepared.images)) return;
          await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () => preflightResult?.("started"));
      }
      /**
@@ -64,7 +61,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..724a05016d4150b86c6f2ea5ee441291
      }
      /** Queue an expanded prompt into the active run by its streamingBehavior; throws without one. */
      async _queuePrompt(text, images, options) {
-+        if (options?.claimInput && !options.claimInput()) return;
++        if (options?.claimInput && !options.claimInput(text, images)) return;
          if (!options?.streamingBehavior) {
              throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
          }

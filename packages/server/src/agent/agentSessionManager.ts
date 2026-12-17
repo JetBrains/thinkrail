@@ -2683,19 +2683,27 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const { content, kind, release } = next;
 			const admitted = Promise.withResolvers<void>();
 			let claimed = false;
+			let paused = false;
 			let admittedDone = false;
 			const finish = () => {
 				if (admittedDone) return;
 				admittedDone = true;
-				release();
+				if (!paused) release();
 				admitted.resolve();
 			};
 			void entry.session
 				.prompt(content.text, {
 					...(content.images ? { images: [...content.images] } : {}),
-					claimInput: () => {
+					claimInput: (text, images) => {
 						const position = entry.settlementInputs.indexOf(next);
 						if (position < 0) return false;
+						if (settlingRun(entry) || isCompacting(entry) || entry.interruptPending) {
+							paused = true;
+							next.stage = "prepared";
+							next.content = { text, ...(images?.length ? { images } : {}) };
+							publishQueue(entry);
+							return false;
+						}
 						entry.settlementInputs.splice(position, 1);
 						claimed = true;
 						if (!entry.session.isStreaming) publishQueue(entry);

@@ -89,6 +89,7 @@ beforeAll(async () => {
 			'  pi.on("input", async (event) => {',
 			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "next" }) + "\\n");',
 			'    if (event.text.startsWith("slow:")) await held(inputHold);',
+			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "prepared" }) + "\\n");',
 			"  });",
 			'  pi.registerCommand("gate-wait", {',
 			'    description: "wait for the test latch",',
@@ -225,7 +226,7 @@ test.each(["steering", "followUp", "staged steer", "withdrawn steer"])(
 				rmSync(inputHold);
 				finish.resolve();
 				expect((await stopping)?.steering).toEqual([{ text: "slow:next", images }]);
-				await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+				await waitFor(() => observed("prepared") && !hasActivelyWorkingSession(p.workspaceId));
 				expect(getSessionState(p.sessionId).queuedCount).toBe(0);
 				return;
 			}
@@ -248,6 +249,54 @@ test.each(["steering", "followUp", "staged steer", "withdrawn steer"])(
 		}
 	},
 );
+
+test("a slow staged steer that outlives its run waits through the next settlement hook exactly once", async () => {
+	const p = await parent();
+	const start = events().length;
+	const count = (kind: string) =>
+		events()
+			.slice(start)
+			.filter((e) => e.kind === kind).length;
+	const finish = Promise.withResolvers<void>();
+	const delivered = Promise.withResolvers<void>();
+	faux.setResponses([
+		fauxAssistantMessage("First"),
+		async () => {
+			await finish.promise;
+			return fauxAssistantMessage("Second");
+		},
+		() => {
+			delivered.resolve();
+			return fauxAssistantMessage("Third");
+		},
+	]);
+	writeFileSync(inputHold, "");
+	writeFileSync(settlementHold, "");
+	const first = promptSession(p.sessionId, "Start");
+	try {
+		await waitFor(() => count("settling") === 1);
+		await followUpSession(p.sessionId, "second turn");
+		await steerSession(p.sessionId, "slow:next");
+		rmSync(settlementHold);
+		await waitFor(() => count("next") === 1);
+		writeFileSync(settlementHold, "");
+		finish.resolve();
+		await waitFor(() => count("settling") === 2);
+		rmSync(inputHold);
+		await waitFor(() => count("prepared") === 1);
+		expect(getSessionState(p.sessionId).queuedCount).toBe(1);
+		expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
+		rmSync(settlementHold);
+		await delivered.promise;
+		expect(count("next")).toBe(1);
+		expect(getSessionState(p.sessionId).queuedCount).toBe(0);
+	} finally {
+		finish.resolve();
+		for (const file of [settlementHold, inputHold]) rmSync(file, { force: true });
+		await first;
+		await abortSession(p.sessionId, true);
+	}
+});
 
 test.each(["slow:next", "/gate-wait"])(
 	"a reload cannot overtake deferred %s during settlement",
