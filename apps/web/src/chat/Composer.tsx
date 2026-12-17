@@ -86,12 +86,12 @@ import {
 	FILE_TRIGGER,
 	fileChip,
 	isLongPaste,
-	literalPasteText,
 	type MentionCandidate,
 	PASTE_TRIGGER,
 	PR_TRIGGER,
 	pasteChip,
 	pasteLineCount,
+	plainPasteText,
 	pullRequestChip,
 	replaceEditorRange,
 	SEGMENTS_CLIPBOARD_TYPE,
@@ -546,8 +546,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		segments: plainTextToSegments(value),
 		external: false,
 	}));
+	const [repick, setRepick] = useState<{ index: number; query: string } | null>(null);
 	if (field.source !== value) {
 		setField({ source: value, segments: plainTextToSegments(value), external: true });
+		setRepick(null);
 	}
 	const [shownView, setShownView] = useState(view);
 	const [richSnapshot, setRichSnapshot] = useState<{ source: string; segments: Segment[] } | null>(
@@ -558,6 +560,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		const restored =
 			view === "rich" && richSnapshot?.source === value ? richSnapshot.segments : null;
 		setRichSnapshot(view === "raw" ? { source: value, segments: field.segments } : null);
+		setRepick(null);
 		setField({
 			source: value,
 			segments: restored ?? plainTextToSegments(value),
@@ -567,8 +570,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const segments = field.segments;
 	const rich = view === "rich";
 	const [typingCaret, setTypingCaret] = useState(0);
-	const [repick, setRepick] = useState<{ index: number; query: string } | null>(null);
-	const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
+	const [mentionResults, setMentionResults] = useState<{
+		query: string | null;
+		items: MentionCandidate[];
+	}>({ query: null, items: [] });
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const mentionMenu = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
@@ -740,15 +745,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const typed = repick ? null : typedTrigger(segments, typingCaret);
 	const mentionQuery = repick?.query ?? (typed?.char === FILE_TRIGGER ? typed.query : null);
 	const hashQuery = typed?.char === PR_TRIGGER ? typed.query : null;
+	const menuKey = repick
+		? `chip ${repick.index} ${repick.query}`
+		: typed
+			? `${typed.char} ${typed.start} ${typed.query}`
+			: null;
+	const mentionCandidates = mentionResults.query === mentionQuery ? mentionResults.items : [];
 	useEffect(() => {
-		if (mentionQuery === null) {
-			setMentionCandidates([]);
-			return;
-		}
+		if (menuKey === null) setMentionDismissed(null);
+	}, [menuKey]);
+	useEffect(() => {
+		if (mentionQuery === null) return;
 		const controller = new AbortController();
 		const timer = setTimeout(() => {
-			void searchMentions(mentionQuery, controller.signal).then((found) => {
-				if (!controller.signal.aborted) setMentionCandidates(found);
+			void searchMentions(mentionQuery, controller.signal).then((items) => {
+				if (!controller.signal.aborted) setMentionResults({ query: mentionQuery, items });
 			});
 		}, 120);
 		return () => {
@@ -877,7 +888,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
 
 	const applySegments = (next: Segment[], caretAt: number, selectionEnd = caretAt) => {
-		const source = segmentsSource(next);
+		if (uploading || dictating) return;
+		const source = segmentsSource(next, rich);
 		recallIdxRef.current = null;
 		setSlotSession(null);
 		setSubmitError(null);
@@ -894,6 +906,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const textSegment = (text: string): Segment => ({ type: "text", text });
 
 	const pickMention = (candidate: MentionCandidate) => {
+		if (repick && segments[repick.index]?.type !== "chip") return;
 		const range = repick ? chipEditorRange(segments, repick.index) : typed;
 		if (!range) return;
 		setMentionDismissed(null);
@@ -1010,12 +1023,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const mentionOpen =
 		!uploading &&
 		mentionQuery !== null &&
-		mentionDismissed !== mentionQuery &&
+		mentionDismissed !== menuKey &&
 		mentionCandidates.length > 0;
 	const hashOpen =
 		!uploading &&
 		hashQuery !== null &&
-		mentionDismissed !== `${PR_TRIGGER}${hashQuery}` &&
+		mentionDismissed !== menuKey &&
 		prCompletion.argument === null &&
 		pullRequests !== null;
 	const menuOpen = mentionOpen || hashOpen || slashOpen || prMenuOpen;
@@ -1028,7 +1041,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 
 	const openHistory = () => {
-		setMentionDismissed(mentionQuery);
+		setMentionDismissed(menuKey);
 		setRepick(null);
 		slashCompletion.dismiss();
 		onHistoryOpen?.();
@@ -1167,7 +1180,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}
 			if (e.key === "Escape") {
 				e.preventDefault();
-				setMentionDismissed(mentionQuery);
+				setMentionDismissed(menuKey);
 				setRepick(null);
 				return;
 			}
@@ -1188,7 +1201,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}
 			if (e.key === "Escape") {
 				e.preventDefault();
-				setMentionDismissed(`${PR_TRIGGER}${hashQuery}`);
+				setMentionDismissed(menuKey);
 				return;
 			}
 			if (e.key === "Enter" && !e.shiftKey && count > 0) {
@@ -1289,13 +1302,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			e.preventDefault();
 			return;
 		}
-		const text = literalPasteText(e.clipboardData);
-		if (text === null) return;
+		const text = plainPasteText(e.clipboardData);
 		if (!rich) {
 			e.preventDefault();
-			insertPlainText(e.currentTarget, text);
+			if (text) insertPlainText(e.currentTarget, text);
 			return;
 		}
+		if (!text || e.clipboardData.types.includes(SEGMENTS_CLIPBOARD_TYPE)) return;
 		if (isLongPaste(text)) {
 			e.preventDefault();
 			const at = fieldRef.current?.getSelection() ?? {
@@ -1309,7 +1322,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		clearPasteTarget(e.currentTarget);
 	};
 	const rewriteCopiedChips = (e: ClipboardEvent<HTMLDivElement>) => {
-		const source = clipboardSource(e.clipboardData.getData(SEGMENTS_CLIPBOARD_TYPE));
+		const source = clipboardSource(e.clipboardData.getData(SEGMENTS_CLIPBOARD_TYPE), rich);
 		if (source !== null) e.clipboardData.setData("text/plain", source);
 	};
 	const onFieldChange = (next: Segment[]) => {
@@ -1317,7 +1330,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			setField({ source: value, segments: [...field.segments], external: true });
 			return;
 		}
-		const source = segmentsSource(next);
+		const source = segmentsSource(next, rich);
 		const selection = fieldRef.current?.getSelection();
 		const nextCaret = selection ? sourceOffset(next, selection.start) : source.length;
 		if (selection) {
@@ -1369,6 +1382,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-expanded={expanded}
 			data-collapsed={collapsed}
 			data-streaming={isStreaming}
+			data-view={view}
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
 			onDrop={onDrop}

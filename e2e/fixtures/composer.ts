@@ -6,8 +6,9 @@ export interface ComposerSelection {
 }
 
 /**
- * The draft as the chat sends it: text verbatim (a line-leading `•` as `-`), a `<br>` as a newline, a file
- * or command chip as its trigger and value, a pull request or paste chip as its value alone.
+ * The draft as the chat sends it: text verbatim (in the Rich view a line- or chip-leading `•` as `-`), a
+ * `<br>` as a newline, a file or command chip as its trigger and value, a pull request or paste chip as its
+ * value alone.
  */
 export function composerText(input: Locator): Promise<string> {
 	return input.evaluate((field) => {
@@ -25,10 +26,12 @@ export function composerText(input: Locator): Promise<string> {
 			return [...node.childNodes].map(visit).join("");
 		};
 		const shown = [...field.childNodes].map(visit).join("");
+		const rich = field.closest("[data-view]")?.getAttribute("data-view") !== "raw";
 		let chip = 0;
-		return shown
-			.replace(/(^|\n)([ \t]*)•(?= )/g, "$1$2-")
-			.replace(/\uFFFC/g, () => chips[chip++] ?? "");
+		return (rich ? shown.replace(/(^|\n|\uFFFC)([ \t]*)•(?= )/g, "$1$2-") : shown).replace(
+			/\uFFFC/g,
+			() => chips[chip++] ?? "",
+		);
 	});
 }
 

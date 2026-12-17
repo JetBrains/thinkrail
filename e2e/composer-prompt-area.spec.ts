@@ -151,6 +151,56 @@ test("Raw expands chips to their source and Rich restores them unless Raw was ed
 	await expect(page.getByTestId("composer-view-raw")).toHaveAttribute("aria-pressed", "true");
 });
 
+test("switching views while a chip's menu is open never lets a pick land on the wrong text", async ({
+	page,
+}) => {
+	const { input, prompts } = await openComposer(page);
+	await page.keyboard.type("@READ");
+	await expect(mention(page, "README.md")).toBeVisible();
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("summarize this");
+	await input.locator('[data-chip-trigger="@"]').click();
+	await expect(page.getByTestId("mention-menu")).toBeVisible();
+
+	await switchView(page, "raw");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+	await input.press("Enter");
+	await expect.poll(() => prompts).toEqual(["@README.md summarize this"]);
+});
+
+test("Raw keeps a pasted • list and turns copied chips into their source", async ({ page }) => {
+	const { input, prompts } = await openComposer(page);
+	await page.keyboard.type("Open @styles/CO");
+	await expect(mention(page, "styles/COLOR.md")).toBeVisible();
+	await page.keyboard.press("Enter");
+	const copied = await copyComposer(input);
+	await page.keyboard.press("Backspace");
+
+	await switchView(page, "raw");
+	await pressPlatformShortcut(page, "a");
+	await page.keyboard.press("Backspace");
+	await pasteIntoComposer(input, copied);
+	await expect(input.locator("[data-chip-trigger]")).toHaveCount(0);
+	await expectComposerText(input, "Open @styles/COLOR.md ");
+
+	await pressPlatformShortcut(page, "a");
+	await page.keyboard.press("Backspace");
+	await pasteIntoComposer(input, { "text/plain": "• from Slack\n  • nested" });
+	await expectComposerText(input, "• from Slack\n  • nested");
+	await input.press("Enter");
+	await expect.poll(() => prompts).toEqual(["• from Slack\n  • nested"]);
+});
+
+test("Esc dismisses only the @ token it was pressed on", async ({ page }) => {
+	await openComposer(page);
+	await page.keyboard.type("@");
+	await expect(page.getByTestId("mention-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+	await page.keyboard.type(" and @");
+	await expect(page.getByTestId("mention-menu")).toBeVisible();
+});
+
 test("Rich paste takes the richest flavour; Raw pastes text/plain literally", async ({ page }) => {
 	const { input } = await openComposer(page);
 	const flavours = {

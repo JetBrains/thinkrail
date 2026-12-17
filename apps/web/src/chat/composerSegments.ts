@@ -30,22 +30,13 @@ function shownLength(segment: Segment): number {
 		: segment.trigger.length + segment.displayText.length;
 }
 
-export function segmentsSource(segments: readonly Segment[]): string {
-	let source = "";
-	let lineStart = true;
-	for (const segment of segments) {
-		if (segment.type === "chip") {
-			source += chipSource(segment);
-			lineStart = false;
-			continue;
-		}
-		const atStart = lineStart;
-		source += segment.text.replace(LINE_BULLET, (match, newline: string, indent: string, at) =>
-			newline === "" && (at !== 0 || !atStart) ? match : `${newline}${indent}-`,
-		);
-		if (segment.text !== "") lineStart = segment.text.endsWith("\n");
-	}
-	return source;
+export function segmentsSource(segments: readonly Segment[], bullets = false): string {
+	return segments
+		.map((segment) => {
+			if (segment.type === "chip") return chipSource(segment);
+			return bullets ? segment.text.replace(LINE_BULLET, "$1$2-") : segment.text;
+		})
+		.join("");
 }
 
 function mapOffset(segments: readonly Segment[], offset: number, fromShown: boolean): number {
@@ -202,20 +193,20 @@ function isSegment(value: unknown): value is Segment {
 	return text.type === "text" && typeof text.text === "string";
 }
 
-export function clipboardSource(json: string): string | null {
+export function clipboardSource(json: string, bullets = false): string | null {
 	if (json === "") return null;
 	try {
 		const parsed: unknown = JSON.parse(json);
-		return Array.isArray(parsed) && parsed.every(isSegment) ? segmentsSource(parsed) : null;
+		return Array.isArray(parsed) && parsed.every(isSegment)
+			? segmentsSource(parsed, bullets)
+			: null;
 	} catch {
 		return null;
 	}
 }
 
-export function literalPasteText(data: Pick<DataTransfer, "types" | "getData">): string | null {
-	if (data.types.includes(SEGMENTS_CLIPBOARD_TYPE)) return null;
-	const text = data.getData("text/plain");
-	return text === "" ? null : text.replace(/\r\n?/g, "\n");
+export function plainPasteText(data: Pick<DataTransfer, "getData">): string {
+	return data.getData("text/plain").replace(/\r\n?/g, "\n");
 }
 
 export function isLongPaste(text: string): boolean {

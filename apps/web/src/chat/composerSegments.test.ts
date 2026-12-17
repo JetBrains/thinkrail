@@ -8,13 +8,12 @@ import {
 	editorOffset,
 	fileChip,
 	isLongPaste,
-	literalPasteText,
 	mentionChipText,
 	pasteChip,
 	pasteLineCount,
+	plainPasteText,
 	pullRequestChip,
 	replaceEditorRange,
-	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
 	toggleBold,
@@ -43,15 +42,17 @@ describe("segmentsSource", () => {
 		expect(segmentsSource([commandChip("skill:review"), text(" now")])).toBe("/skill:review now");
 	});
 
-	test("sends a line-leading • bullet as a Markdown dash and leaves other bullets alone", () => {
-		expect(segmentsSource(plainTextToSegments("• one\n  • two\nmid • dot\n•tight"))).toBe(
+	test("in Rich, sends a bullet the library drew as a Markdown dash, like its normalizer reads lines", () => {
+		const rich = (segments: Segment[]) => segmentsSource(segments, true);
+		expect(rich(plainTextToSegments("• one\n  • two\nmid • dot\n•tight"))).toBe(
 			"- one\n  - two\nmid • dot\n•tight",
 		);
-		expect(segmentsSource([fileChip("a.md"), text("• not a line start\n• next")])).toBe(
-			"@a.md• not a line start\n- next",
-		);
-		expect(segmentsSource([text("intro\n"), text("• split segment")])).toBe(
-			"intro\n- split segment",
+		expect(rich([fileChip("a.ts"), text(" • old one\n• next")])).toBe("@a.ts - old one\n- next");
+	});
+
+	test("in Raw, sends a typed or pasted • as it is", () => {
+		expect(segmentsSource(plainTextToSegments("• from Slack\n  • nested"))).toBe(
+			"• from Slack\n  • nested",
 		);
 	});
 
@@ -164,19 +165,18 @@ describe("typedTrigger", () => {
 describe("clipboard and paste", () => {
 	test("rebuilds full paths from the library's segment flavour", () => {
 		expect(clipboardSource(JSON.stringify(draft))).toBe(segmentsSource(draft));
+		expect(clipboardSource(JSON.stringify([text("• a")]), true)).toBe("- a");
 		expect(clipboardSource("{")).toBeNull();
 		expect(clipboardSource(JSON.stringify([{ type: "chip", trigger: "@" }]))).toBeNull();
 	});
 
 	test("takes text/plain literally for the raw view, normalizing only line endings", () => {
 		expect(
-			literalPasteText(
+			plainPasteText(
 				clipboard({ "text/markdown": "(x^2)", "text/plain": "Area \\(x^2\\)\r\n- one\r\n\tcode" }),
 			),
 		).toBe("Area \\(x^2\\)\n- one\n\tcode");
-		expect(
-			literalPasteText(clipboard({ [SEGMENTS_CLIPBOARD_TYPE]: "[]", "text/plain": "@x" })),
-		).toBeNull();
+		expect(plainPasteText(clipboard({ "text/html": "<b>x</b>" }))).toBe("");
 	});
 
 	test("collapses a paste past pi's thresholds: more than 10 lines or 1000 characters", () => {
