@@ -1810,8 +1810,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
-  awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
-  stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
+  awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not
+  prove the replacement will bypass the editable queue: settlement can finish between the two RPCs.
+  Only Pi's user echo enters the transcript, so removing the replacement leaves no phantom message.
+  The partial reply stays marked aborted, and messages still queued keep their lanes (they deliver in
   the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
   held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
   streaming sends; a later preflight rejection of an already queued send leaves it available for recovery.

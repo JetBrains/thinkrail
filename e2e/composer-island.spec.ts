@@ -674,6 +674,96 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 	}
 });
 
+for (const outcome of ["removed", "delivered"]) {
+	test(`an Interrupt held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+		page,
+	}) => {
+		const socket = await interceptAppWire(page);
+		await openFixtureProject(page);
+		const title = `held Interrupt ${outcome}`;
+		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: title,
+			messages: [
+				{ role: "user", text: "Start", timestamp: Date.now() - 2000 },
+				{ role: "assistant", text: "Working", timestamp: Date.now() - 1000 },
+			],
+		});
+		try {
+			await enterDefaultWorkspace(page);
+			await openPersistedChat(page, title);
+			const wire = socket();
+			const push = (event: PiEvent) =>
+				wire.send(
+					JSON.stringify({
+						channel: WS_CHANNELS.piEvent,
+						data: { sessionId: seeded.id, event },
+					} satisfies WsPush),
+				);
+			const text = "replacement while settling";
+			const requests: string[] = [];
+			wire.onMessage((message) => {
+				const frame = JSON.parse(message.toString()) as WsClientMessage;
+				if (!("method" in frame)) return;
+				if (
+					frame.method === "session.abort" ||
+					frame.method === "session.prompt" ||
+					frame.method === "session.removeQueued"
+				) {
+					requests.push(frame.method);
+					const queue = { steering: [] as string[], followUp: [] as string[] };
+					if (frame.method !== "session.abort")
+						push({
+							type: "queue_update",
+							...queue,
+							steering: frame.method === "session.prompt" ? [text] : [],
+						});
+					wire.send(
+						JSON.stringify({
+							id: frame.id,
+							ok: true,
+							result:
+								frame.method === "session.removeQueued"
+									? { removed: { text }, queue }
+									: { ok: true },
+						}),
+					);
+				}
+			});
+			push({ type: "agent_start" });
+			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const input = page.getByTestId("chat-input");
+			await input.fill(text);
+			await input.press("ControlOrMeta+Shift+Enter");
+			const bubble = page.getByTestId("island-bubble-queue");
+			await expect(bubble).toBeVisible();
+			expect(requests).toEqual(["session.abort", "session.prompt"]);
+			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
+				hasText: text,
+			});
+			if (outcome === "removed") {
+				await bubble.click();
+				await page.getByTestId("queue-item-remove").click();
+				await expect(bubble).toBeHidden();
+			}
+			push({ type: "agent_settled", terminal: null });
+			await expect(page.getByTestId("chat-abort")).toBeHidden();
+			if (outcome === "delivered") {
+				push({ type: "queue_update", steering: [], followUp: [] });
+				push({ type: "agent_start" });
+				push({
+					type: "message_start",
+					message: { role: "user", content: [{ type: "text", text }], timestamp: Date.now() },
+				});
+				await expect(bubble).toBeHidden();
+				await expect(page.getByTestId("chat-abort")).toBeVisible();
+			}
+			await expect(copies).toHaveCount(outcome === "removed" ? 0 : 1);
+		} finally {
+			rmSync(seeded.path, { force: true });
+		}
+	});
+}
+
 test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
 	page,
 }) => {
