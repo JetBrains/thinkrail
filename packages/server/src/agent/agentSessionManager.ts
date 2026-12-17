@@ -2667,19 +2667,30 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	if (entry.deliveringInputs) return;
 	entry.deliveringInputs = true;
 	try {
-		while (!entry.activeRunIdle && !entry.disposed && !entry.resourcesClosing) {
+		while (
+			!entry.activeRunIdle &&
+			!entry.session.isStreaming &&
+			!entry.disposed &&
+			!entry.resourcesClosing
+		) {
 			if (entry.settlementInputs[0]?.stage === "preparing") break;
 			const next = entry.settlementInputs.shift();
 			if (!next) break;
 			const { content, kind, release } = next;
 			try {
 				publishQueue(entry);
-				await entry.session.prompt(content.text, {
-					...(content.images ? { images: [...content.images] } : {}),
-					preflightResult: release,
-					preparedInput: next.stage === "prepared",
-					streamingBehavior: kind === "steering" ? "steer" : "followUp",
-				});
+				const images = content.images ? [...content.images] : undefined;
+				await queueSessionMessage(entry, kind, content.text, images, () =>
+					entry.session.prompt(content.text, {
+						...(images ? { images } : {}),
+						preflightResult: (disposition) => {
+							if (disposition !== "queued") synchronizeQueueFromSession(entry);
+							release();
+						},
+						preparedInput: next.stage === "prepared",
+						streamingBehavior: kind === "steering" ? "steer" : "followUp",
+					}),
+				);
 			} catch (error) {
 				log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
 				notifyExtUi(entry.session.sessionId, String(error), "error");

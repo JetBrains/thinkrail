@@ -706,6 +706,53 @@ test("Stop restores both lanes with images during a nudge-started settlement hoo
 		}
 	}));
 
+test("Stop keeps staged images when a deferred custom turn starts first", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("custom-before-input", "agent_settled");
+		const cwd = tmpCwd("trpi-custom-before-input-");
+		const workspaceId = "ws-custom-before-input";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("CUSTOM");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await sendHostMessageToSession(sessionId, "test-host", "HOST", {});
+			await steerSession(sessionId, "picture", images);
+			gate.release();
+			await started.promise;
+			expect((await getSessionMessages(sessionId, workspaceId, cwd)).summary.queue).toEqual({
+				steering: ["picture"],
+				followUp: [],
+				hasImages: true,
+			});
+			const stopping = abortSession(sessionId, true);
+			finish.resolve();
+			expect(await stopping).toEqual({ steering: [{ text: "picture", images }], followUp: [] });
+		} finally {
+			gate.release();
+			finish.resolve();
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
 test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
 	withFreshDataDir(async () => {
 		const gate = installAskToolGate("dialog-settlement", "agent_settled", true);
