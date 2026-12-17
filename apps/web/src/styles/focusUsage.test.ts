@@ -48,12 +48,6 @@ const DRAWS_FOCUS = (token: string) => {
 };
 
 const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: string }[]> = {
-	"chat/Composer.tsx": [
-		{
-			match: "absolute inset-0 size-full resize-none",
-			reason: "the field frame draws has-[textarea:focus-visible]:focus-ring",
-		},
-	],
 	"chat/ChatImage.tsx": [
 		{ match: "relative inline-flex max-w-full", reason: "tabIndex=-1 programmatic target" },
 	],

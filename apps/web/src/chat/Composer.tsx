@@ -231,11 +231,28 @@ function insertPlainText(editor: HTMLElement, text: string): void {
 	const last = fragment.lastChild;
 	range.deleteContents();
 	range.insertNode(fragment);
+	if (last instanceof HTMLBRElement && last === editor.lastChild) {
+		const sentinel = editor.ownerDocument.createElement("br");
+		sentinel.dataset.sentinel = "true";
+		editor.append(sentinel);
+	}
 	if (last) range.setStartAfter(last);
 	range.collapse(true);
 	selection.removeAllRanges();
 	selection.addRange(range);
 	editor.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function nativeLineBreakText(event: InputEvent): string | null {
+	if (event.isComposing) return null;
+	if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") return "\n";
+	return event.inputType === "insertText" && event.data?.includes("\n") ? event.data : null;
+}
+
+function menuKey(event: KeyboardEvent<HTMLElement>): boolean {
+	return (
+		!event.shiftKey && (event.key === "Tab" || event.key === "ArrowUp" || event.key === "ArrowDown")
+	);
 }
 
 function editsField(event: KeyboardEvent<HTMLElement>): boolean {
@@ -592,12 +609,32 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, [pendingSelection, segments]);
 
 	useEffect(() => {
+		const editor = editorRef.current;
+		if (!editor) return;
+		let pointing = false;
 		const track = () => {
 			const selection = fieldRef.current?.getSelection();
 			if (selection) caretRef.current = selection.start;
 		};
+		const point = (event: Event) => {
+			pointing = event.type === "pointerdown";
+		};
+		const restoreCaret = () => {
+			if (!pointing) fieldRef.current?.setSelection(caretRef.current, caretRef.current);
+			pointing = false;
+		};
 		document.addEventListener("selectionchange", track);
-		return () => document.removeEventListener("selectionchange", track);
+		editor.addEventListener("pointerdown", point);
+		editor.addEventListener("pointerup", point);
+		editor.addEventListener("focus", restoreCaret);
+		editor.addEventListener("blur", track);
+		return () => {
+			document.removeEventListener("selectionchange", track);
+			editor.removeEventListener("pointerdown", point);
+			editor.removeEventListener("pointerup", point);
+			editor.removeEventListener("focus", restoreCaret);
+			editor.removeEventListener("blur", track);
+		};
 	}, []);
 
 	const readSelection = () => {
@@ -637,10 +674,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	useEffect(() => {
 		const editor = editorRef.current;
-		if (!uploading || !editor) return;
-		const block = (event: Event) => event.preventDefault();
-		editor.addEventListener("beforeinput", block, true);
-		return () => editor.removeEventListener("beforeinput", block, true);
+		if (!editor) return;
+		const onBeforeInput = (event: InputEvent) => {
+			if (uploading) {
+				event.preventDefault();
+				return;
+			}
+			const text = nativeLineBreakText(event);
+			if (text === null) return;
+			event.preventDefault();
+			insertPlainText(editor, text);
+		};
+		editor.addEventListener("beforeinput", onBeforeInput, true);
+		return () => editor.removeEventListener("beforeinput", onBeforeInput, true);
 	}, [uploading]);
 
 	const mentionTriggers: TriggerConfig[] = [
@@ -902,7 +948,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.cancelUpload();
 			return;
 		}
-		if (uploading && editsField(e)) {
+		if (uploading && (editsField(e) || (mentionMenuOpen() && menuKey(e)))) {
 			e.preventDefault();
 			return;
 		}
@@ -920,7 +966,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			submit(isStreaming ? (local === "composer.interrupt" ? "interrupt" : "followUp") : "send");
 			return;
 		}
-		if (mentionMenuOpen()) return;
+		if (!uploading && mentionMenuOpen()) return;
 		const fixed = local === null && !e.altKey && !e.ctrlKey && !e.metaKey;
 		if (fixed && slotsActive && !menuOpen) {
 			if (e.key === "Tab") {
@@ -985,9 +1031,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}
 			return;
 		}
-		if (e.key === "Enter" && !e.shiftKey && !hasPlatformModifier(e.nativeEvent)) {
+		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
-			submit(isStreaming ? "steer" : "send");
+			if (!hasPlatformModifier(e.nativeEvent)) submit(isStreaming ? "steer" : "send");
 		}
 	};
 
@@ -1053,6 +1099,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				: expanded && !collapsed
 					? t("chat.composer.placeholderExpanded")
 					: t("chat.composer.placeholder");
+	useLayoutEffect(() => {
+		const editor = editorRef.current;
+		if (!editor) return;
+		editor.setAttribute("aria-placeholder", placeholder);
+		if (uploading || dictating) editor.setAttribute("aria-readonly", "true");
+		else editor.removeAttribute("aria-readonly");
+	}, [placeholder, uploading, dictating]);
 	const refocusField = () => focusSelection(caret());
 	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
@@ -1212,7 +1265,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					ref={shellRef}
 					data-testid="chat-composer-shell"
 					className={cn(
-						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
+						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[.prompt-area-editor:focus-visible]:focus-ring",
 						collapsed
 							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
 							: cn(
@@ -1342,9 +1395,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							onRawPaste={onRawPaste}
 							className={cn(
 								"chat-prompt-area tr-text-ui text-text-default [&_.prompt-area-editor]:overflow-x-hidden [&_.prompt-area-editor]:rounded-sm",
+								uploading && "[&>[role=listbox]]:hidden",
 								collapsed
 									? cn(
-											"[&_.prompt-area-editor]:overflow-y-hidden [&_.prompt-area-editor]:whitespace-nowrap [&_.prompt-area-editor]:px-4",
+											"[&_.prompt-area-editor]:overflow-y-hidden [&_.prompt-area-editor]:whitespace-pre [&_.prompt-area-editor]:px-4",
 											FIELD_INSET[top ? "header" : "bottom"],
 										)
 									: cn(

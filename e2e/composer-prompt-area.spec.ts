@@ -99,6 +99,18 @@ test("leading and trailing whitespace is sent verbatim", async ({ page }) => {
 	await expect.poll(() => prompts).toEqual(["    indented\n\tline  "]);
 });
 
+test("spaces typed into the idle one-line island stay ordinary spaces", async ({ page }) => {
+	const prompts = captureSentPrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.click();
+	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.type("/skill:x  y ");
+	await expectComposerText(input, "/skill:x  y ");
+	await page.keyboard.press("Enter");
+	await expect.poll(() => prompts).toEqual(["/skill:x  y "]);
+});
+
 test("Shift+Enter continues a list and Enter sends from a list line", async ({ page }) => {
 	const { input, prompts } = await openComposer(page);
 
@@ -159,4 +171,20 @@ test("↑ recalls a sent prompt into the empty field", async ({ page }) => {
 	await expectComposerText(input, "");
 	await page.keyboard.press("ArrowUp");
 	await expectComposerText(input, "first prompt");
+});
+
+test("a draft with a file chip survives switching chats as the same text", async ({ page }) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("Keep @styles/CO");
+	await expect(page.getByRole("option", { name: "styles/COLOR.md" })).toBeVisible();
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("in mind");
+	await expectComposerText(input, "Keep @styles/COLOR.md in mind");
+
+	const tabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+	await page.getByTestId("new-chat").first().click();
+	await expect(tabs).toHaveCount(2);
+	await expectComposerText(input, "");
+	await tabs.first().click();
+	await expectComposerText(input, "Keep @styles/COLOR.md in mind");
 });

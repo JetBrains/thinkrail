@@ -38,8 +38,7 @@ export function createQuestionAttentionClaim(): (scope: object, toolCallId: stri
 
 export interface FocusedNode {
 	readonly ownerDocument: { readonly body: unknown; readonly documentElement: unknown } | null;
-	readonly tagName: string;
-	readonly value?: unknown;
+	readonly textContent?: string | null;
 	readonly isContentEditable?: boolean;
 	getAttribute(name: string): string | null;
 	closest(selectors: string): unknown;
@@ -54,13 +53,15 @@ export function focusTargetKind(active: FocusedNode | null, inside: boolean): Qu
 	if (!active || !page || active === page.body || active === page.documentElement) return "none";
 	if (inside) return "inside";
 	if (active.closest(MODAL_SURFACES)) return "modal";
-	if (active.isContentEditable || active.closest(EDITING_SURFACES)) return "editing";
-	if (active.closest(TEXT_CONTROLS)) {
-		const emptyComposer =
-			active.tagName === "TEXTAREA" &&
-			active.getAttribute("data-testid") === "chat-input" &&
-			active.value === "";
-		return emptyComposer ? "empty-composer" : "editing";
+	if (active.getAttribute("data-testid") === "chat-input") {
+		return active.textContent === "" ? "empty-composer" : "editing";
+	}
+	if (
+		active.isContentEditable ||
+		active.closest(EDITING_SURFACES) ||
+		active.closest(TEXT_CONTROLS)
+	) {
+		return "editing";
 	}
 	return "element";
 }

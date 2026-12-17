@@ -210,9 +210,6 @@ body {
 	}
 }
 
-.chat-prompt-area .prompt-area-editor {
-	outline: none;
-}
 .chat-prompt-area .prompt-area-chip {
 	display: inline-block;
 	max-width: 100%;
