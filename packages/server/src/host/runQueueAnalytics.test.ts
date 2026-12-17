@@ -240,15 +240,21 @@ test.each([
 });
 
 test.each([
-	["user", "pre-grant"],
-	["custom", "pre-grant"],
-	["user", "stable"],
-	["custom", "stable"],
-	["user", "regrant"],
-	["custom", "regrant"],
+	["user", "pre-grant", "direct"],
+	["custom", "pre-grant", "direct"],
+	["user", "stable", "direct"],
+	["custom", "stable", "direct"],
+	["user", "regrant", "direct"],
+	["custom", "regrant", "direct"],
+	["user", "pre-grant", "deferred"],
+	["custom", "pre-grant", "deferred"],
+	["user", "stable", "deferred"],
+	["custom", "stable", "deferred"],
+	["user", "regrant", "deferred"],
+	["custom", "regrant", "deferred"],
 ] as const)(
-	"a staged command that waits for a different run to finish keeps its grant: %s %s",
-	async (kind, consent) => {
+	"a staged command that waits for a different run to finish keeps its grant: %s %s %s",
+	async (kind, consent, timing) => {
 		const extensions = join(directory, "pi", "extensions");
 		const hold = join(directory, "hold");
 		const settling = join(directory, "settling");
@@ -261,7 +267,9 @@ test.each([
 			`import {existsSync, writeFileSync} from "node:fs";
 		export default function(pi) {
 			const tick = () => new Promise(resolve=>setTimeout(resolve,5));
+			let sent = false;
 			pi.on("agent_settled", async () => {
+				if (${timing === "deferred"} && existsSync(${JSON.stringify(dispatched)})) while (!sent) await tick();
 				writeFileSync(${JSON.stringify(settling)}, "");
 				while(existsSync(${JSON.stringify(hold)})) await tick();
 			});
@@ -275,6 +283,7 @@ test.each([
 				while(!ctx.isIdle()) await tick();
 				if(args === "user") pi.sendUserMessage("later");
 				else pi.sendMessage({customType:"note",content:"later",display:true},{triggerTurn:true});
+				sent = true;
 			}});
 		}`,
 		);

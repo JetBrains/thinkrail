@@ -154,10 +154,11 @@ export class RunObservation {
 		}
 	}
 
-	private runExtensionSend(sessionId: string, send: () => Promise<void>): Promise<void> {
+	private bindExtensionSend(sessionId: string, send: () => Promise<void>): () => Promise<void> {
 		const parent = this.stagedSend.getStore();
-		if (parent?.sessionId !== sessionId || !parent.intent) return send();
-		return this.withSendScope(sessionId, { ...parent.intent, state: "pending" }, send, true);
+		if (parent?.sessionId !== sessionId || !parent.intent) return send;
+		const intent: SendIntent = { ...parent.intent, state: "pending" };
+		return () => this.withSendScope(sessionId, intent, send, true);
 	}
 
 	private queueExtension(sessionId: string): StageInput | undefined {
@@ -177,7 +178,7 @@ export class RunObservation {
 			let unregister: (() => void) | undefined;
 			return {
 				run: (submit) => this.withSendScope(sessionId, intent, submit),
-				runExtensionSend: this.runExtensionSend.bind(this, sessionId),
+				bindExtensionSend: this.bindExtensionSend.bind(this, sessionId),
 				queueExtension: this.queueExtension.bind(this, sessionId),
 				claim: (command) => {
 					const active = this.activeSessions.has(sessionId);

@@ -299,7 +299,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   return; each in-flight send keeps its own scope until first same-session start, settlement or send completion, including handled or rejected
   admission. A timeout cannot distinguish slow admission from a later timer wake. A command joining an
   active cycle retains its scoped intent until handler return: it can wait for that cycle to finish and
-  start a separate one. Unclaimed sends and unrelated background wakes inherit nothing. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
+  start a separate one. If Pi defers an extension submission inside the settling hook, bind its own
+  copy of the intent to the deferred action before the immediate submission returns. Only executing
+  that action restores its scope. Unclaimed sends and unrelated background wakes inherit nothing. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
   session deletion and full host reset release their corresponding transient intent state.
   Task observation reads reduced group state synchronously through the existing pi-free `TodoStore` /
   `groupStatus` boundary before a completion-capable mutation, then reads artifacts after reconciliation;

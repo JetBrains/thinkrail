@@ -208,10 +208,11 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   queue or recognized extension command. Pi 1.10.0 handles commands before ordinary prompt preflight:
   claim at handler dispatch, not at `preflightResult`, which follows the handler's side effects.
   `bindCore` starts `sendCustomMessage` and `sendUserMessage` without returning their promises to
-  commands or input hooks. `runExtensionSend` scopes these actual submissions separately from the
-  handler: its return is too early for slow input hooks but waiting for an arbitrary later start captures
-  timer wakes. Drop this hunk when Pi exposes send admission and completion for both commands and input
-  hooks; verify the staged input cases in `host/runQueueAnalytics.test.ts` including timers and delayed input.
+  commands or input hooks. `bindExtensionSend` captures a submission at dispatch and again when Pi
+  defers its prompt or custom turn: the immediate promise resolves before the deferred callback runs.
+  Reopen scope only for that callback, never an arbitrary later timer wake. Drop this hunk when Pi
+  exposes send admission and completion through settlement deferral for both commands and input hooks;
+  verify direct, deferred, timer and slow-input cases in `host/runQueueAnalytics.test.ts`.
   `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
   messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
   The callback carries the admitted object and lane; its per-send override separates host sends and

@@ -189,7 +189,7 @@ interface TrackedQueuedMessage {
 
 export type StageInput = (mode?: "scope") => {
 	run: <T>(submit: () => Promise<T>) => Promise<T>;
-	runExtensionSend: (send: () => Promise<void>) => Promise<void>;
+	bindExtensionSend: NonNullable<AgentSession["bindExtensionSend"]>;
 	queueExtension: () => StageInput | undefined;
 	claim: (command: boolean) => void;
 	finish: (queued: boolean) => void;
@@ -2728,7 +2728,7 @@ function runInputScope<T>(
 	submit: () => Promise<T>,
 ): Promise<T> {
 	if (!observation) return submit();
-	entry.session.runExtensionSend ??= observation.runExtensionSend;
+	entry.session.bindExtensionSend ??= observation.bindExtensionSend;
 	entry.queueExtension ??= observation.queueExtension;
 	return observation.run(submit);
 }
