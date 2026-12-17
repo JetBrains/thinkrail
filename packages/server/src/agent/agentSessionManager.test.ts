@@ -3606,8 +3606,8 @@ test("removing a queued message while a question is live re-queues the rest with
 	}
 });
 
-test.each(["deliver", "Stop"])(
-	"Interrupt keeps host follow-ups in position across an edit: %s",
+test.each(["deliver", "Stop", "without edit"])(
+	"Interrupt keeps existing and incoming host follow-ups in position: %s",
 	async (outcome) => {
 		const cwd = tmpCwd("trpi-interrupt-host-");
 		const workspaceId = "ws-interrupt-host";
@@ -3619,30 +3619,36 @@ test.each(["deliver", "Stop"])(
 		const started = Promise.withResolvers<void>();
 		const finish = Promise.withResolvers<void>();
 		const details = { marker: "kept" };
-		let drops = 0;
+		const later = { marker: "late" };
+		const drops: string[] = [];
 		fauxA.setResponses([
 			async () => {
 				started.resolve();
 				await finish.promise;
 				return fauxAssistantMessage("FIRST");
 			},
-			...Array.from({ length: 5 }, () => fauxAssistantMessage("NEXT")),
+			...Array.from({ length: 6 }, () => fauxAssistantMessage("NEXT")),
 		]);
 		const turn = promptSession(sessionId, "start");
 		try {
 			await started.promise;
 			await followUpSession(sessionId, "USER_BEFORE");
 			await sendHostMessageToSession(sessionId, "test-host", "HOST_KEPT", details, {
-				onDropped: () => {
-					drops++;
-				},
+				onDropped: () => drops.push("kept"),
 			});
-			await followUpSession(sessionId, "USER_REMOVE");
+			if (outcome !== "without edit") await followUpSession(sessionId, "USER_REMOVE");
 			await followUpSession(sessionId, "USER_AFTER");
 			const aborting = abortSession(sessionId);
-			const edited = await removeQueuedSession(sessionId, "followUp", 1);
-			expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
-			expect(getSessionState(sessionId).queuedCount).toBe(2);
+			if (outcome !== "without edit") {
+				const edited = await removeQueuedSession(sessionId, "followUp", 1);
+				expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
+			}
+			await followUpSession(sessionId, "USER_LATE");
+			await sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", later, {
+				onDropped: () => drops.push("late"),
+			});
+			expect(isHostMessagePending(sessionId, later)).toBe(true);
+			expect(getSessionState(sessionId).queuedCount).toBe(3);
 			expect(isHostMessagePending(sessionId, details)).toBe(true);
 			finish.resolve();
 			await aborting;
@@ -3650,21 +3656,29 @@ test.each(["deliver", "Stop"])(
 			if (outcome === "Stop") {
 				expect(await abortSession(sessionId, true)).toEqual({
 					steering: [],
-					followUp: [{ text: "USER_BEFORE" }, { text: "USER_AFTER" }],
+					followUp: [{ text: "USER_BEFORE" }, { text: "USER_AFTER" }, { text: "USER_LATE" }],
 				});
-				expect(drops).toBe(1);
+				expect(drops).toEqual(["kept", "late"]);
 			} else {
 				await promptSession(sessionId, "REPLACEMENT");
 				await waitForNextSettlement(sessionId);
 				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
 				expect(
 					JSON.stringify(messages).match(
-						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE/g,
+						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE|USER_LATE|HOST_LATE/g,
 					),
-				).toEqual(["REPLACEMENT", "USER_BEFORE", "HOST_KEPT", "USER_AFTER"]);
-				expect(drops).toBe(0);
+				).toEqual([
+					"REPLACEMENT",
+					"USER_BEFORE",
+					"HOST_KEPT",
+					"USER_AFTER",
+					"USER_LATE",
+					"HOST_LATE",
+				]);
+				expect(drops).toEqual([]);
 			}
 			expect(isHostMessagePending(sessionId, details)).toBe(false);
+			expect(isHostMessagePending(sessionId, later)).toBe(false);
 		} finally {
 			finish.resolve();
 			await turn.catch(() => {});

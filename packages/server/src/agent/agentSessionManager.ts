@@ -2955,6 +2955,15 @@ export async function sendHostMessageToSession(
 	};
 	entry.hostMessages.push(message);
 	try {
+		if (
+			entry.interruptPending ||
+			entry.settlementInputs.some(
+				(input) => input.kind !== "host" && input.interrupt && input.stage !== "rejected",
+			)
+		) {
+			entry.settlementInputs.push({ kind: "host", host: message });
+			return;
+		}
 		await deliverHostMessage(entry, message);
 	} catch (error) {
 		forgetHostMessage(entry, message);
