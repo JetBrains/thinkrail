@@ -540,7 +540,9 @@ re-opened transcripts provider-valid.
     after asynchronous transforms. Carry it across native requeues and staged fallback by item identity,
     never by text. Extension user messages use the same queue callback. Streaming custom messages
     bypass the editable lanes. Mirror each extension admission by its Pi message object until
-    `message_start`; internal drains merge the full payload and original intent by lane and admission
+    `message_start`. Retire consumed extension and host messages synchronously before Pi awaits
+    extension hooks: an edit or Stop during a hook must neither replay nor roll back a delivered
+    message. Public event order stays unchanged. Internal drains merge the full payload and original intent by lane and admission
     order alongside user and host keepers. A leading extension keeper can start the fallback turn.
     Stop and explicit queue clearing cancel extension keepers without exposing them to the composer.
     Host-authored messages use a per-send callback instead, never entering both mirrors.

@@ -221,8 +221,10 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
   messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
   The callback carries the admitted object and lane; its per-send override separates host sends and
-  requeues from new extension submissions. Remove when Pi exposes equivalent admission identity before
-  `agent_start`; verify forwarded custom ordering, withdrawal and consent in the same suite.
+  requeues from new extension submissions. `onCustomMessageStart` retires consumed messages before
+  Pi awaits extension hooks; the public subscriber is too late to prevent replay on edit or rollback on
+  Stop. Remove when Pi exposes equivalent admission identity before `agent_start` and synchronous
+  consumption before hooks; verify forwarding, withdrawal, consent and held `message_start` in the same suite.
   Queue edits reuse `preparedInput` for already-admitted keepers: Pi's public `steer` and `followUp`
   reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message
   images). Its per-send override on prompt, steer and follow-up retains the original observation across

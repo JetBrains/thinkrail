@@ -1505,6 +1505,12 @@ async function prepareSessionEntry(
 			stageInput: entry.queueExtension?.(),
 		});
 	};
+	session.onCustomMessageStart = (started) => {
+		entry.queuedExtensions = entry.queuedExtensions.filter((item) => item.message !== started);
+		entry.hostMessages = entry.hostMessages.filter(
+			(message) => message.details !== started.details,
+		);
+	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
 		if (canUseSessionResources(sessionId, workspaceId))
@@ -1516,13 +1522,6 @@ async function prepareSessionEntry(
 			entry.toolResponseWaiters.persistTurn(event.toolResults);
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
-		}
-		if (event.type === "message_start" && event.message.role === "custom") {
-			const { details } = event.message;
-			entry.queuedExtensions = entry.queuedExtensions.filter(
-				(item) => item.message !== event.message,
-			);
-			entry.hostMessages = entry.hostMessages.filter((message) => message.details !== details);
 		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {

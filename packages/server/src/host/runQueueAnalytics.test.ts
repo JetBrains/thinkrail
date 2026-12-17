@@ -27,6 +27,7 @@ import {
 } from "../analytics";
 import { saveWorkspaces } from "../persistence";
 import { resetConfigCache } from "../settings";
+import { todoReviewRecord } from "../todos";
 import { handleRequest } from "./handlers";
 import { runObservation } from "./runAnalytics";
 
@@ -125,16 +126,17 @@ async function setupQueue(additionalEnabled = false) {
 	return { sessionId: session.sessionId, context: { clientKey: "client" }, events, provider };
 }
 
-function requestFix(sessionId: string, context: { clientKey: string }) {
+async function requestFix(sessionId: string, context: { clientKey: string }) {
 	const todo = new TodoStore(directory, sessionId).add({
 		title: "review",
 		artifacts: [{ kind: "commit", sha: "sha1", label: "a" }],
 	});
-	return handleRequest(
+	await handleRequest(
 		"todo.requestFix",
 		{ workspaceId: "workspace", sessionId, id: todo.id, feedback: "please fix" },
 		context,
 	);
+	return todo.id;
 }
 
 test.each([
@@ -440,6 +442,79 @@ test.each([
 			stable ? ["internal", "internal", "user", "user"] : fresh ? ["user", "user"] : [],
 		);
 });
+
+test.each(["steer", "followUp", "review fix"])(
+	"a held message_start cannot replay or drop a consumed custom %s",
+	async (kind) => {
+		const extensions = join(directory, "pi", "extensions");
+		const started = join(directory, "started");
+		const hold = join(directory, "hold");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(hold, "");
+		writeFileSync(
+			join(extensions, "hold.ts"),
+			`import {existsSync,writeFileSync} from "node:fs";
+	export default function(pi){
+		pi.on("input",e=>{
+			if(e.text!=="forward") return;
+			pi.sendMessage({customType:"note",content:"queued",display:true},{triggerTurn:true,deliverAs:"${kind === "steer" ? "steer" : "followUp"}"});
+			return {action:"handled"};
+		});
+		pi.on("message_start",async e=>{
+			if(e.message.role !== "custom") return;
+			writeFileSync(${JSON.stringify(started)},"");
+			while(existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
+		});
+	}`,
+		);
+		const { sessionId, context, provider } = await setupQueue();
+		const received: string[] = [];
+		setSessionPublisher(({ sessionId, event }) => {
+			runObservation.observe(sessionId, event);
+			if (event.type === "message_start" && event.message.role === "custom")
+				received.push(event.message.customType);
+		});
+		const running = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		provider.setResponses([
+			async () => {
+				running.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+			fauxAssistantMessage("third"),
+		]);
+		const turn = promptSession(sessionId, "start");
+		let stop: Promise<unknown> | undefined;
+		let fixId: string | undefined;
+		try {
+			await running.promise;
+			if (kind === "review fix") fixId = await requestFix(sessionId, context);
+			else await handleRequest("session.steer", { sessionId, text: "forward" }, context);
+			await handleRequest("session.followUp", { sessionId, text: "unrelated" }, context);
+			finish.resolve();
+			while (!existsSync(started)) await Bun.sleep(5);
+			expect(received).toEqual([]);
+			if (fixId) stop = handleRequest("session.abort", { sessionId, restoreQueue: true }, context);
+			else
+				await handleRequest(
+					"session.removeQueued",
+					{ sessionId, kind: "followUp", index: 0 },
+					context,
+				);
+		} finally {
+			finish.resolve();
+			rmSync(hold, { force: true });
+			await Promise.all([turn, stop]);
+		}
+		expect(received).toEqual([fixId ? "todo-review-fix" : "note"]);
+		if (fixId)
+			expect(todoReviewRecord({ workspaceId: "workspace", sessionId, id: fixId })?.state).toBe(
+				"changes_requested",
+			);
+	},
+);
 
 test.each([
 	["steering", "fallback"],
