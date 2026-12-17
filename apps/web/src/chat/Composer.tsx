@@ -517,6 +517,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, [attachmentCount]);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const mentionMenu = useRef<HTMLDivElement>(null);
+	const [frame, setFrame] = useState<HTMLFieldSetElement | null>(null);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
 	const recallIdxRef = useRef<number | null>(null);
@@ -646,6 +647,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		format,
 		formatAction,
 		formatAnchor,
+		overlayAnchor,
 		paste,
 		pasteAction,
 		pasteDismiss,
@@ -1155,6 +1157,18 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 	const toolbarSlot =
 		focusInside && !menuOpen && !slots && !collapsed && !uploading && !dictating && !previewing;
+	const edge = maximized ? "" : cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4");
+	const placed = (overlay: ReactNode) =>
+		maximized ? (
+			<div
+				ref={overlayAnchor}
+				className="pointer-events-none absolute inset-x-12 z-10 flex flex-col items-start [&>*]:pointer-events-auto [&>*]:min-h-0"
+			>
+				{overlay}
+			</div>
+		) : (
+			overlay
+		);
 	const pasteOffer = toolbarSlot && !table && !format ? paste : null;
 	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
@@ -1170,6 +1184,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	return (
 		<fieldset
+			ref={setFrame}
 			data-testid="chat-composer"
 			data-expanded={expanded}
 			data-maximized={maximized}
@@ -1231,70 +1246,77 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					firstChipRef={prChipRef}
 					onLeaveFilters={() => ref.current?.focus()}
 					{...(pullRequestNotice ? { notice: pullRequestNotice } : {})}
-					anchor={shellRef}
-					side={top ? "bottom" : "top"}
+					anchor={maximized ? ref : shellRef}
+					side={maximized || top ? "bottom" : "top"}
+					boundary={maximized ? frame : null}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
 			) : mentionOpen ? (
-				<div
-					ref={mentionMenu}
-					data-testid="mention-menu"
-					className={cn(
-						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
-						top ? "top-full mt-4" : "bottom-full mb-4",
-					)}
-				>
-					{mentionCandidates.map((candidate, index) => (
-						<button
-							key={candidate.path}
-							type="button"
-							data-testid="mention-item"
-							onMouseDown={(event) => event.preventDefault()}
-							onClick={() => pickMention(candidate)}
-							className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
-						>
-							{candidate.kind === "dir" ? (
-								<FolderIcon className="size-14 shrink-0" />
-							) : (
-								<FileIcon className="size-14 shrink-0" />
-							)}
-							<span className="truncate">{candidate.path}</span>
-						</button>
-					))}
-				</div>
-			) : slashOpen ? (
-				<SlashCommandMenu
-					commands={slashCompletion.matches}
-					activeIndex={slashCompletion.activeIndex}
-					onSelect={slashCompletion.pick}
-					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
-					footer={
-						templatesEmpty && onManageTemplates ? (
+				placed(
+					<div
+						ref={mentionMenu}
+						data-testid="mention-menu"
+						className={cn(
+							"max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
+							edge,
+						)}
+					>
+						{mentionCandidates.map((candidate, index) => (
 							<button
+								key={candidate.path}
 								type="button"
-								data-testid="slash-templates-empty"
-								onClick={() => {
-									replaceDraft("");
-									onManageTemplates();
-								}}
-								className="flex w-full items-center gap-8 rounded-sm border-border-default border-t px-8 py-4 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								data-testid="mention-item"
+								onMouseDown={(event) => event.preventDefault()}
+								onClick={() => pickMention(candidate)}
+								className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
 							>
-								<Sparkles className="size-12 shrink-0" />
-								<span className="truncate">{t("chat.composer.noTemplates")}</span>
+								{candidate.kind === "dir" ? (
+									<FolderIcon className="size-14 shrink-0" />
+								) : (
+									<FileIcon className="size-14 shrink-0" />
+								)}
+								<span className="truncate">{candidate.path}</span>
 							</button>
-						) : null
-					}
-				/>
+						))}
+					</div>,
+				)
+			) : slashOpen ? (
+				placed(
+					<SlashCommandMenu
+						commands={slashCompletion.matches}
+						activeIndex={slashCompletion.activeIndex}
+						onSelect={slashCompletion.pick}
+						className={edge}
+						footer={
+							templatesEmpty && onManageTemplates ? (
+								<button
+									type="button"
+									data-testid="slash-templates-empty"
+									onClick={() => {
+										replaceDraft("");
+										onManageTemplates();
+									}}
+									className="flex w-full items-center gap-8 rounded-sm border-border-default border-t px-8 py-4 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								>
+									<Sparkles className="size-12 shrink-0" />
+									<span className="truncate">{t("chat.composer.noTemplates")}</span>
+								</button>
+							) : null
+						}
+					/>,
+				)
 			) : null}
 
-			{slots && !uploading && !menuOpen && !collapsed ? (
-				<TemplateSlotHint
-					activeIndex={slotIdx}
-					count={slots.length}
-					onNext={() => stepSlot(1)}
-					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
-				/>
-			) : null}
+			{slots && !uploading && !menuOpen && !collapsed
+				? placed(
+						<TemplateSlotHint
+							activeIndex={slotIdx}
+							count={slots.length}
+							onNext={() => stepSlot(1)}
+							className={edge}
+						/>,
+					)
+				: null}
 
 			<PromptImageChips
 				controller={attachedImages}
@@ -1648,23 +1670,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			</div>
 			{toolbarSlot ? (
 				table ? (
-					<ComposerTableBar
-						focus={table}
-						onAction={runTableAction}
-						className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
-					/>
+					placed(<ComposerTableBar focus={table} onAction={runTableAction} className={edge} />)
+				) : format && phone ? (
+					placed(
+						<ComposerFormatBar
+							key="edge"
+							state={format}
+							onFormat={runFormat}
+							caps={keys.caps}
+							aria={keys.aria}
+							className={edge}
+						/>,
+					)
 				) : format ? (
 					<ComposerFormatBar
-						key={phone ? "edge" : "selection"}
-						ref={phone ? undefined : formatAnchor}
+						key="selection"
+						ref={formatAnchor}
 						state={format}
 						onFormat={runFormat}
 						caps={keys.caps}
 						aria={keys.aria}
-						className={cn(
-							"absolute",
-							phone && cn("left-12", top ? "top-full mt-4" : "bottom-full mb-4"),
-						)}
+						className="absolute"
 					/>
 				) : null
 			) : null}

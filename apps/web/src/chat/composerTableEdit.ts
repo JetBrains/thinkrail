@@ -440,7 +440,7 @@ export function enterTableGap(
 	const cell = selection.empty ? liveCell(state) : null;
 	if (!cell || gap === null || cell.tablePos + cell.table.nodeSize !== gap) return null;
 	const row = cell.table.child(cell.rowIndex);
-	if (cell.rowIndex !== cell.table.childCount - 1 || !endOfTextblock) return null;
+	if (cell.rowIndex !== cellRows(cell.table).at(-1) || !endOfTextblock) return null;
 	if (lastColumn && cell.column !== cellCount(row) - 1) return null;
 	return state.tr.setSelection(new GapCursor(doc.resolve(gap))).scrollIntoView();
 }

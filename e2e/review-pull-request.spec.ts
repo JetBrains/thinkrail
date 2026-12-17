@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
+	keepComposerFull,
 	loadPersistedWorkspaces,
 	openFixtureProject,
 	pressPlatformShortcut,
@@ -360,6 +361,47 @@ test("the palette seeds the command, and the chat composer offers the same list 
 		origin.dispose();
 	}
 });
+
+for (const order of ["oldest first", "newest first"] as const)
+	test(`in ${order} order the expanded chat field opens the pull-request list inside the chat, where an option takes a click`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		if (order === "newest first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await openFixtureProject(page);
+		const origin = githubProject();
+		try {
+			writeGhScenario(SCENARIO);
+			await enterDefaultWorkspace(page);
+			await page.getByTestId("new-chat").first().click();
+			const input = page.getByTestId("chat-input");
+			await input.focus();
+			await page.getByTestId("composer-expand").click();
+			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+			await input.fill(COMMAND);
+			const option = completion(page).locator('[data-pr="42"]');
+			await expect(option).toBeVisible();
+			const chat = await page.getByTestId("chat-view").boundingBox();
+			const menu = await page.getByTestId("argument-menu").boundingBox();
+			expect(menu?.y ?? -1).toBeGreaterThanOrEqual(chat?.y ?? 0);
+			expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(
+				(chat?.y ?? 0) + (chat?.height ?? 0) + 1,
+			);
+			const hit = await option.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+				return top !== null && element.contains(top);
+			});
+			expect(hit).toBe(true);
+			await option.click();
+			await expectComposerText(input, `${COMMAND}${PR_URL(42)} `);
+		} finally {
+			origin.dispose();
+		}
+	});
 
 test("a signed-out gh offers Retry, and an empty listing says there are no open pull requests", async ({
 	page,

@@ -18,9 +18,9 @@ import type { ComposerChip } from "@/store";
 import { composerChunksPlugin } from "./composerChunks";
 import { type CodeTokenDeps, composerCodeTokensPlugin } from "./composerCodeTokens";
 import { composerContextPlugin } from "./composerContext";
-import { editDraft } from "./composerDraft";
 import { composerMarkdownPlugin } from "./composerMarkdown";
 import type { ComposerMathDeps } from "./composerMath";
+import { composerNativeSelectionPlugin } from "./composerNativeSelection";
 import { composerPastePlugin, offerPaste, type PasteConvert } from "./composerPaste";
 import {
 	COMPOSER_CELL,
@@ -35,7 +35,7 @@ import {
 	isComposerChip,
 	isTableTextblock,
 	readComposerDoc,
-	replaceComposerDraft,
+	replaceComposerRange,
 	replaceComposerSource,
 	selectionWithinTextblock,
 	toDocPos,
@@ -478,14 +478,13 @@ export function moveDraggedText(view: ComposerViewLike, at: number): boolean {
 		.filter((chip) => chip.from >= from && chip.to <= to)
 		.map((chip) => ({ kind: chip.kind, from: chip.from + shift, to: chip.to + shift }));
 	const grid = liveGridReplace(state, selection.from, selection.to, "");
-	const removed = grid ?? replaceComposerDraft(state.tr, editDraft(draft, from, to, ""));
+	const removed = grid ?? replaceComposerRange(state.tr, from, to, "");
 	const target = grid
 		? toTextOffset(grid.doc, grid.mapping.map(at))
 		: drop > to
 			? drop - text.length
 			: drop;
-	const next = editDraft(readComposerDoc(removed.doc), target, target, prefix + text, chips);
-	const tr = replaceComposerDraft(removed, next);
+	const tr = replaceComposerRange(removed, target, target, prefix + text, chips);
 	const start = target + prefix.length;
 	tr.setSelection(
 		TextSelection.create(tr.doc, toDocPos(tr.doc, start), toDocPos(tr.doc, start + text.length)),
@@ -698,6 +697,7 @@ export function composerPlugins(
 			},
 		}),
 		insertionAfterBreakPlugin(),
+		composerNativeSelectionPlugin(),
 		composerStructurePlugin(),
 		composerPresentationPlugin(),
 		composerMarkdownPlugin(math),

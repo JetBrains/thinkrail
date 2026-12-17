@@ -71,7 +71,7 @@ export const OUTPUT_LIMIT = 512_000;
 const LIMITS: PasteLimits = { cells: TABLE_CELL_LIMIT, output: OUTPUT_LIMIT };
 
 class OverBudget extends Error {}
-class RowSpan extends Error {}
+class UnsupportedSpan extends Error {}
 
 const PLAIN: Marks = {
 	strong: false,
@@ -452,8 +452,12 @@ function cellsOf(row: HtmlElement): HtmlElement[] {
 	);
 }
 
+const COLUMN_SPAN_LIMIT = 64;
+
 function spanOf(cell: HtmlElement): number {
-	return Math.max(1, Math.min(64, Number.parseInt(attribute(cell, "colspan") ?? "1", 10) || 1));
+	const span = Math.max(1, Number.parseInt(attribute(cell, "colspan") ?? "1", 10) || 1);
+	if (span > COLUMN_SPAN_LIMIT) throw new UnsupportedSpan();
+	return span;
 }
 
 function spansRows(cell: HtmlElement): boolean {
@@ -463,7 +467,7 @@ function spansRows(cell: HtmlElement): boolean {
 
 function tableOf(element: HtmlElement, marks: Marks, budget: Budget): Table | null {
 	const cells = rowsOf(element).map(cellsOf);
-	if (cells.some((row) => row.some(spansRows))) throw new RowSpan();
+	if (cells.some((row) => row.some(spansRows))) throw new UnsupportedSpan();
 	let width = 0;
 	for (const row of cells)
 		width = Math.max(

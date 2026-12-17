@@ -517,7 +517,12 @@ test("an edit given by its range updates the slots there, wherever the caret is"
 	const before = begun.value;
 	const tag = before.indexOf("js");
 	const language = `${before.slice(0, tag)}text${before.slice(tag + 2)}`;
-	const relabeled = applyTemplateSlotEdit(before, language, { start: tag, end: tag + 4 }, session);
+	const relabeled = applyTemplateSlotEdit(
+		before,
+		language,
+		[{ start: tag, removed: 2, inserted: 4 }],
+		session,
+	);
 	expect(relabeled?.slots.map(({ start, end, edited }) => [start, end, edited])).toEqual([
 		[6, 12, undefined],
 		[language.lastIndexOf("⟨name⟩"), language.lastIndexOf("⟨name⟩") + 6, undefined],
@@ -525,13 +530,23 @@ test("an edit given by its range updates the slots there, wherever the caret is"
 	if (!relabeled) return;
 	const box = language.indexOf("[ ]") + 1;
 	const toggled = `${language.slice(0, box)}x${language.slice(box + 1)}`;
-	const checked = applyTemplateSlotEdit(language, toggled, { start: box, end: box + 1 }, relabeled);
+	const checked = applyTemplateSlotEdit(
+		language,
+		toggled,
+		[{ start: box, removed: 1, inserted: 1 }],
+		relabeled,
+	);
 	expect(checked?.slots).toEqual(relabeled.slots);
 	expect(finalizeTemplateSlotSession(toggled, checked ?? null)).toBe(
 		"Check here\n```text\nlog(1)\n```\n- [x] keep\nPlease review .",
 	);
 	const typed = `${toggled.slice(0, 6)}Widget${toggled.slice(12)}`;
-	const filled = applyTemplateSlotEdit(toggled, typed, { start: 6, end: 12 }, checked ?? relabeled);
+	const filled = applyTemplateSlotEdit(
+		toggled,
+		typed,
+		[{ start: 6, removed: 6, inserted: 6 }],
+		checked ?? relabeled,
+	);
 	expect(filled?.slots[0]).toMatchObject({ start: 6, end: 12, filled: true, edited: true });
 	expect(finalizeTemplateSlotSession(typed, filled ?? null)).toBe(
 		"Check Widget here\n```text\nlog(1)\n```\n- [x] keep\nPlease review Widget.",
@@ -543,9 +558,45 @@ test("an edit range typed at the active slot's end grows the slot, even where th
 	const session = begun.session;
 	if (!session) throw new Error("no session");
 	const typed = `${begun.value.slice(0, 7)}o${begun.value.slice(7)}`;
-	const grown = applyTemplateSlotEdit(begun.value, typed, { start: 7, end: 8 }, session);
+	const grown = applyTemplateSlotEdit(
+		begun.value,
+		typed,
+		[{ start: 7, removed: 0, inserted: 1 }],
+		session,
+	);
 	expect(grown?.slots[0]).toMatchObject({ start: 4, end: 8, edited: true });
-	expect(applyTemplateSlotEdit(begun.value, typed, { start: -1, end: 8 }, session)).toEqual(
-		applyTemplateSlotEdit(begun.value, typed, 8, session),
+	expect(
+		applyTemplateSlotEdit(begun.value, typed, [{ start: 7, removed: 1, inserted: 1 }], session),
+	).toEqual(applyTemplateSlotEdit(begun.value, typed, 8, session));
+});
+
+test("separate edits of one change map in order, and only a lone insertion at the active slot's end grows it", () => {
+	const begun = beginTemplateSlotSession(
+		parseTemplateSlots("Rename $1 and update every $1 reference.", "[name]"),
+	);
+	if (!begun.session) throw new Error("no session");
+	const value = begun.value.replace("⟨name⟩", "Widget");
+	const session = applyTemplateSlotEdit(begun.value, value, 13, begun.session);
+	if (!session) throw new Error("no session");
+	expect(session.slots[0]).toMatchObject({ start: 7, end: 13, edited: true });
+	const wrapped = `**${value.slice(0, 13)}**${value.slice(13)}`;
+	const wrap = [
+		{ start: 13, removed: 0, inserted: 2 },
+		{ start: 0, removed: 0, inserted: 2 },
+	];
+	const kept = applyTemplateSlotEdit(value, wrapped, wrap, session);
+	expect(kept?.slots.map(({ start, end }) => wrapped.slice(start, end))).toEqual([
+		"Widget",
+		"⟨name⟩",
+	]);
+	expect(finalizeTemplateSlotSession(wrapped, kept ?? null)).toBe(
+		"**Rename Widget** and update every Widget reference.",
+	);
+	const unwrap = [
+		{ start: 15, removed: 2, inserted: 0 },
+		{ start: 0, removed: 2, inserted: 0 },
+	];
+	expect(applyTemplateSlotEdit(wrapped, value, unwrap, kept ?? session)?.slots).toEqual(
+		session.slots,
 	);
 });

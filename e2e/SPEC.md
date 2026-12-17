@@ -849,7 +849,9 @@ no wait for a fence's `data-code-token` decorations, though the bare-paragraph s
 composer-authoring scenario forces that order: an init script holds the highlighter worker's token replies
 and delivers them inside a native arrow key's `selectionchange`, from a listener registered before
 ProseMirror's. A second releases one reply while the field is blurred, so its redraw moves the DOM caret,
-and the other as the field regains focus, which must keep ProseMirror's caret.
+and the other as the field regains focus, which must keep ProseMirror's caret. The deferred Markdown parse
+is forced the same way: while armed, an init script holds the page's zero-delay timers (the parse is one)
+from a folded line's reveal until the arrow key's `selectionchange`.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,

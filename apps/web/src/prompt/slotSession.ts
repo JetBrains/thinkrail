@@ -219,19 +219,14 @@ export interface TemplateSlotSessionTransition {
 	selection: { start: number; end: number };
 }
 
-function diffValues(
-	oldValue: string,
-	newValue: string,
-	edit: number | { start: number; end: number },
-): { editStart: number; removedLen: number; insertedLen: number } {
-	if (typeof edit !== "number") {
-		const tail = newValue.length - edit.end;
-		const removedLen = oldValue.length - tail - edit.start;
-		if (edit.start >= 0 && edit.start <= edit.end && tail >= 0 && removedLen >= 0)
-			return { editStart: edit.start, removedLen, insertedLen: edit.end - edit.start };
-		return diffValues(oldValue, newValue, edit.end);
-	}
-	const maxPrefix = Math.min(edit, oldValue.length, newValue.length);
+export interface TemplateTextEdit {
+	start: number;
+	removed: number;
+	inserted: number;
+}
+
+function diffValues(oldValue: string, newValue: string, caret: number): TemplateTextEdit {
+	const maxPrefix = Math.min(caret, oldValue.length, newValue.length);
 	let prefix = 0;
 	while (prefix < maxPrefix && oldValue[prefix] === newValue[prefix]) prefix++;
 
@@ -245,10 +240,26 @@ function diffValues(
 	}
 
 	return {
-		editStart: prefix,
-		removedLen: oldValue.length - prefix - suffix,
-		insertedLen: newValue.length - prefix - suffix,
+		start: prefix,
+		removed: oldValue.length - prefix - suffix,
+		inserted: newValue.length - prefix - suffix,
 	};
+}
+
+function editsOf(
+	oldValue: string,
+	newValue: string,
+	edit: number | readonly TemplateTextEdit[],
+): readonly TemplateTextEdit[] {
+	if (typeof edit === "number") return [diffValues(oldValue, newValue, edit)];
+	let length = oldValue.length;
+	for (const { start, removed, inserted } of edit) {
+		if (start < 0 || removed < 0 || inserted < 0 || start + removed > length) length = -1;
+		else length += inserted - removed;
+	}
+	const last = edit.at(-1);
+	if (last && length === newValue.length) return edit;
+	return [diffValues(oldValue, newValue, last ? last.start + last.inserted : newValue.length)];
 }
 
 function touches(slot: TemplateSlot, editStart: number, editEnd: number): boolean {
@@ -266,34 +277,40 @@ export function beginTemplateSlotSession(parsed: ParsedTemplate): TemplateSlotSe
 	};
 }
 
-export function applyTemplateSlotEdit(
-	oldValue: string,
-	newValue: string,
-	edit: number | { start: number; end: number },
-	session: TemplateSlotSessionState,
-): TemplateSlotSessionState | null {
-	const { editStart, removedLen, insertedLen } = diffValues(oldValue, newValue, edit);
-	if (editStart === 0 && removedLen === oldValue.length) return null;
-
-	const editEnd = editStart + removedLen;
-	const active = session.slots[session.activeIndex];
-	const growing =
-		removedLen === 0 && insertedLen > 0 && active !== undefined && active.end === editStart;
-	const slots = shiftSlots(session.slots, editStart, removedLen, insertedLen).map((slot, index) => {
+function editSlots(
+	slots: TemplateSlot[],
+	activeIndex: number,
+	{ start, removed, inserted }: TemplateTextEdit,
+	typing: boolean,
+): TemplateSlot[] {
+	const end = start + removed;
+	const growing = typing && removed === 0 && inserted > 0 && slots[activeIndex]?.end === start;
+	return shiftSlots(slots, start, removed, inserted).map((slot, index) => {
 		const grown =
-			growing && index === session.activeIndex
-				? {
-						...slot,
-						end: slot.end + insertedLen,
-						filled: true,
-						edited: true,
-					}
+			growing && index === activeIndex
+				? { ...slot, end: slot.end + inserted, filled: true, edited: true }
 				: slot;
-		const original = session.slots[index];
-		return original && touches(original, editStart, editEnd)
+		const original = slots[index];
+		return original && touches(original, start, end)
 			? { ...grown, filled: true, edited: true }
 			: grown;
 	});
+}
+
+export function applyTemplateSlotEdit(
+	oldValue: string,
+	newValue: string,
+	edit: number | readonly TemplateTextEdit[],
+	session: TemplateSlotSessionState,
+): TemplateSlotSessionState | null {
+	const edits = editsOf(oldValue, newValue, edit);
+	let length = oldValue.length;
+	let slots = session.slots;
+	for (const each of edits) {
+		if (each.start === 0 && each.removed === length) return null;
+		slots = editSlots(slots, session.activeIndex, each, edits.length === 1);
+		length += each.inserted - each.removed;
+	}
 	return { ...session, slots };
 }
 

@@ -656,6 +656,23 @@ test("the gap below a final table survives modifier keys: a paste under a held m
 	expect(await sourceOf(input)).toBe(source);
 });
 
+test("a header-only final table steps from its last header cell to the gap with Right and Down, past its hidden delimiter row", async ({
+	page,
+}) => {
+	const source = "| x | y |\n|---|---|";
+	const input = await pasteTable(page, source);
+	const gap = input.locator("[data-composer-gap]");
+	await expect(gap).toBeVisible();
+	for (const key of ["ArrowRight", "ArrowDown"]) {
+		await page.keyboard.press("ArrowLeft");
+		await expect(gap).toHaveCount(0);
+		await page.keyboard.press(key);
+		await expect(gap).toBeVisible();
+	}
+	await page.keyboard.type("v");
+	await expect.poll(() => sourceOf(input)).toBe(`${source}\n\nv`);
+});
+
 test("text dropped below a final table starts a paragraph instead of joining its last row, even one without outer pipes", async ({
 	page,
 }) => {
@@ -1277,6 +1294,73 @@ test("a token reply published between a native caret move and its selectionchang
 	await page.keyboard.press("Shift+ArrowLeft");
 	await page.keyboard.type("v");
 	await expect.poll(() => copy(input)).toBe(extended.replace(/note$/, "nov"));
+});
+
+function holdDeferredWork() {
+	const hold = { on: false, key: "", held: [] as (() => void)[] };
+	Object.assign(window, { deferredHold: hold });
+	const schedule = window.setTimeout.bind(window);
+	Object.assign(window, {
+		setTimeout(run: TimerHandler, delay?: number, ...rest: unknown[]) {
+			if (!hold.on || (delay ?? 0) > 0 || typeof run !== "function")
+				return schedule(run, delay, ...rest);
+			hold.held.push(() => run(...rest));
+			return 0;
+		},
+	});
+	const caret = () => {
+		const selection = document.getSelection();
+		return selection
+			? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
+			: [];
+	};
+	let before: unknown[] | null = null;
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.isTrusted && hold.key === event.key) before = caret();
+		},
+		true,
+	);
+	document.addEventListener("selectionchange", () => {
+		const moved = caret();
+		if (!before || moved.every((part, index) => part === before?.[index])) return;
+		before = null;
+		hold.on = false;
+		for (const deliver of hold.held.splice(0)) deliver();
+	});
+}
+
+test("a deferred Markdown parse released between a native caret move and its selectionchange keeps the moved caret", async ({
+	page,
+}) => {
+	await page.addInitScript(holdDeferredWork);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const line = `**bold** ${"long line ".repeat(120)}note`;
+	await paste(input, line);
+	await expect(input.locator('[data-composer-chip="paste"]')).toHaveCount(1);
+	await input.evaluate(() => {
+		Object.assign((window as unknown as { deferredHold: object }).deferredHold, {
+			on: true,
+			key: "ArrowLeft",
+		});
+	});
+	await input.press("F2");
+	await expect(input.locator("[data-composer-chip]")).toHaveCount(0);
+	await expect
+		.poll(() =>
+			input.evaluate(
+				() => (window as unknown as { deferredHold: { held: unknown[] } }).deferredHold.held.length,
+			),
+		)
+		.toBeGreaterThan(0);
+	await expect(input.locator('[data-markdown="strong"]')).toHaveCount(0);
+	await page.keyboard.press("ArrowLeft");
+	await expect.poll(() => markdownText(input, "strong")).toBe("**bold**");
+	await page.keyboard.type("v");
+	await expect.poll(() => copy(input)).toBe(line.replace(/note$/, "notve"));
 });
 
 test("a token reply published as the field regains focus keeps its caret, not one a redraw moved while it was blurred", async ({
@@ -3198,6 +3282,98 @@ test("an accepted send returns the expanded field to its normal height so the re
 	await expect(composer).toHaveAttribute("data-maximized", "false");
 	await expect(page.getByTestId("composer-expand")).toHaveAttribute("aria-pressed", "false");
 });
+
+async function expectClickableInChat(page: Page, target: Locator): Promise<void> {
+	await expect(target).toBeVisible();
+	const chat = await page.getByTestId("chat-view").boundingBox();
+	const box = await target.boundingBox();
+	if (!chat || !box) throw new Error("no layout box");
+	expect(box.y).toBeGreaterThanOrEqual(chat.y);
+	expect(box.y + box.height).toBeLessThanOrEqual(chat.y + chat.height + 1);
+	const hit = await target.evaluate((element) => {
+		const rect = element.getBoundingClientRect();
+		const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+		return top !== null && element.contains(top);
+	});
+	expect(hit).toBe(true);
+}
+
+function caretClearOf(overlay: Locator): Promise<boolean> {
+	return overlay.evaluate((element) => {
+		const caret = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+		const box = element.getBoundingClientRect();
+		return !!caret && (caret.bottom <= box.top || caret.top >= box.bottom);
+	});
+}
+
+for (const order of ["oldest first", "newest first"] as const)
+	test(`in ${order} order the expanded field opens its menus and bars inside the chat, where they take clicks at wide and narrow widths and leave the caret free`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		if (order === "newest first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.focus();
+		await page.getByTestId("composer-expand").click();
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+		for (const width of [1280, 390]) {
+			await page.setViewportSize({ width, height: 720 });
+			await clearDraft(page, input);
+			await page.keyboard.type("/rena");
+			const command = page.locator('[data-testid="slash-command"][data-source="prompt"]').first();
+			await expectClickableInChat(page, command);
+			expect(await caretClearOf(page.getByTestId("slash-menu"))).toBe(true);
+			await command.click();
+			const hint = page.getByTestId("slot-hint");
+			await expect(hint).toContainText("slot 1/2");
+			await expectClickableInChat(page, hint);
+			await hint.click();
+			await expect(hint).toContainText("slot 2/2");
+			await input.press("Escape");
+			await expect(hint).toHaveCount(0);
+
+			await clearDraft(page, input);
+			await page.keyboard.type("Check @READ");
+			const mention = page.getByTestId("mention-item").first();
+			await expect(mention).toContainText("README.md");
+			await expectClickableInChat(page, mention);
+			expect(await caretClearOf(page.getByTestId("mention-menu"))).toBe(true);
+			await mention.click();
+			await page.keyboard.type("now");
+			await expect.poll(() => copy(input)).toBe("Check @README.md now");
+
+			await clearDraft(page, input);
+			const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+			await paste(input, `${table}\n\nafter text`);
+			await cell(input, 3).click();
+			const below = page.getByTestId("composer-table-row-below");
+			await expectClickableInChat(page, below);
+			expect(await caretClearOf(page.getByTestId("composer-table-bar"))).toBe(true);
+			await below.click();
+			await page.keyboard.type("x");
+			await expect.poll(() => cellTexts(input)).toHaveLength(6);
+			expect((await cellTexts(input)).at(-1)?.trim()).toBe("x");
+
+			const source = await copy(input);
+			const after = await input.evaluate((field) => {
+				const walker = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
+				let text = "";
+				for (let node = walker.nextNode(); node; node = walker.nextNode())
+					if (!node.parentElement?.closest('[contenteditable="false"]')) text += node.textContent;
+				return text.indexOf("after");
+			});
+			await setComposerSelection(input, after, after + 5);
+			const bold = page.getByTestId("composer-format-strong");
+			await expectClickableInChat(page, bold);
+			await bold.click();
+			await expect.poll(() => copy(input)).toBe(source.replace("after", "**after**"));
+			await expect(input).toBeFocused();
+		}
+	});
 
 test("the agent preview takes focus, scrolls by keyboard, stays open when expanded, and Escape returns the exact selection", async ({
 	page,

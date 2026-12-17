@@ -738,6 +738,24 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
 	});
 
+	test("bolding a selection that ends with a filled slot keeps the slot enclosed, so the send mirrors exactly its value", async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await pickRename(page, input);
+		await page.keyboard.type("Widget");
+		await expectComposerText(input, /^Rename Widget and update every ⟨name⟩ reference\.\s*$/);
+		await setComposerSelection(input, 0, "Rename Widget".length);
+		await input.press("ControlOrMeta+Shift+b");
+		await expectComposerText(
+			input,
+			/^\*\*Rename Widget\*\* and update every ⟨name⟩ reference\.\s*$/,
+		);
+		await page.getByTestId("chat-send").click();
+		await expectPromptSent(page, "**Rename Widget** and update every Widget reference.");
+	});
+
 	test("differing per-occurrence defaults stay independent through Tab and a direct Send (no edit)", async ({
 		page,
 	}) => {

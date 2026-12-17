@@ -30,6 +30,7 @@ import {
 import { COMPOSER_STRUCTURE } from "./composerHistory";
 import { toggleComposerTask } from "./composerList";
 import { type ComposerMathDeps, composerMath } from "./composerMath";
+import { dispatchWithNativeSelection } from "./composerNativeSelection";
 import { chipText, isComposerChip, readComposerDoc, toDocPos } from "./composerSource";
 import { awaitingStructure, isLiveMarkdown, landsClick, revealRange } from "./composerStructure";
 
@@ -1068,8 +1069,8 @@ export function composerMarkdownPlugin(
 						parser.parse(source);
 						units += source.length;
 					}
-					view.dispatch(tr.setMeta(markdownKey, "parsed"));
-				} else if (refresh) view.dispatch(tr.setMeta(markdownKey, "math"));
+					dispatchWithNativeSelection(view, tr.setMeta(markdownKey, "parsed"));
+				} else if (refresh) dispatchWithNativeSelection(view, tr.setMeta(markdownKey, "math"));
 				refresh = false;
 			};
 			const schedule = () => {

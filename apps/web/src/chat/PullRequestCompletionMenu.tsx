@@ -548,17 +548,20 @@ export function PullRequestCompletionContent({
 /** The pull-request candidates of a `/<command> <argument>` prompt, opened beside `anchor` (above by default). */
 export function PullRequestCompletionMenu({
 	anchor,
+	boundary = null,
 	side = "top",
 	className,
 	...content
 }: PullRequestCompletionProps & {
 	anchor: RefObject<HTMLElement | null>;
+	boundary?: Element | null;
 	side?: "top" | "bottom";
 	className?: string;
 }) {
 	return (
 		<ArgumentCompletionMenu
 			anchor={anchor}
+			boundary={boundary}
 			side={side}
 			container={content.container ?? null}
 			{...(className ? { className } : {})}

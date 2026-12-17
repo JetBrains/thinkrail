@@ -3,7 +3,7 @@ import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Step, StepResult } from "@tiptap/pm/transform";
-import { composerSourceEdit, toTextOffset } from "./composerSource";
+import { composerSourceEdits, toTextOffset } from "./composerSource";
 
 export const COMPOSER_SYNC = "composerSync";
 export const COMPOSER_STRUCTURE = "composerStructure";
@@ -64,38 +64,33 @@ export function withComposerMeta<M>(state: EditorState, tr: Transaction, meta: M
 	return step ? tr.step(step) : tr;
 }
 
-interface ComposerChange {
+export interface ComposerSourceChange {
 	start: number;
-	end: number;
+	removed: number;
+	inserted: number;
 }
 
 type MetaEdit<M> = (
 	meta: NonNullable<M>,
 	before: PMNode,
 	after: PMNode,
-	changed: ComposerChange,
+	changed: readonly ComposerSourceChange[] | number,
 ) => M;
 
 export function isMetaOnly(tr: Transaction): boolean {
 	return tr.steps.length > 0 && tr.steps.every((step) => step instanceof MetaStep);
 }
 
-function changedSource(edits: readonly Transaction[], after: EditorState): ComposerChange {
-	let range: ComposerChange | null = null;
-	for (const tr of edits) {
-		const edit = tr.docChanged ? composerSourceEdit(tr) : null;
-		if (!edit) continue;
-		const { from, to, length } = edit;
-		range = range
-			? {
-					start: Math.min(range.start, from),
-					end: range.end >= to ? range.end + length - (to - from) : from + length,
-				}
-			: { start: from, end: from + length };
-	}
-	if (range) return range;
-	const caret = toTextOffset(after.doc, after.selection.from);
-	return { start: caret, end: caret };
+function changedSource(
+	edits: readonly Transaction[],
+	after: EditorState,
+): readonly ComposerSourceChange[] | number {
+	const changes: ComposerSourceChange[] = [];
+	for (const tr of edits)
+		if (tr.docChanged)
+			for (const { from, to, length } of composerSourceEdits(tr))
+				changes.push({ start: from, removed: to - from, inserted: length });
+	return changes.length ? changes : toTextOffset(after.doc, after.selection.from);
 }
 
 export function composerMetaPlugin<M>(edit: MetaEdit<M>): Plugin {

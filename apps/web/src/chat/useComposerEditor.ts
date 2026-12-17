@@ -31,6 +31,7 @@ import {
 import {
 	COMPOSER_STRUCTURE,
 	COMPOSER_SYNC,
+	type ComposerSourceChange,
 	composerMeta,
 	composerMetaHistory,
 	withComposerMeta,
@@ -81,7 +82,7 @@ interface EditorProps<M> {
 		meta: NonNullable<M>,
 		before: ComposerDraft,
 		after: ComposerDraft,
-		changed: { start: number; end: number },
+		changed: readonly ComposerSourceChange[] | number,
 	) => M;
 	attributes: Record<string, string>;
 	highlights: readonly ComposerHighlight[];
@@ -130,23 +131,46 @@ function sameRange(a: TextRange | null, b: TextRange | null): boolean {
 
 const BAR_GAP = 4;
 
+const clamp = (value: number, low: number, high: number) =>
+	Math.min(Math.max(value, low), Math.max(low, high));
+
+function selectionLine(view: EditorView) {
+	const { from, to } = view.state.selection;
+	const field = view.dom.getBoundingClientRect();
+	const start = view.coordsAtPos(from, 1);
+	const end = view.coordsAtPos(to, -1);
+	return {
+		left: start.left,
+		top: clamp(start.top, field.top, field.bottom),
+		bottom: clamp(end.bottom, field.top, field.bottom),
+	};
+}
+
 function placeFormatBar(bar: HTMLElement, view: EditorView): void {
 	const frame = bar.offsetParent;
 	if (!(frame instanceof HTMLElement)) return;
-	const clamp = (value: number, low: number, high: number) =>
-		Math.min(Math.max(value, low), Math.max(low, high));
-	const { from, to } = view.state.selection;
-	const field = view.dom.getBoundingClientRect();
 	const origin = frame.getBoundingClientRect();
-	const start = view.coordsAtPos(from, 1);
-	const end = view.coordsAtPos(to, -1);
-	const top = clamp(start.top, field.top, field.bottom);
-	const bottom = clamp(end.bottom, field.top, field.bottom);
+	const { left, top, bottom } = selectionLine(view);
 	const above = top - BAR_GAP - bar.offsetHeight;
-	const y = above >= 0 ? above : bottom + BAR_GAP;
-	const x = clamp(start.left, origin.left, origin.right - bar.offsetWidth);
+	const floor = frame.dataset.maximized === "true" ? origin.top : 0;
+	const y = above >= floor ? above : bottom + BAR_GAP;
+	const x = clamp(left, origin.left, origin.right - bar.offsetWidth);
 	bar.style.top = `${y - origin.top}px`;
 	bar.style.left = `${x - origin.left}px`;
+}
+
+function placeOverlay(overlay: HTMLElement, view: EditorView): void {
+	const frame = overlay.offsetParent;
+	if (!(frame instanceof HTMLElement)) return;
+	const { style } = overlay;
+	const bounds = frame.getBoundingClientRect();
+	const { top, bottom } = selectionLine(view);
+	const above = top - bounds.top - 2 * BAR_GAP;
+	const below = bounds.bottom - bottom - 2 * BAR_GAP;
+	const up = above > below;
+	style.top = up ? "" : `${bottom + BAR_GAP - bounds.top}px`;
+	style.bottom = up ? `${bounds.bottom - top + BAR_GAP}px` : "";
+	style.maxHeight = `${Math.max(0, up ? above : below)}px`;
 }
 
 function samePaste(a: ComposerPasteState | null, b: ComposerPasteState | null): boolean {
@@ -207,16 +231,31 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 	const [paste, setPaste] = useState<ComposerPasteState | null>(null);
 	const kept = useRef(false);
 	const formatBar = useRef<HTMLElement | null>(null);
-	const placeFormat = useCallback(() => {
+	const overlay = useRef<{ element: HTMLElement; frame: ResizeObserver } | null>(null);
+	const placeOverlays = useCallback(() => {
 		const view = instance.current?.view;
-		if (formatBar.current && view && !view.isDestroyed) placeFormatBar(formatBar.current, view);
+		if (!view || view.isDestroyed) return;
+		if (formatBar.current) placeFormatBar(formatBar.current, view);
+		if (overlay.current) placeOverlay(overlay.current.element, view);
 	}, []);
 	const formatAnchor = useCallback(
 		(element: HTMLElement | null) => {
 			formatBar.current = element;
-			placeFormat();
+			placeOverlays();
 		},
-		[placeFormat],
+		[placeOverlays],
+	);
+	const overlayAnchor = useCallback(
+		(element: HTMLElement | null) => {
+			overlay.current?.frame.disconnect();
+			overlay.current = null;
+			const frame = element?.offsetParent;
+			if (!element || !frame) return;
+			overlay.current = { element, frame: new ResizeObserver(placeOverlays) };
+			overlay.current.frame.observe(frame);
+			placeOverlays();
+		},
+		[placeOverlays],
 	);
 	const syncFocus = useCallback(
 		(view: EditorView) => {
@@ -240,9 +279,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 					? { code: offer.code !== null, markdown: offer.markdown !== null }
 					: null;
 			setPaste((previous) => (samePaste(previous, nextPaste) ? previous : nextPaste));
-			placeFormat();
+			placeOverlays();
 		},
-		[placeFormat],
+		[placeOverlays],
 	);
 
 	useLayoutEffect(() => {
@@ -329,9 +368,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		instance.current = editor;
 		field.current = editor.view.dom;
 		syncFocus(editor.view);
-		const resized = new ResizeObserver(placeFormat);
+		const resized = new ResizeObserver(placeOverlays);
 		resized.observe(editor.view.dom);
-		editor.view.dom.addEventListener("scroll", placeFormat, { passive: true });
+		editor.view.dom.addEventListener("scroll", placeOverlays, { passive: true });
 		const unregister = registerDictationEditor(editor.view.dom, () => {
 			const { selection, doc } = editor.state;
 			const draft = readComposerDoc(doc);
@@ -360,7 +399,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		return () => {
 			unregister();
 			resized.disconnect();
-			editor.view.dom.removeEventListener("scroll", placeFormat);
+			editor.view.dom.removeEventListener("scroll", placeOverlays);
 			field.current = null;
 			instance.current = null;
 			editor.destroy();
@@ -524,6 +563,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		format,
 		formatAction,
 		formatAnchor,
+		overlayAnchor,
 		paste,
 		pasteAction,
 		pasteDismiss,

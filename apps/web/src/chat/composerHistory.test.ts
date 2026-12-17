@@ -10,15 +10,19 @@ import {
 	type TemplateSlotSessionState,
 } from "@/prompt";
 import { composerCodeAction, composerCodeInfos } from "./composerCode";
+import { runLiveKey } from "./composerContext";
 import {
 	composerExtensions,
 	composerKeyBindings,
 	composerPlugins,
+	moveDraggedText,
 	pasteComposerText,
 } from "./composerDocument";
 import { editDraft, finalizeDraft } from "./composerDraft";
+import { formatComposer } from "./composerFormat";
 import {
 	COMPOSER_SYNC,
+	type ComposerSourceChange,
 	composerMeta,
 	composerMetaHistory,
 	composerMetaPlugin,
@@ -254,12 +258,12 @@ describe("composer metadata history", () => {
 		if (!block) throw new Error("no live code block");
 		dispatch(composerCodeAction(state, block.pos, { kind: "language", language: "text" }));
 		const tag = source.indexOf("js");
-		expect(changes).toEqual([{ start: tag, end: tag + 4 }]);
+		expect(changes).toEqual([[{ start: tag, removed: 2, inserted: 4 }]]);
 		const relabeled = readComposerDoc(state.doc).text;
 		const box = relabeled.indexOf("[ ]") + 1;
 		dispatch(toggleComposerTask(state, toDocPos(state.doc, box - 1)));
 		expect(readComposerDoc(state.doc).text).toBe(relabeled.replace("[ ]", "[x]"));
-		expect(changes.at(-1)).toEqual({ start: box, end: box + 1 });
+		expect(changes.at(-1)).toEqual([{ start: box, removed: 1, inserted: 1 }]);
 		expect(toTextOffset(state.doc, state.selection.from)).toBe(6);
 		expect(toTextOffset(state.doc, state.selection.to)).toBe(12);
 	});
@@ -271,7 +275,7 @@ const slotEdit = (
 	session: TemplateSlotSessionState,
 	before: PMNode,
 	after: PMNode,
-	changed: { start: number; end: number },
+	changed: readonly ComposerSourceChange[] | number,
 ): Slots => {
 	const [old, next] = [readComposerDoc(before).text, readComposerDoc(after).text];
 	return old === next ? session : applyTemplateSlotEdit(old, next, changed, session);
@@ -308,6 +312,17 @@ function slotted(template: string, hint: string, pick?: (value: string) => [numb
 			if (composerKeyBindings[name]?.(view) || name !== "Backspace") return;
 			const { from, empty } = state.selection;
 			view.dispatch(empty ? state.tr.delete(from - 1, from) : state.tr.deleteSelection());
+		},
+		select(from: number, to = from) {
+			const { doc } = state;
+			view.dispatch(
+				state.tr.setSelection(TextSelection.create(doc, toDocPos(doc, from), toDocPos(doc, to))),
+			);
+		},
+		act(tr: Transaction | null) {
+			if (!tr) throw new Error("no transaction");
+			view.dispatch(closeHistory(tr));
+			view.dispatch(closeHistory(state.tr));
 		},
 		text: () => readComposerDoc(state.doc).text,
 		slots: () => composerMeta<Slots>(state)?.slots.map(({ start, end }) => [start, end]) ?? null,
@@ -437,4 +452,120 @@ describe("template slots through structure passes and source replacements", () =
 		expect(draft.text()).toBe("Check ⟨a⟩ here\n```js\nlog(1)\n```Please review ⟨b⟩.");
 		expect(draft.send()).toBe("Check here\n```js\nlog(1)\n```Please review .");
 	});
+});
+
+describe("template slots through separate edits in one transaction", () => {
+	const RENAME = "Rename $1 and update every $1 reference.";
+	const wraps = [
+		["strong", "**Rename Widget**"],
+		["em", "*Rename Widget*"],
+		["strike", "~~Rename Widget~~"],
+		["link", "[Rename Widget]()"],
+		["code", "`Rename Widget`"],
+	] as const;
+	for (const [kind, wrapped] of wraps) {
+		test(`a ${kind} wrap and unwrap around a typed slot keep it enclosed and mirror exactly its value, through undo and redo`, () => {
+			const draft = slotted(RENAME, "[name]");
+			draft.type("Widget");
+			draft.select(0, 13);
+			draft.act(formatComposer(draft.view.state, kind));
+			const at = wrapped.indexOf("Widget");
+			expect(draft.slots()).toEqual([
+				[at, at + 6],
+				[wrapped.length + 18, wrapped.length + 24],
+			]);
+			expect(draft.send()).toBe(`${wrapped} and update every Widget reference.`);
+			undo(draft.view.state, draft.view.dispatch);
+			expect(draft.text()).toBe("Rename Widget and update every ⟨name⟩ reference.");
+			expect(draft.slots()?.[0]).toEqual([7, 13]);
+			redo(draft.view.state, draft.view.dispatch);
+			expect(draft.send()).toBe(`${wrapped} and update every Widget reference.`);
+			draft.select(at - 7, at + 6);
+			draft.act(formatComposer(draft.view.state, kind));
+			expect(draft.text()).toBe("Rename Widget and update every ⟨name⟩ reference.");
+			expect(draft.slots()?.[0]).toEqual([7, 13]);
+			expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+		});
+	}
+
+	test("a wrap exactly around the slot keeps both delimiters outside it, and the unwrap removes only them", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.type("Widget");
+		draft.select(7, 13);
+		draft.act(formatComposer(draft.view.state, "strong"));
+		expect(draft.text()).toBe("Rename **Widget** and update every ⟨name⟩ reference.");
+		expect(draft.slots()?.[0]).toEqual([9, 15]);
+		expect(draft.send()).toBe("Rename **Widget** and update every Widget reference.");
+		draft.act(formatComposer(draft.view.state, "strong"));
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+	});
+
+	test("an unwrap whose delimiters were typed inside the slot shrinks it to the remaining value", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.type("**Widget**");
+		draft.select(9, 15);
+		draft.act(formatComposer(draft.view.state, "strong"));
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+	});
+
+	test("ordinary typing at the active slot's end still grows it", () => {
+		const draft = slotted(RENAME, "[name]");
+		draft.type("Wid");
+		draft.select(10);
+		draft.type("get");
+		expect(draft.slots()?.[0]).toEqual([7, 13]);
+		expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+	});
+
+	test("text moved across an untouched marker within a line keeps that marker, so the send strips it", () => {
+		const draft = slotted("Alpha $1 omega", "[a]", () => [0, 0]);
+		const { state } = draft.view;
+		const slice = state.doc.slice(toDocPos(state.doc, 0), toDocPos(state.doc, 5));
+		const tr = state.tr.delete(toDocPos(state.doc, 0), toDocPos(state.doc, 5));
+		const end = toDocPos(tr.doc, " ⟨a⟩ omega".length);
+		draft.view.dispatch(tr.replaceRange(end, end, slice).setMeta("uiEvent", "drop"));
+		expect(draft.text()).toBe(" ⟨a⟩ omegaAlpha");
+		expect(draft.slots()).toEqual([[1, 4]]);
+		expect(draft.send()).toBe(" omegaAlpha");
+	});
+
+	test("text dragged out of a code block across an untouched marker keeps that marker, so the send strips it", () => {
+		const draft = slotted("```js\nlog(1)\n```\nKeep $1 here\nEnd.", "[a]", (v) => [
+			v.indexOf("log"),
+			v.indexOf("log") + 6,
+		]);
+		const { doc } = draft.view.state;
+		expect(moveDraggedText(draft.view, toDocPos(doc, draft.text().length))).toBe(true);
+		expect(draft.text()).toBe("```js\n\n```\nKeep ⟨a⟩ here\nEnd.log(1)");
+		expect(draft.slots()).toEqual([[16, 19]]);
+		expect(draft.send()).toBe("```js\n\n```\nKeep here\nEnd.log(1)");
+	});
+
+	for (const lines of [2, 70]) {
+		test(`indenting ${lines} code lines that hold markers keeps every marker, so the send strips them`, () => {
+			const body = Array.from({ length: lines }, (_, i) =>
+				i === 0 ? "$1 first" : i === lines - 1 ? "$2 last" : `line ${i}`,
+			).join("\n");
+			const draft = slotted(`\`\`\`\n${body}\n\`\`\``, "[a] [b]", (v) => [4, v.length - 4]);
+			expect(runLiveKey(draft.view, "Tab")).toBe(true);
+			const indented = body
+				.replace("$1", "⟨a⟩")
+				.replace("$2", "⟨b⟩")
+				.split("\n")
+				.map((line) => `  ${line}`)
+				.join("\n");
+			expect(draft.text()).toBe(`\`\`\`\n${indented}\n\`\`\``);
+			const a = draft.text().indexOf("⟨a⟩");
+			const b = draft.text().indexOf("⟨b⟩");
+			expect(draft.slots()).toEqual([
+				[a, a + 3],
+				[b, b + 3],
+			]);
+			expect(draft.send()).toBe(
+				`\`\`\`\n${indented.replace("⟨a⟩ ", "").replace("⟨b⟩ ", "")}\n\`\`\``,
+			);
+		});
+	}
 });

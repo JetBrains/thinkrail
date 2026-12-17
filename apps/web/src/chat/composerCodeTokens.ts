@@ -1,11 +1,5 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
-import {
-	type EditorState,
-	Plugin,
-	PluginKey,
-	TextSelection,
-	type Transaction,
-} from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import {
 	CODE_TOKEN_MAX_CHARS,
@@ -13,6 +7,7 @@ import {
 	highlightTokens,
 	releaseHighlight,
 } from "@/lib/highlightCode";
+import { dispatchWithNativeSelection } from "./composerNativeSelection";
 import { liveCodeBlocks } from "./composerSource";
 
 export interface CodeTokenDeps {
@@ -42,7 +37,6 @@ interface Publication {
 
 const tokensKey = new PluginKey<DecorationSet>("composerCodeTokens");
 const settlers = new WeakMap<EditorView, () => void>();
-const syncedRanges = new WeakMap<EditorView, NativeRange>();
 const bodies = new WeakMap<PMNode, readonly TokenBody[]>();
 let views = 0;
 
@@ -60,35 +54,6 @@ function tokenBodies(doc: PMNode): readonly TokenBody[] {
 	});
 	bodies.set(doc, found);
 	return found;
-}
-
-type NativeView = Pick<EditorView, "dom" | "hasFocus" | "posAtDOM">;
-type NativeRange = readonly [Node | null, number, Node | null, number];
-
-export function nativeRange(view: NativeView): NativeRange | undefined {
-	const native = view.hasFocus() ? view.dom.ownerDocument.getSelection() : null;
-	return native
-		? [native.anchorNode, native.anchorOffset, native.focusNode, native.focusOffset]
-		: undefined;
-}
-
-export function withNativeSelection(
-	view: NativeView,
-	tr: Transaction,
-	synced: NativeRange | undefined,
-): Transaction {
-	const native = nativeRange(view);
-	if (!synced || !native || native.every((part, index) => part === synced[index])) return tr;
-	const [anchorNode, anchorOffset, focusNode, focusOffset] = native;
-	if (!anchorNode || !focusNode || !(tr.selection instanceof TextSelection)) return tr;
-	if (!view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return tr;
-	const anchor = view.posAtDOM(anchorNode, anchorOffset, 1);
-	const head = view.posAtDOM(focusNode, focusOffset, 1);
-	if (anchor === tr.selection.anchor && head === tr.selection.head) return tr;
-	const inline = (pos: number) => pos >= 0 && tr.doc.resolve(pos).parent.inlineContent;
-	return inline(anchor) && inline(head)
-		? tr.setSelection(TextSelection.create(tr.doc, anchor, head))
-		: tr;
 }
 
 export function codeTokenDecorations(state: EditorState): DecorationSet {
@@ -246,10 +211,6 @@ export function composerCodeTokensPlugin(
 		props: {
 			decorations: codeTokenDecorations,
 			handleDOMEvents: {
-				blur(view) {
-					syncedRanges.delete(view);
-					return false;
-				},
 				compositionend(view) {
 					const settle = settlers.get(view);
 					if (settle) setTimeout(settle, 0);
@@ -258,11 +219,6 @@ export function composerCodeTokensPlugin(
 			},
 		},
 		view(view) {
-			const record = () => {
-				const range = nativeRange(view);
-				if (range) syncedRanges.set(view, range);
-				else syncedRanges.delete(view);
-			};
 			const sync = codeTokenSync(
 				{
 					get state() {
@@ -271,22 +227,17 @@ export function composerCodeTokensPlugin(
 					get composing() {
 						return view.composing;
 					},
-					dispatch: (tr) => view.dispatch(withNativeSelection(view, tr, syncedRanges.get(view))),
+					dispatch: (tr) => dispatchWithNativeSelection(view, tr),
 				},
 				deps,
 			);
-			record();
 			settlers.set(view, () => {
 				if (!view.isDestroyed) sync.update(view, view.state);
 			});
 			return {
-				update(current, previous) {
-					record();
-					sync.update(current, previous);
-				},
+				update: (current, previous) => sync.update(current, previous),
 				destroy() {
 					settlers.delete(view);
-					syncedRanges.delete(view);
 					sync.destroy();
 				},
 			};

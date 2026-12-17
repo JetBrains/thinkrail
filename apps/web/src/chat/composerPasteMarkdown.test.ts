@@ -261,6 +261,31 @@ describe("choice", () => {
 		expect(htmlMarkdown(open)).toBeNull();
 	});
 
+	test("a column span past 64 declines the HTML, so the aligned tabular text or the literal paste stands; a zero or supported span still converts", () => {
+		const heads = (count: number) =>
+			Array.from({ length: count }, (_, index) => `<th>H${index + 1}</th>`).join("");
+		const wide = `<table><tr>${heads(66)}</tr><tr><td colspan="65">Ann</td><td>Bob</td></tr></table>`;
+		expect(htmlMarkdown(wide)).toBeNull();
+		const tsv = [
+			Array.from({ length: 66 }, (_, index) => `H${index + 1}`).join("\t"),
+			["Ann", ...Array.from({ length: 64 }, () => ""), "Bob"].join("\t"),
+		].join("\n");
+		const aligned = pasteMarkdown(request(tsv, wide));
+		expect(aligned).toMatchObject({ table: true });
+		const rows = aligned === null || aligned === "literal" ? [] : aligned.markdown.split("\n");
+		expect(rows.at(-1)?.split("|").at(-2)?.trim()).toBe("Bob");
+		expect(rows.at(-1)?.split("|")).toHaveLength(68);
+		expect(pasteMarkdown(request("H1 H2\nAnn Bob", wide))).toBeNull();
+		const full = `<table><tr>${heads(65)}</tr><tr><td colspan="64">Ann</td><td>Bob</td></tr></table>`;
+		const last = markdownOf(full)?.split("\n").at(-1)?.split("|");
+		expect(last?.[1]?.trim()).toBe("Ann");
+		expect(last?.at(-2)?.trim()).toBe("Bob");
+		expect(last).toHaveLength(67);
+		const zero =
+			'<table><tr><th>A</th><th>B</th></tr><tr><td colspan="0">x</td><td>y</td></tr></table>';
+		expect(markdownOf(zero)).toBe(md("| A | B |", "| - | - |", "| x | y |"));
+	});
+
 	test("a result says whether it starts or ends with a block, and whether that last block is a table, so the paste can be set apart from its line", () => {
 		const heading = pasteMarkdown(
 			request("Title\nBold text", "<h1>Title</h1><p><b>Bold</b> text</p>"),

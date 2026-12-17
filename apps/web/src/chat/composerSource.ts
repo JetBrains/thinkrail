@@ -452,20 +452,30 @@ function replaceDocument(tr: Transaction, next: PMNode): Transaction {
 	return tr;
 }
 
-const SOURCE_EDIT = "composerSourceEdit";
+const SOURCE_EDITS = "composerSourceEdits";
 
-interface ComposerSourceEdit {
+export interface ComposerSourceEdit {
 	from: number;
 	to: number;
 	length: number;
 }
 
+interface RecordedEdits {
+	first: number;
+	end: number;
+	edits: (() => readonly ComposerSourceEdit[]) | null;
+}
+
+function recordEdits(tr: Transaction, first: number, edits: RecordedEdits["edits"]): Transaction {
+	if (tr.steps.length === first) return tr;
+	const recorded: readonly RecordedEdits[] = tr.getMeta(SOURCE_EDITS) ?? [];
+	return tr.setMeta(SOURCE_EDITS, [...recorded, { first, end: tr.steps.length, edits }]);
+}
+
 function replaceSource(tr: Transaction, draft: ComposerDraft, edit?: ComposerSourceEdit) {
-	const recorded = edit && !tr.docChanged ? edit : true;
-	return replaceDocument(tr, composerContent(tr.doc.type.schema, draft)).setMeta(
-		SOURCE_EDIT,
-		recorded,
-	);
+	const first = tr.steps.length;
+	replaceDocument(tr, composerContent(tr.doc.type.schema, draft));
+	return recordEdits(tr, first, edit ? () => [edit] : null);
 }
 
 export function replaceComposerDraft(tr: Transaction, draft: ComposerDraft): Transaction {
@@ -494,20 +504,57 @@ function narrowEdit(before: string, after: string, edit: ComposerSourceEdit): Co
 	return { from, to, length: end - from };
 }
 
-export function composerSourceEdit(tr: Transaction): ComposerSourceEdit | null {
-	const recorded: ComposerSourceEdit | true | undefined = tr.getMeta(SOURCE_EDIT);
-	if (typeof recorded === "object") return recorded;
-	const changed = tr.changedRange();
+function docAt(tr: Transaction, step: number): PMNode {
+	return tr.docs[step] ?? tr.doc;
+}
+
+function stepsEdit(tr: Transaction, first: number, end: number): ComposerSourceEdit | null {
+	let changed: { from: number; to: number } | null = null;
+	for (const map of tr.mapping.maps.slice(first, end)) {
+		const ranges: { from: number; to: number }[] = [];
+		map.forEach((_from, _to, from, to) => {
+			ranges.push({ from, to });
+		});
+		if (changed) changed = { from: map.map(changed.from, 1), to: map.map(changed.to, -1) };
+		for (const { from, to } of ranges)
+			changed = changed
+				? { from: Math.min(changed.from, from), to: Math.max(changed.to, to) }
+				: { from, to };
+	}
 	if (!changed) return null;
-	const { before, doc } = tr;
-	const oldLength = toTextOffset(before, before.content.size);
-	const newLength = toTextOffset(doc, doc.content.size);
-	const from = toTextOffset(doc, changed.from);
-	const tail = Math.min(newLength - toTextOffset(doc, changed.to), oldLength - from);
-	const edit = { from, to: oldLength - tail, length: newLength - tail - from };
-	return recorded
-		? narrowEdit(readComposerDoc(before).text, readComposerDoc(doc).text, edit)
-		: edit;
+	const before = docAt(tr, first);
+	const after = docAt(tr, end);
+	const oldLength = sourceMap(before).length;
+	const newLength = sourceMap(after).length;
+	const from = toTextOffset(after, changed.from);
+	const tail = Math.min(newLength - toTextOffset(after, changed.to), oldLength - from);
+	return { from, to: oldLength - tail, length: newLength - tail - from };
+}
+
+export function composerSourceEdits(tr: Transaction): ComposerSourceEdit[] {
+	const recorded: readonly RecordedEdits[] = tr.getMeta(SOURCE_EDITS) ?? [];
+	const edits: ComposerSourceEdit[] = [];
+	let step = 0;
+	const plain = (end: number) => {
+		for (; step < end; step++) {
+			const edit = stepsEdit(tr, step, step + 1);
+			if (edit) edits.push(edit);
+		}
+	};
+	for (const { first, end, edits: exact } of recorded) {
+		plain(first);
+		step = end;
+		if (exact) {
+			edits.push(...exact());
+			continue;
+		}
+		const rebuilt = stepsEdit(tr, first, end);
+		if (!rebuilt) continue;
+		const before = readComposerDoc(docAt(tr, first)).text;
+		edits.push(narrowEdit(before, readComposerDoc(docAt(tr, end)).text, rebuilt));
+	}
+	plain(tr.steps.length);
+	return edits;
 }
 
 export interface LineEdit {
@@ -522,13 +569,21 @@ export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transact
 	if (!first || !last) return tr;
 	const from = first.at;
 	const to = last.at + last.remove;
-	const $from = tr.doc.resolve(from);
-	if (edits.length <= LINE_EDIT_STEPS || !$from.sameParent(tr.doc.resolve(to))) {
+	const { doc } = tr;
+	const start = tr.steps.length;
+	const exact = () =>
+		[...edits].reverse().map(({ at, remove, insert }) => ({
+			from: toTextOffset(doc, at),
+			to: toTextOffset(doc, at + remove),
+			length: insert.length,
+		}));
+	const $from = doc.resolve(from);
+	if (edits.length <= LINE_EDIT_STEPS || !$from.sameParent(doc.resolve(to))) {
 		for (const { at, remove, insert } of [...edits].reverse()) {
 			if (remove) tr.delete(at, at + remove);
 			if (insert) tr.insertText(insert, at);
 		}
-		return tr;
+		return recordEdits(tr, start, exact);
 	}
 	const { selection } = tr;
 	const schema = tr.doc.type.schema;
@@ -564,7 +619,7 @@ export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transact
 		[...edits].reverse().map(({ at, remove, insert }) => new StepMap([at, remove, insert.length])),
 	);
 	tr.replaceWith(from, to, nodes);
-	return tr.setSelection(selection.map(tr.doc, mapping));
+	return recordEdits(tr, start, exact).setSelection(selection.map(tr.doc, mapping));
 }
 
 export function replaceComposerSource(

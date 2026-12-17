@@ -459,6 +459,23 @@ describe("contextual keys", () => {
 		expect(composerKeyBindings.ArrowRight?.(followed)).toBe(false);
 	});
 
+	test("a header-only table reaches the gap from its header, whose hidden delimiter row is no stop", () => {
+		const head = "| x | y |\n|---|---|";
+		const view = viewOf(head, head.indexOf("y") + 1);
+		expect(inCell(view)).toBe(true);
+		expect(composerKeyBindings.ArrowRight?.(view)).toBe(true);
+		expect(view.state.selection).toBeInstanceOf(GapCursor);
+		expect(composerKeyBindings.ArrowLeft?.(view)).toBe(true);
+		expect(caret(view)).toBe(head.indexOf("y") + 1);
+		expect(inCell(view)).toBe(true);
+		const down = { ...view, endOfTextblock: () => true };
+		expect(composerKeyBindings.ArrowDown?.(down)).toBe(true);
+		expect(view.state.selection).toBeInstanceOf(GapCursor);
+		expect(composerKeyBindings.ArrowLeft?.(view)).toBe(true);
+		at(view, head.indexOf("x") + 1);
+		expect(composerKeyBindings.ArrowRight?.(view)).toBe(false);
+	});
+
 	test("Enter moves down a column and adds a row past the last one", () => {
 		const view = viewOf(SOURCE, SOURCE.indexOf("Path"));
 		expect(key(view, "Enter")).toBe(true);

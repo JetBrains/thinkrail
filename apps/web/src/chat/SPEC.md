@@ -1714,7 +1714,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Gap below a final table.** A table that ends the draft has a ProseMirror `GapCursor` after it (drawn
     as a blinking caret line, `data-composer-gap`; no gapcursor plugin, so no gaps inside rows): reached
     by Tab past the last cell, Right at the end of the last cell, Down in the last row, a click below the
-    table, and by a paste or its conversion, drop, reset, switch on, undo or programmatic focus at the draft's end that
+    table (the last row with cells, so a header-only table reaches it from its header, past the hidden
+    delimiter row), and by a paste or its conversion, drop, reset, switch on, undo or programmatic focus at the draft's end that
     would otherwise rest in the table's trailing syntax (a last cell without a closing pipe keeps the
     caret). Reaching it changes no text; Left, Up, Backspace (with any modifier) and Shift+Tab return to
     the last cell; Escape yields to the shell; off mode turns it back into the literal end. One rule
@@ -1809,13 +1810,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     applies at that moment to every block in the budget with its tag and body, and is dropped if none
     has them. An IME composition holds publication until it ends. A publication changes decorations, so
     ProseMirror writes its selection to the DOM and would overwrite a native caret move or extension whose
-    `selectionchange` it has not read yet (ArrowLeft, then `v`, typed `notev`). The publication therefore
-    carries the DOM selection, direction included (`withNativeSelection`), when the focused editor's DOM
-    selection changed since the plugin view recorded it after the last render, the state holds a text
-    selection and both ends map into text. With a gap cursor or node selection, an unfocused editor, or a
-    DOM selection moved while the editor was blurred (blur drops the record until the next render),
-    ProseMirror's selection stands. *Rejected:* flushing ProseMirror's private DOM observer, or holding publication until
-    the selections agree, which needs a fallback that may never fire. A body that comes back unchanged
+    `selectionchange` it has not read yet (ArrowLeft, then `v`, typed `notev`). Every asynchronous
+    decoration redraw — this publication, the deferred Markdown parse and the formula refresh once math
+    loads — therefore dispatches through one owner (`composerNativeSelection.ts`, a plugin with
+    `dispatchWithNativeSelection`): its view records the focused editor's DOM selection after every render
+    and drops it on blur, and a redraw carries the DOM selection, direction included, when it changed
+    since that record, the state holds a text selection and both ends map into text. With a gap cursor or
+    node selection, an unfocused editor, no record yet, or a DOM selection moved while the editor was
+    blurred, ProseMirror's selection stands; an IME composition still holds the redraws. *Rejected:*
+    flushing ProseMirror's private DOM observer, or holding a redraw until the selections agree, which
+    needs a fallback that may never fire; a record per plugin, which left the Markdown and math redraws
+    unguarded (independent review, 2026-12). A body that comes back unchanged
     while still wanted (a same-text paste) regains its colors from the cache. Until the next reply, applied
     ranges move with edits. An empty reply (no, plain or opaque tag, unknown language,
     oversized block, missing worker) clears the block. A draft reset builds a fresh state, so ProseMirror
@@ -2055,9 +2060,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     instead (no second fence), a shorter one gets no offer, and Markdown is never offered.
   - **Markdown** when the converter finds structure. HTML comes first: headings, emphasis, strike and inline
     code (also from Docs' inline styles, minus its `font-weight:normal` wrapper), http/https/mailto links,
-    nested and task lists, quotes, `<pre>` code, tables with `<br>` in cells, rules. A table with a row
-    span (`rowspan` other than 1) declines the whole HTML conversion: GFM rows have no spans, and
-    starting each row at column one put the next row's cells under the wrong headers, so the
+    nested and task lists, quotes, `<pre>` code, tables with `<br>` in cells, rules. A column span
+    becomes that many cells, the first holding the content (a missing, invalid or zero `colspan` is 1). A
+    table with a row span (`rowspan` other than 1) or a column span over 64 declines the whole HTML
+    conversion: GFM rows have no spans, and starting each row at column one put the next row's cells under
+    the wrong headers, as did clamping a wider span to 64 (independent review, 2026-12), so the
     clipboard's tab-separated text, aligned by its source, or the literal paste decides instead. Otherwise rectangular
     tab-separated rows (quoted cells, at least two rows and columns, not tab-indented code) become an
     escaped GFM table. Otherwise a folded paste that already is Markdown — the feed's GFM over its first
@@ -2138,6 +2145,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     stays mounted. An accepted send turns it off so the reply shows; a rejected one keeps it with the draft. The editor area fills the shell, but the ProseMirror element stays content-sized
     (`self-start max-h-full`), so `data-expanded` keeps meaning "past one visual line, or streaming".
     Both toggles prevent mousedown, so the field keeps focus, selection and history.
+    Expanded, nothing lies on the transcript side of the box, so the controls that normally open there —
+    the `@` and `/` menus, the slot hint, the table bar and the phone's format bar — open inside it,
+    beside the selection's line on whichever side has more room within the fieldset, capped to that room
+    and scrolling (`placeOverlay`, rerun on every editor update, scroll and resize); they never cover the
+    caret's line. The selection's format bar keeps its own placement, bounded by the fieldset instead of
+    the window. The pull-request menu opens under the one-line `/command argument` draft, bounded by the
+    fieldset. Unexpanded, every placement is unchanged. *Why:* opening past the box's edge put them behind
+    the top bar and tabs, or below the chat, where clicks missed them (independent review, 2026-12).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -2590,16 +2605,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `(editStart, removedLen, insertedLen)` from the range its transactions changed, never from the caret:
   a code block's language picker edits away from the selection the slot keeps, and the caret-anchored
   diff it replaced stretched that slot over everything up to the edit, so send mirrored the fence into
-  its sibling (review finding, 2026-12). The range is kept in UTF-16 source offsets per transaction,
-  and a structure pass adds nothing: it keeps the text, and mapping through its node-level steps sent a
-  keystroke to the edges of every block it rebuilt, so a table or fence typed or pasted into a slot
-  collapsed the later slots and sent their markers (independent review, 2026-12). Plain steps give
-  their own ranges. A rebuilt draft records the range its caller replaced (`replaceComposerRange`:
-  typing, deleting or pasting across blocks, line joins, dictation), which stays exact where the text
-  at its edges repeats — two markers share `⟨`…`⟩`. A draft swapped without one is narrowed to the span
-  that differs inside its rebuilt window. Separate edits in one transaction (an inline wrap, a drag
-  move) count as one range, as the caret diff did: a slot wholly between them collapses, but a
-  wrapped slot still grows over both delimiters.
+  its sibling (review finding, 2026-12). Edits are kept in UTF-16 source offsets, in order, each in the
+  text the previous one left, and a structure pass adds nothing: it keeps the text, and mapping through
+  its node-level steps sent a keystroke to the edges of every block it rebuilt, so a table or fence
+  typed or pasted into a slot collapsed the later slots and sent their markers (independent review,
+  2026-12). Each plain step gives its own range. A rebuilt draft records the range its caller replaced
+  (`replaceComposerRange`: typing, deleting or pasting across blocks, line joins, dictation, both halves
+  of a drag out of a block), which stays exact where the text at its edges repeats — two markers share
+  `⟨`…`⟩`; `editLines` records every line's edit, so an indent stays exact without a map per step, even
+  past 64 lines where it is one step. A draft swapped without one is narrowed to the span that differs
+  inside its rebuilt window. Separate edits in one transaction — an inline wrap or unwrap, a move, an
+  indent — therefore map one by one, and a slot between them keeps its value or marker. An insertion
+  exactly at a slot's edge stays outside it, except the transaction's only edit at the active slot's end,
+  which is typing and grows the slot; so a wrap's closing delimiter never joins the value. *Superseded:*
+  one combined range per transaction collapsed a slot inside a wrap and mirrored its empty value over
+  the sibling (`**Rename Widget** and update every  reference.`), and mapping the edits without that
+  affinity would have mirrored `Widget**` (independent review, 2026-12).
   It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range
