@@ -527,9 +527,9 @@ re-opened transcripts provider-valid.
     only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
     An optional host `StageInput` callback on prompt, steer, follow-up and nudge returns opaque scope,
     claim and finish hooks. Scope surrounds Pi submission; claim distinguishes command dispatch from
-    message admission. During command dispatch only, wrap Pi's fire-and-forget extension sends separately
-    so the host can distinguish in-flight sends from later work. Only the host interprets these hooks;
-    no analytics or consent data enters the agent API.
+    message admission. The first observed command installs a session-level wrapper for Pi's fire-and-forget
+    extension sends. It retains no send-specific state: a nested send can outlive the command handler.
+    Only the host interprets these hooks; no analytics or consent data enters the agent API.
     Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable

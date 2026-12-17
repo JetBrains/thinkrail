@@ -195,6 +195,9 @@ test.each([
 	"timer regrant",
 	"handled timer",
 	"slow input",
+	"nested",
+	"nested stable",
+	"handled custom",
 ])("a staged command scopes its grant to the turn it triggers: %s", async (scenario) => {
 	const extensions = join(directory, "pi", "extensions");
 	const hold = join(directory, "hold");
@@ -215,13 +218,21 @@ test.each([
 			});
 			pi.on("input", async e => {
 				if (e.text === "ignore") return { action: "handled" };
+				if (e.text === "forward") {
+					await new Promise(resolve=>setTimeout(resolve,10));
+					pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
+					return {action:"handled"};
+				}
 				if (e.text === "slow") await new Promise(resolve=>setTimeout(resolve,40));
 			});
+			pi.registerCommand("nested", {handler: async () => {pi.sendUserMessage("slow");}});
 			pi.registerCommand("automatic", {handler: async args => {
 				if (args.includes("timer")) {
 					if (args === "handled timer") pi.sendUserMessage("ignore");
 					setTimeout(() => pi.sendUserMessage("wake"), 25);
-				} else if (args === "slow input") pi.sendUserMessage("slow");
+				} else if (args.startsWith("nested")) pi.sendUserMessage("/nested", {expandPromptTemplates:true});
+				else if (args === "handled custom") pi.sendUserMessage("forward");
+				else if (args === "slow input") pi.sendUserMessage("slow");
 				else if (args === "custom") pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
 				else if (args === "failed admission") pi.sendUserMessage("ignore");
 				else if (args !== "no turn") pi.sendUserMessage("auto");
@@ -229,7 +240,7 @@ test.each([
 			}});
 		}`,
 	);
-	const stable = scenario === "stable";
+	const stable = scenario === "stable" || scenario === "nested stable";
 	const timer = scenario.includes("timer");
 	const { sessionId, context, events, provider } = await setupQueue(stable || timer);
 	provider.appendResponses([fauxAssistantMessage("answer")]);

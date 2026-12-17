@@ -2752,7 +2752,6 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const finish = () => {
 				if (admittedDone) return;
 				admittedDone = true;
-				delete entry.session.runExtensionSend;
 				if (!paused) release();
 				admitted.resolve();
 			};
@@ -2773,7 +2772,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						claimed = true;
 						next.observation?.claim(command === true);
 						if (command && next.observation)
-							entry.session.runExtensionSend = next.observation.runExtensionSend;
+							entry.session.runExtensionSend ??= next.observation.runExtensionSend;
 						if (command || !entry.session.isStreaming) publishQueue(entry);
 						return true;
 					},

@@ -139,6 +139,17 @@ export class RunObservation {
 		};
 	}
 
+	private async runExtensionSend(sessionId: string, send: () => Promise<void>): Promise<void> {
+		const parent = this.stagedCommand.getStore();
+		if (parent?.sessionId !== sessionId || !parent.intent) return send();
+		const child = { ...parent };
+		try {
+			await this.stagedCommand.run(child, send);
+		} finally {
+			delete child.intent;
+		}
+	}
+
 	send<T>(
 		sessionId: string,
 		origin: "user" | "internal",
@@ -156,13 +167,7 @@ export class RunObservation {
 			const scope: CommandScope = { sessionId };
 			return {
 				run: (submit) => this.stagedCommand.run(scope, submit),
-				runExtensionSend: (send) => {
-					if (this.stagedCommand.getStore() !== scope || !scope.intent) return send();
-					const child = { ...scope };
-					return this.stagedCommand.run(child, send).finally(() => {
-						delete child.intent;
-					});
-				},
+				runExtensionSend: this.runExtensionSend.bind(this, sessionId),
 				claim: (command) => {
 					if (!this.activeSessions.has(sessionId)) {
 						if (command) scope.intent = intent;
