@@ -259,6 +259,30 @@ describe("table command", () => {
 		expect(text(code)).toBe(`\`\`\`\ncode\n\`\`\`\n\n${TABLE}`);
 	});
 
+	test("inside a multi-line formula it goes after the formula's closing line, in both modes", () => {
+		for (const live of [true, false]) {
+			const source = "intro\n$$\na\n$$\nend";
+			for (const caret of [source.indexOf("a"), "intro\n$$".length]) {
+				const view = viewOf(source, caret);
+				if (!live) view.dispatch(setLiveMarkdown(view.state.tr, false));
+				expect(run(view, "table")).toBe(true);
+				expect(text(view)).toBe(`intro\n$$\na\n$$\n\n${TABLE}\n\nend`);
+				undoOnce(view);
+				expect(text(view)).toBe(source);
+				expect(ends(view)).toEqual({ anchor: caret, head: caret });
+			}
+			const chained = "$$\na\n$$ and $$b\nc$$\nend";
+			const view = viewOf(chained, chained.indexOf("a"));
+			if (!live) view.dispatch(setLiveMarkdown(view.state.tr, false));
+			expect(run(view, "table")).toBe(true);
+			expect(text(view)).toBe(`$$\na\n$$ and $$b\nc$$\n\n${TABLE}\n\nend`);
+		}
+		const item = "- $$\n  a\n  $$\n- next";
+		const view = viewOf(item, item.indexOf("a"), item.indexOf("a") + 1);
+		expect(run(view, "table")).toBe(true);
+		expect(text(view)).toBe(`- $$\n  a\n  $$\n\n${TABLE}\n\n- next`);
+	});
+
 	test("refuses where the inserted rows could not be a table: inside an unclosed fence", () => {
 		expect(insertComposer(viewOf("```\ncode", 5).state, "table")).toBeNull();
 	});
@@ -336,6 +360,32 @@ describe("formula command", () => {
 			expect(insertComposer(viewOf(source, from, to).state, "formula")).toBeNull();
 		const chip = { text: "see @README.md", chips: [{ kind: "file" as const, from: 4, to: 14 }] };
 		expect(insertComposer(viewOf(chip, 0, 14).state, "formula")).toBeNull();
+	});
+
+	test("a caret gets the empty pair only where typing into it makes exactly that formula, in both modes", () => {
+		for (const live of [true, false]) {
+			const at = (source: string, caret: number) => {
+				const view = viewOf(source, caret);
+				if (!live) view.dispatch(setLiveMarkdown(view.state.tr, false));
+				return view;
+			};
+			for (const source of ["see $$ here and ", "cost 5$", "see $$ here\nand "])
+				expect(insertComposer(at(source, source.length).state, "formula")).toBeNull();
+			for (const [source, caret, typedText] of [
+				["$$a$$ and ", 10, "$$a$$ and $$x^2$$"],
+				["say  then $$ later", 4, "say $$x^2$$ then $$ later"],
+				["see $$ here\n\nand ", 17, "see $$ here\n\nand $$x^2$$"],
+			] as const) {
+				const view = at(source, caret);
+				expect(run(view, "formula")).toBe(true);
+				typed(view, "x^2");
+				expect(text(view)).toBe(typedText);
+				undoOnce(view);
+				undoOnce(view);
+				expect(text(view)).toBe(source);
+				expect(ends(view)).toEqual({ anchor: caret, head: caret });
+			}
+		}
 	});
 });
 

@@ -2132,14 +2132,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
       one character, so nothing splits it, and the selection maps with its direction. Refused outside one
       run of text lines (a cell, code, across a table or fence, the gap below a table) or with no change.
     - **Table** inserts `|  |  |`, `|---|---|`, `|  |  |` after the line holding the selection's end — or
-      after the table or code block holding it — never over the selection, set apart by the blank lines
-      of *Explicit paste conversion* (`gapBefore`, `gapAfter`), and puts the caret in the first header
-      cell, which off mode shows as source. Refused when the result is not that table (an unclosed fence,
-      the table budget).
+      after the table or code block holding it, or after the closing line of a formula (`itemFormulas`)
+      that line's end falls inside — never over the selection or into an expression, set apart by the
+      blank lines of *Explicit paste conversion* (`gapBefore`, `gapAfter`), and puts the caret in the
+      first header cell, which off mode shows as source. Refused when the result is not that table (an
+      unclosed fence, the table budget).
     - **Formula** wraps the selection in `$$` with the inline formats' target and refusals (*Formatting*),
       keeping the expression selected in its direction, or leaves the caret inside `$$$$`; refused after
-      an escaping backslash and when the wrapped text does not scan as exactly that formula
-      (`itemFormulas`): over a formula or a chip, a trailing backslash, an unclosed `$$` before it.
+      an escaping backslash and when the wrapped text — for a caret, the pair around one placeholder
+      character — does not scan as exactly that formula (`itemFormulas`): over a formula or a chip, a
+      trailing backslash, an unclosed `$$` or a `$` before it.
     Refusals are computed when the menu opens (`composerInsertState`), never per transaction: the table's
     check rebuilds the draft's structure. A template slot session disables the lists and the table, since
     a structural insertion at the active slot's end would join it as typing and be mirrored into its

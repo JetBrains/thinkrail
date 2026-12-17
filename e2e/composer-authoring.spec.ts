@@ -3638,6 +3638,69 @@ test("the formula command wraps the selected expression or leaves the caret betw
 	expect(await composerText(input)).toBe("run `a^2` now");
 });
 
+test("from inside a multi-line formula's source the Insert menu's Table goes after the formula's closing line, keeping the formula whole", async ({
+	page,
+}) => {
+	const sent = observePrompts(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const source = "intro\n$$\na\n$$\nend";
+	await paste(input, source);
+	const formulas = input.locator("[data-composer-math]");
+	await expect(formulas).toHaveCount(1);
+	await formulas.first().click();
+	await expect(formulas).toHaveCount(0);
+	const caret = source.indexOf("a");
+	await setComposerSelection(input, caret);
+	await pickInsert(page, "table");
+	await expectLiveGrid(input, ["", "", "", ""]);
+	await expect(formulas).toHaveCount(1);
+	await expect(formulas.first()).toBeVisible();
+	await page.keyboard.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe(source);
+	await expect.poll(() => composerSelection(input)).toEqual({ start: caret, end: caret });
+
+	await pickInsert(page, "table");
+	await page.keyboard.type("k");
+	await expectLiveGrid(input, ["k", "", "", ""]);
+	await input.press("ControlOrMeta+Enter");
+	await expect
+		.poll(() => sent.at(-1))
+		.toBe("intro\n$$\na\n$$\n\n| k |  |\n|---|---|\n|  |  |\n\nend");
+});
+
+for (const live of [true, false])
+	test(`the Insert menu's Formula is unavailable at a caret an earlier $$ would pair with, Live Markdown ${live ? "on" : "off"}`, async ({
+		page,
+	}) => {
+		if (!live)
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-composer-live-markdown:${location.origin}`, "false");
+			});
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		await input.focus();
+		await expect(input).toHaveAttribute("data-live-markdown", String(live));
+		const menu = page.getByTestId("composer-insert-menu");
+		for (const source of ["see $$ here and ", "cost 5$"]) {
+			await clearDraft(page, input);
+			await page.keyboard.type(source);
+			await expect.poll(() => composerText(input)).toBe(source);
+			await page.getByTestId("composer-insert").click();
+			await expect(menu.getByTestId("composer-insert-formula")).toHaveAttribute(
+				"aria-disabled",
+				"true",
+			);
+			await page.keyboard.press("Escape");
+			await expect(input).toBeFocused();
+			await expect
+				.poll(() => composerSelection(input))
+				.toEqual({ start: source.length, end: source.length });
+			expect(await composerText(input)).toBe(source);
+		}
+	});
+
 for (const order of ["oldest-first", "newest-first"] as const)
 	test(`the Insert menu opens beside its trigger inside the window, labelled when wide and icon-only on a phone, and in the expanded field Escape closes only the menu, ${order}`, async ({
 		page,

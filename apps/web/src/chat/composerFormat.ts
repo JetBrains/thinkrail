@@ -147,10 +147,11 @@ export function wrapComposerFormula(state: EditorState): Transaction | null {
 	const start = from - $from.start();
 	const end = to - $from.start();
 	if (escaped(block, start)) return null;
-	const wrapped = `${block.slice(0, start)}$$${block.slice(start, end)}$$${block.slice(end)}`;
+	const body = from < to ? block.slice(start, end) : "x";
+	const wrapped = `${block.slice(0, start)}$$${body}$$${block.slice(end)}`;
 	const whole = (formula: { from: number; to: number }) =>
-		formula.from === start && formula.to === end + 4;
-	if (from < to && !itemFormulas(wrapped).some(whole)) return null;
+		formula.from === start && formula.to === start + body.length + 4;
+	if (!itemFormulas(wrapped).some(whole)) return null;
 	const tr = insertPair(state.tr, "$$", "$$", from, to);
 	const [anchor, head] = state.selection.anchor > state.selection.head ? [to, from] : [from, to];
 	return tr.setSelection(TextSelection.create(tr.doc, anchor + 2, head + 2));

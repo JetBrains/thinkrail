@@ -2,6 +2,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CHIP_PLACEHOLDER } from "./composerFence";
 import { wrapComposerFormula } from "./composerFormat";
+import { itemFormulas } from "./composerItems";
 import { applyComposerList } from "./composerList";
 import { gapAfter, gapBefore } from "./composerPaste";
 import {
@@ -25,6 +26,11 @@ export type ComposerInsert = (typeof COMPOSER_INSERTS)[number];
 const TABLE = "|  |  |\n|---|---|\n|  |  |";
 const FIRST_CELL = 2;
 
+function lineEnd(text: string, at: number): number {
+	const end = text.indexOf("\n", at);
+	return end < 0 ? text.length : end;
+}
+
 function lineEndAfter(doc: PMNode, pos: number, from: number): number {
 	const $pos = doc.resolve(pos);
 	if ($pos.depth === 0) return doc.content.size;
@@ -35,8 +41,10 @@ function lineEndAfter(doc: PMNode, pos: number, from: number): number {
 	if (from < pos && at === 0 && $pos.index(0) > 0)
 		return lineEndAfter(doc, $pos.before(1) - 1, from);
 	if (from < pos && text[at - 1] === "\n") at--;
-	const end = text.indexOf("\n", at);
-	return $pos.start() + (end < 0 ? text.length : end);
+	let end = lineEnd(text, at);
+	for (const formula of itemFormulas(text))
+		if (formula.from < end && end < formula.to) end = lineEnd(text, formula.to);
+	return $pos.start() + end;
 }
 
 function insertTable(state: EditorState): Transaction | null {
