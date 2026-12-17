@@ -124,7 +124,19 @@ async function setupQueue(additionalEnabled = false) {
 	return { sessionId: session.sessionId, context: { clientKey: "client" }, events, provider };
 }
 
-test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant"])(
+function requestFix(sessionId: string, context: { clientKey: string }) {
+	const todo = new TodoStore(directory, sessionId).add({
+		title: "review",
+		artifacts: [{ kind: "commit", sha: "sha1", label: "a" }],
+	});
+	return handleRequest(
+		"todo.requestFix",
+		{ workspaceId: "workspace", sessionId, id: todo.id, feedback: "please fix" },
+		context,
+	);
+}
+
+test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant", "fix pre-grant"])(
 	"staged input keeps its original grant and receiving cycle: %s",
 	async (scenario) => {
 		const extensions = join(directory, "pi", "extensions");
@@ -157,7 +169,8 @@ test.each(["stable", "pre-grant", "regrant", "withdrawn", "custom pre-grant"])(
 		try {
 			while (!existsSync(started)) await Bun.sleep(5);
 			if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
-			await handleRequest("session.steer", { sessionId, text: "private input" }, context);
+			if (scenario === "fix pre-grant") await requestFix(sessionId, context);
+			else await handleRequest("session.steer", { sessionId, text: "private input" }, context);
 			if (scenario === "withdrawn")
 				await handleRequest("session.clearQueue", { sessionId }, context);
 			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
@@ -370,10 +383,6 @@ test.each(["pre-grant", "stable", "regrant", "stop"])(
 		const { sessionId, context, events, provider } = await setupQueue(
 			scenario === "stable" || scenario === "regrant",
 		);
-		const todo = new TodoStore(directory, sessionId).add({
-			title: "review",
-			artifacts: [{ kind: "commit", sha: "sha1", label: "a" }],
-		});
 		const started = Promise.withResolvers<void>();
 		const finish = Promise.withResolvers<void>();
 		provider.setResponses([
@@ -388,11 +397,7 @@ test.each(["pre-grant", "stable", "regrant", "stop"])(
 		try {
 			await started.promise;
 			const abort = handleRequest("session.abort", { sessionId }, context);
-			await handleRequest(
-				"todo.requestFix",
-				{ workspaceId: "workspace", sessionId, id: todo.id, feedback: "please fix" },
-				context,
-			);
+			await requestFix(sessionId, context);
 			finish.resolve();
 			await abort;
 			await turn;
