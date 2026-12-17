@@ -2,7 +2,12 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
-import { composerSelection, composerText, expectComposerText } from "./fixtures/composer";
+import {
+	composerHighlights,
+	composerSelection,
+	composerText,
+	expectComposerText,
+} from "./fixtures/composer";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 
 async function readSelection(
@@ -162,7 +167,7 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
 	});
 
-	test("the highlight backdrop tints each gap and tracks the active slot as Tab steps through", async ({
+	test("slot highlights tint each gap and track the active slot as Tab steps through", async ({
 		page,
 	}) => {
 		await openWorkspaceChat(page);
@@ -172,25 +177,27 @@ test.describe("prompt templates in the composer", () => {
 		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
 		await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
 
-		const backdrop = page.getByTestId("slot-backdrop");
-		await expect(backdrop).toBeVisible();
-		const highlights = page.getByTestId("slot-highlight");
-		await expect(highlights).toHaveCount(2);
-		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "active");
-		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "unfilled");
+		await expect
+			.poll(() => composerHighlights(page))
+			.toEqual({
+				"composer-slot-active": ["⟨name⟩"],
+				"composer-slot-unfilled": ["⟨name⟩"],
+			});
 
 		await page.keyboard.type("Widget");
 		await input.press("Tab");
-		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "filled");
-		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "active");
+		await expect
+			.poll(() => composerHighlights(page))
+			.toEqual({
+				"composer-slot-filled": ["Widget"],
+				"composer-slot-active": ["Widget"],
+			});
 
 		await page.getByTestId("chat-send").click();
-		await expect(backdrop).not.toBeVisible();
+		await expect.poll(() => composerHighlights(page)).toEqual({});
 	});
 
-	test("the slot backdrop shares dynamic textarea geometry and capped scrolling", async ({
-		page,
-	}) => {
+	test("slot highlights stay on their text in a capped, scrolled draft", async ({ page }) => {
 		await openWorkspaceChat(page);
 		const input = page.getByTestId("chat-input");
 
@@ -200,36 +207,28 @@ test.describe("prompt templates in the composer", () => {
 		await page.keyboard.insertText("Widget ".repeat(300));
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-expanded", "true");
 
-		const backdrop = page.getByTestId("slot-backdrop");
-		const geometry = await input.evaluate((element) => {
-			const overlay = document.querySelector<HTMLElement>('[data-testid="slot-backdrop"]');
-			if (!overlay) throw new Error("slot backdrop missing");
-			const inputRect = element.getBoundingClientRect();
-			const backdropRect = overlay.getBoundingClientRect();
-			return {
-				input: { x: inputRect.x, y: inputRect.y, width: inputRect.width, height: inputRect.height },
-				backdrop: {
-					x: backdropRect.x,
-					y: backdropRect.y,
-					width: backdropRect.width,
-					height: backdropRect.height,
-				},
-				scrollHeight: element.scrollHeight,
-				clientHeight: element.clientHeight,
-			};
-		});
-		expect(geometry.input.height).toBeGreaterThan(108);
-		expect(geometry.backdrop.x).toBeCloseTo(geometry.input.x, 0);
-		expect(geometry.backdrop.y).toBeCloseTo(geometry.input.y, 0);
-		expect(geometry.backdrop.width).toBeCloseTo(geometry.input.width, 0);
-		expect(geometry.backdrop.height).toBeCloseTo(geometry.input.height, 0);
-		expect(geometry.scrollHeight).toBeGreaterThan(geometry.clientHeight);
+		const geometry = () =>
+			input.evaluate((element) => {
+				const highlight = CSS.highlights.get("composer-slot-unfilled");
+				const range = highlight ? [...highlight][0] : undefined;
+				if (!(range instanceof Range)) throw new Error("unfilled slot highlight missing");
+				return {
+					top: range.getBoundingClientRect().top,
+					scrollTop: element.scrollTop,
+					overflow: element.scrollHeight > element.clientHeight,
+					height: element.getBoundingClientRect().height,
+				};
+			});
+		const before = await geometry();
+		expect(before.height).toBeGreaterThan(108);
+		expect(before.overflow).toBe(true);
 
 		await input.evaluate((element) => {
 			element.scrollTop = element.scrollHeight;
-			element.dispatchEvent(new Event("scroll"));
 		});
-		await expect.poll(() => backdrop.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+		const after = await geometry();
+		expect(after.scrollTop).toBeGreaterThan(0);
+		expect(after.top).toBeCloseTo(before.top - (after.scrollTop - before.scrollTop), 0);
 	});
 
 	test("sending directly (no Tab) still mirrors a filled slot's text into its same-group sibling", async ({

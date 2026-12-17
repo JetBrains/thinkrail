@@ -47,11 +47,8 @@ import {
 	finalizeTemplateSlotSession,
 	highlightSegments,
 	type ParsedTemplate,
-	promptTintClass,
 	type SlashCommandItem,
 	SlashCommandMenu,
-	type SlotHighlightState,
-	type SlotSegment,
 	selectedSlashCommandValue,
 	slashArgument,
 	slashArgumentTint,
@@ -75,6 +72,11 @@ import {
 	SEND_COMPACT,
 	STOP_COMPACT,
 } from "./composerGeometry";
+import {
+	clearComposerHighlights,
+	type HighlightSpan,
+	setComposerHighlights,
+} from "./composerHighlights";
 import {
 	chipEditorRange,
 	clipboardSource,
@@ -406,28 +408,6 @@ const STREAMING_SEND_MODES = [
 
 export type { MentionCandidate } from "./composerSegments";
 
-function withOffsets(segments: SlotSegment[]): (SlotSegment & { start: number })[] {
-	let offset = 0;
-	return segments.map((seg) => {
-		const start = offset;
-		offset += seg.text.length;
-		return { ...seg, start };
-	});
-}
-
-function highlightTint(state: SlotHighlightState): string {
-	switch (state) {
-		case "unfilled":
-			return "rounded-xs bg-primary-soft";
-		case "active":
-			return "rounded-xs bg-primary-muted";
-		case "filled":
-			return "rounded-xs bg-primary-subtle";
-		case "plain":
-			return "";
-	}
-}
-
 interface ComposerProps {
 	value: string;
 	onChange: (value: string) => void;
@@ -602,7 +582,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [slotSession, setSlotSession] = useState<TemplateSlotSessionState | null>(null);
 	const slots = slotSession?.slots ?? null;
 	const slotIdx = slotSession?.activeIndex ?? 0;
-	const backdropRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const footerBubblesRef = useRef<HTMLDivElement>(null);
 	const islandRowRef = useRef<HTMLDivElement>(null);
@@ -621,20 +600,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		editor.dataset.focusDefault = "";
 	}, []);
 
-	const syncBackdropScroll = useCallback(() => {
-		const backdrop = backdropRef.current;
-		const editor = editorRef.current;
-		if (!backdrop || !editor) return;
-		backdrop.scrollLeft = editor.scrollLeft;
-		backdrop.scrollTop = editor.scrollTop;
-	}, []);
-	const attachBackdrop = useCallback(
-		(el: HTMLDivElement | null) => {
-			backdropRef.current = el;
-			syncBackdropScroll();
-		},
-		[syncBackdropScroll],
-	);
 	const measureDraftExpansion = useCallback(() => {
 		const editor = editorRef.current;
 		if (!editor) return;
@@ -654,10 +619,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		observer.observe(editor);
 		return () => observer.disconnect();
 	}, [measureDraftExpansion]);
-
-	useLayoutEffect(() => {
-		syncBackdropScroll();
-	});
 
 	const slashQuery = slashCommandQuery(value);
 	useEffect(() => onSlashActive(slashQuery !== null), [slashQuery, onSlashActive]);
@@ -1022,6 +983,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const promptTint = tintArgument
 		? slashArgumentTint(value, tintArgument, pullRequestReferenceOf(tintLink) ? tintLink.length : 0)
 		: null;
+	useEffect(() => {
+		const editor = editorRef.current;
+		if (!editor) return;
+		const spans: HighlightSpan[] = [];
+		const add = (name: HighlightSpan["name"], start: number, end: number) =>
+			spans.push({ name, start: editorOffset(segments, start), end: editorOffset(segments, end) });
+		if (!collapsed && slots && !uploading) {
+			let at = 0;
+			for (const run of highlightSegments(value, slots, slotIdx)) {
+				if (run.state !== "plain") add(`composer-slot-${run.state}`, at, at + run.text.length);
+				at += run.text.length;
+			}
+		}
+		if (!collapsed && promptTint) {
+			for (const run of promptTint) {
+				if (run.tone !== "plain")
+					add(`composer-${run.tone}`, run.start, run.start + run.text.length);
+			}
+		}
+		setComposerHighlights(boxRef, editor, spans);
+	});
+	useEffect(() => () => clearComposerHighlights(boxRef), []);
 
 	const slashOpen = !uploading && slashCompletion.open;
 	const mentionOpen =
@@ -1648,7 +1631,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						ref={boxRef}
-						onScrollCapture={syncBackdropScroll}
 						onCopy={rewriteCopiedChips}
 						onCut={rewriteCopiedChips}
 						className={cn(
@@ -1658,47 +1640,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								: "col-span-4 col-start-1 row-start-1 min-h-0",
 						)}
 					>
-						{promptTint && !collapsed ? (
-							<div
-								ref={attachBackdrop}
-								data-testid="prompt-tint"
-								aria-hidden
-								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
-							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
-									{promptTint.map((segment) => (
-										<span
-											key={segment.start}
-											data-tint={segment.tone === "plain" ? undefined : segment.tone}
-											className={`text-transparent ${promptTintClass(segment.tone)}`}
-										>
-											{segment.text}
-										</span>
-									))}
-								</div>
-							</div>
-						) : null}
-						{slots && !collapsed ? (
-							<div
-								ref={attachBackdrop}
-								data-testid="slot-backdrop"
-								aria-hidden
-								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
-							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
-									{withOffsets(highlightSegments(value, slots, slotIdx)).map((seg) => (
-										<span
-											key={seg.start}
-											data-testid={seg.state === "plain" ? undefined : "slot-highlight"}
-											data-slot-state={seg.state === "plain" ? undefined : seg.state}
-											className={`text-transparent ${highlightTint(seg.state)}`}
-										>
-											{seg.text}
-										</span>
-									))}
-								</div>
-							</div>
-						) : null}
 						<PromptArea
 							ref={fieldRef}
 							value={segments}

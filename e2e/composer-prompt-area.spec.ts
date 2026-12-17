@@ -7,6 +7,7 @@ import {
 	pressPlatformShortcut,
 } from "./fixtures/app";
 import {
+	composerHighlights,
 	composerText,
 	copyComposer,
 	expectComposerText,
@@ -269,6 +270,21 @@ test("# lists the project's pull requests and sends the picked one as its link",
 	} finally {
 		origin.dispose();
 	}
+});
+
+test("template slots are highlighted on the real text with the Highlight API", async ({ page }) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("/rena");
+	await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+	await expectComposerText(input, /^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+	await expect
+		.poll(() => composerHighlights(page))
+		.toEqual({
+			"composer-slot-active": ["⟨name⟩"],
+			"composer-slot-unfilled": ["⟨name⟩"],
+		});
+	await page.keyboard.press("Escape");
+	await expect.poll(() => composerHighlights(page)).toEqual({});
 });
 
 test("spaces typed into the idle one-line island stay ordinary spaces", async ({ page }) => {

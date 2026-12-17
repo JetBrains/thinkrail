@@ -2,7 +2,12 @@ import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
-import { composerSelection, expectComposerText, setComposerSelection } from "./fixtures/composer";
+import {
+	composerHighlights,
+	composerSelection,
+	expectComposerText,
+	setComposerSelection,
+} from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { writePiPackageFixture } from "./fixtures/piPackage";
 import { shot } from "./fixtures/screenshots";
@@ -179,7 +184,7 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 			await releaseExtensionEdit();
 			await expectComposerText(input, "Extension draft");
 			await expect(page.getByTestId("slot-hint")).toHaveCount(0);
-			await expect(page.getByTestId("slot-backdrop")).toHaveCount(0);
+			await expect.poll(() => composerHighlights(page)).toEqual({});
 			await page.getByTestId("chat-send").click();
 			await expect.poll(() => sentPrompts.at(-1)).toBe("Extension draft");
 		});

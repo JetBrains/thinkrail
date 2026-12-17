@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export interface ComposerSelection {
 	start: number;
@@ -149,5 +149,17 @@ export async function copyComposer(input: Locator): Promise<Record<string, strin
 			new ClipboardEvent("copy", { clipboardData: transfer, bubbles: true, cancelable: true }),
 		);
 		return Object.fromEntries(transfer.types.map((type) => [type, transfer.getData(type)]));
+	});
+}
+
+/** The text under each composer highlight (slot states, command and argument tint), by highlight name. */
+export function composerHighlights(page: Page): Promise<Record<string, string[]>> {
+	return page.evaluate(() => {
+		const found: Record<string, string[]> = {};
+		if (!("highlights" in CSS)) return found;
+		CSS.highlights.forEach((highlight, name) => {
+			found[name] = [...highlight].map((range) => (range instanceof Range ? range.toString() : ""));
+		});
+		return found;
 	});
 }

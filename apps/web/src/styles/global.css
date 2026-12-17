@@ -303,3 +303,14 @@ body {
 		display: none;
 	}
 }
+::highlight(composer-slot-unfilled),
+::highlight(composer-argument) {
+	background-color: var(--primary-soft);
+}
+::highlight(composer-slot-active) {
+	background-color: var(--primary-muted);
+}
+::highlight(composer-slot-filled),
+::highlight(composer-command) {
+	background-color: var(--primary-subtle);
+}
