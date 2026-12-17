@@ -186,6 +186,7 @@ function installAskToolGate(
 	dialog = false,
 ): {
 	startedPath: string;
+	holdAgain: () => void;
 	release: () => void;
 	remove: () => void;
 } {
@@ -231,6 +232,10 @@ function installAskToolGate(
 	);
 	return {
 		startedPath,
+		holdAgain: () => {
+			rmSync(startedPath);
+			rmSync(releasePath);
+		},
 		release: () => writeFileSync(releasePath, ""),
 		remove: () => rmSync(extensionPath, { force: true }),
 	};
@@ -595,6 +600,7 @@ test("an async agent_settled hook cannot expose a provisional completion for Set
 			expect(await markWorkspaceRead(workspace)).toEqual([]);
 			gate.release();
 			await turn;
+			await abortSession(sessionId, true);
 			expect(getSessionState(sessionId)).toMatchObject({
 				execution: "idle",
 				completion: { outcome: "succeeded" },
@@ -698,8 +704,110 @@ test("Stop restores both lanes with images during a nudge-started settlement hoo
 				followUp: [{ text, images }],
 			});
 			expect(seen(sessionId)).not.toContain("UNEXPECTED");
+			expect(getSessionState(sessionId)).toMatchObject({
+				completion: { outcome: "cancelled" },
+				completionUnread: false,
+			});
 		} finally {
 			gate.release();
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test.each(["before", "after"])(
+	"Interrupt arrives %s hook release and takes priority over both staged lanes",
+	(timing) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupt-settlement", "agent_settled");
+			const cwd = tmpCwd("trpi-interrupt-hook-");
+			const workspaceId = "ws-interrupt-hook";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				fauxAssistantMessage("FIRST"),
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("SECOND");
+				},
+			]);
+			const turn = promptSession(sessionId, "First");
+			let interrupt: Promise<void> | undefined;
+			try {
+				await waitForPath(gate.startedPath);
+				await steerSession(sessionId, "earlier");
+				await followUpSession(sessionId, "later");
+				await abortSession(sessionId);
+				if (timing === "after") {
+					gate.release();
+					await turn;
+				}
+				interrupt = promptSession(sessionId, "interrupt");
+				gate.release();
+				await started.promise;
+				const { summary, messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(summary.queue).toEqual({ steering: ["earlier"], followUp: ["later"] });
+				expect(JSON.stringify(messages.at(-1))).toContain("interrupt");
+			} finally {
+				gate.release();
+				clearQueueSession(sessionId);
+				finish.resolve();
+				await Promise.allSettled([turn, interrupt]);
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test("a rejected settlement preflight leaves the image steer recoverable without replay", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("rejected-settlement", "agent_settled");
+		const cwd = tmpCwd("trpi-reject-hook-");
+		const workspaceId = "ws-reject-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		const rejected = Promise.withResolvers<void>();
+		setExtUiPublisher((req) => {
+			if (req.kind === "notify" && req.message.includes("preflight denied")) rejected.resolve();
+		});
+		const original = AgentSession.prototype.prompt;
+		AgentSession.prototype.prompt = async function (this: AgentSession, text, options) {
+			if (this.sessionId === sessionId && text === "recover") throw new Error("preflight denied");
+			return original.call(this, text, options);
+		};
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("SECOND")]);
+		const turn = promptSession(sessionId, "First");
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "recover", images);
+			gate.release();
+			await turn;
+			await rejected.promise;
+			expect(getSessionState(sessionId).queuedCount).toBe(1);
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(false);
+			AgentSession.prototype.prompt = original;
+			await promptSession(sessionId, "unrelated");
+			expect(clearQueueSession(sessionId)).toEqual({
+				steering: [{ text: "recover", images }],
+				followUp: [],
+			});
+		} finally {
+			gate.release();
+			AgentSession.prototype.prompt = original;
+			setExtUiPublisher(() => {});
 			await turn.catch(() => {});
 			gate.remove();
 			await removeSession(sessionId);
@@ -4762,6 +4870,67 @@ test("an idle image-only prompt leaves a later image-only steer's queue chip int
 		runtime.unregisterProvider("faux-prompt-image");
 	}
 }, 20000);
+
+test("a staged steer waits for manual compaction and remains restorable until delivery", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("compact-settlement", "agent_settled");
+		gate.release();
+		const cwd = tmpCwd("trpi-compact-hook-");
+		mkdirSync(join(cwd, ".pi"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "settings.json"),
+			JSON.stringify({ compaction: { enabled: false, keepRecentTokens: 1, reserveTokens: 4096 } }),
+		);
+		const workspaceId = "ws-compact-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const delivered = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("oldest"),
+			fauxAssistantMessage("middle"),
+			fauxAssistantMessage("recent"),
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("SUMMARY");
+			},
+			() => {
+				delivered.resolve();
+				return fauxAssistantMessage("DELIVERED");
+			},
+		]);
+		let compacting: Promise<void> | undefined;
+		try {
+			await promptSession(sessionId, "old context");
+			await promptSession(sessionId, "middle context");
+			gate.holdAgain();
+			const turn = promptSession(sessionId, "recent context");
+			await waitForPath(gate.startedPath);
+			compacting = compactSession(sessionId, "manual");
+			await Promise.race([started.promise, compacting]);
+			await steerSession(sessionId, "after compaction");
+			gate.release();
+			await turn;
+			expect(
+				(await getSessionMessages(sessionId, workspaceId, cwd)).summary.queue?.steering,
+			).toEqual(["after compaction"]);
+			finish.resolve();
+			await compacting;
+			await delivered.promise;
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+		} finally {
+			gate.release();
+			finish.resolve();
+			await compacting?.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
 
 test("compactSession rejects an overlapping manual compaction", async () => {
 	const slow = createFauxCore({

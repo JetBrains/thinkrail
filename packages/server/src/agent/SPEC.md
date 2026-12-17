@@ -519,6 +519,11 @@ re-opened transcripts provider-valid.
     not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
     text and images on drain. After subscriber settlement dispatch surviving admissions in order, each
     with its own held reservation through its preflight, so a prior turn cannot release a later send.
+    Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
+    in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
+    An ordinary Interrupt abort pauses staged sends across the RPC gap so the replacement prompt goes
+    first. Stop instead restores both lanes and records cancellation through the subscriber settlement,
+    never retroactively on an idle run.
     A dialog awaited by the hook is the exception to delayed admission: use Pi's live queue disposition
     before dismissing it, then carry the accepted message across settlement. A handled send leaves it open.
     Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same

@@ -188,7 +188,7 @@ interface TrackedQueuedMessage {
 }
 
 interface SettlementInput {
-	stage: "raw" | "preparing" | "prepared";
+	stage: "raw" | "preparing" | "prepared" | "rejected";
 	kind: QueueLane;
 	content: QueuedMessageContent;
 	release: () => void;
@@ -219,6 +219,7 @@ interface Entry {
 	activeRunIdle: Promise<void> | null;
 	settlementInputs: SettlementInput[];
 	deliveringInputs: boolean;
+	interruptPending: boolean;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -453,11 +454,21 @@ function backgroundWorkActive(entry: Entry): boolean {
 	);
 }
 
+function hasActiveRun(entry: Entry): boolean {
+	return entry.activeRunIdle !== null || entry.session.isStreaming;
+}
+
+function isCompacting(entry: Entry): boolean {
+	return (
+		entry.manualCompactionInProgress || entry.piCompactionInProgress || entry.session.isCompacting
+	);
+}
+
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
 	const state = deriveSessionState({
 		entries: entry.session.sessionManager.getBranch(),
-		isStreaming: entry.activeRunIdle !== null || entry.session.isStreaming,
+		isStreaming: hasActiveRun(entry),
 		pendingMessageCount: entry.session.pendingMessageCount + entry.settlementInputs.length,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
@@ -626,7 +637,7 @@ export function hasBusySession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {
 		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
-		if (entry.manualCompactionInProgress || entry.piCompactionInProgress) return true;
+		if (isCompacting(entry)) return true;
 		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
 		const state = stateFromEntry(entry);
 		if (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0) return true;
@@ -638,7 +649,7 @@ export function hasActivelyWorkingSession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {
 		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
-		if (entry.manualCompactionInProgress || entry.piCompactionInProgress) return true;
+		if (isCompacting(entry)) return true;
 		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
 		if (isSessionActivelyWorking(stateFromEntry(entry))) return true;
 	}
@@ -1115,12 +1126,11 @@ export async function requestSessionReload(sessionId: string): Promise<SessionRe
 
 function reloadBlockedReason(entry: Entry): string | null {
 	if (entry.disposed || entry.resourcesClosing) return "the chat is closing";
-	if (entry.activeRunIdle || entry.session.isStreaming || !entry.session.isIdle)
-		return "the chat is busy";
+	if (hasActiveRun(entry) || !entry.session.isIdle) return "the chat is busy";
 	if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) {
 		return "a message is being admitted";
 	}
-	if (entry.manualCompactionInProgress || entry.piCompactionInProgress) {
+	if (isCompacting(entry)) {
 		return "compaction is in progress";
 	}
 	return null;
@@ -1369,6 +1379,7 @@ async function prepareSessionEntry(
 		activeRunIdle: null,
 		settlementInputs: [],
 		deliveringInputs: false,
+		interruptPending: false,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
@@ -1419,6 +1430,7 @@ async function prepareSessionEntry(
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
+			scheduleSettlementInputs(entry);
 			reconsiderPendingReload(entry);
 			entry.commands.flushCompletions();
 			entry.subagents.flushCompletions();
@@ -1446,7 +1458,7 @@ async function prepareSessionEntry(
 			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
 			entry.activeRunIdle = null;
-			if (entry.settlementInputs.length) queueMicrotask(() => void deliverSettlementInputs(entry));
+			scheduleSettlementInputs(entry);
 			entry.lastSettlement = terminal;
 			try {
 				recordSettlement(entry, terminal);
@@ -2625,6 +2637,7 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	const index = entry.settlementInputs.indexOf(input);
 	if (index < 0) return;
 	entry.settlementInputs.splice(index, 1);
+	if (!entry.settlementInputs.length) entry.interruptPending = false;
 	input.release();
 	publishQueue(entry);
 }
@@ -2634,6 +2647,7 @@ async function deferSettlementInput(
 	kind: QueueLane,
 	text: string,
 	images?: ImageContent[],
+	interrupt = false,
 ): Promise<void> {
 	const { session } = entry;
 	const dialog = pendingExtUiDialog(session.sessionId);
@@ -2643,7 +2657,11 @@ async function deferSettlementInput(
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
 	};
-	entry.settlementInputs.push(input);
+	if (interrupt) {
+		entry.interruptPending = false;
+		entry.settlementInputs.unshift(input);
+		scheduleSettlementInputs(entry);
+	} else entry.settlementInputs.push(input);
 	publishQueue(entry);
 	if (!dialog) return;
 	try {
@@ -2659,8 +2677,12 @@ async function deferSettlementInput(
 		withdrawSettlementInput(entry, input);
 		throw error;
 	} finally {
-		if (!entry.activeRunIdle) void deliverSettlementInputs(entry);
+		scheduleSettlementInputs(entry);
 	}
+}
+
+function scheduleSettlementInputs(entry: Entry): void {
+	if (entry.settlementInputs.length) queueMicrotask(() => void deliverSettlementInputs(entry));
 }
 
 async function deliverSettlementInputs(entry: Entry): Promise<void> {
@@ -2668,15 +2690,18 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	entry.deliveringInputs = true;
 	try {
 		while (
-			!entry.activeRunIdle &&
-			!entry.session.isStreaming &&
+			!entry.interruptPending &&
+			!hasActiveRun(entry) &&
+			!isCompacting(entry) &&
 			!entry.disposed &&
 			!entry.resourcesClosing
 		) {
-			if (entry.settlementInputs[0]?.stage === "preparing") break;
-			const next = entry.settlementInputs.shift();
-			if (!next) break;
+			const index = entry.settlementInputs.findIndex((input) => input.stage !== "rejected");
+			const next = entry.settlementInputs[index];
+			if (!next || next.stage === "preparing") break;
+			entry.settlementInputs.splice(index, 1);
 			const { content, kind, release } = next;
+			let accepted = false;
 			try {
 				publishQueue(entry);
 				const images = content.images ? [...content.images] : undefined;
@@ -2684,6 +2709,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					entry.session.prompt(content.text, {
 						...(images ? { images } : {}),
 						preflightResult: (disposition) => {
+							accepted = true;
 							if (disposition !== "queued") synchronizeQueueFromSession(entry);
 							release();
 						},
@@ -2692,6 +2718,11 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					}),
 				);
 			} catch (error) {
+				if (!accepted && !entry.disposed && !entry.resourcesClosing) {
+					next.stage = "rejected";
+					entry.settlementInputs.splice(index, 0, next);
+					publishQueue(entry);
+				}
 				log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
 				notifyExtUi(entry.session.sessionId, String(error), "error");
 			} finally {
@@ -2724,8 +2755,8 @@ export async function promptSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (settlingRun(entry)) {
-		await deferSettlementInput(entry, "steering", text, images);
+	if (settlingRun(entry) || entry.interruptPending) {
+		await deferSettlementInput(entry, "steering", text, images, entry.interruptPending);
 		opts.onPreflight?.();
 		return;
 	}
@@ -2870,7 +2901,7 @@ function dropHostMessage(entry: Entry, message: PendingHostMessage): void {
 export async function compactSession(sessionId: string, instructions?: string): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (entry.manualCompactionInProgress || entry.piCompactionInProgress) {
+	if (isCompacting(entry)) {
 		throw new Error("Compaction is already in progress for this session");
 	}
 	entry.manualCompactionInProgress = true;
@@ -2878,6 +2909,7 @@ export async function compactSession(sessionId: string, instructions?: string): 
 		await entry.session.compact(instructions);
 	} finally {
 		entry.manualCompactionInProgress = false;
+		scheduleSettlementInputs(entry);
 		reconsiderPendingReload(entry);
 	}
 }
@@ -2918,6 +2950,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 		throw new Error("Cannot restore queued image messages as text");
 	}
 	if (includeHeld) {
+		entry.interruptPending = false;
 		for (const pending of entry.settlementInputs.splice(0)) {
 			content[pending.kind].push(pending.content);
 			pending.release();
@@ -3031,7 +3064,9 @@ export async function abortSession(
 	acceptedAnswerGraceMs = ACCEPTED_ANSWER_STOP_GRACE_MS,
 ): Promise<SessionQueueContent | undefined> {
 	const entry = mustGetEntry(sessionId);
-	if (entry.session.isStreaming) markCancelledRun(entry);
+	if (hasActiveRun(entry)) markCancelledRun(entry);
+	if (!restoreQueue && entry.settlementInputs.some((input) => input.stage !== "rejected"))
+		entry.interruptPending = true;
 	return abortEntry(entry, restoreQueue, acceptedAnswerGraceMs);
 }
 

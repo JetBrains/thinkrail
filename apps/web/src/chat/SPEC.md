@@ -1812,7 +1812,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
   awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
   stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
-  the run the interrupt starts). Rejection restores the draft like other streaming sends.
+  the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
+  held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
+  streaming sends; a later preflight rejection of an already queued send leaves it available for recovery.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,
