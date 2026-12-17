@@ -600,6 +600,74 @@ test.each([
 	},
 );
 
+test.each(["stop", "pre-grant", "stable", "regrant"])(
+	"composer drain keeps a review fix cancellable during Interrupt settlement: %s",
+	async (scenario) => {
+		const extensions = join(directory, "pi", "extensions");
+		const hold = join(directory, "hold");
+		const settling = join(directory, "settling");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(hold, "");
+		writeFileSync(
+			join(extensions, "hold.ts"),
+			`import {existsSync,writeFileSync} from "node:fs";
+		export default function(pi) {
+			pi.on("agent_settled", async () => {
+				writeFileSync(${JSON.stringify(settling)}, "");
+				while (existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
+			});
+		}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(
+			scenario === "stable" || scenario === "regrant",
+		);
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		provider.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+		]);
+		const turn = runObservation.send(sessionId, "user", () => promptSession(sessionId, "start"));
+		await started.promise;
+		const abort = handleRequest("session.abort", { sessionId }, context);
+		let stop: Promise<unknown> | undefined;
+		try {
+			await requestFix(sessionId, context);
+			await handleRequest("session.followUp", { sessionId, text: "restore me" }, context);
+			finish.resolve();
+			while (!existsSync(settling)) await Bun.sleep(5);
+			expect(
+				await handleRequest("session.clearQueue", { sessionId, requireTextOnly: true }, context),
+			).toEqual({ steering: [], followUp: [{ text: "restore me" }] });
+			if (scenario === "stop")
+				stop = handleRequest("session.abort", { sessionId, restoreQueue: true }, context);
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+		} finally {
+			finish.resolve();
+			rmSync(hold, { force: true });
+			await Promise.all([turn, abort, stop]);
+		}
+		while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+		expect(provider.state.callCount).toBe(scenario === "stop" ? 1 : 2);
+		await shutdownAnalytics();
+		const origins = events
+			.filter((e) => e.event.startsWith("agent_run_"))
+			.map((e) => e.properties.origin);
+		expect(origins).toEqual(
+			scenario === "stable"
+				? ["user", "user", "internal", "internal"]
+				: scenario === "regrant"
+					? ["user"]
+					: [],
+		);
+	},
+);
+
 test.each(["pre-grant", "stable", "regrant", "stop"])(
 	"a review fix during Interrupt keeps its own grant: %s",
 	async (scenario) => {

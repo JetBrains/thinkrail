@@ -1834,7 +1834,9 @@ the entry keeps it as pending, and `isHostMessagePending(sessionId, details)` sa
 also drops a queued custom message, which no text lane shows, so a queue edit (`removeQueuedSession`) or
 a drain into the composer (`clearQueueSession`) queues every pending one again while the run lasts — a
 host message draws its position from the counter the text messages use, so an edit re-queues it in its
-place among the kept follow-ups. During an Interrupt handoff the replacement is the receiving run:
+place among the kept follow-ups. When delivery is blocked, a composer drain (including `/compact`)
+keeps host messages staged with their original handoff and observation. Claiming during settlement
+would put them in Pi's deferred actions beyond Stop's reach. During an Interrupt handoff the replacement is the receiving run:
 merge host and user follow-ups by their original ids before staging. New host follow-ups during the
 handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
 admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and

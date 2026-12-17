@@ -3082,7 +3082,7 @@ export function isHostMessagePending(sessionId: string, details: unknown): boole
 
 function stageHostMessage(message: PendingHostMessage): StagedMessage {
 	message.queued = false;
-	if (message.stageInput) message.observation = message.stageInput();
+	if (message.stageInput) message.observation ??= message.stageInput();
 	return { kind: "host", host: message };
 }
 
@@ -3156,7 +3156,10 @@ export function clearQueueSession(sessionId: string, requireTextOnly = false): S
 	const entry = mustGetEntry(sessionId);
 	const drained = drainEntryQueue(entry, requireTextOnly);
 	for (const stage of drained.stages.values()) stage().finish(false);
-	for (const message of drained.hostMessages) requeueHostMessage(entry, message);
+	for (const message of drained.hostMessages) {
+		if (settlementInputBlocked(entry)) entry.settlementInputs.push(stageHostMessage(message));
+		else requeueHostMessage(entry, message);
+	}
 	return drained.content;
 }
 
