@@ -1839,7 +1839,8 @@ prompt has priority over that prefix. Keep host arrivals behind the active admis
 until it finishes, including the gap after claim. A parked delivery that rejects before `message_start`
 notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
 before the Interrupt grace period. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
-clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
+clear (Stop, disposal, shutdown), or an edit with no surviving run, replacement or pending fresh host
+or staged user input to receive the backlog, drops the message
 and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
 second continuation call joins the first, so the repeat costs one turn, nothing else.

@@ -957,6 +957,7 @@ test.each([
 	["steering", "missing"],
 	["followUp", "handled"],
 	["followUp", "missing"],
+	["followUp", "handled with host prefix"],
 ] as const)(
 	"untouched native %s precedes staged input after a %s replacement",
 	async (lane, timing) => {
@@ -987,16 +988,28 @@ test.each([
 		try {
 			await started.promise;
 			const send = lane === "steering" ? steerSession : followUpSession;
+			const host = timing === "handled with host prefix";
+			const drops: string[] = [];
+			if (host)
+				await sendHostMessageToSession(
+					sessionId,
+					"test-host",
+					"HOST_PREFIX",
+					{},
+					{ onDropped: () => drops.push("host") },
+				);
 			await send(sessionId, "NATIVE_FIRST");
 			const abort = abortSession(sessionId);
 			await send(sessionId, "STAGED_LAST");
 			finish.resolve();
 			await Promise.all([turn, abort]);
-			if (timing === "handled") await promptSession(sessionId, "IGNORE");
+			if (timing !== "missing") await promptSession(sessionId, "IGNORE");
 			await resumed.promise;
 			await waitForNextSettlement(sessionId);
 			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
-			expect(JSON.stringify(messages).match(/NATIVE_FIRST|STAGED_LAST/g)).toEqual([
+			expect(drops).toEqual([]);
+			expect(JSON.stringify(messages).match(/HOST_PREFIX|NATIVE_FIRST|STAGED_LAST/g)).toEqual([
+				...(host ? ["HOST_PREFIX"] : []),
 				"NATIVE_FIRST",
 				"STAGED_LAST",
 			]);
