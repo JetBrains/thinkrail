@@ -1816,8 +1816,11 @@ the entry keeps it as pending, and `isHostMessagePending(sessionId, details)` sa
 also drops a queued custom message, which no text lane shows, so a queue edit (`removeQueuedSession`) or
 a drain into the composer (`clearQueueSession`) queues every pending one again while the run lasts — a
 host message draws its position from the counter the text messages use, so an edit re-queues it in its
-place among the kept follow-ups — and any other clear (Stop, disposal, shutdown), or one the run did not
-outlast, drops it and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
+place among the kept follow-ups. During an Interrupt handoff the replacement is the receiving run:
+merge host and user follow-ups by their original ids before staging, without showing host entries in
+composer lanes or counts. A native-only edit must not collect staged host messages again. Any other
+clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
+and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
 second continuation call joins the first, so the repeat costs one turn, nothing else.
 

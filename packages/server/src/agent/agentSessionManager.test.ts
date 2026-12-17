@@ -3573,6 +3573,73 @@ test("removing a queued message while a question is live re-queues the rest with
 	}
 });
 
+test.each(["deliver", "Stop"])(
+	"Interrupt keeps host follow-ups in position across an edit: %s",
+	async (outcome) => {
+		const cwd = tmpCwd("trpi-interrupt-host-");
+		const workspaceId = "ws-interrupt-host";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const details = { marker: "kept" };
+		let drops = 0;
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			...Array.from({ length: 5 }, () => fauxAssistantMessage("NEXT")),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await started.promise;
+			await followUpSession(sessionId, "USER_BEFORE");
+			await sendHostMessageToSession(sessionId, "test-host", "HOST_KEPT", details, {
+				onDropped: () => {
+					drops++;
+				},
+			});
+			await followUpSession(sessionId, "USER_REMOVE");
+			await followUpSession(sessionId, "USER_AFTER");
+			const aborting = abortSession(sessionId);
+			const edited = await removeQueuedSession(sessionId, "followUp", 1);
+			expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
+			expect(getSessionState(sessionId).queuedCount).toBe(2);
+			expect(isHostMessagePending(sessionId, details)).toBe(true);
+			finish.resolve();
+			await aborting;
+			await turn;
+			if (outcome === "Stop") {
+				expect(await abortSession(sessionId, true)).toEqual({
+					steering: [],
+					followUp: [{ text: "USER_BEFORE" }, { text: "USER_AFTER" }],
+				});
+				expect(drops).toBe(1);
+			} else {
+				await promptSession(sessionId, "REPLACEMENT");
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(
+					JSON.stringify(messages).match(
+						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE/g,
+					),
+				).toEqual(["REPLACEMENT", "USER_BEFORE", "HOST_KEPT", "USER_AFTER"]);
+				expect(drops).toBe(0);
+			}
+			expect(isHostMessagePending(sessionId, details)).toBe(false);
+		} finally {
+			finish.resolve();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test("a queued host message survives an edit of the user's queue in its place and reaches the agent; Stop drops it and tells its sender", async () => {
 	const cwd = tmpCwd("trpi-host-message-queue-");
 	const workspaceId = "ws-host-message-queue";
