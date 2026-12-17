@@ -59,10 +59,10 @@ import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from
 import { withReviewLock } from "./reviewLock";
 import {
 	claimItemFix,
-	fixDeliveryFailure,
 	itemFixFindings,
 	itemOpenFindings,
 	releaseItemFix,
+	reviewDeliveryFailure,
 } from "./todoReview";
 
 const log = logger("review");
@@ -283,7 +283,7 @@ async function deliverFixToWorker(
 	let sent: ReviewComment[] = [];
 	let filed: ReviewFixComment[] = [];
 	let terminateRound: (() => void) | undefined;
-	const rollback = fixDeliveryFailure((err) => {
+	const rollback = reviewDeliveryFailure((err) => {
 		try {
 			if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
 		} finally {

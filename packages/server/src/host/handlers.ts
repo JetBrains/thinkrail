@@ -401,11 +401,11 @@ import { resolveTerminalPaths } from "./terminalPaths";
 import {
 	claimItemFix,
 	clearChangesRequestedIfResolved,
-	fixDeliveryFailure,
 	isItemUnderActiveReview,
 	itemFixFindings,
 	markClientStale,
 	releaseItemFix,
+	reviewDeliveryFailure,
 } from "./todoReview";
 
 const log = logger("host");
@@ -630,24 +630,22 @@ function fireReviewPrompt(
 	send: typeof followUpSession = promptSession,
 ): void {
 	const ids = comments.map((c) => c.id);
+	const rollback = reviewDeliveryFailure((err) => {
+		rollbackSend(workspaceId, ids, sessionId);
+		notifyExtUi(
+			sessionId,
+			`Review send failed: ${err instanceof Error ? err.message : String(err)}`,
+			"error",
+		);
+	});
 	void ackSend(
 		runObservation.send(sessionId, "internal", (stage) =>
-			send(sessionId, pkg, undefined, { stage }),
+			send(sessionId, pkg, undefined, { stage, onPreflightFailure: rollback }),
 		),
 	)
-		.then(
-			() => captureReviewCommentsSent(capture, comments),
-			(err) => {
-				rollbackSend(workspaceId, ids, sessionId);
-				notifyExtUi(
-					sessionId,
-					`Review send failed: ${err instanceof Error ? err.message : String(err)}`,
-					"error",
-				);
-			},
-		)
-		.catch(() => {
-			log.warn("review send rollback failed");
+		.then(() => captureReviewCommentsSent(capture, comments), rollback)
+		.catch((err) => {
+			log.warn("review send acknowledgement failed", err);
 		});
 }
 
@@ -661,7 +659,7 @@ function fireTodoFixPrompt(
 	capture: AdditionalAnalyticsCapture | null,
 ): void {
 	const findingIds = findings.map((c) => c.id);
-	const rollback = fixDeliveryFailure((err) => {
+	const rollback = reviewDeliveryFailure((err) => {
 		try {
 			rollbackTodoFix(p, previous, requested);
 		} finally {

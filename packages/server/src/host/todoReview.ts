@@ -17,7 +17,7 @@ interface ItemRef {
 	id: string;
 }
 
-export function fixDeliveryFailure(rollback: (error: unknown) => void) {
+export function reviewDeliveryFailure(rollback: (error: unknown) => void) {
 	let handled = false;
 	return (error: unknown = new Error("The fix left the queue before delivery")) => {
 		if (handled) return;
@@ -25,7 +25,7 @@ export function fixDeliveryFailure(rollback: (error: unknown) => void) {
 		try {
 			rollback(error);
 		} catch (failure) {
-			logger("review").warn("fix delivery rollback failed", failure);
+			logger("review").warn("review delivery rollback failed", failure);
 		}
 	};
 }

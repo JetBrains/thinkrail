@@ -196,7 +196,10 @@ export type StageInput = (mode?: "scope") => {
 	finish: (queued: boolean) => void;
 };
 
-type SendOptions = { stage?: StageInput | undefined };
+type SendOptions = {
+	stage?: StageInput | undefined;
+	onPreflightFailure?: (error: unknown) => void;
+};
 
 interface InputPreparation {
 	sessionId: string;
@@ -206,6 +209,7 @@ interface InputPreparation {
 const preparingInput = new AsyncLocalStorage<{ input?: InputPreparation }>();
 
 interface SettlementInput {
+	onPreflightFailure?: (error: unknown) => void;
 	preparation?: InputPreparation;
 	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
@@ -2774,6 +2778,7 @@ async function deferSettlementInput(
 	images?: ImageContent[],
 	{
 		stage: onStage,
+		onPreflightFailure,
 		mode = "composer",
 	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
 ): Promise<void> {
@@ -2791,6 +2796,7 @@ async function deferSettlementInput(
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
 		...(onStage ? { stageInput: onStage, observation: onStage() } : {}),
+		...(onPreflightFailure ? { onPreflightFailure } : {}),
 	};
 	if (mode === "interrupt") {
 		clearInterrupt(entry);
@@ -2917,6 +2923,11 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						!entry.resourcesClosing &&
 						(claimed || entry.settlementInputs.includes(next))
 					) {
+						if (next.onPreflightFailure) {
+							withdrawSettlementInput(entry, next);
+							next.onPreflightFailure(error);
+							return;
+						}
 						next.stage = "rejected";
 						if (claimed) entry.settlementInputs.splice(index, 0, next);
 						publishQueue(entry);
@@ -2981,7 +2992,7 @@ export async function promptSession(
 		clearInterrupt(entry);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
 		await deferSettlementInput(entry, "steering", text, images, {
-			stage: opts.stage,
+			...opts,
 			mode: entry.interruptPending ? "interrupt" : "composer",
 		});
 		opts.onPreflight?.();

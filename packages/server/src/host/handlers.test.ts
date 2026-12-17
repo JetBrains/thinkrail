@@ -102,7 +102,7 @@ const savedTestAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 let handlerFaux: ReturnType<typeof createFauxCore> | null = null;
 
-async function setupDefaultModelRuntime(): Promise<() => void> {
+async function setupDefaultModelRuntime(authenticated = true): Promise<() => void> {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const agentDir = join(dataDir, "agent");
 	mkdirSync(agentDir);
@@ -127,7 +127,7 @@ async function setupDefaultModelRuntime(): Promise<() => void> {
 	runtime.registerProvider("handler", {
 		api: "faux",
 		baseUrl: "http://faux.local",
-		apiKey: "faux",
+		...(authenticated ? { apiKey: "faux" } : {}),
 		streamSimple: faux.streamSimple,
 		models: [model],
 	});
@@ -2159,58 +2159,85 @@ test("todo.requestFix on a chat that isn't on disk rolls the record back and nev
 	expect(after?.sessionId).toBeUndefined();
 });
 
-test("a review send that names its chat lands every file's drafts there as one package", async () => {
-	const cleanup = await setupDefaultModelRuntime();
-	let sessions = 0;
-	setSessionManagerFactory((cwd) => {
-		sessions += 1;
-		return SessionManager.inMemory(cwd, { id: `review-send-${sessions}` });
-	});
-	try {
-		const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
-		const workspace = rows[0];
-		if (!workspace) throw new Error("expected a workspace");
-		writeFileSync(join(repo, "NOTES.md"), "notes\n");
-		const chat = (await handleRequest(
-			"session.create",
-			{ workspaceId: workspace.id },
-			CTX,
-		)) as CreateSessionResult;
-		const draft = (path: string) =>
-			addComment({
-				workspaceId: workspace.id,
-				kind: "inline",
-				anchor: {
-					path,
-					side: "worktree",
-					contentHash: "",
-					selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
-				},
-				body: `about ${path}`,
-			});
-		const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+test.each(["accepted", "rejected", "rejected after Interrupt"])(
+	"a review send that names its chat lands every file's drafts there as one package: %s",
+	async (scenario) => {
+		const cleanup = await setupDefaultModelRuntime(scenario === "accepted");
+		let sessions = 0;
+		setSessionManagerFactory((cwd) => {
+			sessions += 1;
+			return SessionManager.inMemory(cwd, { id: `review-send-${sessions}` });
+		});
+		try {
+			const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
+			const workspace = rows[0];
+			if (!workspace) throw new Error("expected a workspace");
+			writeFileSync(join(repo, "NOTES.md"), "notes\n");
+			const chat = (await handleRequest(
+				"session.create",
+				{ workspaceId: workspace.id },
+				CTX,
+			)) as CreateSessionResult;
+			const draft = (path: string) =>
+				addComment({
+					workspaceId: workspace.id,
+					kind: "inline",
+					anchor: {
+						path,
+						side: "worktree",
+						contentHash: "",
+						selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
+					},
+					body: `about ${path}`,
+				});
+			const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+			if (scenario === "rejected after Interrupt")
+				await handleRequest("session.abort", { sessionId: chat.sessionId }, CTX);
 
-		const sent = (await handleRequest(
-			"review.sendBatch",
-			{ workspaceId: workspace.id, sessionId: chat.sessionId },
-			CTX,
-		)) as { sessions: { sessionId: string }[] };
+			const sent = (await handleRequest(
+				"review.sendBatch",
+				{ workspaceId: workspace.id, sessionId: chat.sessionId },
+				CTX,
+			)) as { sessions: { sessionId: string }[] };
 
-		expect(sent.sessions.map((session) => session.sessionId)).toEqual([chat.sessionId]);
-		const comments = (await getReviewSnapshot(workspace.id)).comments.filter((comment) =>
-			ids.includes(comment.id),
-		);
-		expect(comments.map((comment) => [comment.status, comment.sessionId])).toEqual([
-			["sent", chat.sessionId],
-			["sent", chat.sessionId],
-		]);
-	} finally {
-		disposeAllSessions();
-		configurePiRuntime(null);
-		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-		cleanup();
-	}
-});
+			expect(sent.sessions.map((session) => session.sessionId)).toEqual([chat.sessionId]);
+			if (scenario !== "accepted") {
+				if (scenario === "rejected after Interrupt")
+					expect(getSessionState(chat.sessionId).queuedCount).toBe(1);
+				const deadline = Date.now() + 3500;
+				while (
+					Date.now() < deadline &&
+					(await getReviewSnapshot(workspace.id)).comments.some(
+						(c) => ids.includes(c.id) && c.status === "sent",
+					)
+				)
+					await Bun.sleep(10);
+				const snapshot = await getReviewSnapshot(workspace.id);
+				expect(
+					snapshot.comments.filter((c) => ids.includes(c.id)).map((c) => [c.status, c.sessionId]),
+				).toEqual([
+					["draft", undefined],
+					["draft", undefined],
+				]);
+				expect(Object.values(snapshot.review.fileSessions ?? {})).not.toContain(chat.sessionId);
+				expect(getSessionState(chat.sessionId).queuedCount).toBe(0);
+				return;
+			}
+			const comments = (await getReviewSnapshot(workspace.id)).comments.filter((comment) =>
+				ids.includes(comment.id),
+			);
+			expect(comments.map((comment) => [comment.status, comment.sessionId])).toEqual([
+				["sent", chat.sessionId],
+				["sent", chat.sessionId],
+			]);
+		} finally {
+			disposeAllSessions();
+			configurePiRuntime(null);
+			setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+			cleanup();
+		}
+	},
+);
 
 test("removeSettled removes a clean quiet workspace and keeps one with new work", async () => {
 	const clean = (await handleRequest(

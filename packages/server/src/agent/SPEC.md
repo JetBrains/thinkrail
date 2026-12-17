@@ -548,7 +548,9 @@ re-opened transcripts provider-valid.
     Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
-    in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
+    in its lane, with no live reservation or automatic replay. A sender that owns recovery (review
+    batches) supplies `onPreflightFailure` instead: remove the failed staged package and notify its
+    owner, never both retain it and restore its source. Errors after acceptance never duplicate it.
     An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
     Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
     the replacement. Once it starts, an earlier staged send still awaiting admission keeps priority in
