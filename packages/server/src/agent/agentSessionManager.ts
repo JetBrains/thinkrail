@@ -2063,13 +2063,23 @@ export async function markWorkspaceUnread(
 	return null;
 }
 
+interface WorkspaceReadGuard {
+	observedUnread: Readonly<Record<string, string>>;
+	shouldCommit: () => boolean;
+}
+
+export function markWorkspaceRead(workspace: SessionStateWorkspace): Promise<SessionStateRecord[]>;
+export function markWorkspaceRead(
+	workspace: SessionStateWorkspace,
+	guard: WorkspaceReadGuard,
+): Promise<SessionStateRecord[] | null>;
 export async function markWorkspaceRead(
 	workspace: SessionStateWorkspace,
-	shouldCommit?: () => boolean,
-): Promise<SessionStateRecord[]> {
+	guard?: WorkspaceReadGuard,
+): Promise<SessionStateRecord[] | null> {
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
-	if (shouldCommit && !shouldCommit()) return [];
+	if (guard && !guard.shouldCommit()) return null;
 	const unread = sources.flatMap((source) => {
 		const { state } = source.record;
 		return state.completionUnread && state.completion
@@ -2077,6 +2087,13 @@ export async function markWorkspaceRead(
 			: [];
 	});
 	if (unread.length === 0) return [];
+	if (
+		guard &&
+		unread.some(
+			({ source, completionId }) => guard.observedUnread[source.record.sessionId] !== completionId,
+		)
+	)
+		return null;
 	const currentReceipts = initializedReceipts();
 	const handledCompletionBySession = { ...currentReceipts.handledCompletionBySession };
 	for (const { source, completionId } of unread) {

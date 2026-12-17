@@ -1166,7 +1166,10 @@ export interface WsMethodMap {
 		result: Workspace;
 	};
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
-	"workspace.settle": { params: { id: string }; result: Workspace };
+	"workspace.settle": {
+		params: { id: string; observedUnread?: Record<string, string> };
+		result: Workspace;
+	};
 	"workspace.unsettle": { params: { id: string }; result: Workspace };
 	"workspace.removalCheck": { params: { ids: string[] }; result: WorkspaceRemovalCheck[] };
 	"workspace.removeSettled": {

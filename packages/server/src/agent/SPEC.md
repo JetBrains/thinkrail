@@ -505,7 +505,9 @@ re-opened transcripts provider-valid.
     the workspace's most recently active session (latest branch-entry timestamp) that
     `canMarkCompletionUnread` admits — idle, unblocked, background-free, a non-cancelled read result —
     and `markWorkspaceRead` receipts every unread completion in the workspace; both cover disk-only sessions
-    and publish each changed record. The shared collector awaits disk discovery *first* and then assembles
+    and publish each changed record. For Settle, the optional read guard checks activity and the observed
+    unread ids after discovery; `null` means vetoed before any write, distinct from `[]` (nothing to read).
+    The shared collector awaits disk discovery *first* and then assembles
     live and disk sources in one synchronous pass (live wins by id), so a chat that attaches mid-scan is
     counted once instead of slipping between the two lists — the same holds for `listSessionStates`; `nudgeSession` atomically skips needs-input,
     queues while running, or prompts while idle. `SessionSummary.state` and `session.state` use the same

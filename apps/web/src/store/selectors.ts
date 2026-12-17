@@ -646,6 +646,20 @@ function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId
 	);
 }
 
+export function selectWorkspaceObservedUnread(
+	state: SessionStateProjection,
+	workspaceId: string,
+): Record<string, string> {
+	return Object.fromEntries(
+		Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).flatMap(
+			({ sessionId, state }) =>
+				state.completionUnread && state.completion
+					? [[sessionId, state.completion.completionId]]
+					: [],
+		),
+	);
+}
+
 function selectWorkspaceHasUnread(state: SessionStateProjection, workspaceId: string): boolean {
 	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
 		(record) => record.state.completionUnread,

@@ -151,7 +151,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   with an agent actively working (`selectWorkspaceSettleBlocked` uses contracts' `isSessionActivelyWorking`,
   so running dialogs and concurrent tools block Settle but a host-confirmed blocking question without
   background work does not), any row with an unread completion
-  (`completionUnread: true` — v148+ `workspace.settle` clears unread before persisting the override, while
+  (`completionUnread: true` — v148+ `workspace.settle` snapshots unread session/completion ids when
+  clicked, so even a replay can clear only observed results before persisting the override, while
   keeping this check above `settledOverride` ensures persisted v147 settled+unread rows never vanish silently
   after an upgrade), or the Default workspace, is live;
   `settledOverride: "settled"` settles (outranking paused unanswered questions — manual settle parks open

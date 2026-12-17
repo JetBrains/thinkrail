@@ -565,6 +565,17 @@ test("a client older than the settled protocol never hears about a merged or clo
 	expect(openReviewForClient(null, WORKSPACE_SETTLE_PROTOCOL_VERSION - 1)).toBeNull();
 });
 
+async function observedUnread(workspaceId: string): Promise<Record<string, string>> {
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	return Object.fromEntries(
+		states.flatMap((record) =>
+			record.workspaceId === workspaceId && record.state.completionUnread && record.state.completion
+				? [[record.sessionId, record.state.completion.completionId]]
+				: [],
+		),
+	);
+}
+
 test("workspace.settle marks unread completions read and workspace.markUnread clears a manual settled override", async () => {
 	onTestFinished(() => disposeAllSessions());
 	await initializeSessionStates([]);
@@ -578,13 +589,13 @@ test("workspace.settle marks unread completions read and workspace.markUnread cl
 	sm.appendMessage(fauxAssistantMessage("done"));
 	const sessionId = sm.getSessionId();
 
-	const statesBefore = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
-	const before = statesBefore.find(
-		(record) => record.workspaceId === ws.id && record.sessionId === sessionId,
-	);
-	expect(before?.state.completionUnread).toBe(true);
-
-	const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+	const observed = await observedUnread(ws.id);
+	expect(observed[sessionId]).toBeDefined();
+	const settled = (await handleRequest(
+		"workspace.settle",
+		{ id: ws.id, observedUnread: observed },
+		CTX,
+	)) as Workspace;
 	expect(settled.settledOverride).toBe("settled");
 
 	const statesAfterSettle = (await handleRequest(
@@ -604,6 +615,36 @@ test("workspace.settle marks unread completions read and workspace.markUnread cl
 	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 });
 
+test("a replayed Settle cannot receipt a later result or partially acknowledge the workspace", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Replayed settle" },
+		CTX,
+	)) as Workspace;
+	const first = SessionManager.create(ws.worktreePath);
+	const other = SessionManager.create(ws.worktreePath);
+	for (const sm of [first, other]) {
+		sm.appendMessage({ role: "user", content: "first", timestamp: 1 });
+		sm.appendMessage(fauxAssistantMessage("A"));
+	}
+	const click = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	expect(Object.keys(click.observedUnread)).toHaveLength(2);
+	first.appendMessage({ role: "user", content: "next", timestamp: 2 });
+	first.appendMessage(fauxAssistantMessage("B"));
+	const latest = await observedUnread(ws.id);
+	expect(latest[first.getSessionId()]).not.toBe(click.observedUnread[first.getSessionId()]);
+	for (const params of [click, { id: ws.id }, { id: ws.id, observedUnread: {} }]) {
+		await handleRequest("workspace.settle", params, CTX);
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+		expect(await observedUnread(ws.id)).toEqual(latest);
+	}
+	await handleRequest("workspace.settle", { id: ws.id, observedUnread: latest }, CTX);
+	expect(getWorkspace(ws.id).settledOverride).toBe("settled");
+	expect(await observedUnread(ws.id)).toEqual({});
+});
+
 test("workspace.settle skips marking unread completions read when new work supersedes the override mid-scan", async () => {
 	onTestFinished(() => disposeAllSessions());
 	await initializeSessionStates([]);
@@ -617,6 +658,7 @@ test("workspace.settle skips marking unread completions read when new work super
 	sm.appendMessage(fauxAssistantMessage("done"));
 	const sessionId = sm.getSessionId();
 
+	const params = { id: ws.id, observedUnread: await observedUnread(ws.id) };
 	const originalList = SessionManager.list.bind(SessionManager);
 	const listSpy = spyOn(SessionManager, "list").mockImplementation(async (cwd, sessionDir) => {
 		const listed = await originalList(cwd, sessionDir);
@@ -624,7 +666,7 @@ test("workspace.settle skips marking unread completions read when new work super
 		return listed;
 	});
 	try {
-		await handleRequest("workspace.settle", { id: ws.id }, CTX);
+		await handleRequest("workspace.settle", params, CTX);
 	} finally {
 		listSpy.mockRestore();
 	}
@@ -650,9 +692,10 @@ test("workspace.settle skips settling and receipting when activity advances whil
 	sm.appendMessage(fauxAssistantMessage("done"));
 	const sessionId = sm.getSessionId();
 
+	const params = { id: ws.id, observedUnread: await observedUnread(ws.id) };
 	const lock = Promise.withResolvers<void>();
 	const holder = withChangeLock(ws.id, () => lock.promise);
-	const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
+	const settling = handleRequest("workspace.settle", params, CTX);
 	recordWorkspaceActivity(ws.id, Date.now() + 10_000);
 	lock.resolve();
 	await holder;

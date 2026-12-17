@@ -1125,7 +1125,9 @@ enabled/confirmed choice before entering analytics attribution.
   finish in the queue without another activity stamp, leaving a new unread result. It captures the
   activity high-water mark before queuing, validates the workspace under the lock, rechecks active work
   there and after session discovery, and skips settling without touching receipts if newer activity
-  arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan; otherwise it
+  arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan. The scan also
+  compares all unread session/completion pairs with `observedUnread` from the click so a replay after
+  reconnect cannot acknowledge a result that predates delivery but not the click. Otherwise it
   calls `markWorkspaceRead` when session state is initialized (failing the request before saving an override
   if receipting fails, so a hidden `"settled"` override can never sit behind an unread result) and then
   persists `settleWorkspace(id)` so `completionUnread: false` lands before `settledOverride: "settled"`;

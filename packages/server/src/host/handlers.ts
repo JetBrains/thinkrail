@@ -1031,10 +1031,14 @@ const handlers: WsHandlers = {
 			assertNotWorking();
 			if (activityAdvanced()) return current;
 			if (isSessionStateInitialized()) {
-				await markWorkspaceRead(
-					sessionStateWorkspace(current),
-					() => !activityAdvanced() && !hasActivelyWorkingSession(params.id),
-				);
+				const read = await markWorkspaceRead(sessionStateWorkspace(current), {
+					observedUnread: params.observedUnread ?? {},
+					shouldCommit: () => {
+						assertNotWorking();
+						return !activityAdvanced();
+					},
+				});
+				if (read === null) return getWorkspace(params.id);
 			}
 			assertNotWorking();
 			if (activityAdvanced()) return getWorkspace(params.id);

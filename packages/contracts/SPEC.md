@@ -531,8 +531,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client);
   **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
-  contract: `workspace.settle` rejects actively working workspaces (`isSessionActivelyWorking`) and marks
-  unread completions read, while `workspace.markUnread` clears a manual `"settled"` override atomically
+  contract: `workspace.settle { id, observedUnread? }` rejects active work (`isSessionActivelyWorking`).
+  The client snapshots unread session id → completion id pairs at click time. If any current unread result
+  is absent or differs, the host returns the current workspace without receipting or settling; omitting
+  the map (legacy clients) means no observed results. Otherwise it marks all unread results read before
+  settling. `workspace.markUnread` clears a manual `"settled"` override atomically
   under the workspace change lock, allowing v148+ clients to settle past unread results and paused questions
   and suppress settled-question project rollups without stranding older hosts. Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**

@@ -18,7 +18,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { supportsWorkspaceSettling, toast, useAppStore } from "../store";
+import {
+	selectWorkspaceObservedUnread,
+	supportsWorkspaceSettling,
+	toast,
+	useAppStore,
+} from "../store";
 import {
 	errorText,
 	getTransport,
@@ -70,8 +75,12 @@ export function canSettleWorkspace(protocolVersion: number | null, workspace: Wo
 }
 
 export function settleWorkspace(workspaceId: string): void {
+	const state = useAppStore.getState();
+	const params = state.workspaceSettleAttentionSupported
+		? { id: workspaceId, observedUnread: selectWorkspaceObservedUnread(state, workspaceId) }
+		: { id: workspaceId };
 	void getTransport()
-		.request("workspace.settle", { id: workspaceId })
+		.request("workspace.settle", params)
 		.catch((err) => toast.error(errorText(err, t("panels.workspaceActions.settleFailed"))));
 }
 
