@@ -12,6 +12,17 @@ export interface ComposerDraft {
 	chips: readonly ComposerChip[];
 }
 
+export function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
+	return (
+		a.text === b.text &&
+		a.chips.length === b.chips.length &&
+		a.chips.every((chip, index) => {
+			const other = b.chips[index];
+			return chip.kind === other?.kind && chip.from === other.from && chip.to === other.to;
+		})
+	);
+}
+
 function shift(chips: readonly ComposerChip[], offset: number) {
 	return chips.map(({ kind, from, to }) => ({ kind, from: from + offset, to: to + offset }));
 }

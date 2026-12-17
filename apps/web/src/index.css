@@ -309,6 +309,13 @@
 		animation: none;
 	}
 }
+[data-region]:has([data-window-layer]) {
+	z-index: 40;
+}
+[data-region]:has([data-window-layer])::after,
+[data-region]:has([data-window-layer])::before {
+	content: none;
+}
 
 /* Hint mode (thinkrail-extensions/hint-mode SPEC): hover-only controls show while its labels do. */
 html[data-hint-mode] [data-hint-reveal] {

@@ -2225,15 +2225,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     *Superseded:* a floating bar below the paste's last line covered the footer's model picker and buttons.
     It follows the box in DOM order, so Tab from the field reaches it past the box's own buttons.
     Mousedown is prevented and every action returns focus to the editor.
-- **Agent text preview and expanded field** (`Composer`, `ComposerPreview.tsx`) — the preview is a footer
-  toggle after History, absent in the island, which collapsing turns off; **Expand** (`composer-expand`,
-  labelled from a 448px chat, icon-only below and in the island) sits at the docked toolbar's end with Aa
-  (*Docked toolbar*). Both are `aria-pressed` and stay at every width, streaming too: the footer wraps
-  instead (*Adaptive composer geometry*). The island renders Expand as the shared square `IconButton` at
-  the island's control size; the open box as the labelled ghost `Button`, narrowed by the shared
-  `ICON_COMPACT` like Stop — no call-site geometry. One control per state shares the toggle and the
-  testid, so when the box opens or collapses under keyboard focus, shell focus recovery hands focus to
-  the replacement.
+- **Agent text preview and expanded field** (`Composer`, `ComposerPreview.tsx`, `composerLayer.ts`) — the
+  preview is a footer toggle after History (`aria-pressed`), absent in the island, which collapsing turns
+  off; **Expand** (`composer-expand`, labelled from a 448px wide box, icon-only below and in the island)
+  sits at the docked toolbar's end with Aa (*Docked toolbar*). It names its state instead of being
+  pressed: "Expand field", and in the expanded editor "Collapse field" with the `Esc` keycaps (visible
+  when wide, in its tooltip and `aria-keyshortcuts` always). Both stay at every width, streaming too: the
+  footer wraps instead (*Adaptive composer geometry*). The island renders Expand as the shared square
+  `IconButton` at the island's control size; the open box as the labelled ghost `Button`, narrowed by
+  the shared `ICON_COMPACT` like Stop — no call-site geometry. One control per state shares the toggle
+  and the testid, so when the box opens or collapses under keyboard focus, shell focus recovery hands
+  focus to the replacement.
   - **Text for the agent** shows `finalizeDraft(draft, slots, submissionCommands).text` read-only in the
     editor's grid cell: template values in, unfilled markers out, chips expanded, slash trimming — what
     `onSubmit` receives before ChatView's attachment trailer and pi's own expansion. Attachments are
@@ -2254,20 +2256,73 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     them: the hidden editor is no dictation fallback, so the chord passes through to the preview
     ([[submodule-web-speech]]). The `data-expanded` measurement skips
     while the field is hidden.
-  - **Expand field** is geometry only: `data-maximized` on the fieldset, and the parent rows in `ChatView`
-    (and `ChatHeader` in newest-first) grow through `:has([data-maximized=true])` while the transcript
-    stays mounted. From the island it opens the empty box expanded and focused, and it holds the box open
-    (never collapsing) until turned off. An accepted send turns it off so the reply shows; a rejected one
-    keeps it with the draft. The editor area fills the shell, but the ProseMirror element stays content-sized
-    (`self-start max-h-full`), so `data-expanded` keeps meaning "past one visual line, or streaming".
-    Both toggles prevent mousedown, so the field keeps focus, selection and history.
-    Expanded, nothing lies on the transcript side of the box, so the controls that normally open there —
-    the `@` and `/` menus and the slot hint — open inside it,
+  - **Expand field** lays the same fieldset over the whole ThinkRail window (user-settled 2026-12,
+    `TASK-composer-visible-markdown`, `composer-docked-shots/*proposal-6-expanded.png`): the fieldset's
+    one persistent wrapper `div`, present in both states, turns into the layer — `fixed inset-0 z-40`
+    with `data-window-layer`, the fieldset filling it with `data-maximized` — so the side panels,
+    terminal, tabs and top bar lie under it while the transcript stays mounted. Unexpanded the wrapper
+    carries the newest-first grid placement and stays positioned, so a mic portalled into it keeps its
+    origin. Nothing is reparented or remounted: one editor, document, selection and history.
+    *Superseded:* growing the chat's rows through `:has([data-maximized=true])`, capped by the chat panel
+    (610 × 480 in a 1280 × 800 window with panels open). Its region and, in newest first, `ChatHeader`
+    rise to `z-40` while it holds the layer ([[submodule-web-shell-layout]], *Regions*), under every
+    portal (`z-50` and up), so menus, popovers, dialogs, tooltips, toasts and hint labels still open over
+    it. The fieldset is its own size container, so its container queries and the toolbar's labels follow
+    the window, not the chat. The editor area fills everything between the toolbar and the footer, and
+    the ProseMirror element stays content-sized (`self-start max-h-full`), so `data-expanded` keeps
+    meaning "past one visual line, or streaming". The growth limit is ignored meanwhile and never
+    written. Where the page draws the desktop title bar (`data-window-chrome-drag-region="drag"`), the
+    layer starts with an empty `window-drag` strip of the top bar's height that ends at the host's right
+    inset, mirroring the header: the traffic lights sit on it, and on Windows the shell's HTML caption
+    buttons stay over that inset, live, while the strip's drag region never reaches under them (a later
+    drag region would win in the WebView2 hit test). The layer itself is `window-no-drag`, so the
+    header's drag region underneath never takes a press. Expanded, the footer's background bubbles are
+    hidden: the Resources card they open belongs to the covered chat.
+  - **A modal layer.** Expanded, the wrapper is `role="dialog"`, `aria-modal="true"`, named like the
+    fieldset — the shell's modal-layer convention: global chords, suggestion keys and region keys stand
+    down behind it, `Mod+W` dismisses it through Escape, Esc never leaves the field for the covered
+    region, and hint mode labels only its controls (*Global chords*, *Esc leaves a text field*,
+    [[submodule-web-shell]]). The fieldset keeps its group role (`fieldset` allows no `dialog`), and the
+    two wrapper states are one `div` at one position with static attributes, so React keeps the node.
+    While it is open, `inertOutside` marks every sibling on the way from the layer up to the app root
+    `inert` — the top bar, rails, regions, tabs, terminal and the rest of the chat — so neither focus
+    (from Tab, a click or code such as focus recovery or a question's focus claim), the pointer nor
+    assistive technology reaches them; collapse removes exactly the marks it set, before focus returns.
+    Two things paint over the layer and stay live: the toast viewport (`[data-toast-viewport]`) and the
+    window controls (`[data-window-controls]`); body portals (the composer's menus and popovers, hint
+    labels, the mic) sit outside the app root and are untouched, and the file input is inside the box.
+    Tab and Shift+Tab step through the layer's tab stops in document order (`nextLayerStop`, roving
+    toolbars counted once) and wrap at its ends, the same in WebKit, whose own Tab skips buttons; the
+    composer's own Tab uses (slots, completion, list, cell and code keys) prevent first and win. A key
+    whose focus fell to the body (Chromium, between an inner menu's close and its deferred focus return)
+    or sits on what the layer leaves live in the app (`strayLayerKey`) gets the same Tab and Esc, so an
+    immediate second Esc or a Tab is never lost. The keys that reach the covered chat stand down: Mod+↑
+    into the transcript, PgUp/PgDn paging it and Shift+Tab to a waiting question. A press on an empty
+    part of the layer keeps the editor's focus. Esc closes the innermost layer first — a menu, popover
+    or tooltip, the history overlay, the preview, a completion menu, a slot session, a list's Tab
+    release, an upload — and only a bare Esc no one prevented, outside IME composition and dictation
+    (`closesComposerLayer`), collapses the layer.
+  - **Collapse returns what was there.** Expand records the box's open state, the field's selection and
+    scroll (`ComposerSnapshot`) and the focused element outside the composer. Collapse (Esc or the
+    toggle) without an edit — the same document, or one typed back to the same text and chips
+    (`restoredSelection` then maps the selection by text offsets) — gives all of it back: an empty
+    island collapses again, the selection and scroll are the earlier ones and focus returns to that
+    element, else to the field. After an edit the latest text, selection and history stay and the caret
+    is scrolled into view. From the island it opens the empty box expanded and focused, and it holds the
+    box open (never collapsing) until collapsed. An accepted send collapses it so the reply shows; a
+    rejected one keeps it with the draft. Both toggles prevent mousedown, so the field keeps focus,
+    selection and history.
+  - **Its overlays open inside it.** Expanded, nothing lies on the transcript side of the box, so the
+    controls that normally open there — the `@` and `/` menus and the slot hint — open inside it,
     beside the selection's line on whichever side has more room within the fieldset, capped to that room
     and scrolling (`placeOverlay`, rerun on every editor update, scroll and resize); they never cover the
-    caret's line. The docked toolbar stays in its row. The pull-request menu opens under the one-line `/command argument` draft, bounded by the
-    fieldset. Unexpanded, every placement is unchanged. *Why:* opening past the box's edge put them behind
-    the top bar and tabs, or below the chat, where clicks missed them (independent review, 2026-12).
+    caret's line. The docked toolbar stays in its row. The pull-request menu opens under the one-line
+    `/command argument` draft, bounded by the fieldset. The history overlay, which `ChatView` renders
+    through the composer's `history(side)` slot, rests on the footer's top edge instead of the box's
+    outer edge. Unexpanded, every placement is unchanged: the slot sits on the fieldset, whose edge is
+    that of the `ChatView` row that used to hold the overlay, with focus events stopped so the overlay never counts as composer focus.
+    *Why:* opening past the box's edge put them behind the top bar and tabs, or below the chat, where
+    clicks missed them (independent review, 2026-12).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
   model · effort pill is the footer's one left-hand trigger; History and Send remain explicit on the right. A wrap, explicit
@@ -2293,7 +2348,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     focused or not, and keeps its selection and scroll. *Opened* is set by an explicit act — a press on the
     field, the island's frame or a dead zone, the explicit focus request (`refocus(true)`, *Composer focus
     on arrival*), editing input in the focused field, recall, Expand — and cleared by the deferred blur, an
-    accepted send and `/model`. Automatic focus — chat landing, region landing, focus recovery, the return
+    accepted send and `/model`; a Collapse without an edit gives back the value Expand found
+    (*Agent text preview and expanded field*). Automatic focus — chat landing, region landing, focus recovery, the return
     after Send, Stop or the history overlay, and Tab — only focuses the field, so an empty box stays an
     island (user-settled 2026-12, `TASK-composer-visible-markdown`). Off, nothing collapses.
     *Superseded:* collapsing an unfocused draft into the island (its formulas showed the next line's edge

@@ -197,7 +197,9 @@ with no fade under `prefers-reduced-motion` (when it flashes is the shell's, *Gl
 `focus-ring`, not a role of their own: they are the keyboard-focus signal at pane scale, so they share
 its colour and its contrast floor. Both are pointer-transparent pseudo-elements in `index.css`, drawn as
 borders so forced colours keep them; each root is positioned and `isolation: isolate`, so they paint over
-the region's own content but never over another region, a portal, a toast or a resize handle.
+the region's own content but never over another region, a portal, a toast or a resize handle. A region
+holding a window layer (the expanded composer) draws neither: the layer covers the workbench, so its
+own focus ring is the signal ([shell/layout/SPEC.md](../shell/layout/SPEC.md), *Regions*).
 
 No region is dimmed. A veil that muted every region but the active one (`region-inactive-scrim`, 40% /
 60% of the workspace canvas) shipped first and was removed at the user's request (2026-11-14): the fade

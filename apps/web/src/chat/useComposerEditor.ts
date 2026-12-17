@@ -21,7 +21,7 @@ import {
 	composerExtensions,
 	pasteComposerText,
 } from "./composerDocument";
-import type { ComposerDraft } from "./composerDraft";
+import { type ComposerDraft, sameDraft } from "./composerDraft";
 import {
 	COMPOSER_FORMATS,
 	type ComposerFormat,
@@ -43,6 +43,7 @@ import {
 	composerInsertState,
 	insertComposer,
 } from "./composerInsert";
+import { type ComposerSnapshot, restoredSelection } from "./composerLayer";
 import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
 import { convertPaste, dismissPaste, type PasteConversion, pasteOfferOf } from "./composerPaste";
 import {
@@ -164,6 +165,10 @@ function placeOverlay(overlay: HTMLElement, view: EditorView): void {
 	style.maxHeight = `${Math.max(0, up ? above : below)}px`;
 }
 
+function scrollField(view: EditorView, top: number): void {
+	view.dom.scrollTop = top;
+}
+
 function samePaste(a: ComposerPasteState | null, b: ComposerPasteState | null): boolean {
 	return a === b || (!!a && !!b && a.code === b.code && a.markdown === b.markdown);
 }
@@ -189,17 +194,6 @@ function sameHeaders(a: readonly ComposerCodeHeader[], b: readonly ComposerCodeH
 				info.collapsed === other.info.collapsed &&
 				info.active === other.info.active
 			);
-		})
-	);
-}
-
-function sameDraft(a: ComposerDraft, b: ComposerDraft): boolean {
-	return (
-		a.text === b.text &&
-		a.chips.length === b.chips.length &&
-		a.chips.every((chip, index) => {
-			const other = b.chips[index];
-			return chip.kind === other?.kind && chip.from === other.from && chip.to === other.to;
 		})
 	);
 }
@@ -543,6 +537,27 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 	const keepSelection = useCallback(() => {
 		kept.current = true;
 	}, []);
+	const snapshot = useCallback((): ComposerSnapshot | null => {
+		const view = instance.current?.view;
+		return view
+			? { doc: view.state.doc, selection: view.state.selection, scroll: view.dom.scrollTop }
+			: null;
+	}, []);
+	const restore = useCallback((saved: ComposerSnapshot) => {
+		const view = instance.current?.view;
+		const selection = view && restoredSelection(view.state, saved);
+		if (!view || !selection) return false;
+		if (!selection.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(selection));
+		return true;
+	}, []);
+	const reveal = useCallback(() => {
+		const view = instance.current?.view;
+		view?.dispatch(view.state.tr.scrollIntoView());
+	}, []);
+	const scrollTo = useCallback((top: number) => {
+		const view = instance.current?.view;
+		if (view) scrollField(view, top);
+	}, []);
 	return {
 		host,
 		field,
@@ -568,5 +583,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		codeText,
 		refocus,
 		keepSelection,
+		snapshot,
+		restore,
+		reveal,
+		scrollTo,
 	};
 }

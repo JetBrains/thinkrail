@@ -211,6 +211,7 @@
 	"chat.composer.code.languageCurrent": "Code language: {{language}}",
 	"chat.composer.code.plain": "Plain text",
 	"chat.composer.code.suggest": "Use {{language}}",
+	"chat.composer.collapse": "Collapse field",
 	"chat.composer.expand": "Expand field",
 	"chat.composer.fieldLabel": "Message",
 	"chat.composer.format.bold": "Bold",

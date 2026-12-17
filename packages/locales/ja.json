@@ -157,6 +157,7 @@
 	"chat.composer.code.languageCurrent": "コードの言語: {{language}}",
 	"chat.composer.code.plain": "プレーンテキスト",
 	"chat.composer.code.suggest": "{{language}} にする",
+	"chat.composer.collapse": "入力欄を縮める",
 	"chat.composer.expand": "入力欄を広げる",
 	"chat.composer.fieldLabel": "メッセージ",
 	"chat.composer.format.bold": "太字",

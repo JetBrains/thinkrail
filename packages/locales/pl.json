@@ -217,6 +217,7 @@
 	"chat.composer.code.languageCurrent": "Język kodu: {{language}}",
 	"chat.composer.code.plain": "Zwykły tekst",
 	"chat.composer.code.suggest": "Użyj {{language}}",
+	"chat.composer.collapse": "Zwiń pole",
 	"chat.composer.expand": "Rozwiń pole",
 	"chat.composer.fieldLabel": "Wiadomość",
 	"chat.composer.format.bold": "Pogrubienie",

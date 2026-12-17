@@ -217,6 +217,7 @@
 	"chat.composer.code.languageCurrent": "Язык кода: {{language}}",
 	"chat.composer.code.plain": "Обычный текст",
 	"chat.composer.code.suggest": "Указать {{language}}",
+	"chat.composer.collapse": "Свернуть поле",
 	"chat.composer.expand": "Развернуть поле",
 	"chat.composer.fieldLabel": "Сообщение",
 	"chat.composer.format.bold": "Жирный",

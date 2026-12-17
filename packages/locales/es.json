@@ -177,6 +177,7 @@
 	"chat.composer.code.languageCurrent": "Lenguaje del código: {{language}}",
 	"chat.composer.code.plain": "Texto sin formato",
 	"chat.composer.code.suggest": "Usar {{language}}",
+	"chat.composer.collapse": "Contraer el campo",
 	"chat.composer.expand": "Ampliar el campo",
 	"chat.composer.fieldLabel": "Mensaje",
 	"chat.composer.format.bold": "Negrita",

@@ -254,13 +254,12 @@ test("pressing composer padding focuses the input without stealing control click
 	await expect(refresh).toBeVisible();
 });
 
-test("expanding the field keeps the same editor, draft, selection, focus and undo, and restoring gives its geometry back", async ({
+test("expanding the field lays the same editor, draft, selection, focus and undo over the whole window, and restoring gives its geometry back", async ({
 	page,
 }) => {
 	await keepComposerFull(page);
 	await openWorkspaceChat(page);
 
-	const chat = page.getByTestId("chat-view");
 	const composer = page.getByTestId("chat-composer");
 	const shell = page.getByTestId("chat-composer-shell");
 	const input = page.getByTestId("chat-input");
@@ -281,17 +280,25 @@ test("expanding the field keeps the same editor, draft, selection, focus and und
 
 	await expand.click();
 	await expect(composer).toHaveAttribute("data-maximized", "true");
-	await expect(expand).toHaveAttribute("aria-pressed", "true");
+	await expect(expand).toHaveAccessibleName("Collapse field");
 	await expect(composer).toHaveAttribute("data-expanded", "false");
 	await expect(input).toBeFocused();
 	await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
 	expect(await input.evaluate((element, first) => element === first, initial)).toBe(true);
-	const chatBox = await box(chat);
+	const viewport = page.viewportSize();
+	if (!viewport) throw new Error("no viewport");
+	expect(await box(composer)).toEqual({
+		x: 0,
+		y: 0,
+		width: viewport.width,
+		height: viewport.height,
+	});
 	const grown = await box(shell);
-	expect(grown.height).toBeGreaterThan(chatBox.height * 0.7);
-	expect(grown.y + grown.height).toBeLessThanOrEqual(chatBox.y + chatBox.height + 1);
+	expect(grown.height).toBeGreaterThan(viewport.height * 0.9);
+	expect(grown.y + grown.height).toBeLessThanOrEqual(viewport.height);
 	const grownSend = await box(page.getByTestId("chat-send"));
-	expect(Math.abs(grownSend.y + grownSend.height - (send.y + send.height))).toBeLessThanOrEqual(2);
+	expect(grown.y + grown.height - (grownSend.y + grownSend.height)).toBeLessThanOrEqual(8);
+	expect(grownSend.y + grownSend.height).toBeGreaterThan(send.y + send.height);
 
 	await page.keyboard.type("that");
 	await expect(input).toHaveJSProperty("textContent", "Expand that draft");

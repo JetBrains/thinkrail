@@ -125,7 +125,7 @@ export function ChatHeader({
 	return (
 		<div
 			data-testid="chat-toolbar"
-			className="relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(var(--panel-header-row-height),auto)_auto] overflow-x-clip bg-container-workspace-bg has-[[data-maximized=true]]:min-h-0 has-[[data-maximized=true]]:flex-[1_1_0%] has-[[data-maximized=true]]:grid-rows-[minmax(var(--panel-header-row-height),auto)_minmax(0,1fr)]"
+			className="relative z-10 grid shrink-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[minmax(var(--panel-header-row-height),auto)_auto] overflow-x-clip bg-container-workspace-bg has-[[data-window-layer]]:z-40"
 		>
 			<div
 				aria-hidden

@@ -68,14 +68,9 @@ test("the topbar reserves host-published window-chrome insets at both edges thro
 	}
 });
 
-test("the native window controls mount once, positioned after the right inset spacer, and the header is a positioning root", () => {
-	const classes = classAttribute(openingTag);
-	expect(classes).toContain("relative");
-	const controlMatches = [...header.matchAll(/<NativeWindowControls\b/g)];
+test("the native window controls mount once, after the header's region, so they stay above a window layer", () => {
+	expect(header).not.toContain("<NativeWindowControls");
+	const controlMatches = [...shellSource.matchAll(/<NativeWindowControls\b/g)];
 	expect(controlMatches).toHaveLength(1);
-	const controlIndex = controlMatches[0]?.index;
-	const insetRightIndex = header.indexOf('data-testid="window-chrome-inset-right"');
-	expect(insetRightIndex).toBeGreaterThanOrEqual(0);
-	expect(controlIndex).toBeDefined();
-	expect(controlIndex ?? -1).toBeGreaterThan(insetRightIndex);
+	expect(controlMatches[0]?.index ?? -1).toBeGreaterThan(headerEnd);
 });

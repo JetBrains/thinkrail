@@ -129,7 +129,7 @@ test("a draft stays open when focus leaves, keeping its text, selection and scro
 	await expectComposerText(input, draft);
 });
 
-test("the island offers Aa and Expand: Expand opens the empty field maximized, Aa remembers the toolbar choice", async ({
+test("the island offers Aa and Expand: Expand opens the empty field over the window, Escape or Collapse gives the island back, Aa remembers the toolbar choice", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
@@ -151,14 +151,21 @@ test("the island offers Aa and Expand: Expand opens the empty field maximized, A
 	await expand.click();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(composer).toHaveAttribute("data-maximized", "true");
-	await expect(expand).toHaveAttribute("aria-pressed", "true");
+	await expect(expand).toHaveAccessibleName("Collapse field");
 	await expect(input).toBeFocused();
 	await expect(toolbar).toHaveCount(0);
 	await page.keyboard.press("Escape");
-	await expect(input).not.toBeFocused();
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(expand).toHaveAccessibleName("Expand field");
+	await expand.click();
 	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(input).toBeFocused();
 	await expand.click();
 	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await input.click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(input).toBeFocused();
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-pressed", "true");

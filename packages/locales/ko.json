@@ -157,6 +157,7 @@
 	"chat.composer.code.languageCurrent": "코드 언어: {{language}}",
 	"chat.composer.code.plain": "일반 텍스트",
 	"chat.composer.code.suggest": "{{language}} 사용",
+	"chat.composer.collapse": "입력란 접기",
 	"chat.composer.expand": "입력란 펼치기",
 	"chat.composer.fieldLabel": "메시지",
 	"chat.composer.format.bold": "굵게",

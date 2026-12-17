@@ -61,8 +61,11 @@ strip between controls. Plain text such as the connection label stays draggable.
 mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,
 subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
 once any push has arrived), and renders three props-driven 46px caption buttons the header's height (minimize,
-maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
-host reserved through the right inset; they disappear while the state says `fullScreen`. The controls own
+maximize-or-restore, close) as a `window-no-drag` overlay pinned to the window's top-right over the header, inside
+the zone the host reserved through the right inset; they disappear while the state says `fullScreen`. They mount
+after the header, not inside its isolated region, as `fixed z-50` marked `data-window-controls`, so a window
+layer (the expanded composer, `z-40`, which leaves them live) never covers them, while portals, later in the
+document at the same level, still open over them. The controls own
 no window state and never enter the store; the hook reports a rejected action or snapshot read with `console.warn` rather
 than throwing. Windows caption-button conventions (no tooltips, full-height hit targets, a red-tinted close
 hover via `feedback-error-subtle`) are deliberate; macOS keeps AppKit's traffic lights and never sees the
@@ -715,7 +718,8 @@ tracker, is one window `keydown` listener in the **bubble** phase. It acts only 
 **Why bubble phase:** every element or layer that already owns Esc runs first and calls
 `preventDefault`, so one press never both closes something and leaves the field. Radix's
 `DismissableLayer` (dialogs, menus, popovers) prevents before it dismisses from its
-document-capture listener; the composer's mention / slash menus and slot session, tree search, the inline
+document-capture listener; the composer's mention / slash menus and slot session, its expanded editor (a
+modal layer that collapses), tree search, the inline
 renames, the palette, Find in Files, the history overlay, the review composer and draft card, the ask
 card's note, Other and Discuss fields, the plan page's Add task field, and a running dictation (the first Esc
 stops it, from a `document` bubble listener that always precedes this `window` one; [[submodule-web-speech]])

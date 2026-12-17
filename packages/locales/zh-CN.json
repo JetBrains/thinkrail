@@ -165,6 +165,7 @@
 	"chat.composer.code.languageCurrent": "代码语言：{{language}}",
 	"chat.composer.code.plain": "纯文本",
 	"chat.composer.code.suggest": "使用 {{language}}",
+	"chat.composer.collapse": "收起输入框",
 	"chat.composer.expand": "展开输入框",
 	"chat.composer.fieldLabel": "消息",
 	"chat.composer.format.bold": "粗体",

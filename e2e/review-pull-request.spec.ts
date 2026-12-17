@@ -363,7 +363,7 @@ test("the palette seeds the command, and the chat composer offers the same list 
 });
 
 for (const order of ["oldest first", "newest first"] as const)
-	test(`in ${order} order the expanded chat field opens the pull-request list inside the chat, where an option takes a click`, async ({
+	test(`in ${order} order the expanded chat field opens the pull-request list inside the window it covers, where an option takes a click`, async ({
 		page,
 	}) => {
 		await keepComposerFull(page);
@@ -384,12 +384,12 @@ for (const order of ["oldest first", "newest first"] as const)
 			await input.fill(COMMAND);
 			const option = completion(page).locator('[data-pr="42"]');
 			await expect(option).toBeVisible();
-			const chat = await page.getByTestId("chat-view").boundingBox();
+			const frame = await page.getByTestId("chat-composer").boundingBox();
+			const viewport = page.viewportSize();
+			expect(frame).toEqual({ x: 0, y: 0, width: viewport?.width, height: viewport?.height });
 			const menu = await page.getByTestId("argument-menu").boundingBox();
-			expect(menu?.y ?? -1).toBeGreaterThanOrEqual(chat?.y ?? 0);
-			expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(
-				(chat?.y ?? 0) + (chat?.height ?? 0) + 1,
-			);
+			expect(menu?.y ?? -1).toBeGreaterThanOrEqual(0);
+			expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(viewport?.height ?? 0);
 			const hit = await option.evaluate((element) => {
 				const rect = element.getBoundingClientRect();
 				const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);

@@ -117,9 +117,6 @@ const TRY_AGAIN_PROMPT = "Try again.";
 
 const FOCUS_CLAIM = "[data-focus-claim]";
 
-const COMPOSER_MAXIMIZED =
-	"has-[[data-maximized=true]]:flex has-[[data-maximized=true]]:min-h-0 has-[[data-maximized=true]]:flex-[999_1_0%] has-[[data-maximized=true]]:flex-col";
-
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
 const NO_KEYS: readonly string[] = [];
 
@@ -919,9 +916,9 @@ export default function ChatView({
 	);
 
 	const composerAtTop = chatMessageOrder === "newest-first";
-	const historyOverlay = (
+	const historyOverlay = (side: "above" | "below") => (
 		<HistoryOverlay
-			side={composerAtTop ? "below" : "above"}
+			side={side}
 			state={historyState}
 			workspaceNames={workspaceNames}
 			onQueryChange={setQuery}
@@ -983,6 +980,7 @@ export default function ChatView({
 			toolbar={composerToolbar}
 			onToolbarChange={(shown) => useAppStore.getState().setComposerToolbar(shown)}
 			holdOpen={historyState.open}
+			history={historyOverlay}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}
 			activityPreview={
@@ -1103,7 +1101,7 @@ export default function ChatView({
 			data-message-order={chatMessageOrder}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
 		>
-			<div className={cn("relative shrink-0", COMPOSER_MAXIMIZED)}>
+			<div className="relative shrink-0">
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
@@ -1112,14 +1110,7 @@ export default function ChatView({
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
-					island={
-						composerAtTop ? (
-							<>
-								{composer}
-								{historyOverlay}
-							</>
-						) : undefined
-					}
+					island={composerAtTop ? composer : undefined}
 				/>
 			</div>
 			{cardAtHeader ? dockedResourcesCard : null}
@@ -1153,15 +1144,8 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div
-				className={cn(
-					"relative shrink-0",
-					composerAtTop && !cardAtHeader && "pb-8",
-					COMPOSER_MAXIMIZED,
-				)}
-			>
+			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
 				{cardAtHeader ? null : floatingResourcesCard}
-				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
 			</div>
 			<TemplateEditorDialog

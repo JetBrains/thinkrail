@@ -17,6 +17,7 @@ import type { ComposerGrowthLimit, ThinkingLevel, WireModel } from "@thinkrail/c
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
+import { canFocus } from "@thinkrail/ui/focus";
 import { hasPlatformModifier, isImeComposing, keyCap } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
@@ -29,6 +30,7 @@ import {
 	type MouseEvent,
 	type ReactNode,
 	useEffect,
+	useEffectEvent,
 	useImperativeHandle,
 	useLayoutEffect,
 	useRef,
@@ -88,6 +90,13 @@ import {
 	TOOLBAR_GROUP,
 	WIDE_ONLY,
 } from "./composerGeometry";
+import {
+	type ComposerSnapshot,
+	closesComposerLayer,
+	inertOutside,
+	nextLayerStop,
+	strayLayerKey,
+} from "./composerLayer";
 import type { ComposerTableAction } from "./composerTableEdit";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
@@ -148,7 +157,7 @@ const SEND_MORE = cn(SEGMENT, "rounded-r-full pr-8 pl-2");
 const KEYCAP = "flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
 
 const COMPOSER_CONTROLS =
-	"a,button,input,label,select,[contenteditable],[role='button'],[role='menuitem'],[role='option'],[data-composer-preview]";
+	"a,button,input,label,select,[contenteditable],[role='button'],[role='menuitem'],[role='option'],[data-composer-preview],[data-composer-history]";
 
 function isComposerDeadZone(
 	{ button, target }: MouseEvent<HTMLElement>,
@@ -479,6 +488,13 @@ interface ComposerProps {
 	liveMarkdown?: boolean;
 	toolbar?: boolean;
 	onToolbarChange?: (shown: boolean) => void;
+	history?: (side: "above" | "below") => ReactNode;
+}
+
+interface FieldReturn {
+	readonly opened: boolean;
+	readonly snapshot: ComposerSnapshot | null;
+	readonly focus: HTMLElement | null;
 }
 
 export interface ComposerHandle {
@@ -550,6 +566,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		liveMarkdown = true,
 		toolbar = true,
 		onToolbarChange,
+		history,
 	},
 	handleRef,
 ) {
@@ -587,6 +604,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [dictating, setDictating] = useState(false);
 	const [preview, setPreview] = useState(false);
 	const [maximized, setMaximized] = useState(false);
+	const fieldReturn = useRef<FieldReturn | null>(null);
+	const layerRef = useRef<HTMLDivElement>(null);
+	const collapsedReturn = useRef<(FieldReturn & { kept: boolean }) | null>(null);
 
 	const [focusInside, setFocusInside] = useState(false);
 	const [opened, setOpened] = useState(false);
@@ -707,6 +727,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		codeText,
 		refocus: refocusEditor,
 		keepSelection,
+		snapshot,
+		restore,
+		reveal,
+		scrollTo,
 	} = useComposerEditor({
 		draft,
 		meta: slotSession,
@@ -869,6 +893,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
 			setSlotSession(null);
+			fieldReturn.current = null;
 			setMaximized(false);
 			setOpened(false);
 		};
@@ -1036,7 +1061,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			return;
 		}
 		const local = keys.match(e);
-		if (onEnterTranscript && local === "composer.enterTranscript") {
+		if (onEnterTranscript && !maximized && local === "composer.enterTranscript") {
 			e.preventDefault();
 			const atStart = selection()?.end === 0;
 			const multiline = ref.current ? spansMultipleLines(ref.current) : draftNeedsExpansion;
@@ -1104,12 +1129,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			return;
 		}
 		const shiftTabOut = composerShiftTabOut(e, menuOpen || slotsActive);
-		if (shiftTabOut && (onShiftTabOut?.() || chipsRef.current?.focus())) {
+		if (shiftTabOut && ((!maximized && onShiftTabOut?.()) || chipsRef.current?.focus())) {
 			e.preventDefault();
 			return;
 		}
 		if (
 			onScrollTranscript &&
+			!maximized &&
 			fixed &&
 			(e.key === "PageUp" || e.key === "PageDown") &&
 			!e.shiftKey
@@ -1184,18 +1210,75 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (previewing) closePreview();
 		else setPreview(true);
 	};
-	const toggleMaximize = () => {
+	const expandField = () => {
+		const active = document.activeElement;
+		fieldReturn.current = {
+			opened,
+			snapshot: snapshot(),
+			focus:
+				active instanceof HTMLElement && active !== document.body && !frame?.contains(active)
+					? active
+					: null,
+		};
 		setOpened(true);
-		setMaximized(!maximized);
+		setMaximized(true);
 		if (previewing) previewRef.current?.focus({ preventScroll: true });
 		else refocusEditor();
 	};
+	const collapseField = () => {
+		const before = fieldReturn.current;
+		fieldReturn.current = null;
+		const kept = before?.snapshot ? restore(before.snapshot) : false;
+		if (before && kept) setOpened(before.opened);
+		collapsedReturn.current = before && { ...before, kept };
+		setMaximized(false);
+	};
+	useLayoutEffect(() => {
+		const after = collapsedReturn.current;
+		if (maximized || !after) return;
+		collapsedReturn.current = null;
+		const returnTo =
+			after.kept && after.focus?.isConnected && canFocus(after.focus) ? after.focus : null;
+		if (returnTo) returnTo.focus({ preventScroll: true });
+		else if (previewing) previewRef.current?.focus({ preventScroll: true });
+		else refocusEditor();
+		if (!after.kept) reveal();
+		else if (after.snapshot) scrollTo(after.snapshot.scroll);
+	}, [maximized, previewing, refocusEditor, reveal, scrollTo]);
+	useLayoutEffect(() => {
+		const layer = layerRef.current;
+		if (!maximized || !layer) return;
+		return inertOutside(layer);
+	}, [maximized]);
+	const layerKey = (key: KeyboardEvent, layer: HTMLElement, from: Element): boolean => {
+		if (closesComposerLayer(key, dictating)) {
+			collapseField();
+			return true;
+		}
+		if (key.key !== "Tab" || key.defaultPrevented || key.altKey || key.ctrlKey) return false;
+		if (key.metaKey || isImeComposing(key)) return false;
+		const next = nextLayerStop(layer, from, key.shiftKey);
+		next?.focus();
+		return next !== null;
+	};
+	const strayKey = useEffectEvent((key: KeyboardEvent) => {
+		const target = key.target;
+		if (!frame || !(target instanceof Element) || !strayLayerKey(frame, target)) return;
+		if (layerKey(key, frame, target)) key.preventDefault();
+	});
+	useEffect(() => {
+		if (!maximized) return;
+		const listen = (key: KeyboardEvent) => strayKey(key);
+		document.addEventListener("keydown", listen);
+		return () => document.removeEventListener("keydown", listen);
+	}, [maximized]);
 	const expandIcon = maximized ? CollapseField : ExpandField;
+	const expandLabel = maximized ? t("chat.composer.collapse") : t("chat.composer.expand");
+	const escapeCaps = [keyCap("Escape")];
 	const expandToggle = {
-		"aria-pressed": maximized,
-		selected: maximized,
+		"aria-keyshortcuts": maximized ? "Escape" : undefined,
 		onMouseDown: (event: MouseEvent) => event.preventDefault(),
-		onClick: toggleMaximize,
+		onClick: maximized ? collapseField : expandField,
 	};
 	const runTableAction = (action: ComposerTableAction) => {
 		tableAction(action);
@@ -1243,7 +1326,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		preferences: modelPreferences,
 	};
 
-	return (
+	const composer = (
 		<fieldset
 			ref={setFrame}
 			data-testid="chat-composer"
@@ -1252,6 +1335,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-collapsed={collapsed}
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
+			onKeyDown={(event) => {
+				if (!maximized || !(event.target instanceof Element)) return;
+				if (layerKey(event.nativeEvent, event.currentTarget, event.target)) event.preventDefault();
+			}}
 			onDragOver={onDragOver}
 			onDropCapture={(event) => {
 				if (dictating) event.preventDefault();
@@ -1288,7 +1375,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					ref.current?.focus();
 					return;
 				}
-				if (isComposerDeadZone(e, shellRef.current)) {
+				if (isComposerDeadZone(e, maximized ? islandRowRef.current : shellRef.current)) {
 					e.preventDefault();
 					setOpened(true);
 					ref.current?.focus();
@@ -1296,14 +1383,24 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}}
 			className={cn(
 				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
-				top
-					? collapsed
-						? "col-start-1 row-start-1 self-center bg-transparent"
-						: "col-span-2 col-start-1 row-start-2 border-border-muted border-b"
-					: !collapsed && "border-border-muted border-t",
-				maximized && "min-h-0 flex-1",
+				maximized
+					? "h-full [container-type:size]"
+					: top
+						? collapsed
+							? "bg-transparent"
+							: "border-border-muted border-b"
+						: !collapsed && "border-border-muted border-t",
 			)}
 		>
+			{maximized ? (
+				<div
+					aria-hidden
+					className="flex h-0 shrink-0 [:root[data-window-chrome-drag-region=drag]_&]:h-topbar-row"
+				>
+					<div data-testid="composer-window-strip" className="min-w-0 flex-1 window-drag" />
+					<div className="w-window-chrome-inset-right shrink-0" />
+				</div>
+			) : null}
 			{collapsed ? null : prMenuOpen && pullRequests ? (
 				<PullRequestCompletionMenu
 					completion={pullRequests}
@@ -1384,6 +1481,18 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						/>,
 					)
 				: null}
+
+			{maximized ? null : (
+				<div
+					role="none"
+					data-composer-history
+					className="contents"
+					onFocus={stopFocus}
+					onBlur={stopFocus}
+				>
+					{history?.(top ? "below" : "above")}
+				</div>
+			)}
 
 			<PromptImageChips
 				controller={attachedImages}
@@ -1624,7 +1733,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									<IconButton
 										icon={expandIcon}
 										data-testid="composer-expand"
-										label={t("chat.composer.expand")}
+										label={expandLabel}
 										size={island.control}
 										{...expandToggle}
 									/>
@@ -1634,18 +1743,31 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										size="m"
 										iconLeft={expandIcon}
 										data-testid="composer-expand"
-										aria-label={t("chat.composer.expand")}
-										tooltip={t("chat.composer.expand")}
+										aria-label={expandLabel}
+										tooltip={expandLabel}
+										tooltipShortcut={maximized ? escapeCaps : undefined}
 										className={ICON_COMPACT}
 										{...expandToggle}
 									>
-										<span className={WIDE_ONLY}>{t("chat.composer.expand")}</span>
+										<span className={WIDE_ONLY}>{expandLabel}</span>
+										{maximized ? <Keycaps keys={escapeCaps} className={WIDE_ONLY} /> : null}
 									</Button>
 								)}
 							</span>
 						</div>
 					</div>
-					{collapsed || !background ? null : (
+					{maximized ? (
+						<div
+							role="none"
+							data-composer-history
+							className={cn("relative col-span-4 col-start-1 h-0 self-start", footerRow)}
+							onFocus={stopFocus}
+							onBlur={stopFocus}
+						>
+							{history?.("above")}
+						</div>
+					) : null}
+					{collapsed || maximized || !background ? null : (
 						<div
 							ref={footerBubblesRef}
 							data-testid="composer-footer-bubbles"
@@ -1874,5 +1996,30 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				),
 			)}
 		</fieldset>
+	);
+	return maximized ? (
+		<div
+			ref={layerRef}
+			role="dialog"
+			aria-modal="true"
+			aria-label={t("chat.composer.label")}
+			data-window-layer
+			className="fixed inset-0 z-40 window-no-drag"
+		>
+			{composer}
+		</div>
+	) : (
+		<div
+			ref={layerRef}
+			className={cn(
+				"relative min-w-0",
+				top &&
+					(collapsed
+						? "col-start-1 row-start-1 self-center"
+						: "col-span-2 col-start-1 row-start-2"),
+			)}
+		>
+			{composer}
+		</div>
 	);
 });

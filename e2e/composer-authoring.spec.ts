@@ -1,7 +1,9 @@
 import { realpathSync, rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { NativeWindowControlsBridge, NativeWindowState } from "@thinkrail/contracts";
 import {
 	closeSettings,
+	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	keepComposerFull,
 	openFixtureProject,
@@ -4390,16 +4392,677 @@ test("an accepted send returns the expanded field to its normal height so the re
 	await input.press("Enter");
 	await expect.poll(() => sent.at(-1)).toBe("Explain the build");
 	await expect(composer).toHaveAttribute("data-maximized", "false");
-	await expect(page.getByTestId("composer-expand")).toHaveAttribute("aria-pressed", "false");
+	await expect(page.getByRole("dialog", { name: "Message composer" })).toHaveCount(0);
+	await expect(page.getByTestId("composer-expand")).toHaveAccessibleName("Expand field");
 });
 
-async function expectClickableInChat(page: Page, target: Locator): Promise<void> {
+type MessageOrder = "oldest-first" | "newest-first";
+const MESSAGE_ORDERS = ["oldest-first", "newest-first"] as const;
+
+async function useMessageOrder(page: Page, order: MessageOrder): Promise<void> {
+	if (order === "newest-first")
+		await page.addInitScript(() => {
+			localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+		});
+}
+
+function windowCoverage(page: Page): Promise<{ box: number[]; missed: string[] }> {
+	return page.evaluate(() => {
+		const layer = document.querySelector('[data-testid="chat-composer"]');
+		const rect = layer?.getBoundingClientRect();
+		const missed: string[] = [];
+		const points: [number, number][] = [];
+		for (const across of [0, 0.25, 0.5, 0.75, 1])
+			for (const down of [0, 0.25, 0.5, 0.75, 1])
+				points.push([
+					Math.min(innerWidth - 1, Math.round(innerWidth * across)),
+					Math.min(innerHeight - 1, Math.round(innerHeight * down)),
+				]);
+		for (const handle of document.querySelectorAll('[role="separator"], [role="tab"]')) {
+			const box = handle.getBoundingClientRect();
+			if (box.width && box.height && !layer?.contains(handle))
+				points.push([Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]);
+		}
+		for (const [x, y] of points) {
+			const hit = document.elementFromPoint(x, y);
+			if (hit && (layer?.contains(hit) || hit.closest("[data-radix-popper-content-wrapper]")))
+				continue;
+			missed.push(`${x},${y}:${hit?.closest("[data-testid]")?.getAttribute("data-testid")}`);
+		}
+		return {
+			box: rect ? [rect.x, rect.y, rect.width, rect.height].map(Math.round) : [],
+			missed,
+		};
+	});
+}
+
+function textRoom(input: Locator) {
+	return input.evaluate((field) => {
+		const area = field.parentElement?.getBoundingClientRect();
+		const bar = document
+			.querySelector('[data-testid="composer-format-bar"]')
+			?.getBoundingClientRect();
+		const send = document.querySelector('[data-testid="chat-send"]')?.getBoundingClientRect();
+		if (!area || !bar || !send) throw new Error("no expanded editor geometry");
+		return {
+			height: Math.round(area.height),
+			width: Math.round(area.width),
+			belowToolbar: Math.round(area.top - bar.bottom),
+			aboveFooter: Math.round(send.top - area.bottom),
+			share: area.height / innerHeight,
+			fieldFills: Math.abs(field.clientHeight - area.height) <= 1,
+			scrolls: field.scrollHeight > field.clientHeight,
+		};
+	});
+}
+
+const LINES = (count: number) =>
+	Array.from({ length: count }, (_, i) => `line ${i + 1}`).join("\n");
+
+for (const order of MESSAGE_ORDERS)
+	test(`in ${order} order Expand lays the same editor over the whole window, side panels, terminal and top bar included, empty or holding a draft, at desktop and phone widths, with nearly all of the window for text`, async ({
+		page,
+	}) => {
+		await useMessageOrder(page, order);
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await openWorkspaceChat(page);
+		for (const id of ["left-stack", "right-panel", "bottom-panel", "terminal-instance"])
+			await expect(page.getByTestId(id).first()).toBeVisible();
+		const composer = page.getByTestId("chat-composer");
+		const input = page.getByTestId("chat-input");
+		const expand = page.getByTestId("composer-expand");
+		const initial = await input.elementHandle();
+		await input.focus();
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await expect(expand).toHaveAccessibleName("Expand field");
+		const island = await layoutBox(page.getByTestId("chat-composer-shell"));
+
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		const dialog = page.getByRole("dialog", { name: "Message composer" });
+		await expect(dialog).toHaveAttribute("aria-modal", "true");
+		await expect(dialog.getByTestId("chat-composer")).toHaveCount(1);
+		await expect(composer).not.toHaveAttribute("role");
+		await expect(expand).toHaveAccessibleName("Collapse field");
+		await expect(expand).toHaveAttribute("aria-keyshortcuts", "Escape");
+		await expect(expand).toContainText("Esc");
+		await expect(input).toBeFocused();
+		expect(await input.evaluate((field, first) => field === first, initial)).toBe(true);
+		await page.mouse.move(640, 400);
+		expect(await windowCoverage(page)).toEqual({ box: [0, 0, 1280, 800], missed: [] });
+		const empty = await textRoom(input);
+		expect(empty.belowToolbar).toBeLessThanOrEqual(8);
+		expect(empty.aboveFooter).toBeLessThanOrEqual(12);
+		expect(empty.share).toBeGreaterThan(0.85);
+
+		await page.keyboard.press("Escape");
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
+		await expect(dialog).toHaveCount(0);
+		await expect(page.locator("[aria-modal]")).toHaveCount(0);
+		expect(await layoutBox(page.getByTestId("chat-composer-shell"))).toEqual(island);
+		expect(await input.evaluate((field, first) => field === first, initial)).toBe(true);
+
+		await input.click();
+		await input.fill(LINES(120));
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await page.mouse.move(640, 400);
+		expect(await windowCoverage(page)).toEqual({ box: [0, 0, 1280, 800], missed: [] });
+		const full = await textRoom(input);
+		expect(full).toMatchObject({ height: empty.height, fieldFills: true, scrolls: true });
+		expect(await copy(input)).toBe(LINES(120));
+
+		await page.setViewportSize({ width: 390, height: 780 });
+		await settledComposer(page, 390);
+		await page.mouse.move(195, 400);
+		expect(await windowCoverage(page)).toEqual({ box: [0, 0, 390, 780], missed: [] });
+		const phone = await textRoom(input);
+		expect(phone).toMatchObject({ fieldFills: true, scrolls: true });
+		expect(phone.share).toBeGreaterThan(0.75);
+		expect(phone.width).toBeGreaterThan(330);
+		await expect(expand).toHaveAccessibleName("Collapse field");
+		expect(
+			await outsideBox(page, ["composer-expand", "composer-toolbar-toggle", "chat-send"]),
+		).toEqual([]);
+
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(expand).toHaveAccessibleName("Expand field");
+		await expect(input).toBeFocused();
+		expect(await input.evaluate((field, first) => field === first, initial)).toBe(true);
+		expect(await copy(input)).toBe(LINES(120));
+	});
+
+function fieldState(input: Locator) {
+	return input.evaluate((field) => ({
+		height: Math.round(field.getBoundingClientRect().height),
+		scroll: field.scrollTop,
+	}));
+}
+
+for (const order of MESSAGE_ORDERS)
+	test(`in ${order} order Collapse and Escape give the box back as it was under each growth limit — its size, scroll and selection when nothing changed — and keep the latest edit with its one undo step`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		await useMessageOrder(page, order);
+		await openWorkspaceChat(page);
+		const composer = page.getByTestId("chat-composer");
+		const shell = page.getByTestId("chat-composer-shell");
+		const input = page.getByTestId("chat-input");
+		const expand = page.getByTestId("composer-expand");
+		const draft = LINES(40);
+		try {
+			for (const limit of ["compact", "roomy", "half-chat"] as const) {
+				await openSettingsSection(page, "chat");
+				await page.getByTestId(`composer-growth-${limit}`).click();
+				await expect(page.getByTestId(`composer-growth-${limit}`)).toHaveAttribute(
+					"data-active",
+					"true",
+				);
+				await closeSettings(page);
+				await clearDraft(page, input);
+				await input.fill(LINES(39));
+				await paste(input, "\nline 40");
+				expect(await copy(input)).toBe(draft);
+				await setComposerSelection(input, 7, 11);
+				const lines = limit === "compact" ? 6 : limit === "roomy" ? 10 : null;
+				if (lines !== null)
+					await expect
+						.poll(() =>
+							input.evaluate((field) => {
+								const style = getComputedStyle(field);
+								const padding =
+									Number.parseFloat(style.paddingTop) + Number.parseFloat(style.paddingBottom);
+								return Math.round(
+									(field.clientHeight - padding) / Number.parseFloat(style.lineHeight),
+								);
+							}),
+						)
+						.toBe(lines);
+				await input.evaluate((field) => {
+					field.scrollTop = 37;
+				});
+				const before = { shell: await layoutBox(shell), field: await fieldState(input) };
+				expect(before.field.scroll).toBe(37);
+
+				await expand.click();
+				await expect(composer).toHaveAttribute("data-maximized", "true");
+				expect((await fieldState(input)).height).toBeGreaterThan(before.field.height);
+				await input.evaluate((field) => {
+					field.scrollTop = field.scrollHeight;
+				});
+				await setComposerSelection(input, 2, 3);
+				await expand.click();
+				await expect(composer).toHaveAttribute("data-maximized", "false");
+				await expect(input).toBeFocused();
+				await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
+				expect(await fieldState(input)).toEqual(before.field);
+				expect(await layoutBox(shell)).toEqual(before.shell);
+
+				await expand.click();
+				await expect(composer).toHaveAttribute("data-maximized", "true");
+				await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
+				await page.keyboard.type("X");
+				await page.keyboard.press("Escape");
+				await expect(composer).toHaveAttribute("data-maximized", "false");
+				await expect(input).toBeFocused();
+				await expect.poll(() => composerSelection(input)).toEqual({ start: 8, end: 8 });
+				expect((await fieldState(input)).height).toBe(before.field.height);
+				const edited = draft.replace("line 2", "X 2");
+				expect(await copy(input)).toBe(edited);
+				await input.press("ControlOrMeta+z");
+				expect(await copy(input)).toBe(draft);
+				await input.press("ControlOrMeta+Shift+z");
+				expect(await copy(input)).toBe(edited);
+			}
+		} finally {
+			await openSettingsSection(page, "chat");
+			await page.getByTestId("composer-growth-half-chat").click();
+			await closeSettings(page);
+		}
+	});
+
+async function dispatchEscape(input: Locator, composing: boolean): Promise<boolean> {
+	return input.evaluate((field, ime) => {
+		const event = new KeyboardEvent("keydown", {
+			bubbles: true,
+			cancelable: true,
+			code: "Escape",
+			key: "Escape",
+			isComposing: ime,
+		});
+		Object.defineProperty(event, "keyCode", { value: ime ? 229 : 27 });
+		field.dispatchEvent(event);
+		return event.defaultPrevented;
+	}, composing);
+}
+
+const focusedInLayer = (page: Page) =>
+	page.evaluate(() => {
+		const active = document.activeElement;
+		return {
+			inside: active?.closest('[data-testid="chat-composer"]') !== null,
+			name:
+				active?.getAttribute("data-testid") ??
+				active?.getAttribute("aria-label") ??
+				active?.tagName ??
+				"",
+		};
+	});
+
+test("the expanded editor holds the keyboard and pointer like a dialog: Tab cycles inside it, shell chords, clicks and the wheel never reach the covered workbench while its own keys still act, and Escape closes the innermost layer first but never inside an IME composition", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const expand = page.getByTestId("composer-expand");
+	const other = defaultWorkspaceRow(page);
+	const otherBox = await layoutBox(other);
+	await expect(other).not.toHaveAttribute("data-active", "true");
+	await input.click();
+	await page.keyboard.type("Plan the release");
+	const draft = "Plan the release";
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	for (const backward of [false, true]) {
+		await input.focus();
+		const seen: { inside: boolean; name: string }[] = [];
+		for (let step = 0; step < 24; step++) {
+			await page.keyboard.press(backward ? "Shift+Tab" : "Tab");
+			seen.push(await focusedInLayer(page));
+		}
+		expect(seen.filter((stop) => !stop.inside)).toEqual([]);
+		expect(seen.filter((stop) => stop.name === "chat-input").length).toBeGreaterThanOrEqual(2);
+	}
+
+	await input.focus();
+	const chat = page.getByTestId("chat-scroll");
+	const transcriptTop = await chat.evaluate(
+		(root) => root.querySelector("[data-virtuoso-scroller]")?.scrollTop ?? 0,
+	);
+	for (const chord of ["B", "Shift+J", "J", "K", "ArrowUp"])
+		await pressPlatformShortcut(page, chord);
+	await page.keyboard.press("F6");
+	await page.keyboard.press("PageDown");
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	for (const id of ["left-stack", "right-panel", "bottom-panel"])
+		await expect(page.getByTestId(id).first()).toBeAttached();
+	await expect(page.getByTestId("search-palette")).toHaveCount(0);
+	expect(await copy(input)).toBe(draft);
+	await setComposerSelection(input, 9, 16);
+	await pressPlatformShortcut(page, "Shift+B");
+	expect(await copy(input)).toBe("Plan the **release**");
+	await input.press("ControlOrMeta+z");
+	expect(await copy(input)).toBe(draft);
+
+	await page.mouse.click(otherBox.x + otherBox.width / 2, otherBox.y + otherBox.height / 2);
+	await page.mouse.move(640, 400);
+	await page.mouse.wheel(0, 400);
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	expect(
+		await chat.evaluate((root) => root.querySelector("[data-virtuoso-scroller]")?.scrollTop ?? 0),
+	).toBe(transcriptTop);
+
+	const insert = page.getByTestId("composer-insert");
+	await insert.click();
+	await expect(page.getByTestId("composer-insert-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("composer-insert-menu")).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(input).toBeFocused();
+
+	await page.getByTestId("model-selector").click();
+	const picker = page.locator("[data-radix-popper-content-wrapper]").last();
+	await expect(picker).toBeVisible();
+	expect(await missedControls(page, ["model-selector"])).toEqual([]);
+	await page.keyboard.press("Escape");
+	await expect(picker).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	await page.getByTestId("history-open").click();
+	const history = page.getByTestId("history-overlay");
+	await expect(history).toBeVisible();
+	expect(await missedControls(page, ["history-query"])).toEqual([]);
+	const historyBox = await layoutBox(history);
+	const sendBox = await layoutBox(page.getByTestId("chat-send"));
+	expect(historyBox.y).toBeGreaterThanOrEqual(0);
+	expect(historyBox.y + historyBox.height).toBeLessThanOrEqual(sendBox.y);
+	await expect(page.getByTestId("history-query")).toBeFocused();
+	await page.keyboard.press("Tab");
+	expect((await focusedInLayer(page)).inside).toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(history).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	await clearDraft(page, input);
+	await page.keyboard.type("/rena");
+	await expect(page.getByTestId("slash-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("slash-menu")).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await clearDraft(page, input);
+	await page.keyboard.type(draft);
+
+	await page.getByTestId("composer-preview-toggle").click();
+	await expect(page.getByTestId("composer-preview")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("composer-preview")).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	expect(await dispatchEscape(input, true)).toBe(false);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(input).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(input).toBeFocused();
+	await expect(other).not.toHaveAttribute("data-active", "true");
+});
+
+for (const order of MESSAGE_ORDERS)
+	test(`in ${order} order a reading position in the conversation under the expanded editor is where it was after Collapse`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		await useMessageOrder(page, order);
+		await openFixtureProject(page);
+		const name = `${order} reading under the editor`;
+		seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name,
+			messages: Array.from({ length: 30 }, (_, index) => [
+				{
+					role: "user" as const,
+					text: `question ${index + 1}`,
+					timestamp: Date.now() - 200_000 + index * 2_000,
+				},
+				{
+					role: "assistant" as const,
+					text: `answer ${index + 1}: ${"words to read ".repeat(12)}`,
+					timestamp: Date.now() - 199_000 + index * 2_000,
+				},
+			]).flat(),
+		});
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, name);
+		const chat = page.getByTestId("chat-scroll");
+		const scroller = chat.locator("[data-virtuoso-scroller]");
+		await expect(chat).toHaveAttribute("data-follow-state", "following");
+		const chatBox = await layoutBox(chat);
+		await page.mouse.move(chatBox.x + chatBox.width / 2, chatBox.y + chatBox.height / 2);
+		await page.mouse.wheel(0, order === "newest-first" ? 700 : -700);
+		await expect(chat).not.toHaveAttribute("data-follow-state", "following");
+		const reading = () =>
+			scroller.evaluate((element) => {
+				const top = element.getBoundingClientRect().top;
+				const row = [...element.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find(
+					(candidate) => candidate.getBoundingClientRect().bottom > top + 1,
+				);
+				return {
+					row: row?.dataset.chatRowId,
+					offset: Math.round((row?.getBoundingClientRect().top ?? 0) - top),
+				};
+			});
+		let settled = await reading();
+		await expect
+			.poll(async () => {
+				const now = await reading();
+				const same = now.row === settled.row && now.offset === settled.offset;
+				settled = now;
+				return same;
+			})
+			.toBe(true);
+		const before = settled;
+		const input = page.getByTestId("chat-input");
+		await input.click();
+		await page.getByTestId("composer-expand").click();
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+		await page.keyboard.press("Escape");
+		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "false");
+		await expect.poll(reading).toEqual(before);
+	});
+
+const OUTSIDE_THE_LAYER = [
+	'[data-testid="open-settings"]',
+	'[data-testid="tool-rail-projects"]',
+	'[data-testid="center-tab-strip"] [role="tab"]',
+	".xterm-helper-textarea",
+];
+
+test("the expanded editor is a modal dialog: nothing under it takes focus, even from code, while its file chooser, a toast over it and the keyboard right after an inner menu closes keep working", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const draft = "Plan the release";
+	await input.click();
+	await page.keyboard.type(draft);
+	await page.getByTestId("composer-expand").click();
+	const dialog = page.getByRole("dialog", { name: "Message composer" });
+	await expect(dialog).toHaveAttribute("aria-modal", "true");
+	await expect(input).toBeFocused();
+
+	const focusFromCode = () =>
+		page.evaluate(
+			(selectors) =>
+				selectors.map((selector) => {
+					const target = document.querySelector<HTMLElement>(selector);
+					target?.focus();
+					const active = document.activeElement;
+					return [
+						selector,
+						target !== null,
+						active?.getAttribute("data-testid") ?? active?.tagName ?? null,
+					];
+				}),
+			OUTSIDE_THE_LAYER,
+		);
+	expect(await focusFromCode()).toEqual(
+		OUTSIDE_THE_LAYER.map((selector) => [selector, true, "chat-input"]),
+	);
+
+	const chooser = page.waitForEvent("filechooser");
+	await dialog.getByTestId("composer-attach").click();
+	expect((await chooser).isMultiple()).toBe(true);
+
+	await input.evaluate((field) => {
+		const data = new DataTransfer();
+		data.setData("text/uri-list", "");
+		field.dispatchEvent(
+			new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+		);
+	});
+	const toast = page
+		.getByTestId("toast")
+		.filter({ hasText: "The dropped files didn't come through" });
+	await expect(toast).toBeVisible();
+	const dismiss = toast.getByRole("button", { name: "Dismiss" });
+	expect(
+		await dismiss.evaluate((button) => {
+			const box = button.getBoundingClientRect();
+			const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+			return hit !== null && button.contains(hit);
+		}),
+	).toBe(true);
+	await dismiss.click();
+	await expect(toast).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await page.keyboard.press("Tab");
+	expect((await focusedInLayer(page)).inside).toBe(true);
+
+	await input.focus();
+	await page.getByTestId("composer-insert").click();
+	await expect(page.getByTestId("composer-insert-menu")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Tab");
+	await expect(page.getByTestId("composer-insert-menu")).toHaveCount(0);
+	expect((await focusedInLayer(page)).inside).toBe(true);
+
+	await input.focus();
+	await page.getByTestId("model-selector").click();
+	await expect(page.locator("[data-radix-popper-content-wrapper]").last()).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(dialog).toHaveCount(0);
+	expect(await composer.evaluate((root) => root.contains(document.activeElement))).toBe(true);
+	expect(await copy(input)).toBe(draft);
+	const settings = page.getByTestId("open-settings");
+	await settings.evaluate((button) => button.focus());
+	await expect(settings).toBeFocused();
+});
+
+async function ignoredByAccessibility(page: Page, testId: string): Promise<boolean> {
+	const session = await page.context().newCDPSession(page);
+	const { root } = await session.send("DOM.getDocument", { depth: 0 });
+	const { nodeId } = await session.send("DOM.querySelector", {
+		nodeId: root.nodeId,
+		selector: `[data-testid="${testId}"]`,
+	});
+	const { nodes } = await session.send("Accessibility.getPartialAXTree", {
+		nodeId,
+		fetchRelatives: false,
+	});
+	await session.detach();
+	return nodes[0]?.ignored === true;
+}
+
+test("in the desktop app's own title bar the expanded editor keeps the window's chrome row as a drag strip clear of every control and of the HTML caption buttons, which stay over it and take clicks while the covered top bar takes none", async ({
+	page,
+	browserName,
+}) => {
+	test.skip(
+		browserName === "webkit",
+		"app-region and the HTML caption buttons are Chromium (WebView2) only",
+	);
+	await page.addInitScript(() => {
+		const actions: string[] = [];
+		const listeners = new Set<(state: NativeWindowState) => void>();
+		let state: NativeWindowState = { maximized: false, fullScreen: false };
+		const bridge: NativeWindowControlsBridge = {
+			getState: async () => state,
+			minimize: async () => {
+				actions.push("minimize");
+			},
+			toggleMaximize: async () => {
+				actions.push("toggleMaximize");
+				state = { ...state, maximized: !state.maximized };
+				for (const listener of listeners) listener(state);
+			},
+			close: async () => {
+				actions.push("close");
+			},
+			subscribe: (listener) => {
+				listeners.add(listener);
+				return () => {
+					listeners.delete(listener);
+				};
+			},
+		};
+		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_WINDOW_CONTROLS__", { value: bridge });
+		Object.defineProperty(globalThis, "__TEST_WINDOW_ACTIONS__", { value: actions });
+	});
+	await openWorkspaceChat(page);
+	await page.evaluate(() => {
+		document.documentElement.dataset.windowChromeDragRegion = "drag";
+		document.documentElement.style.setProperty("--window-chrome-inset-left", "64px");
+		document.documentElement.style.setProperty("--window-chrome-inset-right", "138px");
+	});
+	const controls = page.getByTestId("window-controls");
+	const settings = page.getByTestId("open-settings");
+	const actions = () => page.evaluate(() => Reflect.get(globalThis, "__TEST_WINDOW_ACTIONS__"));
+	await expect(controls.locator("button")).toHaveCount(3);
+	const input = page.getByTestId("chat-input");
+	await input.click();
+	await page.getByTestId("composer-expand").click();
+	const composer = page.getByTestId("chat-composer");
+	const dialog = page.getByRole("dialog", { name: "Message composer" });
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await page.mouse.move(640, 400);
+	await expect(page.getByRole("tooltip")).toHaveCount(0);
+	const strip = page.getByTestId("composer-window-strip");
+	await expect(strip).toHaveCount(1);
+	const topbar = await layoutBox(page.getByTestId("topbar"));
+	const stripBox = await layoutBox(strip);
+	expect(stripBox).toEqual({ x: 0, y: 0, width: topbar.width - 138, height: topbar.height });
+	expect(await layoutBox(controls)).toEqual({
+		x: topbar.width - 138,
+		y: 0,
+		width: 138,
+		height: topbar.height,
+	});
+	const region = (target: Locator) =>
+		target.evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-app-region"));
+	expect(await region(strip)).toBe("drag");
+	expect(await region(dialog)).toBe("no-drag");
+	expect(await region(controls)).toBe("no-drag");
+	const lowest = await composer.evaluate((root) =>
+		Math.min(
+			...[...root.querySelectorAll("button, [contenteditable]")]
+				.filter((element) => element.getClientRects().length > 0)
+				.map((element) => element.getBoundingClientRect().top),
+		),
+	);
+	expect(lowest).toBeGreaterThanOrEqual(stripBox.height);
+
+	const topAt = (target: Locator) =>
+		target.evaluate((element) => {
+			const box = element.getBoundingClientRect();
+			const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+			return hit?.closest("[data-testid]")?.getAttribute("data-testid") ?? null;
+		});
+	for (const id of ["window-minimize", "window-maximize", "window-close"])
+		expect(await topAt(page.getByTestId(id))).toBe(id);
+	expect(await topAt(settings)).toBe("composer-window-strip");
+	expect(await ignoredByAccessibility(page, "open-settings")).toBe(true);
+	expect(await ignoredByAccessibility(page, "window-close")).toBe(false);
+	const settingsBox = await layoutBox(settings);
+	await page.mouse.click(
+		settingsBox.x + settingsBox.width / 2,
+		settingsBox.y + settingsBox.height / 2,
+	);
+	await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
+
+	const maximize = page.getByTestId("window-maximize");
+	await maximize.click();
+	await expect.poll(actions).toEqual(["toggleMaximize"]);
+	await expect(maximize).toHaveAttribute("aria-label", "Restore");
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await page.keyboard.press("Tab");
+	expect((await focusedInLayer(page)).inside).toBe(true);
+	await page.getByTestId("window-minimize").click();
+	await expect.poll(actions).toEqual(["toggleMaximize", "minimize"]);
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(input).toBeFocused();
+	expect(await topAt(settings)).toBe("open-settings");
+	expect(await ignoredByAccessibility(page, "open-settings")).toBe(false);
+
+	await page.getByTestId("composer-expand").click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await page.evaluate(() => delete document.documentElement.dataset.windowChromeDragRegion);
+	expect((await layoutBox(strip)).height).toBe(0);
+});
+
+async function expectClickableInWindow(page: Page, target: Locator): Promise<void> {
 	await expect(target).toBeVisible();
-	const chat = await page.getByTestId("chat-view").boundingBox();
+	const frame = await page.getByTestId("chat-composer").boundingBox();
 	const box = await target.boundingBox();
-	if (!chat || !box) throw new Error("no layout box");
-	expect(box.y).toBeGreaterThanOrEqual(chat.y);
-	expect(box.y + box.height).toBeLessThanOrEqual(chat.y + chat.height + 1);
+	const viewport = page.viewportSize();
+	if (!frame || !box || !viewport) throw new Error("no layout box");
+	expect(frame).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
+	expect(box.x).toBeGreaterThanOrEqual(0);
+	expect(box.y).toBeGreaterThanOrEqual(0);
+	expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+	expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
 	const hit = await target.evaluate((element) => {
 		const rect = element.getBoundingClientRect();
 		const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
@@ -4417,7 +5080,7 @@ function caretClearOf(overlay: Locator): Promise<boolean> {
 }
 
 for (const order of ["oldest first", "newest first"] as const)
-	test(`in ${order} order the expanded field opens its menus and bars inside the chat, where they take clicks at wide and narrow widths and leave the caret free`, async ({
+	test(`in ${order} order the expanded editor opens its menus and bars inside itself over the whole window, where they take clicks at wide and narrow widths and leave the caret free`, async ({
 		page,
 	}) => {
 		await keepComposerFull(page);
@@ -4435,12 +5098,12 @@ for (const order of ["oldest first", "newest first"] as const)
 			await clearDraft(page, input);
 			await page.keyboard.type("/rena");
 			const command = page.locator('[data-testid="slash-command"][data-source="prompt"]').first();
-			await expectClickableInChat(page, command);
+			await expectClickableInWindow(page, command);
 			expect(await caretClearOf(page.getByTestId("slash-menu"))).toBe(true);
 			await command.click();
 			const hint = page.getByTestId("slot-hint");
 			await expect(hint).toContainText("slot 1/2");
-			await expectClickableInChat(page, hint);
+			await expectClickableInWindow(page, hint);
 			await hint.click();
 			await expect(hint).toContainText("slot 2/2");
 			await input.press("Escape");
@@ -4450,7 +5113,7 @@ for (const order of ["oldest first", "newest first"] as const)
 			await page.keyboard.type("Check @READ");
 			const mention = page.getByTestId("mention-item").first();
 			await expect(mention).toContainText("README.md");
-			await expectClickableInChat(page, mention);
+			await expectClickableInWindow(page, mention);
 			expect(await caretClearOf(page.getByTestId("mention-menu"))).toBe(true);
 			await mention.click();
 			await page.keyboard.type("now");
@@ -4461,7 +5124,7 @@ for (const order of ["oldest first", "newest first"] as const)
 			await paste(input, `${table}\n\nafter text`);
 			await cell(input, 3).click();
 			const below = page.getByTestId("composer-table-row-below");
-			await expectClickableInChat(page, below);
+			await expectClickableInWindow(page, below);
 			expect(await caretClearOf(page.getByTestId("composer-table-bar"))).toBe(true);
 			await below.click();
 			await page.keyboard.type("x");
@@ -4478,7 +5141,7 @@ for (const order of ["oldest first", "newest first"] as const)
 			});
 			await setComposerSelection(input, after, after + 5);
 			const bold = page.getByTestId("composer-format-strong");
-			await expectClickableInChat(page, bold);
+			await expectClickableInWindow(page, bold);
 			await bold.click();
 			await expect.poll(() => copy(input)).toBe(source.replace("after", "**after**"));
 			await expect(input).toBeFocused();
