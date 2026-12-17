@@ -28,10 +28,44 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..45333093199a5c3f38ad8c89e39422da
      /**
       * Queue a steering message while the agent is running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b19623ca4881 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..0128b6df44a64c86be12f5c403dd42821832ca6d 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
-@@ -1745,8 +1745,9 @@ export class AgentSession {
+@@ -135,6 +135,7 @@ export class AgentSession {
+     _followUpMessages = [];
+     /** Queued user messages whose images are normalized when they are delivered. */
+     _queuedMessagesWithImages = new WeakSet();
++    _queuedMessageLanes = new WeakMap();
+     /** Messages queued to be included with the next user prompt as context ("asides"). */
+     _pendingNextTurnMessages = [];
+     /** Context-only custom messages queued during a run, flushed once the current turn's tool results are in. */
+@@ -802,21 +803,12 @@ export class AgentSession {
+         // This ensures the UI sees the updated queue state
+         if (event.type === "message_start" && event.message.role === "user") {
+             this._overflowRecoveryAttempted = false;
+-            const messageText = contentText(event.message.content, "");
+-            // Check steering queue first
+-            const steeringIndex = this._steeringMessages.indexOf(messageText);
+-            if (steeringIndex !== -1) {
+-                this._steeringMessages.splice(steeringIndex, 1);
++            const lane = this._queuedMessageLanes.get(event.message);
++            this._queuedMessageLanes.delete(event.message);
++            if (lane === this._steeringMessages || lane === this._followUpMessages) {
++                lane.shift();
+                 this._emitQueueUpdate();
+             }
+-            else {
+-                // Check follow-up queue
+-                const followUpIndex = this._followUpMessages.indexOf(messageText);
+-                if (followUpIndex !== -1) {
+-                    this._followUpMessages.splice(followUpIndex, 1);
+-                    this._emitQueueUpdate();
+-                }
+-            }
+             // Normalize queued images at delivery, before events and persistence see the message,
+             // so they get the same resize as idle prompts with the current model's limits (#11738).
+             if (this._queuedMessagesWithImages.has(event.message)) {
+@@ -1745,8 +1737,9 @@ export class AgentSession {
          const preflightResult = options?.preflightResult;
          // Handle extension commands first (execute immediately, even during streaming)
          // Extension commands manage their own LLM interaction via pi.sendMessage()
@@ -43,7 +77,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
              if (handled) {
                  // Extension command executed, no prompt to send
                  preflightResult?.("handled");
-@@ -1761,7 +1762,7 @@ export class AgentSession {
+@@ -1761,7 +1754,7 @@ export class AgentSession {
          this._promptPreflightCount++;
          let prepared;
          try {
@@ -52,7 +86,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
              if (!prepared)
                  return;
              // A prompt sent while a run streams is queued into it, without requiring a model and auth.
-@@ -1782,6 +1783,7 @@ export class AgentSession {
+@@ -1782,6 +1775,7 @@ export class AgentSession {
              await this._queuePrompt(prepared.text, prepared.images, options);
              return;
          }
@@ -60,7 +94,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () => preflightResult?.("started"));
      }
      /**
-@@ -1825,6 +1827,7 @@ export class AgentSession {
+@@ -1825,6 +1819,7 @@ export class AgentSession {
      }
      /** Queue an expanded prompt into the active run by its streamingBehavior; throws without one. */
      async _queuePrompt(text, images, options) {
@@ -68,7 +102,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          if (!options?.streamingBehavior) {
              throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
          }
-@@ -1839,7 +1842,7 @@ export class AgentSession {
+@@ -1839,7 +1834,7 @@ export class AgentSession {
      /**
       * Try to execute an extension command. Returns true if command was found and executed.
       */
@@ -77,7 +111,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          // Parse command name and args
          const spaceIndex = text.indexOf(" ");
          const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
-@@ -1849,6 +1852,7 @@ export class AgentSession {
+@@ -1849,6 +1844,7 @@ export class AgentSession {
              return false;
          // Get command context from extension runner (includes session control methods)
          const ctx = this._extensionRunner.createCommandContext();
@@ -85,7 +119,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          try {
              await command.handler(args, ctx);
              return true;
-@@ -1893,6 +1897,10 @@ export class AgentSession {
+@@ -1893,6 +1889,10 @@ export class AgentSession {
              return text; // Return original on error
          }
      }
@@ -96,7 +130,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
      async _queueUserInput(text, images, behavior, source) {
          if (text.startsWith("/")) {
              this._throwIfExtensionCommand(text);
-@@ -1937,6 +1945,7 @@ export class AgentSession {
+@@ -1937,6 +1937,7 @@ export class AgentSession {
       * Internal: Queue a steering message (already expanded, no extension command check).
       */
      async _queueSteer(text, images) {
@@ -104,7 +138,14 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          this._steeringMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];
-@@ -1952,6 +1961,7 @@ export class AgentSession {
+@@ -1946,12 +1947,14 @@ export class AgentSession {
+         const message = { role: "user", content, timestamp: Date.now() };
+         if (images?.length)
+             this._queuedMessagesWithImages.add(message);
++        this._queuedMessageLanes.set(message, this._steeringMessages);
+         this.agent.steer(message);
+     }
+     /**
       * Internal: Queue a follow-up message (already expanded, no extension command check).
       */
      async _queueFollowUp(text, images) {
@@ -112,3 +153,11 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..7a14678501060ec4ecddd297aef9b196
          this._followUpMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];
+@@ -1961,6 +1964,7 @@ export class AgentSession {
+         const message = { role: "user", content, timestamp: Date.now() };
+         if (images?.length)
+             this._queuedMessagesWithImages.add(message);
++        this._queuedMessageLanes.set(message, this._followUpMessages);
+         this.agent.followUp(message);
+     }
+     /** Replace a queued user message's images in place with normalized ones, appending hints to its text. */

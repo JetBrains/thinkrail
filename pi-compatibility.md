@@ -375,7 +375,12 @@ restart and toggle-reload regressions on upgrades.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
   so the live settlement patch reports the actual lane, text and images via `onQueueInput` immediately
-  before the queue update, never before asynchronous admission. The host keeps a transient copy only
+  before the queue update, never before asynchronous admission. Pi 1.10.0 removes by text on any user
+  `message_start`, so even the starting prompt can consume a same-text queued image. The patch associates
+  each queued message object with its FIFO lane (the same identity Pi uses to normalize queued images).
+  A clear replaces the lane arrays, so a stale delivery cannot shift a new queue. Drop this hunk when Pi
+  distinguishes delivered queue objects from equal-text prompts; run both mixed-lane idle Stop cases.
+  The host keeps a transient copy only
   while Pi reports the matching text pending, and projects only a `hasImages` aggregate. Pi 1.5.1 fixed the
   related delivery defect (#8612: an image-only delivery now leaves the queue), so the host's
   `stuckEmptyDeliveries` override is gone; the copy stays. **Removal gate:** pi's queue API returning the

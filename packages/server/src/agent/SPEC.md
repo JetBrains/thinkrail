@@ -573,7 +573,8 @@ re-opened transcripts provider-valid.
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
     through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
     never resubmit a rejected or pending staged send as a keeper. Stage every idle keeper before starting
-    the first turn so Stop can still claim all undelivered content. An edit waits for admission, not turn
+    the first turn so Stop can still claim all undelivered content. Delivery is by queued message
+    identity, not text: identical prompts can have different lanes and attachments. An edit waits for admission, not turn
     completion; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
