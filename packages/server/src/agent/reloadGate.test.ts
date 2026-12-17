@@ -544,27 +544,38 @@ test("removing a queued message keeps the others when the run settles with a rel
 	]);
 	const turn = promptSession(p.sessionId, "Say many words.");
 	await waitFor(() => getSessionState(p.sessionId).execution === "running");
-	await followUpSession(p.sessionId, "slow: keep one");
+	await followUpSession(p.sessionId, "keep one");
 	await followUpSession(p.sessionId, "drop me");
 	await followUpSession(p.sessionId, "keep two");
 	expect(await requestSessionReload(p.sessionId)).toBe("deferred");
-	writeFileSync(inputHold, "");
+	const release = Promise.withResolvers<void>();
+	const original = AgentSession.prototype.prompt;
+	const keeper = spyOn(AgentSession.prototype, "prompt").mockImplementationOnce(async function (
+		this: AgentSession,
+		text,
+		options,
+	) {
+		await release.promise;
+		return original.call(this, text, options);
+	});
 	writeFileSync(reloadHold, "");
 	try {
 		const removal = removeQueuedSession(p.sessionId, "followUp", 1);
 		await turn;
-		await Bun.sleep(100);
-		rmSync(inputHold, { force: true });
+		expect(keeper).toHaveBeenCalledTimes(1);
+		expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
+		release.resolve();
 		expect((await removal).removed).toEqual({ text: "drop me" });
 		expect(reloads()).toBe(before);
 	} finally {
-		rmSync(inputHold, { force: true });
+		release.resolve();
+		keeper.mockRestore();
 		rmSync(reloadHold, { force: true });
 	}
 	await waitFor(() => reloads() === before + 1);
 	const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 	const texts = userTexts(messages);
-	expect(texts).toContain("slow: keep one");
+	expect(texts).toContain("keep one");
 	expect(texts).toContain("keep two");
 	expect(texts).not.toContain("drop me");
 });
@@ -576,6 +587,7 @@ test("editing native steers across idle never replays a rejected staged send", a
 		events()
 			.slice(start)
 			.some((e) => e.kind === kind);
+	const releaseKeeper = Promise.withResolvers<void>();
 	const original = AgentSession.prototype.prompt;
 	const prompt = spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
 		this: AgentSession,
@@ -583,6 +595,7 @@ test("editing native steers across idle never replays a rejected staged send", a
 		options,
 	) {
 		if (text === "rejected" && options?.claimInput) throw new Error("preflight denied");
+		if (text === "keeper" && options?.preparedInput) await releaseKeeper.promise;
 		return original.call(this, text, options);
 	});
 	const finish = Promise.withResolvers<void>();
@@ -607,23 +620,23 @@ test("editing native steers across idle never replays a rejected staged send", a
 		await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
 		const turn = promptSession(p.sessionId, "unrelated");
 		await running.promise;
-		await steerSession(p.sessionId, "slow:keeper");
+		await steerSession(p.sessionId, "keeper");
 		await steerSession(p.sessionId, "remove");
-		writeFileSync(inputHold, "");
 		const removal = removeQueuedSession(p.sessionId, "steering", 1);
 		finish.resolve();
 		await turn;
-		rmSync(inputHold);
+		releaseKeeper.resolve();
 		expect((await removal).queue.followUp).toEqual(["rejected"]);
 		const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
-		expect(userTexts(messages)).toEqual(["Start", "unrelated", "slow:keeper"]);
+		expect(userTexts(messages)).toEqual(["Start", "unrelated", "keeper"]);
 		expect((await removeQueuedSession(p.sessionId, "followUp", 0)).removed).toEqual({
 			text: "rejected",
 		});
 	} finally {
+		releaseKeeper.resolve();
 		prompt.mockRestore();
 		finish.resolve();
-		for (const file of [inputHold, settlementHold]) rmSync(file, { force: true });
+		rmSync(settlementHold, { force: true });
 		await first;
 		await abortSession(p.sessionId, true);
 	}

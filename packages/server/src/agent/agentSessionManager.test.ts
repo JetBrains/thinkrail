@@ -208,11 +208,11 @@ function installAskToolGate(
 				? [
 						'pi.on("input", async e => {',
 						'  if (e.text === "handled") return { action: "handled" };',
-						'  if (e.text === "stop me" || e.text === "prefix keeper") {',
+						'  if (e.text === "stop me") {',
 						`    writeFileSync(${JSON.stringify(`${startedPath}.input`)}, "");`,
 						`    while (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
 						"  }",
-						'  if (e.text === "prefix keeper") return { action: "transform", text: "admitted keeper" };',
+						`  if (e.text === "prefix keeper") writeFileSync(${JSON.stringify(`${startedPath}.repeated`)}, "");`,
 						'  if (e.text !== "start") return { action: "transform", text: "prefix " + e.text };',
 						"});",
 					]
@@ -933,6 +933,16 @@ test.each(["steering", "followUp"] as const)(
 				workspaceId: "ws-edit-hook",
 				model: toWireModel(fauxA.getModel()),
 			});
+			const native = Promise.withResolvers<AgentSession>();
+			const original = AgentSession.prototype.prompt;
+			const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementationOnce(function (
+				this: AgentSession,
+				text,
+				options,
+			) {
+				native.resolve(this);
+				return original.call(this, text, options);
+			});
 			const started = Promise.withResolvers<void>();
 			const finish = Promise.withResolvers<void>();
 			fauxA.setResponses([
@@ -945,25 +955,32 @@ test.each(["steering", "followUp"] as const)(
 			]);
 			const turn = promptSession(sessionId, "start");
 			try {
+				const session = await native.promise;
 				await started.promise;
-				const send = lane === "steering" ? steerSession : followUpSession;
-				await send(sessionId, "keeper");
-				await send(sessionId, "remove");
-				const editing = removeQueuedSession(sessionId, lane, 1);
-				await waitForPath(`${gate.startedPath}.input`);
+				const queue = lane === "steering" ? steerSession : followUpSession;
+				await queue(sessionId, "keeper");
+				await queue(sessionId, "remove");
+				const edited = await removeQueuedSession(sessionId, lane, 1);
+				clearQueueSession(sessionId);
 				finish.resolve();
 				const id = await dialog.promise;
-				gate.release();
-				const result = await editing;
+				expect(edited.queue[lane]).toEqual(["prefix keeper"]);
+				const send =
+					lane === "steering" ? session.steer.bind(session) : session.followUp.bind(session);
+				await send("keeper");
+				await send("remove");
+				const result = await removeQueuedSession(sessionId, lane, 1);
 				expect(result.removed?.text).toBe("prefix remove");
-				expect(result.queue[lane]).toEqual(["admitted keeper"]);
+				expect(result.queue[lane]).toEqual(["prefix keeper"]);
 				expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
 				resolveExtUi({ id, value: "yes" });
+				gate.release();
 				await turn;
 				await waitForNextSettlement(sessionId);
 				expect(seen(sessionId)).toContain("NEXT");
-				expect(seen(sessionId)).not.toContain("prefix admitted keeper");
+				expect(existsSync(`${gate.startedPath}.repeated`)).toBe(false);
 			} finally {
+				probe.mockRestore();
 				finish.resolve();
 				if (dialogId) resolveExtUi({ id: dialogId, value: null });
 				gate.release();

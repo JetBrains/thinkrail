@@ -207,7 +207,8 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   slash text as a command. `claimInput` lets Stop withdraw a staged send before Pi commits to its run,
   queue or recognized extension command. Pi 1.10.0 handles commands before ordinary prompt preflight:
   claim at handler dispatch, not at `preflightResult`, which follows the handler's side effects.
-  `onQueueInput` supplies the admitted lane content (see Queued-message images). Normal
+  Queue edits reuse `preparedInput` for already-admitted keepers: Pi's public `steer` and `followUp`
+  reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message images). Normal
   prompts are unchanged. Protect each user send separately: the shared
   `waitForIdle()` retained for Pi-deferred custom messages can resolve on compaction or the first nested
   turn. **Removal gate:** remove the patch and both dependency entries when Pi supports cancellable,

@@ -567,12 +567,13 @@ re-opened transcripts provider-valid.
     **`removeQueuedSession(sessionId, kind, index)`** — per-item queue removal, which Pi's
     API lacks (queues are bare string arrays, `clearQueue` is all-or-nothing): drain via the complete-content
     path, drop `lane[index]` (out-of-range → `removed: null`, everything re-queued), and re-queue each keeper
-    with its images in order (`steer()`/`followUp()` per lane — each re-queue emits its own `queue_update`, so
-    clients converge by events alone). **No-loss guarantee:** if the run settled during the operation the
+    with its images in order. Keepers already passed Pi's input hooks. Submit prepared content with its
+    original streaming lane; ordinary `steer()`/`followUp()` could transform it again or swallow it. Each
+    native admission emits `queue_update`. **No-loss guarantee:** if the run settled during the operation the
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
     through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
-    never resubmit a rejected or pending staged send as a keeper. The first keeper becomes a `prompt`, the rest
-    steer into the run it starts; delivery timing may degrade across that race window, content is never lost
+    never resubmit a rejected or pending staged send as a keeper. An idle keeper starts a turn; delivery
+    timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
