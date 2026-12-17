@@ -271,7 +271,7 @@ function installSessionNamer(fileName: string, name: string): { remove: () => vo
 	return { remove: () => rmSync(extensionPath, { force: true }) };
 }
 
-function installInputSwallower(name: string, marker: string): { remove: () => void } {
+function installInputSwallower(name: string, marker: string) {
 	const agentDir = process.env.PI_CODING_AGENT_DIR;
 	if (!agentDir) throw new Error("agent dir not isolated");
 	const extensionPath = join(agentDir, "extensions", `${name}.ts`);
@@ -279,17 +279,27 @@ function installInputSwallower(name: string, marker: string): { remove: () => vo
 	writeFileSync(
 		extensionPath,
 		[
+			'import {existsSync, writeFileSync} from "node:fs";',
 			'import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";',
 			"export default function (pi: ExtensionAPI) {",
-			'\tpi.on("input", (event) => {',
-			`\t\tif (event.text.includes(${JSON.stringify(marker)})) return { action: "handled" };`,
-			"\t\treturn undefined;",
+			'\tpi.on("input", async (event) => {',
+			`\t\tif (!event.text.includes(${JSON.stringify(marker)})) return;`,
+			`\t\twriteFileSync(${JSON.stringify(`${extensionPath}.started`)}, "");`,
+			`\t\twhile (existsSync(${JSON.stringify(`${extensionPath}.hold`)})) await new Promise(resolve=>setTimeout(resolve,2));`,
+			'\t\treturn { action: "handled" };',
 			"\t});",
 			"}",
 			"",
 		].join("\n"),
 	);
-	return { remove: () => rmSync(extensionPath, { force: true }) };
+	return {
+		started: `${extensionPath}.started`,
+		hold: `${extensionPath}.hold`,
+		remove: () => {
+			for (const file of [extensionPath, `${extensionPath}.started`, `${extensionPath}.hold`])
+				rmSync(file, { force: true });
+		},
+	};
 }
 
 function installStalledAskResultHook(name: string): { startedPath: string; remove: () => void } {
@@ -3432,13 +3442,18 @@ test("input an extension handles (never queued) leaves the live question awaitin
 	});
 	const prompting = promptSession(session.sessionId, "Choose a library.");
 	try {
-		for (let attempt = 0; attempt < 100; attempt++) {
-			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
-			await new Promise((resolve) => setTimeout(resolve, 5));
+		await waitForQuestion(session.sessionId);
+		for (const send of [steerSession, followUpSession, promptSession]) {
+			writeFileSync(swallower.hold, "");
+			const pending = send(session.sessionId, "SWALLOWED_BY_EXTENSION");
+			await waitForPath(swallower.started);
+			expect(getSessionState(session.sessionId).settleBusy).toBe(true);
+			expect(hasActivelyWorkingSession("ws-handled-input-question")).toBe(true);
+			rmSync(swallower.started);
+			rmSync(swallower.hold);
+			await pending;
+			expect(hasActivelyWorkingSession("ws-handled-input-question")).toBe(false);
 		}
-		expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
-
-		await steerSession(session.sessionId, "SWALLOWED_BY_EXTENSION");
 		expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
 		const { summary } = await getSessionMessages(
 			session.sessionId,
@@ -3461,6 +3476,7 @@ test("input an extension handles (never queued) leaves the live question awaitin
 		expect(transcript).toContain('"answer":"luxon"');
 	} finally {
 		swallower.remove();
+		if (getSessionState(session.sessionId).needsInput) await abortSession(session.sessionId, true);
 		await prompting.catch(() => {});
 		if (hasSession(session.sessionId)) await removeSession(session.sessionId);
 	}

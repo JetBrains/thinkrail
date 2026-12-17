@@ -740,7 +740,7 @@ export function nudgeSession(
 		return {
 			disposition: "queued",
 			send: async () => {
-				await entry.session.followUp(text, images);
+				await queueNativeInput(entry, "followUp", text, images);
 			},
 		};
 	}
@@ -2797,12 +2797,26 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	}
 }
 
+async function queueNativeInput(
+	entry: Entry,
+	method: "steer" | "followUp",
+	text: string,
+	images: ImageContent[] | undefined,
+) {
+	const release = admitPreflight(entry, true);
+	try {
+		return await entry.session[method](text, images);
+	} finally {
+		release();
+	}
+}
+
 async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
 ): Promise<void> {
-	const disposition = await entry.session.steer(text, images);
+	const disposition = await queueNativeInput(entry, "steer", text, images);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
 	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
@@ -2886,7 +2900,7 @@ async function followUpEntry(
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
-		const disposition = await entry.session.followUp(text, images);
+		const disposition = await queueNativeInput(entry, "followUp", text, images);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		return;
 	}

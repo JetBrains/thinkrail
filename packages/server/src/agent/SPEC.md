@@ -689,6 +689,8 @@ re-opened transcripts provider-valid.
     long-settled removal guard); **`hasActivelyWorkingSession(workspaceId)`** (the narrower settle guard:
     pending session creation before a record exists, then contracts' `blocksWorkspaceSettle`. Live records
     publish `settleBusy` across compaction and preflight reservations, including release without a Pi event.
+    Native steers and follow-ups (including nudges) hold independent reservations until Pi returns or
+    rejects: a waiting question can otherwise look safe to park during another input hook.
     This keeps clients aligned with the host without treating admission as a new turn. The guard rejects active
     execution or background work while allowing an otherwise idle paused question);
     **`hasPendingInputSession(workspace)`** (strict live + disk-only check for any `needsInput !== null`
