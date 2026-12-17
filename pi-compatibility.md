@@ -213,6 +213,10 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   Reopen scope only for that callback, never an arbitrary later timer wake. Drop this hunk when Pi
   exposes send admission and completion through settlement deferral for both commands and input hooks;
   verify direct, deferred, timer and slow-input cases in `host/runQueueAnalytics.test.ts`.
+  The binder also guards withdrawn input at dispatch. `sendUserMessage` can await hooks and auth
+  after dispatch, so `canAdmitExtensionInput` rechecks its parent at Pi's command, queue or run claim.
+  Remove this hook when Pi propagates withdrawal through forwarding; verify Stop, removal and early
+  dialog preparation in `agentSessionManager.test.ts`.
   `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
   messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
   The callback carries the admitted object and lane; its per-send override separates host sends and

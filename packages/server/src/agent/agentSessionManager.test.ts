@@ -211,6 +211,7 @@ function installAskToolGate(
 						'  if (e.text === "stop me") {',
 						`    writeFileSync(${JSON.stringify(`${startedPath}.input`)}, "");`,
 						`    while (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
+						'    pi.sendMessage({customType:"late",content:"WITHDRAWN_DIALOG",display:true},{triggerTurn:true});',
 						"  }",
 						`  if (e.text === "prefix keeper") writeFileSync(${JSON.stringify(`${startedPath}.repeated`)}, "");`,
 						'  if (e.text !== "start") return { action: "transform", text: "prefix " + e.text };',
@@ -1243,6 +1244,92 @@ test.each(["steering", "followUp"] as const)(
 		}),
 );
 
+test.each([
+	["stop", "user"],
+	["stop", "custom"],
+	["remove", "user"],
+	["remove", "custom"],
+	["stop", "admission"],
+	["remove", "admission"],
+] as const)("%s prevents a withdrawn input hook from forwarding at %s", (action, kind) =>
+	withFreshDataDir(async (cwd) => {
+		const gate = installAskToolGate("forward-withdrawal", "agent_settled");
+		const started = join(cwd, "started");
+		const release = join(cwd, "release");
+		const done = join(cwd, "done");
+		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		if (!agentDir) throw new Error("agent dir not isolated");
+		const path = join(agentDir, "extensions", "forward-withdrawal-input.ts");
+		writeFileSync(
+			path,
+			`import {existsSync,writeFileSync} from "node:fs";
+		export default function(pi){
+			pi.on("input",async e=>{
+				if(e.text !== "withdraw" && e.text !== "FORWARDED") return;
+				const forward=()=>pi.sendUserMessage("FORWARDED",{deliverAs:"steer"});
+				if(e.text === "withdraw" && ${kind === "admission"}) forward();
+				if(e.text === "FORWARDED" && ${kind !== "admission"}) return;
+				if(e.text === "FORWARDED" || ${kind !== "admission"}) writeFileSync(${JSON.stringify(started)},"");
+				while(!existsSync(${JSON.stringify(release)})) await new Promise(resolve=>setTimeout(resolve,2));
+				if(e.text === "FORWARDED") { writeFileSync(${JSON.stringify(done)},""); return; }
+				if(${kind === "user"}) forward();
+				if(${kind === "custom"}) pi.sendMessage({customType:"late",content:"FORWARDED",display:true},{triggerTurn:true,deliverAs:"steer"});
+				return {action:"handled"};
+			});
+		}`,
+		);
+		const workspaceId = "ws-forward-withdrawal";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async () => {
+				await finish.promise;
+				return fauxAssistantMessage("SECOND");
+			},
+			fauxAssistantMessage("THIRD"),
+		]);
+		const before = fauxA.state.callCount;
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await followUpSession(sessionId, "next");
+			await steerSession(sessionId, "withdraw");
+			gate.release();
+			await waitForPath(started);
+			if (action === "stop") {
+				const stopped = abortSession(sessionId, true);
+				finish.resolve();
+				expect((await stopped)?.steering).toEqual([{ text: "withdraw" }]);
+				await waitForNextSettlement(sessionId);
+			} else
+				expect((await removeQueuedSession(sessionId, "steering", 0)).removed?.text).toBe(
+					"withdraw",
+				);
+			writeFileSync(release, "");
+			if (kind === "admission") await waitForPath(done);
+			for (let i = 0; i < 500 && getSessionState(sessionId).settleBusy; i++) await Bun.sleep(2);
+			expect(getSessionState(sessionId).settleBusy).toBeUndefined();
+			finish.resolve();
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).not.toContain("FORWARDED");
+			expect(fauxA.state.callCount - before).toBe(2);
+		} finally {
+			writeFileSync(release, "");
+			finish.resolve();
+			gate.release();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+			gate.remove();
+			rmSync(path, { force: true });
+		}
+	}),
+);
+
 test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
 	withFreshDataDir(async () => {
 		const gate = installAskToolGate("dialog-settlement", "agent_settled", true);
@@ -1279,6 +1366,7 @@ test("a settlement select closes only for an accepted steer, which runs after th
 			expect(seen(sessionId)).toContain("NEXT");
 			expect(seen(sessionId)).toContain("prefix next");
 			expect(seen(sessionId)).not.toContain("prefix prefix next");
+			expect(seen(sessionId)).not.toContain("WITHDRAWN_DIALOG");
 		} finally {
 			resolveExtUi({ id, value: null });
 			gate.release();

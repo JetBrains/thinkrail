@@ -521,7 +521,11 @@ re-opened transcripts provider-valid.
     remaining sends enter Pi's steering or follow-up lane during the first run, including a custom
     turn Pi already started before the delivery microtask. A streaming receiver is not a reason to
     wait for another settlement: it may pause on a question. Each send holds its own
-    reservation through preflight, even if removal or Stop withdraws its content mid-hook. A recognized
+    reservation through preflight, even if removal or Stop withdraws its content mid-hook. A staged
+    preparation (including early dialog input) scopes a same-session withdrawal flag independently of
+    observation. Explicit withdrawal prevents forwarding by either extension send API, including Pi's
+    deferred actions and user prompts still awaiting admission. A hook returning `handled` is not
+    withdrawal: independently forwarded work can outlive the hook. A recognized
     slash command leaves the queue immediately before handler dispatch, never after side effects have
     begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
     only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -197,7 +198,15 @@ export type StageInput = (mode?: "scope") => {
 
 type SendOptions = { stage?: StageInput | undefined };
 
+interface InputPreparation {
+	sessionId: string;
+	withdrawn: boolean;
+}
+
+const preparingInput = new AsyncLocalStorage<InputPreparation>();
+
 interface SettlementInput {
+	preparation?: InputPreparation;
 	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
 	interrupt?: true;
@@ -246,6 +255,7 @@ interface Entry {
 	activeRunIdle: Promise<void> | null;
 	settlementInputs: StagedMessage[];
 	deliveringInputs: boolean;
+	bindExtensionSend?: NonNullable<AgentSession["bindExtensionSend"]>;
 	queueExtension?: () => StageInput | undefined;
 	queuedExtensions: QueuedExtension[];
 	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
@@ -1467,6 +1477,16 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
+	session.bindExtensionSend = (send) => {
+		const bound = entry.bindExtensionSend?.(send) ?? send;
+		const scope = preparingInput.getStore();
+		if (scope?.sessionId !== sessionId) return bound;
+		return () => (scope.withdrawn ? Promise.resolve() : preparingInput.run(scope, bound));
+	};
+	session.canAdmitExtensionInput = () => {
+		const scope = preparingInput.getStore();
+		return scope?.sessionId !== sessionId || !scope.withdrawn;
+	};
 	session.onQueueInput = trackQueueInput(entry);
 	session.onQueueCustom = (lane, message) => {
 		entry.queuedExtensions.push({
@@ -2728,9 +2748,20 @@ function runInputScope<T>(
 	submit: () => Promise<T>,
 ): Promise<T> {
 	if (!observation) return submit();
-	entry.session.bindExtensionSend ??= observation.bindExtensionSend;
+	entry.bindExtensionSend ??= observation.bindExtensionSend;
 	entry.queueExtension ??= observation.queueExtension;
 	return observation.run(submit);
+}
+
+function prepareStagedInput<T>(
+	entry: Entry,
+	input: SettlementInput,
+	submit: () => Promise<T>,
+): Promise<T> {
+	input.preparation ??= { sessionId: entry.session.sessionId, withdrawn: false };
+	return preparingInput.run(input.preparation, () =>
+		runInputScope(entry, input.observation, submit),
+	);
 }
 
 async function deferSettlementInput(
@@ -2767,7 +2798,7 @@ async function deferSettlementInput(
 	publishQueue(entry);
 	if (!dialog) return;
 	try {
-		const prepared = await runInputScope(entry, input.observation, () =>
+		const prepared = await prepareStagedInput(entry, input, () =>
 			session.prepareQueuedInput(text, images),
 		);
 		if (!entry.settlementInputs.includes(input)) return;
@@ -2875,7 +2906,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
 				});
-			void runInputScope(entry, next.observation, submit)
+			void prepareStagedInput(entry, next, submit)
 				.catch((error: unknown) => {
 					if (
 						!admittedDone &&
@@ -3208,6 +3239,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 				extensions.push(pending);
 				continue;
 			}
+			if (pending.preparation) pending.preparation.withdrawn = true;
 			content[pending.kind].push(pending.content);
 			if (pending.stage !== "preparing") pending.release();
 		}
@@ -3345,6 +3377,7 @@ export async function removeQueuedSession(
 			index - nativeCount
 		];
 		if (held) {
+			if (held.preparation) held.preparation.withdrawn = true;
 			withdrawSettlementInput(entry, held);
 			return { removed: held.content, queue: queueStateOf(entry) };
 		}
