@@ -17,6 +17,7 @@ import {
 	openWorkspaceChat,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 
@@ -74,7 +75,7 @@ test("the island's model bubble names model and effort and opens the picker with
 	const shell = await box(page.getByTestId("chat-composer-shell"));
 	const left = await box(bubble);
 	expect(left.x + left.width).toBeLessThanOrEqual(shell.x);
-	await expect(bubble.getByTestId("effort-ring")).toBeVisible();
+	await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
 
 	await bubble.click();
 	await expect(picker).toBeVisible();
@@ -426,9 +427,11 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
 		await expect(card).toHaveCount(0);
 		await expect(subagents).toBeVisible();
+		// The tool showing never suppresses the card: the bubble still opens it beside the tool.
 		await subagents.click();
-		await expect(card).toHaveCount(0);
+		await expect(card).toHaveAttribute("data-placement", "floating");
 		await expect(pane).toBeVisible();
+		await expect(card.getByTestId("resource-subagent")).toHaveCount(2);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}
@@ -724,6 +727,74 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 	}
 });
 
+test("when a Resources section collapses on its own under the keyboard, focus lands on its toggle", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "section focus", ({ sessionId }) => ({
+		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
+		subagents: subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1),
+	}));
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "true");
+		await shot(pane, "chat-resources", "active-sections");
+		const option = pane.getByTestId("resource-command").getByRole("option");
+		await option.focus();
+		await expect(option).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a Resources fold that disappears hands focus to its own section, not the other section's fold", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "fold focus", ({ sessionId }) => {
+		const scout = subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1);
+		const finishedScout = {
+			...scout[0],
+			childSessionId: "child-done",
+			status: "completed" as const,
+			durationMs: 30_000,
+			finishedAt: Date.now() - 1_000,
+		} as SessionResources["subagents"][number];
+		return {
+			commands: running
+				? [devCommand(sessionId), finishedBuild(sessionId)]
+				: [finishedBuild(sessionId)],
+			subagents: [...scout, finishedScout],
+		};
+	});
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const commandFold = pane.getByTestId("resources-commands").getByTestId("resources-fold");
+		await expect(
+			pane.getByTestId("resources-subagents").getByTestId("resources-fold"),
+		).toBeVisible();
+		await commandFold.focus();
+		await expect(commandFold).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
 test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
 	page,
 }) => {
@@ -764,14 +835,19 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 		await finished.click();
 		const pane = page.getByTestId("resources-pane");
 		await expect(pane).toBeVisible();
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await pane.locator('[data-testid="resources-section-toggle"][data-section="command"]').click();
 		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
 		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
 			/^build: bun run build, Done/,
 		);
 		await expect(card).toHaveCount(0);
-		await page.getByTestId("tool-rail-resources").click();
+		// With the tool still showing, new work docks the pinned card beside it.
 		running = true;
 		seeded.wire.resourcesChanged();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(pane).toBeVisible();
+		await page.getByTestId("tool-rail-resources").click();
 		await expect(card).toHaveAttribute("data-placement", "docked");
 		await page.getByTestId("resources-card-pin").click();
 	} finally {

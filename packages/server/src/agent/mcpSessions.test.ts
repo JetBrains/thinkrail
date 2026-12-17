@@ -153,6 +153,33 @@ test("legacy startup notifications mask the same credentials as status snapshots
 	expect(legacy).toHaveLength(1);
 	expect(JSON.stringify(legacy)).toContain("Bearer ***");
 	expect(JSON.stringify(legacy)).not.toContain("private-token");
+	expect(
+		notices.filter(({ audience }) => audience?.atLeastProtocol === MCP_PROTOCOL_VERSION),
+	).toHaveLength(0);
+});
+
+test("demoted-tools attention lines reach current clients as redacted warnings without altering server state", async () => {
+	const { sessionId } = await chat();
+	const before = await refreshMcpStatus(sessionId, 5_000);
+	expect(before?.servers.find((server) => server.name === "fixture")?.state).toBe("connected");
+	createWebUiContext(sessionId).notify(
+		"MCP servers need attention:\n  fixture: token=private-value only reachable from codemode (parameter names providers reject)\nRun /mcp to fix.",
+		"warning",
+	);
+	const after = await refreshMcpStatus(sessionId, 5_000);
+	expect(after?.servers.find((server) => server.name === "fixture")?.state).toBe("connected");
+	const legacy = notices.filter(({ audience }) => audience?.belowProtocol === MCP_PROTOCOL_VERSION);
+	const current = notices.filter(
+		({ audience }) => audience?.atLeastProtocol === MCP_PROTOCOL_VERSION,
+	);
+	expect(legacy).toHaveLength(1);
+	expect(current).toHaveLength(1);
+	expect(current[0]?.request).toMatchObject({
+		kind: "notify",
+		level: "warning",
+		message: "fixture: token=*** only reachable from codemode (parameter names providers reject)",
+	});
+	expect(JSON.stringify(notices)).not.toContain("private-value");
 });
 
 test("failed reconciliation is reported and retried even after the loaded configuration changed", async () => {

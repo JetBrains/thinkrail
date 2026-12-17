@@ -22,7 +22,7 @@ Both render one host-reported snapshot through one row grammar. A resource's det
 **resource tab**, which the parent chat composes from this module's `ResourceDetailHeader` and its own
 bodies (*Resource tabs* in [[submodule-web-chat]]); this module places nothing in the workbench itself.
 The same grammar also owns the transcript's **result row** (below), so a finished command or background
-subagent reads the same in the chat as in Finished.
+subagent reads the same in the chat as in the roster's history.
 
 ## Boundary
 
@@ -37,6 +37,7 @@ subagent reads the same in the chat as in Finished.
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
 - **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
+  `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
   `ResourceDetailHeader`, `ResourceDetailSubject`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
   `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
@@ -66,8 +67,7 @@ wire statuses into one in-flight presentation and four settled ones:
 **List rows** — the card's and the roster's (user-settled 2026-12, `resources-rows-v3` mockup). A list is
 one CSS grid and each row a subgrid row: **state icon · name · activity · elapsed · exit** (exit in the
 roster only), so names, activities and times line up down the whole list; the name is capped (about 45% of
-a card column, 34% of the roster) and the activity truncates first. Section headers, Finished and the fold
-span every column. The kind glyph moves to the group header (card column, roster section: terminal,
+a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
 robot, plug). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
 elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
@@ -118,13 +118,17 @@ standalone header button with a sibling attention marker; the header now keeps o
 (user decision with the idle island).
 
 **Card.** `ResourcesCard` is the one card every resource bubble opens (user-settled, 2026-12, from the
-`resources-composer-card` mockup): up to three columns — **Commands · Subagents · MCP** — and **no header**.
-Each column heads itself in one 20px caption row (title · count · a link-like toggle); **Open all ·
+`resources-composer-card` mockup): up to three columns — **Subagents · Commands · MCP** (subagents first,
+user-settled 2026-12, the order the roster and the stacked bubble use) — and **no header**.
+Each column heads itself in one row on the pane-row role (`h-panel-row`, 22px at the default
+density: title in sentence case, `tr-text-emphasis` · count · a link-like toggle — *Superseded (2026-12,
+user-settled):* the uppercase caption face, which read as shouting next to the rows); **Open all ·
 Pin · ×** sit at the right end of that row, over the top-right column, with an invisible copy of the
 tools reserving their width in whichever header they cover. That reserve never shrinks; the column title and
 its toggle truncate instead, so the tools cannot cover `+N unused` even beside a staleness word (review
 finding, 2026-12). Each column heads with its kind icon; its rows
-are list rows at 20px on that column's grid. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
+are list rows on the same role (`resourceRow`, `mcpRow`), following Density with the Resources pane, on
+that column's grid; the card keeps its compact 12px type. Columns split by a hairline; under a container width of about 280px per column (560px for two, 900px for
 three — the last header also holds the tools) the grid stacks into
 one column (container query, CSS only) and the headers become section headers. The card has no frame of
 its own: the parent's popover or docked slot draws it.
@@ -167,25 +171,53 @@ reads as the chat's status, so it covers the chat's own run too (user-settled 20
 *idle* while a chat woken by a subagent's result kept working): `working` while the parent's `working`
 (the host's `execution === "running"` for this chat) holds, `working · N active` with live background
 work as well, `N active` for background work alone — neutral, with a small breathing primary dot — and
-`idle` only when both are quiet; while not authoritative it says why instead (a neutral icon button, destructive
-only on hover, focus or press). The roster is one list grid (*Row grammar*) grouping work by kind —
-**Commands**, then **Subagents**, each headed with its kind icon and its live and finished counts and
+`idle` only when both are quiet; while not authoritative it says why instead. The chip is plain text with its
+dot, no outline (user-settled 2026-12: a bordered pill beside the title read as a button). **Stop all** is a
+neutral icon button, destructive only on hover, focus or press. The roster is one list grid (*Row grammar*) grouping work by kind —
+**Subagents**, then **Commands**, each headed with its kind icon and its live and finished counts and
 omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
+**Every section header is its collapse toggle** (`SectionHeader`: a chevron disclosure button inside the
+`h3`, `aria-expanded`; MCP's Settings stays a sibling button, never nested). By default a work section is
+open while it has live rows and collapsed to its header line otherwise, the header then carrying the
+history's outcome tally; MCP servers is open only while a server needs attention (`mcpNeedsAction`)
+(user-settled 2026-12, `resources` mockup). A manual toggle is the parent's per-section
+`SectionChoice { open, defaultOpen }` (`sections` / `onSectionChange`, same lifetime as the history
+expansion): it holds while the default it overrode still applies, and the next change of that default —
+work starting or ending, a server needing attention or recovering — hands the section back to the rule,
+so a section closed by hand opens again when new work starts there. The pane then discards the choice
+(`pruneSectionChoices` over `rosterSectionDefaults`, the roster's own default rule), so the old default
+coming back later does not revive it (review finding, 2026-12). A collapsed section still keeps the
+selected row (and the just-left one) under its header. An open section without live rows shows its
+history straight away (newest page, Show more), with neither a fold row nor Collapse — the header folds
+it; the fold row (below) exists only under live rows. Rows emit the shell's focus-recovery vocabulary
+([[submodule-web-shell]], *Focus recovery*): each section is a `data-focus-list` (`resources:<section>`),
+each roster row a `data-focus-row` with its option as `data-focus-row-primary`, and the section toggle is
+the list's `data-focus-fallback` — so when a section collapses on its own under a focused row (its work
+ended, its attention cleared), focus lands on that section's header, not the pane's first one. The fold,
+Show more and Collapse carry a kind-scoped `data-focus-slot` (`resources-fold:<kind>`, …): recovery
+matches a slot before a list fallback, and a bare test id shared across kinds sent focus to the other
+section's fold (review finding, 2026-12). Every section control has an explicit tab stop (`apps/web`
+*Get right*: WKWebView leaves a plain button out of the Tab order), and a collapsed header's accessible
+name keeps its live count beside the outcome breakdown.
 The roster is dense like the other side panes: rows sit on the shared `--panel-row-height` role, kind headers
-and **Finished · N** are slim, and a hairline separates each kind group from the one above it, so the
-groups read apart without spacing them out.
-Inside a kind come its live rows, then **Finished · N** (N is the chat's whole history from the parent's
-`history` tallies, not just the rows it holds). The newest five finished rows sit above one **fold row**,
-`› K more finished` with the hidden part's outcome tally (the grey list glyphs ✓ done · ✕ failed · ⊖ stopped
-or interrupted, in its accessible name too). Collapsed, the fold also keeps the selected row above it, so the row of an open
-resource tab is in view — and, for one double-click window after the selection moves, the row it just left,
-so the first click of a double-click never shifts the row under the pointer (review finding, 2026-12). Expanding reveals the rest below the fold row in
-history order and keeps only the newest five above it, so moving through the list never reorders it; the
-expanded tail ends with **Show 20 more · L left** while the host holds more than the parent does
-(`remaining`, `onLoadMore`; absent for an older host) and **Collapse**. Expansion is the parent's per-kind
-state (`expanded` / `onExpandedChange`); a page load's pending and error state arrive as the
-`history:<kind>` action. Rows past the fold that are not shown are not options, so `↑`/`↓` walk only what is
-visible. The footer says where history lives: kept until the workspace is archived (`retained`) or, from
+are slim, and a hairline separates each kind group from the one above it, so the groups read apart without
+spacing them out.
+Inside an open kind with live work come its live rows, then one borderless **fold row** that holds every finished row (user-settled
+2026-12, `resources` mockup): `› N finished` with the outcome tally (the grey list glyphs ✓ done · ✕ failed ·
+⊖ stopped or interrupted, in its accessible name too); N is the chat's whole history from the parent's
+`history` tallies, or the rows it holds when it holds more — one effective tally feeds the header's count,
+its tally and the fold's breakdown, so they never disagree. It reads as a list row, not a box. Collapsed, the fold keeps
+only the selected row above it, so the row of an open resource tab is in view — and, for one double-click
+window after the selection moves, the row it just left, so the first click of a double-click never shifts the
+row under the pointer (review finding, 2026-12); the fold then reads `› K more finished`, counting the
+rest. Expanding shows the whole held history below the fold row, newest first; the expanded tail ends with
+**Show 20 more · L left** while the host holds more than the parent does (`remaining`, `onLoadMore`; absent
+for an older host) and **Collapse**. Expansion is the parent's per-kind state (`expanded` /
+`onExpandedChange`); a page load's pending and error state arrive as the `history:<kind>` action. Rows hidden by a fold or a collapsed section are not options, so `↑`/`↓` walk
+only what is visible.
+*Superseded (2026-12, user-settled):* a **Finished · N** sub-heading with the newest five finished rows
+above a boxed fold — history took more room than the work that was running.
+The footer says where history lives: kept until the workspace is archived (`retained`) or, from
 an older host, only for this host session.
 
 The roster is a listbox of one-line options. **A click or `Enter` opens the row's resource tab as a
@@ -215,9 +247,9 @@ trigger — it hid the chat it described and duplicated what resource tabs show;
 plus preview tabs keeps both in view.
 
 **MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`; `null` hides
-the list) the roster adds a third section after Finished, headed by the plug icon and a neutral **Settings**
-button (`resources-mcp-settings`, `Button outline s`; *Superseded (2026-12, user-settled):* `soft-primary`,
-an accent that announced nothing). A server is not work: the card shows only those this
+the list) the roster adds a third section after the work, headed by the plug icon and a borderless **Settings**
+button (`resources-mcp-settings`, `Button ghost s`; *Superseded (2026-12, user-settled):* `soft-primary`,
+an accent that announced nothing, then `outline`, a frame that competed with the rows). A server is not work: the card shows only those this
 chat used or that need attention (above), and no server counts toward the work bubbles. Each is a listbox option like a work row (`mcp:<name>`, after the work rows in `↑`/`↓` order), opening
 the server's resource tab the same way: the MCP state icon · name · the shared state label (with the tool
 count when connected) across the remaining columns, attention rows first. The **MCP state icon** of list
@@ -242,9 +274,9 @@ it opens the card on the kind that has live work and is the only chat-body roste
 `background-command-completion` or `subagent-completion` message, or of a finished result the agent
 pulled) for the transcript: chevron · kind glyph with status dot · an optional `receipt` lead ("Agent
 received" / "Agent replies after your next message") · `Background` / `Subagent` · name · state · run time (the same coarse
-`formatElapsed` the Finished row shows) · exit badge (commands) · optional parent-supplied `metaLead`
+`formatElapsed` a finished roster row shows) · exit badge (commands) · optional parent-supplied `metaLead`
 node (the subagent's model label) and `meta` text ·
-a one-line teaser · an optional open action ("Open log" / "Transcript"). The command teaser is the
+a one-line teaser · an optional open action ("Open log" / "Transcript", an `InlineButton`). The command teaser is the
 excerpt's last non-empty line with ANSI CSI sequences removed; a subagent teaser comes from the parent,
 which owns the report text. The teaser hides while expanded, gives way first at narrow widths, and keeps
 the code face for command output. The row is **controlled**: `expanded`, `onToggle` and `toggleRef` come
@@ -284,8 +316,11 @@ their state icon per state with no visible state word (it stays in the accessibl
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
 warning; the hover preview's content per kind (command output tail / loading / unavailable, subagent Now +
 Last message, MCP calls / attention text / none) with no success/error colour; the
-roster's grouping by kind, its fold (newest five, pinned selected row, hidden tally, expanded
-order, paging with what is left, older-host absence), one-line options with their accessible names,
+roster's grouping by kind (subagents first), its collapsible sections (default open with live work or MCP
+attention, a manual choice retired on the first default change, a collapsed section keeping its selected
+row, a quiet section opening straight into its history), its fold under live rows (only the selected and
+just-left rows above it, one effective tally, expanded order, paging with what is left, older-host absence),
+focus landing on a section's own controls when rows or its fold disappear, one-line options with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the
 Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, MCP
 options and their detail header's per-state actions, absence for older hosts, safe plain-text logs,

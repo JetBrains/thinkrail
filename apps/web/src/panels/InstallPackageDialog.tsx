@@ -19,6 +19,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, useId, useState } from "react";
@@ -31,9 +32,6 @@ import {
 	PI_GALLERY_URL,
 } from "./ExtensionBrowse";
 import { CHIP_CLASS, packageChips } from "./PiPackagesSettings";
-
-const INPUT_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-code-text text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 /** A light reading of the source for the echo line only; the host is the validator. */
 export function describeSource(t: Translator, raw: string): string | null {
@@ -422,7 +420,7 @@ export function InstallPackageBody({
 							<input
 								id={sourceInputId}
 								data-testid="install-package-source"
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0 tr-code-text")}
 								value={source}
 								placeholder={t("settings.packages.installDialog.sourcePlaceholder")}
 								spellCheck={false}
@@ -450,6 +448,7 @@ export function InstallPackageBody({
 								label={t("settings.packages.installDialog.scopeLabel")}
 								testId="install-package-scope"
 								layout="list"
+								density={false}
 								value={effectiveScope}
 								onSelect={onScopeChange}
 								options={[
@@ -666,7 +665,7 @@ export function InstallPackageDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent data-testid="install-package-dialog" className="max-w-[30rem]">
+			<DialogContent size="md" data-testid="install-package-dialog">
 				<DialogHeader>
 					<DialogTitle>{header.title}</DialogTitle>
 					{header.description ? <DialogDescription>{header.description}</DialogDescription> : null}

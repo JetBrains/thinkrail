@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { footerFit, isComposerCollapsed, islandNeedsOwnRow } from "./Composer";
+import { FOOTER_LINE, ISLAND, PICKER_BUBBLE, PICKER_BUBBLE_WIDTH } from "./composerGeometry";
 
 const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true };
 
@@ -41,4 +42,22 @@ test("the island's bubbles take a row of their own only when the island would dr
 	expect(islandNeedsOwnRow({ ...row, bubbles: 396 })).toBe(false);
 	expect(islandNeedsOwnRow({ ...row, bubbles: 397 })).toBe(true);
 	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 432 })).toBe(false);
+});
+
+test("the compact picker fills the footer line and is as wide as the fit reserves", () => {
+	expect(PICKER_BUBBLE.split(" ")).toContain(`size-${PICKER_BUBBLE_WIDTH}`);
+	expect(FOOTER_LINE).toBe(`h-${PICKER_BUBBLE_WIDTH}`);
+});
+
+test("each island's model bubble matches the island's height and Send squares its editor line", () => {
+	const px = (classes: string, prefix: string) =>
+		classes
+			.split(" ")
+			.find((name) => name.startsWith(prefix))
+			?.slice(prefix.length);
+	for (const island of Object.values(ISLAND)) {
+		expect(px(island.model, "size-")).toBe(px(island.shell, "h-"));
+		expect(px(island.model, "size-")).toBe(String(island.modelSize));
+		expect(px(island.send, "w-")).toBe(px(island.editor, "h-"));
+	}
 });

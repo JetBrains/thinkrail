@@ -227,7 +227,7 @@ function PromptRow({
 			data-kind="prompt"
 			data-row={isSelected || undefined}
 			data-selected={isSelected}
-			className={`group relative flex w-full items-center gap-4 rounded-sm border-l-2 py-4 pl-8 pr-4 text-left tr-text-ui ${
+			className={`group relative flex min-h-menu-row w-full items-center gap-4 rounded-sm border-l-2 pl-8 pr-4 text-left tr-text-ui ${
 				isSelected
 					? "border-l-primary bg-control-bg-selected text-text-default"
 					: "border-l-transparent text-text-muted"
@@ -348,7 +348,7 @@ function MessageRow({
 				type="button"
 				onClick={onPick}
 				disabled={unmapped}
-				className="flex min-w-0 flex-1 flex-col gap-2 px-8 py-4 text-left disabled:cursor-default"
+				className="flex min-h-panel-two-line-row min-w-0 flex-1 flex-col justify-center px-8 text-left disabled:cursor-default"
 			>
 				<span className="flex items-center gap-4 text-text-muted tr-text-metadata">
 					<span className="truncate">
@@ -648,7 +648,7 @@ function HistoryPicker({
 				<div className="flex flex-col gap-4 p-4">
 					{result.prompts.length > 0 ? (
 						<div className="flex flex-col gap-2">
-							<div className="flex items-center justify-between px-8 py-2 tr-text-eyebrow text-text-muted">
+							<div className="flex min-h-menu-row items-center justify-between px-8 tr-text-eyebrow text-text-muted">
 								<span>{t("chat.history.prompts")}</span>
 								<span data-testid="history-counts">
 									{promptCount}/{result.promptTotal}
@@ -675,7 +675,7 @@ function HistoryPicker({
 					) : null}
 					{stage === "zoomed" && result.messages.length > 0 ? (
 						<div className="flex flex-col gap-2">
-							<div className="flex items-center justify-between px-8 py-2 tr-text-eyebrow text-text-muted">
+							<div className="flex min-h-menu-row items-center justify-between px-8 tr-text-eyebrow text-text-muted">
 								<span>{t("chat.history.messages")}</span>
 								<span data-testid="history-counts">
 									{messageCount}/{result.messageTotal}

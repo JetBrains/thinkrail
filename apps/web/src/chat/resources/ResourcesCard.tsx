@@ -126,7 +126,7 @@ function CardTools({
 			aria-hidden={spacer || undefined}
 			inert={spacer || undefined}
 			className={cn(
-				"flex h-20 shrink-0 items-center gap-2",
+				"flex h-panel-row shrink-0 items-center gap-2",
 				spacer ? "invisible" : "absolute top-0 right-0 pr-2",
 			)}
 		>
@@ -238,7 +238,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 			rows: live.map(row),
 		};
 	};
-	const columns = [workColumn("command"), workColumn("subagent")].filter(
+	const columns = [workColumn("subagent"), workColumn("command")].filter(
 		(column): column is ColumnModel => column !== null,
 	);
 	const usage = props.mcpUsage;
@@ -251,7 +251,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 		columns.push({
 			kind: "mcp",
 			icon: RiPlugLine,
-			title: t("resources.card.mcp"),
+			title: t("resources.mcp.title"),
 			count: shown.length,
 			toggle:
 				unused > 0 ? (
@@ -313,11 +313,11 @@ export function ResourcesCard(props: ResourcesCardProps) {
 									"before:absolute before:inset-x-0 before:top-0 before:h-2 before:bg-border-default",
 							)}
 						>
-							<div className="flex h-20 min-w-0 items-center gap-4 px-8">
+							<div className="flex h-panel-row min-w-0 items-center gap-4 px-8">
 								<column.icon aria-hidden className="size-12 shrink-0 text-text-muted" />
 								<h3
 									className={cn(
-										"min-w-0 truncate tr-text-caption",
+										"min-w-0 truncate tr-text-emphasis",
 										highlighted ? "text-text-default" : "text-text-subtle",
 									)}
 								>

@@ -58,6 +58,16 @@ import {
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
 import { withoutSentDraft, withRestoredDraft } from "./attachments";
+import {
+	FOOTER_LINE,
+	ISLAND,
+	ISLAND_MIN_WIDTH,
+	PICKER_BUBBLE,
+	PICKER_BUBBLE_WIDTH,
+	PICKER_MIN_WIDTH,
+	SEND_COMPACT,
+	STOP_COMPACT,
+} from "./composerGeometry";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
 import {
@@ -109,14 +119,10 @@ const COMPACT_ONLY = "@md:hidden";
 const SEGMENT =
 	"flex items-center gap-4 transition-colors focus-visible:focus-ring disabled:pointer-events-none";
 
-const FOOTER_LINE = "h-28";
 const SEND_PILL = cn("flex shrink-0 items-stretch rounded-full transition-colors", FOOTER_LINE);
 const SEND_PILL_ARMED = "bg-control-primary-bg text-control-primary-text";
 const SEND_PILL_INERT = "bg-control-bg-selected text-control-disabled-text";
-const SEND_MAIN = cn(
-	SEGMENT,
-	"rounded-full pl-12 @max-md:w-28 @max-md:justify-center @max-md:px-0",
-);
+const SEND_MAIN = cn(SEGMENT, "rounded-full pl-12", SEND_COMPACT);
 const SEND_MORE = cn(SEGMENT, "rounded-r-full pr-8 pl-2");
 const KEYCAP = "flex h-16 min-w-16 items-center justify-center rounded-xs bg-on-primary-soft px-2";
 
@@ -149,9 +155,6 @@ export function isComposerCollapsed({
 	return collapsible && !holdOpen && (!focusInside || empty);
 }
 
-const PICKER_MIN_WIDTH = 120;
-const PICKER_BUBBLE_WIDTH = 28;
-
 export interface FooterFit {
 	ownRow: boolean;
 	compactPicker: boolean;
@@ -176,8 +179,6 @@ export function footerFit({
 }
 
 const FULL_FOOTER: FooterFit = { ownRow: false, compactPicker: false };
-
-const ISLAND_MIN_WIDTH = 160;
 
 export function islandNeedsOwnRow({
 	available,
@@ -465,6 +466,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (attachmentCount === 0) setSubmitError(null);
 	}, [attachmentCount]);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
+	const mentionMenu = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
 	const recallIdxRef = useRef<number | null>(null);
@@ -532,6 +534,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const mentionOpen =
 		!uploading && !mentionDismissed && mentionQuery !== null && mentionCandidates.length > 0;
+	useEffect(() => {
+		if (!mentionOpen) return;
+		mentionMenu.current
+			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
+			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
+	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
 
 	const focusSelection = usePendingSelection(ref, setCaret);
 
@@ -578,6 +586,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		!uploading &&
 		!dictating;
 	const top = placement === "header";
+	const island = ISLAND[top ? "header" : "bottom"];
 	const [pickerHold, setPickerHold] = useState(false);
 	const holdForChips =
 		top && (attachmentCount > 0 || attachmentErrors.length > 0 || pendingImages > 0);
@@ -940,7 +949,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onAttachmentNotice,
 	);
 	const refocusField = () => focusSelection(caret);
-	const islandControl = collapsed ? (top ? "s" : "m") : undefined;
+	const islandControl = collapsed ? island.control : undefined;
 	const pickerProps = {
 		models,
 		current: currentModel,
@@ -1015,6 +1024,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : mentionOpen ? (
 				<div
+					ref={mentionMenu}
 					data-testid="mention-menu"
 					className={cn(
 						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
@@ -1027,7 +1037,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							type="button"
 							data-testid="mention-item"
 							onClick={() => pickMention(candidate)}
-							className={`flex w-full items-center gap-8 rounded-sm px-8 py-4 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
+							className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
 						>
 							{candidate.kind === "dir" ? (
 								<FolderIcon className="size-14 shrink-0" />
@@ -1113,11 +1123,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<ModelEffortPicker
 							{...pickerProps}
 							variant="bubble"
+							frame={island.modelSize}
 							testId="model-bubble"
-							className={cn(
-								"border border-control-border-default bg-control-bg",
-								top ? "size-24 p-2" : "size-36 p-4",
-							)}
+							className={cn("border border-control-border-default bg-control-bg", island.model)}
 						/>
 					</span>
 				) : null}
@@ -1127,10 +1135,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					className={cn(
 						"relative w-full max-w-full overflow-hidden border border-control-border-default bg-control-bg bg-clip-padding focus-within:border-control-border-active has-[textarea:focus-visible]:focus-ring",
 						collapsed
-							? cn(
-									"flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4",
-									top ? "h-24 py-0 pl-8" : "h-36 py-2 pl-12",
-								)
+							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
 							: cn(
 									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
 									bubbleRow
@@ -1172,7 +1177,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							variant={footer.compactPicker ? "bubble" : "pill"}
 							className={
 								footer.compactPicker
-									? "size-28 p-2"
+									? PICKER_BUBBLE
 									: cn(
 											"max-w-[60vw] px-4 sm:max-w-[320px]",
 											activity && "max-w-[40%] sm:max-w-[160px]",
@@ -1194,7 +1199,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						className={cn(
 							"relative overflow-hidden rounded-sm tr-text-ui",
 							collapsed
-								? cn(top ? "h-20" : "h-28", islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
+								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
 										"col-span-4 col-start-1 row-start-1 min-h-0",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
@@ -1208,7 +1213,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							className={cn(
 								"invisible w-full tr-text-ui",
 								collapsed
-									? cn("whitespace-nowrap px-4", top ? "py-0" : "py-4")
+									? cn("whitespace-nowrap px-4", island.editorInset)
 									: "whitespace-pre-wrap break-words px-12 py-8",
 							)}
 						>
@@ -1297,7 +1302,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							className={cn(
 								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
 								collapsed
-									? cn("overflow-y-hidden whitespace-nowrap px-4", top ? "py-0" : "py-4")
+									? cn("overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
 									: cn(
 											"overflow-y-auto px-12 py-8",
 											expanded ? "whitespace-pre-wrap" : "whitespace-nowrap",
@@ -1360,11 +1365,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-label={t("chat.composer.stop")}
 								tooltip={t("chat.composer.stop")}
 								onClick={onAbort}
-								className={cn(
-									"shrink-0 @max-md:w-24 @max-md:px-0",
-									collapsed && "w-28 rounded-sm px-0",
-									collapsed && top && "h-20 w-20",
-								)}
+								className={cn("shrink-0", STOP_COMPACT, collapsed && island.stop)}
 							>
 								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
 									{t("chat.composer.stop")}
@@ -1378,7 +1379,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								SEND_PILL,
 								canSend ? SEND_PILL_ARMED : SEND_PILL_INERT,
 								collapsed && "rounded-sm",
-								collapsed && top && "h-20",
+								collapsed && island.sendPill,
 							)}
 						>
 							<button
@@ -1396,7 +1397,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 									collapsed
 										? cn(
 												"justify-center rounded-sm px-0",
-												top ? "w-20" : "w-28",
+												island.send,
 												sendMenu && "rounded-r-none",
 											)
 										: isStreaming
@@ -1432,11 +1433,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 											</button>
 										</PopoverTrigger>
 									</IconTooltip>
-									<PopoverContent
-										side={top ? "bottom" : "top"}
-										align="end"
-										className="w-[320px] p-4"
-									>
+									<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
 										<div className="flex flex-col gap-2">
 											{STREAMING_SEND_MODES.map((mode) => (
 												<button

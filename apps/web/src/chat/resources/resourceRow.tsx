@@ -223,13 +223,14 @@ function StateIcon({ state }: { state: ResourceState }) {
 	return <StateGlyph state={state} className={cn("size-12 shrink-0", STATE_TEXT[state])} />;
 }
 
-export function ListStateIcon({ state }: { state: ResourceState }) {
+export function ListStateIcon({ state, row = false }: { state: ResourceState; row?: boolean }) {
+	const box = row ? "size-14" : "size-12";
 	return (
-		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+		<span aria-hidden className={cn("flex shrink-0 items-center justify-center", box)}>
 			{state === "working" ? (
 				<span className="size-6 rounded-full bg-primary motion-safe:animate-working" />
 			) : (
-				<StateGlyph state={state} className="size-12 text-text-subtle" />
+				<StateGlyph state={state} className={cn(box, "text-text-subtle")} />
 			)}
 		</span>
 	);
@@ -424,11 +425,15 @@ export function ResourceRow({
 	const cardError = option ? null : action?.error;
 	const cells = (
 		<>
-			<ListStateIcon state={state} />
+			<ListStateIcon state={state} row={option} />
 			<span
 				className={cn(
 					"min-w-0 truncate",
-					live ? "tr-title-compact text-text-default" : "text-text-muted tr-text-metadata",
+					option
+						? cn("tr-text-ui", live ? "text-text-default" : "text-text-muted")
+						: live
+							? "tr-title-compact text-text-default"
+							: "text-text-muted tr-text-metadata",
 				)}
 				title={titled ? name : undefined}
 			>
@@ -490,6 +495,7 @@ export function ResourceRow({
 			<div
 				role="none"
 				{...dataAttributes}
+				data-focus-row={id}
 				data-selected={selected || undefined}
 				className={cn(
 					LIST_ROW,
@@ -500,6 +506,7 @@ export function ResourceRow({
 				{wrap(
 					<div
 						role="option"
+						data-focus-row-primary
 						aria-selected={selected}
 						aria-label={label}
 						tabIndex={0}
@@ -531,7 +538,7 @@ export function ResourceRow({
 			{...dataAttributes}
 			className={cn(
 				LIST_ROW,
-				"group h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+				"group h-panel-row min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
 			)}
 		>
 			{wrap(
@@ -546,7 +553,7 @@ export function ResourceRow({
 					onDoubleClick={onKeep}
 					className={cn(
 						LIST_ROW,
-						"row-start-1 h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+						"row-start-1 h-panel-row min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
 					)}
 				>
 					{cells}

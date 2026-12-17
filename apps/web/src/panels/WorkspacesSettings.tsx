@@ -10,10 +10,9 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
-import { cn } from "@thinkrail/ui/utils";
+import { inputClass } from "@thinkrail/ui/input";
 import { useId, useState } from "react";
 import {
-	SETTINGS_INPUT,
 	SETTINGS_ROWS,
 	SettingsChoice,
 	SettingsNumberField,
@@ -237,7 +236,7 @@ function ProjectsFolderRow({ value, reset, onCommit }: ProjectsFolderField) {
 						aria-describedby={invalid ? errorId : undefined}
 						data-testid="projects-folder-input"
 						data-setting-clean={dirty ? undefined : ""}
-						className={cn(SETTINGS_INPUT, "w-240")}
+						className={inputClass("l", "w-240")}
 					/>
 					{invalid ? (
 						<span id={errorId} className="text-feedback-error tr-text-metadata">
@@ -285,11 +284,11 @@ function WorktreeDirectoryRow({ value, reset, onCommit, onPick }: WorktreeDirect
 							placeholder={t("settings.workspaces.worktreeDirectory.placeholder")}
 							data-testid="worktree-directory-input"
 							data-setting-clean={dirty ? undefined : ""}
-							className={cn(SETTINGS_INPUT, "w-240")}
+							className={inputClass("l", "w-240")}
 						/>
 						<Button
 							variant="outline"
-							size="m"
+							size="l"
 							tabIndex={0}
 							disabled={picking}
 							data-testid="worktree-directory-browse"

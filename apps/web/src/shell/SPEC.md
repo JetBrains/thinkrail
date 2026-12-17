@@ -16,7 +16,7 @@ The responsive composition root: top-level app chrome, active-project/workspace 
 
 - **Owns:** `Shell` as the one composition root; topbar and persistent location context; active-project/workspace routing; single Settings, analytics-consent, survey-invitation, survey-window, settled-removal review, attention-notification permission-preface, and Toaster mounts plus the keyboard-opened Create workspace dialog, the `Mod+K` / double-Shift search palette host, the `Mod+Shift+F` Find in Files host, the `Ctrl+Tab` recent workspace switcher and the `Mod+?` keyboard-shortcuts dialog (and the once-mounted attention-notification observer from [[submodule-web-notifications]]); the enabled web extensions' global overlays (`ExtensionOverlays`, *Global chords*); theme application and global shortcuts; focus recovery (*Focus recovery*) and the Esc that leaves a text field, then climbs to the main area (*Esc leaves a text field*, *Esc climbs to the main area*); the command catalog the palette runs ([[submodule-web-commands]], [[submodule-web-search]]); the injected Layout, Keyboard and optional application Update settings sections; and integration of the workbench engine with store, persistence, panels, transport-backed domain state, and error boundaries.
 - **Public surface:** `Shell`.
-- **Allowed deps:** child layout modules; `updates`; `settingsKit` (the Layout and Keyboard sections' blocks, and `SETTING_ATTR`, by which `chordActions` and `useAppShortcuts` find the Settings layer); `search` + `commands` (the palette and the command contract it composes for it); `keybindings` (the chord table and resolver `useGlobalHotkeys` matches through and the palette's shortcuts read, and the shortcut catalog the cheatsheet renders); `findInFiles` (the window `FindInFilesHost` composes); `extensions` (the enabled extensions whose overlays and shortcut rows it mounts, every extension's commands it resolves, and the panel list) and `@thinkrail/extension-api/web` (panel types); `panels`; `chat` app-integration hydration/rendering; `store`, `transport`, contracts (types, wire constants, and the shared `createQuitConfirmation` rule), `@thinkrail/ui/*`, `@thinkrail/locales` (UI strings), `i18n` (`useLocaleSync`, mounted once), `components/ErrorBoundary`, `components/QuietScrollArea`, `constants`, `lib`, `themes`, and `clientPreferences` (`markdownOutlinePreference` persists the store's Markdown outline visibility and side, `terminalCopyOnSelectPreference` the terminal's copy-on-select switch, `composerCollapsePreference` the chat's idle-island switch, `resourcesCardPinPreference` the Resources card's Pin, and `resourcesCardEdgePreference` its newest-first edge, per client, through the same adapter `layoutState` uses).
+- **Allowed deps:** child layout modules; `updates`; `settingsKit` (the Layout and Keyboard sections' blocks, and `SETTING_ATTR`, by which `chordActions` and `useAppShortcuts` find the Settings layer); `search` + `commands` (the palette and the command contract it composes for it); `keybindings` (the chord table and resolver `useGlobalHotkeys` matches through and the palette's shortcuts read, and the shortcut catalog the cheatsheet renders); `findInFiles` (the window `FindInFilesHost` composes); `extensions` (the enabled extensions whose overlays and shortcut rows it mounts, every extension's commands it resolves, and the panel list) and `@thinkrail/extension-api/web` (panel types); `panels`; `chat` app-integration hydration/rendering; `store`, `transport`, contracts (types, wire constants, and the shared `createQuitConfirmation` rule), `@thinkrail/ui/*`, `@thinkrail/locales` (UI strings), `i18n` (`useLocaleSync`, mounted once), `components/ErrorBoundary`, `components/QuietScrollArea`, `constants`, `lib`, `themes`, and `clientPreferences` (`markdownOutlinePreference` persists the store's Markdown outline visibility and side, `terminalCopyOnSelectPreference` the terminal's copy-on-select switch, `composerCollapsePreference` the chat's idle-island switch, `resourcesCardPinPreference` the Resources card's Pin, `resourcesCardEdgePreference` its newest-first edge, and `densityPreference` the interface density, per client, through the same adapter `layoutState` uses).
 - **Forbidden:** server/shared/pi imports; being imported by panels/store/transport; putting arrangement knowledge into a feature panel; or sending current frame/view state through transport.
 
 ## Internal modules
@@ -29,7 +29,7 @@ Every child is a directory module with `index.ts` as its public surface:
 - `chatReconciliation/` ([[submodule-web-shell-chat-reconciliation]]) owns host session/local placement/cache/history convergence and chat deep-link orchestration.
 - `terminalReconciliation/` ([[submodule-web-shell-terminal-reconciliation]]) owns host terminal-catalog/local placement convergence without owning PTY lifetime.
 - `legacySelection/` ([[submodule-web-shell-legacy-selection]]) is the sole temporary adapter from workbench attention to migration-era active editor/terminal/preview mirrors.
-- `locationBar/` ([[submodule-web-shell-location-bar]]) owns the topbar's captioned location segments and their project / workspace / branch controls; it reaches `panels` per-file and `store`/`transport`, never the layout engine.
+- `locationBar/` ([[submodule-web-shell-location-bar]]) owns the topbar's one-line location segments and their project / workspace / branch controls; it reaches `panels` per-file and `store`/`transport`, never the layout engine.
 
 The sibling dependency graph is: `layoutState → layout`; `chatReconciliation → layout + layoutState`; `terminalReconciliation → layout`; `layoutIntents → layout + chatReconciliation + terminalReconciliation`; `legacySelection` reaches store selectors/actions only; and `WorkspaceWorkbench` composes each active orchestration barrel with `layout`, panels, and render callbacks. Chat resource availability is isolated behind a per-session selector component; the parent workbench never subscribes to the whole `sessions` record, so a streaming runtime cannot invalidate every tab renderer and side tool behind it. Siblings import only through barrels. Tests live with the orchestration module that owns the behavior rather than making store tests import shell runtime effects.
 
@@ -37,8 +37,10 @@ The sibling dependency graph is: `layoutState → layout`; `chatReconciliation �
 
 The topbar keeps ThinkRail identity, connection state, Settings, and compact location context, and doubles
 as the **window title bar** when a native host removes its own strip ([[module-desktop]], *Native window
-chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 40px — macOS title-bar proportions, so
-native traffic lights sit centred in it) with `px-16`, and it is host-agnostic: the only host-shaped input
+chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 33px: a 32px row plus its bottom hairline, so
+the content box centres at 16px — exactly where AppKit centres its traffic lights by default, and the
+height of Windows 11 caption buttons; `global.css`'s unlayered `* { box-sizing: border-box }` rules out a
+`box-content` header) with `px-16`, and it is host-agnostic: the only host-shaped input
 is three CSS custom properties on `<html>`. `--window-chrome-inset-left` / `--window-chrome-inset-right`
 are consumed through the `w-window-chrome-inset-*` spacing tokens by one `aria-hidden` edge spacer on each
 side (`window-chrome-inset-left|right`); unset (any browser) they resolve to `0px` and the header looks as
@@ -51,13 +53,14 @@ name only canonical steps, and a CSS `padding-left: max(…)` would need a gate 
 placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
 construction; `Shell.tsx` itself places no other button in the header (`topbarChrome.test.ts` gates this).
 The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
-chips, and Remote / Pull request split buttons each carry `window-no-drag` while their captions and hairlines stay draggable, so a user can still
-grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
+chips, Remote / Pull request split buttons and status caption glyphs (their tooltips must work) each carry
+`window-no-drag`, while the gaps and the path's `›` separators stay draggable, so a user can still grab the
+strip between controls. Plain text such as the connection label stays draggable. The one other button group is
 `NativeWindowControls`: when the host installs the optional `NativeWindowControlsBridge`
 (`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) — today only the Windows desktop — Shell
 mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,
 subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
-once any push has arrived), and renders three props-driven 46×40 caption buttons (minimize,
+once any push has arrived), and renders three props-driven 46px caption buttons the header's height (minimize,
 maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
 host reserved through the right inset; they disappear while the state says `fullScreen`. The controls own
 no window state and never enter the store; the hook reports a rejected action or snapshot read with `console.warn` rather
@@ -69,9 +72,9 @@ desktop host. `Shell` mounts the optional update hook, injects the version-gated
 normalized state into props-driven controls. Its compact status affordance opens the injected Update section;
 without a capability, neither renders. Panels receive optional React content, never launcher or native-runtime
 checks. The topbar identity is the icon-only ThinkRail mark—the same
-vector served as `public/favicon.svg`, inlined at 32×32 and rendered
+vector served as `public/favicon.svg`, inlined at 20×20 and rendered
 through semantic `text-primary`—with no divider before location. With a context project the mark is followed
-by the `locationBar` strip: captioned segments **Project · Workspace · Branch · from base · Remote · Pull
+by the `locationBar` strip, one line of **Project › Workspace › Branch from base · Remote · Pull
 request** whose values are controls (project switcher, workspace actions + sibling switcher, branch card,
 Remote and Pull request segments with the branch's next action), with the drop order and grammar owned by
 [[submodule-web-shell-location-bar]]. Shell passes it the context project, the active workspace (or `null`
@@ -106,6 +109,11 @@ preference and setter to `ResourcePreferencesProvider`. `main.tsx` initializes `
 rendering: only the stored literal `true` enables wrapping; absent, malformed or inaccessible storage leaves
 it off. Changes persist through the existing host-qualified browser storage or injected native stable
 preference adapter, so reopening a client restores its reading choice independently of host configuration.
+`main.tsx` initializes `densityPreference` the same way and before the first render: it hydrates the store's
+`density` (only the stops −2…2 parse; anything else is the default 0) and mirrors it onto `<html>` as
+`data-density`, removed at 0, on every change — the attribute is the only thing [[web-spacing]]'s density
+blocks key on, so the first paint already has the chosen geometry and no component reads the preference to
+size itself.
 
 ## Workbench behavior
 

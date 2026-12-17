@@ -452,7 +452,7 @@ function EventLinks({
 							type="button"
 							data-testid="details-link"
 							onClick={() => onSelect(index)}
-							className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-8 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
+							className="flex min-h-panel-row w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-8 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
 						>
 							<Icon aria-hidden className={cn("size-14 shrink-0", eventTone(event))} />
 							<span className="shrink-0 text-text-default">{eventTitle(t, event)}</span>
@@ -641,7 +641,7 @@ export function DetailsPanel({
 				</div>
 				<div className="flex flex-wrap items-center gap-4">
 					<Button
-						variant="soft-primary"
+						variant="ghost"
 						size="s"
 						iconLeft={RiChat3Line}
 						data-testid="details-open-chat"
@@ -683,8 +683,8 @@ export function DetailsPanel({
 				value={tab}
 				onChange={setLastTab}
 				listRef={tabsRef}
-				className="flex shrink-0 items-center gap-4 border-border-default border-b px-12"
-				tabClassName="h-28 px-4"
+				className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b px-12"
+				tabClassName="h-full px-4"
 			/>
 			<div
 				{...tabPanel(panelId, tab)}

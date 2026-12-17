@@ -28,7 +28,6 @@ import { McpServerSection, mcpResourceId } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
-	ListStateIcon,
 	type Resource,
 	type ResourceActions,
 	type ResourceOpenIntent,
@@ -43,6 +42,15 @@ import {
 	toResources,
 } from "./resourceRow";
 import { type ResourcePreview, RowPreview } from "./rowPreview";
+import {
+	OutcomeTally,
+	type RosterSection,
+	rosterSectionDefaults,
+	type SectionChoice,
+	type SectionChoices,
+	SectionHeader,
+	sectionOpen,
+} from "./SectionHeader";
 
 export interface ResourcesRosterProps {
 	scope?: string;
@@ -56,6 +64,8 @@ export interface ResourcesRosterProps {
 	remaining?: Partial<Record<ResourceKind, number>>;
 	expanded: Partial<Record<ResourceKind, boolean>>;
 	onExpandedChange: (kind: ResourceKind, expanded: boolean) => void;
+	sections: SectionChoices;
+	onSectionChange: (section: RosterSection, open: boolean, defaultOpen: boolean) => void;
 	onLoadMore?: (kind: ResourceKind) => void;
 	retained?: boolean;
 	now: number;
@@ -76,8 +86,6 @@ export interface ResourcesRosterProps {
 	preview?: ResourcePreview | undefined;
 }
 
-const FINISHED_ABOVE_FOLD = 5;
-
 function hiddenTally(total: ResourceTally, shown: ResourceTally): ResourceTally {
 	return {
 		done: Math.max(0, total.done - shown.done),
@@ -89,13 +97,18 @@ function hiddenTally(total: ResourceTally, shown: ResourceTally): ResourceTally 
 
 interface Category {
 	kind: ResourceKind;
+	open: boolean;
+	defaultOpen: boolean;
+	liveCount: number;
 	live: Resource[];
 	above: Resource[];
 	below: Resource[];
+	fold: boolean;
+	expanded: boolean;
 	total: number;
 	hidden: number;
 	tally: ResourceTally;
-	expanded: boolean;
+	fullTally: ResourceTally;
 }
 
 function category(
@@ -104,24 +117,35 @@ function category(
 	finished: Resource[],
 	historyTally: ResourceTally,
 	pinned: ReadonlySet<string | null>,
-	expanded: boolean,
+	choice: SectionChoice | undefined,
+	defaultOpen: boolean,
+	historyExpanded: boolean,
 ): Category {
+	const sortedLive = sortLive(live);
 	const sorted = sortSettled(finished);
-	const above = sorted.filter(
-		(resource, index) =>
-			index < FINISHED_ABOVE_FOLD || (!expanded && pinned.has(resourceId(resource))),
-	);
+	const isPinned = (resource: Resource) => pinned.has(resourceId(resource));
+	const open = sectionOpen(choice, defaultOpen);
+	const fullTally =
+		resourceTallyTotal(historyTally) >= sorted.length ? historyTally : tallyResources(sorted);
+	const total = resourceTallyTotal(fullTally);
+	const fold = open && sortedLive.length > 0 && total > 0;
+	const expanded = open && (sortedLive.length === 0 || historyExpanded);
+	const above = expanded ? [] : sorted.filter(isPinned);
 	const shown = new Set(above.map(resourceId));
-	const total = Math.max(resourceTallyTotal(historyTally), sorted.length);
 	return {
 		kind,
-		live: sortLive(live),
+		open,
+		defaultOpen,
+		liveCount: sortedLive.length,
+		live: open ? sortedLive : sortedLive.filter(isPinned),
 		above,
 		below: sorted.filter((resource) => !shown.has(resourceId(resource))),
+		fold,
+		expanded,
 		total,
 		hidden: total - above.length,
-		tally: hiddenTally(historyTally, tallyResources(above)),
-		expanded,
+		tally: hiddenTally(fullTally, tallyResources(above)),
+		fullTally,
 	};
 }
 
@@ -145,45 +169,31 @@ function FoldRow({ group, onToggle }: { group: Category; onToggle: () => void })
 	const { done, failed } = group.tally;
 	const stopped = group.tally.stopped + group.tally.interrupted;
 	const Chevron = group.expanded ? RiArrowDownSLine : RiArrowRightSLine;
+	const more = group.above.length > 0;
 	return (
 		<button
 			type="button"
+			tabIndex={0}
 			data-testid="resources-fold"
+			data-focus-slot={`resources-fold:${group.kind}`}
 			data-kind={group.kind}
 			aria-expanded={group.expanded}
-			aria-label={t("resources.inspector.foldLabel", {
+			aria-label={t(more ? "resources.inspector.foldLabel" : "resources.inspector.foldAllLabel", {
 				count: group.hidden,
 				done,
 				failed,
 				stopped,
 			})}
 			onClick={onToggle}
-			className="col-span-full flex min-h-panel-row items-center gap-8 rounded-sm border border-border-muted px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+			className="col-span-full flex min-h-panel-row items-center gap-8 rounded-sm px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 		>
 			<Chevron className="size-14 shrink-0" />
 			<span className="min-w-0 truncate">
-				{t("resources.inspector.foldMore", { count: group.hidden })}
+				{more
+					? t("resources.inspector.foldMore", { count: group.hidden })
+					: t("resources.inspector.finished", { count: group.hidden })}
 			</span>
-			<span aria-hidden className="ml-auto flex shrink-0 items-center gap-8 tabular-nums">
-				{done > 0 ? (
-					<span className="inline-flex items-center gap-2">
-						<ListStateIcon state="done" />
-						{done}
-					</span>
-				) : null}
-				{failed > 0 ? (
-					<span className="inline-flex items-center gap-2">
-						<ListStateIcon state="failed" />
-						{failed}
-					</span>
-				) : null}
-				{stopped > 0 ? (
-					<span className="inline-flex items-center gap-2">
-						<ListStateIcon state="stopped" />
-						{stopped}
-					</span>
-				) : null}
-			</span>
+			<OutcomeTally tally={group.tally} />
 		</button>
 	);
 }
@@ -192,29 +202,43 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const t = useT();
 	const justLeft = useJustLeft(props.selectedId);
 	const pinned = new Set([props.selectedId, justLeft ?? null]);
+	const servers = props.mcpServers ?? [];
+	const defaults = rosterSectionDefaults({
+		subagents: props.subagents,
+		commands: props.commands,
+		mcpServers: servers,
+	});
 	const groups = [
-		category(
-			"command",
-			toResources(props.commands, []),
-			toResources(props.finishedCommands, []),
-			props.history.commands,
-			pinned,
-			!!props.expanded.command,
-		),
 		category(
 			"subagent",
 			toResources([], props.subagents),
 			toResources([], props.finishedSubagents),
 			props.history.subagents,
 			pinned,
+			props.sections.subagent,
+			defaults.subagent,
 			!!props.expanded.subagent,
 		),
+		category(
+			"command",
+			toResources(props.commands, []),
+			toResources(props.finishedCommands, []),
+			props.history.commands,
+			pinned,
+			props.sections.command,
+			defaults.command,
+			!!props.expanded.command,
+		),
 	];
-	const live = groups.flatMap((group) => group.live);
-	const servers = props.mcpServers ?? [];
+	const liveCount = groups.reduce((sum, group) => sum + group.liveCount, 0);
+	const mcpDefaultOpen = defaults.mcp;
+	const mcpOpen = sectionOpen(props.sections.mcp, mcpDefaultOpen);
+	const shownServers = mcpOpen
+		? servers
+		: servers.filter((server) => pinned.has(mcpResourceId(server.name)));
 	const order = [
 		...groups.flatMap(visibleRows).map(resourceId),
-		...servers.map((server) => mcpResourceId(server.name)),
+		...shownServers.map((server) => mcpResourceId(server.name)),
 	];
 	const selectedId = props.selectedId;
 
@@ -287,57 +311,59 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	};
 
 	const kindSection = (group: Category) => {
-		if (group.live.length === 0 && group.total === 0) return null;
+		if (group.liveCount === 0 && group.total === 0) return null;
 		const title =
 			group.kind === "command"
 				? t("resources.inspector.commandsSection")
 				: t("resources.inspector.subagentsSection");
-		const KindIcon = group.kind === "command" ? RiTerminalBoxLine : RiRobot2Line;
 		const meta = [
-			group.live.length > 0 ? t("resources.inspector.active", { count: group.live.length }) : null,
+			group.liveCount > 0 ? t("resources.inspector.active", { count: group.liveCount }) : null,
 			group.total > 0 ? t("resources.inspector.finished", { count: group.total }) : null,
 		]
 			.filter((part) => part !== null)
 			.join(" · ");
 		const left = props.remaining?.[group.kind] ?? 0;
+		const canLoadMore = left > 0 && !!props.onLoadMore;
 		const paging = props.actions[`history:${group.kind}`];
 		return (
 			<section
 				key={group.kind}
 				data-testid={group.kind === "command" ? "resources-commands" : "resources-subagents"}
+				data-open={group.open}
+				data-focus-list={`resources:${group.kind}`}
 				aria-label={title}
-				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
+				className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 			>
-				<div className="col-span-full flex h-20 items-center gap-4 px-8 text-text-subtle">
-					<KindIcon aria-hidden className="size-12 shrink-0 text-text-muted" />
-					<h3 className="tr-text-eyebrow">{title}</h3>
-					<span className="tr-text-metadata">· {meta}</span>
-				</div>
+				<SectionHeader
+					section={group.kind}
+					icon={group.kind === "command" ? RiTerminalBoxLine : RiRobot2Line}
+					title={title}
+					meta={meta}
+					active={
+						group.liveCount > 0 ? t("resources.inspector.active", { count: group.liveCount }) : null
+					}
+					tally={!group.fold && group.total > 0 ? group.fullTally : null}
+					open={group.open}
+					onToggle={() => props.onSectionChange(group.kind, !group.open, group.defaultOpen)}
+				/>
 				{group.live.map(row)}
-				{group.total > 0 ? (
-					<div
-						data-testid="resources-finished"
-						className="col-span-full flex h-16 items-center gap-4 px-8 text-text-subtle tr-text-metadata"
-					>
-						<span className="text-text-muted">{t("resources.inspector.finishedSection")}</span>
-						<span>· {group.total}</span>
-					</div>
-				) : null}
 				{group.above.map(row)}
-				{group.hidden > 0 ? (
+				{group.fold && group.hidden > 0 ? (
 					<FoldRow
 						group={group}
 						onToggle={() => props.onExpandedChange(group.kind, !group.expanded)}
 					/>
 				) : null}
 				{group.expanded ? group.below.map(row) : null}
-				{group.expanded && group.hidden > 0 ? (
+				{group.expanded && (group.fold ? group.hidden > 0 : canLoadMore) ? (
 					<div className="col-span-full flex items-center gap-8 px-4">
-						{left > 0 && props.onLoadMore ? (
+						{canLoadMore ? (
 							<Button
 								variant="ghost"
 								size="s"
+								tabIndex={0}
 								data-testid="resources-show-more"
+								data-focus-slot={`resources-show-more:${group.kind}`}
 								data-kind={group.kind}
 								disabled={!props.authoritative || !!paging?.pending}
 								onClick={() => props.onLoadMore?.(group.kind)}
@@ -351,15 +377,19 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 							</Button>
 						) : null}
 						<span className="flex-1" />
-						<Button
-							variant="ghost"
-							size="s"
-							data-testid="resources-collapse"
-							data-kind={group.kind}
-							onClick={() => props.onExpandedChange(group.kind, false)}
-						>
-							{t("resources.inspector.collapse")}
-						</Button>
+						{group.fold ? (
+							<Button
+								variant="ghost"
+								size="s"
+								tabIndex={0}
+								data-testid="resources-collapse"
+								data-focus-slot={`resources-collapse:${group.kind}`}
+								data-kind={group.kind}
+								onClick={() => props.onExpandedChange(group.kind, false)}
+							>
+								{t("resources.inspector.collapse")}
+							</Button>
+						) : null}
 					</div>
 				) : null}
 				{paging?.error ? (
@@ -375,7 +405,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 		<span
 			data-testid="resources-staleness"
 			data-staleness={props.staleness ?? "loading"}
-			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata"
+			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap text-text-muted tr-text-metadata"
 		>
 			{props.staleness === "refreshFailed" || props.staleness === "unavailable" ? (
 				<RiAlertLine className="size-12 text-feedback-warning" aria-hidden />
@@ -388,23 +418,23 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 					? t("resources.inspector.outOfDate")
 					: t("resources.inspector.updating")}
 		</span>
-	) : props.working || live.length > 0 ? (
+	) : props.working || liveCount > 0 ? (
 		<span
 			data-testid="resources-summary"
 			data-working={props.working || undefined}
-			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap rounded-full border border-border-default px-8 text-text-default tr-text-metadata"
+			className="inline-flex shrink-0 items-center gap-4 whitespace-nowrap text-text-default tr-text-metadata"
 		>
 			<span aria-hidden className="size-6 rounded-full bg-primary motion-safe:animate-working" />
-			{props.working && live.length > 0
-				? t("resources.inspector.workingActive", { count: live.length })
+			{props.working && liveCount > 0
+				? t("resources.inspector.workingActive", { count: liveCount })
 				: props.working
 					? t("resources.inspector.working")
-					: t("resources.inspector.active", { count: live.length })}
+					: t("resources.inspector.active", { count: liveCount })}
 		</span>
 	) : (
 		<span
 			data-testid="resources-summary"
-			className="shrink-0 whitespace-nowrap rounded-full border border-border-muted px-8 text-text-muted tr-text-metadata"
+			className="shrink-0 whitespace-nowrap text-text-muted tr-text-metadata"
 		>
 			{t("resources.inspector.idle")}
 		</span>
@@ -421,9 +451,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 			tabIndex={-1}
 			data-preview-boundary
 			onKeyDown={onListKeyDown}
-			className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-8 focus-visible:focus-ring-inset"
+			className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-panel-inset focus-visible:focus-ring-inset"
 		>
-			<div className="flex min-h-28 items-center gap-8 px-8">
+			<div className="flex min-h-panel-row items-center gap-8 px-8">
 				{props.scope ? (
 					<span
 						data-testid="resources-scope"
@@ -438,7 +468,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				{props.subagents.length > 0 ? (
 					<IconButton
 						variant="ghost"
-						size="m"
+						size="s"
 						icon={RiStopFill}
 						data-testid="resources-stop-all"
 						wrapTrigger
@@ -515,6 +545,9 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				{props.mcpServers ? (
 					<McpServerSection
 						servers={props.mcpServers}
+						shown={shownServers}
+						open={mcpOpen}
+						onToggle={() => props.onSectionChange("mcp", !mcpOpen, mcpDefaultOpen)}
 						selectedId={selectedId}
 						onOpen={(server, intent) =>
 							openRow(mcpResourceId(server.name), mcpTarget(server), intent)

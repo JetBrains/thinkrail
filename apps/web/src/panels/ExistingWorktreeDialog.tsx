@@ -98,7 +98,7 @@ export function ExistingWorktreeDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={handleOpenChange}>
-			<DialogContent className="max-w-[36rem]" data-testid="existing-worktree-dialog">
+			<DialogContent size="lg" data-testid="existing-worktree-dialog">
 				<DialogHeader>
 					<div className="flex items-center gap-8">
 						<FolderOpen className="size-16 shrink-0 text-primary" />

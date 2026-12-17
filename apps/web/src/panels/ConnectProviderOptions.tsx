@@ -7,6 +7,7 @@ import type { DetectedAccount, DetectedAccountSource, ProviderStatus } from "@th
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { type ComponentProps, useEffect, useEffectEvent, useRef, useState } from "react";
 import { toast } from "@/store";
@@ -15,7 +16,7 @@ import { JetBrainsAiCard } from "./JetBrainsAiCard";
 import { ProviderRow } from "./ProviderRow";
 import type { ProviderAuth } from "./useProviderAuth";
 
-const JETBRAINS_AI_SEARCH = "jetbrains ai central";
+const JETBRAINS_AI_SEARCH = "jetbrains ai central jetbrains air cli";
 
 type Method = "oauth" | "api_key";
 
@@ -190,7 +191,7 @@ export function ConnectProviderOptions({
 						}
 						aria-label={t("panels.connectProvider.searchLabel")}
 						data-testid="connect-provider-search"
-						className="h-32 w-full rounded-sm border border-control-border-default bg-control-bg pl-24 pr-8 tr-text-ui text-text-default placeholder:text-text-muted transition-colors focus:border-control-border-active focus-visible:focus-ring"
+						className={inputClass("l", "w-full pl-24")}
 					/>
 				</div>
 				<div
@@ -228,11 +229,8 @@ function JetBrainsAiRow(props: ComponentProps<typeof JetBrainsAiCard>) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
 	return (
-		<div
-			data-testid="jetbrains-ai-row"
-			className="flex flex-col border-border-muted border-b py-12"
-		>
-			<div className="flex items-center gap-8">
+		<div data-testid="jetbrains-ai-row" className="flex flex-col border-border-muted border-b">
+			<div className="flex min-h-settings-list-row items-center gap-8">
 				<span className="min-w-0 flex-1 truncate tr-text-ui text-text-default">
 					{t("settings.jbcentral.title")}
 				</span>
@@ -247,7 +245,7 @@ function JetBrainsAiRow(props: ComponentProps<typeof JetBrainsAiCard>) {
 				</Button>
 			</div>
 			{open ? (
-				<div className="pt-12">
+				<div className="pb-12">
 					<JetBrainsAiCard {...props} />
 				</div>
 			) : null}

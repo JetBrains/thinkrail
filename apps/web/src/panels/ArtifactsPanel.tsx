@@ -197,14 +197,14 @@ export function ArtifactsPanel({
 						<OtherChats count={rows.otherChats} onShow={() => setAllChats(true)} />
 					</>
 				) : (
-					<div className="flex flex-col gap-8 motion-safe:animate-reveal">
+					<div className="flex flex-col gap-panel-section motion-safe:animate-reveal">
 						{outputs && snapshot && rows.artifacts.length > 0 ? (
 							outputs.length > 0 ? (
 								<Section
 									testid="artifacts-section"
 									focusList="artifacts"
 									title={t("panels.artifacts.sectionPublished")}
-									strong
+									count={outputs.length}
 									label={t("panels.artifacts.artifactsTree")}
 									onOpenKept={openArtifactKept}
 								>
@@ -346,7 +346,6 @@ function Section({
 	title,
 	label,
 	count,
-	strong = false,
 	focusDefault = true,
 	onOpenKept,
 	children,
@@ -356,21 +355,17 @@ function Section({
 	title: string;
 	label: string;
 	count?: number;
-	strong?: boolean;
 	focusDefault?: boolean;
 	onOpenKept: (path: string) => void;
 	children: ReactNode;
 }) {
 	return (
 		<section data-testid={testid} className="flex flex-col">
-			<h3
-				className={cn(
-					"flex items-center justify-between px-4",
-					strong ? "pb-8 text-text-default tr-text-ui" : "pb-4 text-text-subtle tr-text-metadata",
+			<h3 className="flex h-panel-row min-w-0 items-center gap-4 px-4 text-text-muted">
+				<span className="truncate tr-text-eyebrow">{title}</span>
+				{count === undefined ? null : (
+					<span className="shrink-0 text-text-subtle tr-text-metadata">· {count}</span>
 				)}
-			>
-				<span>{title}</span>
-				{count === undefined ? null : <span>{count}</span>}
 			</h3>
 			<Tree
 				label={label}
@@ -418,6 +413,7 @@ function ArtifactRowView({
 		taskSpecStatus !== null
 			? t("panels.artifacts.taskSpec", { status: taskSpecStatus || "—" })
 			: folder;
+	const twoLine = deleted || Boolean(detail) || Boolean(artifact.sessionId);
 	return (
 		<li
 			role="none"
@@ -442,66 +438,76 @@ function ArtifactRowView({
 						role="none"
 						title={artifactTimeLabel(t, artifact.changedAt)}
 						className={cn(
-							"flex w-full min-w-0 items-start gap-8 rounded-sm px-4 py-4",
+							"flex w-full min-w-0 items-center rounded-sm px-4",
+							twoLine ? "min-h-panel-two-line-row" : "min-h-panel-row",
 							menuOpen || active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 						)}
 					>
-						<Icon className="mt-2 size-14 shrink-0 text-text-muted" />
-						<div className="flex min-w-0 flex-1 flex-col">
-							<div className="flex min-w-0 items-center gap-8">
-								{editing ? (
-									<input
-										ref={nameRef}
-										data-testid="artifact-name-input"
-										type="text"
-										spellCheck={false}
-										aria-label={t("panels.artifacts.name")}
-										defaultValue={name}
-										{...inputProps}
-										className="w-full min-w-0 border-0 bg-transparent p-0 text-text-default tr-text-ui focus-visible:focus-ring"
-									/>
-								) : (
-									<button
-										type="button"
-										{...treeItem}
-										data-testid="artifact-open"
-										data-focus-row-primary
-										onClick={firstClickOnly((event) => open("preview", treeOpenFocus(event)))}
-										onDoubleClick={() => open("keep")}
-										onKeyDown={onRowKeyDown}
-										className={cn(
-											"min-w-0 flex-1 truncate text-left tr-text-ui focus-visible:focus-ring-inset",
-											deleted ? "text-text-subtle line-through" : "text-text-default",
-										)}
-									>
-										{name}
-									</button>
-								)}
-								{fresh ? <NewDot /> : null}
-							</div>
-							<div className="flex min-w-0 items-center gap-8 text-text-subtle tr-text-metadata">
-								{deleted ? (
-									<>
-										<span data-testid="artifact-deleted" className="shrink-0 text-feedback-warning">
-											{t("panels.artifacts.deleted")}
-										</span>
+						<div
+							className={cn("flex min-w-0 flex-1 gap-8", twoLine ? "items-start" : "items-center")}
+						>
+							<Icon className={cn("size-14 shrink-0 text-text-muted", twoLine && "mt-2")} />
+							<div className="flex min-w-0 flex-1 flex-col">
+								<div className="flex min-w-0 items-center gap-8">
+									{editing ? (
+										<input
+											ref={nameRef}
+											data-testid="artifact-name-input"
+											type="text"
+											spellCheck={false}
+											aria-label={t("panels.artifacts.name")}
+											defaultValue={name}
+											{...inputProps}
+											className="w-full min-w-0 border-0 bg-transparent p-0 text-text-default tr-text-ui focus-visible:focus-ring"
+										/>
+									) : (
 										<button
 											type="button"
-											data-testid="artifact-restore"
-											{...treeRowControlProps}
-											onClick={restore}
-											className="shrink-0 text-primary hover:underline"
+											{...treeItem}
+											data-testid="artifact-open"
+											data-focus-row-primary
+											onClick={firstClickOnly((event) => open("preview", treeOpenFocus(event)))}
+											onDoubleClick={() => open("keep")}
+											onKeyDown={onRowKeyDown}
+											className={cn(
+												"min-w-0 flex-1 truncate text-left tr-text-ui focus-visible:focus-ring-inset",
+												deleted ? "text-text-subtle line-through" : "text-text-default",
+											)}
 										>
-											{t("panels.artifacts.restore")}
+											{name}
 										</button>
-									</>
-								) : detail ? (
-									<span className="min-w-0 truncate">{detail}</span>
-								) : null}
-								{artifact.sessionId ? (
-									<span className="ml-auto flex min-w-0">
-										<ChatChip workspaceId={workspaceId} sessionId={artifact.sessionId} />
-									</span>
+									)}
+									{fresh ? <NewDot /> : null}
+								</div>
+								{twoLine ? (
+									<div className="flex min-w-0 items-center gap-8 text-text-subtle tr-text-metadata">
+										{deleted ? (
+											<>
+												<span
+													data-testid="artifact-deleted"
+													className="shrink-0 text-feedback-warning"
+												>
+													{t("panels.artifacts.deleted")}
+												</span>
+												<button
+													type="button"
+													data-testid="artifact-restore"
+													{...treeRowControlProps}
+													onClick={restore}
+													className="shrink-0 text-primary hover:underline"
+												>
+													{t("panels.artifacts.restore")}
+												</button>
+											</>
+										) : detail ? (
+											<span className="min-w-0 truncate">{detail}</span>
+										) : null}
+										{artifact.sessionId ? (
+											<span className="ml-auto flex min-w-0">
+												<ChatChip workspaceId={workspaceId} sessionId={artifact.sessionId} />
+											</span>
+										) : null}
+									</div>
 								) : null}
 							</div>
 						</div>

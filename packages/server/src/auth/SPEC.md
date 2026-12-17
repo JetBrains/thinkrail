@@ -34,10 +34,10 @@ ourselves and never surface a credential value over the wire.
 
     **The auth/proxy observation is cached, refreshed off the read path, and never polled.** A settled
     `supported` reading serves the cached result immediately and, past `JBCENTRAL_STATUS_TTL_MS`, starts one
-    background `central status` probe; when either verdict changes it publishes the ordinary provider
+    background `air status` probe; when either verdict changes it publishes the ordinary provider
     invalidation, so an open card converges without any client timer. Only positively observed negatives set
     wire flags: `signed-out` sets `signedOut`, while a stopped proxy sets `proxyStopped` only on configured
-    status; unknown never does. A refused `central add pi`, a launched `central login`, and a Start proxy
+    status; unknown never does. A refused `air agents add pi`, a launched `air login`, and a Start proxy
     attempt drop the shared cache because each can make the observation stale. An out-of-band change inside
     the TTL window is deliberately served stale until the next read past it. The probe never runs mid-action
     or while a rebuild is outstanding, so it cannot delay a Connect or a candidate cutover.
@@ -48,8 +48,8 @@ ourselves and never surface a credential value over the wire.
     fixture data; the kind/detail mapping itself is `agent`'s `describeProviderAuth`, shared with the
     catalog's per-model `WireModel.auth` projection so a provider row and a picker row never disagree. Its runtime reads are restricted to the generation's provider-id allowlist captured before
     the opaque Central extension loads (after invariant host registrations), plus any `custom-*` provider the
-    runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque
-    (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
+    runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque,
+    minus any hidden provider (`isHiddenProvider`) (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
     a host restart, and a provider a user's pi extension registered is an ordinary row (named by that
     extension) that counts as a model source for onboarding (#1351): providers Central *introduces*
     never become rows or cross the wire, and an id that is both Central and a user extension's stays
@@ -105,7 +105,8 @@ ourselves and never surface a credential value over the wire.
     value leaves the function; an API-key-only setup is not a sign-in.
   - `providerLogin` — the in-app credential **writes**, session-less (a login runs on the Welcome screen
     before any session exists), so a `loginId`-keyed sibling of `agent/webUiContext`:
-    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously**; `runtime.login(id,
+    - `startLogin(providerId, type = "oauth")` → `{ loginId }` **synchronously** (it throws for a provider
+      `agent` hides, see `isHiddenProvider`, which `provider.status` never lists); `runtime.login(id,
       type, interaction, piLoginOptions)` runs **detached** (a flow can take minutes — awaiting it would blow the client
       request timeout and block the WS pump). **One bridge, both auth types** (issue #97): `"oauth"` and
       `"api_key"` (the provider-owned interactive key entry — one secret prompt for most providers,
@@ -150,16 +151,16 @@ ourselves and never surface a credential value over the wire.
     Central candidate fails at initial boot, auth records `load-failed` and asks agent for a plain runtime so
     the UI and unrelated providers remain usable; failure of that plain runtime still fails startup.
 
-    Connect performs the minimum-version preflight, runs `central add pi`, validates artifact existence, and
-    awaits the same rebuild path the watcher uses. Disconnect runs `central remove pi` and validates absence
+    Connect performs the minimum-version preflight, runs `air agents add pi`, validates artifact existence, and
+    awaits the same rebuild path the watcher uses. Disconnect runs `air agents remove pi` and validates absence
     when the artifact exists; an already-absent artifact is the complete postcondition and rebuilds plain PI
     directly even if Central itself is now absent/unsupported (so Retry can repair a failed plain candidate).
-    Login launches `central login` after the version preflight and drops the cached status
+    Login launches `air login` after the version preflight and drops the cached status
     observation, since the user is about to change it out of band; the launch is only reported as successful once
     the child has survived its grace period, so a login that cannot start surfaces as a failure with the host command as
     the fallback rather than as an invitation to finish in a browser that never opened.
-    Update invokes `central update --install` and rechecks status. Start proxy invokes
-    `central proxy start --ensure-updated`, invalidates the shared status observation, and validates that a
+    Update invokes `air update --install` and rechecks status. Start proxy invokes
+    `air gateway start --ensure-updated`, invalidates the shared status observation, and validates that a
     fresh probe no longer positively reports stopped; it does not rebuild or reattach a PI runtime. Every
     action uses the resolved absolute executable. No action edits prior model configuration, preflights live
     chat models, compensates, or rolls back Central's global state.

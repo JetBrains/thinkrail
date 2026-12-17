@@ -23,10 +23,12 @@ export function SkeletonRows({ rows = 6, label }: { rows?: number; label?: strin
 			aria-label={label ?? t("components.skeleton.loading")}
 			aria-busy="true"
 			data-testid="skeleton-rows"
-			className="flex animate-loading-in flex-col gap-8"
+			className="flex animate-loading-in flex-col"
 		>
 			{ROWS.slice(0, Math.min(rows, ROWS.length)).map(({ key, width }) => (
-				<span key={key} className={`h-3 animate-pulse rounded-sm bg-control-bg-hovered ${width}`} />
+				<span key={key} className="flex h-panel-row items-center">
+					<span className={`h-8 animate-pulse rounded-sm bg-control-bg-hovered ${width}`} />
+				</span>
 			))}
 		</div>
 	);

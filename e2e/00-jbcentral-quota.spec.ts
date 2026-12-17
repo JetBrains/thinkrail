@@ -60,10 +60,10 @@ test("provider settings control quota polling and validate the shared interval",
 	await waitForCentralState(page, "configured");
 	await expect(quota(page)).toHaveAttribute("data-state", "available");
 
-	const beforeRefresh = centralInvocationCount("quota --json");
+	const beforeRefresh = centralInvocationCount("limit --json");
 	writeFileSync(E2E_CENTRAL_STATE, "quota-alt");
 	await expect
-		.poll(() => centralInvocationCount("quota --json"), { timeout: 5_000 })
+		.poll(() => centralInvocationCount("limit --json"), { timeout: 5_000 })
 		.toBeGreaterThan(beforeRefresh);
 	await expect(quota(page)).toContainText("18.5 / 20");
 
@@ -72,20 +72,20 @@ test("provider settings control quota polling and validate the shared interval",
 	await expect(interval).toBeDisabled();
 	await expect(interval).toHaveValue("1");
 	await expect(quota(page)).toHaveCount(0);
-	let disabledCount = centralInvocationCount("quota --json");
+	let disabledCount = centralInvocationCount("limit --json");
 	await expect
 		.poll(
 			async () => {
 				const settled = disabledCount;
 				await page.waitForTimeout(1_300);
-				disabledCount = centralInvocationCount("quota --json");
+				disabledCount = centralInvocationCount("limit --json");
 				return disabledCount === settled;
 			},
 			{ timeout: 15_000, intervals: [0] },
 		)
 		.toBe(true);
 	await page.waitForTimeout(1_300);
-	expect(centralInvocationCount("quota --json")).toBe(disabledCount);
+	expect(centralInvocationCount("limit --json")).toBe(disabledCount);
 
 	await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -169,9 +169,9 @@ test("quota polling pauses while the page is hidden and refreshes when visible a
 		document.dispatchEvent(new Event("visibilitychange"));
 	});
 	await expect(quota(page)).toHaveCount(0);
-	const hiddenCount = centralInvocationCount("quota --json");
+	const hiddenCount = centralInvocationCount("limit --json");
 	await page.waitForTimeout(1_300);
-	expect(centralInvocationCount("quota --json")).toBe(hiddenCount);
+	expect(centralInvocationCount("limit --json")).toBe(hiddenCount);
 
 	writeFileSync(E2E_CENTRAL_STATE, "quota-alt");
 	await page.evaluate(() => {

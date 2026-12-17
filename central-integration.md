@@ -2,7 +2,7 @@
 id: central-integration
 type: architecture-design
 status: active
-title: JetBrains AI via the Central CLI — cross-module lifecycle
+title: JetBrains AI via the Air CLI (formerly Central) — cross-module lifecycle
 parent: architecture
 depends-on: [module-shared, submodule-server-auth, submodule-server-agent, module-contracts, submodule-web-panels, submodule-server-settings, submodule-web-shell, submodule-web-store]
 covers: [central-lifecycle, central-liveness, central-trust-boundary, central-artifact, central-quota]
@@ -11,8 +11,8 @@ tags: [providers, central]
 
 ## Drivers
 
-JetBrains AI models reach ThinkRail through the user's own `central` CLI, which writes a `pi` extension to
-one global path and reports the account's recurring AI-credit quota. Central therefore behaves as a
+JetBrains AI models reach ThinkRail through the user's own JetBrains Air CLI (`air`, named Central CLI before
+3.0.0), which writes a `pi` extension to one global path and reports the account's recurring AI-credit quota. Central therefore behaves as a
 cross-module chain rather than one module boundary. Its end-to-end lifecycle mapping, liveness, and
 quota-read composition live only in that chain.
 
@@ -30,10 +30,10 @@ place the *correspondence* between them is stated.
 
 | Disk / CLI truth | `inspectJbcentral` (`shared`) | wire `JbcentralStatus` (`contracts`) | Card (`panels`) |
 | --- | --- | --- | --- |
-| no `central` resolvable | `absent` | `absent` | host-OS install command + Recheck |
-| version below `MINIMUM_CENTRAL_VERSION` | `outdated` | `outdated` | guided Update |
-| `--version` unparseable | `malformed-version` | `malformed-version` | reinstall guidance, no native action |
-| probe launch/timeout/exit failure | `probe-failed` | `probe-failed` | recheck guidance |
+| no JetBrains Air found: no `air`, another product's `air`, or a failing `air` outside the install path | `absent` | `absent` | host-OS install command + Recheck |
+| version below `MINIMUM_AIR_VERSION` | `outdated` | `outdated` | guided Update |
+| JetBrains version line with a non-semver version | `malformed-version` | `malformed-version` | reinstall guidance, no native action |
+| launch/timeout/exit failure of the installer's own `~/.local/bin/air` | `probe-failed` | `probe-failed` | recheck guidance |
 | binary present, artifact absent | `supported` | `supported` | Connect |
 | binary + artifact present | `supported` + `configured` | `configured` | Connected / Disconnect |
 | …with `Auth` row `not connected` | — (observation) | `signedOut` flag | Sign in *replaces* the primary action |
@@ -47,7 +47,7 @@ When quota display is enabled, the visible web shell requests a closed quota sna
 `1–3600` second cadence (30 seconds by default). The host first applies the synchronized setting and the
 same healthy-Central predicate the provider card labels Connected, then server `auth` deduplicates readers
 through one memory-only cache/single-flight and asks `shared` to run the absolute binary as
-`central quota --json`. `shared` admits only recurring `remaining` + `total` numbers; `contracts` carries
+`air limit --json`. `shared` admits only recurring `remaining` + `total` numbers; `contracts` carries
 only hidden/available/stale/unavailable states; `shell` renders them immediately left of host connection
 status. Hidden frontends do not poll, disabled/unhealthy state performs no quota read, and no quota value is
 persisted. A lifecycle edge clears the last successful fallback so a later account cannot inherit stale
@@ -79,6 +79,11 @@ Two facts the lifecycle table encodes that no single module states:
 3. **Quota is a separate read, not provider status and not a host ticker.** Provider lifecycle and quota have
    different latency/failure semantics, while a host-owned timer would run without a visible consumer.
    Visible clients own cadence; one host cache/single-flight prevents them multiplying CLI work.
+4. **The integration keeps its `central` / `jbcentral` names after the Air rename; only what users see says
+   Air.** The CLI surface (binary, argv, version, install plan) lives in [[module-shared]] and follows Air;
+   the card and messages name JetBrains Air / Air CLI. Wire types (`JbcentralStatus`, `kind: "central"`),
+   analytics values, locale keys, and the artifact name (`jetbrains-central.ts`, which Air kept) stay as
+   they are: renaming them would bump the protocol and churn every module for no user-visible change.
 
 ## Invariants
 

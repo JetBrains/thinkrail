@@ -46,7 +46,7 @@ export function QueueCard({
 			data-held={held || undefined}
 			className="flex min-w-0 flex-col gap-2 text-text-muted tr-text-metadata"
 		>
-			<div className="flex min-h-28 items-center gap-8 px-8">
+			<div className="flex min-h-panel-row items-center gap-8 px-8">
 				<Queued className="size-14 shrink-0" />
 				<span className="text-text-default">{t("chat.queue.title")}</span>
 				<span>{t("chat.queue.count", { count: items.length })}</span>

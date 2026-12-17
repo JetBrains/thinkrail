@@ -147,7 +147,7 @@ export const SETTING = {
 		section: SettingsSection.Providers,
 		label: "settings.jbcentral.title",
 		description: "settings.catalog.jetbrainsCentral.description",
-		keywords: ["jetbrains", "central", "proxy", "connect", "jcp"],
+		keywords: ["jetbrains", "air", "central", "proxy", "connect", "jcp"],
 	},
 	jetbrainsQuota: {
 		id: "jetbrains-quota",
@@ -364,6 +364,13 @@ export const SETTING = {
 		section: SettingsSection.Appearance,
 		label: "settings.appearance.contrastLevel",
 		keywords: ["high contrast", "accessibility", "theme"],
+	},
+	density: {
+		id: "density",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.density.label",
+		description: "settings.appearance.density.description",
+		keywords: ["density", "compact", "spacing", "row height", "dense", "roomy", "padding"],
 	},
 	interfaceZoom: {
 		id: "interface-zoom",

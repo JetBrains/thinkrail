@@ -32,6 +32,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
+import { inputClass } from "@thinkrail/ui/input";
 import { useId, useState } from "react";
 import { formatBytes, formatCount } from "../format";
 import { VersionSkew } from "../session/api";
@@ -110,8 +111,7 @@ export type ExportPhase =
 	| { kind: "failed"; result: Extract<ExportResult, { ok: false }> }
 	| { kind: "broken"; version: boolean };
 
-const FIELD =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-text-ui text-text-default placeholder:text-text-subtle focus-visible:focus-ring";
+const FIELD = inputClass("l", "w-full min-w-0");
 
 export interface CutOption {
 	value: string;
@@ -372,11 +372,7 @@ function ExportDialog({
 	};
 	const Icon = KIND_ICON[kind];
 	return (
-		<DialogContent
-			data-testid="session-insights-export-dialog"
-			data-kind={kind}
-			className="max-w-[32rem]"
-		>
+		<DialogContent size="md" data-testid="session-insights-export-dialog" data-kind={kind}>
 			<DialogHeader>
 				<DialogTitle className="flex items-center gap-8">
 					<Icon aria-hidden className="size-16 shrink-0 text-text-muted" />

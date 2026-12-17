@@ -162,11 +162,7 @@ export function ChatHeader({
 							) : null}
 						</DropdownMenuTrigger>
 					</IconTooltip>
-					<DropdownMenuContent
-						align="end"
-						data-testid="chat-header-menu"
-						className="w-[min(320px,calc(100vw-16px))]"
-					>
+					<DropdownMenuContent align="end" data-testid="chat-header-menu" className="w-320">
 						{stats && (stats.cost || usage.length > 0) ? (
 							<div
 								role="none"

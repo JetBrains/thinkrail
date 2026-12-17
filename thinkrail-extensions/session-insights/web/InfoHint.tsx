@@ -17,7 +17,7 @@ export function InfoHint({ text, testId }: { text: string; testId: string }) {
 			</PopoverTrigger>
 			<PopoverContent
 				data-testid={`${testId}-text`}
-				className="max-w-320 px-8 py-6 tr-text-metadata text-text-default"
+				className="max-w-[min(26rem,var(--radix-popover-content-available-width))] px-8 py-6 tr-text-metadata text-text-default"
 			>
 				{text}
 			</PopoverContent>

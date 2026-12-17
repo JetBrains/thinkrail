@@ -5,7 +5,7 @@ status: draft
 title: Session insights extension
 parent: module-thinkrail-extensions
 depends-on: [module-pi-session-insights, module-extension-api, module-ui, module-locales]
-references: [submodule-server-extensions, submodule-web-extensions, submodule-web-shell, submodule-server-history, module-ext-hint-mode]
+references: [submodule-server-extensions, submodule-web-extensions, submodule-web-shell, submodule-server-history, module-ext-hint-mode, web-spacing]
 tags: [extensions, session-insights]
 ---
 
@@ -414,7 +414,8 @@ only through host-injected locators.
   caret it lists the scope's values from the server's vocabulary with their event counts (`model:` → the
   models, `error:` → yes, no and the error clusters, `file:` → workspace-relative paths, `label:` → the
   user's labels), a bare word
-  starting a key suggests the key; ↑/↓ choose, Enter takes a chosen value, Tab the first, Esc closes.
+  starting a key suggests the key; ↑/↓ choose (wrapping, and scrolling the chosen one into the capped
+  list while focus stays in the field), Enter takes a chosen value, Tab the first, Esc closes.
   `project:` is offered across projects only. ↓ with no suggestions open moves into the results.
 - **Data.** `useSearch` drives the panel's job (`search`, a random client id per panel): a query, after
   200 ms of no typing, starts a new `seq` with `facets: true`; an answer that ran out of time is followed
@@ -474,7 +475,8 @@ only through host-injected locators.
 - **A hub item, or a tab of its own.** One view (`SessionView`) serves both: a session under the hub's
   *Open sessions* (*Hub*), and `session { sessionId }`, the tab *Open in new tab* opens, which the shell
   keeps one of per session — so two sessions still sit side by side when wanted — and a reload restores.
-- **Header** from `session.summary`, one 40 px row (user decision 2026-11-22, option 5A): the title (else
+- **Header** from `session.summary`, one header-strip row (user decision 2026-11-22, option 5A). It was
+  40 px until the user moved it onto `h-panel-header-row` with every other header strip (2026-12-14, *Density*): the title (else
   the quoted first prompt; truncated, the full text in its title), the user's labels as chips, the note
   as an icon whose tooltip holds it (a click opens the editor), project › workspace with the live and
   removed badges, then figure chips — start, wall time (to the last work, `counted`), active time
@@ -598,7 +600,7 @@ only through host-injected locators.
   ancestors still opening is not left out of sight. Bodies come one event at a time from `event.get` when a row is
   selected; the search box asks `trace.search` (debounced, two characters at least) and highlights the
   returned ids.
-- **Tree column.** react-virtuoso with fixed 24 px rows: turn (a prompt, or a completion that woke the
+- **Tree column.** react-virtuoso with fixed rows of the live panel row height (*Density*): turn (a prompt, or a completion that woke the
   agent, titled "#n · background done" / "#n · subagent done" with a terminal or robot icon, whose details
   show the message as *Content*) → model call → tool calls → a subagent row (role in its role colour — a
   stable hash onto the categorical series —, the task title without the shared preamble, status,
@@ -708,7 +710,8 @@ only through host-injected locators.
   parent's line with a ring per spawn and a dot where it read each result, a curve to each run's bar
   (dashed when the parent waited, solid for background runs, red when it failed) with the run's own
   activity ticks, and a dashed curve from its end to the read, so read delays show as distance. Each run
-  is a DOM row (role, title, failures inside) over a canvas; its tooltip quotes why, the parent's words
+  is a DOM row (role, title, failures inside) over a canvas that lays its lanes on the same live row
+  height (*Density*); its tooltip quotes why, the parent's words
   and what came back with the read delay (the server's `readDelayMs`), and a click opens it in the trace, expanded and selected.
 - **The subagent tab** of a subagent row (`subagent.get`): role, status, waited-for or background,
   model, duration / spend / tokens with provenance; *Why* — the title, the parent's words before the spawn
@@ -759,7 +762,8 @@ The second half of *Cost & context*.
   since the previous call (the server's per-category changes, badged estimate), *Compare with the previous
   request* and *Show in the trace*. The selection is the panel's: a selected tool selects the call that
   issued it.
-- **Request diff** (the section's second view, `request.diff`): a virtualized list of every call (context,
+- **Request diff** (the section's second view, `request.diff`): a virtualized list of every call, on the
+  trace's live row height (*Density*) (context,
   growth, a cache share bar, flags S system or tools, M model, P pause, U new turn; ↑/↓/PageUp/PageDown/
   Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/ui/toolbar`, whose
   rows mount and unmount as the list scrolls) beside the reconstruction of the selected call: the two requests' figures and the pause, the
@@ -828,6 +832,27 @@ The first half of *Cost & context*.
 
 ## Decisions
 
+- **Density** reaches the lists and header strips, not the charts. One-line list rows sit on the app's
+  `h-panel-row` / `min-h-panel-row` (the search suggestions, a picker, on `min-h-menu-row`) without
+  vertical padding, and header strips — the session header, the call details' tabs, the comparison's
+  rows and turn headers — on `h-panel-header-row`, their text buttons size S
+  ([[web-spacing]] § Density). A virtualized list and everything that does maths on its rows reads one
+  height: `usePanelRowHeight` (`rowHeight.ts`) reads `--panel-row-height` from the root's computed style
+  as whole pixels and re-reads it when `data-density` changes (a `MutationObserver` behind
+  `useSyncExternalStore`), since the web half cannot import the app's store. The trace passes it to the
+  `h-panel-row` rows' `fixedItemHeight`, the Gantt's drawing and hit testing (`GanttState.rowHeight`) and
+  every scroll and reveal (`rowInView`, `scrollTarget`, `hitTest` and `layoutFrame` take it), the request
+  diff to its list and reveal, and the subagent waves to their canvas lanes; no row height is a constant.
+  Both virtualizers are keyed by that height and remount on a change: react-virtuoso seeds fixed sizes only
+  into an empty size tree (4.18.19), so a new `fixedItemHeight` alone left its offsets at the old height.
+  After the remount both re-reveal alike (`densityAnchor`): the selection kept in view if all of it showed,
+  else the old top row back on top (the row most of which showed, not a sliver above it) — the trace by
+  event id, the request diff by call — judged on the scroll
+  position and height `useViewport` recorded while the old scroller was attached (an unmounted one reads 0,
+  and the browser clamps a kept scroll position once the list shrinks), and scrolled once the new list's
+  rows have laid out (`revealRow`, which retries each frame for about a second). Chart bands are
+  chart geometry, not density roles: one overview (28 px) and axis (22 px) for the trace, the timeline
+  and the context chart (`chartBands.ts`; the timeline's overview was 30).
 - **Simplified again** (user decisions 2026-12-04, after #1557 added coloured counts on every entry point).
   - *Colour belongs to marks.* Chart bars, lines and swatches, severity dots, status icons and ✓/✕, the
     chains' and turns' error edges, diff highlighting and error-output blocks keep their colour; A/B

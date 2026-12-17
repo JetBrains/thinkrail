@@ -22,7 +22,7 @@ export function PdfToolbar({
 }) {
 	const t = useT();
 	return (
-		<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8">
+		<div className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8">
 			<IconButton
 				icon={Previous}
 				label={t("viewer.pdf.previousPage")}

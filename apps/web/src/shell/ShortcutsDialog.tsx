@@ -2,6 +2,7 @@ import { RiAlertLine, RiKeyboardLine, RiSearchLine } from "@remixicon/react";
 import type { WebExtension } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { cn } from "@thinkrail/ui/utils";
@@ -119,9 +120,14 @@ function ShortcutSection({
 						key={row.id}
 						data-testid="shortcuts-row"
 						data-shortcut={row.id}
-						className="flex min-h-panel-row items-center gap-12 py-2"
+						className="flex min-h-panel-row items-center gap-12"
 					>
-						<span className="min-w-0 shrink-0 grow basis-1/2 tr-text-ui text-text-default">
+						<span
+							className={cn(
+								"min-w-0 shrink-0 grow basis-1/2 tr-text-ui text-text-default",
+								row.conflicts.length > 0 && "py-2",
+							)}
+						>
 							{t(row.title)}
 							{row.conflicts.map((conflict) => (
 								<span
@@ -198,7 +204,7 @@ function ShortcutsReference({ current }: { current: ShortcutSurface | null }) {
 							event.preventDefault();
 							list.current?.scrollBy({ top: pages * list.current.clientHeight });
 						}}
-						className="h-32 w-full rounded-sm border border-control-border-default bg-control-bg pr-8 pl-24 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring"
+						className={inputClass("l", "w-full pl-24")}
 					/>
 				</div>
 				<span data-testid="shortcuts-count" className="shrink-0 tr-text-metadata text-text-muted">
@@ -244,9 +250,10 @@ function ShortcutsDialog() {
 			}}
 		>
 			<DialogContent
+				size="fullscreen"
 				data-testid="shortcuts-dialog"
 				aria-describedby={undefined}
-				className="h-[calc(100dvh-2*var(--space-24))] w-[calc(100%-2*var(--space-24))] max-w-none overflow-hidden"
+				className="overflow-hidden"
 				onOpenAutoFocus={() => {
 					const previous = document.activeElement;
 					returnFocus.current = previous instanceof HTMLElement ? previous : null;

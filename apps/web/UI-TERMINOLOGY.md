@@ -266,7 +266,7 @@ Row / message renderers (all in `chat/turns.tsx` unless noted):
 | Activity Group | `chat/ActivityGroup.tsx` → `ActivityGroup` | — | `activity` | Folded run of routine steps ("N steps · …") |
 | Ext-UI Prompt | `chat/ExtUiPrompt.tsx` → `ExtUiPrompt` | `ext-ui-prompt` | — | An extension's in-chat question (`pi.extensionUi` dialog): on its tool's card, else docked above the composer |
 | Turn Divider | `TurnDivider` | `turn-divider` / `turn-divider-<id>` | `divider` | Round-end summary + artifact chips |
-| — Artifact Chip | `ArtifactChip` | `turn-divider-specs` / `turn-divider-files` | — | "N specs" / "N files changed" deep-link/disclosure; with a host turn receipt the files chip reads `N files changed · +a −r` |
+| — Artifact Chip | `ArtifactChip` | `turn-divider-specs` / `turn-divider-files` / `turn-divider-artifacts` | — | "N specs" / "N files changed" / "N artifacts" disclosure (always expands the round's list, even for one item); with a host turn receipt the files chip reads `N files changed · +a −r` |
 | — Artifact List | `ArtifactList` | `<testid>-list` / `-list-item` | — | Expanded per-path list (per-file `+/−` from the receipt) |
 | — Review-Turn Chip | inline in `TurnDivider` | `turn-divider-review` | — | "Review turn": opens the Changes Review Tab at the turn's scope (receipt only) |
 | Live Activity | `chat/LiveActivity.tsx` → `LiveActivity` | `stream-indicator` (`data-phase`) | — | Live turn status on the Composer (island or footer): the Working Badge + phase label ("Thinking…", "Running bash…") + elapsed |
@@ -514,7 +514,7 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | MCP servers | `panels/McpSettings.tsx` → `McpSettings` (+ `panels/McpServerDialogs.tsx`) | User and project MCP servers (`mcp-server-row`, `mcp-add-dialog`, `mcp-approve-dialog`); user servers also without a workspace; **Engine features** (`PiBuiltinsGroup`: pi's MCP client and Tool search) |
 | Prompt templates | `panels/TemplatesSettings.tsx` → `TemplatesSettings` | Project / global prompt templates (`template-row`, `template-starters`) |
 | Environment | `panels/EnvironmentSettings.tsx` → `EnvironmentSettings` | The pi config folder and host environment variables (Save / Discard) |
-| Appearance | `panels/AppearanceSettings.tsx` → `AppearanceSettings` | Theme mode, theme lists, contrast, interface zoom (desktop only), custom themes |
+| Appearance | `panels/AppearanceSettings.tsx` → `AppearanceSettings` | Theme mode, theme lists, contrast, interface density (`DensitySettings.tsx`), interface zoom (desktop only), custom themes |
 | Text & fonts | `panels/TextFontsSettings.tsx` → `TextFontsSettings` | Interface and code fonts, both line widths, custom fonts |
 | Chat | `panels/ChatSettings.tsx` → `ChatSettings` | Message order, collapse message box when idle, background work card (where the Resources Card opens in newest first), composer size, question panel height |
 | Layout | `shell/LayoutSettings.tsx` → `LayoutSettings` (injected into the dialog) | Presets list, Markdown outline position |

@@ -108,7 +108,9 @@ test("the form asks where it should work, names the project and shows the settin
 		/<button[^>]*data-testid="install-package-scope-project"[^>]*>/,
 	)?.[0];
 	expect(project).toBeDefined();
-	expect(project).not.toMatch(/\bh-32\b/);
+	expect(project).not.toMatch(/[\s"]h-32\b/);
+	expect(project).not.toMatch(/\bmin-h-menu-row\b/);
+	expect(project).toMatch(/\bmin-h-32\b/);
 	expect(markup).toMatch(/class="[^"]*\bwrap-anywhere\b[^"]*">Only sample-project</);
 	expect(render("w1", CATALOG)).toContain("Only this project");
 	expect(markup).toContain(CATALOG.settingsPath);

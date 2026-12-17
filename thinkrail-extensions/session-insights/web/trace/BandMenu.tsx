@@ -41,7 +41,7 @@ export function BandMenu({
 					<RiArrowDownSLine aria-hidden className="size-12 shrink-0" />
 				</button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="max-w-480">
+			<DropdownMenuContent align="start">
 				<DropdownMenuLabel>{label}</DropdownMenuLabel>
 				{items.map((item) => (
 					<DropdownMenuItem

@@ -297,12 +297,12 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   allowlisting them by chunk name would churn on every pi release.
 - **The smoke's fixtures are host-OS-shaped, not POSIX-shaped.** Every one of them was a Windows failure
   in a green-on-Linux suite:
-  - The **fake Central CLI is compiled** (`bun build --compile` into `central`/`central.exe`), not written
+  - The **fake Air CLI is compiled** (`bun build --compile` into `air`/`air.exe`), not written
     as a `#!/bin/sh` script: the host only feeds the synthetic extension to PI when `inspectJbcentral`
-    resolves *and spawns* a `central` reporting a supported version, and Windows can neither resolve an
+    resolves *and spawns* an `air` reporting a supported version, and Windows can neither resolve an
     extensionless file as an executable nor `CreateProcess` a shell script. A `.cmd` shim was rejected —
     `Bun.spawn` cannot launch a batch file without a `cmd.exe` wrapper, and it splits the fixture per shell
-    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `central <semver>`,
+    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `air <semver> (commit: …)` signature line,
     everything else exits non-zero (so the background `status` probe stays an `unknown` observation).
   - The **pi-free `PATH` is derived from the live `PATH`** by dropping the entries that hold a `pi`
     executable, then prepending the fake bin dir — never a hardcoded `/usr/bin:/bin` skeleton, which on
@@ -315,7 +315,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   - **Every spawned host's env is built by `hostEnv`, which drops the inherited case-variants of the keys
     it overrides.** Windows env names are case-insensitive and the runner's is spelled `Path`, so the
     familiar `{...process.env, PATH: x}` ships *both* keys and the child reads the inherited one — the host
-    then ran with the machine's real PATH, saw no fake `central`, reported `absent`, and never loaded the
+    then ran with the machine's real PATH, saw no fake `air`, reported `absent`, and never loaded the
     extension while the fixture itself was provably fine.
   - **Both legs require `provider.status`'s `jbcentral` to be `configured`**, not just the model to be
     present: the artifact sits inside the *default* agent dir, so a leg that only checks `model.list` could

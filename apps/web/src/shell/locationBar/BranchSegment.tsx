@@ -3,6 +3,7 @@ import {
 	RiArrowUpLine as ArrowUp,
 	RiCheckLine as Check,
 	RiCloseCircleFill as CloseCircle,
+	RiCloudLine as Cloud,
 	RiFileCopyLine as Copy,
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
@@ -15,7 +16,7 @@ import { buttonVariants, IconButton } from "@thinkrail/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { copyText } from "../../lib";
 import { BranchPicker } from "../../panels/BranchPicker";
 import { useBranchList } from "../../panels/branches";
@@ -32,7 +33,7 @@ import {
 	reviewSummary,
 	reviewTone,
 } from "./locationModel";
-import { chipClass, PillChevron, pillClass, Segment } from "./Segment";
+import { chipClass, pillClass, Segment, StatusSegment } from "./Segment";
 
 function Row({
 	label,
@@ -92,6 +93,7 @@ export function BranchSegment({
 	status: BranchFacts | null;
 }) {
 	const t = useT();
+	const baseId = useId();
 	const [open, setOpen] = useState(false);
 	const contentRef = useRef<HTMLDivElement>(null);
 	const diffBase = useAppStore((s) => selectDiffBaseRef(s, workspace.id));
@@ -127,37 +129,34 @@ export function BranchSegment({
 		<Popover open={open} onOpenChange={setOpen}>
 			<Segment
 				testid="scope-branch-segment"
-				className="hidden max-w-[440px] shrink-[4] md:flex"
-				caption={
-					<>
-						{t("shell.location.branch.caption")}
-						{userOwned ? null : (
-							<span className="truncate">
-								<T
-									i18nKey="shell.location.branch.fromBase"
-									values={{ base: workspace.baseBranch }}
-									components={[<span key="base" data-testid="scope-base" />]}
-								/>
-							</span>
-						)}
-					</>
-				}
+				className="hidden max-w-[440px] shrink-[4] overflow-hidden md:flex"
+				separated
 			>
 				<PopoverTrigger
 					data-testid="scope-branch-trigger"
 					aria-label={t("shell.location.branch.label", { branch: workspace.branch })}
+					aria-describedby={userOwned ? undefined : baseId}
 					className={pillClass}
 				>
 					<GitBranch aria-hidden="true" className="size-14 shrink-0" />
 					<span data-testid="scope-branch" className="truncate tr-title-section">
 						{workspace.branch}
 					</span>
-					<PillChevron />
+					{userOwned ? null : (
+						<span id={baseId} className="min-w-0 truncate text-text-subtle tr-text-metadata">
+							<T
+								i18nKey="shell.location.branch.fromBase"
+								values={{ base: workspace.baseBranch }}
+								components={[<span key="base" data-testid="scope-base" />]}
+							/>
+						</span>
+					)}
 				</PopoverTrigger>
 			</Segment>
 			{remote ? (
-				<Segment
+				<StatusSegment
 					testid="scope-remote-segment"
+					icon={Cloud}
 					caption={t("shell.location.remote.caption")}
 					className="hidden shrink-0 md:flex"
 				>
@@ -183,12 +182,12 @@ export function BranchSegment({
 							{t("shell.location.remote.behindChip", { count: remote.behind })}
 						</button>
 					) : null}
-				</Segment>
+				</StatusSegment>
 			) : null}
 			<PopoverContent
 				align="start"
 				data-testid="scope-branch-popover"
-				className="flex w-[380px] flex-col py-8"
+				className="flex w-416 flex-col py-8"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					contentRef.current?.focus();
@@ -387,8 +386,9 @@ export function ReviewChip({ review }: { review: OpenBranchReview }) {
 export function ReviewSegment({ review }: { review: OpenBranchReview }) {
 	const t = useT();
 	return (
-		<Segment
+		<StatusSegment
 			testid="scope-review-segment"
+			icon={PullRequest}
 			caption={
 				review.kind === "pull-request"
 					? t("shell.location.review.pullRequest")
@@ -397,6 +397,6 @@ export function ReviewSegment({ review }: { review: OpenBranchReview }) {
 			className="hidden shrink-0 sm:flex"
 		>
 			<ReviewChip review={review} />
-		</Segment>
+		</StatusSegment>
 	);
 }

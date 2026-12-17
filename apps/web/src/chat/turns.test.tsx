@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { applyLocale } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
+import { parseHTML } from "linkedom";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import type { ChatRow, TurnDividerData } from "./rows";
-import { ChatTurnView } from "./turns";
+import { ChatTurnView, TurnDivider } from "./turns";
 
 function renderRow(row: ChatRow, isFinalAnswer: boolean): string {
 	return renderToStaticMarkup(
@@ -102,6 +105,79 @@ describe("round footer", () => {
 		expect(html).toContain("8s");
 		expect(html).toContain("2 tool calls");
 	});
+});
+
+test("a chip with one artifact is a disclosure too: it expands a one-row list and reveals its tool", async () => {
+	type ReactGlobals = {
+		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
+		window?: unknown;
+		document?: unknown;
+	};
+	const globals = globalThis as ReactGlobals;
+	const saved = {
+		IS_REACT_ACT_ENVIRONMENT: globals.IS_REACT_ACT_ENVIRONMENT,
+		window: globals.window,
+		document: globals.document,
+	};
+	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	Object.assign(globals, {
+		IS_REACT_ACT_ENVIRONMENT: true,
+		window: dom.window,
+		document: dom.document,
+	});
+	const calls: string[] = [];
+	const container = dom.document.createElement("div");
+	dom.document.body.appendChild(container);
+	const root = createRoot(container);
+	const click = (element: Element | null) =>
+		act(async () => {
+			element?.dispatchEvent(new dom.Event("click", { bubbles: true, cancelable: true }));
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<TurnDivider
+						id="single-artifact-divider"
+						data={{
+							outcome: "done",
+							elapsedMs: null,
+							toolCount: 1,
+							specs: [],
+							changedFiles: ["notes.txt"],
+							artifacts: [],
+							receipt: null,
+						}}
+						onOpenSpec={(path) => calls.push(`spec:${path}`)}
+						onOpenChange={(path) => calls.push(`change:${path}`)}
+						onOpenArtifact={(path) => calls.push(`artifact:${path}`)}
+						onReveal={(tab) => calls.push(`reveal:${tab}`)}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const chip = container.querySelector('[data-testid="turn-divider-files"]');
+		expect(chip?.getAttribute("aria-expanded")).toBe("false");
+		expect(chip?.lastElementChild?.tagName.toLowerCase()).toBe("svg");
+		expect(container.querySelector('[data-testid="turn-divider-files-list"]')).toBeNull();
+
+		await click(chip);
+		expect(calls).toEqual(["reveal:changes"]);
+		expect(chip?.getAttribute("aria-expanded")).toBe("true");
+		const items = container.querySelectorAll('[data-testid="turn-divider-files-list-item"]');
+		expect(items.length).toBe(1);
+
+		await click(items[0] ?? null);
+		expect(calls).toEqual(["reveal:changes", "change:notes.txt"]);
+
+		await click(chip);
+		expect(chip?.getAttribute("aria-expanded")).toBe("false");
+		expect(container.querySelector('[data-testid="turn-divider-files-list"]')).toBeNull();
+		expect(calls).toEqual(["reveal:changes", "change:notes.txt"]);
+	} finally {
+		await act(async () => root.unmount());
+		Object.assign(globals, saved);
+	}
 });
 
 describe("system and failure notices", () => {

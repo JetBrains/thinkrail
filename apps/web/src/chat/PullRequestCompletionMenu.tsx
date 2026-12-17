@@ -89,7 +89,7 @@ function Row({
 			onClick={onPick}
 			onMouseEnter={onHover}
 			className={cn(
-				"flex w-full items-baseline gap-8 rounded-sm px-8 py-4 text-left tr-text-ui",
+				"flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui",
 				active ? "bg-control-bg-selected text-text-default" : "text-text-default",
 			)}
 		>
@@ -128,7 +128,7 @@ function MoreRow({
 			onMouseDown={(event) => event.preventDefault()}
 			onClick={onLoad}
 			className={cn(
-				"flex w-full rounded-sm px-8 py-4 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default",
+				"flex min-h-menu-row w-full items-center rounded-sm px-8 text-left text-text-muted tr-text-metadata hover:bg-control-bg-hovered hover:text-text-default",
 				active && "bg-control-bg-selected text-text-default",
 			)}
 		>
@@ -139,7 +139,10 @@ function MoreRow({
 
 function Group({ heading, testId }: { heading: string; testId: string }) {
 	return (
-		<p data-testid={testId} className="px-8 pt-8 pb-2 text-text-muted tr-text-metadata">
+		<p
+			data-testid={testId}
+			className="flex min-h-menu-row items-center px-8 text-text-muted tr-text-metadata"
+		>
 			{heading}
 		</p>
 	);
@@ -225,6 +228,7 @@ function Filters({
 				<PopoverContent
 					align="start"
 					container={container}
+					collisionBoundary={container}
 					data-testid="pull-request-authors"
 					onKeyDown={(event) => {
 						if (isImeComposing(event.nativeEvent)) return;
@@ -237,7 +241,7 @@ function Filters({
 						const step = event.key === "ArrowDown" ? 1 : -1;
 						all[(at + step + all.length) % all.length]?.focus();
 					}}
-					className="flex w-[240px] flex-col p-0"
+					className="flex w-320 flex-col p-0"
 				>
 					<AuthorPicker
 						authors={completion.authors}
@@ -286,7 +290,7 @@ function AuthorPicker({
 	}, [wantsMore, request]);
 	const choices: (string | undefined)[] = query.trim() ? shown : [undefined, ...shown];
 	return (
-		<div className="flex min-h-0 flex-col">
+		<div className="flex min-h-[calc(var(--space-32)+1px+var(--space-8)+2*var(--menu-row-height))] flex-1 flex-col">
 			<input
 				data-author-choice
 				data-testid="pull-request-author-search"
@@ -304,7 +308,7 @@ function AuthorPicker({
 			/>
 			<div
 				data-testid="pull-request-author-list"
-				className="max-h-[240px] overflow-y-auto p-4"
+				className="max-h-[240px] min-h-0 flex-1 overflow-y-auto p-4"
 				onScroll={(event) => {
 					const list = event.currentTarget;
 					if (list.scrollTop + list.clientHeight >= list.scrollHeight - 24 && hasMore) request();
@@ -319,7 +323,7 @@ function AuthorPicker({
 						data-author={author ?? ""}
 						onClick={() => onPick(author)}
 						className={cn(
-							"flex w-full rounded-sm px-8 py-4 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
+							"flex min-h-menu-row w-full items-center rounded-sm px-8 text-left tr-text-ui hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
 							current === author ? "text-primary" : "text-text-default",
 						)}
 					>

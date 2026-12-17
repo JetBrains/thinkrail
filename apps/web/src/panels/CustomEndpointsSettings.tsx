@@ -23,6 +23,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
@@ -30,8 +31,8 @@ import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { formatContext } from "@/chat/modelPicker";
 import {
-	SETTINGS_LIST_PRIMARY,
 	SETTINGS_LIST_ROW,
+	SETTINGS_LIST_ROW_PRIMARY,
 	SettingsGroup,
 	SettingsLine,
 	SettingsList,
@@ -66,9 +67,6 @@ import {
 	useModelContextSettings,
 } from "./ModelContextSettings";
 import { SETTING, settingProps } from "./settingsCatalog";
-
-const INPUT_CLASS =
-	"h-32 w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
 
 const MODEL_PAGE = 50;
 
@@ -207,10 +205,7 @@ export function EndpointModelItem({
 									? t("settings.customEndpoints.contextUnknown")
 									: t("settings.customEndpoints.contextDetected")
 							}
-							className={cn(
-								INPUT_CLASS,
-								"w-96 text-right tr-code-text aria-invalid:border-feedback-error",
-							)}
+							className={inputClass("l", "w-96 min-w-0 text-right tr-code-text")}
 						/>
 					</span>
 				) : null}
@@ -325,8 +320,8 @@ function EndpointDialog({
 	return (
 		<Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
 			<DialogContent
+				size="lg"
 				data-testid="custom-endpoints-dialog"
-				className="max-w-[36rem]"
 				onEscapeKeyDown={keepDirtyDraftOnEscape}
 			>
 				<DialogHeader>
@@ -342,7 +337,7 @@ function EndpointDialog({
 						<input
 							id={`${id}-name`}
 							data-testid="custom-endpoints-name"
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full min-w-0")}
 							value={draft.name}
 							disabled={busy}
 							onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
@@ -352,7 +347,7 @@ function EndpointDialog({
 						<input
 							id={`${id}-url`}
 							data-testid="custom-endpoints-url"
-							className={cn(INPUT_CLASS, "tr-code-text")}
+							className={inputClass("l", "w-full min-w-0 tr-code-text")}
 							value={draft.baseUrl}
 							disabled={busy}
 							spellCheck={false}
@@ -422,7 +417,7 @@ function EndpointDialog({
 								data-testid="custom-endpoints-key"
 								type="password"
 								autoComplete="new-password"
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 								value={draft.apiKey}
 								disabled={busy || draft.removeKey}
 								placeholder={
@@ -437,7 +432,7 @@ function EndpointDialog({
 							{draft.hasSavedKey ? (
 								<Button
 									variant="ghost"
-									size="m"
+									size="l"
 									data-testid="custom-endpoints-remove-key"
 									disabled={busy}
 									selected={draft.removeKey}
@@ -471,7 +466,7 @@ function EndpointDialog({
 							<input
 								data-testid="custom-endpoints-manual"
 								aria-label={t("settings.customEndpoints.manualLabel")}
-								className={cn(INPUT_CLASS, "tr-code-text")}
+								className={inputClass("l", "w-full min-w-0 tr-code-text")}
 								value={manualId}
 								disabled={busy}
 								spellCheck={false}
@@ -486,7 +481,7 @@ function EndpointDialog({
 							/>
 							<Button
 								variant="outline"
-								size="m"
+								size="l"
 								iconLeft={Plus}
 								data-testid="custom-endpoints-manual-add"
 								disabled={busy || !manualId.trim()}
@@ -499,7 +494,7 @@ function EndpointDialog({
 							<input
 								data-testid="custom-endpoints-filter"
 								aria-label={t("settings.customEndpoints.filterLabel")}
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 								value={filter}
 								spellCheck={false}
 								placeholder={t("settings.customEndpoints.filterPlaceholder")}
@@ -642,7 +637,7 @@ function EndpointRow({
 				data-testid="custom-endpoints-edit"
 				aria-label={t("settings.customEndpoints.editLabel", { name: endpoint.name })}
 				onClick={onEdit}
-				className={SETTINGS_LIST_PRIMARY}
+				className={SETTINGS_LIST_ROW_PRIMARY}
 			>
 				<span className="tr-text-ui text-text-default">{endpoint.name}</span>
 				<span className="break-all tr-text-metadata text-text-muted">
@@ -758,7 +753,7 @@ export function CustomEndpointsSettings({
 							/>
 						))}
 					</SettingsList>
-					<SettingsLine rowId="custom-servers-add" className="py-12">
+					<SettingsLine rowId="custom-servers-add" className="py-settings-row-inset">
 						{addButton(false)}
 					</SettingsLine>
 				</>
