@@ -314,7 +314,9 @@ a setter, and a sink for the renderer's hunk content keys; a renderer without it
 Renderers speak the web shell's focus-recovery markup ([[module-web]], *Get right*) without importing it: a
 Pierre diff's scroller is the `hunks:<path>` list and each hunk toolbar a row keyed by its content key
 (`data-block-id` carries `changeBlockId`), with Revert as its primary, so a reverted hunk hands focus to the
-next one. A review focus always scrolls the revealed thread card (or notebook cell) into view; it moves
+next one. A saved draft's textarea grows to its content and re-grows when its available width changes
+(a narrower line width re-wraps the draft), ignoring height-only resizes. A review focus always scrolls
+the revealed thread card (or notebook cell) into view; it moves
 keyboard focus to the card's first control only when `SurfaceReview.focus.moveFocus` asks — **Show in file**
 and the review's keyboard jumps do, a guide's Prev / Next button does not, so its next Enter advances the
 guide instead of sending the draft. Every renderer goes through `support/revealFocus.ts`'s
@@ -810,7 +812,10 @@ content's own height.
   malformed encoding and traversal above the worktree root produce an inert control instead of opening the
   wrong file; the slot is the slot, whatever
   the open came from — an **in-doc `#` link**
-  scrolls the preview (headings carry slug ids from the in-repo `remarkHeadingIds` transform), an
+  scrolls the preview to the heading's block and inline start (headings carry slug ids from the in-repo
+  `remarkHeadingIds` transform, so a wide unbounded column panned right returns the heading text into
+  view instead of stopping offscreen left), the source-line reveal (`revealSourceLine`, the spec-search
+  jump) scrolls its block's inline start the same way, an
   **external** link opens a new tab, a link whose `href` the sanitizer emptied (`javascript:`, `file:`)
   is plain text rather than an anchor that would reload the app, and a **relative image** rewrites to the host **`/files/…`** route
   (through `resourcePane.resourceBytesUrl`, injected into `documentComponents` so the markdown layer never
@@ -823,12 +828,15 @@ content's own height.
   each by its source-line stamp, the anchor the line reveal and review comments already use; it never
   coordinates slug ids across review segments. Entries nest under the nearest shallower heading (a skipped
   level still nests) as nested lists. Selecting one opens any closed `<details>` around the heading,
-  scrolls only the preview scroller to it, smoothly unless the reader prefers reduced motion, and moves
+  scrolls only the preview scroller to it — vertically and to its inline start, so the heading text shows
+  in a wide, unbounded column — smoothly unless the reader prefers reduced motion, and moves
   focus to the heading (`tabIndex=-1` if it has none, `preventScroll`). The current
   section — the last laid-out heading at or
   above the scroller top, else the first — is `aria-current="location"`; scroll events are coalesced to
   one binary search per animation frame, so a long document reads O(log n) heading rects per frame, and
-  headings inside closed `<details>` are skipped from the search rather than measured. The active entry
+  headings inside closed `<details>` are skipped from the search rather than measured; the preview's
+  content is also observed (a ResizeObserver on its article), so a width change that reflows headings
+  re-measures the active section without a scroll event. The active entry
   stays visible by adjusting only the outline list's own scroll, never an ancestor's (an enclosing
   transcript must not jump). The outline shows with two or more headings; a toggle (`aria-pressed`, drawn
   in the outline header and, closed, over the preview — one `data-focus-slot`, so focus stays on it) hides it, and `markdownOutlineVisible` keeps that choice; before any choice it starts open only when
@@ -860,7 +868,13 @@ content's own height.
   `wordWrap: "bounded"`, wrapping sooner at the mounted file pane; off maps to `"wordWrapColumn"`, preserving
   the selected column with horizontal scrolling in a narrower pane. Broadcast changes update a mounted
   desktop file editor. Pierre diffs and phone files own horizontal overflow and do not consume this Monaco
-  preference. Rendered Markdown and rendered Markdown diffs retain their separate ~78ch reading measure.
+  preference. The rendered Markdown preview consumes the same measure for its one document column:
+  the article is at most `fileLineWidth` ch wide (`--markdown-measure`, written on the article element)
+  and `fileLineWidthBounded` keeps that column inside the pane (wide tables then use the pane instead of a
+  fixed prose cap), while off holds the column at `fileLineWidth` ch with wide blocks scrolling inside
+  their own boxes.
+  Rendered Markdown diffs keep their separate ~78ch reading measure — a diff is not a document to set
+  a reading width for.
   The React Compiler memoizes `MonacoEditor`'s options on width, bounded, path and the resolved editor
   font, and the editor calls `updateOptions` only when that object changes. The font is the generated
   `.tr-code-editor` style resolved through `@thinkrail/ui/fonts` (family, dense code size, weight,

@@ -83,10 +83,12 @@ export function lastElementAtTop(top: number, elements: readonly HTMLElement[]):
 
 export function scrollToHeading(scroller: HTMLElement, heading: HTMLElement): void {
 	openDetailsAround(heading, scroller);
-	const top =
-		heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+	const view = scroller.getBoundingClientRect();
+	const target = heading.getBoundingClientRect();
+	const top = target.top - view.top + scroller.scrollTop;
+	const left = target.left - view.left + scroller.scrollLeft;
 	const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-	scroller.scrollTo({ top, behavior: reduced ? "auto" : "smooth" });
+	scroller.scrollTo({ top, left, behavior: reduced ? "auto" : "smooth" });
 	if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
 	heading.focus({ preventScroll: true });
 }

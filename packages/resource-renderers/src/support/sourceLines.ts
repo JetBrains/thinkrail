@@ -96,7 +96,7 @@ export function revealSourceLine(
 			container.querySelector<HTMLElement>("[data-md-line-start]");
 		if (!block) return false;
 		openDetailsAround(block, container);
-		block.scrollIntoView({ block: "start" });
+		block.scrollIntoView({ block: "start", inline: "start" });
 		onRevealed();
 		return true;
 	};
