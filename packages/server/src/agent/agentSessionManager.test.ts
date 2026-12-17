@@ -753,8 +753,10 @@ test.each(["before", "after"])(
 				gate.release();
 				await started.promise;
 				const { summary, messages } = await getSessionMessages(sessionId, workspaceId, cwd);
-				expect(summary.queue).toEqual({ steering: ["earlier"], followUp: ["later"] });
-				expect(JSON.stringify(messages.at(-1))).toContain("interrupt");
+				const users = messages.filter((message) => message.role === "user");
+				expect(JSON.stringify(users.at(-2))).toContain("interrupt");
+				expect(JSON.stringify(users.at(-1))).toContain("earlier");
+				expect(summary.queue).toEqual({ steering: [], followUp: ["later"] });
 			} finally {
 				gate.release();
 				clearQueueSession(sessionId);
@@ -4945,6 +4947,7 @@ test("a staged steer waits for manual compaction and remains restorable until de
 				await finish.promise;
 				return fauxAssistantMessage("SUMMARY");
 			},
+			fauxAssistantMessage("SPLIT TURN SUMMARY"),
 			() => {
 				delivered.resolve();
 				return fauxAssistantMessage("DELIVERED");
@@ -4968,6 +4971,9 @@ test("a staged steer waits for manual compaction and remains restorable until de
 			finish.resolve();
 			await compacting;
 			await delivered.promise;
+			expect(
+				JSON.stringify((await getSessionMessages(sessionId, workspaceId, cwd)).messages),
+			).toContain("after compaction");
 			expect(getSessionState(sessionId).queuedCount).toBe(0);
 		} finally {
 			gate.release();

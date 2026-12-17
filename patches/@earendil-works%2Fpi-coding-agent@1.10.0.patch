@@ -1,16 +1,28 @@
+diff --git a/node_modules/@earendil-works/pi-coding-agent/.bun-tag-ea96ec2cacb8e931 b/.bun-tag-ea96ec2cacb8e931
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e251ba15d9ebf25b38071605c25b9f3ea68d0dae 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..0209805ab2fec0d7c18017d03515337b8fdc2519 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -177,6 +177,7 @@ export type QueuedInputDisposition = "handled" | "queued";
+@@ -177,6 +177,8 @@ export type QueuedInputDisposition = "handled" | "queued";
  export type PromptDisposition = QueuedInputDisposition | "started";
  /** Options for AgentSession.prompt() */
  export interface PromptOptions {
 +    preparedInput?: boolean;
++    claimInput?: () => boolean;
      /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
      expandPromptTemplates?: boolean;
      /** Image attachments */
-@@ -611,6 +612,7 @@ export declare class AgentSession {
+@@ -232,6 +234,7 @@ export interface TreeNavigationTarget {
+  */
+ export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
+ export declare class AgentSession {
++    onQueueInput?: (lane: "steering" | "followUp", text: string, images?: ImageContent[]) => void;
+     readonly agent: Agent;
+     readonly sessionManager: SessionManager;
+     readonly settingsManager: SettingsManager;
+@@ -611,6 +614,7 @@ export declare class AgentSession {
       * Emits errors via extension runner if file read fails.
       */
      private _expandSkillCommand;
@@ -19,7 +31,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e251ba15d9ebf25b38071605c25b9f3e
      /**
       * Queue a steering message while the agent is running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..634e0fd29e392060d6a708ba3f559b6d6d9b4a6b 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..724a05016d4150b86c6f2ea5ee441291e6c97ec0 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -1745,7 +1745,7 @@ export class AgentSession {
@@ -40,7 +52,23 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..634e0fd29e392060d6a708ba3f559b6d
              if (!prepared)
                  return;
              // A prompt sent while a run streams is queued into it, without requiring a model and auth.
-@@ -1893,6 +1893,10 @@ export class AgentSession {
+@@ -1782,6 +1782,7 @@ export class AgentSession {
+             await this._queuePrompt(prepared.text, prepared.images, options);
+             return;
+         }
++        if (options?.claimInput && !options.claimInput()) return;
+         await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () => preflightResult?.("started"));
+     }
+     /**
+@@ -1825,6 +1826,7 @@ export class AgentSession {
+     }
+     /** Queue an expanded prompt into the active run by its streamingBehavior; throws without one. */
+     async _queuePrompt(text, images, options) {
++        if (options?.claimInput && !options.claimInput()) return;
+         if (!options?.streamingBehavior) {
+             throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
+         }
+@@ -1893,6 +1895,10 @@ export class AgentSession {
              return text; // Return original on error
          }
      }
@@ -51,3 +79,19 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..634e0fd29e392060d6a708ba3f559b6d
      async _queueUserInput(text, images, behavior, source) {
          if (text.startsWith("/")) {
              this._throwIfExtensionCommand(text);
+@@ -1937,6 +1943,7 @@ export class AgentSession {
+      * Internal: Queue a steering message (already expanded, no extension command check).
+      */
+     async _queueSteer(text, images) {
++        this.onQueueInput?.("steering", text, images);
+         this._steeringMessages.push(text);
+         this._emitQueueUpdate();
+         const content = [{ type: "text", text }];
+@@ -1952,6 +1959,7 @@ export class AgentSession {
+      * Internal: Queue a follow-up message (already expanded, no extension command check).
+      */
+     async _queueFollowUp(text, images) {
++        this.onQueueInput?.("followUp", text, images);
+         this._followUpMessages.push(text);
+         this._emitQueueUpdate();
+         const content = [{ type: "text", text }];

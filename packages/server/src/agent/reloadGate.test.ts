@@ -6,6 +6,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
+	abortSession,
 	createSession,
 	disposeAllSessions,
 	followUpSession,
@@ -50,6 +51,7 @@ const latch = join(root, "COMMAND_MAY_FINISH");
 const inputHold = join(root, "HOLD_SLOW_INPUT");
 const reloadHold = join(root, "HOLD_RELOAD");
 const settlementHold = join(root, "HOLD_SETTLEMENT");
+const startHold = join(root, "HOLD_START");
 let sequence = 0;
 
 beforeAll(async () => {
@@ -78,6 +80,11 @@ beforeAll(async () => {
 			`    if (!existsSync(${JSON.stringify(settlementHold)})) return;`,
 			'    appendFileSync(marker, JSON.stringify({ kind: "settling" }) + "\\n");',
 			`    await held(${JSON.stringify(settlementHold)});`,
+			"  });",
+			'  pi.on("before_agent_start", async (event) => {',
+			'    if (event.prompt !== "held start") return;',
+			'    appendFileSync(marker, JSON.stringify({ kind: "starting" }) + "\\n");',
+			`    await held(${JSON.stringify(startHold)});`,
 			"  });",
 			'  pi.on("input", async (event) => {',
 			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "next" }) + "\\n");',
@@ -177,6 +184,70 @@ test("a reload requested while the turn streams is deferred and runs at settleme
 	await turn;
 	await waitFor(() => reloads() === before + 1);
 });
+
+test.each(["steering", "followUp", "staged steer", "withdrawn steer"])(
+	"a %s image enters its native lane during the first post-settlement turn",
+	async (lane) => {
+		const p = await parent();
+		const start = events().length;
+		const observed = (kind: string) =>
+			events()
+				.slice(start)
+				.some((e) => e.kind === kind);
+		const images = [{ type: "image" as const, data: "AA==", mimeType: "image/png" }];
+		const running = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		faux.setResponses([
+			fauxAssistantMessage("First"),
+			async () => {
+				running.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("Second");
+			},
+		]);
+		for (const file of [settlementHold, startHold, inputHold]) writeFileSync(file, "");
+		const turn = promptSession(p.sessionId, "Start");
+		try {
+			await waitFor(() => observed("settling"));
+			await followUpSession(p.sessionId, "held start");
+			const staged = lane.endsWith("steer");
+			if (staged) await steerSession(p.sessionId, "slow:next", images);
+			rmSync(settlementHold);
+			await waitFor(() => observed("starting"));
+			const send = lane === "followUp" ? followUpSession : steerSession;
+			const sending = staged ? undefined : send(p.sessionId, "slow:next", images);
+			if (sending) await waitFor(() => observed("next"));
+			rmSync(startHold);
+			await running.promise;
+			await waitFor(() => observed("next"), 1500);
+			if (lane === "withdrawn steer") {
+				const stopping = abortSession(p.sessionId, true);
+				rmSync(inputHold);
+				finish.resolve();
+				expect((await stopping)?.steering).toEqual([{ text: "slow:next", images }]);
+				await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+				expect(getSessionState(p.sessionId).queuedCount).toBe(0);
+				return;
+			}
+			rmSync(inputHold);
+			await sending;
+			await waitFor(() => getSessionState(p.sessionId).queuedCount === 1);
+			const { summary } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+			expect(summary.queue?.hasImages).toBe(true);
+			const stopping = abortSession(p.sessionId, true);
+			finish.resolve();
+			const restored = await stopping;
+			expect(restored?.[lane === "followUp" ? "followUp" : "steering"]).toEqual([
+				{ text: "slow:next", images },
+			]);
+		} finally {
+			for (const file of [settlementHold, startHold, inputHold]) rmSync(file, { force: true });
+			finish.resolve();
+			await turn;
+			await abortSession(p.sessionId, true);
+		}
+	},
+);
 
 test.each(["slow:next", "/gate-wait"])(
 	"a reload cannot overtake deferred %s during settlement",

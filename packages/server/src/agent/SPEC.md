@@ -517,8 +517,11 @@ re-opened transcripts provider-valid.
     During asynchronous `agent_settled` hooks the host still reports a running turn for receipt safety,
     but Pi no longer drains its queues. Hold input submitted in that window as cancellable admissions,
     not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
-    text and images on drain. After subscriber settlement dispatch surviving admissions in order, each
-    with its own held reservation through its preflight, so a prior turn cannot release a later send.
+    text and images on drain. After subscriber settlement, wait for each admission, not its entire turn:
+    remaining sends enter Pi's steering or follow-up lane during the first run. Each holds its own
+    reservation through preflight. Stop can still withdraw an input until Pi claims it for a run or lane.
+    Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
+    a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
     in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
     An ordinary Interrupt abort pauses staged sends across the RPC gap so the replacement prompt goes

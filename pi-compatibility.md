@@ -204,7 +204,9 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   using immediate Pi admission for dialogs only. `patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch`
   exposes `prepareQueuedInput` and `prompt`'s `preparedInput` option so the host can dismiss the dialog
   on acceptance without rerunning input handlers, expanding templates twice, or executing transformed
-  slash text as a command. Normal prompts are unchanged. Protect each user send separately: the shared
+  slash text as a command. `claimInput` lets Stop withdraw a staged send before Pi commits to its run
+  or queue; `onQueueInput` supplies the admitted lane content (see Queued-message images). Normal
+  prompts are unchanged. Protect each user send separately: the shared
   `waitForIdle()` retained for Pi-deferred custom messages can resolve on compaction or the first nested
   turn. **Removal gate:** remove the patch and both dependency entries when Pi supports cancellable,
   single-pass input during settlement, including dialog dismissal, and its public run
@@ -369,8 +371,9 @@ restart and toggle-reload regressions on upgrades.
   user-extension tests in `piRuntime.test.ts`, `runtimeGenerations.test.ts` and `auth/jbcentral.test.ts`.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
-  so the host keeps a transient per-lane copy of browser-queued message content (images included) while
-  pi reports the matching text pending, and projects only a `hasImages` aggregate. Pi 1.5.1 fixed the
+  so the live settlement patch reports the actual lane, text and images via `onQueueInput` immediately
+  before the queue update, never before asynchronous admission. The host keeps a transient copy only
+  while Pi reports the matching text pending, and projects only a `hasImages` aggregate. Pi 1.5.1 fixed the
   related delivery defect (#8612: an image-only delivery now leaves the queue), so the host's
   `stuckEmptyDeliveries` override is gone; the copy stays. **Removal gate:** pi's queue API returning the
   full queued message content (or a per-message handle), so a restore can rebuild images from pi. Run the

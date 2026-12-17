@@ -720,9 +720,7 @@ export function nudgeSession(
 		return {
 			disposition: "queued",
 			send: async () => {
-				await queueSessionMessage(entry, "followUp", text, images, () =>
-					entry.session.followUp(text, images),
-				);
+				await entry.session.followUp(text, images);
 			},
 		};
 	}
@@ -1411,6 +1409,13 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
+	session.onQueueInput = (kind, text, images) => {
+		entry.queuedMessages[kind].push({
+			id: entry.nextQueuedMessageId++,
+			text,
+			...(images?.length ? { images: [...images] } : {}),
+		});
+	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
 		if (canUseSessionResources(sessionId, workspaceId))
@@ -2599,30 +2604,6 @@ function mergeQueueContent(
 	};
 }
 
-async function queueSessionMessage<T>(
-	entry: Entry,
-	kind: QueueLane,
-	text: string,
-	images: ImageContent[] | undefined,
-	send: () => Promise<T>,
-): Promise<T> {
-	const tracked: TrackedQueuedMessage = {
-		id: entry.nextQueuedMessageId++,
-		text,
-		...(images && images.length > 0 ? { images: [...images] } : {}),
-	};
-	entry.queuedMessages[kind].push(tracked);
-	try {
-		return await send();
-	} catch (error) {
-		entry.queuedMessages[kind] = entry.queuedMessages[kind].filter(
-			(message) => message.id !== tracked.id,
-		);
-		synchronizeQueueFromSession(entry);
-		throw error;
-	}
-}
-
 function publishQueue(entry: Entry): void {
 	const { sessionId } = entry.session;
 	if (sessions.get(sessionId) !== entry) return;
@@ -2686,12 +2667,12 @@ function scheduleSettlementInputs(entry: Entry): void {
 }
 
 async function deliverSettlementInputs(entry: Entry): Promise<void> {
-	if (entry.deliveringInputs) return;
+	if (entry.deliveringInputs || hasActiveRun(entry)) return;
 	entry.deliveringInputs = true;
 	try {
 		while (
 			!entry.interruptPending &&
-			!hasActiveRun(entry) &&
+			!settlingRun(entry) &&
 			!isCompacting(entry) &&
 			!entry.disposed &&
 			!entry.resourcesClosing
@@ -2699,35 +2680,50 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const index = entry.settlementInputs.findIndex((input) => input.stage !== "rejected");
 			const next = entry.settlementInputs[index];
 			if (!next || next.stage === "preparing") break;
-			entry.settlementInputs.splice(index, 1);
 			const { content, kind, release } = next;
-			let accepted = false;
-			try {
-				publishQueue(entry);
-				const images = content.images ? [...content.images] : undefined;
-				await queueSessionMessage(entry, kind, content.text, images, () =>
-					entry.session.prompt(content.text, {
-						...(images ? { images } : {}),
-						preflightResult: (disposition) => {
-							accepted = true;
-							if (disposition !== "queued") synchronizeQueueFromSession(entry);
-							release();
-						},
-						preparedInput: next.stage === "prepared",
-						streamingBehavior: kind === "steering" ? "steer" : "followUp",
-					}),
-				);
-			} catch (error) {
-				if (!accepted && !entry.disposed && !entry.resourcesClosing) {
-					next.stage = "rejected";
-					entry.settlementInputs.splice(index, 0, next);
-					publishQueue(entry);
-				}
-				log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
-				notifyExtUi(entry.session.sessionId, String(error), "error");
-			} finally {
+			const admitted = Promise.withResolvers<void>();
+			let claimed = false;
+			let admittedDone = false;
+			const finish = () => {
+				if (admittedDone) return;
+				admittedDone = true;
 				release();
-			}
+				admitted.resolve();
+			};
+			void entry.session
+				.prompt(content.text, {
+					...(content.images ? { images: [...content.images] } : {}),
+					claimInput: () => {
+						const position = entry.settlementInputs.indexOf(next);
+						if (position < 0) return false;
+						entry.settlementInputs.splice(position, 1);
+						claimed = true;
+						if (!entry.session.isStreaming) publishQueue(entry);
+						return true;
+					},
+					preflightResult: (disposition) => {
+						if (disposition === "handled") withdrawSettlementInput(entry, next);
+						finish();
+					},
+					preparedInput: next.stage === "prepared",
+					streamingBehavior: kind === "steering" ? "steer" : "followUp",
+				})
+				.catch((error: unknown) => {
+					if (
+						!admittedDone &&
+						!entry.disposed &&
+						!entry.resourcesClosing &&
+						(claimed || entry.settlementInputs.includes(next))
+					) {
+						next.stage = "rejected";
+						if (claimed) entry.settlementInputs.splice(index, 0, next);
+						publishQueue(entry);
+					}
+					log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
+					notifyExtUi(entry.session.sessionId, String(error), "error");
+				})
+				.finally(finish);
+			await admitted.promise;
 		}
 	} finally {
 		entry.deliveringInputs = false;
@@ -2739,9 +2735,7 @@ async function steerEntry(
 	text: string,
 	images: ImageContent[] | undefined,
 ): Promise<void> {
-	const disposition = await queueSessionMessage(entry, "steering", text, images, () =>
-		entry.session.steer(text, images),
-	);
+	const disposition = await entry.session.steer(text, images);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
 	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
@@ -2814,9 +2808,7 @@ async function followUpEntry(
 	admitRun(entry);
 	if (settlingRun(entry)) return deferSettlementInput(entry, "followUp", text, images);
 	if (entry.session.isStreaming) {
-		const disposition = await queueSessionMessage(entry, "followUp", text, images, () =>
-			entry.session.followUp(text, images),
-		);
+		const disposition = await entry.session.followUp(text, images);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		return;
 	}
@@ -3002,9 +2994,7 @@ export async function removeQueuedSession(
 				: drained.followUpIds;
 		for (const message of keep.steering) {
 			const images = message.images ? [...message.images] : undefined;
-			await queueSessionMessage(entry, "steering", message.text, images, () =>
-				session.steer(message.text, images),
-			);
+			await session.steer(message.text, images);
 		}
 		const followUps = [
 			...keep.followUp.map((message, position) => ({
