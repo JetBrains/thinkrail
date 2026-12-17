@@ -3849,7 +3849,7 @@ test.each(["deliver", "Stop", "without edit", "missing replacement", "late admis
 	},
 );
 
-test.each(["native backlog", "in-flight follow-up"])(
+test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 	"a lone host send cannot pass the Interrupt %s",
 	async (scenario) => {
 		const cwd = tmpCwd("trpi-single-host-");
@@ -3860,6 +3860,8 @@ test.each(["native backlog", "in-flight follow-up"])(
 			model: toWireModel(fauxA.getModel()),
 		});
 		const native = scenario === "native backlog";
+		const sendHost = () => sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
+		let host: Promise<void> | undefined;
 		const started = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
 		const original = AgentSession.prototype.prompt;
@@ -3869,6 +3871,18 @@ test.each(["native backlog", "in-flight follow-up"])(
 			options,
 		) {
 			if (!native && text === "USER_BEFORE") {
+				const claim = options?.claimInput;
+				if (scenario === "claimed follow-up" && claim) {
+					return original.call(this, text, {
+						...options,
+						claimInput: (...args) => {
+							const accepted = claim(...args);
+							if (accepted) host = sendHost();
+							started.resolve();
+							return accepted;
+						},
+					});
+				}
 				started.resolve();
 				await release.promise;
 			}
@@ -3897,7 +3911,8 @@ test.each(["native backlog", "in-flight follow-up"])(
 				await promptSession(sessionId, "REPLACEMENT");
 				await started.promise;
 			}
-			const host = sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
+			if (scenario === "claimed follow-up") expect(host).toBeDefined();
+			else host = sendHost();
 			release.resolve();
 			await host;
 			await waitForNextSettlement(sessionId, native ? 2 : 1);
