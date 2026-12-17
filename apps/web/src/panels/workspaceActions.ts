@@ -19,7 +19,7 @@ import {
 	useState,
 } from "react";
 import {
-	selectWorkspaceObservedUnread,
+	selectWorkspaceSettleObservations,
 	supportsWorkspaceSettling,
 	toast,
 	useAppStore,
@@ -77,7 +77,7 @@ export function canSettleWorkspace(protocolVersion: number | null, workspace: Wo
 export function settleWorkspace(workspaceId: string): void {
 	const state = useAppStore.getState();
 	const params = state.workspaceSettleAttentionSupported
-		? { id: workspaceId, observedUnread: selectWorkspaceObservedUnread(state, workspaceId) }
+		? { id: workspaceId, ...selectWorkspaceSettleObservations(state, workspaceId) }
 		: { id: workspaceId };
 	void getTransport()
 		.request("workspace.settle", params)

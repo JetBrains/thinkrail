@@ -48,6 +48,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	type WorkspaceArtifactsSnapshot,
+	type WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
@@ -646,18 +647,25 @@ function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId
 	);
 }
 
-export function selectWorkspaceObservedUnread(
+export function selectWorkspaceSettleObservations(
 	state: SessionStateProjection,
 	workspaceId: string,
-): Record<string, string> {
-	return Object.fromEntries(
-		Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).flatMap(
-			({ sessionId, state }) =>
-				state.completionUnread && state.completion
-					? [[sessionId, state.completion.completionId]]
-					: [],
-		),
-	);
+): WorkspaceSettleObservations {
+	const observed: WorkspaceSettleObservations = { observedUnread: {}, observedQuestions: {} };
+	for (const { sessionId, state: session } of Object.values(
+		state.sessionStateByWorkspace[workspaceId] ?? {},
+	)) {
+		if (session.completionUnread && session.completion) {
+			observed.observedUnread[sessionId] = session.completion.completionId;
+		}
+		if (session.needsInput?.kind === "tool-response") {
+			observed.observedQuestions[sessionId] = {
+				runId: session.runId,
+				interactionId: session.needsInput.interactionId,
+			};
+		}
+	}
+	return observed;
 }
 
 function selectWorkspaceHasUnread(state: SessionStateProjection, workspaceId: string): boolean {

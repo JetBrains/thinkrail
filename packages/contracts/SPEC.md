@@ -180,7 +180,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
   badge and glance uses) + **`isSessionActivelyWorking(state)`** (shared by host and web Settle gating)
-  from `piProtocol`. Background work always blocks Settle. A running session blocks it unless the host
+  from `piProtocol`. Background work and extension dialogs (even idle command prompts) always block
+  Settle. A running session blocks it unless the host
   reports `needsInput.kind: "tool-response"` with `blocksTurn: true` (actually waiting and the only
   executing tool). An announced question, a parallel wait or a `dialog` cannot prove the turn is paused.
   `isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
@@ -531,10 +532,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client);
   **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
-  contract: `workspace.settle { id, observedUnread? }` rejects active work (`isSessionActivelyWorking`).
-  The client snapshots unread session id → completion id pairs at click time. If any current unread result
-  is absent or differs, the host returns the current workspace without receipting or settling; omitting
-  the map (legacy clients) means no observed results. Otherwise it marks all unread results read before
+  contract: `workspace.settle { id, observedUnread?, observedQuestions? }` rejects active work
+  (`isSessionActivelyWorking`). `WorkspaceSettleObservations` snapshots each unread completion id and
+  each question's run and interaction ids by session at click time. Missing maps mean nothing observed.
+  If any current unread result or question is missing or differs, republish the unseen records and
+  return the current workspace without receipting or settling. Otherwise mark all unread results read before
   settling. `workspace.markUnread` clears a manual `"settled"` override atomically
   under the workspace change lock, allowing v148+ clients to settle past unread results and paused questions
   and suppress settled-question project rollups without stranding older hosts. Settling

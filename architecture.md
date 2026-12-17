@@ -182,7 +182,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
    ended; meanwhile the host reports that background work, so the chat reads as working. The explicit
    workspace-level read gestures are *Mark as unread* (relights its most recent result), *Mark as read*
    (clears every unread one), and manual *Settle* (acknowledges the workspace's
-   observed unread completions only if no new unread result has appeared, leaving questions intact); all write the same host receipts, so seeing
+   observed unread completions only if no unseen result or question has appeared, leaving questions intact); all write the same host receipts, so seeing
    stays the default path. Every client
    hydrates the same state and exact completion receipts from the host, while focus, attendance and scroll
    position remain frontend-local evidence of seeing.

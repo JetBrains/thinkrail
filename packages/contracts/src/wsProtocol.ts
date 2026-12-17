@@ -403,6 +403,11 @@ export function isChatHandoffMessage(message: unknown): message is ChatHandoffMe
 
 export const CHAT_HANDOFF_SUMMARY_MAX_LENGTH = 4000;
 
+export interface WorkspaceSettleObservations {
+	observedUnread: Record<string, string>;
+	observedQuestions: Record<string, { runId: string | null; interactionId: string }>;
+}
+
 export interface WorkspaceRemoved {
 	projectId: string;
 	id: string;
@@ -1167,7 +1172,7 @@ export interface WsMethodMap {
 	};
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
 	"workspace.settle": {
-		params: { id: string; observedUnread?: Record<string, string> };
+		params: { id: string } & Partial<WorkspaceSettleObservations>;
 		result: Workspace;
 	};
 	"workspace.unsettle": { params: { id: string }; result: Workspace };

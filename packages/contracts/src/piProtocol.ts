@@ -103,8 +103,8 @@ export function isSessionWorking(state: SessionState): boolean {
 }
 
 export function isSessionActivelyWorking(state: SessionState): boolean {
-	const paused = state.needsInput?.kind === "tool-response" && state.needsInput.blocksTurn === true;
-	return (state.execution === "running" && !paused) || state.backgroundWork === true;
+	if (state.backgroundWork || state.needsInput?.kind === "dialog") return true;
+	return state.execution === "running" && state.needsInput?.blocksTurn !== true;
 }
 
 export function canMarkCompletionUnread(state: SessionState): boolean {

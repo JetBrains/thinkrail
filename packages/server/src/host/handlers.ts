@@ -1033,6 +1033,7 @@ const handlers: WsHandlers = {
 			if (isSessionStateInitialized()) {
 				const read = await markWorkspaceRead(sessionStateWorkspace(current), {
 					observedUnread: params.observedUnread ?? {},
+					observedQuestions: params.observedQuestions ?? {},
 					shouldCommit: () => {
 						assertNotWorking();
 						return !activityAdvanced();

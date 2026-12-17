@@ -749,8 +749,33 @@ test("workspace.removeSettled refuses a workspace with a disk-only unanswered qu
 			),
 		),
 	);
-	const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+	const other = SessionManager.create(ws.worktreePath);
+	other.appendMessage({ role: "user", content: "Work", timestamp: 2 });
+	other.appendMessage(fauxAssistantMessage("Done"));
+	const click = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	expect(click.observedUnread[other.getSessionId()]).toBeDefined();
+	const published: SessionStateRecord[] = [];
+	setSessionStatePublisher((record) => published.push(record));
+	onTestFinished(() => setSessionStatePublisher(() => {}));
+	await handleRequest("workspace.settle", click, CTX);
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	expect(await observedUnread(ws.id)).toEqual(click.observedUnread);
+	const question = published.find((record) => record.sessionId === sm.getSessionId());
+	if (!question?.state.needsInput)
+		throw new Error("Expected the unseen disk question to be published");
+	const observedQuestions = {
+		[question.sessionId]: {
+			runId: question.state.runId,
+			interactionId: question.state.needsInput.interactionId,
+		},
+	};
+	const settled = (await handleRequest(
+		"workspace.settle",
+		{ ...click, observedQuestions },
+		CTX,
+	)) as Workspace;
 	expect(settled.settledOverride).toBe("settled");
+	expect(await observedUnread(ws.id)).toEqual({});
 
 	expect(
 		await handleRequest(
@@ -878,9 +903,23 @@ test("workspace.settle rejects an actively running session on the host but allow
 		});
 		releaseStream();
 		await paused.promise;
-		expect(getSessionState(created.sessionId).needsInput?.kind).toBe("tool-response");
-
-		const settled = (await handleRequest("workspace.settle", { id: ws.id }, CTX)) as Workspace;
+		const { runId, needsInput } = getSessionState(created.sessionId);
+		if (needsInput?.kind !== "tool-response") throw new Error("Expected a paused question");
+		const question = { runId, interactionId: needsInput.interactionId };
+		const click = { id: ws.id, observedUnread: {} };
+		for (const observedQuestions of [
+			{},
+			{ [created.sessionId]: { ...question, interactionId: "tool:earlier" } },
+			{ [created.sessionId]: { ...question, runId: "earlier" } },
+		]) {
+			await handleRequest("workspace.settle", { ...click, observedQuestions }, CTX);
+			expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+		}
+		const settled = (await handleRequest(
+			"workspace.settle",
+			{ ...click, observedQuestions: { [created.sessionId]: question } },
+			CTX,
+		)) as Workspace;
 		expect(settled.settledOverride).toBe("settled");
 
 		await handleRequest("session.abort", { sessionId: created.sessionId }, CTX);

@@ -186,7 +186,7 @@ function stubSettledRemoval(replies: Record<string, () => Promise<unknown>>) {
 const toastLines = () =>
 	useAppStore.getState().toasts.map(({ variant, message }) => [variant, message]);
 
-test("Settle sends only the unread ids at click time and preserves legacy requests", () => {
+test("Settle snapshots unread results and questions at click time and preserves legacy requests", () => {
 	const before = useAppStore.getState();
 	const requests = stubSettledRemoval({ w1: () => Promise.resolve(managed) });
 	try {
@@ -209,12 +209,38 @@ test("Settle sends only the unread ids at click time and preserves legacy reques
 		publish("A", true);
 		settleWorkspace("w1");
 		publish("B", false);
+		before.applySessionState({
+			projectId: "p1",
+			workspaceId: "w1",
+			sessionId: "s2",
+			state: {
+				execution: "idle",
+				runId: "r2",
+				needsInput: { kind: "tool-response", interactionId: "tool:q", toolCallId: "q" },
+				completion: null,
+				completionUnread: false,
+				queuedCount: 0,
+				backgroundWork: false,
+			},
+		});
 		settleWorkspace("w1");
 		useAppStore.setState({ workspaceSettleAttentionSupported: false });
 		settleWorkspace("w1");
 		expect(requests).toEqual([
-			["workspace.settle", { id: "w1", observedUnread: { s1: "A" } }, undefined],
-			["workspace.settle", { id: "w1", observedUnread: {} }, undefined],
+			[
+				"workspace.settle",
+				{ id: "w1", observedUnread: { s1: "A" }, observedQuestions: {} },
+				undefined,
+			],
+			[
+				"workspace.settle",
+				{
+					id: "w1",
+					observedUnread: {},
+					observedQuestions: { s2: { runId: "r2", interactionId: "tool:q" } },
+				},
+				undefined,
+			],
 			["workspace.settle", { id: "w1" }, undefined],
 		]);
 	} finally {

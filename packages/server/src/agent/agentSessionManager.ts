@@ -45,6 +45,7 @@ import type {
 	TranscriptMessage,
 	WireModel,
 	WireModelAuth,
+	WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import {
 	canMarkCompletionUnread,
@@ -2063,9 +2064,23 @@ export async function markWorkspaceUnread(
 	return null;
 }
 
-interface WorkspaceReadGuard {
-	observedUnread: Readonly<Record<string, string>>;
+interface WorkspaceReadGuard extends WorkspaceSettleObservations {
 	shouldCommit: () => boolean;
+}
+
+function hasUnobservedAttention(
+	{ sessionId, state }: SessionStateRecord,
+	observed: WorkspaceSettleObservations,
+): boolean {
+	if (state.needsInput) {
+		const question = observed.observedQuestions[sessionId];
+		return (
+			question?.interactionId !== state.needsInput.interactionId || question.runId !== state.runId
+		);
+	}
+	return (
+		state.completionUnread && observed.observedUnread[sessionId] !== state.completion?.completionId
+	);
 }
 
 export function markWorkspaceRead(workspace: SessionStateWorkspace): Promise<SessionStateRecord[]>;
@@ -2079,7 +2094,14 @@ export async function markWorkspaceRead(
 ): Promise<SessionStateRecord[] | null> {
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
-	if (guard && !guard.shouldCommit()) return null;
+	if (guard) {
+		if (!guard.shouldCommit()) return null;
+		const unseen = sources.filter(({ record }) => hasUnobservedAttention(record, guard));
+		if (unseen.length > 0) {
+			for (const { record } of unseen) publishState(record);
+			return null;
+		}
+	}
 	const unread = sources.flatMap((source) => {
 		const { state } = source.record;
 		return state.completionUnread && state.completion
@@ -2087,15 +2109,6 @@ export async function markWorkspaceRead(
 			: [];
 	});
 	if (unread.length === 0) return [];
-	if (guard) {
-		const unseen = unread.filter(
-			({ source, completionId }) => guard.observedUnread[source.record.sessionId] !== completionId,
-		);
-		if (unseen.length > 0) {
-			for (const { source } of unseen) publishState(source.record);
-			return null;
-		}
-	}
 	const currentReceipts = initializedReceipts();
 	const handledCompletionBySession = { ...currentReceipts.handledCompletionBySession };
 	for (const { source, completionId } of unread) {
