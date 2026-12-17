@@ -2175,7 +2175,8 @@ a project picker, the prompt hero, and the reused
   (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
   Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
   awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
-  draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
+  draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not
+  edits made while waiting. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the

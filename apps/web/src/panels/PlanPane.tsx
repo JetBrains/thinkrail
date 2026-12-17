@@ -617,7 +617,7 @@ function PlanComposer({
 		submitting.current = true;
 		const send = async () => {
 			await onSubmit(text);
-			setDraft("");
+			setDraft((current) => (current === draft ? "" : current));
 		};
 		await send()
 			.catch(() => {})
