@@ -201,7 +201,10 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`,
   while `steer` and `followUp` only enqueue without a remaining drain. Send steers and nudges as prompts.
   Capture `waitForIdle()` at `agent_start`: calling it during the hook resolves immediately, but the
-  earlier wait covers deferred preflight even when no next run starts. **Removal gate:** Pi's public run
+  earlier wait ordinarily covers deferred preflight even when no next run starts. **Known limit:** a hook
+  that finishes manual compaction can resolve that shared idle wait early (`_clearManualCompactionState`),
+  so a pending reload can still race deferred input after the settlement notification. Pi exposes no
+  separate deferred-action drain signal. **Removal gate:** Pi's public run
   state covers the hooks, and delivery starts another turn without the fallback or an idle gap that
   allows a reload. Verify with the held-hook tests in `agentSessionManager.test.ts` and `reloadGate.test.ts`.
 
