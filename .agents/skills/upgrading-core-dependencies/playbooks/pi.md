@@ -16,8 +16,12 @@ upgrade.
 
 - **Root `package.json` → `workspaces.catalog`**: the four packages at one exact version. This is the
   only pin. `check:deps` rejects ranges and drift.
-- **Root `package.json` → `patchedDependencies`**: the `@earendil-works/pi-ai@<version>` key and its
-  `patches/@earendil-works%2Fpi-ai@<version>.patch` file (see *The SSE framing patch*).
+- **Root `package.json` → `patchedDependencies`**: check all three `@earendil-works` keys and
+  versioned files under `patches/`: `pi-ai` (see *The SSE framing patch*), `pi-agent-core` and
+  `pi-coding-agent`. Recheck the last two together against `pi-compatibility.md`: the SDK relies on
+  core's synchronous queue drain. Bun can skip a stale version key without failing installation.
+  After a frozen install, reverse-check each retained patch against its installed package with
+  `git apply --check --reverse` and run the held `turn_start` and `message_start` regressions.
 - Workspace packages and `pi-extensions/*` declare pi as a `"*"` peer and use `catalog:` for dev. Leave
   those as they are.
 
