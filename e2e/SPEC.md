@@ -838,6 +838,15 @@ nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rai
 because the app may reveal a tool itself between the read and the click (Review once the active diff gains
 its first comment, 250 ms after the last click), and the stale click would then hide it again.
 
+Playwright checks a click's hit target only on its first event, so a layout shift between pointerdown and
+pointerup sends the click to a common ancestor and loses it without a retry. In a workspace, Settings →
+Extensions renders its rows from the cached catalog, and the `packages.list` reply then inserts the
+untrusted-project notice above them, moving every row down. A scenario clicks a switch there only after
+the list's loading rows (`skeleton-rows`) are gone. A scripted caret (`setComposerSelection`) in a draft with
+a tagged fence likewise waits for the fence's `data-code-token` decorations. A token publication changes
+decorations, so ProseMirror writes its own selection back over a DOM selection whose `selectionchange` it
+has not read yet; under load the caret then jumps back to where the paste left it.
+
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,
 picker/editor/provider control files, host/restart/binary/desktop ports, and Central fixture artifacts. The

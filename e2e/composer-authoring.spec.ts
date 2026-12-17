@@ -2292,7 +2292,10 @@ test("a bare paragraph input (a virtual keyboard's Enter) acts in lists, code an
 	await expect.poll(() => composerText(input)).toBe("- [ ] one\n- [ ] two\n");
 
 	const code = "```ts\n  const a = 1;\n```";
-	await replaceDraft(input, code, code.indexOf(";") + 1);
+	await input.press("ControlOrMeta+a");
+	await paste(input, code);
+	await expect(input.locator("[data-code-token]").first()).toBeAttached();
+	await setComposerSelection(input, code.indexOf(";") + 1);
 	await bareInput(input, "insertParagraph");
 	await expect.poll(() => copy(input)).toBe("```ts\n  const a = 1;\n  \n```");
 

@@ -150,6 +150,8 @@ async function openSeededChat(
 async function setNextSteps(page: Page, enabled: boolean): Promise<void> {
 	await openSettingsSection(page, "extensions");
 	const toggle = page.getByTestId("extension-toggle-next-steps");
+	await expect(toggle).toBeVisible();
+	await expect(page.getByTestId("settings-extensions").getByTestId("skeleton-rows")).toHaveCount(0);
 	if ((await toggle.getAttribute("aria-checked")) !== String(enabled)) await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
 	await closeSettings(page);
