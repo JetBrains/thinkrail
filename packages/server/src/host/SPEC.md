@@ -283,7 +283,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   Run timing starts at canonical `agent_start`, with local send intent recorded before calling pi (not
   after `ackSend`); unproven provenance stays unknown and retries remain one cycle until `agent_settled`.
   Accepted queued origins survive send resolution until canonical cycle observation; rejected sends do not
-  contribute. Settlement-staged sends detach from the ending cycle immediately. The host binds the original
+  contribute. Staged sends, including `todo.requestFix` custom messages held through Interrupt or
+  settlement, detach from the ending cycle immediately. Drop or rejection discards their intent. The host binds the original
   grant and origin only at Pi claim, never by reading consent anew at delivery. A native keeper can
   start a later cycle after an Interrupt timeout or handled replacement. Restaging uses that message's
   original grant, not the edit's, and removal discards only the removed message's intent. If a custom turn is still

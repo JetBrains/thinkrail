@@ -661,8 +661,8 @@ function fireTodoFixPrompt(
 ): void {
 	const findingIds = findings.map((c) => c.id);
 	void ackSend(
-		runObservation.send(p.sessionId, "internal", () =>
-			sendReviewFixToSession(p.sessionId, pkg, details),
+		runObservation.send(p.sessionId, "internal", (stage) =>
+			sendReviewFixToSession(p.sessionId, pkg, details, { stage }),
 		),
 	)
 		.then(

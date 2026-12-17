@@ -525,7 +525,7 @@ re-opened transcripts provider-valid.
     slash command leaves the queue immediately before handler dispatch, never after side effects have
     begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
     only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
-    An optional host `StageInput` callback on prompt, steer, follow-up and nudge returns opaque scope,
+    An optional host `StageInput` callback on prompt, steer, follow-up, nudge and review fixes returns opaque scope,
     claim and finish hooks. Scope surrounds Pi preparation (including early dialog preparation) and
     submission; claim distinguishes command dispatch from message admission. Before the first observed
     preparation install a session-level wrapper for Pi's fire-and-forget

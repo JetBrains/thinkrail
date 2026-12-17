@@ -210,6 +210,8 @@ type StagedMessage = SettlementInput | { kind: "host"; host: PendingHostMessage 
 
 interface PendingHostMessage {
 	id: number;
+	stageInput?: StageInput | undefined;
+	observation?: ReturnType<StageInput>;
 	handoff?: ReturnType<typeof Promise.withResolvers<void>>;
 	readonly customType: string;
 	readonly content: string;
@@ -2976,8 +2978,9 @@ export async function sendReviewFixToSession(
 	sessionId: string,
 	content: string,
 	details: ReviewFixDetails,
+	options: SendOptions = {},
 ): Promise<void> {
-	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details);
+	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details, options);
 }
 
 /** A host-authored custom message the agent answers: a card in the transcript, queued behind a running turn, never a steer. */
@@ -2986,7 +2989,7 @@ export async function sendHostMessageToSession(
 	customType: string,
 	content: string,
 	details: unknown,
-	options: { onDropped?: () => void } = {},
+	options: SendOptions & { onDropped?: () => void } = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const release = admitPreflight(entry);
@@ -2996,12 +2999,14 @@ export async function sendHostMessageToSession(
 		content,
 		details,
 		onDropped: options.onDropped,
+		stageInput: options.stage,
 		queued: false,
 	};
 	entry.hostMessages.push(message);
 	try {
 		if (
 			entry.interruptPending ||
+			(options.stage && settlingRun(entry)) ||
 			entry.settlementInputs.some(
 				(input) =>
 					input.kind === "host" ||
@@ -3009,7 +3014,7 @@ export async function sendHostMessageToSession(
 			)
 		) {
 			message.handoff = Promise.withResolvers<void>();
-			entry.settlementInputs.push({ kind: "host", host: message });
+			entry.settlementInputs.push(stageHostMessage(message));
 			await message.handoff.promise;
 			return;
 		}
@@ -3029,17 +3034,32 @@ export function isHostMessagePending(sessionId: string, details: unknown): boole
 	);
 }
 
-function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
+function stageHostMessage(message: PendingHostMessage): StagedMessage {
+	message.queued = false;
+	if (message.stageInput) message.observation = message.stageInput();
+	return { kind: "host", host: message };
+}
+
+async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
 	message.queued = entry.session.isStreaming;
-	return entry.session.sendCustomMessage(
-		{
-			customType: message.customType,
-			content: message.content,
-			display: true,
-			details: message.details,
-		},
-		{ deliverAs: "followUp", triggerTurn: true },
-	);
+	const observation = message.observation;
+	delete message.observation;
+	observation?.claim(false);
+	try {
+		await entry.session.sendCustomMessage(
+			{
+				customType: message.customType,
+				content: message.content,
+				display: true,
+				details: message.details,
+			},
+			{ deliverAs: "followUp", triggerTurn: true },
+		);
+	} catch (error) {
+		observation?.finish(false);
+		throw error;
+	}
+	observation?.finish(message.queued);
 }
 
 function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
@@ -3048,6 +3068,7 @@ function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
 
 function dropHostMessage(entry: Entry, message: PendingHostMessage): void {
 	forgetHostMessage(entry, message);
+	message.observation?.finish(false);
 	message.handoff?.reject(new Error("The queued host message was cancelled before delivery"));
 	message.onDropped?.();
 }
@@ -3197,10 +3218,8 @@ async function requeueKeepers(
 	for (const message of content.steering) submit("steering", message);
 	for (const item of followUps) {
 		if ("message" in item) submit("followUp", item.message);
-		else if (stageHost) {
-			item.host.queued = false;
-			batch.push({ kind: "host", host: item.host });
-		} else requeueHostMessage(entry, item.host);
+		else if (stageHost) batch.push(stageHostMessage(item.host));
+		else requeueHostMessage(entry, item.host);
 	}
 	if (batch.length) {
 		entry.settlementInputs.splice(insertAt, 0, ...batch);

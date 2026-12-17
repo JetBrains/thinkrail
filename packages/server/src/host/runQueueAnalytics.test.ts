@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { TodoStore } from "pi-todos/core";
 import {
 	configurePiRuntime,
 	createSession,
@@ -348,6 +349,71 @@ test.each([
 				.map((e) => e.properties.origin);
 			if (scenario === "stable") expect(origins).toEqual(["internal", "mixed", "user", "user"]);
 			else expect(origins).toEqual(scenario === "removed" ? ["user", "user"] : []);
+		} finally {
+			finish.resolve();
+			await turn.catch(() => {});
+		}
+	},
+);
+
+test.each(["pre-grant", "stable", "regrant", "stop"])(
+	"a review fix during Interrupt keeps its own grant: %s",
+	async (scenario) => {
+		const extensions = join(directory, "pi", "extensions");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(
+			join(extensions, "ignore.ts"),
+			`export default function(pi) {
+		pi.on("input", e => e.text === "ignore" ? {action:"handled"} : undefined);
+	}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(
+			scenario === "stable" || scenario === "regrant",
+		);
+		const todo = new TodoStore(directory, sessionId).add({
+			title: "review",
+			artifacts: [{ kind: "commit", sha: "sha1", label: "a" }],
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		provider.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+		]);
+		const turn = runObservation.send(sessionId, "user", () => promptSession(sessionId, "start"));
+		try {
+			await started.promise;
+			const abort = handleRequest("session.abort", { sessionId }, context);
+			await handleRequest(
+				"todo.requestFix",
+				{ workspaceId: "workspace", sessionId, id: todo.id, feedback: "please fix" },
+				context,
+			);
+			finish.resolve();
+			await abort;
+			await turn;
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			if (scenario === "stop")
+				await handleRequest("session.abort", { sessionId, restoreQueue: true }, context);
+			await handleRequest(
+				"session.prompt",
+				{ sessionId, text: scenario === "stop" ? "fresh" : "ignore" },
+				context,
+			);
+			while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
+				await Bun.sleep(5);
+			await shutdownAnalytics();
+			const origins = events
+				.filter((e) => e.event.startsWith("agent_run_"))
+				.map((e) => e.properties.origin);
+			if (scenario === "stable") expect(origins).toEqual(["user", "user", "internal", "internal"]);
+			else if (scenario === "stop") expect(origins).toEqual(["user", "user"]);
+			else expect(origins).toEqual(scenario === "regrant" ? ["user"] : []);
 		} finally {
 			finish.resolve();
 			await turn.catch(() => {});
