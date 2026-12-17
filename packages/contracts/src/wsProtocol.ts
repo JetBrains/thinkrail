@@ -45,6 +45,7 @@ import type {
 	McpServerLog,
 	McpServerScope,
 	McpStatusSnapshot,
+	MentionAgent,
 	MergeMethod,
 	MergePrResult,
 	OpenBranchReview,
@@ -89,6 +90,8 @@ import type {
 	SpecGraphSnapshot,
 	SubagentCatalogEntry,
 	SubagentCompletionDetails,
+	SubagentMention,
+	SubagentMentionDetails,
 	SubagentOverride,
 	SurveyInvitationResponse,
 	SurveySubmitParams,
@@ -610,6 +613,7 @@ export const WS_METHODS = {
 	sessionActivityList: "session.activityList",
 	sessionGetMessages: "session.getMessages",
 	subagentList: "subagent.list",
+	subagentMentionCatalog: "subagent.mentionCatalog",
 	subagentSetEnabled: "subagent.setEnabled",
 	subagentGetTranscript: "subagent.getTranscript",
 	sessionResources: "session.resources",
@@ -785,6 +789,35 @@ export function isSubagentCompletionMessage(
 	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
 	if (m.role !== "custom" || m.customType !== SUBAGENT_COMPLETION_CUSTOM_TYPE) return false;
 	return isDelegationRunDetails(m.details);
+}
+
+export const SUBAGENT_MENTION_CUSTOM_TYPE = "subagent-mention";
+
+export interface SubagentMentionMessage extends WireCustomMessage<SubagentMentionDetails> {
+	customType: typeof SUBAGENT_MENTION_CUSTOM_TYPE;
+	details: SubagentMentionDetails;
+}
+
+export function isSubagentMentionMessage(message: unknown): message is SubagentMentionMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== SUBAGENT_MENTION_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<SubagentMentionDetails> | undefined;
+	return (
+		typeof details?.text === "string" &&
+		Array.isArray(details.mentions) &&
+		details.mentions.every(
+			(mention) =>
+				typeof mention?.name === "string" &&
+				typeof mention.token === "string" &&
+				(mention.system === "thinkrail" || mention.system === "pi"),
+		)
+	);
+}
+
+/** pi may append image-resize hints to a sent text, so a record matches its message by prefix. */
+export function isMentionRecordFor(messageText: string, details: SubagentMentionDetails): boolean {
+	return messageText === details.text || messageText.startsWith(`${details.text}\n\n`);
 }
 
 export const TODO_REVIEW_FIX_CUSTOM_TYPE = "todo-review-fix";
@@ -1433,15 +1466,30 @@ export interface WsMethodMap {
 		result: { sessionId: string; model: WireModel | null; thinkingLevel: ThinkingLevel };
 	};
 	"session.prompt": {
-		params: { sessionId: string; text: string; images?: ImageContent[] };
+		params: {
+			sessionId: string;
+			text: string;
+			images?: ImageContent[];
+			mentions?: SubagentMention[];
+		};
 		result: Ack;
 	};
 	"session.steer": {
-		params: { sessionId: string; text: string; images?: ImageContent[] };
+		params: {
+			sessionId: string;
+			text: string;
+			images?: ImageContent[];
+			mentions?: SubagentMention[];
+		};
 		result: Ack;
 	};
 	"session.followUp": {
-		params: { sessionId: string; text: string; images?: ImageContent[] };
+		params: {
+			sessionId: string;
+			text: string;
+			images?: ImageContent[];
+			mentions?: SubagentMention[];
+		};
 		result: Ack;
 	};
 	"session.clearQueue": {
@@ -1531,6 +1579,10 @@ export interface WsMethodMap {
 	"subagent.list": {
 		params: { workspaceId?: string };
 		result: SubagentCatalogEntry[];
+	};
+	"subagent.mentionCatalog": {
+		params: { sessionId: string };
+		result: MentionAgent[];
 	};
 	"subagent.getTranscript": {
 		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
@@ -1861,6 +1913,7 @@ export type WsErrorCode =
 	| "EXTENSION_DISABLED"
 	| "UNKNOWN_EXTENSION_QUERY"
 	| "SPEECH_MODEL_ALIAS_FAILED"
+	| "PI_SUBAGENTS_DISCOVERY_FAILED"
 	| SpeechErrorCode;
 
 export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };

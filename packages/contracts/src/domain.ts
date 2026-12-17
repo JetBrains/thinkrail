@@ -1651,6 +1651,26 @@ export interface SubagentCatalogEntry {
 	thinking?: ThinkingLevel;
 }
 
+/** Which subagent system runs a tagged agent: ThinkRail's built-in `Agent` tool or the npm `pi-subagents` `subagent` tool. */
+export type SubagentSystem = "thinkrail" | "pi";
+
+export interface SubagentMention {
+	name: string;
+	system: SubagentSystem;
+}
+
+/** One taggable agent in a session: `token` is what follows `@` (`name`, or `pi/name` / `thinkrail/name` when two definitions share it). */
+export interface MentionAgent extends SubagentMention {
+	token: string;
+	summary: string;
+	description: string;
+}
+
+export interface SubagentMentionDetails {
+	text: string;
+	mentions: (SubagentMention & { token: string })[];
+}
+
 export interface AppConfig extends ThemePreference {
 	analyticsEnabled: boolean;
 	analyticsConsentConfirmed: boolean;
