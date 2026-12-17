@@ -1822,7 +1822,9 @@ place among the kept follow-ups. During an Interrupt handoff the replacement is 
 merge host and user follow-ups by their original ids before staging. New host follow-ups during the
 handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
 admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
-if no replacement arrives Pi may start the turn as for any fresh idle send. Host entries stay out of
+if no replacement arrives Pi may start the turn as for any fresh idle send. Before that idle fallback,
+restore the older native backlog ahead of staged sends. New arrivals cannot bypass earlier messages
+still being admitted after the replacement starts. Host entries stay out of
 composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
 and calls the sender's `onDropped`. Like a text keeper, a host message pi already took

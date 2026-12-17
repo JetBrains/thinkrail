@@ -2736,6 +2736,16 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const index = firstEligible();
 			const next = entry.settlementInputs[index];
 			if (!next) break;
+			if (
+				!entry.session.isStreaming &&
+				(next.kind === "host" || !next.interrupt) &&
+				(entry.session.pendingMessageCount ||
+					entry.hostMessages.some((message) => message.queued)) &&
+				hasWaitingHostSend(entry)
+			) {
+				await requeueKeepers(entry, drainEntryQueue(entry, false, false));
+				continue;
+			}
 			if (next.kind === "host") {
 				entry.settlementInputs.splice(index, 1);
 				requeueHostMessage(entry, next.host);
@@ -2959,7 +2969,9 @@ export async function sendHostMessageToSession(
 		if (
 			entry.interruptPending ||
 			entry.settlementInputs.some(
-				(input) => input.kind !== "host" && input.interrupt && input.stage !== "rejected",
+				(input) =>
+					input.kind === "host" ||
+					(input.stage !== "rejected" && (input.interrupt || entry.deliveringInputs)),
 			)
 		) {
 			message.handoff = Promise.withResolvers<void>();
@@ -3078,6 +3090,10 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	return { content, followUpIds, hostMessages };
 }
 
+function hasWaitingHostSend(entry: Entry): boolean {
+	return entry.hostMessages.some((message) => message.handoff !== undefined);
+}
+
 function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 	if (message.handoff) {
 		const { resolve } = message.handoff;
@@ -3086,7 +3102,7 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 		resolve(deliverHostMessage(entry, message));
 		return;
 	}
-	if (!entry.session.isStreaming) {
+	if (!entry.session.isStreaming && !hasWaitingHostSend(entry)) {
 		dropHostMessage(entry, message);
 		return;
 	}
@@ -3113,7 +3129,12 @@ async function requeueKeepers(
 		(input) => input.kind === "host" || !input.interrupt,
 	);
 	const insertAt = firstOrdinary < 0 ? entry.settlementInputs.length : firstOrdinary;
-	const stageHost = stage && (entry.session.isStreaming || entry.interruptPending || insertAt > 0);
+	const stageHost =
+		stage &&
+		(entry.session.isStreaming ||
+			entry.interruptPending ||
+			insertAt > 0 ||
+			hasWaitingHostSend(entry));
 	const batch: StagedMessage[] = [];
 	const admissions: Promise<void>[] = [];
 	const submit = (kind: QueueLane, content: QueuedMessageContent) => {

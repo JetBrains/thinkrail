@@ -3606,7 +3606,7 @@ test("removing a queued message while a question is live re-queues the rest with
 	}
 });
 
-test.each(["deliver", "Stop", "without edit"])(
+test.each(["deliver", "Stop", "without edit", "missing replacement", "late admission"])(
 	"Interrupt keeps existing and incoming host follow-ups in position: %s",
 	async (outcome) => {
 		const cwd = tmpCwd("trpi-interrupt-host-");
@@ -3621,13 +3621,28 @@ test.each(["deliver", "Stop", "without edit"])(
 		const details = { marker: "kept" };
 		const later = { marker: "late" };
 		const drops: string[] = [];
+		const edit = outcome === "deliver" || outcome === "Stop";
+		const preparing = Promise.withResolvers<void>();
+		const allow = Promise.withResolvers<void>();
+		const original = AgentSession.prototype.prompt;
+		const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+			this: AgentSession,
+			text,
+			options,
+		) {
+			if (outcome === "late admission" && text === "USER_LATE") {
+				preparing.resolve();
+				await allow.promise;
+			}
+			return original.call(this, text, options);
+		});
 		fauxA.setResponses([
 			async () => {
 				started.resolve();
 				await finish.promise;
 				return fauxAssistantMessage("FIRST");
 			},
-			...Array.from({ length: 6 }, () => fauxAssistantMessage("NEXT")),
+			...Array.from({ length: 7 }, () => fauxAssistantMessage("NEXT")),
 		]);
 		const turn = promptSession(sessionId, "start");
 		try {
@@ -3636,10 +3651,10 @@ test.each(["deliver", "Stop", "without edit"])(
 			await sendHostMessageToSession(sessionId, "test-host", "HOST_KEPT", details, {
 				onDropped: () => drops.push("kept"),
 			});
-			if (outcome !== "without edit") await followUpSession(sessionId, "USER_REMOVE");
+			if (edit) await followUpSession(sessionId, "USER_REMOVE");
 			await followUpSession(sessionId, "USER_AFTER");
 			const aborting = abortSession(sessionId);
-			if (outcome !== "without edit") {
+			if (edit) {
 				const edited = await removeQueuedSession(sessionId, "followUp", 1);
 				expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
 			}
@@ -3665,27 +3680,36 @@ test.each(["deliver", "Stop", "without edit"])(
 				expect(drops).toEqual(["kept", "late"]);
 				expect(await result).toBe("dropped");
 			} else {
-				await promptSession(sessionId, "REPLACEMENT");
+				if (outcome !== "missing replacement") await promptSession(sessionId, "REPLACEMENT");
+				if (outcome === "late admission") {
+					await preparing.promise;
+					const last = sendHostMessageToSession(sessionId, "test-host", "HOST_LAST", {});
+					allow.resolve();
+					await last;
+				}
+				expect(await result).toBe("sent");
 				await waitForNextSettlement(sessionId);
 				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
-				expect(
+				const order: string[] =
 					JSON.stringify(messages).match(
-						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE|USER_LATE|HOST_LATE/g,
-					),
-				).toEqual([
-					"REPLACEMENT",
+						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE|USER_LATE|HOST_LATE|HOST_LAST/g,
+					) ?? [];
+				expect(order).toEqual([
+					...(outcome === "missing replacement" ? [] : ["REPLACEMENT"]),
 					"USER_BEFORE",
 					"HOST_KEPT",
 					"USER_AFTER",
 					"USER_LATE",
 					"HOST_LATE",
+					...(outcome === "late admission" ? ["HOST_LAST"] : []),
 				]);
 				expect(drops).toEqual([]);
-				expect(await result).toBe("sent");
 			}
 			expect(isHostMessagePending(sessionId, details)).toBe(false);
 			expect(isHostMessagePending(sessionId, later)).toBe(false);
 		} finally {
+			probe.mockRestore();
+			allow.resolve();
 			finish.resolve();
 			await turn.catch(() => {});
 			await removeSession(sessionId);
