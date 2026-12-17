@@ -540,9 +540,9 @@ re-opened transcripts provider-valid.
     after asynchronous transforms. Carry it across native requeues and staged fallback by item identity,
     never by text. Extension user messages use the same queue callback. Streaming custom messages
     bypass the editable lanes. Mirror each extension admission by its Pi message object until
-    `message_start`. Retire consumed extension and host messages synchronously before Pi awaits
-    extension hooks: an edit or Stop during a hook must neither replay nor roll back a delivered
-    message. Public event order stays unchanged. Internal drains merge the full payload and original intent by lane and admission
+    core drains the lane. Retire the entire consumed batch (including user and host messages)
+    synchronously before turn preparation: an edit or Stop during a hook must neither replay nor
+    roll back a consumed message. Internal drains merge the full payload and original intent by lane and admission
     order alongside user and host keepers. A leading extension keeper can start the fallback turn.
     Stop and explicit queue clearing cancel extension keepers without exposing them to the composer.
     Host-authored messages use a per-send callback instead, never entering both mirrors.
@@ -691,6 +691,8 @@ re-opened transcripts provider-valid.
     recoverable chat deletion, workspace archive, polite shutdown and emergency disposal. Pi's
     `abort()` only signals the current core run and waits for session idle; post-run handling can continue
     queued input with a fresh abort controller, so abort alone can restart work and strand disposal.
+    While Stop waits for an accepted answer, stage new arrivals until the second drain. Otherwise
+    Pi can consume steering between persistence and resumption of Stop, losing restorable content.
     Removal/archive/deletion reuse Stop's entry-based drain and bounded accepted-answer grace, draining
     again immediately before abort to discard input queued during that grace. Public commands retain their
     deletion guard; captured-entry teardown bypasses it so archive still settles tombstoned parents.
@@ -1840,7 +1842,7 @@ binding, which also keeps delegation children out. `clampHandoffSummary` bounds 
 `CHAT_HANDOFF_SUMMARY_MAX_LENGTH`. `sendHostMessageToSession(sessionId, customType, content, details)` is
 the one way the host authors a message the agent answers: a `display: true` custom message delivered as a
 follow-up with `triggerTurn`, queued behind a running turn and never a steer — the review-fix request
-rides it too. Until pi delivers it (its `message_start`, matched by the `details` object pi carries through)
+rides it too. Until Pi takes it (queue drain by object identity, or `message_start` by `details` for direct delivery)
 the entry keeps it as pending, and `isHostMessagePending(sessionId, details)` says so. Pi's `clearQueue()`
 also drops a queued custom message, which no text lane shows, so a queue edit (`removeQueuedSession`) or
 a drain into the composer (`clearQueueSession`) queues every pending one again while the run lasts — a
@@ -1854,7 +1856,7 @@ admitted edit keepers, they retain their original delivery promise for `ackSend`
 if no replacement arrives Pi may start the turn as for any fresh idle send. Before any ordinary idle
 fallback (user or host), restore the older native backlog ahead of staged sends. Only a replacement
 prompt has priority over that prefix. Keep host arrivals behind the active admission
-until it finishes, including the gap after claim. A parked delivery that rejects before `message_start`
+until it finishes, including the gap after claim. A parked delivery that rejects before Pi takes it
 notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
 before the Interrupt grace period. Review-fix callers pass their compensation callback through
 `sendReviewFixToSession` and also handle early `ackSend` rejection. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other

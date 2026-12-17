@@ -241,7 +241,7 @@ interface PendingHostMessage {
 	readonly content: string;
 	readonly details: unknown;
 	readonly onDropped: (() => void) | undefined;
-	queued: boolean;
+	queued?: QueuedExtension["message"];
 }
 
 interface Entry {
@@ -263,6 +263,7 @@ interface Entry {
 	bindExtensionSend?: NonNullable<AgentSession["bindExtensionSend"]>;
 	queueExtension?: () => StageInput | undefined;
 	queuedExtensions: QueuedExtension[];
+	stopsAwaitingAnswer: number;
 	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
@@ -760,7 +761,12 @@ function eligibleForDelivery(input: StagedMessage): boolean {
 }
 
 function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
-	if (entry.interruptPending || (lane === "host" && entry.deliveringInputs)) return true;
+	if (
+		entry.stopsAwaitingAnswer ||
+		entry.interruptPending ||
+		(lane === "host" && entry.deliveringInputs)
+	)
+		return true;
 	return entry.settlementInputs.some((input) => {
 		if (!eligibleForDelivery(input)) return false;
 		if (lane === "host") return true;
@@ -1449,6 +1455,7 @@ async function prepareSessionEntry(
 		activeRunIdle: null,
 		settlementInputs: [],
 		deliveringInputs: false,
+		stopsAwaitingAnswer: 0,
 		interruptPending: null,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
@@ -1507,8 +1514,8 @@ async function prepareSessionEntry(
 	};
 	session.onCustomMessageStart = (started) => {
 		entry.queuedExtensions = entry.queuedExtensions.filter((item) => item.message !== started);
-		entry.hostMessages = entry.hostMessages.filter(
-			(message) => message.details !== started.details,
+		entry.hostMessages = entry.hostMessages.filter((message) =>
+			message.queued ? message.queued !== started : message.details !== started.details,
 		);
 	};
 	preparingEntries.set(sessionId, entry);
@@ -2842,6 +2849,7 @@ async function deferSettlementInput(
 function settlementInputBlocked(entry: Entry): boolean {
 	return (
 		hasDeletionTombstone(entry.session.sessionId) ||
+		entry.stopsAwaitingAnswer > 0 ||
 		!!entry.interruptPending ||
 		!!settlingRun(entry) ||
 		entry.manualCompactionInProgress ||
@@ -3115,7 +3123,6 @@ export async function sendHostMessageToSession(
 		details,
 		onDropped: options.onDropped,
 		stageInput: options.stage,
-		queued: false,
 	};
 	entry.hostMessages.push(message);
 	try {
@@ -3142,13 +3149,13 @@ export function isHostMessagePending(sessionId: string, details: unknown): boole
 }
 
 function stageHostMessage(message: PendingHostMessage): StagedMessage {
-	message.queued = false;
+	delete message.queued;
 	if (message.stageInput) message.observation ??= message.stageInput();
 	return { kind: "host", host: message };
 }
 
 async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
-	message.queued = false;
+	delete message.queued;
 	const observation = message.observation;
 	delete message.observation;
 	observation?.claim(false);
@@ -3161,15 +3168,15 @@ async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Pr
 				details: message.details,
 			},
 			{ deliverAs: "followUp", triggerTurn: true },
-			() => {
-				message.queued = true;
+			(_lane, queued) => {
+				message.queued = queued;
 			},
 		);
 	} catch (error) {
 		observation?.finish(false);
 		throw error;
 	}
-	observation?.finish(message.queued);
+	observation?.finish(message.queued !== undefined);
 }
 
 function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
@@ -3488,7 +3495,13 @@ async function abortEntry(
 	const includeHeld = !hasDeletionTombstone(entry.session.sessionId);
 	let restoredQueue = restoreQueue ? clearEntryQueue(entry, includeHeld) : undefined;
 	const acceptedResult = entry.toolResponseWaiters.prepareAbort();
-	await waitForAcceptedAnswerGrace(acceptedResult, acceptedAnswerGraceMs);
+	const holdInputs = restoreQueue && acceptedResult !== null;
+	if (holdInputs) entry.stopsAwaitingAnswer++;
+	try {
+		await waitForAcceptedAnswerGrace(acceptedResult, acceptedAnswerGraceMs);
+	} finally {
+		if (holdInputs) entry.stopsAwaitingAnswer--;
+	}
 	if (sessions.get(entry.session.sessionId) !== entry) return restoredQueue;
 	if (restoredQueue) {
 		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry, includeHeld));

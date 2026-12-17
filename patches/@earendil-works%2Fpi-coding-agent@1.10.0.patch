@@ -58,7 +58,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..908079e8281bbb82af4d4bdd9320954f
      /**
       * Append custom messages queued while the agent was running.
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df8489c88da83 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..da9b462f3b47d0748707243a90e3b615509e6b0e 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -69,15 +69,35 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
      /** Messages queued to be included with the next user prompt as context ("asides"). */
      _pendingNextTurnMessages = [];
      /** Context-only custom messages queued during a run, flushed once the current turn's tool results are in. */
-@@ -798,25 +799,19 @@ export class AgentSession {
+@@ -218,6 +219,19 @@ export class AgentSession {
+     _runSystemPromptOptions;
+     constructor(config) {
+         this.agent = config.agent;
++        this.agent.onQueueDrain = (messages) => {
++            let changed = false;
++            for (const message of messages) {
++                if (message.role === "custom") this.onCustomMessageStart?.(message);
++                const lane = this._queuedMessageLanes.get(message);
++                this._queuedMessageLanes.delete(message);
++                if (lane === this._steeringMessages || lane === this._followUpMessages) {
++                    lane.shift();
++                    changed = true;
++                }
++            }
++            if (changed) this._emitQueueUpdate();
++        };
+         this.sessionManager = config.sessionManager;
+         this.settingsManager = config.settingsManager;
+         this._scopedModels = config.scopedModels ?? [];
+@@ -798,25 +812,11 @@ export class AgentSession {
                  this._nestedToolCalls.clear();
              }
          }
+-        // When a user message starts, check if it's from either queue and remove it BEFORE emitting
+-        // This ensures the UI sees the updated queue state
 +        if (event.type === "message_start" && event.message.role === "custom") {
 +            this.onCustomMessageStart?.(event.message);
 +        }
-         // When a user message starts, check if it's from either queue and remove it BEFORE emitting
-         // This ensures the UI sees the updated queue state
          if (event.type === "message_start" && event.message.role === "user") {
              this._overflowRecoveryAttempted = false;
 -            const messageText = contentText(event.message.content, "");
@@ -85,12 +105,8 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
 -            const steeringIndex = this._steeringMessages.indexOf(messageText);
 -            if (steeringIndex !== -1) {
 -                this._steeringMessages.splice(steeringIndex, 1);
-+            const lane = this._queuedMessageLanes.get(event.message);
-+            this._queuedMessageLanes.delete(event.message);
-+            if (lane === this._steeringMessages || lane === this._followUpMessages) {
-+                lane.shift();
-                 this._emitQueueUpdate();
-             }
+-                this._emitQueueUpdate();
+-            }
 -            else {
 -                // Check follow-up queue
 -                const followUpIndex = this._followUpMessages.indexOf(messageText);
@@ -102,7 +118,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              // Normalize queued images at delivery, before events and persistence see the message,
              // so they get the same resize as idle prompts with the current model's limits (#11738).
              if (this._queuedMessagesWithImages.has(event.message)) {
-@@ -1738,15 +1733,17 @@ export class AgentSession {
+@@ -1738,15 +1738,17 @@ export class AgentSession {
       */
      async prompt(text, options) {
          if (this._isEmittingAgentSettled) {
@@ -123,7 +139,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              if (handled) {
                  // Extension command executed, no prompt to send
                  preflightResult?.("handled");
-@@ -1761,7 +1758,7 @@ export class AgentSession {
+@@ -1761,7 +1763,7 @@ export class AgentSession {
          this._promptPreflightCount++;
          let prepared;
          try {
@@ -132,7 +148,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              if (!prepared)
                  return;
              // A prompt sent while a run streams is queued into it, without requiring a model and auth.
-@@ -1782,6 +1779,7 @@ export class AgentSession {
+@@ -1782,6 +1784,7 @@ export class AgentSession {
              await this._queuePrompt(prepared.text, prepared.images, options);
              return;
          }
@@ -140,7 +156,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () => preflightResult?.("started"));
      }
      /**
-@@ -1825,21 +1823,22 @@ export class AgentSession {
+@@ -1825,21 +1828,22 @@ export class AgentSession {
      }
      /** Queue an expanded prompt into the active run by its streamingBehavior; throws without one. */
      async _queuePrompt(text, images, options) {
@@ -166,7 +182,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          // Parse command name and args
          const spaceIndex = text.indexOf(" ");
          const commandName = spaceIndex === -1 ? text.slice(1) : text.slice(1, spaceIndex);
-@@ -1849,6 +1848,7 @@ export class AgentSession {
+@@ -1849,6 +1853,7 @@ export class AgentSession {
              return false;
          // Get command context from extension runner (includes session control methods)
          const ctx = this._extensionRunner.createCommandContext();
@@ -174,7 +190,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          try {
              await command.handler(args, ctx);
              return true;
-@@ -1893,7 +1893,11 @@ export class AgentSession {
+@@ -1893,7 +1898,11 @@ export class AgentSession {
              return text; // Return original on error
          }
      }
@@ -187,7 +203,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          if (text.startsWith("/")) {
              this._throwIfExtensionCommand(text);
          }
-@@ -1903,10 +1907,10 @@ export class AgentSession {
+@@ -1903,10 +1912,10 @@ export class AgentSession {
          let expandedText = this._expandSkillCommand(processedInput.text);
          expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
          if (behavior === "steer") {
@@ -200,7 +216,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          }
          return "queued";
      }
-@@ -1920,7 +1924,7 @@ export class AgentSession {
+@@ -1920,7 +1929,7 @@ export class AgentSession {
       * @throws Error if text is an extension command
       */
      async steer(text, images, options) {
@@ -209,7 +225,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
      }
      /**
       * Queue a follow-up message to be processed after the agent finishes.
-@@ -1931,12 +1935,13 @@ export class AgentSession {
+@@ -1931,12 +1940,13 @@ export class AgentSession {
       * @throws Error if text is an extension command
       */
      async followUp(text, images, options) {
@@ -225,7 +241,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          this._steeringMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];
-@@ -1946,12 +1951,14 @@ export class AgentSession {
+@@ -1946,12 +1956,14 @@ export class AgentSession {
          const message = { role: "user", content, timestamp: Date.now() };
          if (images?.length)
              this._queuedMessagesWithImages.add(message);
@@ -241,7 +257,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          this._followUpMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];
-@@ -1961,6 +1968,7 @@ export class AgentSession {
+@@ -1961,6 +1973,7 @@ export class AgentSession {
          const message = { role: "user", content, timestamp: Date.now() };
          if (images?.length)
              this._queuedMessagesWithImages.add(message);
@@ -249,7 +265,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          this.agent.followUp(message);
      }
      /** Replace a queued user message's images in place with normalized ones, appending hints to its text. */
-@@ -2003,7 +2011,7 @@ export class AgentSession {
+@@ -2003,7 +2016,7 @@ export class AgentSession {
       * @param options.triggerTurn If true and not streaming, triggers a new LLM turn
       * @param options.deliverAs Delivery mode: "steer", "followUp", or "nextTurn"
       */
@@ -258,7 +274,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
          const appMessage = {
              role: "custom",
              customType: message.customType,
-@@ -2017,6 +2025,7 @@ export class AgentSession {
+@@ -2017,6 +2030,7 @@ export class AgentSession {
              this._pendingNextTurnMessages.push(appMessage);
          }
          else if (this.isStreaming && options?.triggerTurn !== false) {
@@ -266,7 +282,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              if (options?.deliverAs === "followUp") {
                  this.agent.followUp(appMessage);
              }
-@@ -2026,9 +2035,11 @@ export class AgentSession {
+@@ -2026,9 +2040,11 @@ export class AgentSession {
          }
          else if (options?.triggerTurn) {
              if (this._isEmittingAgentSettled) {
@@ -279,7 +295,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              await this._startRun({ messageType: "custom", message: appMessage });
          }
          else if (this.isStreaming) {
-@@ -2094,6 +2105,7 @@ export class AgentSession {
+@@ -2094,6 +2110,7 @@ export class AgentSession {
          await this.prompt(text, {
              expandPromptTemplates: options?.expandPromptTemplates ?? false,
              streamingBehavior: options?.deliverAs,
@@ -287,7 +303,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
              images,
              source: "extension",
          });
-@@ -2918,9 +2930,10 @@ export class AgentSession {
+@@ -2918,9 +2935,10 @@ export class AgentSession {
              }));
              return [...extensionCommands, ...templates, ...skills];
          };
@@ -299,7 +315,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..a39235e40165f980380ee231b25df848
                      runner.emitError({
                          extensionPath: "<runtime>",
                          event: "send_message",
-@@ -2929,7 +2942,7 @@ export class AgentSession {
+@@ -2929,7 +2947,7 @@ export class AgentSession {
                  });
              },
              sendUserMessage: (content, options) => {
