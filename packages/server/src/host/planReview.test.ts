@@ -17,6 +17,7 @@ import {
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	promptSession,
 	setRequestReviewHandler,
 	setSessionManagerFactory,
 	setSessionPublisher,
@@ -223,6 +224,50 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 	expect(comments[0]?.status).toBe("sent");
 	expect(comments[0]?.body).toContain("loop bound is wrong");
 });
+
+test.each(["manual", "automatic"])(
+	"a queued %s fix counts each finding once across drain and message_start",
+	async (sender) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const ref = { workspaceId: WS, sessionId, id };
+		if (sender === "manual") {
+			updateConfig({ reviewAutoFix: false });
+			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await settle(sessionId, id);
+			todos.dropTodoReviewVerdict(ref);
+		}
+		const finish = recordHostSend(true);
+		const running = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		faux.setResponses([
+			async () => {
+				running.resolve();
+				await release.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await running.promise;
+			if (sender === "manual")
+				await handleRequest(
+					"todo.requestFix",
+					{ ...ref, feedback: "please fix" },
+					{ clientKey: "test" },
+				);
+			else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await settle(sessionId, id);
+			while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		} finally {
+			release.resolve();
+			await turn;
+			expect((await finish()).sent).toBe(1);
+		}
+	},
+);
 
 test.each(["stable", "pre-grant", "regrant"])(
 	"automatic fix retains submission consent through Interrupt: %s",
