@@ -182,7 +182,7 @@ export class RunObservation {
 				claim: (command) => {
 					const active = this.activeSessions.has(sessionId);
 					const scope = this.stagedSend.getStore();
-					if ((!command || active) && scope?.intent === intent) delete scope.intent;
+					if (!command && scope?.intent === intent) delete scope.intent;
 					if (!active) {
 						if (!command) {
 							unregister = this.register(sessionId, intent);

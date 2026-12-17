@@ -240,6 +240,80 @@ test.each([
 });
 
 test.each([
+	["user", "pre-grant"],
+	["custom", "pre-grant"],
+	["user", "stable"],
+	["custom", "stable"],
+	["user", "regrant"],
+	["custom", "regrant"],
+] as const)(
+	"a staged command that waits for a different run to finish keeps its grant: %s %s",
+	async (kind, consent) => {
+		const extensions = join(directory, "pi", "extensions");
+		const hold = join(directory, "hold");
+		const settling = join(directory, "settling");
+		const running = join(directory, "running");
+		const dispatched = join(directory, "dispatched");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(hold, "");
+		writeFileSync(
+			join(extensions, "later.ts"),
+			`import {existsSync, writeFileSync} from "node:fs";
+		export default function(pi) {
+			const tick = () => new Promise(resolve=>setTimeout(resolve,5));
+			pi.on("agent_settled", async () => {
+				writeFileSync(${JSON.stringify(settling)}, "");
+				while(existsSync(${JSON.stringify(hold)})) await tick();
+			});
+			pi.on("input", async e => {
+				if(e.text !== "wait") return;
+				while(!existsSync(${JSON.stringify(running)})) await tick();
+				return {action:"handled"};
+			});
+			pi.registerCommand("later", {handler: async (args,ctx) => {
+				writeFileSync(${JSON.stringify(dispatched)}, "");
+				while(!ctx.isIdle()) await tick();
+				if(args === "user") pi.sendUserMessage("later");
+				else pi.sendMessage({customType:"note",content:"later",display:true},{triggerTurn:true});
+			}});
+		}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(consent !== "pre-grant");
+		provider.appendResponses([
+			async () => {
+				writeFileSync(running, "");
+				while (!existsSync(dispatched)) await Bun.sleep(5);
+				return fauxAssistantMessage("second");
+			},
+			fauxAssistantMessage("third"),
+		]);
+		const first = runObservation.send(sessionId, "internal", () =>
+			promptSession(sessionId, "first"),
+		);
+		try {
+			while (!existsSync(settling)) await Bun.sleep(5);
+			await handleRequest("session.followUp", { sessionId, text: "second" }, context);
+			await handleRequest("session.steer", { sessionId, text: "wait" }, context);
+			await handleRequest("session.steer", { sessionId, text: `/later ${kind}` }, context);
+			if (consent === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+		} finally {
+			rmSync(hold, { force: true });
+			await first;
+		}
+		while (provider.state.callCount < 3 || hasActivelyWorkingSession("workspace"))
+			await Bun.sleep(5);
+		await shutdownAnalytics();
+		const origins = events
+			.filter((e) => e.event.startsWith("agent_run_"))
+			.map((e) => e.properties.origin);
+		if (consent === "stable")
+			expect(origins).toEqual(["internal", "internal", "user", "user", "user", "user"]);
+		else expect(origins).toEqual(consent === "regrant" ? ["internal"] : []);
+	},
+);
+
+test.each([
 	"custom",
 	"user",
 	"stable",
