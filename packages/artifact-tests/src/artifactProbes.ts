@@ -494,6 +494,8 @@ const QUERY_PROBES: Readonly<Record<string, (context: QueryProbeContext) => Prom
 	"session-insights": assertSessionInsightsListsTheChat,
 };
 
+const RULE_ONLY_EXTENSIONS: ReadonlySet<string> = new Set(["workflow"]);
+
 async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise<void> {
 	const catalog = (
 		(await within(rpc(context.socket, "extension.list", {}), 10_000, "extension.list")) as {
@@ -512,7 +514,7 @@ async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise
 			factories || queries,
 			`registry extension ${name} declares neither factories nor queries`,
 		);
-		if (factories) {
+		if (factories && !RULE_ONLY_EXTENSIONS.has(name)) {
 			assert(tools.length > 0, `registry extension ${name} registered no tools in the artifact`);
 		}
 		if (queries) {
@@ -852,8 +854,11 @@ export default function syntheticExternalExtension(pi) {
 		for (const helper of Object.values(customHost.resources.trashHelpers)) {
 			assert(existsSync(helper), `trash helper is missing: ${helper}`);
 		}
+		assert(
+			existsSync(join(customHost.resources.skillsDir, "host", "spec-graph", "SKILL.md")),
+			"skill file missing: spec-graph",
+		);
 		for (const skill of [
-			"spec-graph",
 			"asking-user-questions",
 			"brainstorming",
 			"choosing-a-workflow",
@@ -865,18 +870,26 @@ export default function syntheticExternalExtension(pi) {
 			"writing-workflow-skills",
 		]) {
 			assert(
-				existsSync(join(customHost.resources.skillsDir, "host", skill, "SKILL.md")),
+				existsSync(
+					join(customHost.resources.skillsDir, "extensions", "workflow", skill, "SKILL.md"),
+				),
 				`skill file missing: ${skill}`,
 			);
 		}
 		assert(
 			existsSync(
-				join(customHost.resources.skillsDir, "host", "reviewing-a-pr", "brief-template.html"),
+				join(
+					customHost.resources.skillsDir,
+					"extensions",
+					"workflow",
+					"reviewing-a-pr",
+					"brief-template.html",
+				),
 			),
 			"reviewing-a-pr's brief template is missing",
 		);
 		assert(
-			existsSync(join(customHost.resources.skillsDir, "host", "SPEC.md")),
+			existsSync(join(customHost.resources.skillsDir, "extensions", "workflow", "SPEC.md")),
 			"workflow SPEC is missing",
 		);
 		assert(
