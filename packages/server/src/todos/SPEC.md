@@ -291,11 +291,13 @@ completion note, agent-authored via `todo_plan_summary`; item `summary` rides th
   `ReviewFixDetails` (`buildReviewFixDetails`, exported from `reviews/`) rides as `details` for the chat
   card; fired detached with the review-send pattern — a pre-turn rejection
   calls **`rollbackTodoFix`** (restores the record the request replaced) and surfaces in the chat, so an
-  undelivered fix request never strands as `changes_requested`. Manual and automatic requests carry an opaque
+  undelivered fix request never strands as `changes_requested`. Manual requests carry an opaque
   `requestId`; compensation restores the previous record only while that exact request is still current,
   so a delayed send failure cannot erase a newer verdict or retry. For an automatic fix,
   `recordAgentChangesRequested` returns `terminateRound` instead: preserve the agent verdict, watermark
   and any pending review, setting only its matching round's `autoCycles` to terminal on non-delivery.
+  Its identity lives beside the counter in `autoCycleRequests`, not on the verdict: a path-only redo
+  drops the watermark but must leave a parked round cancellable, even across unrelated sidecar writes.
 
 **The agent reviewer ([[submodule-server-reviews]] is the findings' home).** `todo.startReview` and the
 worker's own `request_review` tool put a reviewable item in front of a **hidden, ephemeral review

@@ -457,12 +457,12 @@ export function recordAgentChangesRequested(params: {
 	commitReviewTransition(root, params.sessionId, params.id, {
 		record: {
 			state: "changes_requested",
-			requestId,
 			reviewedShas: reviewedWatermark(root, params.sessionId, params.id, item),
 			...(params.note ? { feedback: params.note } : {}),
 			at: new Date().toISOString(),
 		},
 		autoCycles: params.autoCycles,
+		autoCycleRequest: requestId,
 		clearPending: true,
 	});
 	return {

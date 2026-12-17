@@ -223,6 +223,8 @@ test.each([
 	["automatic", "early"],
 	["automatic", "late"],
 	["automatic", "approved"],
+	["automatic", "path delta"],
+	["automatic", "new round"],
 ] as const)("Stop compensates a parked %s review fix: %s", async (sender, timing) => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
@@ -253,14 +255,21 @@ test.each([
 		expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
 		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
 		if (timing === "approved") todos.approveTodoReview(ref, "agent");
+		if (timing === "path delta") todos.dropTodoReviewVerdict(ref);
+		if (timing === "new round")
+			todos.recordAgentChangesRequested({ ...ref, autoCycles: 1, note: "replacement" });
 		await abortSession(sessionId, true);
 		while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
 		if (sender === "manual") expect(todoReviewRecord(ref)).toBeUndefined();
 		else if (timing === "approved") {
 			expect(todoReviewRecord(ref)?.state).toBe("reviewed");
 			expect(todoReviewAutoCycles(ref)).toBeUndefined();
+		} else if (timing === "new round") {
+			expect(todoReviewRecord(ref)?.feedback).toBe("replacement");
+			expect(todoReviewAutoCycles(ref)).toBe(1);
 		} else {
-			expect(todoReviewRecord(ref)?.feedback).toBe("off-by-one");
+			if (timing === "path delta") expect(todoReviewRecord(ref)).toBeUndefined();
+			else expect(todoReviewRecord(ref)?.feedback).toBe("off-by-one");
 			expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
 		}
 		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("draft");
