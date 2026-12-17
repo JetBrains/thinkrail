@@ -198,6 +198,9 @@ test.each([
 	"nested",
 	"nested stable",
 	"handled custom",
+	"handled custom stable",
+	"nested forward",
+	"nested forward stable",
 ])("a staged command scopes its grant to the turn it triggers: %s", async (scenario) => {
 	const extensions = join(directory, "pi", "extensions");
 	const hold = join(directory, "hold");
@@ -225,13 +228,16 @@ test.each([
 				}
 				if (e.text === "slow") await new Promise(resolve=>setTimeout(resolve,40));
 			});
-			pi.registerCommand("nested", {handler: async () => {pi.sendUserMessage("slow");}});
+			pi.registerCommand("nested", {handler: async args => {
+				pi.sendUserMessage(args === "forward" ? "forward" : "slow");
+			}});
 			pi.registerCommand("automatic", {handler: async args => {
 				if (args.includes("timer")) {
 					if (args === "handled timer") pi.sendUserMessage("ignore");
 					setTimeout(() => pi.sendUserMessage("wake"), 25);
-				} else if (args.startsWith("nested")) pi.sendUserMessage("/nested", {expandPromptTemplates:true});
-				else if (args === "handled custom") pi.sendUserMessage("forward");
+				} else if (args.startsWith("nested")) {
+					pi.sendUserMessage(args.includes("forward") ? "/nested forward" : "/nested", {expandPromptTemplates:true});
+				} else if (args.startsWith("handled custom")) pi.sendUserMessage("forward");
 				else if (args === "slow input") pi.sendUserMessage("slow");
 				else if (args === "custom") pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
 				else if (args === "failed admission") pi.sendUserMessage("ignore");
@@ -240,8 +246,8 @@ test.each([
 			}});
 		}`,
 	);
-	const stable = scenario === "stable" || scenario === "nested stable";
 	const timer = scenario.includes("timer");
+	const stable = !timer && scenario.endsWith("stable");
 	const { sessionId, context, events, provider } = await setupQueue(stable || timer);
 	provider.appendResponses([fauxAssistantMessage("answer")]);
 	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
