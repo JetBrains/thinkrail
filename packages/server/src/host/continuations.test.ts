@@ -375,7 +375,15 @@ test.each(["stable", "pre-grant", "regrant"])(
 			observeForTest(sessionId, event);
 		});
 		try {
-			faux.setResponses([fauxAssistantMessage("not continuing")]);
+			faux.setResponses(
+				scenario === "stable"
+					? [
+							fauxAssistantMessage([continueCall("Continue this work.")]),
+							fauxAssistantMessage("Continued."),
+							fauxAssistantMessage("Picking up."),
+						]
+					: [fauxAssistantMessage("not continuing")],
+			);
 			await abortSession(chat.sessionId);
 			const settled = nextSettle(chat.sessionId);
 			const request = startContinuation(chat.workspace.id, project.id);
@@ -384,13 +392,17 @@ test.each(["stable", "pre-grant", "regrant"])(
 			);
 			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
 			setAdditionalAnalyticsEnabled(true);
-			await request;
+			const { operationId } = await request;
 			await settled;
+			if (scenario === "stable")
+				expect((await phaseOf(operationId, "started")).firstMessage).toBe("sent");
 		} finally {
 			setSessionPublisher(({ sessionId, event }) => observeForTest(sessionId, event));
 			const { origins } = await finish();
 			await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
-			expect(origins).toEqual(scenario === "stable" ? ["internal", "internal"] : []);
+			expect(origins).toEqual(
+				scenario === "stable" ? ["internal", "internal", "internal", "internal"] : [],
+			);
 		}
 	},
 	15000,

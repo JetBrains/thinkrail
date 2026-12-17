@@ -248,8 +248,9 @@ test.each(["stable", "pre-grant", "regrant"])(
 		} finally {
 			spy.mockRestore();
 			setSessionPublisher(() => {});
-			const { origins } = await finish();
+			const { origins, sent } = await finish();
 			expect(origins).toEqual(scenario === "stable" ? ["internal", "internal"] : []);
+			expect(sent).toBe(scenario === "stable" ? 1 : 0);
 		}
 	},
 	15000,
