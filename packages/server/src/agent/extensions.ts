@@ -485,6 +485,33 @@ export function childInstalledExtensionFactories(): InlineExtension[] {
 	return childRegistryFactories(true);
 }
 
+/** One installed extension's server half as the catalog passes see it. */
+export interface InstalledExtensionHalf {
+	readonly name: string;
+	/** The registry entry's fingerprint: a replacement under the same name gets a new one. */
+	readonly identity: string;
+	readonly factories: readonly InlineExtension[];
+}
+
+/**
+ * Installed extensions' server halves, for catalog work that runs before any chat loads them; a
+ * switched-off extension is left out so the catalog pass can re-read it to notice a change.
+ */
+export function installedExtensionHalves(): InstalledExtensionHalf[] {
+	return serverExtensions().flatMap((entry) => {
+		const { installed } = entry;
+		const { name } = entry.extension;
+		if (installed === undefined || isExtensionDisabled(name)) return [];
+		return [
+			{
+				name,
+				identity: installed.fingerprint,
+				factories: registryInlineExtensions("extensions", isExtensionDisabled, [entry]),
+			},
+		];
+	});
+}
+
 function childRegistryFactories(installed: boolean): InlineExtension[] {
 	return registryInlineExtensions(
 		"childExtensions",

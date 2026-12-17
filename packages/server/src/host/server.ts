@@ -43,6 +43,7 @@ import {
 	bumpPackageSwitchGeneration,
 	cancelAllMcpProbes,
 	cancelMcpProbesOwnedBy,
+	configureInstalledExtensionHalves,
 	disposeAllSessions,
 	getSessionAttribution,
 	getSessionWorkspaceId,
@@ -51,6 +52,7 @@ import {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
 	initializeSessionStates,
+	installedExtensionHalves,
 	isProjectSkillPath,
 	liveSessionIdsOf,
 	mayHoldProjectSkills,
@@ -63,10 +65,12 @@ import {
 	reconcileMcpSessions,
 	refreshAgentReviewTool,
 	refreshExtensionTools,
+	refreshInstalledExtensionProviders,
 	refreshInstalledExtensions,
 	refreshSkillAdmission,
 	refreshSubagentConcurrency,
 	refreshSubagentTools,
+	resetInstalledExtensionHalves,
 	sessionImageSource,
 	setAgentReviewEnabledResolver,
 	setContinueToolHost,
@@ -74,6 +78,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setInstalledProviderPublisher,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -1041,12 +1046,20 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	for (const workspace of listAllWorkspaceRecords()) primeProjectPiSettings(workspace.worktreePath);
 	setPiPackagesPublisher(() => publishScoped(WS_CHANNELS.packagesChanged, {}));
 	const stopUserMcpWatch = watchUserMcpConfig({ onSettingsChanged: handlePiSettingsFileChanged });
+	configureInstalledExtensionHalves(installedExtensionHalves);
+	setInstalledProviderPublisher(() => publishScoped(WS_CHANNELS.providerChanged, {}));
+	const refreshInstalledProviders = (): void => {
+		void refreshInstalledExtensionProviders().catch((error) =>
+			log.warn("installed extension providers could not be refreshed", error),
+		);
+	};
 	const stopInstalledExtensions = startInstalledExtensions({
 		dataDir: dataDir(),
 		npmCommand: piNpmCommand,
 		hostExtensionNames: HOST_BUILTIN_EXTENSION_NAMES,
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
+			refreshInstalledProviders();
 			refreshInstalledExtensions();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
 		},
@@ -1120,7 +1133,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
-		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
+		if (appliedUpdate.disabledExtensions !== undefined) {
+			releaseDisabledExtensionQueries();
+			refreshInstalledProviders();
+		}
 		if (
 			appliedUpdate.disabledExtensions !== undefined ||
 			appliedUpdate.extensionSettings !== undefined ||
@@ -1426,6 +1442,8 @@ function restoreSeamDefaults(): void {
 	setJbcentralChangedPublisher(() => {});
 	setLogoutPublisher(() => {});
 	setModelsFilePublisher(null);
+	resetInstalledExtensionHalves();
+	setInstalledProviderPublisher(null);
 	setModelListingPublisher(null);
 }
 
