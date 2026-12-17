@@ -706,7 +706,10 @@ re-opened transcripts provider-valid.
     use the same strict disk lookup above, move the exact matching-cwd transcript to the OS trash via
     `trashFile`, then dispose the live entry and publish `SessionDeletedPayload` for client convergence;
     a newly created empty live chat whose reserved JSONL path has not materialized has nothing recoverable to
-    trash and is disposed directly. Any lookup or trash failure throws, rolls back the tombstone it installed,
+    trash and is disposed directly. Staged admissions check the tombstone both before dispatch and after
+    asynchronous preflight. The deletion abort drains only native messages: disposal discards staged
+    input on success, while rollback resumes it without repeating preparation.
+    Any lookup or trash failure throws, rolls back the tombstone it installed,
     restores command access to the same
     transcript/live entry, and publishes nothing; there is deliberately no permanent-unlink fallback behind
     a recoverable UI action);

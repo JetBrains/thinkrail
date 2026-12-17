@@ -2678,6 +2678,7 @@ async function deferSettlementInput(
 
 function settlementInputBlocked(entry: Entry): boolean {
 	return (
+		hasDeletionTombstone(entry.session.sessionId) ||
 		!!entry.interruptPending ||
 		!!settlingRun(entry) ||
 		entry.manualCompactionInProgress ||
@@ -2951,8 +2952,8 @@ export function clearQueueSession(sessionId: string, requireTextOnly = false): S
 	return drained.content;
 }
 
-function clearEntryQueue(entry: Entry, requireTextOnly = false): SessionQueueContent {
-	const drained = drainEntryQueue(entry, requireTextOnly);
+function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent {
+	const drained = drainEntryQueue(entry, false, includeHeld);
 	for (const message of drained.hostMessages) dropHostMessage(entry, message);
 	return drained.content;
 }
@@ -3119,12 +3120,13 @@ async function abortEntry(
 	restoreQueue: boolean,
 	acceptedAnswerGraceMs = ACCEPTED_ANSWER_STOP_GRACE_MS,
 ): Promise<SessionQueueContent | undefined> {
-	let restoredQueue = restoreQueue ? clearEntryQueue(entry) : undefined;
+	const includeHeld = !hasDeletionTombstone(entry.session.sessionId);
+	let restoredQueue = restoreQueue ? clearEntryQueue(entry, includeHeld) : undefined;
 	const acceptedResult = entry.toolResponseWaiters.prepareAbort();
 	await waitForAcceptedAnswerGrace(acceptedResult, acceptedAnswerGraceMs);
 	if (sessions.get(entry.session.sessionId) !== entry) return restoredQueue;
 	if (restoredQueue) {
-		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry));
+		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry, includeHeld));
 	}
 	await entry.session.abort();
 	return restoredQueue;
@@ -3801,9 +3803,13 @@ async function runDeleteTransaction(
 	} catch (error) {
 		if (installedTombstone) {
 			deletedSessions.delete(sessionId);
-			sessions.get(sessionId)?.commands.flushCompletions();
-			sessions.get(sessionId)?.subagents.flushCompletions();
-			if (sessions.has(sessionId)) reconcileSubagentUsageInBackground(workspaceId, sessionId);
+			const restored = sessions.get(sessionId);
+			if (restored) {
+				restored.commands.flushCompletions();
+				restored.subagents.flushCompletions();
+				scheduleSettlementInputs(restored);
+				reconcileSubagentUsageInBackground(workspaceId, sessionId);
+			}
 			publishSessionResourcesChanged(workspaceId, sessionId);
 		}
 		throw error;

@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { setTrashImplementationForTests } from "../trash";
 import {
 	abortSession,
 	createSession,
+	deleteSession,
 	disposeAllSessions,
 	followUpSession,
 	getSessionMessages,
 	getSessionState,
 	hasActivelyWorkingSession,
+	hasSession,
 	promptSession,
 	reloadSessionResources,
 	removeQueuedSession,
@@ -320,6 +323,72 @@ test("a slow staged steer that outlives its run waits through the next settlemen
 		await abortSession(p.sessionId, true);
 	}
 });
+
+test.each(["delete", "rollback", "rollback in preflight"])(
+	"staged input respects the chat tombstone: %s",
+	async (scenario) => {
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		setTrashImplementationForTests(async () => {
+			started.resolve();
+			await finish.promise;
+			if (scenario !== "delete") throw new Error("trash failed");
+		});
+		const start = events().length;
+		const count = (kind: string) =>
+			events()
+				.slice(start)
+				.filter((e) => e.kind === kind).length;
+		let deletion: Promise<void> | undefined;
+		try {
+			const p = await parent();
+			const calls = faux.state.callCount;
+			faux.setResponses([fauxAssistantMessage("First"), fauxAssistantMessage("After rollback")]);
+			writeFileSync(settlementHold, "");
+			writeFileSync(inputHold, "");
+			const first = promptSession(p.sessionId, "Start");
+			await waitFor(() => count("settling") === 1);
+			await steerSession(p.sessionId, "slow:next");
+			const preflight = scenario === "rollback in preflight";
+			if (preflight) {
+				rmSync(settlementHold);
+				await waitFor(() => count("next") === 1);
+			}
+			deletion = deleteSession(p.sessionId, p.workspaceId, p.cwd);
+			await started.promise;
+			expect(hasSession(p.sessionId)).toBe(false);
+			rmSync(settlementHold, { force: true });
+			await first;
+			rmSync(inputHold);
+			if (preflight) await waitFor(() => count("prepared") === 1);
+			await Bun.sleep(30);
+			expect(count("next")).toBe(preflight ? 1 : 0);
+			expect(faux.state.callCount).toBe(calls + 1);
+			finish.resolve();
+			if (scenario === "delete") {
+				await deletion;
+				expect(hasSession(p.sessionId)).toBe(false);
+				expect(count("next")).toBe(0);
+			} else {
+				await expect(deletion).rejects.toThrow("trash failed");
+				await waitFor(
+					() => faux.state.callCount === calls + 2 && !hasActivelyWorkingSession(p.workspaceId),
+				);
+				expect(count("next")).toBe(1);
+				expect(
+					userTexts((await getSessionMessages(p.sessionId, p.workspaceId, p.cwd)).messages),
+				).toEqual(["Start", "slow:next"]);
+			}
+		} finally {
+			finish.resolve();
+			for (const file of [inputHold, settlementHold]) rmSync(file, { force: true });
+			await deletion?.catch(() => {});
+			setTrashImplementationForTests(undefined);
+			setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
+		}
+	},
+);
 
 test.each(["remove", "Stop", "command", "Interrupt"])(
 	"%s during staged preflight respects admission order and the reload reservation",
