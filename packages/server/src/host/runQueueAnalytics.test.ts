@@ -201,7 +201,12 @@ test.each([
 	"handled custom stable",
 	"nested forward",
 	"nested forward stable",
-])("a staged command scopes its grant to the turn it triggers: %s", async (scenario) => {
+	"hook user",
+	"hook custom",
+	"hook user stable",
+	"hook custom stable",
+	"hook timer",
+])("a staged input scopes its grant to the turn it triggers: %s", async (scenario) => {
 	const extensions = join(directory, "pi", "extensions");
 	const hold = join(directory, "hold");
 	const started = join(directory, "started");
@@ -221,6 +226,13 @@ test.each([
 			});
 			pi.on("input", async e => {
 				if (e.text === "ignore") return { action: "handled" };
+				if (e.text.startsWith("hook ")) {
+					if (e.text === "hook timer") setTimeout(() => pi.sendUserMessage("wake"), 25);
+					else if (e.text.startsWith("hook user")) pi.sendUserMessage("slow");
+					else pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
+					writeFileSync(${JSON.stringify(handled)}, "");
+					return {action:"handled"};
+				}
 				if (e.text === "forward") {
 					await new Promise(resolve=>setTimeout(resolve,10));
 					pi.sendMessage({customType:"note",content:"auto",display:true}, {triggerTurn:true});
@@ -253,7 +265,8 @@ test.each([
 	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
 	try {
 		while (!existsSync(started)) await Bun.sleep(5);
-		await handleRequest("session.steer", { sessionId, text: `/automatic ${scenario}` }, context);
+		const text = scenario.startsWith("hook ") ? scenario : `/automatic ${scenario}`;
+		await handleRequest("session.steer", { sessionId, text }, context);
 		if (timer && scenario !== "timer stable") setAdditionalAnalyticsEnabled(false);
 		if (!stable) setAdditionalAnalyticsEnabled(true);
 	} finally {

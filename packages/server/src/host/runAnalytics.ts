@@ -24,7 +24,7 @@ interface SendIntent {
 	state: "pending" | "accepted" | "cleared";
 }
 
-interface CommandScope {
+interface SendScope {
 	sessionId: string;
 	intent?: SendIntent;
 }
@@ -77,7 +77,7 @@ export class RunObservation {
 	private grant: AdditionalAnalyticsCapture | null = null;
 	private readonly runs = new Map<string, ObservedRun>();
 	private readonly activeSessions = new Set<string>();
-	private readonly stagedCommand = new AsyncLocalStorage<CommandScope>();
+	private readonly stagedSend = new AsyncLocalStorage<SendScope>();
 	private readonly intents = new Map<string, Set<SendIntent>>();
 	private readonly getCapture: typeof additionalCapture;
 	private readonly describe: typeof describeRun;
@@ -139,15 +139,23 @@ export class RunObservation {
 		};
 	}
 
-	private async runExtensionSend(sessionId: string, send: () => Promise<void>): Promise<void> {
-		const parent = this.stagedCommand.getStore();
-		if (parent?.sessionId !== sessionId || !parent.intent) return send();
-		const child = { ...parent };
+	private async withSendScope<T>(
+		sessionId: string,
+		intent: SendIntent,
+		send: () => Promise<T>,
+	): Promise<T> {
+		const scope: SendScope = { sessionId, intent };
 		try {
-			await this.stagedCommand.run(child, send);
+			return await this.stagedSend.run(scope, send);
 		} finally {
-			delete child.intent;
+			delete scope.intent;
 		}
+	}
+
+	private runExtensionSend(sessionId: string, send: () => Promise<void>): Promise<void> {
+		const parent = this.stagedSend.getStore();
+		if (parent?.sessionId !== sessionId || !parent.intent) return send();
+		return this.withSendScope(sessionId, parent.intent, send);
 	}
 
 	send<T>(
@@ -165,14 +173,15 @@ export class RunObservation {
 			staged = true;
 			detach();
 			let unregister: (() => void) | undefined;
-			const scope: CommandScope = { sessionId };
 			return {
-				run: (submit) => this.stagedCommand.run(scope, submit),
+				run: (submit) => this.withSendScope(sessionId, intent, submit),
 				runExtensionSend: this.runExtensionSend.bind(this, sessionId),
 				claim: (command) => {
-					if (!this.activeSessions.has(sessionId)) {
-						if (command) scope.intent = intent;
-						else {
+					const active = this.activeSessions.has(sessionId);
+					const scope = this.stagedSend.getStore();
+					if ((!command || active) && scope?.intent === intent) delete scope.intent;
+					if (!active) {
+						if (!command) {
 							unregister = this.register(sessionId, intent);
 							detach = unregister;
 						}
@@ -183,7 +192,6 @@ export class RunObservation {
 						receiving.properties.origin = combineOrigin(receiving.properties.origin, origin);
 				},
 				finish: (queued) => {
-					delete scope.intent;
 					if (queued && intent.state !== "cleared") intent.state = "accepted";
 					else unregister?.();
 				},
@@ -223,10 +231,10 @@ export class RunObservation {
 			const starting = event.type === "agent_start" && !this.activeSessions.has(sessionId);
 			const intents = starting ? [...(this.intents.get(sessionId) ?? [])] : [];
 			if (starting || event.type === "agent_settled") {
-				const command = this.stagedCommand.getStore();
-				if (command?.sessionId === sessionId && command.intent) {
-					if (starting) intents.push(command.intent);
-					delete command.intent;
+				const scope = this.stagedSend.getStore();
+				if (scope?.sessionId === sessionId && scope.intent) {
+					if (starting) intents.push(scope.intent);
+					delete scope.intent;
 				}
 				this.intents.delete(sessionId);
 			}

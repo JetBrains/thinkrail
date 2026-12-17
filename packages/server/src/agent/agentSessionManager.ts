@@ -188,7 +188,7 @@ interface TrackedQueuedMessage {
 }
 
 export type StageInput = () => {
-	run: (submit: () => Promise<void>) => Promise<void>;
+	run: <T>(submit: () => Promise<T>) => Promise<T>;
 	runExtensionSend: (send: () => Promise<void>) => Promise<void>;
 	claim: (command: boolean) => void;
 	finish: (queued: boolean) => void;
@@ -2681,6 +2681,16 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	publishQueue(entry);
 }
 
+function runStagedInput<T>(
+	session: AgentSession,
+	input: SettlementInput,
+	submit: () => Promise<T>,
+): Promise<T> {
+	if (!input.observation) return submit();
+	session.runExtensionSend ??= input.observation.runExtensionSend;
+	return input.observation.run(submit);
+}
+
 async function deferSettlementInput(
 	entry: Entry,
 	kind: QueueLane,
@@ -2710,7 +2720,9 @@ async function deferSettlementInput(
 	publishQueue(entry);
 	if (!dialog) return;
 	try {
-		const prepared = await session.prepareQueuedInput(text, images);
+		const prepared = await runStagedInput(session, input, () =>
+			session.prepareQueuedInput(text, images),
+		);
 		if (!entry.settlementInputs.includes(input)) return;
 		if (!prepared) return withdrawSettlementInput(entry, input);
 		input.content = prepared;
@@ -2799,8 +2811,6 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						entry.settlementInputs.splice(position, 1);
 						claimed = true;
 						next.observation?.claim(command === true);
-						if (command && next.observation)
-							entry.session.runExtensionSend ??= next.observation.runExtensionSend;
 						if (command || !entry.session.isStreaming) publishQueue(entry);
 						return true;
 					},
@@ -2812,7 +2822,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
 				});
-			void (next.observation ? next.observation.run(submit) : submit())
+			void runStagedInput(entry.session, next, submit)
 				.catch((error: unknown) => {
 					if (
 						!admittedDone &&

@@ -526,8 +526,9 @@ re-opened transcripts provider-valid.
     begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
     only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
     An optional host `StageInput` callback on prompt, steer, follow-up and nudge returns opaque scope,
-    claim and finish hooks. Scope surrounds Pi submission; claim distinguishes command dispatch from
-    message admission. The first observed command installs a session-level wrapper for Pi's fire-and-forget
+    claim and finish hooks. Scope surrounds Pi preparation (including early dialog preparation) and
+    submission; claim distinguishes command dispatch from message admission. Before the first observed
+    preparation install a session-level wrapper for Pi's fire-and-forget
     extension sends. It retains no send-specific state: a nested send can outlive the command handler.
     Pi's per-send queue callback attaches the opaque staging factory to the actual admitted item, even
     after asynchronous transforms. Carry it across native requeues and staged fallback by item identity,
