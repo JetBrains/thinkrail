@@ -3,11 +3,12 @@ import type { PanelHost } from "@thinkrail/extension-api/web";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type { SessionListRow } from "@thinkrail/pi-session-insights/core";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { cn } from "@thinkrail/ui/utils";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { sessionName } from "../copy";
 import { formatCost, formatCount, formatStart } from "../format";
 import type { HubLinks } from "../hub/intents";
@@ -141,7 +142,7 @@ function Option({
 			onClick={onPick}
 			onMouseMove={onHover}
 			className={cn(
-				"flex min-w-0 flex-col items-stretch gap-2 rounded-sm px-8 py-4 text-left",
+				"flex min-h-panel-two-line-row min-w-0 flex-col items-stretch justify-center rounded-sm px-8 text-left",
 				active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 			)}
 		>
@@ -191,6 +192,16 @@ export function CompareChooser({
 			: [];
 	const at = Math.min(active, Math.max(0, rows.length - 1));
 	const optionId = (index: number) => `${listId}-${index}`;
+	const hovered = useRef(false);
+	const shown = rows.length;
+	useEffect(() => {
+		if (hovered.current) {
+			hovered.current = false;
+			return;
+		}
+		if (shown === 0) return;
+		document.getElementById(optionId(at))?.scrollIntoView({ block: "nearest" });
+	}, [at, query, scope, shown]);
 	const pick = (row: SessionListRow | undefined) => {
 		if (!row) return;
 		compareWith(links, t, from, row);
@@ -207,12 +218,14 @@ export function CompareChooser({
 		if (next === null) return;
 		event.preventDefault();
 		setActive(next);
-		document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
 	};
 	const status = pickerStatus(list, rows.length, query);
 	const state = status ? t(STATUS_COPY[status]) : null;
 	return (
-		<div data-testid="compare-picker" className="flex w-400 max-w-full flex-col gap-8 p-8">
+		<div
+			data-testid="compare-picker"
+			className="flex min-h-0 w-416 max-w-full flex-1 flex-col gap-8 p-8"
+		>
 			<span className="truncate tr-text-metadata text-text-subtle" title={from.name}>
 				{t("sessionInsights.comparePicker.current", { name: from.name })}
 			</span>
@@ -235,7 +248,7 @@ export function CompareChooser({
 							setActive(0);
 						}}
 						onKeyDown={onKeyDown}
-						className="h-24 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
+						className={inputClass("m", "min-w-0 flex-1")}
 					/>
 				</span>
 				<span className="flex shrink-0 items-center gap-2">
@@ -264,7 +277,7 @@ export function CompareChooser({
 				role="listbox"
 				aria-label={t("sessionInsights.comparePicker.list")}
 				data-testid="compare-picker-list"
-				className="flex max-h-320 flex-col gap-2 overflow-y-auto"
+				className="flex min-h-panel-two-line-row max-h-320 flex-1 flex-col overflow-y-auto"
 			>
 				{rows.map((row, index) => (
 					<Option
@@ -274,7 +287,11 @@ export function CompareChooser({
 						active={index === at}
 						labels={labelsOf.get(row.sessionId) ?? []}
 						onPick={() => pick(row)}
-						onHover={() => setActive(index)}
+						onHover={() => {
+							if (index === at) return;
+							hovered.current = true;
+							setActive(index);
+						}}
 					/>
 				))}
 			</div>
@@ -312,7 +329,7 @@ export function CompareButton({
 					{t("sessionInsights.header.compareWith")}
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="p-0">
+			<PopoverContent align="end" className="flex flex-col p-0">
 				{open ? (
 					<CompareChooser host={host} links={links} from={from} onPicked={() => setOpen(false)} />
 				) : null}

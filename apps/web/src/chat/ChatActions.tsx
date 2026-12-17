@@ -30,7 +30,7 @@ export interface ChatActions {
 	focusToolCall: (toolCallId: string) => void;
 	mayClaimFocus: (toolCallId: string) => boolean;
 	landingChord: string;
-	openSubagentTranscript: (childSessionId: string) => void;
+	openSubagentTranscript: (childSessionId: string, roleName?: string) => void;
 	respondToTool: (toolCallId: string, response: unknown) => Promise<void>;
 	resultOpener: (target: ResultTarget) => (() => void) | undefined;
 	revealChatElement: (element: HTMLElement, options: ChatRevealOptions) => void;

@@ -456,10 +456,11 @@ function PaletteContent({
 
 	return (
 		<DialogContent
+			size="palette"
 			hideClose
 			data-testid="search-palette"
 			aria-describedby={undefined}
-			className="top-[12vh] w-auto max-w-none translate-y-0 gap-0 overflow-visible p-0"
+			className="top-[12vh] gap-0 p-0"
 			onOpenAutoFocus={(event) => {
 				event.preventDefault();
 				const previous = document.activeElement;

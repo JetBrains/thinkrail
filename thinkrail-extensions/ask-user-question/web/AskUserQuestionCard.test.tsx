@@ -108,6 +108,10 @@ describe("placements", () => {
 		expect(html).toContain('data-tone="docked"');
 		expect(html).toContain('data-testid="ask-docked-open"');
 		expect(html).toContain("2 questions");
+		expect(html).toMatch(
+			/data-testid="ask-docked-open"[^>]*>(<svg[\s\S]*?<\/svg>)?Answer<\/button>/,
+		);
+		expect(html).not.toMatch(/below|above/i);
 		expect(html).not.toContain('data-testid="ask-question-text"');
 	});
 

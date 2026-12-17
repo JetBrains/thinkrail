@@ -10,24 +10,33 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   agent-triggered review, automatic fix cycle & round limit (default 3, range 1–10), model context
   window, `pi` prompt-cache warming (off, active runs only, or between runs), and visible models
   (star/unstar favorite models directly in the chat model picker).
-- **Settings › Providers** — OAuth sign-ins and API keys via `pi` auth, JetBrains AI (`central`
+- **Settings › Providers** — OAuth sign-ins and API keys via `pi` auth, JetBrains AI (the `air`
   CLI), and **Custom servers** (any OpenAI-compatible server such as LiteLLM, Ollama, LM Studio,
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
   policies, per-role enable switches, delegation defaults, and concurrency limits.
-- **Settings › Extensions & skills** — built-in ThinkRail extensions (e.g. hint mode, web access,
-  Insights), community ThinkRail extensions (Browse or install by npm/git/folder), `pi`
-  packages (user or repo scope), `pi` built-ins, and **Skills from other agents** (Claude Code,
-  Codex, Copilot, Gemini, Claude plugins).
+- **Settings › Extensions** — an **Installed** tab listing built-in ThinkRail extensions (e.g.
+  hint mode, web access, Insights), community ThinkRail extensions and `pi` packages (user or repo
+  scope) in one list, problems and updates pinned under **Needs attention**, a details view per
+  extension (its settings, version, Update / Remove) and **Advanced** for hand-added extension
+  files; a **Discover** tab for the community catalog (one safety note, search, a listing per line with
+  what it adds and **Install**) whose **Install from a link…** installs by npm/git/folder or pi.dev
+  link. **Add extension** opens Discover. The install dialog asks **Where should it work?** — All my
+  projects or Only <project> (a ThinkRail extension always works in all projects).
+- **Settings › Skills** — **Skills from other agents** (Claude Code, Codex, Copilot, Gemini, Claude
+  plugins) for every project that hasn't chosen for itself; per-project choices live in a chat's
+  Skills dialog.
 - **Settings › MCP servers** — user-level (`~/.pi/agent/mcp.json`) and repo-level (`.pi/mcp.json`)
-  MCP servers, presets, GitHub recipe, OAuth sign-in, and repo-server approvals.
+  MCP servers, presets, GitHub recipe, OAuth sign-in, repo-server approvals, and **Engine features**
+  (`pi`'s built-in MCP client and tool search switches).
 - **Settings › Prompt templates** — reusable prompt templates (`/` commands).
 - **Settings › Environment** — choose an alternate `pi` config directory (`PI_CODING_AGENT_DIR`)
   and extra environment variables passed to the agent, terminals, and MCP servers (applies on next
   app restart; host-wide).
 
 ### Interface
-- **Settings › Appearance** — themes, light/dark/system mode.
+- **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,
+  remembered between launches on this computer.
 - **Settings › Text & fonts** — interface and code fonts, fallbacks, size, ligatures, weight,
   chat/code line widths.
 - **Settings › Chat** — message order, composer box growth limit, and question panel height.

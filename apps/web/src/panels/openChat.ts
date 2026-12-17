@@ -109,7 +109,10 @@ export async function openChatInTab(
 		store.openTab(tab, "keep", true, options);
 		return;
 	}
-	if (store.sessions[sessionId]) {
+	if (
+		store.sessions[sessionId] &&
+		store.closedChatsByWorkspace[workspaceId]?.some((chat) => chat.sessionId === sessionId)
+	) {
 		store.reopenChat(workspaceId, sessionId, options);
 		return;
 	}

@@ -28,6 +28,7 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import { useShallow } from "zustand/react/shallow";
+import { readNativePageZoomBridge } from "@/lib";
 import { SettingsSection, selectActiveWorkspace, useAppStore } from "@/store";
 import type { SettingsNavGroup } from "./settingsNav";
 
@@ -38,6 +39,7 @@ export interface SettingsCatalogContext {
 	readonly signedInProviders: boolean;
 	readonly voiceFiles: boolean;
 	readonly survey: boolean;
+	readonly pageZoom: boolean;
 }
 
 export function useSettingsCatalogContext(): SettingsCatalogContext {
@@ -52,6 +54,7 @@ export function useSettingsCatalogContext(): SettingsCatalogContext {
 				) ?? false,
 			voiceFiles: (s.speech?.diskBytes ?? 0) > 0,
 			survey: s.inAppSurvey !== null,
+			pageZoom: readNativePageZoomBridge() !== null,
 		})),
 	);
 }
@@ -143,7 +146,7 @@ export const SETTING = {
 		section: SettingsSection.Providers,
 		label: "settings.jbcentral.title",
 		description: "settings.catalog.jetbrainsCentral.description",
-		keywords: ["jetbrains", "central", "proxy", "connect", "jcp"],
+		keywords: ["jetbrains", "air", "central", "proxy", "connect", "jcp"],
 	},
 	jetbrainsQuota: {
 		id: "jetbrains-quota",
@@ -265,9 +268,17 @@ export const SETTING = {
 		keywords: ["community", "catalog", "discover", "thinkrail extension", "install"],
 		requiresProtocolVersion: EXTENSION_BROWSE_PROTOCOL_VERSION,
 	},
+	extensionFiles: {
+		id: "extension-files",
+		section: SettingsSection.Extensions,
+		label: "settings.extensions.advanced.group",
+		description: "settings.extensions.advanced.description",
+		keywords: ["local file", "loose", "advanced", ".pi/extensions", "by hand"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
+	},
 	otherAgentSkills: {
 		id: "other-agent-skills",
-		section: SettingsSection.Extensions,
+		section: SettingsSection.Skills,
 		label: "settings.extensions.otherAgentSkills",
 		description: "settings.extensions.otherAgentSkillsDescription",
 		keywords: ["skills", "claude", "codex", "gemini", "copilot"],
@@ -275,10 +286,11 @@ export const SETTING = {
 	},
 	piBuiltins: {
 		id: "pi-builtins",
-		section: SettingsSection.Extensions,
-		label: "settings.extensions.group.builtin",
+		section: SettingsSection.Mcp,
+		label: "settings.mcpEngine.title",
 		description: "settings.catalog.piBuiltins.description",
-		keywords: ["mcp client", "tool search"],
+		keywords: ["mcp client", "tool search", "pi built-in", "builtin"],
+		requiresProtocolVersion: PI_PACKAGES_PROTOCOL_VERSION,
 	},
 	mcpAdd: {
 		id: "mcp-add",
@@ -351,6 +363,21 @@ export const SETTING = {
 		section: SettingsSection.Appearance,
 		label: "settings.appearance.contrastLevel",
 		keywords: ["high contrast", "accessibility", "theme"],
+	},
+	density: {
+		id: "density",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.density.label",
+		description: "settings.appearance.density.description",
+		keywords: ["density", "compact", "spacing", "row height", "dense", "roomy", "padding"],
+	},
+	interfaceZoom: {
+		id: "interface-zoom",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.zoom.label",
+		description: "settings.catalog.interfaceZoom.description",
+		keywords: ["zoom", "scale", "size", "bigger", "smaller", "ui scale"],
+		when: (context: SettingsCatalogContext) => context.pageZoom,
 	},
 	themeFolder: {
 		id: "theme-folder",
@@ -471,6 +498,20 @@ export const SETTING = {
 		label: "settings.chat.messageOrder",
 		description: "settings.chat.messageOrderDescription",
 		keywords: ["oldest first", "newest first"],
+	},
+	composerCollapse: {
+		id: "composer-collapse",
+		section: SettingsSection.Chat,
+		label: "settings.chat.composerCollapse",
+		description: "settings.chat.composerCollapseDescription",
+		keywords: ["message box", "island", "compact", "collapse"],
+	},
+	resourcesCardEdge: {
+		id: "resources-card-edge",
+		section: SettingsSection.Chat,
+		label: "settings.chat.resourcesCardEdge",
+		description: "settings.chat.resourcesCardEdgeDescription",
+		keywords: ["resources", "background", "header", "bottom", "pin", "docked"],
 	},
 	composerSize: {
 		id: "composer-size",

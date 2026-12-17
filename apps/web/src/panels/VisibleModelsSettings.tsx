@@ -138,7 +138,7 @@ function ModelVisibilityItem({
 				}}
 				onKeyDown={rowKeys}
 			>
-				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8">
+				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 py-2">
 					<span className={cn("tr-text-ui", hidden ? "text-text-muted" : "text-text-default")}>
 						{model.name}
 					</span>
@@ -268,7 +268,7 @@ export function VisibleModelsTree({
 					data-setting-row={SETTING.visibleModels.id}
 					data-setting-id={SETTING.visibleModels.id}
 					data-testid="visible-models"
-					className="py-12"
+					className="py-settings-row-inset"
 				>
 					<Tree
 						label={t(SETTING.visibleModels.label)}

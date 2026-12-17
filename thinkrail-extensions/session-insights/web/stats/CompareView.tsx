@@ -23,6 +23,7 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
@@ -319,7 +320,7 @@ function DayField({
 					event.preventDefault();
 					commit();
 				}}
-				className="rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default focus-visible:focus-ring"
+				className={inputClass("m")}
 			/>
 		</label>
 	);
@@ -346,8 +347,7 @@ function FilterForm({
 		setRight(left);
 		onApply(right.trim(), left.trim());
 	};
-	const field =
-		"w-160 rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring";
+	const field = inputClass("m", "w-160");
 	return (
 		<form onSubmit={submit} className="flex flex-wrap items-center gap-4">
 			<input

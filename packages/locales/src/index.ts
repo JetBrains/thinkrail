@@ -40,6 +40,7 @@ const TRANSLATIONS: Readonly<Record<string, URL>> = {
 	ko: new URL("../ko.json", import.meta.url),
 	pl: new URL("../pl.json", import.meta.url),
 	ru: new URL("../ru.json", import.meta.url),
+	uk: new URL("../uk.json", import.meta.url),
 	"zh-CN": new URL("../zh-CN.json", import.meta.url),
 	"zh-TW": new URL("../zh-TW.json", import.meta.url),
 };

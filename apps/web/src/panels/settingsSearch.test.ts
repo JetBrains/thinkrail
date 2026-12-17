@@ -19,6 +19,7 @@ const LATEST: SettingsCatalogContext = {
 	signedInProviders: true,
 	voiceFiles: true,
 	survey: true,
+	pageZoom: true,
 };
 
 const groups = (hasUpdates = true, protocolVersion: number | null = PROTOCOL_VERSION) =>
@@ -130,6 +131,14 @@ describe("Settings search", () => {
 		expect(results.map((result) => result.entry.id)).not.toContain("shortcut:gone");
 		expect(results.find((result) => result.entry === shortcut)?.sectionLabel).toBe("Keyboard");
 	});
+});
+
+test("the background work card placement is found by the words of the card it places", () => {
+	const entries = settingsSearchEntries(t, groups(), LATEST);
+	for (const query of ["background work", "subagents", "MCP", "newest first", "resources"]) {
+		expect([query, ids(query, entries).includes("resources-card-edge")]).toEqual([query, true]);
+	}
+	expect(searchSettings("background work", entries, labels)[0]?.sectionLabel).toBe("Chat");
 });
 
 test("installed extensions and their declared settings are found by their own words", () => {

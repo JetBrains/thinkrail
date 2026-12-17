@@ -18,7 +18,8 @@ module.
 ## Raising a toast
 
 Use the store helpers: `toast.info|success|warning|error(message, title?)` from `@/store`. Use `pushToast`
-when you need an `action` (`{ label, onClick }`) or a custom `durationMs`. Error toasts stay until
+when you need an `action` (`{ label, onClick }`), a custom `durationMs`, or a `slot` whose next toast replaces
+the previous one instead of stacking. Error toasts stay until
 dismissed. Every other toast auto-dismisses.
 
 ## Surface
@@ -28,7 +29,7 @@ dismissed. Every other toast auto-dismisses.
 - Severity is shown only by the 1px border (`border-feedback-<severity>-muted`) and the icon colour
   (`text-feedback-<severity>`). Body text stays `text-text-default`.
 - Geometry: `rounded-sm`. Inline notices use `px-12 py-8`, or `px-8 py-4` inside dense side panels
-  such as the Resources inspector. Toasts use `p-12`.
+  such as the Resources tool. Toasts use `p-12`.
 - Text: message `tr-text-ui text-text-default`, secondary line `tr-text-metadata text-text-muted`.
 
 ## Icons

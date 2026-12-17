@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
 import {
+	clampPageZoom,
 	createPageZoomBridge,
 	createPageZoomGestureHandler,
+	createPageZoomWheel,
 	handlePageZoomShortcut,
 	installPageZoomGestures,
 	nextPageZoom,
 	type PageZoomAction,
 	type PageZoomGesture,
+	type PageZoomRequestSource,
+	type PageZoomSource,
 	pageZoomForGesture,
 } from "./pageZoom";
 
@@ -77,14 +81,41 @@ test("yields zoom chords a page handler already claimed", () => {
 	});
 });
 
-test("the page zoom bridge is frozen and forwards each action as the chords do", () => {
-	const actions: PageZoomAction[] = [];
-	const bridge = createPageZoomBridge((action) => actions.push(action));
+test("the page zoom bridge is frozen and forwards each action with its source", () => {
+	const requests: [PageZoomAction, PageZoomRequestSource][] = [];
+	const { bridge } = createPageZoomBridge((action, source) => requests.push([action, source]));
 	expect(Object.isFrozen(bridge)).toBe(true);
+	bridge.request("in", "shortcut");
+	bridge.request("out", "settings");
+	bridge.request("reset", "palette");
 	bridge.request("in");
-	bridge.request("out");
-	bridge.request("reset");
-	expect(actions).toEqual(["in", "out", "reset"]);
+	expect(requests).toEqual([
+		["in", "shortcut"],
+		["out", "settings"],
+		["reset", "palette"],
+		["in", "palette"],
+	]);
+});
+
+test("the page zoom bridge keeps the latest native zoom and fans it out until unsubscribed", () => {
+	const { bridge, publish } = createPageZoomBridge(() => {});
+	const first: [number, PageZoomSource][] = [];
+	const second: [number, PageZoomSource][] = [];
+	expect(bridge.current()).toBeNull();
+	const stopFirst = bridge.subscribe((zoom, source) => first.push([zoom, source]));
+	bridge.subscribe((zoom, source) => second.push([zoom, source]));
+
+	publish(0.8, "restore");
+	expect(bridge.current()).toBe(0.8);
+	stopFirst();
+	publish(0.9, "gesture");
+
+	expect(bridge.current()).toBe(0.9);
+	expect(first).toEqual([[0.8, "restore"]]);
+	expect(second).toEqual([
+		[0.8, "restore"],
+		[0.9, "gesture"],
+	]);
 });
 
 test("turns a WebKit pinch lifecycle into page zoom requests", () => {
@@ -160,11 +191,13 @@ test("leaves pinch gestures to the renderer outside Apple platforms", () => {
 	expect(start.defaultPrevented).toBe(false);
 });
 
-test("keeps every gesture scale relative to the native zoom at pinch start", () => {
+test("keeps every gesture scale relative to the native zoom at pinch start and settles once at its end", () => {
 	const writes: number[] = [];
+	const settled: number[] = [];
 	const handle = createPageZoomGestureHandler({
 		getPageZoom: () => 1.25,
 		setPageZoom: (zoom) => writes.push(zoom),
+		settle: (zoom) => settled.push(zoom),
 	});
 
 	handle({ phase: "change", scale: 2 });
@@ -173,8 +206,24 @@ test("keeps every gesture scale relative to the native zoom at pinch start", () 
 	handle({ phase: "change", scale: 0.8 });
 	handle({ phase: "end" });
 	handle({ phase: "change", scale: 2 });
+	handle({ phase: "end" });
 
 	expect(writes).toEqual([1.5, 1]);
+	expect(settled).toEqual([1]);
+});
+
+test("a pinch that never changed the zoom settles nothing", () => {
+	const settled: number[] = [];
+	const handle = createPageZoomGestureHandler({
+		getPageZoom: () => 1,
+		setPageZoom: () => {},
+		settle: (zoom) => settled.push(zoom),
+	});
+
+	handle({ phase: "start" });
+	handle({ phase: "end" });
+
+	expect(settled).toEqual([]);
 });
 
 test("scales continuously from the zoom at gesture start", () => {
@@ -208,9 +257,107 @@ test("steps from zoom changed outside the shortcuts", () => {
 	expect(nextPageZoom(1.1000001, "out")).toBe(1);
 });
 
+test("clamps any zoom to the browser-style range", () => {
+	expect(clampPageZoom(0.1)).toBe(0.5);
+	expect(clampPageZoom(0.87)).toBe(0.87);
+	expect(clampPageZoom(5)).toBe(2);
+});
+
+test("steps from an in-between pinch zoom to the adjacent factor", () => {
+	expect(nextPageZoom(0.87, "in")).toBe(0.9);
+	expect(nextPageZoom(0.87, "out")).toBe(0.8);
+	expect(nextPageZoom(1.6, "in")).toBe(1.75);
+	expect(nextPageZoom(1.6, "out")).toBe(1.5);
+});
+
 test("resets and clamps page zoom", () => {
 	expect(nextPageZoom(1.75, "reset")).toBe(1);
 	expect(nextPageZoom(2, "in")).toBe(2);
 	expect(nextPageZoom(0.5, "out")).toBe(0.5);
 	expect(nextPageZoom(3, "in")).toBe(3);
+});
+
+function wheel(
+	deltaY: number,
+	init: Partial<{
+		ctrlKey: boolean;
+		metaKey: boolean;
+		altKey: boolean;
+		deltaMode: number;
+		defaultPrevented: boolean;
+	}> = {},
+) {
+	let prevented = false;
+	return {
+		event: {
+			ctrlKey: init.ctrlKey ?? true,
+			metaKey: init.metaKey ?? false,
+			altKey: init.altKey ?? false,
+			deltaMode: init.deltaMode ?? 0,
+			deltaY,
+			defaultPrevented: init.defaultPrevented ?? false,
+			preventDefault: () => {
+				prevented = true;
+			},
+		},
+		prevented: () => prevented,
+	};
+}
+
+test("every notch-sized Ctrl+wheel event is exactly one step, whatever size the engine reports", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Win32", (action) => actions.push(action));
+	const up = wheel(-120);
+	onWheel(up.event);
+	expect(up.prevented()).toBe(true);
+	for (const notch of [71, -71, 71, -125, -125, -125, -125, -54, 80, 150, -300]) {
+		onWheel(wheel(notch).event);
+	}
+	onWheel(wheel(3, { deltaMode: 1 }).event);
+	expect(actions).toEqual([
+		"in",
+		"out",
+		"in",
+		"out",
+		"in",
+		"in",
+		"in",
+		"in",
+		"in",
+		"out",
+		"out",
+		"in",
+	]);
+});
+
+test("small Ctrl+wheel deltas add up to one step and a reversal starts over", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Linux x86_64", (action) => actions.push(action));
+	for (let i = 0; i < 3; i += 1) onWheel(wheel(-30).event);
+	expect(actions).toEqual([]);
+	onWheel(wheel(30).event);
+	onWheel(wheel(40).event);
+	expect(actions).toEqual([]);
+	onWheel(wheel(40).event);
+	expect(actions).toEqual(["out"]);
+	onWheel(wheel(-30).event);
+	expect(actions).toEqual(["out"]);
+});
+
+test("a wheel without Ctrl, with another modifier, already claimed, or on macOS is left alone", () => {
+	const actions: string[] = [];
+	const onWheel = createPageZoomWheel("Win32", (action) => actions.push(action));
+	for (const event of [
+		wheel(-100, { ctrlKey: false }),
+		wheel(-100, { metaKey: true }),
+		wheel(-100, { altKey: true }),
+		wheel(-100, { defaultPrevented: true }),
+	]) {
+		onWheel(event.event);
+		expect(event.prevented()).toBe(false);
+	}
+	const mac = wheel(-100);
+	createPageZoomWheel("MacIntel", (action) => actions.push(action))(mac.event);
+	expect(mac.prevented()).toBe(false);
+	expect(actions).toEqual([]);
 });

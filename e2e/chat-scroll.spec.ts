@@ -681,31 +681,15 @@ for (const testCase of orderCases) {
 		}
 	});
 
-	test(`${testCase.order} keeps an idle status slot at the logical latest edge`, async ({
-		page,
-	}) => {
+	test(`${testCase.order} keeps no work-status row in the transcript`, async ({ page }) => {
 		const { session } = await openTallChat(page, testCase.order);
 		try {
-			const slot = page.getByTestId("chat-status-slot");
-			await expect(slot).toHaveCount(1);
-			await expect(slot).toHaveAttribute("data-active", "false");
-			const slotBox = await slot.boundingBox();
-			expect(slotBox?.height).toBeGreaterThan(0);
-			const latestRow = page
-				.locator("[data-chat-row-index]")
-				.filter({ hasText: "answer 40: the deterministic scrolling fixture is complete" });
-			await expect(latestRow).toBeAttached();
-			const latestRowBox = await latestRow.boundingBox();
-			expect(latestRowBox).not.toBeNull();
-			if (testCase.order === "newest-first") {
-				expect((slotBox?.y ?? 0) + (slotBox?.height ?? 0)).toBeLessThanOrEqual(
-					(latestRowBox?.y ?? 0) + 1,
-				);
-			} else {
-				expect(slotBox?.y ?? 0).toBeGreaterThanOrEqual(
-					(latestRowBox?.y ?? 0) + (latestRowBox?.height ?? 0) - 1,
-				);
-			}
+			await expect(
+				page
+					.locator("[data-chat-row-index]")
+					.filter({ hasText: "answer 40: the deterministic scrolling fixture is complete" }),
+			).toBeAttached();
+			await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
 			await expect(page.getByTestId("stream-indicator")).toHaveCount(0);
 		} finally {
 			rmSync(session.path, { force: true });

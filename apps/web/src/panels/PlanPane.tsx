@@ -123,7 +123,7 @@ function ChangeSetBlock({
 						data-testid="plan-change-set-toggle"
 						aria-expanded={expanded}
 						onClick={() => setExpanded((v) => !v)}
-						className="flex min-h-32 min-w-0 items-center gap-4 rounded-sm px-4 py-2 text-left hover:bg-control-bg-hovered focus-visible:focus-ring"
+						className="flex min-h-panel-row min-w-0 items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring"
 					>
 						<Chevron className="size-16 shrink-0 text-text-muted" />
 						<span className="shrink-0 tr-text-metadata text-text-subtle">
@@ -138,7 +138,7 @@ function ChangeSetBlock({
 								type="button"
 								data-testid="plan-commit-chip"
 								onClick={() => onOpenCommit(set.sha)}
-								className="flex min-h-32 shrink-0 items-center gap-4 rounded-sm px-4 py-2 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								className="flex min-h-panel-row shrink-0 items-center gap-4 rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 							>
 								<GitCommitHorizontal className="size-14" />
 								{set.sha.slice(0, 7)}
@@ -227,7 +227,7 @@ function RevisionsBlock({
 							data-testid="plan-revision"
 							data-sha={rev.sha}
 							data-unreviewed={unreviewed.has(rev.sha)}
-							className="flex items-center gap-8 px-4"
+							className="flex min-h-panel-row items-center gap-8 px-4"
 						>
 							<span className="w-20 shrink-0 text-right tr-text-metadata text-text-muted">
 								#{index + 1}
@@ -236,7 +236,7 @@ function RevisionsBlock({
 								type="button"
 								onClick={() => onOpenCommit(rev.sha)}
 								title={t("plan.revisions.openCommit")}
-								className="flex min-h-8 shrink-0 items-center gap-4 rounded-sm px-4 py-2 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								className="flex shrink-0 items-center gap-4 self-stretch rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 							>
 								<GitCommitHorizontal className="size-14" />
 								{rev.sha.slice(0, 7)}

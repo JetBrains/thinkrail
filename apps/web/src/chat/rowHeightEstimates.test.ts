@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { registerWebExtensions } from "@/extensions";
 import "./tools/register";
 import {
+	DEFAULT_ACTIVITY_ROW_HEIGHT,
 	estimateChatRowHeight,
 	estimateChatRowHeights,
 	estimateMarkdownHeight,
+	readActivityRowHeight,
 } from "./rowHeightEstimates";
 import { type ChatRow, projectRows } from "./rows";
+import { currentToolRegistry, getToolChrome } from "./toolRegistry";
 
 registerWebExtensions();
 
@@ -78,6 +81,30 @@ describe("estimateMarkdownHeight", () => {
 });
 
 describe("chat row height estimates", () => {
+	test("move activity rows and tool-card headers with the density's activity row height, not bare tools", () => {
+		const registry = currentToolRegistry();
+		const activity: ChatRow = { kind: "activity", id: "activity-1", steps: [], live: false };
+		const tool = toolRow("bash", { command: "bun test" });
+		expect(estimateChatRowHeight(activity)).toBe(28);
+		for (const activityRow of [16, 18, 22, 24]) {
+			const shift = activityRow - DEFAULT_ACTIVITY_ROW_HEIGHT;
+			expect(estimateChatRowHeight(activity, registry, activityRow)).toBe(28 + shift);
+			expect(estimateChatRowHeight(tool, registry, activityRow)).toBe(
+				estimateChatRowHeight(tool, registry) + shift,
+			);
+		}
+		const bare = toolRow("present_files", { paths: ["report.md"] });
+		expect(getToolChrome("present_files", registry)).toBe("bare");
+		expect(estimateChatRowHeight(bare, registry, 16)).toBe(estimateChatRowHeight(bare, registry));
+		const prose = markdownRow("a1:text:0", paragraph);
+		expect(estimateChatRowHeight(prose, registry, 16)).toBe(estimateChatRowHeight(prose));
+		expect(estimateChatRowHeights([activity], new Map(), registry, 16)).toEqual([24]);
+	});
+
+	test("falls back to the default activity row height without a document", () => {
+		expect(readActivityRowHeight(null)).toBe(DEFAULT_ACTIVITY_ROW_HEIGHT);
+	});
+
 	test("preserves projected row order and length", () => {
 		const canonical: ChatRow[] = [
 			userRow("u1", "first question"),
@@ -140,7 +167,9 @@ describe("chat row height estimates", () => {
 			options: [{ name: "Detailed", description: paragraph.repeat(100) }],
 		});
 
-		expect(estimateChatRowHeight(report)).toBeLessThan(100);
+		expect(estimateChatRowHeight(report)).toBe(28);
+		expect(estimateChatRowHeight(report, undefined, 24)).toBe(32);
+		expect(estimateChatRowHeight(report, undefined, 16)).toBe(28);
 		expect(estimateChatRowHeight(visualization)).toBeGreaterThan(3_000);
 	});
 });

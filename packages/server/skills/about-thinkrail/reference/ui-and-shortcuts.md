@@ -80,7 +80,7 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
   sides, `Shift` extends), press `Enter` to leave a review comment.
 - **Hint mode:** press `F` outside a text field (or `Mod+;` anywhere) to label every clickable
   control; type the label to click it (`Shift` on the last letter focuses only). `Esc` leaves text
-  fields. Toggle hint mode off in **Settings › Extensions & skills**.
+  fields. Toggle hint mode off in **Settings › Extensions**.
 - **Settings keyboard control:** arrows navigate sections and settings, `Enter` edits, `Space`
   toggles switches, `Delete` resets to default, `S` or `/` searches all settings.
 
@@ -89,10 +89,14 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
 - **Themes** (**Settings › Appearance**): built-in dark, light, minimal, and high-contrast themes
   (follow system or pick fixed). Create custom themes by saving a `*.theme.json` copy into
   `~/.thinkrail/themes` (live-reloaded on save).
+- **Interface zoom** (desktop app only, **Settings › Appearance**): scales the whole interface from 50%
+  to 200% with `−` / `+` and Reset, the same zoom as `Mod+=` / `Mod+-` / `Mod+0` (numpad), the macOS
+  trackpad pinch and the palette's Zoom commands; a brief toast shows the new value, and the app reopens
+  at the last zoom.
 - **Fonts** (**Settings › Text & fonts**): choose bundled Geist & JetBrains Mono, system fonts, or
   font files in `~/.thinkrail/fonts`; adjust code size, terminal font size (empty follows the code
   size), ligatures, text weight, and chat/code line widths.
-- **Languages** (**Settings › Language**): follows system language or picks from English, Japanese,
-  Korean, Polish, Russian, Simplified Chinese, Spanish, and Traditional Chinese (Taiwan). Add or
-  override translations by placing a flat `<tag>.json` file in `~/.thinkrail/locales` (live on
-  save). Agent and tool output is never translated.
+- **Languages** (**Settings › Language**): follows the system language or picks any built-in language
+  the picker lists — take the shipped set from Settings itself, never from a list copied here, since
+  each release can add one. Add or override translations by placing a flat `<tag>.json` file in
+  `~/.thinkrail/locales` (live on save). Agent and tool output is never translated.

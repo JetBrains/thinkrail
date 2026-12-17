@@ -25,6 +25,7 @@ const LATEST: SettingsCatalogContext = {
 	signedInProviders: true,
 	voiceFiles: true,
 	survey: true,
+	pageZoom: true,
 };
 
 const ids = (context: SettingsCatalogContext, hasUpdates = true) =>
@@ -135,6 +136,11 @@ describe("availableSettings", () => {
 		expect(ids({ ...LATEST, voiceFiles: false })).not.toContain("voice-files");
 		expect(ids({ ...LATEST, survey: false })).not.toContain("feedback-survey");
 		expect(ids(LATEST)).toEqual(expect.arrayContaining(["signed-in-providers", "voice-files"]));
+	});
+
+	test("interface zoom is offered only where the desktop exposes its page zoom bridge", () => {
+		expect(ids(LATEST)).toContain("interface-zoom");
+		expect(ids({ ...LATEST, pageZoom: false })).not.toContain("interface-zoom");
 	});
 
 	test("user MCP servers need a workspace on a host older than the no-workspace protocol", () => {

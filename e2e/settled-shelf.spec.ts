@@ -11,6 +11,7 @@ import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
 	openSettingsSection,
+	PHONE_VIEWPORT,
 	pressPlatformShortcut,
 	worktreeRows,
 } from "./fixtures/app";
@@ -73,12 +74,34 @@ test("a workspace settles by hand and comes back with Keep active", async ({ pag
 	await expect(page.getByTestId("scope-workspace-settled-option")).toHaveCount(1);
 	await page.keyboard.press("Escape");
 
-	// Opening a settled workspace keeps it settled: force-revealed in the shelf, announced in the caption.
+	// Opening a settled workspace keeps it settled: force-revealed in the shelf, tagged in the topbar pill.
 	await settledRow.getByRole("treeitem", { name: first.name, exact: true }).click();
 	await expect(page.getByTestId("scope-name")).toHaveText(first.name);
 	await expect(page.getByTestId("scope-workspace-settled")).toBeVisible();
+	await expect(page.getByTestId("scope-workspace")).toHaveAccessibleDescription("settled");
 	await expect(settledRow).toHaveAttribute("data-active", "true");
 	await expect(shelf).toHaveAttribute("data-count", "1");
+
+	// Squeezed to its 64px minimum, the pill gives the room to the name and lets the tag go first.
+	const viewport = page.viewportSize();
+	await page.setViewportSize(PHONE_VIEWPORT);
+	await page.evaluate(() => {
+		document.documentElement.style.setProperty("--window-chrome-inset-left", "80px");
+		document.documentElement.style.setProperty("--window-chrome-inset-right", "138px");
+	});
+	await expect
+		.poll(async () => (await page.getByTestId("scope-workspace").boundingBox())?.width)
+		.toBe(64);
+	const nameWidth = (await page.getByTestId("scope-name").boundingBox())?.width ?? 0;
+	const tagWidth = (await page.getByTestId("scope-workspace-settled").boundingBox())?.width ?? 0;
+	expect(nameWidth).toBeGreaterThan(24);
+	expect(nameWidth).toBeGreaterThan(tagWidth);
+	await expect(page.getByTestId("scope-workspace")).toHaveAccessibleDescription("settled");
+	await page.evaluate(() => {
+		document.documentElement.style.removeProperty("--window-chrome-inset-left");
+		document.documentElement.style.removeProperty("--window-chrome-inset-right");
+	});
+	if (viewport) await page.setViewportSize(viewport);
 
 	// Keep active from the topbar menu returns it to the live list.
 	await page.getByTestId("scope-workspace").click();

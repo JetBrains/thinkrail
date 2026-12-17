@@ -49,14 +49,15 @@ import {
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
+import type { ChatMessageOrder } from "../chat/chatPreferences";
 import {
 	chatDisplayName,
 	compactAge,
 	isAbsolutePath,
 	isMcpActiveState,
-	isMcpAttentionState,
 	type LayoutAttention,
 	layoutResourceIdentity,
+	mcpNeedsAction,
 	normalizePath,
 	readLayoutSelection,
 	relativeTime,
@@ -66,6 +67,7 @@ import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
 	LayoutTab,
+	LayoutToolId,
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
 import type {
@@ -78,6 +80,7 @@ import type {
 	FilesTreeView,
 	MarkedUnread,
 	PendingMarkUnread,
+	ResourcesCardEdge,
 	RouteChatTarget,
 	SessionRuntime,
 	TerminalTab,
@@ -377,7 +380,7 @@ export function orderMcpResources(
 		.slice()
 		.sort(
 			(a, b) =>
-				Number(isMcpAttentionState(b.state)) - Number(isMcpAttentionState(a.state)) ||
+				Number(mcpNeedsAction(b.state)) - Number(mcpNeedsAction(a.state)) ||
 				a.name.localeCompare(b.name),
 		);
 }
@@ -425,8 +428,7 @@ export function selectChatResourceGroups(
 		activeCount: commands.length + subagents.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
-		mcpAttentionCount:
-			mcpServers?.filter((server) => isMcpAttentionState(server.state)).length ?? 0,
+		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,
 	};
 }
 
@@ -858,12 +860,46 @@ export function selectLayoutIdentityPlacement(
 	return findLayoutPlacement(document, (tab) => layoutResourceIdentity(tab) === identity);
 }
 
+export function selectLayoutTabPreview(
+	state: LayoutDocumentState,
+	workspaceId: string,
+	tabId: string,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	if (!document) return false;
+	const visit = (node: WorkspaceLayoutDocument["center"]): boolean =>
+		node.kind === "split"
+			? visit(node.children[0]) || visit(node.children[1])
+			: node.previewTabId === tabId;
+	return visit(document.center);
+}
+
 export function selectLayoutTabPlaced(
 	state: LayoutDocumentState,
 	workspaceId: string,
 	tabId: string,
 ): boolean {
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
+}
+
+export function selectLayoutToolShowing(
+	state: LayoutAttentionState,
+	workspaceId: string,
+	tool: LayoutToolId,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	const attention = state.layoutAttentionByWorkspace[workspaceId];
+	if (!document || !attention) return false;
+	return (["left", "right", "bottom"] as const).some(
+		(region) =>
+			document[region].visible &&
+			document[region].groups.some((group) => {
+				if (group.folded) return false;
+				const selection = readLayoutSelection(attention, group.id);
+				const shown = group.tabs.find((tab) => tab.id === selection) ?? group.tabs[0];
+				return shown?.kind === "tool" && shown.tool === tool;
+			}),
+	);
 }
 
 export function selectPanelViewState(
@@ -940,6 +976,13 @@ export function selectQuestionMayClaimFocus(
 	return state.sessions[sessionId]?.composerFocusWonOver !== toolCallId;
 }
 
+export function selectResourcesCardEdge(state: {
+	chatMessageOrder: ChatMessageOrder;
+	resourcesCardEdge: ResourcesCardEdge;
+}): ResourcesCardEdge {
+	return state.chatMessageOrder === "newest-first" ? state.resourcesCardEdge : "bottom";
+}
+
 export function selectComposerFocusRequestStale(
 	state: ChatAttentionState & {
 		composerFocusRequest: ComposerFocusRequest | null;
@@ -989,6 +1032,7 @@ export function selectAttentionCenterResourceCacheKey(
 			case "diff":
 			case "changes":
 			case "chat":
+			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
 			case "doc":
 				return selected.kind === "document" && tab.sourceId === selected.sourceId;
@@ -1152,12 +1196,14 @@ export function selectHistoryTarget(state: {
 }
 
 export function selectRailPlanSessionId(
-	state: {
+	state: LayoutAttentionState & {
 		tabsByWorkspace: Record<string, EditorTab[]>;
 		activeTabByWorkspace: Record<string, string | null>;
 	},
 	workspaceId: string,
 ): string | null {
+	const active = selectAttentionCenterTab(state, workspaceId);
+	if (active?.kind === "resource") return active.sessionId;
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }
 
@@ -1493,6 +1539,19 @@ export function selectOpenChatTitles(
 		}
 	}
 	return titles;
+}
+
+export function selectCompactionBlocker(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): "missing" | "compacting" | "working" | null {
+	const runtime = state.sessions[sessionId];
+	if (!runtime) return "missing";
+	const last = runtime.turns.at(-1);
+	if (last?.kind === "compaction" && last.status === "running") return "compacting";
+	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
+		return "working";
+	return null;
 }
 
 export function selectCompactionTurnIds(

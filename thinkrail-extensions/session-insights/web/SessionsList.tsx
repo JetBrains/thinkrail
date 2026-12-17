@@ -280,7 +280,7 @@ export function LabelFilter({
 					<span className="min-w-0 truncate">{value ?? t("sessionInsights.labels.filter")}</span>
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="max-w-320">
+			<DropdownMenuContent align="start">
 				{vocabulary.length === 0 ? (
 					<DropdownMenuItem disabled data-testid="session-insights-label-filter-empty">
 						{t("sessionInsights.labels.filterNone")}

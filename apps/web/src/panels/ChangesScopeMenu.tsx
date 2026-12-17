@@ -90,7 +90,7 @@ export function ChangesScopeMenu({
 					</span>
 				</Button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="max-w-[22rem]">
+			<DropdownMenuContent align="start">
 				<DropdownMenuItem
 					data-testid="changes-scope-all"
 					data-active={scope.kind === "branch" ? true : undefined}
@@ -145,7 +145,7 @@ export function ChangesScopeMenu({
 									>
 										<Check className={active ? "" : "invisible"} />
 										<Robot />
-										<span className="flex min-w-0 flex-col">
+										<span className="flex min-w-0 flex-col py-4">
 											<span className="truncate">
 												{turn.id === latestTurn?.id
 													? t("changes.scope.lastTurn")
@@ -186,7 +186,7 @@ export function ChangesScopeMenu({
 							>
 								<Check className={active ? "" : "invisible"} />
 								<GitCommitHorizontal />
-								<span className="flex min-w-0 flex-col">
+								<span className="flex min-w-0 flex-col py-4">
 									<span className="truncate">{commit.subject || commit.shortSha}</span>
 									<span className="truncate tr-text-metadata text-text-muted">
 										{commit.shortSha} · {commit.author}

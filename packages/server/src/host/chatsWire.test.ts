@@ -194,6 +194,12 @@ test("an older socket hears nothing of a chat: not its records, its extension UI
 		const created = (await current.request("chat.create", {})) as ChatCreateResult;
 		const { workspace, sessionId } = created;
 		notifyExtUi(sessionId, "a notice about the chat", "info");
+		notifyExtUi(sessionId, "current-only warning", "warning", {
+			atLeastProtocol: CHATS_PROTOCOL_VERSION,
+		});
+		notifyExtUi(sessionId, "future-only warning", "warning", {
+			atLeastProtocol: CHATS_PROTOCOL_VERSION + 1,
+		});
 		faux.setResponses([fauxAssistantMessage("persisted")]);
 		await promptSession(sessionId, "persist this chat");
 		await current.request("session.dispose", { sessionId });
@@ -210,6 +216,16 @@ test("an older socket hears nothing of a chat: not its records, its extension UI
 		expect(pushes(current, WS_CHANNELS.piExtensionUi)).toContainEqual(
 			expect.objectContaining({
 				data: expect.objectContaining({ sessionId, message: "a notice about the chat" }),
+			}),
+		);
+		expect(pushes(current, WS_CHANNELS.piExtensionUi)).toContainEqual(
+			expect.objectContaining({
+				data: expect.objectContaining({ sessionId, message: "current-only warning" }),
+			}),
+		);
+		expect(pushes(current, WS_CHANNELS.piExtensionUi)).not.toContainEqual(
+			expect.objectContaining({
+				data: expect.objectContaining({ sessionId, message: "future-only warning" }),
 			}),
 		);
 		expect(pushes(current, WS_CHANNELS.piEvent)).toContainEqual(

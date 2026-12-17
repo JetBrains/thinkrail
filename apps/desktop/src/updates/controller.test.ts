@@ -238,6 +238,59 @@ test("download is explicit and coalesced, publishes transfer then preparation, a
 	});
 });
 
+test("the native updater's progress-free sequence stays downloading until the package is ready", async () => {
+	const updater = new FakeUpdater();
+	const { controller } = scheduledController(updater);
+	await findAvailable(controller);
+	const pendingDownload = deferred<void>();
+	updater.downloadResult = pendingDownload.promise;
+
+	const published: Array<{ status: string; progress: number | null }> = [];
+	controller.subscribe(({ status, progress }) => published.push({ status, progress }));
+
+	await controller.downloadUpdate();
+	updater.emit({ status: "download-starting", message: "Starting update download..." });
+	updater.emit({
+		status: "downloading",
+		message: "Preparing the update with the native updater...",
+	});
+	updater.info = { ...updater.info, updateReady: true };
+	updater.emit({
+		status: "download-complete",
+		message: "Update downloaded, verified, and staged",
+	});
+	expect(published).toEqual([
+		{ status: "downloading", progress: null },
+		{ status: "ready", progress: 100 },
+	]);
+
+	pendingDownload.resolve(undefined);
+	await settle();
+	expect(published).toHaveLength(2);
+	expect(await controller.getState()).toMatchObject({
+		status: "ready",
+		availableVersion: "1.1.0",
+		progress: 100,
+		error: null,
+	});
+});
+
+test("a native download failure that resolves the SDK call still fails the download phase", async () => {
+	const updater = new FakeUpdater();
+	const { controller } = scheduledController(updater);
+	await findAvailable(controller);
+
+	updater.info = { ...updater.info, error: "Failed to download update: UpdateHttpStatus" };
+	await controller.downloadUpdate();
+	await settle();
+	expect(await controller.getState()).toMatchObject({
+		status: "error",
+		error: "Failed to download update: UpdateHttpStatus",
+		failedPhase: "download",
+		availableVersion: "1.1.0",
+	});
+});
+
 test("a matching ready callback wins over a late download rejection", async () => {
 	const updater = new FakeUpdater();
 	const pendingDownload = deferred<void>();

@@ -2,6 +2,7 @@ import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import type { ContextCall, SessionContext } from "@thinkrail/pi-session-insights/core";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { OVERVIEW_HEIGHT } from "../chartBands";
 import { type ChartLabel, placeLabels, textMeasure } from "../chartLabels";
 import { formatClock, formatCount, formatShare, formatTokens } from "../format";
 import { keyLabels, PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE, plainKey } from "../keys";
@@ -17,7 +18,6 @@ import {
 	fullView,
 	LABEL_ROW,
 	LABEL_ROWS,
-	OVERVIEW_HEIGHT,
 	panBy,
 	positionAt,
 	sizeCanvas,

@@ -50,6 +50,10 @@ export function isMcpAttentionState(state: McpServerState): boolean {
 	return state === "needs-sign-in" || state === "failed" || state === "pending-approval";
 }
 
+export function mcpNeedsAction(state: McpServerState): boolean {
+	return isMcpAttentionState(state) || state === "invalid-config";
+}
+
 export function isMcpActiveState(state: McpServerState): boolean {
 	return state === "connected" || state === "starting";
 }

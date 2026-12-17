@@ -78,7 +78,7 @@ export function BottomAlignmentMenu({
 					className="shrink-0 self-center"
 				/>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-224">
+			<DropdownMenuContent align="end">
 				<DropdownMenuRadioGroup
 					value={alignment}
 					onValueChange={(value) => onChange(value as LayoutBottomAlignment)}

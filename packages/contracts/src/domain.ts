@@ -14,7 +14,7 @@ export interface SessionStateRecord {
 export const FIRST_PROMPT_MAX_LENGTH = 200;
 
 const SKILL_BLOCK = /^\s*<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*/;
-const SKILL_COMMAND = /^\s*\/skill:(\S+)[ \t]*/;
+const SKILL_COMMAND = /^\s*\/skill:(\S+)\s*/;
 
 export function clampToCodePoints(text: string, maxUnits: number): string {
 	if (text.length <= maxUnits) return text;
@@ -1547,7 +1547,15 @@ export function isFontWeightOffset(value: unknown): value is number {
 	);
 }
 
-export type LayoutToolId = "projects" | "specs" | "files" | "review" | "plan" | "artifacts";
+export type LayoutToolId =
+	| "projects"
+	| "specs"
+	| "files"
+	| "review"
+	| "plan"
+	| "artifacts"
+	| "context"
+	| "resources";
 
 export type LayoutBottomAlignment = "center" | "center-left" | "center-right" | "full";
 

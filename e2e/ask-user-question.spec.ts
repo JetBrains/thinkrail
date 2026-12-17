@@ -1034,30 +1034,6 @@ test("the transcript stub expands and focuses a collapsed docked sheet, which ke
 	}
 });
 
-test("the docked sheet stays above the composer while the Resources inspector is open", async ({
-	page,
-}) => {
-	await openFixtureProject(page);
-	const session = seedQuestionnaire("inspected round", "ask-inspected-round", KEYBOARD_ROUND);
-
-	try {
-		await enterDefaultWorkspace(page);
-		await hideAuxiliaryWorkbench(page);
-		await openPersistedChatAfterInput(page, "inspected round");
-		const card = activeAsk(page);
-		await expect(card).toBeVisible();
-		await page.getByTestId("resources-trigger").click();
-		const inspector = page.getByTestId("resources-inspector");
-		await expect(inspector).toBeVisible();
-		await expect(card).toBeInViewport({ ratio: 1 });
-		const inspectorBox = await box(inspector);
-		expect(inspectorBox.y + inspectorBox.height).toBeLessThanOrEqual((await box(card)).y + 1);
-		await shot(page.getByTestId("chat-view"), "ask-dock", "inspector-open");
-	} finally {
-		rmSync(session.path, { force: true });
-	}
-});
-
 test("answering from the dock leaves the receipt in the transcript and restores the composer", async ({
 	page,
 }) => {

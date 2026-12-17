@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { dlopen, FFIType, suffix } from "bun:ffi";
+import { dirname, join } from "node:path";
 import { Updater, Utils } from "electrobun/main";
 import { desktopError } from "../errorReporting";
 import type { DesktopDialogLabels } from "../nativeLabels";
@@ -8,7 +9,12 @@ import {
 	type NativeUpdaterDependency,
 } from "./controller";
 import { hasDesktopArtifactTestSeam, nativeUpdatesEnabled } from "./enablement";
-import { createUpdateJournalStore, UPDATE_JOURNAL_FILE } from "./journal";
+import {
+	createUpdateJournalStore,
+	UPDATE_JOURNAL_FILE,
+	type UpdateJournalStore,
+	unreconciledInstallResult,
+} from "./journal";
 import { createDesktopQuitCoordinator, type DesktopQuitCoordinator } from "./quitCoordinator";
 
 export interface ElectrobunUpdateControllerOptions {
@@ -68,24 +74,65 @@ export function createElectrobunQuitCoordinator(
 	});
 }
 
+function coreLastError(): string | null {
+	try {
+		const library =
+			process.platform === "win32" ? "ElectrobunCore.dll" : `libElectrobunCore.${suffix}`;
+		const core = dlopen(join(dirname(process.execPath), library), {
+			electrobun_core_last_error: { args: [], returns: FFIType.cstring },
+		});
+		return core.symbols.electrobun_core_last_error()?.toString() || null;
+	} catch {
+		return null;
+	}
+}
+
+async function readLocalUpdateInfo() {
+	try {
+		return await Updater.getLocalInfo();
+	} catch (error) {
+		const detail = coreLastError();
+		desktopError(
+			"updates",
+			`update metadata is unavailable, so updates are off for this run${detail ? ` (${detail})` : ""}`,
+			error,
+		);
+		return null;
+	}
+}
+
+function settleInstallWithoutUpdater(journal: UpdateJournalStore, version: string): void {
+	const saved = journal.read();
+	if (saved?.state !== "pending") return;
+	journal.write({
+		schemaVersion: 1,
+		state: "resolved",
+		result: unreconciledInstallResult(saved, version),
+	});
+}
+
 export async function createElectrobunUpdateController(
 	options: ElectrobunUpdateControllerOptions,
 ): Promise<NativeUpdateController> {
-	const local = await Updater.getLocalInfo();
-	const enabled = nativeUpdatesEnabled({
-		isPackaged: options.isPackaged,
-		channel: local.channel,
-		baseUrl: local.baseUrl,
-		platform: options.platform,
-		arch: options.arch,
-		artifactTestSeam: hasDesktopArtifactTestSeam(process.env),
-	});
+	const local = await readLocalUpdateInfo();
+	const journal = updateJournal(options.userData);
+	if (local === null) settleInstallWithoutUpdater(journal, options.version);
+	const enabled =
+		local !== null &&
+		nativeUpdatesEnabled({
+			isPackaged: options.isPackaged,
+			channel: local.channel,
+			baseUrl: local.baseUrl,
+			platform: options.platform,
+			arch: options.arch,
+			artifactTestSeam: hasDesktopArtifactTestSeam(process.env),
+		});
 	return createNativeUpdateController({
 		enabled,
-		version: local.version || options.version,
-		channel: local.channel || options.channel,
+		version: local?.version || options.version,
+		channel: local?.channel || options.channel,
 		updater: electrobunUpdater,
 		restartToUpdate: options.restartToUpdate,
-		journal: updateJournal(options.userData),
+		journal,
 	});
 }

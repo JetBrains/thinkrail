@@ -330,6 +330,13 @@ describe("firstPromptHead", () => {
 		expect(firstPromptHead(`${"word ".repeat(2_000)}`)?.length).toBe(FIRST_PROMPT_MAX_LENGTH);
 	});
 
+	test("a /skill: command with only trailing whitespace reads as the skill name", () => {
+		for (const text of ["/skill:x\n", "/skill:x \n\t ", "/skill:x\n\n"]) {
+			expect(firstPromptHead(text)).toBe("/skill:x");
+		}
+		expect(firstPromptHead("/skill:x\n\n  build this")).toBe("build this");
+	});
+
 	test("firstPromptOfTexts skips control messages and texts without a head", () => {
 		expect(
 			firstPromptOfTexts([

@@ -9,6 +9,7 @@ import {
 } from "@remixicon/react";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useState } from "react";
 import { formatCount } from "../format";
@@ -398,7 +399,7 @@ export function JsonViewer({
 					onChange={(event) => setQuery(event.target.value)}
 					placeholder={t("sessionInsights.json.search")}
 					aria-label={t("sessionInsights.json.search")}
-					className="h-20 min-w-80 flex-1 rounded-sm border border-control-border-default bg-control-bg px-4 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring focus:border-control-border-active"
+					className={inputClass("m", "min-w-80 flex-1")}
 				/>
 				{query.trim() ? (
 					<span

@@ -22,7 +22,7 @@ export function AnalyticsConsentDialog() {
 				if (!open) void confirm();
 			}}
 		>
-			<DialogContent data-testid="analytics-consent-dialog" className="max-w-[30rem] gap-16">
+			<DialogContent size="md" data-testid="analytics-consent-dialog" className="gap-16">
 				<DialogHeader>
 					<DialogTitle>{t("panels.analyticsConsent.title")}</DialogTitle>
 					<DialogDescription>{t("panels.analyticsConsent.subtitle")}</DialogDescription>

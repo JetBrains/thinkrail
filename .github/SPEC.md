@@ -133,8 +133,8 @@ executable, environment, path, and trash behavior differs materially from POSIX 
 gate also exercises native descendant-console behavior, which the Linux unit run cannot prove. Its
 keyboard and pi-settings source guards run as a separate step, so platform-specific relative-path
 comparisons are exercised on Windows as well as Linux without broadening the Decision 22 path gate.
-Its desktop window-chrome unit gate binds the `user32.dll` frame symbols the frameless title bar relies on,
-round-trips the window icon through a real window, and stamps an AppUserModelID onto real shortcuts
+Its desktop window-chrome unit gate
+round-trips the window icon through a real window and stamps an AppUserModelID onto real shortcuts
 ([[module-desktop]]). These unit gates run without the Electrobun devkit. Its binary smoke also checks
 the compiled exe's icon and file properties
 ([[module-artifact-tests]]). A separate Windows desktop job builds the desktop app and runs the native
@@ -168,7 +168,9 @@ Its stable public outputs are:
 - `desktop-artifact-name` / `desktop-artifact-path` — first-install desktop artifact;
 - `desktop-app-archive-path` — Electrobun's expanded macOS app archive, empty on non-macOS targets;
 - `desktop-update-manifest-path` / `desktop-update-archive-path` — Electrobun's updater metadata and
-  full application archive, both non-empty on every desktop target.
+  full application archive, both non-empty on every desktop target. Hutch 0.31.0 also writes a
+  `<channel>-<platform>-checksum.json` beside them; it is deliberately not an output (see *Desktop updater
+  qualification and publication*).
 
 The recipe stamps the shared version, builds and smokes the CLI, downloads the Electrobun toolchain through
 `prepare-electrobun.sh` (above), invokes the normal Electrobun dev and channel builds, runs expanded-app and
@@ -216,8 +218,10 @@ login (#1002). Removal gate: [[electrobun-compatibility]]. For macOS, the privat
 with a conventional DMG containing the signed expanded app, under the same published alias. The app
 archive is a private signing intermediate, never a public release asset.
 
-On Windows, the packaging invocation puts System32 first so Hutch's bare `tar` resolves to Windows
-bsdtar; Git's GNU tar interprets drive-letter paths as remote `host:path` operands. The collector resolves
+On Windows, the packaging invocation puts System32 first so a bare `tar` resolves to Windows
+bsdtar; Git's GNU tar interprets drive-letter paths as remote `host:path` operands. Hutch 0.31.0 invokes
+`%SystemRoot%\System32\tar.exe` by absolute path, so the prefix is now redundant in source; it goes after
+a Windows channel packaging run without it ([[electrobun-compatibility]]). The collector resolves
 exact framework filenames. Stable installers omit the `stable-` prefix; nightly
 uses Electrobun's `canary` prefix/suffix. Full updater archives and metadata are handed to the private
 pipeline under their raw framework names; patch generation remains disabled. Linux requires Ubuntu
@@ -283,7 +287,8 @@ The macOS CLI keeps its independent Developer ID signing path for both `thinkrai
 `thinkrail-darwin-x64`.
 
 Desktop macOS signing consumes Electrobun's expanded `.app.tar.zst`, because Hutch writes final version
-metadata after `postBuild` and compresses the inner app before `postWrap`. Hosted macOS prepares native
+metadata after `postBuild` and, in its default self-extracting layout, compresses the inner app before
+`postWrap`. Hosted macOS prepares native
 transfers; protected internal jobs sign every Mach-O file, seal the completed app ZIP, and notarize it in
 a distinct operation. Hosted macOS staples the app ticket and creates the DMG. Protected jobs separately
 sign, notarize, and staple that DMG.
@@ -308,9 +313,25 @@ remain framework-generated. Payloads are uploaded and made publicly retrievable 
 manifests. This updater handoff adds no new signing, notarization, verification, or publication gate; the
 existing platform requirements remain in force.
 
+**Checksum sidecar.** Since Electrobun 2.0.7 the build also emits
+`<channel>-<platform>-checksum.json` with the build `hash` and the SHA-256 and size of the *uncompressed*
+update tar, and a client built on 2.0.7 or later requests it whenever a check finds a newer build. Unlike
+`hash`, that is a content digest, so the raw file is wrong for any archive the pipeline rebuilds from signed
+bytes (macOS, Windows): published as-is, preparing that archive fails with a size or hash mismatch. The contract is
+therefore: publish no checksum sidecar, or publish one recomputed over the finalized tar whose `hash`
+equals the channel manifest's. A missing sidecar is supported: the client gets a `404` for the fixed name
+and for the older hash-named one, then downloads without the digest check, which is what installed clients
+did before. Any other non-2xx status for those two URLs fails the check, so the feed host must answer `404`
+for absent files. A published sidecar and its manifest are one pair under two fixed names. The client
+reads the manifest, then the sidecar, and re-reads both once when their `hash` values differ; a mismatch
+that outlasts that retry fails the check (`UpdateChecksumBuildMismatch`). So replace the two together,
+sidecar first and the manifest immediately after, and never leave a sidecar from another build beside a
+manifest: when the pair cannot be replaced together, omit the sidecar.
+
 Native update acceptance is **manual-first**. It uses finalized release bytes in disposable installations,
-records both versions and per-target results, and covers check-stops-at-available, explicit download, distinct
-transfer/preparation, deferral by closing Settings, **Install & Restart**, channel isolation, interrupted
+records both versions and per-target results, and covers check-stops-at-available, explicit download, one
+indeterminate download that ends in ready (Electrobun 2.0.8 reports neither a percentage nor a separate
+preparation phase), deferral by closing Settings, **Install & Restart**, channel isolation, interrupted
 transfer/retry, post-update version/host health, and restoration of local state. Running agents and terminal
 commands are not expected to survive host restart. Windows qualification uses a disposable VM/runner because
 installation integrates beyond HOME. Relevant checks repeat when

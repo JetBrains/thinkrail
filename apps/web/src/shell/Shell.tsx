@@ -83,6 +83,7 @@ import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
 import { NativeWindowControls } from "./NativeWindowControls";
 import { PROJECT_HOME_PROJECTS_REGION_ID, ProjectHome } from "./ProjectHome";
+import { installPageZoomToast } from "./pageZoomToast";
 import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
 import { installRegionTracker, pressRegionKey } from "./regions";
 import { SearchPaletteHost } from "./SearchPaletteHost";
@@ -237,6 +238,7 @@ function ShellLayout() {
 	useEffect(installRegionTracker, []);
 	useEffect(installFocusRecovery, []);
 	useEffect(installEscapeLeavesField, []);
+	useEffect(installPageZoomToast, []);
 	useGlobalHotkeys({
 		onProjects: () => toggleLeftSide(homeProjects.toggle),
 		...(hasActiveWorkspace

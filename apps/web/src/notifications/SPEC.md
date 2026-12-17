@@ -63,16 +63,21 @@ channel-agnostic above it:
 - **Desktop** (`desktopNotifications`): the native OS channel via the frozen
   `__THINKRAIL_NATIVE_NOTIFICATIONS__` bridge ([[module-desktop]]), using `subtitle` as a distinct field.
   The OS owns permission, so `permission()` is always `granted` and the in-app preface never shows.
-  Electrobun click callbacks are not landed yet, so a native notification carries no click action.
+  Electrobun reports clicks on macOS only and the desktop does not subscribe, so a native notification
+  carries no click action.
 
 Selection is capability-detection only (the bridge's presence), never a `desktop` branch. No Service
 Worker on either channel: a fully-closed app has no live client and raises nothing by design.
 
-**OS-dependent (desktop).** The native rendering is the pinned Electrobun 2.0.5 backend, which takes
+**OS-dependent (desktop).** The native rendering is the pinned Electrobun 2.0.8 backend, which takes
 `title` + `body` + `subtitle` + `silent` and renders per platform: macOS `UNUserNotificationCenter`
 (native title/subtitle/body, OS-requested authorization on first show), Windows a `Shell_NotifyIconW` tray
 **balloon** (title + body; `subtitle` folds in as an extra line per the SDK — not a Windows Toast), Linux
-libnotify/D-Bus (DE-dependent, Wayland caveats, subtitle folded likewise). The macOS bundle id comes from
+libnotify/D-Bus (DE-dependent, Wayland caveats, subtitle folded likewise). On macOS the desktop asks the OS
+not to present a banner while ThinkRail is the active app ([[module-desktop]]), so focus is checked at two
+moments: by the suppression rule below when the notification is dispatched, and by macOS when it is
+presented. A notification dispatched for an unfocused window is therefore still dropped when the app is
+active at presentation, whether because the user just clicked back in or because the window is minimized. The macOS bundle id comes from
 `apps/desktop/electrobun.config.ts` (`identifier: ai.thinkrail.app`, name `ThinkRail`), and macOS supplies
 the app icon (the native call has no icon field). The Windows balloon shows Electrobun's generic
 application icon. It carries no App User Model ID of its own, so the sender Windows shows follows the
@@ -96,7 +101,7 @@ known browser-API limitation that does not affect end users (only developers wit
 **Platform caveat (Windows):** on Windows, DevTools opens as a separate native window; focusing it fires
 `blur` on the main `BrowserWindow`, so `isWindowFocused()` returns `false` — the same limitation as the
 browser channel. On macOS, DevTools is docked inside the same native window and the main-window focus is
-preserved. Electrobun 2.0.5 exposes only per-window `focus`/`blur` events with no application-level
+preserved. Electrobun 2.0.8 exposes only per-window `focus`/`blur` events with no application-level
 activation signal, so a cross-window solution requires a future Electrobun API.
 
 ## Permission

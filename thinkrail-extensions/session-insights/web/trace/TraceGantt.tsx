@@ -1,7 +1,6 @@
 import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useRef, useState } from "react";
 import type { BandPick } from "./bands";
-import { ROW_HEIGHT } from "./frame";
 import { bandAt, GanttEngine, type GanttState, type GanttText, headerHeight } from "./gantt";
 import type { Palette } from "./palette";
 import {
@@ -202,7 +201,7 @@ export function TraceGantt({
 					if (scroller) scroller.scrollTop = drag.scrollTop - (y - drag.y0);
 				}
 			}
-			const row = Math.floor((y + (scroller?.scrollTop ?? 0)) / ROW_HEIGHT);
+			const row = Math.floor((y + (scroller?.scrollTop ?? 0)) / current.rowHeight);
 			engine.setHover(row >= 0 && row < current.rows.length ? { row, x } : null);
 		};
 		const onUp = (event: PointerEvent) => {

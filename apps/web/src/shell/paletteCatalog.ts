@@ -9,6 +9,7 @@ import {
 	RiCheckDoubleLine,
 	RiCloseLine,
 	RiDeleteBinLine,
+	RiDonutChartLine,
 	RiDragMove2Line,
 	RiEdit2Line,
 	RiExpandDiagonalLine,
@@ -41,6 +42,7 @@ import {
 	RiSettings3Line,
 	RiShapesLine,
 	RiSparkling2Line,
+	RiStackLine,
 	RiTerminalBoxLine,
 	RiZoomInLine,
 	RiZoomOutLine,
@@ -72,6 +74,8 @@ const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
 	review: "workbench.tool.review",
 	plan: "workbench.tool.plan",
 	artifacts: "workbench.tool.artifacts",
+	context: "workbench.tool.context",
+	resources: "workbench.tool.resources",
 };
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
@@ -80,6 +84,8 @@ const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	review: RiFileList3Line,
 	plan: RiListCheck3,
 	artifacts: RiShapesLine,
+	context: RiDonutChartLine,
+	resources: RiStackLine,
 };
 
 export interface PaletteCatalogDeps {
@@ -337,7 +343,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomInLine,
 			keywords: ["zoom", "bigger", "larger", "scale"],
 			shortcut: DESKTOP_KEYS.zoomIn,
-			run: () => pageZoom.request("in"),
+			run: () => pageZoom.request("in", "palette"),
 		},
 		{
 			id: "view.zoomOut",
@@ -346,7 +352,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomOutLine,
 			keywords: ["zoom", "smaller", "scale"],
 			shortcut: DESKTOP_KEYS.zoomOut,
-			run: () => pageZoom.request("out"),
+			run: () => pageZoom.request("out", "palette"),
 		},
 		{
 			id: "view.zoomReset",
@@ -355,7 +361,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiResetLeftLine,
 			keywords: ["zoom", "actual size", "100%", "scale"],
 			shortcut: DESKTOP_KEYS.zoomReset,
-			run: () => pageZoom.request("reset"),
+			run: () => pageZoom.request("reset", "palette"),
 		},
 	];
 }

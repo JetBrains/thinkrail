@@ -53,6 +53,10 @@ not this module; the theme-aware highlighter remains app-local.
   browser-reported platform but accept an explicit platform string so non-browser callers and
   tests never inherit a host runtime's synthetic `navigator` accidentally; the label optionally renders the
   Alt variant — `⌥⌘N` / `Ctrl+Alt+N` — so shortcut chrome never composes modifier glyphs itself), and
+  **`readNativePageZoomBridge()`** / **`getNativePageZoomBridge()`** (the optional desktop
+  `NativePageZoomBridge` global, accepted only with its `request`, `current` and `subscribe` functions —
+  `shell`'s palette and zoom toast and `panels`' Appearance row and settings catalog all need it, and
+  `panels` may not import `shell`), and
   **`copyText()`**
   (clipboard write reporting whether it landed — one place for the *degradation*: an insecure context
   (plain-http remote access) or a denied permission has no clipboard, and every caller's answer is the same
@@ -77,7 +81,8 @@ not this module; the theme-aware highlighter remains app-local.
   **`mcpState.ts`** (the MCP server-state vocabulary — `MCP_STATE_KEY` / `mcpStateLabel(t, state)`,
   `mcpStateTone` (a connected server reporting zero tools warns), `mcpStatusLabel` / `mcpToolCountLabel`
   (the text helpers here take the caller's translator first, so render output follows a language change),
-  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `isMcpActiveState` (connected,
+  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `mcpNeedsAction` (those plus an
+  invalid configuration — what the chat Resources card and bubble count as attention) / `isMcpActiveState` (connected,
   starting) predicates — shared by `store`'s selectors, Settings, and the props-only chat Resources rows,
   which may import nothing else in common), **`chatActions.ts`** (the `ChatAction` / `ChatActionTarget`
   shapes, types only: something the shell offers for one chat, such as an extension panel opened for it,
@@ -146,16 +151,17 @@ not this module; the theme-aware highlighter remains app-local.
   and cmd, so it may be interpolated into a command a human copies and runs), `parseSkillInvocation`, `matchesSkillInvocationCommand`,
   `relativeTime`, `compactAge`, the render-time default names `chatName` / `terminalName` (+ the
   language-neutral `defaultTerminalTitle` / `defaultTerminalIndex`) / `changesTabName` / `diffTabName` /
-  `turnTimeLabel` / `planDocumentName` (stored tab names carry no translated text; these word them for the
-  caller's translator), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
+  `turnTimeLabel` / `planDocumentName` / `resourceTabName` (stored tab names carry no translated text; these
+  word them for the caller's translator — `resourceTabName` renders a resource tab's empty, never-persisted
+  name as Command, Subagent or the MCP server's name), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
   projections **`chatDisplayName`** (the text) and **`fallbackChatTitle`** (the one derivation of an unnamed
   chat's label: a trimmed real name wins as `source: "name"`; else contracts' first-prompt head cut at a word
   boundary at 48 UTF-16 units with `…` — never inside a surrogate pair — as `source: "prompt"` with the full
   head as `tooltip`; else `chatName`'s generic label as `source: "default"`; every surface that shows a chat
   title renders one `chatLabel`, so trimming, the `data-title-source` marker and the tooltip agree and the
-  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `copyText`, `randomId`, `randomUuid`,
+  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
-  `isMcpActiveState`, the `McpStateTone` type,
+  `mcpNeedsAction`, `isMcpActiveState`, the `McpStateTone` type,
   `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,
   `extensionParamsKey`, `isMessageKey`,
   `readLayoutSelection`, `readLayoutNavigationClock`, `sameLayoutAttention`, `nullProto`, the `LayoutAttention`
@@ -168,7 +174,7 @@ not this module; the theme-aware highlighter remains app-local.
 - **Allowed deps:** React (the viewport subscription hook only); `@thinkrail/locales` (the relative-time,
   compact-age and MCP state labels, resolved in the active locale at call time, and the bundled `EN`
   catalog `isMessageKey` checks against);
-  `@thinkrail/contracts` (types only for canonical messages, `McpServerState`, and the `GitDiffScope` the
+  `@thinkrail/contracts` (types only for canonical messages, `McpServerState`, `NativePageZoomBridge`, and the `GitDiffScope` the
   default tab names read; the layout-resource identity input is a local structural type); `@pierre/highlights` (the per-file highlighting modules only — never reachable
   through the barrel).
 - **Forbidden:** every app-internal module — this is a leaf.

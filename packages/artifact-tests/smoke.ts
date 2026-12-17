@@ -22,85 +22,6 @@ const root = mkdtempSync(join(tmpdir(), "thinkrail-desktop-smoke-"));
 const DESKTOP_READY_TIMEOUT_MS = 120_000;
 let sequence = 0;
 
-async function verifyTitleBarDoubleClick(
-	controlPath: string,
-	titleBarProbePath: string,
-	exited: Promise<number>,
-	exitError: (code: number) => Error,
-): Promise<void> {
-	type WindowState = { maximized?: boolean; minimized?: boolean; frame?: unknown };
-	type TitleBarProbe = {
-		received?: number;
-		handled?: number;
-		result?: {
-			preference?: string | null;
-			action?: string;
-			before?: WindowState;
-			after?: WindowState;
-		} | null;
-	};
-	const defaults = Bun.spawnSync(["/usr/bin/defaults", "read", "-g", "AppleActionOnDoubleClick"], {
-		stdout: "pipe",
-		stderr: "ignore",
-	});
-	const stdout = defaults.stdout.toString().trim();
-	const preference = defaults.exitCode === 0 && stdout ? stdout : null;
-	const expectedAction =
-		preference === null || preference === "Maximize" || preference === "Fill"
-			? "zoom"
-			: preference === "Minimize"
-				? "minimize"
-				: "none";
-	const probe = () => readSettledJson(titleBarProbePath) as TitleBarProbe | undefined;
-	const fail = (document: TitleBarProbe | undefined, reason: string) =>
-		new Error(`native title-bar double-click ${reason}: ${JSON.stringify(document)}`);
-	const checkResult = (document: TitleBarProbe | undefined) => {
-		const result = document?.result;
-		if (result?.preference !== preference) throw fail(document, "preference did not match");
-		if (result.action !== expectedAction) {
-			throw fail(document, `action did not match ${expectedAction}`);
-		}
-		if (expectedAction === "zoom") {
-			if (
-				typeof result.before?.maximized !== "boolean" ||
-				result.after?.maximized !== !result.before.maximized
-			) {
-				throw fail(document, "did not toggle the maximized state");
-			}
-		} else if (expectedAction === "minimize") {
-			if (result.after?.minimized !== true) {
-				throw fail(document, "did not minimize the window");
-			}
-		} else if (JSON.stringify(result.before) !== JSON.stringify(result.after)) {
-			throw fail(document, "changed the window state for a no-op action");
-		}
-	};
-	const runPhase = async (command: string, expected: number) => {
-		writeFileSync(controlPath, command);
-		await pollUntil(() => (probe()?.handled ?? 0) >= expected, {
-			timeoutMs: 20_000,
-			what: `native title-bar double-click (${command})`,
-			exited,
-			exitError,
-		});
-		await Bun.sleep(500);
-		const document = probe();
-		if (document?.received !== expected || document.handled !== expected) {
-			throw fail(
-				document,
-				`expected ${expected} forwarded and handled header double-clicks after ${command}`,
-			);
-		}
-		checkResult(document);
-		return document.result;
-	};
-	const first = await runPhase("title-bar-double-click", 1);
-	const second = await runPhase("title-bar-double-click-no-drag", 2);
-	if (expectedAction === "zoom" && second?.after?.maximized !== first?.before?.maximized) {
-		throw fail(probe(), "did not restore the original maximized state");
-	}
-}
-
 const EXTERNAL_NAVIGATION_PROBES = [
 	"navigate",
 	"navigate-link",
@@ -219,6 +140,26 @@ async function verifyWindowControls(
 	await runPhase("window-controls-restore", ["toggleMaximize", "toggleMaximize"], false);
 }
 
+const RESTORED_PAGE_ZOOM = 0.8;
+
+async function verifyPageZoomRestore(
+	probePath: string,
+	exited: Promise<number>,
+	exitError: (code: number) => Error,
+): Promise<void> {
+	const probe = () => readSettledJson(probePath) as { zoom?: unknown } | undefined;
+	await pollUntil(() => typeof probe()?.zoom === "number", {
+		timeoutMs: 15_000,
+		what: "native page zoom restore",
+		exited,
+		exitError,
+	});
+	const zoom = probe()?.zoom;
+	if (typeof zoom !== "number" || Math.abs(zoom - RESTORED_PAGE_ZOOM) > 0.001) {
+		throw new Error(`native page zoom restored ${JSON.stringify(zoom)}, not ${RESTORED_PAGE_ZOOM}`);
+	}
+}
+
 function copyApplication(launcher: string): string {
 	const bundleRoot =
 		process.platform === "darwin"
@@ -256,8 +197,8 @@ async function launchDesktop(
 	const readyPath = join(root, `${id}-${label}.ready.json`);
 	const controlPath = join(root, `${id}-${label}.control`);
 	const navigationProbePath = join(root, `${id}-${label}.navigation.json`);
-	const titleBarProbePath = join(root, `${id}-${label}.title-bar.json`);
 	const windowControlsProbePath = join(root, `${id}-${label}.window-controls.json`);
+	const pageZoomProbePath = join(root, `${id}-${label}.page-zoom.json`);
 	const userDataPath = join(root, `${id}-${label}-user-data`);
 	const restoredRoute = mode === "ui" ? "#/v1/projects/desktop-smoke" : undefined;
 	const navigationProbeServer = mode === "ui" ? startNavigationProbeServer() : undefined;
@@ -266,6 +207,10 @@ async function launchDesktop(
 		writeFileSync(
 			join(userDataPath, "routes.json"),
 			JSON.stringify({ version: 1, routes: { "local:main": restoredRoute } }),
+		);
+		writeFileSync(
+			join(userDataPath, "page-zoom.json"),
+			JSON.stringify({ version: 1, zoom: RESTORED_PAGE_ZOOM }),
 		);
 	}
 	const appEnv = hostEnvironment(
@@ -278,11 +223,9 @@ async function launchDesktop(
 				? { THINKRAIL_DESKTOP_E2E_HOST: "1" }
 				: {
 						THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE: navigationProbePath,
+						THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE: pageZoomProbePath,
 						...(navigationProbeServer
 							? { THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN: navigationProbeServer.origin }
-							: {}),
-						...(process.platform === "darwin"
-							? { THINKRAIL_DESKTOP_TITLE_BAR_PROBE_FILE: titleBarProbePath }
 							: {}),
 						...(process.platform === "win32"
 							? { THINKRAIL_DESKTOP_WINDOW_CONTROLS_PROBE_FILE: windowControlsProbePath }
@@ -293,7 +236,7 @@ async function launchDesktop(
 			"THINKRAIL_DESKTOP_E2E_HOST",
 			"THINKRAIL_DESKTOP_NAVIGATION_PROBE_FILE",
 			"THINKRAIL_DESKTOP_NAVIGATION_PROBE_ORIGIN",
-			"THINKRAIL_DESKTOP_TITLE_BAR_PROBE_FILE",
+			"THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE",
 			"THINKRAIL_DESKTOP_WINDOW_CONTROLS_PROBE_FILE",
 		],
 		env,
@@ -353,9 +296,7 @@ async function launchDesktop(
 					exitError: exitedEarly,
 				},
 			);
-			if (process.platform === "darwin") {
-				await verifyTitleBarDoubleClick(controlPath, titleBarProbePath, proc.exited, exitedEarly);
-			}
+			await verifyPageZoomRestore(pageZoomProbePath, proc.exited, exitedEarly);
 			if (process.platform === "win32") {
 				await verifyWindowControls(controlPath, windowControlsProbePath, proc.exited, exitedEarly);
 			}

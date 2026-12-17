@@ -417,7 +417,7 @@ function RowLine({
 		<div
 			data-testid="align-row"
 			data-op={row.op}
-			className="grid h-28 grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] border-border-muted border-b"
+			className="grid h-panel-header-row grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] border-border-muted border-b"
 		>
 			<div
 				className={cn(
@@ -514,7 +514,7 @@ export function ItemLine({
 			</button>
 		);
 		return (
-			<div className="grid h-28 grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] border-border-muted border-b bg-control-bg">
+			<div className="grid h-panel-header-row grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] border-border-muted border-b bg-control-bg">
 				{item.side === "a" ? button : <span className="bg-container-content-bg" />}
 				<span aria-hidden />
 				{item.side === "b" ? button : <span className="bg-container-content-bg" />}
@@ -537,7 +537,7 @@ export function ItemLine({
 		<div
 			data-testid="align-turn-header"
 			data-paired={item.pair !== null}
-			className="grid h-32 grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] items-center border-border-default border-y bg-container-header-bg tr-text-metadata text-text-muted"
+			className="grid h-panel-header-row grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] items-center border-border-default border-y bg-container-header-bg tr-text-metadata text-text-muted"
 		>
 			{head("a", item.a)}
 			<span className="flex justify-center text-text-subtle">

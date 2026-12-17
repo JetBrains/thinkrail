@@ -55,7 +55,7 @@ not reproduce.
 | `workspace.openDefault` Work in project folder | `panels/defaultWorkspace.enterDefaultWorkspace` | context repository | yes |
 | `chat.new` New chat | `panels/openChat.startChatInTab` | active workspace, online | yes |
 | `project.open` Open project… | `panels/useOpenProject.pickAndOpen` (dialogs mounted by shell) | online | yes |
-| `project.openPath` Open a path on the host… | `panels/useOpenProject.enterHostPath` | online | yes |
+| `project.openPath` Open project by path… | `panels/useOpenProject.enterHostPath` | online | yes |
 | `project.create` Start a new project… | `panels/useOpenProject.startNewProject` (`CreateProjectDialog`; a setup intent starts the setup chat) | a host serving `project.create` (v94), online | yes |
 | Reopen a recent project | `AddProjectMenu` recents | a recent path | Row UI |
 | `chat.history` Search chat history (`Ctrl+R`) | `shell/chordActions.openChatHistory` | a chat tab | yes |
@@ -79,5 +79,5 @@ not reproduce.
 | Rename workspace/project/chat | inline editors | an inline editor | Row UI |
 | Active tab: `tab.close` Close tab (`Mod+W` desktop / `Mod+Alt+W`), keep preview, `group.splitLeft/Right/Up/Down` (`Mod+\` splits right), `tab.moveToPreviousGroup` / `tab.moveToNextGroup` (`Ctrl+Alt+←/→`, `⌃⌘←/→` on a Mac), move to each legal pane, new groups, remove group, hide the region, copy path / relative path, rename chat, focus previous / next group | the mounted Workbench's `tabActions` through `shell/workbenchCommands` (the tab context menu renders the same list) | the active tab (the region tracker's group, else the last-focused center group); only what can run now | yes |
 | Reorder within a strip, Focus tab, Show <tool>, Remove tool from group, fold a pane, bottom alignment | the tab / rail / pane-header menus, `Alt+Shift+←/→`, Delete | a tab or group | Row UI |
-| `/compact`, `/model`, effort, Stop, resources inspector, PR flows, plan review, review fixes | lazy `ChatView`, `PlanPane`, `ChangesReviewPane` | a mounted surface | Row UI |
+| `/compact`, `/model`, effort, Stop, Resources rows, PR flows, plan review, review fixes | lazy `ChatView`, `ResourcesRailPane`, `PlanPane`, `ChangesReviewPane` | a mounted surface | Row UI |
 | Open/revert a file or hunk, review comment actions | selection surfaces | a selection | Row UI |

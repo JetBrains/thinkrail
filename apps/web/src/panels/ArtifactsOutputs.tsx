@@ -93,11 +93,11 @@ function OutputFileRow({
 							time: artifactTimeLabel(t, artifact.changedAt),
 						})}
 						className={cn(
-							"group/output flex h-32 min-w-0 items-center gap-12 rounded-sm px-8",
+							"group/output flex h-panel-row min-w-0 items-center gap-8 rounded-sm px-4",
 							menuOpen || active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 						)}
 					>
-						<Icon className="size-16 shrink-0 text-text-muted" />
+						<Icon className="size-14 shrink-0 text-text-muted" />
 						{editing ? (
 							<input
 								ref={nameRef}

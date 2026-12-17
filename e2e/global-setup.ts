@@ -41,7 +41,7 @@ function centralSetupFailure(error: unknown): Error {
 	if (error instanceof Error && error.message.startsWith("THINKRAIL_E2E_MODEL")) return error;
 	if (error instanceof Error && error.message.startsWith("Real-Central E2E requires")) return error;
 	return new Error(
-		"Real-Central E2E setup failed. Verify Central is installed and its global PI extension is current, then retry.",
+		"Real-Central E2E setup failed. Verify Air CLI is installed and its global PI extension is current, then retry.",
 	);
 }
 
@@ -75,7 +75,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		for (const rc of [".zshrc", ".bashrc"]) writeFileSync(join(E2E_HOME_DIR, rc), "");
 
 		mkdirSync(E2E_FAKE_BIN_DIR, { recursive: true });
-		for (const command of ["central", "code", "github-ssh"]) {
+		for (const command of ["air", "code", "github-ssh"]) {
 			const target = join(E2E_FAKE_BIN_DIR, command);
 			copyFileSync(new URL(`./fixtures/bin/${command}`, import.meta.url), target);
 			chmodSync(target, 0o755);

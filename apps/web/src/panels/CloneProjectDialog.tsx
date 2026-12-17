@@ -10,14 +10,12 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { useEffect, useRef, useState } from "react";
 import { randomId } from "../lib";
 import { useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 import { cloneDepth, defaultCloneParent, repositoryFolderName } from "./cloneRepository";
-
-const FIELD_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:text-control-disabled-text";
 
 export function CloneProjectDialog({
 	onClose,
@@ -183,9 +181,10 @@ export function CloneProjectDialog({
 			}}
 		>
 			<DialogContent
+				size="md"
 				hideClose={busy}
 				data-testid="clone-project-dialog"
-				className="max-w-[32rem] gap-12"
+				className="gap-12"
 			>
 				<DialogHeader>
 					<DialogTitle>{t("panels.cloneProject.title")}</DialogTitle>
@@ -210,7 +209,7 @@ export function CloneProjectDialog({
 								value={url}
 								onChange={(event) => setUrl(event.target.value)}
 								placeholder={t("panels.cloneProject.urlPlaceholder")}
-								className={FIELD_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 							/>
 							<span className="text-text-muted tr-text-metadata">
 								{t("panels.cloneProject.authHint")}
@@ -228,7 +227,7 @@ export function CloneProjectDialog({
 									spellCheck={false}
 									value={parent}
 									onChange={(event) => setParent(event.target.value)}
-									className={FIELD_CLASS}
+									className={inputClass("l", "w-full min-w-0")}
 								/>
 								<Button
 									variant="outline"
@@ -250,7 +249,7 @@ export function CloneProjectDialog({
 								spellCheck={false}
 								value={folder}
 								onChange={(event) => setFolderOverride(event.target.value)}
-								className={FIELD_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 							/>
 						</label>
 						<div className="flex flex-col gap-4">
@@ -283,7 +282,7 @@ export function CloneProjectDialog({
 								value={depthInput}
 								onChange={(event) => setDepthInput(event.target.value)}
 								placeholder={t("panels.cloneProject.fullHistory")}
-								className={FIELD_CLASS}
+								className={inputClass("l", "w-full min-w-0")}
 							/>
 							<span className="text-text-muted tr-text-metadata">
 								{t("panels.cloneProject.depthHint")}

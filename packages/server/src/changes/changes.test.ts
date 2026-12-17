@@ -178,6 +178,34 @@ test("an insertion-point span deletes added lines one way and restores deleted l
 	expect(text("a.ts")).toBe("one\ntwo\nthree\n");
 });
 
+test("a large deletion hunk reverts and undoes without changing a separate edit", async () => {
+	const lines = 1_000_000;
+	const removed = "x\n".repeat(lines);
+	const original = `header\n${removed}middle\nold tail\n`;
+	const modified = "header\nmiddle\nnew tail\n";
+	const restoredHash = hash(`header\n${removed}middle\nnew tail\n`);
+	write("large.txt", original);
+	commitAll("large deletion baseline");
+	write("large.txt", modified);
+
+	const receipt = await revert(
+		"large.txt",
+		range({ start: 2, count: lines }, { start: 2, count: 0 }),
+		{
+			originalHash: hash(original),
+			modifiedHash: hash(modified),
+		},
+	);
+	expect(hash(read("large.txt"))).toBe(restoredHash);
+
+	await undoChange({
+		workspaceId,
+		receiptId: receipt.id,
+		expect: { modifiedHash: restoredHash },
+	});
+	expect(text("large.txt")).toBe(modified);
+});
+
 test("reverting the last lines takes the original's final-newline state", async () => {
 	write("b.txt", "one\ntwo");
 	write("c.txt", "one\ntwo\n");

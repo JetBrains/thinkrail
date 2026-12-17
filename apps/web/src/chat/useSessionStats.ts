@@ -65,7 +65,7 @@ export function useSessionStats({
 	status: ConnectionStatus;
 	connectionGeneration: number;
 	enabled?: boolean;
-}): () => void {
+}): void {
 	const activeSession = useRef<string | null>(null);
 	const readGeneration = useRef(0);
 	const run = useCallback(
@@ -96,12 +96,4 @@ export function useSessionStats({
 			readGeneration.current += 1;
 		};
 	}, [connectionGeneration, enabled, run, statsRefreshTick, status, syncedConnectionGeneration]);
-
-	return useCallback(() => {
-		if (activeSession.current !== sessionId) return;
-		const state = useAppStore.getState();
-		const runtime = state.sessions[sessionId];
-		if (state.status !== "connected" || !runtime) return;
-		run(runtime.statsRefreshTick, state.connectionGeneration);
-	}, [run, sessionId]);
 }

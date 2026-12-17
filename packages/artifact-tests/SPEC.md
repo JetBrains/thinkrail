@@ -86,7 +86,9 @@ Each executable must pass two checks, and each fails the release before publicat
 
 The resource-directory walk is local because `pe-library` refuses Bun's `.bun` section after `.rsrc`;
 `resedit` parses the icon-group and version structures.
-Native desktop smoke loads the real UI and verifies route/preload messaging plus the production external
+Native desktop smoke loads the real UI and verifies route/preload messaging, the remembered page zoom (the UI
+launch seeds `page-zoom.json` at 80% beside its `routes.json`, and the launcher's page-zoom probe must read
+back 0.8 after the `dom-ready` restore), plus the production external
 navigation path against a cross-origin loopback server that stands in for the internet. A scripted
 navigation, a plain link, a `_blank` link and `window.open` must each record exactly one external open and
 no main-frame commit (`did-commit-navigation`) to their URL, so the window never left its origin. A request
@@ -94,11 +96,7 @@ reaching the probe server is not that evidence: WebView2 documents that a cancel
 its GET, and Windows CI saw exactly that beside a native `allowed:false` verdict. A commit to the URL fails
 the smoke with the recorded `will-navigate` verdicts quoted. A sandboxed `srcdoc` iframe that
 updates in place must fetch both of its images, so previews still render under the navigation rules. The
-server is `unref`ed: a failed launch cannot keep the smoke alive. On macOS it also drives the title-bar double-click path end to end: a no-drag
-double-click must not act, and the header double-click's recorded action and resulting window state must
-match the machine's `AppleActionOnDoubleClick` setting mapped as [[module-desktop]] documents (unset,
-`Maximize` and `Fill` zoom). Linux skips it because its decorated window has no web drag region;
-Windows skips it because its native caption hit already maximizes on double-click. On Windows it instead clicks the HTML maximize button and then its
+server is `unref`ed: a failed launch cannot keep the smoke alive. On Windows it clicks the HTML maximize button and then its
 Restore successor in the live webview; the launcher must record exactly one `toggleMaximize` request per
 click and publish the matching `maximized` state, proving the real bridge request leg and native state
 push rather than a fake bridge. Close is not probed: it shares the native-X `requestClose()` path, and the

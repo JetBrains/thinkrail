@@ -28,12 +28,14 @@ import {
 import {
 	captureCenterNavigation,
 	chatTabId,
+	type EditorTab,
 	type ExtensionTab,
 	editorSessionId,
 	type FileTab,
 	isCenterNavigationCurrent,
 	isFileComparison,
 	layoutOpenOptionsForNavigation,
+	planSummarySessionIds,
 	type SessionRuntime,
 	shouldAdvanceAcceptedNavigation,
 	toast,
@@ -304,8 +306,13 @@ test("a run remembers when it started across retries and forgets it once it sett
 		);
 		store.handlePiEvent(agentStart, "a");
 		expect(rt("a").runStartedAt).toBe(10_000);
+		const from = rt("a").idleTurnCount ?? 0;
 		store.handlePiEvent(agentSettled(), "a");
 		expect(rt("a").runStartedAt).toBeNull();
+		const settledRun = rt("a").settledRun;
+		expect(settledRun).toMatchObject({ from, startedAt: 10_000, settledAt: 15_000 });
+		expect(settledRun?.turns[settledRun.end]).toMatchObject({ kind: "system", endedAt: 15_000 });
+		expect(settledRun?.turns.at(-1)).toBe(rt("a").turns.at(-1));
 		now.mockReturnValue(20_000);
 		store.handlePiEvent(agentStart, "a");
 		expect(rt("a").runStartedAt).toBe(20_000);
@@ -467,6 +474,28 @@ test("stats refresh ticks survive batching at finalized Pi state boundaries", ()
 		store.handlePiEvent({ type: "entry_appended", entryType }, "a");
 		expect(rt("a").statsRefreshTick).toBe(4 + index);
 	}
+});
+
+test("a settled model switch invalidates the chat's stats like a usage boundary, and an unknown chat is untouched", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const before = rt("a").statsRefreshTick;
+	store.invalidateSessionStats("a");
+	expect(rt("a").statsRefreshTick).toBe(before + 1);
+	const sessions = useAppStore.getState().sessions;
+	store.invalidateSessionStats("missing");
+	expect(useAppStore.getState().sessions).toBe(sessions);
+});
+
+test("a settled resource reload invalidates the chat's stats together with marking its skills synced", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const before = rt("a").statsRefreshTick;
+	store.markSkillsSynced("a", 0);
+	expect(rt("a").statsRefreshTick).toBe(before + 1);
+	const sessions = useAppStore.getState().sessions;
+	store.markSkillsSynced("missing", 0);
+	expect(useAppStore.getState().sessions).toBe(sessions);
 });
 
 test("a host-fired USER message folds into the transcript; the composer's optimistic twin doesn't duplicate", () => {
@@ -3977,6 +4006,21 @@ test("revealChanges and requestChangesView reveal Files in Changed mode", () => 
 	expect(useAppStore.getState().filesMode).toBe("changed");
 });
 
+test("a reveal can leave focus where it is, as the turn divider's chips need", () => {
+	useAppStore.setState({ filesMode: "all", layoutIntents: [] });
+	useAppStore.getState().revealChanges("w1", { focus: false });
+	useAppStore.getState().requestToolView("w1", "specs", { focus: false });
+	useAppStore.getState().requestToolView("w1", "artifacts");
+	expect(useAppStore.getState().filesMode).toBe("changed");
+	const intents = useAppStore.getState().layoutIntents;
+	expect(intents).toMatchObject([
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "files", focus: false },
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "specs", focus: false },
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "artifacts" },
+	]);
+	expect(intents[2]).not.toHaveProperty("focus");
+});
+
 test("requestChangesView / requestSpecView pair independent path requests with reveal intents", () => {
 	useAppStore.setState({ changesRequest: null, specRequest: null, layoutIntents: [] });
 
@@ -4492,6 +4536,19 @@ test("pushToast coalesces an identical live actionless toast", () => {
 	const fresh = store.pushToast({ variant: "error", message: "boom", title: "Failed" });
 	expect(fresh).not.toBe(id1);
 	expect(useAppStore.getState().toasts).toHaveLength(3);
+});
+
+test("a toast in a slot replaces the slot's live toast under a fresh id and leaves others", () => {
+	const store = useAppStore.getState();
+	const action = { label: "Reset", onClick: () => {} };
+	const other = store.pushToast({ variant: "info", message: "fyi" });
+	const first = store.pushToast({ variant: "info", message: "Zoom 90%", action, slot: "zoom" });
+	const second = store.pushToast({ variant: "info", message: "Zoom 80%", action, slot: "zoom" });
+	expect(second).not.toBe(first);
+	expect(useAppStore.getState().toasts).toMatchObject([
+		{ id: other, message: "fyi" },
+		{ id: second, message: "Zoom 80%", slot: "zoom" },
+	]);
 });
 
 test("actionable toasts retain their inverse and never coalesce", () => {
@@ -5820,4 +5877,20 @@ test("agent availability hydrates from welcome and settings.changed, with old-ho
 	store.applyConfig({ ...DEFAULT_CONFIG, disabledSubagents: ["worker"] });
 	store.applyConfig(older);
 	expect(useAppStore.getState().disabledSubagents).toEqual([]);
+});
+
+test("plan-summary anchors cover chat, Plan and plan export tabs but never a resource tab", () => {
+	const tabs = [
+		{ kind: "chat", id: "c", workspaceId: "w", name: "Chat", sessionId: "chat" },
+		{
+			kind: "resource",
+			id: "r",
+			workspaceId: "w",
+			name: "",
+			sessionId: "inspected",
+			resource: "mcp",
+			resourceId: "fixture",
+		},
+	] as const satisfies readonly EditorTab[];
+	expect(planSummarySessionIds(tabs)).toEqual(["chat"]);
 });

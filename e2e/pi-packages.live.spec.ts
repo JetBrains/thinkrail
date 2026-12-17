@@ -8,6 +8,7 @@ import {
 	openSettingsSection,
 	worktreeRows,
 } from "./fixtures/app";
+import { openInstallFromLink } from "./fixtures/extensionsPage";
 import { E2E_DATA_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { writePiPackageFixture } from "./fixtures/piPackage";
 
@@ -55,8 +56,7 @@ test("the agent calls a tool from a pi package installed in Settings", { tag: "@
 	await openFixtureProject(page);
 
 	await openSettingsSection(page, "extensions");
-	await page.getByTestId("packages-install").click();
-	const dialog = page.getByTestId("install-package-dialog");
+	const dialog = await openInstallFromLink(page);
 	await dialog.getByTestId("install-package-source").fill(FIXTURE_PACKAGE);
 	await dialog.getByTestId("install-package-submit").click();
 	await expect(dialog.getByTestId("install-package-done")).toBeVisible({ timeout: 60_000 });

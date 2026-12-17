@@ -632,12 +632,19 @@ reach it over WebSocket would control the agent, so the property that matters is
   `csp` attribute carries `HTML_INTERACTIVE_FRAME_CSP` — the same no-network policy with `'unsafe-inline'`
   in place of the per-document hashes, enforced together with the document's own — so Chromium and WebView2
   (CSP Embedded Enforcement) refuse any foreign document the frame is navigated to.
-- **Never inside the desktop window.** Electrobun's message bridges (`webkit.messageHandlers.bunBridge` /
-  `internalBridge`, WebView2's `chrome.webview`) answer every frame, opaque or not, and its internal RPC
-  runs JavaScript in a view the caller names — a mockup script there would escape to the trusted page. So
-  the app registers no interactive globs when its page has a native message bridge
-  (`hasNativeMessageBridge`); desktop mockups stay static until that gate in [[electrobun-compatibility]]
-  lifts.
+- **Never inside the desktop window.** Electrobun's internal RPC runs JavaScript in a view the caller
+  names, so a mockup script that reached a message bridge would escape to the trusted page. Through
+  Electrobun 2.0.5 the bridges (`webkit.messageHandlers.bunBridge` / `internalBridge`) answered every frame,
+  opaque or not. In Electrobun 2.0.8's source the bridges answer only the top document on every renderer:
+  macOS checks the sending frame, WebKitGTK requires a token it hands to the top document alone, and on
+  WebView2 they are host objects registered with `AddHostObjectToScript`, which WebView2 documents as
+  applying to the top-level document and not to frames (`chrome.webview` itself exists in a subframe, but
+  Electrobun registers no per-frame host object and no web-message handler behind it). That is source
+  evidence: no scripted subframe probe has run against a packaged Windows build. The internal RPC is
+  unchanged and still does not check that the caller owns the view it names, so frame scoping is the only
+  barrier. So the app still registers no interactive globs when its page has a native message bridge
+  (`hasNativeMessageBridge`); desktop mockups stay static until both halves of the gate in
+  [[electrobun-compatibility]] hold on every renderer.
 - **Leaving is stopped.** The bridge removes its own `<script>` on start and carries a random per-document
   token (`buildInteractiveHtmlDocument` returns it), so the mockup can neither read nor forge it. It posts
   `loaded` on its document's `load` and `left` on `pagehide`; the frame accepts them only from its own window

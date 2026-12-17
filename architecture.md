@@ -299,7 +299,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     retired `vibecoding.thinkrail.ai` hostname is an edge redirect that preserves path and query, never a
     proxy to a second site.
 
-15. **Desktop packaging preserves the host/runtime boundary.** Electrobun `2.0.5` explicitly selects
+15. **Desktop packaging preserves the host/runtime boundary.** Electrobun `2.0.8` explicitly selects
     the pinned Bun `1.4.4` runtime and embeds the host in that process, not the experimental Cottontail
     runtime; it never wraps or spawns the CLI. Its exact npm bootstrap pin selects the Hutch build
     toolchain and generated SDK; Bun remains the workspace package manager. The native window loads the
@@ -434,11 +434,11 @@ dependency. This keeps test process drivers outside both launchers and the serve
     lists panels — the web registry is their one authority. Other setting types and a per-workspace on/off
     override remain explicit deferrals. **Extensions authored
     outside this repository are installed and loaded at runtime**: declared in
-    `<data dir>/extensions.json`, installed from Settings → Extensions & skills or its Browse of the website's
-    catalog, built with the published SDK ([[module-extension-sdk]], sample [[module-extension-examples]]),
+    `<data dir>/extensions.json`, installed from Settings → Extensions (its Discover tab over the website's catalog, or **Install from a
+    link…** there), built with the published SDK ([[module-extension-sdk]], sample [[module-extension-examples]]),
     and written and installed by the agent through a bundled host skill. Contract:
     [[module-thinkrail-extensions]] § Installed extensions; runtimes [[submodule-server-extensions-installed]]
-    and [[submodule-web-extensions]]; Settings and Browse [[submodule-web-panels]]; catalog
+    and [[submodule-web-extensions]]; Settings and Discover [[submodule-web-panels]]; catalog
     [[module-website]] and [[submodule-server-extension-catalog]]. Runtime loading was first rejected
     until three answers existed; they are the React singleton — the app exposes its own React and a
     small UI set on one host object — eight specifiers, each holding only the export names of one

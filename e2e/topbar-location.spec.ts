@@ -9,8 +9,8 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 
-// The topbar location strip is a row of captioned segments (Project · Workspace · Branch · from base ·
-// Remote · Pull request). Every value is a control: the project pill switches projects, the workspace pill
+// The topbar location strip is one line: Project › Workspace › Branch from base, then the Remote and
+// Pull request segments, each captioned by an icon. Every value is a control: the project pill switches projects, the workspace pill
 // carries the workspace actions plus a sibling switcher, the branch pill opens the git card. Review/remote
 // facts need a forge, so those chips are pinned by unit tests; the review-free Remote / Pull request
 // actions are covered by topbar-ship.spec.ts; this journey covers the rest end to end.
@@ -30,6 +30,8 @@ test("the location segments name the active workspace and switch through their m
 	await expect(page.getByTestId("scope-remote-segment")).toHaveCount(1);
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 	await expect(page.getByTestId("scope-review-value")).toHaveText("No PR");
+	await expect(page.getByRole("group", { name: "Remote" })).toContainText("No remote");
+	await expect(page.getByRole("group", { name: "Pull request" })).toContainText("No PR");
 	for (const id of ["scope-project", "scope-workspace", "scope-branch-trigger"]) {
 		await expect(page.getByTestId(id)).toHaveCSS("-webkit-app-region", "no-drag");
 	}
@@ -134,6 +136,51 @@ test("the location segments name the active workspace and switch through their m
 		.click();
 	await expect(scope).toHaveAttribute("data-context", "workspace");
 	await expect(page.getByTestId("scope-name")).toHaveText("Image region fix");
+
+	// Squeezed by a Windows caption inset, a shrinking segment clips its own overflow instead of painting
+	// its trigger under the next segment, and what stays visible of the branch still opens its card.
+	await page.evaluate(() => {
+		document.documentElement.style.setProperty("--window-chrome-inset-left", "80px");
+		document.documentElement.style.setProperty("--window-chrome-inset-right", "138px");
+	});
+	let squeezed = 0;
+	let clicked = false;
+	for (let width = 1100; width >= 770; width -= 10) {
+		await page.setViewportSize({ width, height: 720 });
+		const overflow = await page.evaluate(() =>
+			["scope-project-segment", "scope-branch-segment"].map((id) => {
+				const segment = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+				if (!segment || segment.offsetParent === null) return null;
+				const overflows = segment.scrollWidth > segment.clientWidth + 1;
+				return overflows ? getComputedStyle(segment).overflowX : "fits";
+			}),
+		);
+		for (const state of overflow) expect(["fits", "hidden", "clip", null]).toContain(state);
+		squeezed += overflow.filter((state) => state === "hidden" || state === "clip").length;
+		const segment = await page.getByTestId("scope-branch-segment").boundingBox();
+		const trigger = await page.getByTestId("scope-branch-trigger").boundingBox();
+		const visibleRight =
+			segment && trigger ? Math.min(segment.x + segment.width, trigger.x + trigger.width) : 0;
+		if (!clicked && overflow[1] !== "fits" && trigger && visibleRight - trigger.x >= 12) {
+			await page.mouse.click((trigger.x + visibleRight) / 2, trigger.y + trigger.height / 2);
+			await expect(page.getByTestId("scope-branch-popover")).toBeVisible();
+			await page.keyboard.press("Escape");
+			clicked = true;
+		}
+	}
+	expect(squeezed).toBeGreaterThan(0);
+	expect(clicked).toBe(true);
+	await page.evaluate(() => {
+		document.documentElement.style.removeProperty("--window-chrome-inset-left");
+		document.documentElement.style.removeProperty("--window-chrome-inset-right");
+	});
+
+	// Between sm and md the status glyphs drop, but each status segment keeps its caption as its name.
+	await page.setViewportSize({ width: 700, height: 720 });
+	await expect(page.getByTestId("scope-caption-icon")).toHaveCount(2);
+	for (const glyph of await page.getByTestId("scope-caption-icon").all())
+		await expect(glyph).toBeHidden();
+	await expect(page.getByRole("group", { name: "Pull request" })).toContainText("No PR");
 
 	// Narrow windows keep the workspace and drop the project and branch segments.
 	await page.setViewportSize(PHONE_VIEWPORT);

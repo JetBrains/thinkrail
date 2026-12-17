@@ -49,7 +49,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   to turn off and a plain retry is the answer; or pi did not apply the written override — e.g. it
   rejected `models.json` — so a retry would fail the same way), `RESOURCE_UNAVAILABLE`, and `SUBAGENT_TRANSCRIPT_NOT_FOUND` — the latter is
   `subagent.getTranscript`'s **permanent** miss, the
-  signal that stops the transcript dialog's polling. A known child whose first transcript file is not
+  signal that stops the transcript pane's polling. A known child whose first transcript file is not
   written yet instead returns empty messages with its current status, so a live run remains pollable;
   transport blips stay plain-`error` transients worth retrying — and the four `change.*` outcomes a
   reviewer's UI must distinguish:
@@ -96,7 +96,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
 - **Public surface (`index.ts`):** `export type *` of `piProtocol` + `domain` + `nativeClient`
   (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
+  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` /
+  `NativePageZoomRequestSource` / `NativePageZoomSource` / `NativePageZoomBridge`,
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
@@ -196,8 +197,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -347,7 +349,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     - **What reopens this contract.** A delta-only representation, or a consumer that needs every
       event, must revisit it.
   - the cheap-win mirrors (declared in the Node-only `pi-coding-agent`): **`SessionStats`** + **`ContextUsage`**
-    (tokens/cost/context bar — display only) and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
+    (tokens/cost/context bar — display only); beside them ThinkRail's own **`ContextBreakdown`** (from
+    **`CONTEXT_BREAKDOWN_PROTOCOL_VERSION`** = v146, `session.getContextBreakdown`): a live chat's context by
+    **`ContextCategoryId`** (`system`, `tools`, `skills`, `projectContext`, `user`, `assistant`, `toolResults`,
+    `summary`), each with tokens, a count and its items (`{ label, tokens }`, the largest first), plus the
+    model, `contextWindow` (null when unknown), `usedTokens`, whether that total is pi's (`exact`), the
+    auto-compact reserve and threshold, and the free and buffer tokens the categories leave — display only,
+    computed by [[submodule-server-agent]]; and **`SlashCommandInfo`** + **`SlashCommandSourceInfo`** (the
     command autocomplete rows, returned by live `session.getCommands`, skill-only pre-session `skill.list`,
     and mapped prompt-template listings; the additive optional `argumentCompletion` (v133, today only
     `"pull-request"`) is ThinkRail's, not pi's: the host reads a skill's `argument-completion`
@@ -380,7 +388,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     means this host process has not observed a settlement and the persisted transcript is authoritative.
     The optional **`queue`** (**`SessionQueueState`**: pi's pending `steering`/`followUp` texts plus
     `hasImages?: true`, the host's conservative aggregate over queued browser sends) rides a live summary
-    only when non-empty — the hydration seed for the client's pending strip, since `queue_update` fires only
+    only when non-empty — the hydration seed for the client's queue bubble, since `queue_update` fires only
     on changes and a client attaching mid-run would otherwise never learn of messages queued before it
     connected. The same aggregate enriches projected `queue_update` events; image bytes never ride this
     read-side queue state. At the normalized-state protocol, optional **`state`** carries the same exact
@@ -915,7 +923,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **layout preset DTO** — portable **`LayoutPreset`**, the bounded resource-free frame grammar synchronized
   in `AppConfig.customLayoutPresets`: center topology, left/right/bottom group geometry, visibility/folds,
   bottom alignment, and singleton tools (`plan`, the TODO List, is accepted from
-  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121), but no workspace, file, diff, chat, document, terminal, preview,
+  `LAYOUT_PLAN_PRESET_PROTOCOL_VERSION` = v94, `artifacts` from `ARTIFACTS_PROTOCOL_VERSION` = v121, `context`
+  from `CONTEXT_BREAKDOWN_PROTOCOL_VERSION` = v146, `resources` — the Resources tool — from
+  `RESOURCES_TOOL_PROTOCOL_VERSION` = v147), but no workspace, file, diff, chat, document, terminal, preview,
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.
@@ -933,9 +943,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
   when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
   `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `thinkrail://` URL; it is a
-  desktop-only subscription seam, not host-wire state. The page-zoom bridge's one action
-  `request(action)` asks the native side to step (`in` / `out`) or reset its page zoom; it returns nothing
-  and the web keeps no zoom state. `NativePageZoomAction` is the one definition of the actions; the
+  desktop-only subscription seam, not host-wire state. The page-zoom bridge's action
+  `request(action, source?)` asks the native side to step (`in` / `out`) or reset its page zoom and returns
+  nothing; `source` (`NativePageZoomRequestSource`: `shortcut` / `wheel` / `palette` / `settings`) says who asked.
+  `current()` is the last zoom the native side reported (`null` before the first report) and
+  `subscribe(listener)` reports each zoom it applies with its `NativePageZoomSource` (a request source,
+  `gesture` for a finished pinch, or `restore` for the remembered zoom re-applied on load). The web keeps no
+  zoom state of its own: it reads these. `NativePageZoomAction` is the one definition of the actions; the
   desktop's zoom chords send the same ones. The clipboard bridge's one action `read()` answers what the
   system clipboard holds when the webview hid it from a paste: an image (its MIME type and bytes), the files
   a file manager copied (path, name, size, and an image file's bytes while they fit the read's budget),
@@ -1498,7 +1512,10 @@ contracts only.
   where a user-installed extension or `-builtin:mcp` owns MCP and management is read-only; pi settings
   are read even with no chat open (`by: "pi settings (-builtin:mcp)"` — Settings recognises that exact
   value to say which entry to remove, so it stays stable), a replacing extension is seen through a live
-  chat (`by` = its path).
+  chat (`by` = its path), and with pi's MCP client enabled but a live chat of the workspace still without
+  `/mcp` (started while it was off, not yet reloaded) `by` is the bare `"pi settings"` — also stable:
+  Settings recognises it as a transient state and re-reads until that chat reloads or goes away, when the
+  list turns writable without `handledElsewhere`.
 - `MCP_TOOL_GRANTS_PROTOCOL_VERSION` (84) adds the optional `McpServerSummary.alwaysAllowed`
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.
@@ -1689,7 +1706,7 @@ what they always did.
 
 ### Community catalog (Browse)
 
-`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Browse read and one field:
+`EXTENSION_BROWSE_PROTOCOL_VERSION` (132) adds the in-app Discover tab's catalog read and one field:
 
 - **`extensions.browse { force? }` → `ExtensionBrowseResult`** (`{ generatedAt, extensions:
   ExtensionBrowseEntry[] }`): the website's `catalog.json` ([[module-thinkrail-extensions]] § Catalog) as the

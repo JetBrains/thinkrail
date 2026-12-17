@@ -1,0 +1,55 @@
+import type { ButtonSize } from "@thinkrail/ui/button";
+
+export const FOOTER_LINE = "h-28";
+
+export const PICKER_MIN_WIDTH = 120;
+export const PICKER_BUBBLE_WIDTH = 28;
+export const PICKER_BUBBLE = "size-28 p-2";
+
+export const ISLAND_MIN_WIDTH = 160;
+
+export interface IslandGeometry {
+	readonly model: string;
+	readonly modelSize: number;
+	readonly shell: string;
+	readonly editor: string;
+	readonly editorInset: string;
+	readonly control: ButtonSize;
+	readonly stop: string;
+	readonly sendPill: string;
+	readonly send: string;
+}
+
+export const ISLAND = {
+	bottom: {
+		model: "size-36 p-4",
+		modelSize: 36,
+		shell: "h-36 py-2 pl-12",
+		editor: "h-28",
+		editorInset: "py-4",
+		control: "m",
+		stop: "w-28 rounded-sm px-0",
+		sendPill: "",
+		send: "w-28",
+	},
+	header: {
+		model: "size-24 p-2",
+		modelSize: 24,
+		shell: "h-24 py-0 pl-8",
+		editor: "h-20",
+		editorInset: "py-0",
+		control: "s",
+		stop: "h-20 w-20 rounded-sm px-0",
+		sendPill: "h-20",
+		send: "w-20",
+	},
+} as const satisfies Record<string, IslandGeometry>;
+
+export const SEND_COMPACT = "@max-md:w-28 @max-md:justify-center @max-md:px-0";
+export const STOP_COMPACT = "@max-md:w-24 @max-md:px-0";
+
+export const BUBBLE_SIZE = {
+	island: "h-36 gap-4 px-12",
+	header: "h-20 gap-4 px-8",
+	footer: "h-24 gap-4 px-8",
+} as const;

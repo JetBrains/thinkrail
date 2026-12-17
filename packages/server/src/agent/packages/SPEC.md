@@ -11,8 +11,9 @@ tags: [pi, extensions]
 
 ## Responsibility
 
-What ThinkRail owns around pi's package manager so Settings → Extensions & skills can list and manage the pi
-packages, loose extension files and built-ins a chat loads: a **read-only catalog** that never installs
+What ThinkRail owns around pi's package manager so Settings can list and manage what a chat loads —
+Settings → Extensions the pi packages and loose extension files, Settings → MCP servers → **Engine
+features** pi's built-ins (MCP client, Tool search): a **read-only catalog** that never installs
 and never runs extension code, the **settings views** every pi loader in the host goes through, pi's
 **package identity rule** for the host-wide package switch, and the install / remove / update / toggle
 mutations in pi's own settings format. Installing and resolving stay pi's (`DefaultPackageManager`);
@@ -86,7 +87,8 @@ this module never spawns npm or git itself.
   Central exclusion ([[submodule-server-agent]]) to the extensions. Human-readable metadata comes only from a package's
   `package.json` (a loaded `Extension` has no name). The result cache is long-lived because every change
   path calls `invalidatePiPackageCatalog()`; a file dropped into a scanned folder by hand is the one change
-  no path sees, so the Extensions page's opening read (`packages.list` with `force`) drops the cache first. `listPiPackageRevealTargets` validates a reveal path from
+  no path sees, so each consumer's opening read (`packages.list` with `force` — the Extensions page, and Engine features
+on the MCP servers page, which also re-lists with `force` on every trust transition) drops the cache first. `listPiPackageRevealTargets` validates a reveal path from
   the same reads.
 - `mutations.ts` — one module queue (two `SettingsManager`s racing on one field would lose a write);
   every write validates `scope` / `type` at the boundary, is opened on the scope it writes
