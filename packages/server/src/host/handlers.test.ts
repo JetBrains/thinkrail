@@ -2160,7 +2160,15 @@ test("todo.requestFix on a chat that isn't on disk rolls the record back and nev
 	expect(after?.sessionId).toBeUndefined();
 });
 
-test.each(["accepted", "rejected", "rejected after Interrupt"])(
+test.each([
+	"accepted",
+	"rejected",
+	"rejected after Interrupt",
+	"remove",
+	"stop",
+	"clear",
+	"dispose",
+])(
 	"a review send that names its chat lands every file's drafts there as one package: %s",
 	async (scenario) => {
 		const cleanup = await setupDefaultModelRuntime(scenario === "accepted");
@@ -2203,8 +2211,8 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 					body: `about ${path}`,
 				});
 			const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
-			if (scenario === "rejected after Interrupt")
-				await handleRequest("session.abort", { sessionId: chat.sessionId }, CTX);
+			const staged = scenario !== "accepted" && scenario !== "rejected";
+			if (staged) await handleRequest("session.abort", { sessionId: chat.sessionId }, CTX);
 
 			const sent = (await handleRequest(
 				"review.sendBatch",
@@ -2214,8 +2222,24 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 
 			expect(sent.sessions.map((session) => session.sessionId)).toEqual([chat.sessionId]);
 			if (scenario !== "accepted") {
-				if (scenario === "rejected after Interrupt")
-					expect(getSessionState(chat.sessionId).queuedCount).toBe(1);
+				if (staged) expect(getSessionState(chat.sessionId).queuedCount).toBe(1);
+				const sessionId = chat.sessionId;
+				const empty = { steering: [], followUp: [] };
+				if (scenario === "remove")
+					expect(
+						await handleRequest(
+							"session.removeQueued",
+							{ sessionId, kind: "followUp", index: 0 },
+							CTX,
+						),
+					).toMatchObject({ removed: null });
+				if (scenario === "stop")
+					expect(
+						await handleRequest("session.abort", { sessionId, restoreQueue: true }, CTX),
+					).toMatchObject({ restoredQueue: empty });
+				if (scenario === "clear")
+					expect(await handleRequest("session.clearQueue", { sessionId }, CTX)).toEqual(empty);
+				if (scenario === "dispose") await handleRequest("session.dispose", { sessionId }, CTX);
 				const deadline = Date.now() + 3500;
 				while (
 					Date.now() < deadline &&
@@ -2232,6 +2256,12 @@ test.each(["accepted", "rejected", "rejected after Interrupt"])(
 					["draft", undefined],
 				]);
 				expect(Object.values(snapshot.review.fileSessions ?? {})).not.toContain(chat.sessionId);
+				if (staged && scenario !== "rejected after Interrupt") {
+					await shutdownAnalytics();
+					expect(events.filter((event) => event.event === "review_comment_sent")).toHaveLength(0);
+					expect(handlerFaux?.state.callCount).toBe(0);
+					return;
+				}
 				expect(getSessionState(chat.sessionId).queuedCount).toBe(0);
 				await (await getPiRuntimeGeneration()).runtime.setRuntimeApiKey("handler", "faux");
 				const model = ((await handleRequest("model.list", {}, CTX)) as WireModel[]).find(

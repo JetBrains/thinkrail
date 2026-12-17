@@ -551,8 +551,9 @@ re-opened transcripts provider-valid.
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
     in its lane, with no live reservation or automatic replay. A sender that owns recovery (review
-    batches) supplies `onPreflightFailure` instead: remove the failed staged package and notify its
-    owner, never both retain it and restore its source. Errors after acceptance never duplicate it.
+    batches) supplies `onPreflightFailure` instead: on failure or withdrawal before claim, notify the
+    owner and discard the package. Neither row editing nor a queue drain restores generated content
+    to the composer alongside its original drafts. Errors after acceptance never duplicate it.
     An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
     Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
     the replacement. Once it starts, an earlier staged send still awaiting admission keeps priority in

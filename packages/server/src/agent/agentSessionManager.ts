@@ -2741,6 +2741,13 @@ function publishQueue(entry: Entry): void {
 	publishEntryState(entry);
 }
 
+function cancelStagedInput(input: SettlementInput): QueuedMessageContent | null {
+	if (input.preparation) input.preparation.withdrawn = true;
+	if (!input.onPreflightFailure) return input.content;
+	input.onPreflightFailure(new Error("The message left the queue before delivery"));
+	return null;
+}
+
 function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	const index = entry.settlementInputs.indexOf(input);
 	if (index < 0) return;
@@ -3262,8 +3269,8 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 				extensions.push(pending);
 				continue;
 			}
-			if (pending.preparation) pending.preparation.withdrawn = true;
-			content[pending.kind].push(pending.content);
+			const restored = cancelStagedInput(pending);
+			if (restored) content[pending.kind].push(restored);
 			if (pending.stage !== "preparing") pending.release();
 		}
 	}
@@ -3400,9 +3407,9 @@ export async function removeQueuedSession(
 			index - nativeCount
 		];
 		if (held) {
-			if (held.preparation) held.preparation.withdrawn = true;
+			const removed = cancelStagedInput(held);
 			withdrawSettlementInput(entry, held);
-			return { removed: held.content, queue: queueStateOf(entry) };
+			return { removed, queue: queueStateOf(entry) };
 		}
 		if (entry.settlementInputs.length && (index < 0 || index >= nativeCount))
 			return { removed: null, queue: queueStateOf(entry) };
