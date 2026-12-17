@@ -1631,7 +1631,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Composer source structure** (`composerSource.ts`, `composerFence.ts`, `composerTable.ts`, plugins in
   `composerStructure.ts`). The document is a lossless
   projection of the draft: top-level blocks joined by one implicit line feed, each a text block (literal
-  line breaks, inline atoms), a fenced code block or a recognized GFM table. A code block is one
+  line breaks, inline atoms), a fenced code block or a recognized GFM table. A list item line, with the
+  non-blank lines continuing it (not a fence, heading, rule or quote), is a text block of its own
+  (`composerItems.ts`, one linear line scan that reads interruption and indented code as GFM does), so its
+  wrapped lines can hang at its text; other lines between tables and fences stay one block. At most 1,000
+  item blocks per draft, and none in a stretch over 64,000 UTF-16 units, which stays one literal block.
+  The list keys read the run of adjacent text blocks as one text, and `editLines` replaces more than 64
+  lines across such a run in one step, as within one block. A code block is one
   `composerCode` textblock holding its opening line, body and closing line literally, blank lines and
   indentation included. `composerFence.ts` is the one fence scanner, shared by the blocks, the table
   scan, the inline decorations and mentions: a top-level fence is 0–3 spaces and three or more backticks
@@ -1689,11 +1695,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   Chat › **Live Markdown**, the client-local `composerLiveMarkdown`, on by default — [[submodule-web-store]])
   held in plugin state and mirrored as the root's `data-live-markdown`. Switching is a
   meta-only transaction: no document step, no new `EditorState`, undo, chips and selection intact. Live,
-  cells form a grid aligned by the delimiter row while syntax nodes and the delimiter row are not
+  cells form a grid aligned by the delimiter row — header cells in `tr-text-button` on the elevated
+  background, every cell with 12px/4px padding and tabular figures — while syntax nodes and the delimiter row are not
   rendered, and Backspace/Delete do not cross a cell or table edge. Navigation that lands in hidden
-  syntax (Chromium's End, say) snaps to the nearest cell edge; an edit that leaves the caret there (typing
-  a delimiter row) instead shows that one table as source, a node decoration kept until the selection
-  leaves the table; a synced replacement (a template, a recall, an extension edit) is never such an edit, so
+  syntax (Chromium's End, say) snaps to the nearest cell edge; an edit that leaves the caret there (an
+  open delimiter row or a row still short of the header's cells) instead shows that one table as source,
+  a node decoration kept until the selection leaves the table. An edit that ends the draft right after a
+  final table's closing pipe, on a row with at least the header's cells (or the delimiter row), completes
+  it: typed or inserted at once, like a paste, it shows the grid with the caret at the gap below, and
+  Shift+Enter there starts the next row's line. *Trade-off:* a character typed after such a pipe starts
+  a paragraph, so a row wider than its header is typed before its last pipe; no character is lost. A synced replacement (a template, a recall, an extension edit) is never such an edit, so
   a template ending in a table opens as a grid with its slot selected. Either way the caret never rests
   where nothing is drawn. Off, the same nodes flow as
   literal source lines and every character is editable; an edge Backspace/Delete removes the
@@ -1847,19 +1858,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     into the editor (from the block's header, say) reaches capture listeners first. While an IME
     composition is open, and until the structure pass after it, the range is mapped instead of followed,
     and a landing waits for that pass. The plugin view removes the listeners and the timer on teardown.
-    A release that ends a click, and its landing, are marked (no composition open): if the collapsed caret
-    sits where the syntax still hidden runs to its line's end — the browser puts a click past a line's end
-    before that hidden text — Markdown moves it past that syntax, nested closing marks included, as a
-    selection-only step outside history. The move happens at the release, while the presentation stays
-    held, so every input after it — a key, a paste, a virtual keyboard's or an IME's text, a bare
-    paragraph — acts after `` `code` ``, `**bold**` or a link, not inside it, with no per-input fix-up.
     ProseMirror places a mouse click's caret itself on mousedown; when the browser placed it instead (the
-    press was not prevented: a tap), the release first takes the collapsed DOM caret, since ProseMirror
-    reads it only on a later `selectionchange`. The landing catches a caret placed after the release. A
-    second press in the multi-click window first puts a caret the release moved back, if nothing changed
-    since, so a double-click past the line's end selects the word the first click saw rather than the
-    syntax that appeared under the pointer.
-    A click within the visible text, a drag, a multi-click range and keyboard carets stay put.
+    press was not prevented: a tap), the release takes the collapsed DOM caret, since ProseMirror reads it
+    only on a later `selectionchange`, so a paste right after a tap lands where the tap put the caret.
+    **Focus.** The range exists only while the editor has focus: an actual blur shows every construct
+    finished (code blocks idle, Markdown syntax hidden, formulas and boxes drawn) with selection and
+    history kept, and focus shows the selection's fragment again. Not a blur: focus moving into the
+    editor's own non-editable parts (a code block's header), or a blur during an IME composition. A blur
+    caused by a press elsewhere (Send, the transcript) lands after that press's release, so nothing in
+    the field resizes under the pointer, and a press that focuses a blurred field keeps it finished until
+    the press lands. A click past a line's end needs no fix-up: anchors (*Live Markdown formatting*) give
+    the browser a real caret position after hidden closing syntax.
   - **Header** (`ComposerCodeHeader`): a React portal into a non-editable element (`data-code-header`) that
     the block's node view owns beside its editable content, so neither the text, the clipboard nor the
     source map sees it; rendered for live blocks only, so the work is bounded by the 32. In both states and
@@ -1941,7 +1950,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     later tasks (the editor window's timers), at most 4,000 units each, each task parsing at least one, so
     the queue empties and the editor goes quiet. Meanwhile a pending run keeps its previous constructs,
     mapped through the edits and presented by the current reveal range and mode like any other — never as
-    stale hidden syntax on the caret's line or with Live Markdown off — and formatting, mentions and
+    stale hidden syntax in the caret's fragment or with Live Markdown off — and formatting, mentions and
     `markdownAround` ignore them. A result applies by run text, so a stale one cannot. Definitions are read
     only from the lines of the runs a pass takes — never from fences, folded pastes or code: a footnote
     definition, or a link definition with a destination (and optional title) on its line. A run citing
@@ -1959,17 +1968,40 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     its whole source; live, each piece of its syntax is also a `data-markdown-mark` decoration naming the
     construct, so a construct renders as several spans.
   - **Presentation.** Off, every character shows as before: one styled decoration per construct, syntax
-    included, and no hiding, widgets, toolbar or list keys. Live, constructs on a line the reveal range
-    touches show their source with the syntax muted; on every other line their syntax is hidden —
-    emphasis, code, link and footnote brackets, heading markers, quote markers (the quote gets a rule) — a
-    thematic break draws a rule over its transparent text, a task item's marker and box give way to a
-    checkbox, and a formula to its rendering. List bullets and numbers, setext underlines, definition
-    labels and links without a label never hide. Once the reveal range follows the caret, the caret's
-    line is source, so no caret position is hidden; while the range is held (*Reveal range*), a selection
-    head at a line's end still shows, muted, the hidden syntax running up to it (a formula as source)
-    but no opening syntax, so no text before it moves under the pointer. Otherwise a browser would put
-    native input, and an input's target ranges, before that hidden text. A typography class applies only
-    where no enclosing construct set one (bold text in a heading keeps the heading's size).
+    included, and no hiding, widgets, toolbar or list keys. Live, only the fragment the reveal range is in
+    shows its source, syntax muted; everything else keeps its syntax hidden — emphasis, code, link and
+    footnote brackets, heading and quote markers (the quote gets a rule), list markers — a thematic break
+    draws a rule over its transparent text, a list item a marker, a task a checkbox and a formula its
+    rendering. The fragment, by kind (user-settled 2026-12): an inline
+    construct (emphasis, strike, code, link, footnote, formula) while the range is strictly inside it or
+    overlaps its source, never with a caret on its edge, so a caret right after `**bold**` or `$$…$$`
+    leaves it drawn; a heading, quote, rule or definition anywhere on its line; a list or task item while
+    the range is in its indentation or marker, from the line start up to its text, so the caret editing
+    an item's text keeps its bullet or box. A typography class applies only where no enclosing construct
+    set one (bold text in a heading keeps the heading's size).
+  - **Syntax boundaries.** A browser puts native input, its target ranges and a click past a line's end
+    before `display: none` text, so every caret position outside a drawn construct is made real: a
+    non-editable `img` anchor, 1px wide with a −1px margin (zero layout width; Chromium's hit testing
+    ignores a zero-width box, WebKit takes only an `img` at a line start), follows each hidden closing
+    run — one per run, however many constructs close there — and precedes an inline construct's hidden
+    opening at a line start. A formula's widget sits after its hidden source and serves as its anchor;
+    list and task widgets sit at the item's text. Keys never act on hidden syntax: ArrowLeft, Backspace
+    (any modifier) at a drawn construct's end and ArrowRight, Delete at its start step inside across that
+    syntax instead (Shift extends), revealing it, with no text change; Left at an item's text steps to its
+    line start. A double-click beside hidden syntax selects the visible word next to it, not the syntax.
+    Home and a click at a line start put the caret before a leading construct; typing there and after
+    one lands outside it. *Rejected:* revealing syntax adjacent to the caret (the old line rule, and the
+    closing tail it needed) — it hid finished formulas and moved text as the caret passed; zero-width
+    in-flow syntax (composition text would vanish into it).
+  - **Lists.** A bullet item's marker shows as `•`, an ordered one's as written (`7)`, `10.`), right-aligned
+    in a box `20px` per depth wide (`data-composer-marker`, the glyph a pseudo-element, so no widget text
+    reaches the source or copy), its indentation hidden; a task's box sits in the same box. Its block
+    (*Composer source structure*) hangs at `20px` per depth (`text-indent: … hanging`), so wrapped lines
+    and continuation lines start under the item's text. Nothing is renumbered or normalized, and the
+    caret in the indentation or marker shows them literally (wider numbers than the box shift the first
+    line, never the source). *Rejected:* an inline wrapper per line (ProseMirror wraps each text piece
+    between decorations separately, so a line cannot own one box), a hanging indent on the whole block
+    (it hangs plain paragraph lines too).
   - **Long blocks stay literal.** A text block over 64,000 positions — the size *Long text runs* splits —
     gets no Markdown presentation in either mode: no styles, hidden syntax, boxes or formulas, every
     character as typed. Its constructs are still parsed and placed, so formatting, `markdownAround` and
@@ -1987,14 +2019,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     first live formula and render MathML only, into a non-editable widget built with DOM calls:
     `trust` off, `maxExpand` 1,000, `maxSize` 20, at most 64 formulas of up to 2,000 units each. A formula
     that fails to parse, one past the limits, and every formula until KaTeX loads or after it fails to
-    load stay styled source. Validity is cached per editor. A click on a rendered formula puts the caret
-    at its start.
+    load stay styled source. Validity is cached per editor. `$$…$$` and `\[…\]` render in display style,
+    so a fraction keeps its full size: on lines of its own a centred block at `tr-heading-lg` (MathML resets
+    the weight) with vertical padding, mid-sentence an inline box; `\(…\)` stays text style. When KaTeX
+    first loads, the redraw keeps a focused caret in view. A click on a rendered formula opens its source
+    with the caret before the closing delimiter, after the body's last character.
   - **Task boxes** (`toggleComposerTask`): an item GFM reads as a task gets its box when the `[ ]` comes
     before the item's first inline content on that line — the paragraph's first child, because GFM starts
     that paragraph at the box when the text opens with emphasis, code or a link — so `- [ ] **Build** it`
     is a task like `- [ ] Build it`, nested, quoted and ordered too; a malformed box stays item text. A
     press keeps focus and selection; the click flips the box's one character (`[ ]` ↔ `[x]`, `[X]` →
-    `[ ]`) at the position the widget resolves then, only if that text is still a box, as one undo step
+    `[ ]`) at the position the widget resolves then (it sits at the item's text, its key holding the
+    offset back to the box), only if that text is still a box, as one undo step
     that maps the selection and does not scroll. The box is not a tab stop; the keyboard edits the
     revealed source. Its accessible name is the text its line shows after it — hidden syntax and a
     folded paste left out, a file chip as its mention, whitespace collapsed, the first 80 units of at
@@ -2026,7 +2062,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     refuses inside code or a formula, partly over one (a selection wholly enclosing an intact code span or
     formula still wraps it), and across a blank line or a cell edge. Select All over a draft that is one
     text block (chips and edge whitespace kept) formats like the same text selected by hand, toolbar
-    included; over a table or a fence it refuses, and on a blank draft it acts as a caret. Each is one
+    included; over a table, a fence or a list item's own block it refuses, and on a blank draft it acts as a caret. Each is one
     undo step selecting the content. Code block uses *Wrap as code* with no language (the header suggests one). The keys are composer local commands that act in both
     modes: `composer.bold` `Mod+Shift+B`, `composer.italic` `Mod+I`, `composer.strikethrough`
     `Mod+Shift+X`, `composer.inlineCode` `Mod+E` and `composer.link` `Mod+Shift+K` — `Mod+B` and `Mod+K`

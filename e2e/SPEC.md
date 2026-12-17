@@ -851,7 +851,11 @@ and delivers them inside a native arrow key's `selectionchange`, from a listener
 ProseMirror's. A second releases one reply while the field is blurred, so its redraw moves the DOM caret,
 and the other as the field regains focus, which must keep ProseMirror's caret. The deferred Markdown parse
 is forced the same way: while armed, an init script holds the page's zero-delay timers (the parse is one)
-from a folded line's reveal until the arrow key's `selectionchange`.
+from a folded line's reveal until the arrow key's `selectionchange`. The composer text and selection
+helpers (`e2e/fixtures/composer.ts`) count the implicit line feed between adjacent text blocks (a list item
+line is a block of its own), leave a drawn formula's MathML out of the text, and put a scripted caret that
+meets hidden syntax on its visible side: Chromium ignores a selection set inside `display: none` text or
+before a leading anchor, so a line start before hidden syntax is reached by Home, not scripted.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,

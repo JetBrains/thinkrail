@@ -183,7 +183,7 @@ test("a table cell edits in place between a file chip, a fence and a folded past
 	await expect(input).toHaveJSProperty("textContent", "");
 });
 
-test("typing a table keeps it as source while the caret is in its syntax and as cells otherwise, escaping a pipe typed in a cell", async ({
+test("typing a table shows an open row as source and a grid with the caret below once a closing pipe completes it; Shift+Enter adds rows and a pipe typed in a cell is escaped", async ({
 	page,
 }) => {
 	const sent = observePrompts(page);
@@ -192,14 +192,24 @@ test("typing a table keeps it as source while the caret is in its syntax and as 
 	await input.focus();
 	await page.keyboard.type("| a | b |");
 	await page.keyboard.press("Shift+Enter");
-	await page.keyboard.type("|---|---|");
+	await page.keyboard.type("|---|---");
 	const table = input.locator("[data-composer-table]");
+	const gap = input.locator("[data-composer-gap]");
 	await expect(table).toHaveCount(1);
 	await expect(table).toHaveAttribute("data-composer-source", "true");
 	await expect(input.locator('[data-composer-row="delimiter"]')).toBeVisible();
+	await page.keyboard.type("|");
+	await expect(table).not.toHaveAttribute("data-composer-source", "true");
+	await expect(input.locator('[data-composer-row="delimiter"]')).toBeHidden();
+	await expect(gap).toBeVisible();
 	await page.keyboard.press("Shift+Enter");
-	await page.keyboard.type("| 1 | 2 |");
+	await page.keyboard.type("| 1 |");
+	await expect(table).toHaveAttribute("data-composer-source", "true");
+	await expect(gap).toHaveCount(0);
+	await page.keyboard.type(" 2 |");
 	await expect.poll(() => cellTexts(input)).toEqual(["a", "b", "1", "2"]);
+	await expect(table).not.toHaveAttribute("data-composer-source", "true");
+	await expect(gap).toBeVisible();
 
 	await page.keyboard.press("Shift+Enter");
 	await page.keyboard.type("after");
@@ -1619,7 +1629,7 @@ test("the code slab and font hold in both modes; off, every block is colored sou
 	await expect.poll(() => sent.at(-1)).toBe(source);
 });
 
-test("live Markdown hides syntax away from the caret's line and shows it on that line; copy and send stay exact", async ({
+test("live Markdown shows the syntax of only the construct holding the caret, never one the caret merely touches, and keeps the rest of its line rendered; copy and send stay exact", async ({
 	page,
 }) => {
 	const sent = observePrompts(page);
@@ -1638,17 +1648,24 @@ test("live Markdown hides syntax away from the caret's line and shows it on that
 		"end",
 	].join("\n");
 	await paste(input, source);
-	for (const kind of ["heading", "strong", "em", "strike", "code", "link", "footnote", "quote"])
-		await expectMarks(input, kind, "hidden");
+	const kinds = ["heading", "strong", "em", "strike", "code", "link", "footnote", "quote"];
+	for (const kind of kinds) await expectMarks(input, kind, "hidden");
 	await expect(input.locator('[data-markdown="rule"]')).toBeVisible();
 	await expect(input.locator("strong, em, a, pre, h1, h2, blockquote, hr")).toHaveCount(0);
 	expect(await copy(input)).toBe(source);
 
 	await setComposerSelection(input, source.indexOf("bold"));
-	for (const kind of ["strong", "em", "strike", "code", "link", "footnote"])
-		await expectMarks(input, kind, "visible");
-	await expectMarks(input, "heading", "hidden");
-	await expectMarks(input, "quote", "hidden");
+	await expectMarks(input, "strong", "visible");
+	for (const kind of kinds.filter((kind) => kind !== "strong"))
+		await expectMarks(input, kind, "hidden");
+	for (const edge of [source.indexOf("**bold**"), source.indexOf("**,") + 2]) {
+		await setComposerSelection(input, edge);
+		for (const kind of kinds) await expectMarks(input, kind, "hidden");
+	}
+	await setComposerSelection(input, source.indexOf("Retry"));
+	await expectMarks(input, "heading", "visible");
+	await expectMarks(input, "strong", "hidden");
+	await setComposerSelection(input, source.indexOf("bold"));
 	await page.keyboard.type("very ");
 	const edited = source.replace("**bold**", "**very bold**");
 	expect(await copy(input)).toBe(edited);
@@ -1681,7 +1698,7 @@ test("with Live Markdown off every syntax character shows, styled, with no widge
 	expect(await copy(input)).toBe(source.replace("task", "*task*"));
 });
 
-test("a task box toggles its source with a click, keeping the caret, focus and one undo step", async ({
+test("a task box toggles its source with a click, keeping the caret, focus and one undo step, and shows its source only with the caret in its marker", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
@@ -1704,6 +1721,9 @@ test("a task box toggles its source with a click, keeping the caret, focus and o
 	await input.press("ControlOrMeta+z");
 	expect(await copy(input)).toBe(source);
 	await setComposerSelection(input, 8);
+	await expect(boxes).toHaveCount(2);
+	await expectMarks(input, "task", "hidden");
+	await setComposerSelection(input, 3);
 	await expect(boxes).toHaveCount(1);
 	await expect(markdownMarks(input, "task").first()).toBeVisible();
 	await expect(markdownMarks(input, "task").last()).toBeHidden();
@@ -1737,10 +1757,15 @@ test("a task box is named by the text its line shows, through edits, reordering 
 	}
 
 	await setComposerSelection(input, "- [ ] Build".length);
-	await expect(boxes).toHaveCount(2);
+	await expect(boxes).toHaveCount(3);
 	await page.keyboard.type(" now");
 	shown += " now".length;
-	await setComposerSelection(input, "- [".length);
+	await setComposerSelection(input, "- [ ] ".length);
+	await expect(boxes).toHaveCount(3);
+	await page.keyboard.press("ArrowLeft");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 0, end: 0 });
+	await expect(boxes).toHaveCount(2);
+	for (let step = 0; step < "- [".length; step++) await page.keyboard.press("ArrowRight");
 	await page.keyboard.press("Delete");
 	await page.keyboard.type("x");
 	await setComposerSelection(input, shown);
@@ -1784,7 +1809,7 @@ test("a task box is named by the text its line shows, through edits, reordering 
 	expect(await copy(input)).toBe(`- [ ] Test [docs](https://x.dev)\n${line}\n- [ ] ${LOG}\n\nend`);
 });
 
-test("an item whose text starts with inline syntax, nested, quoted or ordered too, is a task box named by its shown text that toggles in one click and undo step and reveals its source on its line", async ({
+test("an item whose text starts with inline syntax, nested, quoted or ordered too, is a task box named by its shown text that toggles in one click and undo step, stays a box while the caret edits its text and shows its source with the caret in its marker", async ({
 	page,
 }) => {
 	const sent = observePrompts(page);
@@ -1842,12 +1867,18 @@ test("an item whose text starts with inline syntax, nested, quoted or ordered to
 	await expect(input.getByRole("checkbox", { name: "q quoted", exact: true })).not.toBeChecked();
 
 	await setComposerSelection(input, source.indexOf("Build") + 2);
-	await expect(boxes).toHaveCount(6);
+	await expect(boxes).toHaveCount(7);
 	await expect(build).toHaveCount(0);
-	await expect(markdownMarks(input, "task").first()).toBeVisible();
+	await expect(
+		input.getByRole("checkbox", { name: "**Build** the project", exact: true }),
+	).not.toBeChecked();
+	await expect(markdownMarks(input, "task").first()).toBeHidden();
 	await expect(markdownMarks(input, "strong").first()).toBeVisible();
 	await expect(markdownMarks(input, "strong").nth(1)).toBeVisible();
 	await expect(markdownMarks(input, "strong").nth(2)).toBeHidden();
+	await setComposerSelection(input, 3);
+	await expect(boxes).toHaveCount(6);
+	await expect(markdownMarks(input, "task").first()).toBeVisible();
 	expect(await copy(input)).toBe(toggled);
 	await input.press("ControlOrMeta+Enter");
 	await expect.poll(() => sent.at(-1)).toBe(toggled);
@@ -1968,7 +1999,7 @@ test("list keys: Enter continues and ends a list, Tab nests, Shift+Enter stays l
 	await expect.poll(() => sent.at(-1)).toBe(expected);
 });
 
-test("formulas render in place away from the caret and show their source on its line; a single dollar stays text", async ({
+test("formulas render in place, also with the caret on their line or right after one; a click opens one's source with the caret before its closing delimiter; a single dollar stays text", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
@@ -1984,12 +2015,76 @@ test("formulas render in place away from the caret and show their source on its 
 		await expect(part).toBeHidden();
 	expect(await markdownText(input, "math")).toBe("\\(E = mc^2\\)$$\n\\frac{a}{b}\n$$");
 	expect(await copy(input)).toBe(source);
-	await setComposerSelection(input, 2);
+	for (const at of [2, source.indexOf(" costs"), source.indexOf("\n\nend")]) {
+		await setComposerSelection(input, at);
+		await expect(formulas).toHaveCount(2);
+	}
+	await formulas.first().click();
 	await expect(formulas).toHaveCount(1);
 	await expect(markdownMarks(input, "math").first()).toBeVisible();
 	await expect(markdownMarks(input, "math").first()).toHaveText("\\(");
-	await expect(input.getByText("E = mc^2")).toBeVisible();
+	expect(await composerSelection(input)).toEqual({
+		start: source.indexOf("\\)"),
+		end: source.indexOf("\\)"),
+	});
+	await page.keyboard.type("!");
+	const edited = source.replace("mc^2\\)", "mc^2!\\)");
+	await expect.poll(() => copy(input)).toBe(edited);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => copy(input)).toBe(source);
 	await expect(input.getByText("$5 and $10", { exact: false })).toBeVisible();
+});
+
+test("a complete $$ formula typed at the end renders at once at a legible size, text typed next lands after it, and the keyboard opens its source without deleting it", async ({
+	page,
+}) => {
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("Share $$\\frac{n_{5xx}}{n}$$");
+	const formulas = input.locator("[data-composer-math]");
+	await expect(formulas).toHaveCount(1);
+	await expect(formulas.first()).toHaveAttribute("data-composer-math", "inline");
+	await expect(formulas.first().locator("mfrac")).toBeVisible();
+	await expectMarks(input, "math", "hidden");
+	const size = (node: Element) => Number.parseFloat(getComputedStyle(node).fontSize);
+	const field = await input.evaluate(size);
+	expect(await formulas.first().locator("mfrac > *").first().evaluate(size)).toBe(field);
+	expect(await formulas.first().locator("mfrac > *").last().evaluate(size)).toBe(field);
+	await page.keyboard.type(" of all");
+	const typed = "Share $$\\frac{n_{5xx}}{n}$$ of all";
+	await expect.poll(() => composerText(input)).toBe(typed);
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("$$r = \\frac{a}{b}$$");
+	await expect(formulas).toHaveCount(2);
+	const block = formulas.last();
+	await expect(block).toHaveAttribute("data-composer-math", "block");
+	expect(await block.locator("math").evaluate(size)).toBeGreaterThan(field);
+	await expect
+		.poll(() =>
+			block.locator("math").evaluate((node) => {
+				let box = node.parentElement;
+				while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+				const shown = node.getBoundingClientRect();
+				const view = (box ?? node).getBoundingClientRect();
+				return shown.top >= view.top - 1 && shown.bottom <= view.bottom + 1;
+			}),
+		)
+		.toBe(true);
+	const full = `${typed}\n$$r = \\frac{a}{b}$$`;
+	await page.keyboard.press("Backspace");
+	await expect(formulas).toHaveCount(1);
+	await expect
+		.poll(() => composerSelection(input))
+		.toEqual({ start: full.length - 2, end: full.length - 2 });
+	expect(await copy(input)).toBe(full);
+	await setComposerSelection(input, full.length);
+	await expect(formulas).toHaveCount(2);
+	await page.keyboard.press("ArrowLeft");
+	await expect(formulas).toHaveCount(1);
+	await page.keyboard.type("+c");
+	await expect.poll(() => copy(input)).toBe(`${full.slice(0, -2)}+c$$`);
 });
 
 test("the selection toolbar and formatting keys wrap and unwrap exact syntax while Mod+B and Mod+K stay the shell's", async ({
@@ -2035,42 +2130,247 @@ test("the selection toolbar and formatting keys wrap and unwrap exact syntax whi
 	expect(await copy(input)).toBe("```\nsay [hello](https://x.dev) world\n```");
 });
 
-test("the arrow keys reveal a line's syntax as they enter it and then move one character per press", async ({
+test("the arrow keys step into hidden syntax as they meet it, revealing just that construct, and then move one character per press", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
-	const source = "first\n## Title **b**\n\nend";
+	const source = "first\n## Title **b** end\n\nlast";
 	await paste(input, source);
+	const caret = async (at: number) =>
+		expect.poll(() => composerSelection(input)).toEqual({ start: at, end: at });
 	await setComposerSelection(input, "first".length);
 	await expectMarks(input, "heading", "hidden");
 	await page.keyboard.press("ArrowRight");
 	await expectMarks(input, "heading", "visible");
-	await expectMarks(input, "strong", "visible");
+	await expectMarks(input, "strong", "hidden");
 	const entered = (await composerSelection(input))?.start ?? -1;
 	expect(entered).toBeGreaterThanOrEqual(6);
 	expect(entered).toBeLessThanOrEqual(9);
 	for (let step = 1; step <= 3; step++) {
 		await page.keyboard.press("ArrowRight");
-		expect(await composerSelection(input)).toEqual({ start: entered + step, end: entered + step });
+		await caret(entered + step);
 	}
-	for (let at = entered + 2; at >= 6; at--) {
-		await page.keyboard.press("ArrowLeft");
-		expect(await composerSelection(input)).toEqual({ start: at, end: at });
-	}
-	await expectMarks(input, "heading", "visible");
-	await page.keyboard.press("ArrowLeft");
-	expect(await composerSelection(input)).toEqual({ start: 5, end: 5 });
-	await expectMarks(input, "heading", "hidden");
-	await page.keyboard.press("ArrowDown");
-	await page.keyboard.press("ArrowDown");
-	await expectMarks(input, "heading", "hidden");
-	await setComposerSelection(input, source.indexOf("Title"));
+	const open = source.indexOf("**b**");
+	await setComposerSelection(input, open);
+	await expectMarks(input, "strong", "hidden");
+	await page.keyboard.press("ArrowRight");
+	await caret(open + 2);
 	await expectMarks(input, "strong", "visible");
-	await setComposerSelection(input, source.indexOf("**b**") + 5);
+	for (let step = open + 3; step <= open + 5; step++) {
+		await page.keyboard.press("ArrowRight");
+		await caret(step);
+	}
+	await expectMarks(input, "strong", "hidden");
+	await page.keyboard.press("ArrowLeft");
+	await caret(open + 3);
+	await expectMarks(input, "strong", "visible");
+	await page.keyboard.press("ArrowLeft");
+	await caret(open + 2);
+	await setComposerSelection(input, open + 5);
+	await expectMarks(input, "strong", "hidden");
+	await page.keyboard.press("Backspace");
+	await caret(open + 3);
+	await expectMarks(input, "strong", "visible");
+	expect(await copy(input)).toBe(source);
+	await setComposerSelection(input, open + 5);
 	await page.keyboard.type("!");
+	await expectMarks(input, "strong", "hidden");
 	expect(await copy(input)).toBe(source.replace("**b**", "**b**!"));
+});
+
+test("typed or pasted, a construct stays rendered with the caret right after its closing syntax and before its opening one; text lands outside it, a selection copies exact source, and undo and redo restore it", async ({
+	page,
+	browserName,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("**Bold** and `code`");
+	await expectMarks(input, "strong", "hidden");
+	await expectMarks(input, "code", "hidden");
+	await page.keyboard.type(" end");
+	const typed = "**Bold** and `code` end";
+	await expect.poll(() => copy(input)).toBe(typed);
+	await page.keyboard.press(browserName === "webkit" ? "Meta+ArrowLeft" : "Home");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 0, end: 0 });
+	await expectMarks(input, "strong", "hidden");
+	await page.keyboard.type("> ");
+	await expect.poll(() => copy(input)).toBe(`> ${typed}`);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => copy(input)).toBe(typed);
+	await setComposerSelection(input, "**Bold**".length);
+	await expectMarks(input, "strong", "hidden");
+	await paste(input, "!");
+	const pasted = typed.replace("**Bold**", "**Bold**!");
+	await expect.poll(() => sourceOf(input)).toBe(pasted);
+	await expectMarks(input, "strong", "hidden");
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe(typed);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => sourceOf(input)).toBe(pasted);
+	await expectMarks(input, "strong", "hidden");
+	expect(await copy(input)).toBe(pasted);
+	await input.press("ControlOrMeta+z");
+	await setComposerSelection(input, typed.indexOf(" and"));
+	await page.keyboard.press("Shift+ArrowLeft");
+	await expectMarks(input, "strong", "visible");
+	expect(await clipboard(input, "copy")).toBe("**");
+	await setComposerSelection(input, typed.length);
+	await page.keyboard.press("Shift+Home");
+	await expectMarks(input, "strong", "visible");
+	expect(await clipboard(input, "copy")).toBe(typed);
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.type("?");
+	await expect.poll(() => copy(input)).toBe(`${typed}?`);
+});
+
+test("a blur shows finished constructs while the draft stays open, focus brings the edited fragment back, and a press on the field's own controls moves nothing under the pointer", async ({
+	page,
+}) => {
+	await keepComposerFull(page);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const source = "Say **bold** and $$\\frac{1}{2}$$\n\nend";
+	await paste(input, source);
+	await setComposerSelection(input, source.indexOf("bold") + 1);
+	await expectMarks(input, "strong", "visible");
+	await page.getByTestId("chat-scroll").filter({ visible: true }).click();
+	await expect(input).not.toBeFocused();
+	await expectMarks(input, "strong", "hidden");
+	await expect(input.locator("[data-composer-math]")).toHaveCount(1);
+	await input.focus();
+	await expectMarks(input, "strong", "visible");
+	expect(await composerSelection(input)).toEqual({
+		start: source.indexOf("bold") + 1,
+		end: source.indexOf("bold") + 1,
+	});
+	const send = page.getByTestId("chat-send");
+	const before = await send.boundingBox();
+	await page.mouse.move((before?.x ?? 0) + 4, (before?.y ?? 0) + 4);
+	await page.mouse.down();
+	await expectMarks(input, "strong", "visible");
+	expect(await send.boundingBox()).toEqual(before);
+	await page.mouse.move(5, 5);
+	await page.mouse.up();
+	await expectMarks(input, "strong", "hidden");
+	expect(await copy(input)).toBe(source);
+});
+
+test("bullet, ordered and task items show a bullet, their written number or a box, indent by depth and hang their wrapped and continuing lines at their text, without changing the source", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 600, height: 800 });
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const long = "wraps across several lines of this narrow field so the hanging indent shows";
+	const source = [
+		"Plan",
+		`- first ${long}`,
+		`  - nested ${long}`,
+		"continued lazily",
+		"7) seven",
+		"- [ ] task",
+		"",
+		"end",
+	].join("\n");
+	await paste(input, source);
+	const markers = input.locator("[data-composer-marker]");
+	await expect
+		.poll(() =>
+			markers.evaluateAll((all) => all.map((box) => box.getAttribute("data-composer-marker"))),
+		)
+		.toEqual(["\u2022", "\u2022", "7)", ""]);
+	await expect(input.locator("[data-composer-task]")).toHaveCount(1);
+	await expectMarks(input, "item", "hidden");
+	const geometry = await input.evaluate((field) => {
+		const lines = [...field.querySelectorAll<HTMLElement>("[data-composer-line]")];
+		const left = (line: HTMLElement | undefined) => {
+			if (!line) return [];
+			const range = field.ownerDocument.createRange();
+			range.selectNodeContents(line);
+			const starts = new Map<number, number>();
+			for (const rect of range.getClientRects()) {
+				if (!rect.width) continue;
+				const top = Math.round(rect.top);
+				starts.set(top, Math.min(starts.get(top) ?? rect.left, rect.left));
+			}
+			return [...starts.entries()].sort(([a], [b]) => a - b).map(([, at]) => Math.round(at));
+		};
+		const marker = (index: number) =>
+			Math.round(
+				field.querySelectorAll("[data-composer-marker]")[index]?.getBoundingClientRect().right ?? 0,
+			);
+		return {
+			plan: left(lines[0])[0] ?? 0,
+			first: left(lines[1]),
+			nested: left(lines[2]),
+			markers: [marker(0), marker(1)],
+		};
+	});
+	const [firstStart, ...firstWrapped] = geometry.first;
+	const [, ...nestedWrapped] = geometry.nested;
+	expect(firstStart).toBe(geometry.plan);
+	expect(firstWrapped.length).toBeGreaterThan(0);
+	for (const at of firstWrapped) expect(at).toBe(geometry.markers[0]);
+	expect(nestedWrapped.length).toBeGreaterThan(1);
+	for (const at of nestedWrapped) expect(at).toBe(geometry.markers[1]);
+	expect(geometry.markers[1]).toBeGreaterThan(geometry.markers[0] ?? 0);
+	await setComposerSelection(input, source.indexOf("first"));
+	await expect(markers).toHaveCount(4);
+	await page.keyboard.press("ArrowLeft");
+	await expect
+		.poll(() => composerSelection(input))
+		.toEqual({ start: source.indexOf("- first"), end: source.indexOf("- first") });
+	await expect(markers).toHaveCount(3);
+	await expect(markdownMarks(input, "item").first()).toBeVisible();
+	await page.keyboard.press("ArrowRight");
+	await expect(markers).toHaveCount(3);
+	await page.keyboard.press("ArrowRight");
+	await expect(markers).toHaveCount(4);
+	await setComposerSelection(input, source.indexOf("task") + 4);
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("next");
+	await expect(input.locator("[data-composer-task]")).toHaveCount(2);
+	await expect.poll(() => copy(input)).toBe(source.replace("- [ ] task", "- [ ] task\n- [ ] next"));
+});
+
+test("a table typed in one input ending at its last closing pipe becomes a styled grid with the caret below it, like a paste, and text typed next starts a paragraph", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const table = "| Case | Limit |\n| :--- | ---: |\n| ok | 0.5 |\n| alarm | 2 |";
+	await input.fill(table);
+	await expectLiveGrid(input, ["Case", "Limit", "ok", "0.5", "alarm", "2"]);
+	await expect(input.locator("[data-composer-gap]")).toBeVisible();
+	const styles = await input.locator("[data-composer-cell]").evaluateAll((cells) =>
+		cells.slice(0, 4).map((cell) => {
+			const style = getComputedStyle(cell);
+			return {
+				weight: Number(style.fontWeight),
+				background: style.backgroundColor,
+				align: style.textAlign,
+				padding: Number.parseFloat(style.paddingLeft),
+				numbers: style.fontVariantNumeric,
+			};
+		}),
+	);
+	expect(styles[0]?.weight ?? 0).toBeGreaterThan(styles[2]?.weight ?? 0);
+	expect(styles[0]?.background).not.toBe(styles[2]?.background);
+	expect(styles.map((style) => style.align)).toEqual(["left", "right", "left", "right"]);
+	for (const style of styles) {
+		expect(style.padding).toBe(12);
+		expect(style.numbers).toBe("tabular-nums");
+	}
+	await page.keyboard.type("after");
+	await expect.poll(() => copy(input)).toBe(`${table}\n\nafter`);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => copy(input)).toBe(table);
 });
 
 test("a double-click and a drag on idle syntax select exactly the text under the pointer", async ({
@@ -2107,7 +2407,7 @@ test("IME composition in a live Markdown line keeps its text node until commit a
 	const source = "**bold** start\n\nend";
 	await paste(input, source);
 	await setComposerSelection(input, "**bold** ".length);
-	await expectMarks(input, "strong", "visible");
+	await expectMarks(input, "strong", "hidden");
 	const cdp = await page.context().newCDPSession(page);
 	const composing = () => page.evaluateHandle(() => document.getSelection()?.anchorNode ?? null);
 	let node: Awaited<ReturnType<typeof composing>> | null = null;
@@ -2121,7 +2421,7 @@ test("IME composition in a live Markdown line keeps its text node until commit a
 		const current = await composing();
 		if (node) expect(await page.evaluate(([a, b]) => a === b, [node, current] as const)).toBe(true);
 		node = current;
-		await expectMarks(input, "strong", "visible");
+		await expectMarks(input, "strong", "hidden");
 	}
 	await cdp.send("Input.insertText", { text: "*日本*" });
 	const composed = "**bold** *日本*start\n\nend";
@@ -2172,8 +2472,9 @@ test("a click past an idle line's end types after its hidden closing syntax, rig
 	await expectMarks(input, "link", "hidden");
 	const docs = await textBox(input, "docs");
 	await page.mouse.click(docs.right + 60, docs.y);
-	await expectMarks(input, "link", "visible");
+	await expectMarks(input, "link", "hidden");
 	await page.keyboard.type("!");
+	await expectMarks(input, "link", "hidden");
 	const later = typed.replace("(https://x.dev)", "(https://x.dev)!");
 	await expect.poll(() => composerText(input)).toBe(later);
 
@@ -2896,7 +3197,9 @@ test("Markdown converts copied HTML and, with Live Markdown off too, tabular tex
 	const converted = "# Release plan\n\n**Bold** and ~~gone~~ [ok](https://ok.dev)";
 	await expect.poll(() => sourceOf(input)).toBe(converted);
 	await expect(
-		input.locator("img:not(.ProseMirror-separator), script, style, link, iframe, h1, b"),
+		input.locator(
+			"img:not(.ProseMirror-separator):not([data-composer-anchor]), script, style, link, iframe, h1, b",
+		),
 	).toHaveCount(0);
 	expect(await page.evaluate(() => Reflect.get(window, "__pasted"))).toBeUndefined();
 	expect(external).toEqual([]);

@@ -31,8 +31,15 @@ import { COMPOSER_STRUCTURE } from "./composerHistory";
 import { toggleComposerTask } from "./composerList";
 import { type ComposerMathDeps, composerMath } from "./composerMath";
 import { dispatchWithNativeSelection } from "./composerNativeSelection";
-import { chipText, isComposerChip, readComposerDoc, toDocPos } from "./composerSource";
-import { awaitingStructure, isLiveMarkdown, landsClick, revealRange } from "./composerStructure";
+import {
+	COMPOSER_LINE,
+	chipText,
+	isComposerChip,
+	readComposerDoc,
+	toDocPos,
+	toTextOffset,
+} from "./composerSource";
+import { awaitingStructure, isLiveMarkdown, revealRange } from "./composerStructure";
 
 export type MarkdownKind =
 	| "heading"
@@ -113,6 +120,8 @@ const MATH_LIMIT = 64;
 const TASK_LABEL_UNITS = 80;
 const TASK_LABEL_SCAN = 1_000;
 const INLINE = new Set<MarkdownKind>(["strong", "em", "strike", "code", "link", "footnote"]);
+const LINE_KINDS = new Set<MarkdownKind>(["heading", "quote", "rule", "note"]);
+const PREFIX_KINDS = new Set<MarkdownKind>(["item", "task"]);
 const TYPESET = new Set<MarkdownKind>(["heading", "strong", "code", "footnote", "math"]);
 const NOTE_DEFINITION = /^ {0,3}\[\^([^[\]\n]{1,200})\]:/;
 const LINK_DEFINITION =
@@ -120,6 +129,7 @@ const LINK_DEFINITION =
 const LABEL = /\[(\^?)([^[\]\n]{1,200})\]/g;
 const UNCACHED: GfmParser = { parse: parseGfm, peek: () => undefined, sweep() {} };
 const derived = new WeakMap<GfmRoot, Derived>();
+const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 
 function offset(node: MdNode, edge: "start" | "end"): number | undefined {
 	return node.position?.[edge].offset;
@@ -173,7 +183,7 @@ function collect(
 	guarded: Range[],
 	defines: string[],
 ): void {
-	const visit = (node: MdNode) => {
+	const visit = (node: MdNode, depth: number) => {
 		const from = offset(node, "start");
 		const to = offset(node, "end");
 		if (from === undefined || to === undefined || from >= body.length) return;
@@ -211,11 +221,14 @@ function collect(
 				const zone = Math.min(lead ? (offset(lead, "start") ?? to) : to, lineEndIn(body, from));
 				const box = body.indexOf("[", from);
 				const task = typeof node.checked === "boolean" && box >= from && box < zone;
+				const start = lineStartIn(body, from);
+				const indent = /^[ \t]*$/.test(body.slice(start, from)) ? marked(start, from, true) : [];
 				out.push({
 					kind: task ? "task" : "item",
 					from,
 					to: zone,
-					marks: marked(from, zone, task),
+					marks: [...indent, ...marked(from, zone, true)],
+					level: depth,
 					...(task ? { checked: node.checked === true, box } : {}),
 				});
 				break;
@@ -278,9 +291,9 @@ function collect(
 				guarded.push({ from, to });
 				return;
 		}
-		for (const child of kids) visit(child);
+		for (const child of kids) visit(child, node.type === "listItem" ? depth + 1 : depth);
 	};
-	for (const child of root.children) visit(child);
+	for (const child of root.children) visit(child, 0);
 }
 
 function escaped(body: string, at: number): boolean {
@@ -549,7 +562,6 @@ interface MarkdownState {
 	suppressed: boolean;
 	live: boolean;
 	revealed: readonly number[];
-	edge: number | null;
 	decorations: DecorationSet;
 }
 
@@ -561,11 +573,28 @@ const RULE_CLASS =
 	"relative inline-block w-full text-transparent after:pointer-events-none after:absolute after:inset-x-0 after:top-1/2 after:border-border-default after:border-t";
 const QUOTE_RULE = "border-border-default border-l-2 pl-8 box-decoration-clone";
 const TASK_CLASS =
-	"relative mr-4 inline-block size-12 cursor-pointer rounded-xs border align-middle after:absolute after:top-px after:left-[3px] after:h-6 after:w-4 after:rotate-45 after:border-current after:border-r-2 after:border-b-2";
+	"relative inline-block size-12 cursor-pointer rounded-xs border align-middle after:absolute after:top-px after:left-[3px] after:h-6 after:w-4 after:rotate-45 after:border-current after:border-r-2 after:border-b-2";
 const TASK_TONE = {
 	on: "border-primary bg-primary text-text-on-primary",
 	off: "border-text-muted bg-transparent text-transparent",
 };
+const MARKER_CLASS =
+	"inline-block select-none pr-6 text-right text-text-muted before:content-[attr(data-composer-marker)]";
+const MARKER_WIDTH = ["min-w-20", "min-w-40", "min-w-60", "min-w-80", "min-w-100", "min-w-120"];
+const HANGING = [
+	"indent-[20px_hanging]",
+	"indent-[40px_hanging]",
+	"indent-[60px_hanging]",
+	"indent-[80px_hanging]",
+	"indent-[100px_hanging]",
+	"indent-[120px_hanging]",
+];
+const BULLET = "\u2022";
+const ANCHOR_CLASS = "inline-block h-[1em] w-px -mr-px";
+const MATH_INLINE_CLASS =
+	"inline-block cursor-pointer rounded-xs align-middle hover:bg-control-bg-hovered";
+const MATH_BLOCK_CLASS =
+	"inline-block w-full cursor-pointer rounded-xs py-4 text-center tr-heading-lg hover:bg-control-bg-hovered";
 
 function typeface({ kind, level, typeset }: MarkdownSpan, idle: boolean): string {
 	if (!typeset) return "";
@@ -641,21 +670,6 @@ function placeModel(state: EditorState, previous: Model | null, mapping: Mappabl
 	return { doc, placed, pending: runs };
 }
 
-function atLineEnd(state: EditorState, pos: number): boolean {
-	const $pos = state.doc.resolve(pos);
-	return (
-		$pos.parent.isTextblock && (pos === $pos.end() || state.doc.textBetween(pos, pos + 1) === "\n")
-	);
-}
-
-function heldLineEnd(state: EditorState): number | null {
-	const { selection } = state;
-	const { from, to } = revealRange(state);
-	const { head } = selection;
-	if (!(selection instanceof TextSelection) || (from <= head && head <= to)) return null;
-	return atLineEnd(state, head) ? head : null;
-}
-
 function hiddenReach(decorations: DecorationSet, pos: number, dir: 1 | -1): number {
 	let reach = pos;
 	for (;;) {
@@ -669,11 +683,19 @@ function hiddenReach(decorations: DecorationSet, pos: number, dir: 1 | -1): numb
 	}
 }
 
+function reveals({ span, from, to, lineFrom, lineTo }: Placed, start: number, end: number) {
+	if (LINE_KINDS.has(span.kind)) return lineFrom <= end && start <= lineTo;
+	const prefix = PREFIX_KINDS.has(span.kind);
+	if (start === end) return (prefix ? lineFrom <= start : from < start) && start < to;
+	return start < to && (prefix ? lineFrom : from) < end;
+}
+
 function revealedSpans(state: EditorState, model: Model): readonly number[] {
-	const { from, to } = revealRange(state);
+	const range = revealRange(state);
+	if (!range) return NONE;
 	const shown: number[] = [];
 	model.placed.forEach((placed, index) => {
-		if (placed.lineFrom <= to && from <= placed.lineTo) shown.push(index);
+		if (reveals(placed, range.from, range.to)) shown.push(index);
 	});
 	return shown.length ? shown : NONE;
 }
@@ -712,10 +734,26 @@ function taskLabel(
 	return `${label.slice(0, cut).trimEnd()}…`;
 }
 
-function taskWidget(checked: boolean, label: string) {
+function markerBox(view: EditorView, level: number, marker: string): HTMLElement {
+	const box = view.dom.ownerDocument.createElement("span");
+	box.contentEditable = "false";
+	box.dataset.composerMarker = marker;
+	box.className = `${MARKER_CLASS} ${MARKER_WIDTH[Math.min(level, MARKER_WIDTH.length - 1)]}`;
+	return box;
+}
+
+function listMarkerWidget(level: number, marker: string) {
+	return (view: EditorView) => {
+		const box = markerBox(view, level, marker);
+		box.setAttribute("aria-hidden", "true");
+		return box;
+	};
+}
+
+function taskWidget(checked: boolean, label: string, level: number, boxOffset: number) {
 	return (view: EditorView, getPos: () => number | undefined) => {
+		const holder = markerBox(view, level, "");
 		const box = view.dom.ownerDocument.createElement("span");
-		box.contentEditable = "false";
 		box.dataset.composerTask = "";
 		box.setAttribute("role", "checkbox");
 		box.setAttribute("aria-checked", String(checked));
@@ -727,30 +765,43 @@ function taskWidget(checked: boolean, label: string) {
 			const pos = getPos();
 			if (pos === undefined || !view.editable || view.dom.getAttribute("aria-readonly") === "true")
 				return;
-			const tr = toggleComposerTask(view.state, pos);
+			const tr = toggleComposerTask(view.state, pos - boxOffset);
 			if (!tr) return;
 			view.dispatch(closeHistory(tr));
 			view.dispatch(closeHistory(view.state.tr));
 		});
-		return box;
+		holder.append(box);
+		return holder;
 	};
 }
 
-function mathWidget(deps: ComposerMathDeps, formula: string, block: boolean) {
+function anchorWidget(view: EditorView): HTMLElement {
+	const anchor = view.dom.ownerDocument.createElement("img");
+	anchor.alt = "";
+	anchor.draggable = false;
+	anchor.dataset.composerAnchor = "";
+	anchor.setAttribute("aria-hidden", "true");
+	anchor.className = ANCHOR_CLASS;
+	return anchor;
+}
+
+function mathWidget(deps: ComposerMathDeps, formula: string, display: boolean, block: boolean) {
 	return (view: EditorView, getPos: () => number | undefined) => {
 		const box = view.dom.ownerDocument.createElement("span");
 		box.contentEditable = "false";
-		box.dataset.composerMath = "";
-		box.className = block
-			? "inline-block w-full cursor-text text-center"
-			: "inline-block cursor-text align-middle";
-		deps.renderer()?.render(formula, block, box);
+		box.dataset.composerMath = block ? "block" : "inline";
+		box.className = block ? MATH_BLOCK_CLASS : MATH_INLINE_CLASS;
+		deps.renderer()?.render(formula, display, box);
 		box.addEventListener("mousedown", (event) => event.preventDefault());
 		box.addEventListener("click", (event) => {
 			event.preventDefault();
 			const pos = getPos();
 			if (pos === undefined) return;
-			view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+			const { doc } = view.state;
+			const inside = toTextOffset(doc, pos) - 2 - (formula.length - formula.trimEnd().length);
+			view.dispatch(
+				view.state.tr.setSelection(TextSelection.create(doc, toDocPos(doc, inside, -1))),
+			);
 			view.focus();
 		});
 		return box;
@@ -771,31 +822,51 @@ function longTextblocks(doc: PMNode): Range[] {
 	return ranges;
 }
 
+function atLineStart(doc: PMNode, pos: number): boolean {
+	return doc.resolve(pos).parentOffset === 0 || doc.textBetween(pos - 1, pos) === "\n";
+}
+
 function buildDecorations(
 	state: EditorState,
 	model: Model,
 	revealed: readonly number[],
 	live: boolean,
-	math: { deps: ComposerMathDeps; valid: (formula: string, block: boolean) => boolean },
-	tail: Range | null,
+	math: { deps: ComposerMathDeps; valid: (formula: string, display: boolean) => boolean },
 ): DecorationSet {
 	const shown = new Set(revealed);
-	const inTail = (from: number, to: number) => !!tail && tail.from <= from && to <= tail.to;
+	const { doc } = state;
 	const decorations: Decoration[] = [];
-	const tasks: { box: number; checked: boolean; from: number; to: number }[] = [];
+	const tasks: {
+		box: number;
+		checked: boolean;
+		from: number;
+		to: number;
+		level: number;
+	}[] = [];
+	const starts = new Set<number>();
+	const closings = new Set<number>();
+	const widgets = new Set<number>();
 	const renderer = live ? math.deps.renderer() : null;
-	const literal = longTextblocks(state.doc);
+	const literal = longTextblocks(doc);
 	let formulasShown = 0;
 	model.placed.forEach((placed, index) => {
-		const { span, from, to } = placed;
+		const { span, from, to, marks } = placed;
 		if (from >= to || literal.some((range) => range.from < to && from < range.to)) return;
 		const idle = live && !shown.has(index);
 		decorations.push(
 			Decoration.inline(from, to, { class: styleOf(span, idle), "data-markdown": span.kind }),
 		);
 		if (!live) return;
-		for (const mark of placed.marks) {
-			const hidden = idle && mark.hide && !inTail(mark.from, mark.to);
+		const level = span.level ?? 0;
+		const $line = PREFIX_KINDS.has(span.kind) ? doc.resolve(placed.lineFrom) : null;
+		if ($line?.depth === 1 && $line.parentOffset === 0 && $line.parent.type.name === COMPOSER_LINE)
+			decorations.push(
+				Decoration.node($line.before(), $line.after(), {
+					class: HANGING[Math.min(level, HANGING.length - 1)] ?? "",
+				}),
+			);
+		for (const mark of marks) {
+			const hidden = idle && mark.hide;
 			if (mark.from < mark.to)
 				decorations.push(
 					Decoration.inline(
@@ -807,17 +878,36 @@ function buildDecorations(
 				);
 		}
 		if (!idle) return;
-		if (span.kind === "task" && placed.box !== null)
-			tasks.push({ box: placed.box, checked: span.checked === true, from: to, to: placed.lineTo });
+		if (span.kind === "task" && placed.box !== null) {
+			tasks.push({
+				box: placed.box,
+				checked: span.checked === true,
+				from: to,
+				to: placed.lineTo,
+				level,
+			});
+			widgets.add(to);
+		}
+		if (span.kind === "item") {
+			const marker = doc.textBetween(from, to).trim();
+			const shownMarker = /^[-*+]$/.test(marker) ? BULLET : marker;
+			decorations.push(
+				Decoration.widget(to, listMarkerWidget(level, shownMarker), {
+					key: `marker:${level}:${shownMarker}`,
+					side: -1,
+				}),
+			);
+			widgets.add(to);
+		}
 		const formula = span.formula ?? "";
-		const block = span.display === true && ownsLines(span);
+		const display = span.display === true;
+		const block = display && ownsLines(span);
 		if (
 			span.kind === "math" &&
 			renderer &&
 			formulasShown < MATH_LIMIT &&
 			formula.length <= FORMULA_LIMIT &&
-			math.valid(formula, block) &&
-			!inTail(from, to)
+			math.valid(formula, display)
 		) {
 			formulasShown++;
 			decorations.push(
@@ -829,15 +919,37 @@ function buildDecorations(
 				),
 			);
 			decorations.push(
-				Decoration.widget(from, mathWidget(math.deps, formula, block), {
-					key: `math:${block ? "D" : "I"}:${formula}`,
+				Decoration.widget(to, mathWidget(math.deps, formula, display, block), {
+					key: `math:${block ? "B" : display ? "D" : "I"}:${formula}`,
 					side: -1,
 					ignoreSelection: true,
 					stopEvent: () => true,
 				}),
 			);
+			widgets.add(to);
+			if (atLineStart(doc, from)) starts.add(from);
+			return;
 		}
+		const last = marks.at(-1);
+		if (last?.hide && last.to === to) closings.add(to);
+		const first = marks[0];
+		const inline = !LINE_KINDS.has(span.kind) && !PREFIX_KINDS.has(span.kind);
+		if (inline && first?.hide && first.from === from && atLineStart(doc, from)) starts.add(from);
 	});
+	const runs = decorations
+		.filter((decoration) => decoration.spec.hidden === true)
+		.sort((a, b) => a.from - b.from);
+	let end = -1;
+	runs.forEach((run, index) => {
+		if (run.from > end || widgets.has(end)) end = run.from;
+		end = Math.max(end, run.to);
+		const next = runs[index + 1];
+		const closes = !next || next.from > end || widgets.has(end);
+		if (closes && closings.has(end) && !widgets.has(end))
+			decorations.push(Decoration.widget(end, anchorWidget, { key: "anchor:end", side: -1 }));
+	});
+	for (const start of starts)
+		decorations.push(Decoration.widget(start, anchorWidget, { key: "anchor:start", side: 1 }));
 	const hidden = tasks.length
 		? decorations
 				.filter((decoration) => decoration.spec.hidden === true)
@@ -846,33 +958,18 @@ function buildDecorations(
 	let first = 0;
 	for (const task of tasks.sort((a, b) => a.from - b.from)) {
 		while ((hidden[first]?.to ?? Number.POSITIVE_INFINITY) <= task.from) first++;
-		const label = taskLabel(state.doc, task.from, task.to, hidden, first);
+		const label = taskLabel(doc, task.from, task.to, hidden, first);
+		const offset = task.from - task.box;
 		decorations.push(
-			Decoration.widget(task.box, taskWidget(task.checked, label), {
-				key: `task:${task.checked}:${label}`,
+			Decoration.widget(task.from, taskWidget(task.checked, label, task.level, offset), {
+				key: `task:${task.checked}:${task.level}:${offset}:${label}`,
 				side: -1,
 				ignoreSelection: true,
 				stopEvent: () => true,
 			}),
 		);
 	}
-	return DecorationSet.create(state.doc, decorations);
-}
-
-function decorate(
-	state: EditorState,
-	model: Model,
-	revealed: readonly number[],
-	live: boolean,
-	math: { deps: ComposerMathDeps; valid: (formula: string, block: boolean) => boolean },
-	edge: number | null,
-): DecorationSet {
-	const decorations = buildDecorations(state, model, revealed, live, math, null);
-	if (edge === null) return decorations;
-	const from = hiddenReach(decorations, edge, -1);
-	return from < edge
-		? buildDecorations(state, model, revealed, live, math, { from, to: edge })
-		: decorations;
+	return DecorationSet.create(doc, decorations);
 }
 
 function joined(since: Mapping | null, mapping: Mapping): Mapping {
@@ -929,11 +1026,83 @@ export function markdownCodeAt(state: EditorState, pos: number): Range | null {
 	return code ? { from: code.from, to: code.to } : null;
 }
 
-function hiddenLineEnd(state: EditorState, decorations: DecorationSet, pos: number): number | null {
+function stepTarget(state: EditorState, dir: -1 | 1): number | null {
+	const value = markdownKey.getState(state);
+	const { selection } = state;
+	if (!value?.live || value.suppressed || !(selection instanceof TextSelection)) return null;
+	const { head } = selection;
+	if (hiddenReach(value.decorations, head, dir) === head) return null;
+	const shown = new Set(value.revealed);
+	let target: number | null = null;
+	value.model.placed.forEach(({ span, from, to, marks, lineFrom, stale }, index) => {
+		if (stale || shown.has(index) || LINE_KINDS.has(span.kind)) return;
+		const prefix = PREFIX_KINDS.has(span.kind);
+		const edge = dir < 0 ? marks.at(-1) : marks[0];
+		let candidate: number | null = null;
+		if (dir < 0 && to === head) candidate = prefix ? lineFrom : edge?.to === to ? edge.from : null;
+		if (dir > 0 && from === head && !prefix && edge?.from === from) candidate = edge.to;
+		if (
+			candidate !== null &&
+			(target === null || (dir < 0 ? candidate > target : candidate < target))
+		)
+			target = candidate;
+	});
+	return target;
+}
+
+function wordBeside(state: EditorState, pos: number, dir: -1 | 1): Range | null {
 	const $pos = state.doc.resolve(pos);
-	if (!$pos.parent.isTextblock) return null;
-	const reach = hiddenReach(decorations, pos, 1);
-	return reach > pos && reach <= $pos.end() && atLineEnd(state, reach) ? reach : null;
+	const { parent } = $pos;
+	const text = parent.textBetween(0, parent.content.size, undefined, CHIP_PLACEHOLDER);
+	const at = $pos.parentOffset;
+	for (const { segment, index, isWordLike } of WORDS.segment(text)) {
+		const end = index + segment.length;
+		if (isWordLike && (dir < 0 ? end === at : index === at))
+			return { from: $pos.start() + index, to: $pos.start() + end };
+		if (index > at) break;
+	}
+	return null;
+}
+
+function selectWordBesideSyntax(view: EditorView, pos: number): boolean {
+	const value = markdownKey.getState(view.state);
+	if (!value?.live || value.suppressed || !view.state.doc.resolve(pos).parent.isTextblock)
+		return false;
+	const before = hiddenReach(value.decorations, pos, -1);
+	const after = hiddenReach(value.decorations, pos, 1);
+	const word =
+		before < pos
+			? wordBeside(view.state, before, -1)
+			: after > pos
+				? wordBeside(view.state, after, 1)
+				: null;
+	if (!word) return false;
+	view.dispatch(
+		view.state.tr.setSelection(TextSelection.create(view.state.doc, word.from, word.to)),
+	);
+	return true;
+}
+
+const STEP_KEYS: Record<string, -1 | 1> = {
+	ArrowLeft: -1,
+	Backspace: -1,
+	ArrowRight: 1,
+	Delete: 1,
+};
+
+function stepIntoSyntax(view: EditorView, event: KeyboardEvent): boolean {
+	const dir = STEP_KEYS[event.key];
+	if (!dir || view.composing || event.isComposing) return false;
+	const arrow = event.key.startsWith("Arrow");
+	const { selection } = view.state;
+	if (arrow && (event.altKey || event.ctrlKey || event.metaKey)) return false;
+	if (!selection.empty && !(arrow && event.shiftKey)) return false;
+	const target = stepTarget(view.state, dir);
+	if (target === null) return false;
+	const anchor = arrow && event.shiftKey ? selection.anchor : target;
+	const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, target));
+	view.dispatch(tr.scrollIntoView());
+	return true;
 }
 
 function hasLiveMath(state: EditorState): boolean {
@@ -974,15 +1143,13 @@ export function composerMarkdownPlugin(
 				const model = placeModel(state, null, null);
 				const live = isLiveMarkdown(state);
 				const revealed = live ? revealedSpans(state, model) : NONE;
-				const edge = live ? heldLineEnd(state) : null;
 				return {
 					model,
 					since: null,
 					suppressed: false,
 					live,
 					revealed,
-					edge,
-					decorations: decorate(state, model, revealed, live, math, edge),
+					decorations: buildDecorations(state, model, revealed, live, math),
 				};
 			},
 			apply(tr, value, _before, state) {
@@ -1007,12 +1174,10 @@ export function composerMarkdownPlugin(
 				if (model !== value.model) sweepValidity(model);
 				const live = isLiveMarkdown(state);
 				const revealed = live ? revealedSpans(state, model) : NONE;
-				const edge = live ? heldLineEnd(state) : null;
 				const changed =
 					model !== value.model ||
 					live !== value.live ||
 					meta === "math" ||
-					edge !== value.edge ||
 					!sameIndexes(revealed, value.revealed);
 				if (!changed) return suppressed === value.suppressed ? value : { ...value, suppressed };
 				return {
@@ -1021,28 +1186,17 @@ export function composerMarkdownPlugin(
 					suppressed,
 					live,
 					revealed,
-					edge,
-					decorations: decorate(state, model, revealed, live, math, edge),
+					decorations: buildDecorations(state, model, revealed, live, math),
 				};
 			},
-		},
-		appendTransaction(transactions, before, state) {
-			if (before.doc !== state.doc || !transactions.some(landsClick)) return null;
-			const value = markdownKey.getState(before);
-			const { selection } = state;
-			if (!value?.live || value.suppressed || !selection.empty) return null;
-			if (!(selection instanceof TextSelection)) return null;
-			const end = hiddenLineEnd(state, value.decorations, selection.head);
-			if (end === null) return null;
-			return state.tr
-				.setSelection(TextSelection.create(state.doc, end))
-				.setMeta("addToHistory", false);
 		},
 		props: {
 			decorations(state) {
 				const value = markdownKey.getState(state);
 				return value && !value.suppressed ? value.decorations : DecorationSet.empty;
 			},
+			handleKeyDown: stepIntoSyntax,
+			handleDoubleClick: selectWordBesideSyntax,
 			handleDOMEvents: {
 				compositionend(view) {
 					schedulers.get(view)?.();
@@ -1070,7 +1224,10 @@ export function composerMarkdownPlugin(
 						units += source.length;
 					}
 					dispatchWithNativeSelection(view, tr.setMeta(markdownKey, "parsed"));
-				} else if (refresh) dispatchWithNativeSelection(view, tr.setMeta(markdownKey, "math"));
+				} else if (refresh) {
+					if (view.hasFocus()) tr.scrollIntoView();
+					dispatchWithNativeSelection(view, tr.setMeta(markdownKey, "math"));
+				}
 				refresh = false;
 			};
 			const schedule = () => {

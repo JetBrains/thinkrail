@@ -1,6 +1,13 @@
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { AllSelection, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import {
+	AllSelection,
+	type EditorState,
+	type Selection,
+	TextSelection,
+	type Transaction,
+} from "@tiptap/pm/state";
 import { CHIP_PLACEHOLDER } from "./composerFence";
+import { indentColumns, LIST_BREAK, LIST_ITEM, LIST_QUOTE, LIST_RULE } from "./composerItems";
 import {
 	COMPOSER_LINE,
 	editLines,
@@ -23,19 +30,23 @@ interface ListItem {
 	content: number;
 }
 
+interface LineRun {
+	text: string;
+	from: number;
+	to: number;
+	toPos(offset: number): number;
+	toOffset(pos: number): number;
+}
+
 interface ListContext {
 	text: string;
-	base: number;
+	run: LineRun;
 	start: number;
 	end: number;
 	item: ListItem;
 	own: boolean;
 }
 
-const QUOTE = /^(?:[ \t]*>[ \t]?)*/;
-const ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+|$)(\[[ xX]\](?:[ \t]+|$))?/;
-const RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
-const BLOCK = /^[ \t]{0,3}(?:#{1,6}(?:[ \t]|$)|`{3}|~{3})/;
 const SCAN_LINES = 200;
 const texts = new WeakMap<PMNode, string>();
 
@@ -58,10 +69,10 @@ function lineEnd(text: string, at: number): number {
 
 function itemAt(text: string, start: number, end: number): ListItem | null {
 	const line = text.slice(start, end);
-	const prefix = QUOTE.exec(line)?.[0] ?? "";
+	const prefix = LIST_QUOTE.exec(line)?.[0] ?? "";
 	const rest = line.slice(prefix.length);
-	if (RULE.test(rest)) return null;
-	const match = ITEM.exec(rest);
+	if (LIST_RULE.test(rest)) return null;
+	const match = LIST_ITEM.exec(rest);
 	if (!match) return null;
 	const [whole, indent = "", bullet, digits, delimiter = ".", spacing = "", box] = match;
 	return {
@@ -78,7 +89,7 @@ function itemAt(text: string, start: number, end: number): ListItem | null {
 }
 
 function prefixOf(text: string, start: number, end: number): string {
-	return QUOTE.exec(text.slice(start, end))?.[0] ?? "";
+	return LIST_QUOTE.exec(text.slice(start, end))?.[0] ?? "";
 }
 
 function* previousLines(text: string, start: number) {
@@ -94,21 +105,15 @@ function* previousLines(text: string, start: number) {
 function continuedItem(text: string, start: number, end: number, checked = true): ListItem | null {
 	const prefix = prefixOf(text, start, end);
 	const rest = text.slice(start + prefix.length, end);
-	if (!rest.trim() || BLOCK.test(rest) || RULE.test(rest)) return null;
+	if (!rest.trim() || LIST_BREAK.test(rest) || LIST_RULE.test(rest)) return null;
 	for (const [from, to] of previousLines(text, start)) {
 		if (prefixOf(text, from, to) !== prefix) return null;
 		const body = text.slice(from + prefix.length, to);
-		if (!body.trim() || BLOCK.test(body)) return null;
+		if (!body.trim() || LIST_BREAK.test(body)) return null;
 		const owner = itemAt(text, from, to);
 		if (owner && (!checked || startsItem(text, owner))) return owner;
 	}
 	return null;
-}
-
-function columns(indent: string): number {
-	let width = 0;
-	for (const char of indent) width = char === "\t" ? width + 4 - (width % 4) : width + 1;
-	return width;
 }
 
 function interruptsParagraph(text: string, item: ListItem): boolean {
@@ -117,7 +122,7 @@ function interruptsParagraph(text: string, item: ListItem): boolean {
 	const from = lineStart(text, to);
 	if (prefixOf(text, from, to) !== item.prefix) return false;
 	const body = text.slice(from + item.prefix.length, to);
-	if (!body.trim() || BLOCK.test(body) || RULE.test(body)) return false;
+	if (!body.trim() || LIST_BREAK.test(body) || LIST_RULE.test(body)) return false;
 	return !itemAt(text, from, to) && !continuedItem(text, from, to, false);
 }
 
@@ -129,24 +134,61 @@ function markerEnd(item: ListItem): number {
 
 function startsItem(text: string, item: ListItem): boolean {
 	const parent = (other: ListItem) => other.indent.length < item.indent.length;
-	if (columns(item.indent) >= 4 && !nearestItem(text, item, parent)) return false;
+	if (indentColumns(item.indent) >= 4 && !nearestItem(text, item, parent)) return false;
 	if (!interruptsParagraph(text, item)) return true;
 	return /\S/.test(text.slice(markerEnd(item), item.end)) && (item.number ?? 1) === 1;
+}
+
+function lineRun(doc: PMNode, selection: Selection): LineRun | null {
+	const { $head } = selection;
+	if ($head.depth !== 1 || $head.parent.type.name !== COMPOSER_LINE) return null;
+	let first = $head.index(0);
+	let last = first;
+	while (first > 0 && doc.child(first - 1).type.name === COMPOSER_LINE) first--;
+	while (last + 1 < doc.childCount && doc.child(last + 1).type.name === COMPOSER_LINE) last++;
+	let pos = 0;
+	for (let index = 0; index < first; index++) pos += doc.child(index).nodeSize;
+	const blocks: { pos: number; offset: number; size: number }[] = [];
+	const parts: string[] = [];
+	let offset = 0;
+	for (let index = first; index <= last; index++) {
+		const block = doc.child(index);
+		const text = blockText(block);
+		blocks.push({ pos: pos + 1, offset, size: text.length });
+		parts.push(text);
+		offset += text.length + 1;
+		pos += block.nodeSize;
+	}
+	const at = (offset: number) => blocks.findLast((block) => block.offset <= offset) ?? blocks[0];
+	const from = blocks[0]?.pos ?? 0;
+	return {
+		text: parts.join("\n"),
+		from,
+		to: pos - 1,
+		toPos(offset) {
+			const block = at(offset);
+			return block ? block.pos + Math.min(offset - block.offset, block.size) : from;
+		},
+		toOffset(target) {
+			const block = blocks.findLast((candidate) => candidate.pos <= target) ?? blocks[0];
+			return block ? block.offset + Math.min(target - block.pos, block.size) : 0;
+		},
+	};
 }
 
 function listContext(state: EditorState): ListContext | null {
 	const { selection } = state;
 	if (!isLiveMarkdown(state) || selection instanceof AllSelection) return null;
-	const { $head } = selection;
-	if ($head.parent.type.name !== COMPOSER_LINE) return null;
-	const text = blockText($head.parent);
-	const start = lineStart(text, $head.parentOffset);
-	const end = lineEnd(text, $head.parentOffset);
-	const base = $head.start();
+	const run = lineRun(state.doc, selection);
+	if (!run) return null;
+	const text = run.text;
+	const caret = run.toOffset(selection.head);
+	const start = lineStart(text, caret);
+	const end = lineEnd(text, caret);
 	const own = itemAt(text, start, end);
-	if (own && startsItem(text, own)) return { text, base, start, end, item: own, own: true };
+	if (own && startsItem(text, own)) return { text, run, start, end, item: own, own: true };
 	const owner = continuedItem(text, start, end);
-	return owner ? { text, base, start, end, item: owner, own: false } : null;
+	return owner ? { text, run, start, end, item: owner, own: false } : null;
 }
 
 export function inLiveList(state: EditorState): boolean {
@@ -171,17 +213,17 @@ function replaceSelection(state: EditorState, text: string): Transaction {
 export function listNewline(state: EditorState): Transaction | null {
 	const context = listContext(state);
 	if (!context) return null;
-	const { text, base, start, end, item, own } = context;
+	const { text, run, start, end, item, own } = context;
 	const { selection } = state;
-	const at = selection.from - base;
+	const at = run.toOffset(selection.from);
 	if (own && selection.empty) {
 		if (!text.slice(item.content, end).trim()) {
-			const from = base + start + item.prefix.length;
-			const tr = state.tr.delete(from, base + end);
+			const from = run.toPos(start + item.prefix.length);
+			const tr = state.tr.delete(from, run.toPos(end));
 			return tr.setSelection(TextSelection.create(tr.doc, from)).scrollIntoView();
 		}
 		if (at < item.content) {
-			const tr = state.tr.insertText(`${item.prefix.trimEnd()}\n`, base + start);
+			const tr = state.tr.insertText(`${item.prefix.trimEnd()}\n`, run.toPos(start));
 			return tr.scrollIntoView();
 		}
 	}
@@ -190,11 +232,11 @@ export function listNewline(state: EditorState): Transaction | null {
 
 function itemsTouched(state: EditorState, context: ListContext): ListItem[] {
 	const { selection } = state;
-	const { text, base } = context;
-	if (!selectionWithinTextblock(selection)) return [];
+	const { text, run } = context;
+	if (selection.from < run.from || selection.to > run.to) return [];
 	const items: ListItem[] = [];
-	const to = selection.to - base;
-	for (let from = lineStart(text, selection.from - base); from <= to; ) {
+	const to = run.toOffset(selection.to);
+	for (let from = lineStart(text, run.toOffset(selection.from)); from <= to; ) {
 		const end = lineEnd(text, from);
 		const item = itemAt(text, from, end);
 		if (item) items.push(item);
@@ -222,10 +264,10 @@ function nearestItem(text: string, item: ListItem, accept: (other: ListItem) => 
 export function indentList(state: EditorState, dir: 1 | -1): Transaction | null {
 	const context = listContext(state);
 	if (!context) return null;
-	const { text, base } = context;
+	const { text, run } = context;
 	const edits: LineEdit[] = [];
 	for (const item of itemsTouched(state, context)) {
-		const at = base + item.start + item.prefix.length;
+		const at = run.toPos(item.start + item.prefix.length);
 		if (dir > 0) {
 			const sibling = nearestItem(
 				text,

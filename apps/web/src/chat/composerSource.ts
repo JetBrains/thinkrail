@@ -1,4 +1,4 @@
-import { Fragment, type Node as PMNode, type Schema, type Slice } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode, type Schema, Slice } from "@tiptap/pm/model";
 import {
 	AllSelection,
 	type EditorState,
@@ -15,8 +15,10 @@ import {
 	type FenceParts,
 	fenceParts,
 	placeholderSource,
+	sourceLines,
 } from "./composerFence";
 import { gfmParser } from "./composerGfm";
+import { listItemLines } from "./composerItems";
 import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
 
 export const COMPOSER_LINE = "composerLine";
@@ -28,6 +30,8 @@ export const COMPOSER_SYNTAX = "composerTableSyntax";
 export const COMPOSER_CODE = "composerCode";
 export const CODE_BLOCK_LIMIT = 32;
 const LINE_EDIT_STEPS = 64;
+const ITEM_BLOCK_LIMIT = 1_000;
+const ITEM_SEGMENT_LIMIT = 64_000;
 
 export interface ComposerCodeBlock {
 	text: string;
@@ -299,13 +303,32 @@ export function selectionWithinTextblock(selection: Selection): boolean {
 }
 
 type SourceBlock = ComposerTableRange &
-	({ kind: "table"; table: ComposerTableLayout } | { kind: "code" });
+	({ kind: "table"; table: ComposerTableLayout } | { kind: "code" } | { kind: "item" });
+
+function itemBlocks(text: string, blocks: readonly ComposerTableRange[]): ComposerTableRange[] {
+	const items: ComposerTableRange[] = [];
+	let at = 0;
+	for (const { from, to } of [...blocks, { from: text.length + 1, to: text.length }]) {
+		const end = from - 1;
+		if (end >= at && end - at <= ITEM_SEGMENT_LIMIT) {
+			const lines = sourceLines(text.slice(at, end)).map((line) => ({
+				...line,
+				from: line.from + at,
+				to: line.to + at,
+			}));
+			items.push(...listItemLines(lines, ITEM_BLOCK_LIMIT - items.length));
+		}
+		at = to + 1;
+	}
+	return items;
+}
 
 function blocksInSource(draft: ComposerDraft, schema: Schema): SourceBlock[] {
 	const { text, toSource } = placeholderSource(draft);
 	const move = ({ from, to }: ComposerTableRange) => ({ from: toSource(from), to: toSource(to) });
 	const fences = composerFences(text);
-	const tables = composerTables(text, fences, gfmParser(schema).parse).map(
+	const found = composerTables(text, fences, gfmParser(schema).parse);
+	const tables = found.map(
 		(table): SourceBlock => ({
 			kind: "table",
 			...move(table),
@@ -317,7 +340,11 @@ function blocksInSource(draft: ComposerDraft, schema: Schema): SourceBlock[] {
 		}),
 	);
 	const code = fences.map((fence): SourceBlock => ({ kind: "code", ...move(fence) }));
-	return [...tables, ...code].sort((a, b) => a.from - b.from);
+	const structural = [...found, ...fences].sort((a, b) => a.from - b.from);
+	const items = itemBlocks(text, structural).map(
+		(item): SourceBlock => ({ kind: "item", ...move(item) }),
+	);
+	return [...tables, ...code, ...items].sort((a, b) => a.from - b.from);
 }
 
 function heldCell(
@@ -367,6 +394,10 @@ export function composerContent(
 		at = block.to + 1;
 		if (block.kind === "code") {
 			blocks.push(schema.node(COMPOSER_CODE, null, inline(block.from, block.to)));
+			continue;
+		}
+		if (block.kind === "item") {
+			blocks.push(schema.node(COMPOSER_LINE, null, inline(block.from, block.to)));
 			continue;
 		}
 		const { table } = block;
@@ -563,6 +594,16 @@ export interface LineEdit {
 	insert: string;
 }
 
+function linesOnly(doc: PMNode, from: number, to: number): boolean {
+	const $from = doc.resolve(from);
+	const $to = doc.resolve(to);
+	if ($from.sameParent($to)) return $from.parent.isTextblock;
+	if ($from.depth !== 1 || $to.depth !== 1) return false;
+	for (let index = $from.index(0); index <= $to.index(0); index++)
+		if (doc.child(index).type.name !== COMPOSER_LINE) return false;
+	return true;
+}
+
 export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transaction {
 	const first = edits[0];
 	const last = edits.at(-1);
@@ -577,8 +618,7 @@ export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transact
 			to: toTextOffset(doc, at + remove),
 			length: insert.length,
 		}));
-	const $from = doc.resolve(from);
-	if (edits.length <= LINE_EDIT_STEPS || !$from.sameParent(doc.resolve(to))) {
+	if (edits.length <= LINE_EDIT_STEPS || !linesOnly(doc, from, to)) {
 		for (const { at, remove, insert } of [...edits].reverse()) {
 			if (remove) tr.delete(at, at + remove);
 			if (insert) tr.insertText(insert, at);
@@ -587,8 +627,8 @@ export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transact
 	}
 	const { selection } = tr;
 	const schema = tr.doc.type.schema;
-	const nodes: PMNode[] = [];
 	const pieces: string[] = [];
+	let nodes: PMNode[] = [];
 	const flush = () => {
 		const text = pieces.join("");
 		pieces.length = 0;
@@ -596,29 +636,51 @@ export function editLines(tr: Transaction, edits: readonly LineEdit[]): Transact
 	};
 	let pos = from;
 	let next = 0;
-	$from.parent.content.cut(from - $from.start(), to - $from.start()).forEach((node) => {
-		if (!node.isText) {
-			for (let edit = edits[next]; edit?.at === pos; edit = edits[++next]) pieces.push(edit.insert);
-			flush();
-			nodes.push(node);
-			pos += node.nodeSize;
-			return;
-		}
-		const text = node.text ?? "";
-		let cut = 0;
-		for (let edit = edits[next]; edit && edit.at <= pos + text.length; edit = edits[++next]) {
-			pieces.push(text.slice(cut, edit.at - pos), edit.insert);
-			cut = edit.at - pos + edit.remove;
-		}
-		pieces.push(text.slice(cut));
-		pos += text.length;
-	});
-	for (let edit = edits[next]; edit; edit = edits[++next]) pieces.push(edit.insert);
-	flush();
+	const rebuild = (content: Fragment) => {
+		nodes = [];
+		content.forEach((node) => {
+			if (!node.isText) {
+				for (let edit = edits[next]; edit?.at === pos; edit = edits[++next])
+					pieces.push(edit.insert);
+				flush();
+				nodes.push(node);
+				pos += node.nodeSize;
+				return;
+			}
+			const text = node.text ?? "";
+			let cut = 0;
+			for (let edit = edits[next]; edit && edit.at <= pos + text.length; edit = edits[++next]) {
+				pieces.push(text.slice(cut, edit.at - pos), edit.insert);
+				cut = edit.at - pos + edit.remove;
+			}
+			pieces.push(text.slice(cut));
+			pos += text.length;
+		});
+	};
+	const rest = () => {
+		for (let edit = edits[next]; edit; edit = edits[++next]) pieces.push(edit.insert);
+		flush();
+	};
 	const mapping = new Mapping(
 		[...edits].reverse().map(({ at, remove, insert }) => new StepMap([at, remove, insert.length])),
 	);
-	tr.replaceWith(from, to, nodes);
+	const $from = doc.resolve(from);
+	if ($from.sameParent(doc.resolve(to))) {
+		rebuild($from.parent.content.cut(from - $from.start(), to - $from.start()));
+		rest();
+		tr.replaceWith(from, to, nodes);
+	} else {
+		const slice = doc.slice(from, to);
+		const blocks: PMNode[] = [];
+		slice.content.forEach((block, _offset, index) => {
+			if (index > 0) pos += 2;
+			rebuild(block.content);
+			if (index === slice.content.childCount - 1) rest();
+			else flush();
+			blocks.push(block.copy(Fragment.from(nodes)));
+		});
+		tr.replace(from, to, new Slice(Fragment.from(blocks), slice.openStart, slice.openEnd));
+	}
 	return recordEdits(tr, start, exact).setSelection(selection.map(tr.doc, mapping));
 }
 

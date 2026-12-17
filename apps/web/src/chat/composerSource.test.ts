@@ -192,7 +192,7 @@ describe("source structure", () => {
 		expect(toTextOffset(doc, toDocPos(doc, pipe + 1))).toBe(pipe + 1);
 	});
 
-	test("incomplete and list-owned tables stay one editable text block", () => {
+	test("incomplete and list-owned tables stay editable text lines", () => {
 		for (const source of [
 			"| a | b |\n|---|",
 			"| a | b |\nno delimiter",
@@ -200,9 +200,43 @@ describe("source structure", () => {
 			"> | a |\n> |---|",
 		]) {
 			const doc = composerContent(schema, { text: source, chips: [] });
-			expect(doc.childCount).toBe(1);
+			doc.forEach((block) => {
+				expect(block.type.name).toBe(COMPOSER_LINE);
+			});
 			expect(readComposerDoc(doc).text).toBe(source);
 		}
+	});
+
+	test("a list item line and the lines continuing it are their own text block; other lines stay together", () => {
+		const blocks = (source: string) => {
+			const doc = composerContent(schema, { text: source, chips: [] });
+			expect(readComposerDoc(doc).text).toBe(source);
+			const found: string[] = [];
+			doc.forEach((block) => {
+				found.push(`${block.type.name === COMPOSER_LINE ? "" : "#"}${block.textContent}`);
+			});
+			return found;
+		};
+		expect(blocks("Plan\n- one\n  more\n- two\n\n1. first\n  - nested\nafter")).toEqual([
+			"Plan",
+			"- one\n  more",
+			"- two",
+			"",
+			"1. first",
+			"  - nested\nafter",
+		]);
+		expect(blocks("Title\n2. not\n-\n    code\n- [ ] task\n> - quoted\n---\n# head")).toEqual([
+			"Title\n2. not\n-\n    code",
+			"- [ ] task",
+			"> - quoted\n---\n# head",
+		]);
+		expect(blocks("- a\n```\n- in fence\n```\n- b")).toEqual([
+			"- a",
+			"#```\n- in fence\n```",
+			"- b",
+		]);
+		const long = `- head\n${"x".repeat(64_001)}\n- tail`;
+		expect(blocks(long)).toEqual([long]);
 	});
 
 	test("a fence is one code textblock keeping its fences, blank lines, indentation and chips", () => {
@@ -350,13 +384,19 @@ describe("editing through cells", () => {
 		expect(table(view.state.doc)).toBeDefined();
 	});
 
-	test("typing a delimiter row turns text into a table in the same undo step", () => {
+	test("typing a delimiter row turns text into a table in the same undo step, source while the row is open and a grid with the caret below once its closing pipe completes it", () => {
 		const view = viewOf({ text: "| a | b |\n", chips: [] });
-		view.dispatch(view.state.tr.insertText("|---|---|"));
-		expect(text(view)).toBe("| a | b |\n|---|---|");
+		view.dispatch(view.state.tr.insertText("|---|---"));
+		expect(text(view)).toBe("| a | b |\n|---|---");
 		expect(cells(view.state.doc)).toEqual([["a", "b"], []]);
 		expect(view.state.selection.$head.parent.type.name).toBe(COMPOSER_SYNTAX);
 		expect(showsTableSource(view.state, view.state.selection.head)).toBe(true);
+		view.dispatch(view.state.tr.insertText("|"));
+		expect(text(view)).toBe("| a | b |\n|---|---|");
+		expect(view.state.selection).toBeInstanceOf(GapCursor);
+		expect(showsTableSource(view.state, toDocPos(view.state.doc, 2))).toBe(false);
+		undo(view.state, view.dispatch);
+		expect(text(view)).toBe("| a | b |\n|---|---");
 		undo(view.state, view.dispatch);
 		expect(text(view)).toBe("| a | b |\n");
 		expect(table(view.state.doc)).toBeUndefined();
@@ -612,13 +652,14 @@ describe("editing through cells", () => {
 					: `${source.slice(0, offset)}Z${source.slice(offset)}`;
 			expect(text(view)).toBe(expected);
 		}
+		const open = "| k | v |\n|---|---|\n| x |";
 		const pasted = viewOf({ text: "| k | v |\n", chips: [] });
-		pasted.dispatch(pasted.state.tr.insertText("|---|---|\n| x | y |"));
-		select(pasted, source.indexOf("\n"));
+		pasted.dispatch(pasted.state.tr.insertText("|---|---|\n| x |"));
+		select(pasted, open.indexOf("\n"));
 		expect(showsTableSource(pasted.state, pasted.state.selection.head)).toBe(true);
 		pasteComposerText(pasted, " ");
 		pasted.dispatch(insertComposerText(pasted.state, "Z"));
-		expect(text(pasted)).toBe(source.replace("| v |", "| v | Z"));
+		expect(text(pasted)).toBe(open.replace("| v |", "| v | Z"));
 	});
 
 	test("undo back to the literal end of a final table rests in the gap below it", () => {
@@ -660,15 +701,30 @@ describe("editing through cells", () => {
 		}
 	});
 
-	test("a paste ending a draft with a table shows the grid and rests after it", () => {
-		const view = viewOf({ text: "", chips: [] });
+	test("a paste or text input ending a draft with a complete table shows the grid and rests after it; an open last row stays source", () => {
 		const table = "| k | v |\n|---|---|\n| x | y |";
+		const view = viewOf({ text: "", chips: [] });
 		expect(pasteComposerText(view, table)).toBe(true);
-		expect(text(view)).toBe(table);
-		expect(view.state.selection).toBeInstanceOf(GapCursor);
-		expect(showsTableSource(view.state, toDocPos(view.state.doc, table.indexOf("x")))).toBe(false);
-		const typed = viewOf({ text: "| a | b |\n", chips: [] });
-		typed.dispatch(typed.state.tr.insertText("|---|---|"));
-		expect(showsTableSource(typed.state, typed.state.selection.head)).toBe(true);
+		const typed = viewOf({ text: "", chips: [] });
+		typed.dispatch(typed.state.tr.insertText(table));
+		const chars = viewOf({ text: "", chips: [] });
+		for (const char of table) {
+			if (char === "\n") press(chars, "Shift-Enter");
+			else chars.dispatch(insertComposerText(chars.state, char));
+		}
+		for (const field of [view, typed, chars]) {
+			expect(text(field)).toBe(table);
+			expect(field.state.selection).toBeInstanceOf(GapCursor);
+			expect(showsTableSource(field.state, toDocPos(field.state.doc, table.indexOf("x")))).toBe(
+				false,
+			);
+		}
+		for (const open of ["| k | v |\n|---|---|\n| x |", "| k | v |\n|---|---|\n| x | y"]) {
+			const field = viewOf({ text: "", chips: [] });
+			field.dispatch(field.state.tr.insertText(open));
+			expect(text(field)).toBe(open);
+			expect(field.state.selection).not.toBeInstanceOf(GapCursor);
+			expect(toTextOffset(field.state.doc, field.state.selection.head)).toBe(open.length);
+		}
 	});
 });

@@ -40,12 +40,18 @@ interface RevealRange {
 	to: number;
 }
 
+interface Pointer {
+	pressed: boolean;
+	released: (() => void) | null;
+}
+
 interface Presentation {
 	live: boolean;
 	revealed: readonly number[];
 	collapsed: readonly number[];
-	reveal: RevealRange;
+	reveal: RevealRange | null;
 	held: boolean;
+	focused: boolean;
 }
 
 const NONE: readonly number[] = [];
@@ -53,7 +59,7 @@ const REVEAL = "composerRevealTable";
 const COLLAPSE = "composerCollapseCode";
 const EXPAND = "composerExpandCode";
 const HOLD = "composerHoldReveal";
-const CLICK = "composerClickLanded";
+const FOCUS = "composerFocus";
 const RELEASES = ["mouseup", "dragend", "contextmenu"] as const;
 const MULTI_CLICK_MS = 500;
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
@@ -61,7 +67,8 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsL
 const presentationKey = new PluginKey<Presentation>("composerPresentation");
 const structureKey = new PluginKey<StructureState>("composerStructure");
 const schedulers = new WeakMap<EditorView, () => void>();
-const gestures = new WeakMap<EditorView, (press?: Event) => void>();
+const gestures = new WeakMap<EditorView, () => void>();
+const pointers = new WeakMap<EditorView, Pointer>();
 
 export function isLiveMarkdown(state: EditorState): boolean {
 	return presentationKey.getState(state)?.live ?? true;
@@ -82,14 +89,17 @@ export function revealTableSource(tr: Transaction, tablePos: number): Transactio
 	return tr.setMeta(REVEAL, tablePos);
 }
 
-export function revealRange(state: EditorState): RevealRange {
-	const { from, to } = state.selection;
-	return presentationKey.getState(state)?.reveal ?? { from, to };
+export function setComposerFocus(tr: Transaction, focused: boolean): Transaction {
+	return tr.setMeta(FOCUS, focused).setMeta("addToHistory", false);
+}
+
+export function revealRange(state: EditorState): RevealRange | null {
+	return presentationKey.getState(state)?.reveal ?? null;
 }
 
 export function revealsCode(state: EditorState, { pos, node }: ComposerCodeAt): boolean {
-	const { from, to } = revealRange(state);
-	return from < pos + node.nodeSize && to > pos;
+	const range = revealRange(state);
+	return !!range && range.from < pos + node.nodeSize && range.to > pos;
 }
 
 export function isCodeCollapsed(state: EditorState, pos: number): boolean {
@@ -112,7 +122,8 @@ export function draftEnd(doc: PMNode, live: boolean): Selection {
 
 export function resetComposerState(state: EditorState, doc: PMNode, live: boolean): EditorState {
 	const fresh = EditorState.create({ doc, plugins: state.plugins, selection: draftEnd(doc, live) });
-	return fresh.apply(setLiveMarkdown(fresh.tr, live));
+	const focused = presentationKey.getState(state)?.focused ?? false;
+	return fresh.apply(setComposerFocus(setLiveMarkdown(fresh.tr, live), focused));
 }
 
 function tableOf($pos: ResolvedPos): number | null {
@@ -143,6 +154,22 @@ function atFinalTableEnd(state: EditorState): boolean {
 	return selection.empty && selection.head === end.head && syntaxTable(end.$head) !== null;
 }
 
+function cellCount(row: PMNode | null): number {
+	let count = 0;
+	row?.forEach((part) => {
+		if (part.type.name === COMPOSER_CELL) count++;
+	});
+	return count;
+}
+
+function completesTable(state: EditorState): boolean {
+	const table = state.doc.lastChild;
+	if (!atFinalTableEnd(state) || !table || !state.selection.$head.parent.textContent.endsWith("|"))
+		return false;
+	const last = table.lastChild;
+	return last?.attrs.kind === "delimiter" || cellCount(last) >= cellCount(table.firstChild);
+}
+
 function revealedTables(
 	tr: Transaction,
 	state: EditorState,
@@ -164,9 +191,10 @@ function revealedTables(
 		tr.docChanged &&
 		!originOf(tr).getMeta(COMPOSER_SYNC) &&
 		!(landsAtOnce(tr) && atFinalTableEnd(state));
-	if (typed) next.push(syntaxTable($head));
+	const completed = typed && completesTable(state) ? tableOf($head) : null;
+	if (typed && completed === null) next.push(syntaxTable($head));
 	const tables = [...new Set(next)]
-		.filter((table): table is number => table !== null)
+		.filter((table): table is number => table !== null && table !== completed)
 		.sort((a, b) => a - b);
 	return samePositions(tables, previous) ? previous : tables.length ? tables : NONE;
 }
@@ -175,23 +203,26 @@ function samePositions(a: readonly number[], b: readonly number[]): boolean {
 	return a.length === b.length && a.every((pos, i) => pos === b[i]);
 }
 
-export function landsClick(tr: Transaction): boolean {
-	return tr.getMeta(CLICK) === true;
-}
-
 export function awaitingStructure(state: EditorState): boolean {
 	return structureKey.getState(state)?.dirty ?? false;
 }
 
-function nextReveal(tr: Transaction, state: EditorState, previous: RevealRange, held: boolean) {
+function nextReveal(
+	tr: Transaction,
+	state: EditorState,
+	previous: RevealRange | null,
+	held: boolean,
+	focused: boolean,
+): RevealRange | null {
 	const frozen =
 		held ||
 		(typeof tr.getMeta("composition") === "number" && !tr.getMeta(COMPOSER_STRUCTURE)) ||
 		awaitingStructure(state);
-	const { from, to } = frozen
-		? { from: tr.mapping.map(previous.from), to: tr.mapping.map(previous.to) }
-		: state.selection;
-	return from === previous.from && to === previous.to ? previous : { from, to };
+	if (frozen)
+		return previous && { from: tr.mapping.map(previous.from), to: tr.mapping.map(previous.to) };
+	if (!focused) return null;
+	const { from, to } = state.selection;
+	return previous?.from === from && previous.to === to ? previous : { from, to };
 }
 
 function clicks(event: Event): number {
@@ -205,44 +236,38 @@ function endsClick(view: EditorView, event: Event): boolean {
 	return clicks(event) === 1 && (selection ? selection.isCollapsed : view.state.selection.empty);
 }
 
-function clickedCaret(view: EditorView, press: Event): Transaction {
-	const tr = view.state.tr.setMeta(CLICK, true);
+function tappedCaret(view: EditorView, press: Event): Transaction | null {
 	const dom = press.defaultPrevented ? null : view.dom.ownerDocument.getSelection?.();
 	const node = dom?.isCollapsed ? dom.focusNode : null;
-	if (!dom || !node || !view.dom.contains(node) || !(tr.selection instanceof TextSelection))
-		return tr;
+	const { selection, doc } = view.state;
+	if (!dom || !node || !view.dom.contains(node) || !(selection instanceof TextSelection))
+		return null;
 	const pos = view.posAtDOM(node, dom.focusOffset);
-	if (pos === tr.selection.head || !tr.doc.resolve(pos).parent.inlineContent) return tr;
-	return tr.setSelection(TextSelection.create(tr.doc, pos));
+	if (pos === selection.head || !doc.resolve(pos).parent.inlineContent) return null;
+	return view.state.tr.setSelection(TextSelection.create(doc, pos));
 }
 
 function holdReveal(view: EditorView, press: Event): void {
-	gestures.get(view)?.(press);
+	gestures.get(view)?.();
 	const found = view.dom.ownerDocument.defaultView;
 	if (!found) return;
 	const win: Window = found;
 	let timer: number | null = null;
-	let clicked = false;
-	let moved: { from: Selection; to: Selection } | null = null;
 	const listen = (on: boolean) => {
 		const method = on ? win.addEventListener.bind(win) : win.removeEventListener.bind(win);
 		for (const type of RELEASES) method(type, release, true);
 		method("blur", land);
 	};
-	const drop = (next?: Event) => {
+	const drop = () => {
 		listen(false);
 		win.removeEventListener("keydown", onKey, true);
 		if (timer !== null) win.clearTimeout(timer);
 		timer = null;
 		gestures.delete(view);
-		if (moved && next && clicks(next) >= 2 && view.state.selection === moved.to)
-			view.dispatch(view.state.tr.setSelection(moved.from).setMeta("addToHistory", false));
 	};
 	function land() {
 		drop();
-		if (view.isDestroyed) return;
-		const tr = view.state.tr.setMeta(HOLD, false);
-		view.dispatch(clicked && !view.composing ? tr.setMeta(CLICK, true) : tr);
+		if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(HOLD, false));
 	}
 	function onKey(event: KeyboardEvent) {
 		if (!MODIFIERS.has(event.key) && !isImeComposing(event)) land();
@@ -253,13 +278,8 @@ function holdReveal(view: EditorView, press: Event): void {
 			return;
 		}
 		listen(false);
-		clicked = true;
-		if (!view.composing) {
-			const tr = clickedCaret(view, press);
-			view.dispatch(tr);
-			if (view.state.selection !== tr.selection)
-				moved = { from: tr.selection, to: view.state.selection };
-		}
+		const tapped = view.composing ? null : tappedCaret(view, press);
+		if (tapped) view.dispatch(tapped);
 		win.addEventListener("blur", land);
 		win.addEventListener("keydown", onKey, true);
 		timer = win.setTimeout(land, MULTI_CLICK_MS);
@@ -370,6 +390,8 @@ function codeDecorations(state: EditorState, collapsed: readonly number[]): Deco
 const GAP_CLASS =
 	"pointer-events-none hidden h-[1lh] w-0 border-text-default border-l animate-caret-blink motion-reduce:animate-none in-[.ProseMirror-focused]:block";
 const TABLE_ROLES = new WeakMap<PMNode, Decoration[]>();
+const HEADER_CELL = { role: "columnheader", class: "tr-text-button tabular-nums" };
+const BODY_CELL = { role: "cell", class: "tabular-nums" };
 
 function gapWidget(view: EditorView): HTMLElement {
 	const gap = view.dom.ownerDocument.createElement("div");
@@ -393,8 +415,8 @@ function tableRoles(doc: PMNode): Decoration[] {
 			row.forEach((part, partOffset) => {
 				if (part.type.name !== COMPOSER_CELL) return;
 				const partPos = rowPos + 1 + partOffset;
-				const role = part.attrs.header ? "columnheader" : "cell";
-				decorations.push(Decoration.node(partPos, partPos + part.nodeSize, { role }));
+				const attrs = part.attrs.header ? HEADER_CELL : BODY_CELL;
+				decorations.push(Decoration.node(partPos, partPos + part.nodeSize, attrs));
 			});
 		});
 	});
@@ -421,12 +443,13 @@ export function composerPresentationPlugin(): Plugin {
 	return new Plugin<Presentation>({
 		key: presentationKey,
 		state: {
-			init: (_config, { selection: { from, to } }) => ({
+			init: () => ({
 				live: true,
 				revealed: NONE,
 				collapsed: NONE,
-				reveal: { from, to },
+				reveal: null,
 				held: false,
+				focused: false,
 			}),
 			apply(tr, value, _before, state) {
 				const meta: unknown = tr.getMeta(presentationKey);
@@ -439,20 +462,38 @@ export function composerPresentationPlugin(): Plugin {
 				const collapsed = collapsedCode(tr, state, value.collapsed);
 				const hold: unknown = tr.getMeta(HOLD);
 				const held = live && (typeof hold === "boolean" ? hold : value.held);
-				const reveal = nextReveal(tr, state, value.reveal, held);
+				const focus: unknown = tr.getMeta(FOCUS);
+				const focused = typeof focus === "boolean" ? focus : value.focused;
+				const reveal = nextReveal(tr, state, value.reveal, held, focused);
 				return live === value.live &&
 					revealed === value.revealed &&
 					collapsed === value.collapsed &&
 					reveal === value.reveal &&
-					held === value.held
+					held === value.held &&
+					focused === value.focused
 					? value
-					: { live, revealed, collapsed, reveal, held };
+					: { live, revealed, collapsed, reveal, held, focused };
 			},
 		},
 		props: {
 			handleDOMEvents: {
 				focus(view) {
 					if (view.state.selection instanceof GapCursor) view.focus();
+					if (!presentationKey.getState(view.state)?.focused)
+						view.dispatch(setComposerFocus(view.state.tr, true));
+					return false;
+				},
+				blur(view, event) {
+					const next = event.relatedTarget;
+					if (view.composing || (next instanceof Node && view.dom.contains(next))) return false;
+					const release = () => {
+						if (view.isDestroyed || view.hasFocus()) return;
+						if (presentationKey.getState(view.state)?.focused)
+							view.dispatch(setComposerFocus(view.state.tr, false));
+					};
+					const pointer = pointers.get(view);
+					if (pointer?.pressed) pointer.released = release;
+					else release();
 					return false;
 				},
 				mousedown(view, event) {
@@ -477,7 +518,32 @@ export function composerPresentationPlugin(): Plugin {
 				]);
 			},
 		},
-		view: (view) => ({ destroy: () => gestures.get(view)?.() }),
+		view(view) {
+			const win = view.dom.ownerDocument.defaultView;
+			const pointer: Pointer = { pressed: false, released: null };
+			const press = () => {
+				pointer.pressed = true;
+			};
+			const lift = () => {
+				pointer.pressed = false;
+				const release = pointer.released;
+				pointer.released = null;
+				if (release) win?.setTimeout(release, 0);
+			};
+			pointers.set(view, pointer);
+			win?.addEventListener("pointerdown", press, true);
+			win?.addEventListener("pointerup", lift, true);
+			win?.addEventListener("pointercancel", lift, true);
+			return {
+				destroy() {
+					gestures.get(view)?.();
+					pointers.delete(view);
+					win?.removeEventListener("pointerdown", press, true);
+					win?.removeEventListener("pointerup", lift, true);
+					win?.removeEventListener("pointercancel", lift, true);
+				},
+			};
+		},
 		appendTransaction(transactions, before, state) {
 			const { selection } = state;
 			const presentation = presentationKey.getState(state);
@@ -486,7 +552,12 @@ export function composerPresentationPlugin(): Plugin {
 			if (!presentation?.live || !(selection instanceof TextSelection)) return null;
 			const switched = !isLiveMarkdown(before);
 			const landed = transactions.some((tr) => tr.docChanged && landsAtOnce(tr));
-			if ((switched || landed) && atFinalTableEnd(state) && !presentation.revealed.length) {
+			const completed = transactions.some((tr) => tr.docChanged) && completesTable(state);
+			if (
+				(switched || landed || completed) &&
+				atFinalTableEnd(state) &&
+				!presentation.revealed.length
+			) {
 				const gap = finalTableGap(state.doc);
 				if (gap !== null) return state.tr.setSelection(new GapCursor(state.doc.resolve(gap)));
 			}

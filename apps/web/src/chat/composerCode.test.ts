@@ -27,7 +27,12 @@ import {
 	toDocPos,
 	toTextOffset,
 } from "./composerSource";
-import { composerPresentationPlugin, revealRange, setLiveMarkdown } from "./composerStructure";
+import {
+	composerPresentationPlugin,
+	revealRange,
+	setComposerFocus,
+	setLiveMarkdown,
+} from "./composerStructure";
 
 const schema = getSchema(composerExtensions());
 const FILE = "@README.md";
@@ -47,6 +52,7 @@ function viewOf(source: string | ComposerDraft, caret?: number): TestView {
 			view.state = view.state.apply(tr);
 		},
 	};
+	view.dispatch(setComposerFocus(view.state.tr, true));
 	return view;
 }
 
@@ -445,11 +451,13 @@ describe("code block controls", () => {
 			isDestroyed: false,
 			dom: { ownerDocument: { defaultView: win } },
 		};
+		const gestures = () => listeners.filter((entry) => !entry.type.startsWith("pointer"));
 		const pluginView = presentation.spec.view(editor as never);
 		const down = (button: number) => press.call(presentation, editor as never, { button } as never);
 		const range = () => revealRange(view.state);
 		const selected = () => ({ from: view.state.selection.from, to: view.state.selection.to });
 		const held = range();
+		if (!held) throw new Error("a focused editor reveals its selection");
 		down(0);
 		select(view, source.indexOf("after") + 2);
 		fire("blur", "element");
@@ -460,13 +468,13 @@ describe("code block controls", () => {
 		fire("mouseup", "element");
 		expect(range()).toEqual(selected());
 		expect(infos(view)[0]?.active).toBe(false);
-		expect(listeners).toHaveLength(0);
+		expect(gestures()).toHaveLength(0);
 		down(2);
-		expect(listeners).toHaveLength(0);
+		expect(gestures()).toHaveLength(0);
 		down(0);
-		expect(listeners.length).toBeGreaterThan(0);
+		expect(gestures().length).toBeGreaterThan(0);
 		fire("dragend", "element");
-		expect(listeners).toHaveLength(0);
+		expect(gestures()).toHaveLength(0);
 		select(view, source.indexOf("c = 3") + 1);
 		down(0);
 		select(view, 2);
@@ -475,10 +483,10 @@ describe("code block controls", () => {
 		fire("blur", "window");
 		expect(range()).toEqual(selected());
 		expect(infos(view)[0]?.active).toBe(false);
-		expect(listeners).toHaveLength(0);
+		expect(gestures()).toHaveLength(0);
 		down(0);
 		pluginView.destroy?.();
-		expect(listeners).toHaveLength(0);
+		expect(gestures()).toHaveLength(0);
 	});
 });
 

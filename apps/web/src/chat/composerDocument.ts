@@ -747,7 +747,7 @@ const ROW_CLASS =
 const DELIMITER_ROW_CLASS =
 	"hidden in-data-[composer-source=true]:block in-data-[live-markdown=false]:block";
 const CELL_CLASS = [
-	"table-cell border border-border-default px-8 py-2 align-top [overflow-wrap:normal]",
+	"table-cell border border-border-default px-12 py-4 align-top [overflow-wrap:normal]",
 	"in-data-[live-markdown=false]:inline in-data-[live-markdown=false]:border-0 in-data-[live-markdown=false]:bg-transparent in-data-[live-markdown=false]:p-0 in-data-[live-markdown=false]:[overflow-wrap:anywhere] in-data-[live-markdown=false]:[&>br.ProseMirror-trailingBreak]:hidden",
 	"in-data-[composer-source=true]:inline in-data-[composer-source=true]:border-0 in-data-[composer-source=true]:bg-transparent in-data-[composer-source=true]:p-0 in-data-[composer-source=true]:[overflow-wrap:anywhere] in-data-[composer-source=true]:[&>br.ProseMirror-trailingBreak]:hidden",
 ].join(" ");
@@ -778,7 +778,11 @@ const ComposerLine = Node.create({
 	marks: "",
 	code: true,
 	whitespace: "pre",
-	renderHTML: () => ["div", { class: "whitespace-pre-wrap break-words" }, 0],
+	renderHTML: () => [
+		"div",
+		{ "data-composer-line": "", class: "whitespace-pre-wrap break-words" },
+		0,
+	],
 });
 
 const ComposerCode = Node.create({

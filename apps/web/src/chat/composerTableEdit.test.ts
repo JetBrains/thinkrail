@@ -432,7 +432,7 @@ describe("contextual keys", () => {
 		expect(tableGapPrefixAt(tabbed.state, bare.length)).toBe("\n\n");
 		expect(tableGapPrefixAt(viewOf(SOURCE, 0).state, SOURCE.length)).toBe("");
 		const typed = viewOf("| a | b |\n", 10);
-		typed.dispatch(typed.state.tr.insertText("|---|---|"));
+		typed.dispatch(typed.state.tr.insertText("|---|---"));
 		expect(tableGapPrefixAt(typed.state, text(typed).length)).toBe("");
 		unfocused.dispatch(setLiveMarkdown(unfocused.state.tr, false));
 		expect(tableGapPrefixAt(unfocused.state, TABLE.length)).toBe("");
@@ -504,7 +504,7 @@ describe("contextual keys", () => {
 		for (const name of ["Tab", "Shift-Tab", "Enter", "Escape"]) expect(key(view, name)).toBe(false);
 
 		const typed = viewOf("| a | b |\n", 10);
-		typed.dispatch(typed.state.tr.insertText("|---|---|"));
+		typed.dispatch(typed.state.tr.insertText("|---|---"));
 		expect(showsTableSource(typed.state, typed.state.selection.head)).toBe(true);
 		expect(key(typed, "Enter")).toBe(false);
 		expect(

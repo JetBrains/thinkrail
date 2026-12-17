@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { getSchema } from "@tiptap/core";
-import { undoDepth } from "@tiptap/pm/history";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { composerExtensions, composerPlugins } from "./composerDocument";
@@ -17,7 +16,12 @@ import {
 } from "./composerMarkdown";
 import type { ComposerMathDeps } from "./composerMath";
 import { composerContent, readComposerDoc, toDocPos, toTextOffset } from "./composerSource";
-import { composerPresentationPlugin, revealRange, setLiveMarkdown } from "./composerStructure";
+import {
+	composerPresentationPlugin,
+	revealRange,
+	setComposerFocus,
+	setLiveMarkdown,
+} from "./composerStructure";
 
 type Chip = { kind: "file" | "paste"; from: number; to: number };
 
@@ -216,11 +220,13 @@ describe("markdownSpans", () => {
 		expect(syntax(text)).toEqual([
 			["task", "- [x] ", ["- [x] "]],
 			["task", "- [ ] ", ["- [ ] "]],
-			["item", "1. ", ["!1. "]],
-			["item", "2. ", ["!2. "]],
-			["item", "10) ", ["!10) "]],
+			["item", "1. ", ["  ", "1. "]],
+			["item", "2. ", ["  ", "2. "]],
+			["item", "10) ", ["10) "]],
 		]);
-		const tasks = markdownSpans({ text, chips: [] }).spans.filter((span) => span.kind === "task");
+		const { spans } = markdownSpans({ text, chips: [] });
+		expect(spans.map((span) => span.level)).toEqual([0, 0, 1, 1, 0]);
+		const tasks = spans.filter((span) => span.kind === "task");
 		expect(tasks.map((span) => span.checked)).toEqual([true, false]);
 	});
 
@@ -258,7 +264,7 @@ describe("markdownSpans", () => {
 			["link", "[Read](docs)", ["[", "](docs)"]],
 			["task", "- [x] ", ["- [x] "]],
 			["strike", "~~Clean~~", ["~~", "~~"]],
-			["task", "- [X] ", ["- [X] "]],
+			["task", "- [X] ", ["  ", "- [X] "]],
 			["strong", "**child**", ["**", "**"]],
 			["task", "1. [ ] ", ["1. [ ] "]],
 			["em", "*ordered*", ["*", "*"]],
@@ -270,9 +276,9 @@ describe("markdownSpans", () => {
 			["strong", "**b**", ["**", "**"]],
 			["task", "- [ ]", ["- [ ]"]],
 			["strong", "**next**", ["**", "**"]],
-			["item", "- ", ["!- "]],
+			["item", "- ", ["- "]],
 			["strong", "**tight**", ["**", "**"]],
-			["item", "- ", ["!- "]],
+			["item", "- ", ["- "]],
 			["strong", "**odd**", ["**", "**"]],
 		]);
 		const tasks = markdownSpans({ text, chips: [] }).spans.filter((span) => span.kind === "task");
@@ -546,8 +552,11 @@ function editor(source: string | ComposerDraft, caret?: number, math = mathDeps(
 		}),
 		composing: false,
 		isDestroyed: false,
+		scrolled: 0,
+		hasFocus: () => true,
 		dom: { ownerDocument: { defaultView: clock.win } },
 		dispatch(tr: Transaction) {
+			if (tr.scrolledIntoView) view.scrolled++;
 			const previous = view.state;
 			view.state = view.state.apply(tr);
 			pluginView?.update?.(view as never, previous);
@@ -555,6 +564,7 @@ function editor(source: string | ComposerDraft, caret?: number, math = mathDeps(
 	};
 	const markdown = plugins.find((plugin) => plugin.spec.key === MARKDOWN_KEY);
 	const pluginView = markdown?.spec.view?.(view as never);
+	view.dispatch(setComposerFocus(view.state.tr, true));
 	return { view, markdown, pluginView, clock };
 }
 
@@ -619,14 +629,20 @@ describe("live Markdown presentation", () => {
 		expect(decorations(view.state, markdown).length).toBeGreaterThan(0);
 	});
 
-	it("replaces an idle task's marker with a checkbox and a revealed one with its source", () => {
+	it("replaces a task's marker with a checkbox while the caret edits its text, and shows its source only with the caret in the marker", () => {
 		const text = "- [x] done\n\nend";
 		const { view, markdown } = editor(text);
 		expect(hiddenMarks(view.state, markdown)).toEqual(["- [x] "]);
-		expect(widgets(view.state, markdown)).toEqual(["task:true:done"]);
-		moveTo(view, 7);
-		expect(widgets(view.state, markdown)).toEqual([]);
-		expect(hiddenMarks(view.state, markdown)).toEqual([]);
+		expect(widgets(view.state, markdown)).toEqual(["task:true:0:4:done"]);
+		for (const at of [6, 7, 10]) {
+			moveTo(view, at);
+			expect(widgets(view.state, markdown)).toEqual(["task:true:0:4:done"]);
+		}
+		for (const at of [0, 3, 5]) {
+			moveTo(view, at);
+			expect(widgets(view.state, markdown)).toEqual([]);
+			expect(hiddenMarks(view.state, markdown)).toEqual([]);
+		}
 	});
 
 	it("names an idle task box by the text its line shows, bounded, without hidden syntax or a folded paste, and renames it on edits", () => {
@@ -647,7 +663,7 @@ describe("live Markdown presentation", () => {
 		const labels = () =>
 			decorations(view.state, markdown)
 				.filter((decoration) => String(decoration.spec.key).startsWith("task:"))
-				.map((decoration) => String(decoration.spec.key).split(":").slice(2).join(":"));
+				.map((decoration) => String(decoration.spec.key).split(":").slice(4).join(":"));
 		const bounded = `${"word ".repeat(16).trimEnd()}…`;
 		expect(labels()).toEqual(["Build the api docs now @README.md", bounded, "", "Line"]);
 		const at = toDocPos(view.state.doc, text.indexOf("Line"));
@@ -657,7 +673,7 @@ describe("live Markdown presentation", () => {
 		expect(labels()).toEqual([bounded, "", "Next Line"]);
 	});
 
-	it("draws a named box for an idle task whose text starts with inline syntax, nested and quoted too, that toggles its own box, and reveals its source on the caret's line", () => {
+	it("draws a named box for an idle task whose text starts with inline syntax, nested and quoted too, that toggles its own box and keeps it while the caret edits the text", () => {
 		const text =
 			"- [ ] **Build** the project\n  - [x] `npm` update\n\n> 1. [ ] [Read](docs) it\n\nend";
 		const { view, markdown } = editor(text);
@@ -666,14 +682,18 @@ describe("live Markdown presentation", () => {
 				String(decoration.spec.key).startsWith("task:"),
 			);
 		expect(widgets(view.state, markdown)).toEqual([
-			"task:false:Build the project",
-			"task:true:npm update",
-			"task:false:Read it",
+			"task:false:0:4:Build the project",
+			"anchor:end",
+			"task:true:1:4:npm update",
+			"anchor:end",
+			"task:false:0:4:Read it",
+			"anchor:end",
 		]);
 		expect(hiddenMarks(view.state, markdown)).toEqual([
 			"- [ ] ",
 			"**",
 			"**",
+			"  ",
 			"- [x] ",
 			"`",
 			"`",
@@ -682,9 +702,10 @@ describe("live Markdown presentation", () => {
 			"[",
 			"](docs)",
 		]);
-		for (const { from } of boxes().reverse()) {
-			const tr = toggleComposerTask(view.state, from);
-			if (!tr) throw new Error(`no box at ${from}`);
+		for (const { from, spec } of boxes().reverse()) {
+			const offset = Number(String(spec.key).split(":")[3]);
+			const tr = toggleComposerTask(view.state, from - offset);
+			if (!tr) throw new Error(`no box at ${from - offset}`);
 			view.dispatch(tr);
 		}
 		const toggled = text
@@ -693,9 +714,14 @@ describe("live Markdown presentation", () => {
 			.replace("[ ] [", "[x] [");
 		expect(readComposerDoc(view.state.doc).text).toBe(toggled);
 		moveTo(view, toggled.indexOf("Build"));
-		expect(widgets(view.state, markdown)).toEqual(["task:false:npm update", "task:true:Read it"]);
-		expect(hiddenMarks(view.state, markdown)).not.toContain("- [x] ");
-		expect(hiddenMarks(view.state, markdown).slice(0, 3)).toEqual(["- [ ] ", "`", "`"]);
+		expect(widgets(view.state, markdown)).toEqual([
+			"task:true:0:4:**Build** the project",
+			"task:false:1:4:npm update",
+			"anchor:end",
+			"task:true:0:4:Read it",
+			"anchor:end",
+		]);
+		expect(hiddenMarks(view.state, markdown).slice(0, 4)).toEqual(["- [x] ", "  ", "- [ ] ", "`"]);
 	});
 
 	it("shows a text block over 64,000 positions as literal source, live or off, while its constructs still count and other blocks keep their presentation", () => {
@@ -713,7 +739,7 @@ describe("live Markdown presentation", () => {
 		const at = (needle: string) => toDocPos(view.state.doc, text.indexOf(needle) + 1);
 		expect(inLong()).toEqual([]);
 		expect(hiddenMarks(view.state, markdown)).toEqual(["**", "**"]);
-		expect(widgets(view.state, markdown)).toEqual([]);
+		expect(widgets(view.state, markdown)).toEqual(["anchor:start", "anchor:end"]);
 		expect(markdownCodeAt(view.state, at("@a"))).toEqual({
 			from: at("`@a`") - 1,
 			to: at("`@a`") + 3,
@@ -738,7 +764,12 @@ describe("live Markdown presentation", () => {
 			"[",
 			"](u)",
 		]);
-		expect(widgets(view.state, markdown)).toEqual(["math:I:y", "task:false:task one"]);
+		expect(widgets(view.state, markdown)).toEqual([
+			...["anchor:start", "anchor:end", "anchor:start", "anchor:end", "anchor:end", "anchor:end"],
+			"math:I:y",
+			"task:false:0:4:task one",
+			"anchor:end",
+		]);
 	});
 
 	it("renders an idle formula once math is ready, keeps invalid ones and loads lazily", () => {
@@ -747,8 +778,10 @@ describe("live Markdown presentation", () => {
 		const { view, markdown } = editor(text, undefined, math.deps);
 		expect(math.loads()).toBe(1);
 		expect(widgets(view.state, markdown)).toEqual([]);
+		const scrolled = view.scrolled;
 		math.finish();
 		expect(widgets(view.state, markdown)).toEqual(["math:I:x^2"]);
+		expect(view.scrolled).toBe(scrolled + 1);
 		expect(hiddenMarks(view.state, markdown)).toEqual(["\\(x^2\\)"]);
 		moveTo(view, 3);
 		expect(widgets(view.state, markdown)).toEqual([]);
@@ -759,7 +792,7 @@ describe("live Markdown presentation", () => {
 		const { view, markdown } = editor(text);
 		const before = hiddenMarks(view.state, markdown);
 		expect(before).toEqual(["**", "**"]);
-		const at = toDocPos(view.state.doc, 2);
+		const at = toDocPos(view.state.doc, text.indexOf("bold") + 2);
 		const tr = view.state.tr.insertText("ka", at);
 		tr.setSelection(TextSelection.create(tr.doc, at + 2)).setMeta("composition", 1);
 		view.dispatch(tr);
@@ -885,6 +918,236 @@ describe("live Markdown presentation", () => {
 	});
 });
 
+function placedWidgets(state: EditorState, plugin: Plugin | undefined) {
+	return decorations(state, plugin)
+		.filter((decoration) => decoration.from === decoration.to)
+		.map((decoration) => [
+			String(decoration.spec.key),
+			toTextOffset(state.doc, decoration.from),
+			(decoration as unknown as { type: { side: number } }).type.side,
+		]);
+}
+
+function press(
+	{ view, markdown }: ReturnType<typeof editor>,
+	key: string,
+	modifiers: Partial<Record<"shiftKey" | "altKey" | "ctrlKey" | "metaKey", boolean>> = {},
+): boolean {
+	if (!markdown) throw new Error("no Markdown plugin");
+	const event = { key, isComposing: false, ...modifiers } as KeyboardEvent;
+	return markdown.props.handleKeyDown?.call(markdown, view as never, event) === true;
+}
+
+const selection = (state: EditorState) => ({
+	anchor: toTextOffset(state.doc, state.selection.anchor),
+	head: toTextOffset(state.doc, state.selection.head),
+});
+
+describe("fragment reveal and syntax boundaries", () => {
+	it("reveals only the construct the caret is inside, not the rest of its line, and leaves it rendered with the caret on either edge", () => {
+		const text = "say **bold** and `code` and [docs](https://x.dev)\n\nend";
+		const { view, markdown } = editor(text, text.indexOf("bold") + 2);
+		expect(hiddenMarks(view.state, markdown)).toEqual(["`", "`", "[", "](https://x.dev)"]);
+		moveTo(view, text.indexOf("code") + 1);
+		expect(hiddenMarks(view.state, markdown)).toEqual(["**", "**", "[", "](https://x.dev)"]);
+		const everything = ["**", "**", "`", "`", "[", "](https://x.dev)"];
+		for (const at of [text.indexOf("**"), text.indexOf(" and"), text.indexOf("`code`") + 6]) {
+			moveTo(view, at);
+			expect(hiddenMarks(view.state, markdown)).toEqual(everything);
+		}
+		view.dispatch(
+			view.state.tr.setSelection(
+				TextSelection.create(
+					view.state.doc,
+					toDocPos(view.state.doc, text.indexOf("old")),
+					toDocPos(view.state.doc, text.indexOf("ode")),
+				),
+			),
+		);
+		expect(hiddenMarks(view.state, markdown)).toEqual(["[", "](https://x.dev)"]);
+	});
+
+	it("reveals a heading or quote prefix anywhere on its line, and a list marker only with the caret in its indentation or marker", () => {
+		const text = "## Title **b**\n- item one\n  1. nested `x`\n> quote\n\nend";
+		const { view, markdown } = editor(text, text.indexOf("Title") + 2);
+		expect(hiddenMarks(view.state, markdown)).toEqual([
+			"**",
+			"**",
+			"- ",
+			"  ",
+			"1. ",
+			"`",
+			"`",
+			"> ",
+		]);
+		moveTo(view, text.indexOf("quote"));
+		expect(hiddenMarks(view.state, markdown)).toEqual([
+			"## ",
+			"**",
+			"**",
+			"- ",
+			"  ",
+			"1. ",
+			"`",
+			"`",
+		]);
+		const nested = text.indexOf("  1. ");
+		for (const at of [text.indexOf("item"), text.indexOf("nested"), text.indexOf("one") + 3]) {
+			moveTo(view, at);
+			expect(hiddenMarks(view.state, markdown)).toContain("- ");
+			expect(hiddenMarks(view.state, markdown)).toContain("1. ");
+		}
+		for (const at of [nested, nested + 2, nested + 4]) {
+			moveTo(view, at);
+			expect(hiddenMarks(view.state, markdown)).toContain("- ");
+			expect(hiddenMarks(view.state, markdown)).not.toContain("1. ");
+			expect(hiddenMarks(view.state, markdown)).not.toContain("  ");
+		}
+	});
+
+	it("draws bullets for bullet items and the written number for ordered ones, indented by depth, and drops the widget while its marker shows", () => {
+		const text = "Plan\n- one\n  * two\n    + three\n7) seven\n10. ten\n\nend";
+		const { view, markdown } = editor(text);
+		expect(placedWidgets(view.state, markdown)).toEqual([
+			["marker:0:\u2022", text.indexOf("one"), -1],
+			["marker:1:\u2022", text.indexOf("two"), -1],
+			["marker:2:\u2022", text.indexOf("three"), -1],
+			["marker:0:7)", text.indexOf("seven"), -1],
+			["marker:0:10.", text.indexOf("ten"), -1],
+		]);
+		moveTo(view, text.indexOf("* two"));
+		expect(placedWidgets(view.state, markdown).map(([key]) => key)).toEqual([
+			"marker:0:\u2022",
+			"marker:2:\u2022",
+			"marker:0:7)",
+			"marker:0:10.",
+		]);
+		expect(readComposerDoc(view.state.doc).text).toBe(text);
+	});
+
+	it("hangs each list item's wrapped and continuing lines at its text, by depth, in its own block, live only", () => {
+		const text = "Plan\n- one\n  more\n  1. two\n- [ ] three\n\nend";
+		const { view, markdown } = editor(text);
+		const hanging = () =>
+			decorations(view.state, markdown)
+				.filter((decoration) => decoration.from !== decoration.to && !("hidden" in decoration.spec))
+				.map((decoration) => [
+					view.state.doc.nodeAt(decoration.from)?.textContent,
+					(decoration as unknown as { type: { attrs: { class?: string } } }).type.attrs.class,
+				])
+				.filter(([, className]) => className?.includes("hanging"));
+		const expected = [
+			["- one\n  more", "indent-[20px_hanging]"],
+			["  1. two", "indent-[40px_hanging]"],
+			["- [ ] three", "indent-[20px_hanging]"],
+		];
+		expect(hanging()).toEqual(expected);
+		moveTo(view, text.indexOf("1. two"));
+		expect(hanging()).toEqual(expected);
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		expect(hanging()).toEqual([]);
+	});
+
+	it("shows every construct finished when the field loses focus, and reveals the caret's fragment again on focus", () => {
+		const text = "a **bold** b\n## Head\n\nend";
+		const { view, markdown } = editor(text, text.indexOf("bold") + 1);
+		expect(hiddenMarks(view.state, markdown)).toEqual(["## "]);
+		view.dispatch(setComposerFocus(view.state.tr, false));
+		expect(revealRange(view.state)).toBeNull();
+		expect(hiddenMarks(view.state, markdown)).toEqual(["**", "**", "## "]);
+		expect(selection(view.state)).toEqual({
+			anchor: text.indexOf("bold") + 1,
+			head: text.indexOf("bold") + 1,
+		});
+		view.dispatch(setComposerFocus(view.state.tr, true));
+		expect(hiddenMarks(view.state, markdown)).toEqual(["## "]);
+	});
+
+	it("renders a complete formula with the caret right after it: a display formula mid-sentence keeps display style inline, one on its own lines is a block, and the widget follows the hidden source", () => {
+		const text = "vs $$\\frac{1}{2}$$ end\n$$\nx^2\n$$\n\\(a\\) last $$y$$";
+		const { view, markdown } = editor(text);
+		expect(placedWidgets(view.state, markdown)).toEqual([
+			["math:D:\\frac{1}{2}", text.indexOf(" end"), -1],
+			["anchor:start", text.indexOf("$$\nx^2"), 1],
+			["math:B:\nx^2\n", text.indexOf("\n\\(a"), -1],
+			["anchor:start", text.indexOf("\\(a"), 1],
+			["math:I:a", text.indexOf(" last"), -1],
+			["math:D:y", text.length, -1],
+		]);
+		moveTo(view, text.length - 2);
+		expect(placedWidgets(view.state, markdown).map(([key]) => key)).not.toContain("math:D:y");
+	});
+
+	it("fences hidden syntax with zero-width anchors: one after each hidden closing run, however many constructs close there, and one before an opening run at a line start", () => {
+		const text = "**Bold** start\nmid `c` and *em*\nsay **bold _em_** ok\n\nend";
+		const { view, markdown } = editor(text);
+		expect(placedWidgets(view.state, markdown)).toEqual([
+			["anchor:start", 0, 1],
+			["anchor:end", "**Bold**".length, -1],
+			["anchor:end", text.indexOf(" and"), -1],
+			["anchor:end", text.indexOf("\nsay"), -1],
+			["anchor:end", text.indexOf(" ok"), -1],
+		]);
+		moveTo(view, 3);
+		expect(placedWidgets(view.state, markdown).map(([, at]) => at)).toEqual([
+			text.indexOf(" and"),
+			text.indexOf("\nsay"),
+			text.indexOf(" ok"),
+		]);
+		moveTo(view, text.indexOf("bold") + 1);
+		expect(placedWidgets(view.state, markdown).map(([, at]) => at)).toEqual([
+			0,
+			"**Bold**".length,
+			text.indexOf(" and"),
+			text.indexOf("\nsay"),
+			text.indexOf("_**") + 1,
+		]);
+	});
+
+	it("steps into a rendered construct across its hidden syntax with an arrow key, Backspace or Delete, changing no text", () => {
+		const text = "a **bold** b $$x^2$$ c\n- item\n\nend";
+		const at = (offset: number) => ({ anchor: offset, head: offset });
+		const field = editor(text, text.indexOf(" b"));
+		const { view } = field;
+		expect(press(field, "ArrowLeft")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("**", 4)));
+		moveTo(view, text.indexOf(" b"));
+		expect(press(field, "Backspace")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("**", 4)));
+		moveTo(view, text.indexOf("**"));
+		expect(press(field, "ArrowRight")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("bold")));
+		moveTo(view, text.indexOf("**"));
+		expect(press(field, "Delete")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("bold")));
+		moveTo(view, text.indexOf(" c"));
+		expect(press(field, "ArrowLeft", { shiftKey: true })).toBe(true);
+		expect(selection(view.state)).toEqual({
+			anchor: text.indexOf(" c"),
+			head: text.indexOf(" c") - 2,
+		});
+		moveTo(view, text.indexOf(" c"));
+		expect(press(field, "Backspace")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf(" c") - 2));
+		moveTo(view, text.indexOf("$$"));
+		expect(press(field, "ArrowRight")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("x^2")));
+		moveTo(view, text.indexOf("item"));
+		expect(press(field, "ArrowLeft")).toBe(true);
+		expect(selection(view.state)).toEqual(at(text.indexOf("- item")));
+		for (const [offset, key, modifiers] of [
+			[text.indexOf("bold") + 2, "ArrowLeft", {}],
+			[text.indexOf(" b") + 1, "ArrowLeft", {}],
+			[text.indexOf(" b"), "ArrowLeft", { altKey: true }],
+			[text.indexOf(" b"), "ArrowRight", {}],
+		] as const) {
+			moveTo(view, offset);
+			expect(press(field, key, modifiers)).toBe(false);
+		}
+		expect(readComposerDoc(view.state.doc).text).toBe(text);
+	});
+});
+
 describe("the reveal range around pointer presses", () => {
 	const PRESENTATION = composerPresentationPlugin().spec.key;
 
@@ -944,7 +1207,9 @@ describe("the reveal range around pointer presses", () => {
 		return {
 			view,
 			hidden: () => hiddenMarks(view.state, markdown),
-			listeners,
+			get listeners() {
+				return listeners.filter((entry) => !entry.type.startsWith("pointer"));
+			},
 			timers,
 			down: (detail: number, defaultPrevented = false) =>
 				press.call(presentation, host as never, { button: 0, detail, defaultPrevented } as never),
@@ -1005,6 +1270,22 @@ describe("the reveal range around pointer presses", () => {
 		expect(p.timers.size).toBe(0);
 	});
 
+	it("shows nothing revealed while blurred, also through a press that focuses the field, until the press lands", () => {
+		const p = pointer(source, source.indexOf("bold") + 1);
+		expect(p.hidden()).toEqual([]);
+		p.view.dispatch(setComposerFocus(p.view.state.tr, false));
+		expect(p.range()).toBeNull();
+		expect(p.hidden()).toEqual(["**", "**"]);
+		p.down(1);
+		p.view.dispatch(setComposerFocus(p.view.state.tr, true));
+		moveTo(p.view, 2);
+		expect(p.range()).toBeNull();
+		expect(p.hidden()).toEqual(["**", "**"]);
+		p.fire("mouseup", { detail: 1 });
+		p.elapse();
+		expect(p.range()).toEqual(p.selected());
+	});
+
 	it("holds through a double-click and lets neither an IME key nor a lone modifier land it", () => {
 		const p = pointer(source, source.length);
 		const held = p.range();
@@ -1022,129 +1303,6 @@ describe("the reveal range around pointer presses", () => {
 		expect(p.range()).toEqual(held);
 		p.elapse();
 		expect(p.range()).toEqual(p.selected());
-	});
-
-	it("moves a click past a line's end after the hidden syntax ending that line at its release, as a selection-only step, while the reveal stays held", () => {
-		for (const [line, inside, opening] of [
-			["run `npm test`", "run `npm test", ["`"]],
-			["see [docs](https://x.dev)", "see [docs", ["["]],
-			["say **bold _em_**", "say **bold _em", ["**", "_"]],
-			["## Title ##", "## Title", ["## "]],
-		] as const) {
-			const source = `${line}\n\nend`;
-			const offset = (at: number) => toDocPos(p.view.state.doc, at);
-			const p = pointer(source, source.length);
-			const depth = undoDepth(p.view.state);
-			const held = p.range();
-			p.down(1);
-			moveTo(p.view, inside.length);
-			p.fire("mouseup", { detail: 1 });
-			expect(p.selected()).toEqual({ from: offset(line.length), to: offset(line.length) });
-			expect(p.range()).toEqual(held);
-			expect(p.hidden()).toEqual([...opening]);
-			p.elapse();
-			expect(p.selected()).toEqual({ from: offset(line.length), to: offset(line.length) });
-			expect(p.hidden()).toEqual([]);
-			expect(undoDepth(p.view.state)).toBe(depth);
-
-			p.down(1);
-			moveTo(p.view, source.length);
-			p.fire("mouseup", { detail: 1 });
-			p.elapse();
-			p.down(1);
-			moveTo(p.view, inside.length);
-			p.fire("mouseup", { detail: 1 });
-			p.fire("keydown", { key: "n", keyCode: 78 });
-			expect(p.selected()).toEqual({ from: offset(line.length), to: offset(line.length) });
-		}
-	});
-
-	it("puts a moved click's caret back on a second press, so a double-click sees what the first click saw", () => {
-		const line = "run `npm test`";
-		const source = `${line}\n\nend`;
-		const p = pointer(source, source.length);
-		const at = (offset: number) => toDocPos(p.view.state.doc, offset);
-		const depth = undoDepth(p.view.state);
-		const clickPast = () => {
-			p.down(1);
-			moveTo(p.view, source.length);
-			p.fire("mouseup", { detail: 1 });
-			p.elapse();
-			p.down(1);
-			moveTo(p.view, "run `npm test".length);
-			p.fire("mouseup", { detail: 1 });
-			expect(p.selected()).toEqual({ from: at(line.length), to: at(line.length) });
-		};
-		clickPast();
-		p.down(2);
-		expect(p.selected()).toEqual({ from: at(line.length - 1), to: at(line.length - 1) });
-		expect(p.hidden()).toEqual(["`", "`"]);
-		expect(undoDepth(p.view.state)).toBe(depth);
-		p.fire("mouseup", { detail: 2 });
-		p.elapse();
-
-		clickPast();
-		p.down(1);
-		expect(p.selected()).toEqual({ from: at(line.length), to: at(line.length) });
-		p.fire("mouseup", { detail: 1 });
-		p.elapse();
-		clickPast();
-		p.view.dispatch(p.view.state.tr.insertText("!"));
-		p.down(2);
-		expect(p.selected()).toEqual({ from: at(line.length + 1), to: at(line.length + 1) });
-	});
-
-	it("reads at the release a caret the browser placed itself (a tap), never one ProseMirror placed", () => {
-		const line = "run `npm test`";
-		const source = `${line}\n\nend`;
-		const p = pointer(source, source.length);
-		const at = (offset: number) => toDocPos(p.view.state.doc, offset);
-		const held = p.range();
-		p.browserCaret("run `npm test".length);
-		p.down(1, true);
-		p.fire("mouseup", { detail: 1 });
-		expect(p.selected()).toEqual({ from: at(source.length), to: at(source.length) });
-		p.elapse();
-		p.down(1);
-		p.fire("mouseup", { detail: 1 });
-		expect(p.selected()).toEqual({ from: at(line.length), to: at(line.length) });
-		expect(p.range()).toEqual(held);
-		expect(p.hidden()).toEqual(["`"]);
-		p.elapse();
-		p.browserCaret(2);
-		p.down(1);
-		p.fire("mouseup", { detail: 1 });
-		expect(p.selected()).toEqual({ from: at(2), to: at(2) });
-		p.elapse();
-		p.browserCaret(5);
-		p.drag(true);
-		p.down(1);
-		p.fire("mouseup", { detail: 1 });
-		expect(p.selected()).toEqual({ from: at(2), to: at(2) });
-	});
-
-	it("shows the hidden syntax running up to a selection head at a line's end while the reveal is held, and nothing else", () => {
-		const line = "run `npm test` and **x**";
-		const source = `${line}\n\nend`;
-		const p = pointer(source, source.length);
-		expect(p.hidden()).toEqual(["`", "`", "**", "**"]);
-		p.down(1);
-		moveTo(p.view, line.length);
-		expect(p.hidden()).toEqual(["`", "`", "**"]);
-		moveTo(p.view, "run `npm test".length);
-		expect(p.hidden()).toEqual(["`", "`", "**", "**"]);
-		p.view.dispatch(
-			p.view.state.tr.setSelection(
-				TextSelection.create(
-					p.view.state.doc,
-					toDocPos(p.view.state.doc, line.indexOf("x")),
-					toDocPos(p.view.state.doc, line.length),
-				),
-			),
-		);
-		expect(p.hidden()).toEqual(["`", "`", "**"]);
-		p.view.dispatch(setLiveMarkdown(p.view.state.tr, false));
-		expect(p.hidden()).toEqual([]);
 	});
 
 	it("leaves a click inside a construct, a drag, a double-click, an IME and the keyboard's caret where they land", () => {

@@ -10,15 +10,26 @@ export async function expectComposerText(
 	expected: string | RegExp,
 	options?: { timeout?: number },
 ): Promise<void> {
-	if (typeof expected === "string") {
-		await expect(input).toHaveJSProperty("textContent", expected, options);
-	} else {
-		await expect(input).toHaveText(expected, options);
-	}
+	if (typeof expected === "string")
+		await expect.poll(() => composerText(input), options).toBe(expected);
+	else await expect(input).toHaveText(expected, options);
 }
 
 export function composerText(input: Locator): Promise<string> {
-	return input.evaluate((field) => field.textContent ?? "");
+	return input.evaluate((field) => {
+		let text = "";
+		let line = false;
+		for (const child of field.childNodes) {
+			const isLine = child instanceof Element && child.matches("[data-composer-line]");
+			if (isLine && line) text += "\n";
+			const shown = child.cloneNode(true);
+			if (shown instanceof Element)
+				for (const formula of shown.querySelectorAll("[data-composer-math]")) formula.remove();
+			text += shown.textContent ?? "";
+			line = isLine;
+		}
+		return text;
+	});
 }
 
 export function composerSelection(input: Locator): Promise<ComposerSelection | null> {
@@ -27,13 +38,26 @@ export function composerSelection(input: Locator): Promise<ComposerSelection | n
 		if (!selection?.rangeCount) return null;
 		const range = selection.getRangeAt(0);
 		if (!field.contains(range.startContainer) || !field.contains(range.endContainer)) return null;
+		const isLine = (node: Node) => node instanceof Element && node.matches("[data-composer-line]");
+		const breaks = (until: number) => {
+			let count = 0;
+			for (let index = 1; index < until; index++) {
+				const previous = field.childNodes[index - 1];
+				const current = field.childNodes[index];
+				if (previous && current && isLine(previous) && isLine(current)) count++;
+			}
+			return count;
+		};
 		const offset = (node: Node, at: number) => {
 			const prefix = field.ownerDocument.createRange();
 			prefix.selectNodeContents(field);
 			prefix.setEnd(node, at);
 			const text = prefix.cloneContents();
 			for (const chip of text.querySelectorAll('[contenteditable="false"]')) chip.remove();
-			return text.textContent?.length ?? 0;
+			let block: Node = node;
+			while (block.parentNode && block.parentNode !== field) block = block.parentNode;
+			const index = node === field ? at : Array.prototype.indexOf.call(field.childNodes, block) + 1;
+			return (text.textContent?.length ?? 0) + breaks(index);
 		};
 		return {
 			start: offset(range.startContainer, range.startOffset),
@@ -49,18 +73,44 @@ export async function setComposerSelection(
 ): Promise<void> {
 	await input.evaluate(
 		async (field, { start, end }) => {
-			const walker = field.ownerDocument.createTreeWalker(field, NodeFilter.SHOW_TEXT);
-			const texts: Text[] = [];
-			for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-				if (node instanceof Text && !node.parentElement?.closest('[contenteditable="false"]')) {
-					texts.push(node);
+			const isLine = (node: Node | undefined) =>
+				node instanceof Element && node.matches("[data-composer-line]");
+			const points: { node: Node; length: number }[] = [];
+			field.childNodes.forEach((block, index) => {
+				if (index > 0 && isLine(block) && isLine(field.childNodes[index - 1]))
+					points.push({ node: block, length: -1 });
+				const walker = field.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+				const before = points.length;
+				for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+					if (node instanceof Text && !node.parentElement?.closest('[contenteditable="false"]'))
+						points.push({ node, length: node.length });
 				}
-			}
+				if (points.length === before && isLine(block)) points.push({ node: block, length: 0 });
+			});
+			const hidden = (node: Node) =>
+				node instanceof Text && !!node.parentElement && !node.parentElement.getClientRects().length;
+			const outside = (text: Node, after: boolean): [Node, number] => {
+				const element = text.parentNode ?? field;
+				const parent = element.parentNode ?? field;
+				const index = Array.prototype.indexOf.call(parent.childNodes, element);
+				return [parent, index + (after ? 1 : 0)];
+			};
 			const point = (offset: number): [Node, number] => {
 				let rest = offset;
-				for (const text of texts) {
-					if (rest <= text.length) return [text, rest];
-					rest -= text.length;
+				for (const [index, { node, length }] of points.entries()) {
+					if (length < 0) {
+						rest--;
+						continue;
+					}
+					if (rest > length) {
+						rest -= length;
+						continue;
+					}
+					if (!hidden(node) || (rest > 0 && rest < length)) return [node, rest];
+					const next = points[index + 1];
+					if (rest === length && next && next.length >= 0 && !hidden(next.node))
+						return [next.node, 0];
+					return outside(node, rest === length);
 				}
 				if (offset > 0) throw new Error(`offset ${offset} is outside the draft`);
 				return [field.firstElementChild ?? field, 0];
