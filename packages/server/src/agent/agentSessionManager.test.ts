@@ -766,6 +766,52 @@ test.each(["before", "after"])(
 		}),
 );
 
+test.each(["failed abort", "missing prompt"])(
+	"Interrupt resumes staged sends after a %s",
+	(scenario) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupted-handoff", "agent_settled");
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-hand-off-"),
+				workspaceId: "ws-handoff",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const original = AgentSession.prototype.abort;
+			const delivered = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				fauxAssistantMessage("FIRST"),
+				() => {
+					delivered.resolve();
+					return fauxAssistantMessage("DELIVERED");
+				},
+			]);
+			const turn = promptSession(sessionId, "Work");
+			try {
+				await waitForPath(gate.startedPath);
+				await steerSession(sessionId, "pending");
+				if (scenario === "failed abort") {
+					AgentSession.prototype.abort = async function (this: AgentSession) {
+						if (this.sessionId === sessionId) throw new Error("abort failed");
+						return original.call(this);
+					};
+					await expect(abortSession(sessionId)).rejects.toThrow("abort failed");
+					AgentSession.prototype.abort = original;
+				} else await abortSession(sessionId);
+				gate.release();
+				await turn;
+				await delivered.promise;
+				await waitForNextSettlement(sessionId);
+				expect(getSessionState(sessionId).queuedCount).toBe(0);
+			} finally {
+				AgentSession.prototype.abort = original;
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
 test("a rejected settlement preflight leaves the image steer recoverable without replay", () =>
 	withFreshDataDir(async () => {
 		const gate = installAskToolGate("rejected-settlement", "agent_settled");

@@ -522,7 +522,9 @@ re-opened transcripts provider-valid.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
     in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
     An ordinary Interrupt abort pauses staged sends across the RPC gap so the replacement prompt goes
-    first. Stop instead restores both lanes and records cancellation through the subscriber settlement,
+    first. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
+    client or a locally rejected frame must not strand accepted sends. Stop instead restores both lanes
+    and records cancellation through the subscriber settlement,
     never retroactively on an idle run.
     A dialog awaited by the hook is the exception to delayed admission: use Pi's live queue disposition
     before dismissing it, then carry the accepted message across settlement. A handled send leaves it open.

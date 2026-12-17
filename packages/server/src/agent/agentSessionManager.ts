@@ -219,7 +219,7 @@ interface Entry {
 	activeRunIdle: Promise<void> | null;
 	settlementInputs: SettlementInput[];
 	deliveringInputs: boolean;
-	interruptPending: boolean;
+	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -1379,7 +1379,7 @@ async function prepareSessionEntry(
 		activeRunIdle: null,
 		settlementInputs: [],
 		deliveringInputs: false,
-		interruptPending: false,
+		interruptPending: null,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
@@ -2637,7 +2637,7 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	const index = entry.settlementInputs.indexOf(input);
 	if (index < 0) return;
 	entry.settlementInputs.splice(index, 1);
-	if (!entry.settlementInputs.length) entry.interruptPending = false;
+	if (!entry.settlementInputs.length) clearInterrupt(entry);
 	input.release();
 	publishQueue(entry);
 }
@@ -2658,7 +2658,7 @@ async function deferSettlementInput(
 		release: admitPreflight(entry, true),
 	};
 	if (interrupt) {
-		entry.interruptPending = false;
+		clearInterrupt(entry);
 		entry.settlementInputs.unshift(input);
 		scheduleSettlementInputs(entry);
 	} else entry.settlementInputs.push(input);
@@ -2756,7 +2756,7 @@ export async function promptSession(
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
 	if (settlingRun(entry) || entry.interruptPending) {
-		await deferSettlementInput(entry, "steering", text, images, entry.interruptPending);
+		await deferSettlementInput(entry, "steering", text, images, entry.interruptPending !== null);
 		opts.onPreflight?.();
 		return;
 	}
@@ -2950,7 +2950,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 		throw new Error("Cannot restore queued image messages as text");
 	}
 	if (includeHeld) {
-		entry.interruptPending = false;
+		clearInterrupt(entry);
 		for (const pending of entry.settlementInputs.splice(0)) {
 			content[pending.kind].push(pending.content);
 			pending.release();
@@ -3043,6 +3043,12 @@ export async function removeQueuedSession(
 }
 
 const ACCEPTED_ANSWER_STOP_GRACE_MS = 1_000;
+const INTERRUPT_PROMPT_GRACE_MS = 2_000;
+
+function clearInterrupt(entry: Entry): void {
+	clearTimeout(entry.interruptPending?.timer);
+	entry.interruptPending = null;
+}
 
 async function waitForAcceptedAnswerGrace(
 	acceptedResult: Promise<void> | null,
@@ -3065,9 +3071,28 @@ export async function abortSession(
 ): Promise<SessionQueueContent | undefined> {
 	const entry = mustGetEntry(sessionId);
 	if (hasActiveRun(entry)) markCancelledRun(entry);
-	if (!restoreQueue && entry.settlementInputs.some((input) => input.stage !== "rejected"))
-		entry.interruptPending = true;
-	return abortEntry(entry, restoreQueue, acceptedAnswerGraceMs);
+	if (restoreQueue || !entry.settlementInputs.some((input) => input.stage !== "rejected")) {
+		return abortEntry(entry, restoreQueue, acceptedAnswerGraceMs);
+	}
+	clearInterrupt(entry);
+	const handoff: NonNullable<Entry["interruptPending"]> = {};
+	entry.interruptPending = handoff;
+	const resume = () => {
+		if (entry.interruptPending !== handoff) return;
+		clearInterrupt(entry);
+		scheduleSettlementInputs(entry);
+	};
+	try {
+		const result = await abortEntry(entry, false, acceptedAnswerGraceMs);
+		if (entry.interruptPending === handoff) {
+			handoff.timer = setTimeout(resume, INTERRUPT_PROMPT_GRACE_MS);
+			handoff.timer.unref?.();
+		}
+		return result;
+	} catch (error) {
+		resume();
+		throw error;
+	}
 }
 
 async function abortEntry(
