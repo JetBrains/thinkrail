@@ -7,6 +7,7 @@ import type {
 	ImageContent,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
+	SubagentMentionDetails,
 	WireUserMessage,
 } from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
@@ -57,6 +58,7 @@ export type ChatTurn =
 			timestamp: number;
 	  }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails; timestamp: number }
+	| { kind: "mentionRecord"; id: string; details: SubagentMentionDetails; timestamp: number }
 	| {
 			kind: "retry";
 			id: string;

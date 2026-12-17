@@ -8,6 +8,7 @@ import {
 	type GitFileChange,
 	type ReviewFixDetails,
 	type SubagentCompletionDetails,
+	type SubagentMentionDetails,
 	type ThinkingLevel,
 	type TurnChangeSet,
 	type WireUserMessage,
@@ -15,8 +16,14 @@ import {
 	type WorkspaceArtifactsSnapshot,
 } from "@thinkrail/contracts";
 import { strArg } from "@thinkrail/extension-api/web";
-import { projectRelativePath } from "../lib";
+import { projectRelativePath, userText } from "../lib";
 import type { ArtifactsRoundFilter } from "../store";
+import {
+	pairMentionRecords,
+	type RecordedMention,
+	type ToolCallView,
+	undelegatedMentions,
+} from "./agentMentions";
 import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
@@ -49,7 +56,13 @@ export interface ThinkingStep {
 export type ActivityStep = RoutineToolStep | ThinkingStep;
 
 export type ChatRow =
-	| { kind: "user"; id: string; message: WireUserMessage; attachmentNames?: string[] }
+	| {
+			kind: "user";
+			id: string;
+			message: WireUserMessage;
+			attachmentNames?: string[];
+			mentions?: RecordedMention[];
+	  }
 	| { kind: "system"; id: string; text: string }
 	| {
 			kind: "error";
@@ -285,6 +298,7 @@ export function deriveRows(
 	const rows: ChatRow[] = [];
 	let run: ActivityStep[] = [];
 	const received = new Set<string>();
+	const mentionRecords: SubagentMentionDetails[] = [];
 	for (const turn of turns) {
 		const key = resultKey(turn);
 		if (key) received.add(key);
@@ -401,6 +415,9 @@ export function deriveRows(
 				case "handoff":
 					rows.push({ kind: "handoff", id: turn.id, details: turn.details });
 					break;
+				case "mentionRecord":
+					mentionRecords.push(turn.details);
+					break;
 			}
 		}
 		const next = turns[i + 1];
@@ -421,7 +438,42 @@ export function deriveRows(
 		}
 	}
 	flushRun(isStreaming);
-	return rows;
+	return mentionRecords.length > 0 ? withMentions(rows, mentionRecords) : rows;
+}
+
+function rowToolCalls(row: ChatRow): ToolCallView[] {
+	if (row.kind === "tool") return [row];
+	if (row.kind !== "activity") return [];
+	return row.steps.flatMap((step) => (step.kind === "tool" ? [step] : step.tools));
+}
+
+/** Puts each user message's recorded tags on its row, and the tags no subagent call ran on the round's divider. */
+function withMentions(rows: ChatRow[], records: readonly SubagentMentionDetails[]): ChatRow[] {
+	const userIndexes = rows.flatMap((row, index) => (row.kind === "user" ? [index] : []));
+	const paired = pairMentionRecords(
+		userIndexes.map((index) => {
+			const row = rows[index];
+			return row?.kind === "user" ? userText(row.message.content) : "";
+		}),
+		records,
+	);
+	const next = [...rows];
+	userIndexes.forEach((index, position) => {
+		const mentions = paired[position];
+		const row = next[index];
+		if (!mentions || row?.kind !== "user") return;
+		next[index] = { ...row, mentions };
+		const end = userIndexes[position + 1] ?? next.length;
+		const round = next.slice(index + 1, end);
+		const dividerAt = round.findLastIndex((candidate) => candidate.kind === "divider");
+		const divider = round[dividerAt];
+		if (divider?.kind !== "divider") return;
+		const missed = undelegatedMentions(mentions, round.flatMap(rowToolCalls));
+		if (missed.length > 0) {
+			next[index + 1 + dividerAt] = { ...divider, data: { ...divider.data, undelegated: missed } };
+		}
+	});
+	return next;
 }
 
 export interface TurnReceipt {
@@ -431,6 +483,7 @@ export interface TurnReceipt {
 
 export interface TurnDividerData {
 	outcome: "done" | "stopped" | "error" | null;
+	undelegated?: RecordedMention[];
 	elapsedMs: number | null;
 	toolCount: number;
 	specs: string[];

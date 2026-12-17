@@ -56,6 +56,7 @@ import {
 	listCustomEndpoints,
 	listModelContextSettings,
 	listProjectAliasSkillNames,
+	listSessionMentionAgents,
 	listSessionStates,
 	listSessions,
 	listSkillCatalog,
@@ -63,6 +64,7 @@ import {
 	listSubagentCatalog,
 	markWorkspaceRead,
 	markWorkspaceUnread,
+	noteSubagentMentions,
 	notifyExtUi,
 	nudgeSession,
 	PROJECT_SKILL_ROOTS,
@@ -1470,6 +1472,7 @@ const handlers: WsHandlers = {
 		setSubagentEnabled(p?.name, p?.enabled);
 		return { ok: true };
 	},
+	"subagent.mentionCatalog": (p) => listSessionMentionAgents(p.sessionId),
 	"subagent.list": (p) => {
 		if (p.workspaceId === undefined) return listSubagentCatalog();
 		const ws = getWorkspace(p.workspaceId);
@@ -1580,19 +1583,22 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
-		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			promptSession(p.sessionId, p.text, p.images, { stage }),
-		);
+		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, async (stage) => {
+			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
+			await promptSession(p.sessionId, p.text, p.images, { stage });
+		});
 	},
 	"session.steer": (p, ctx) => {
-		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			steerSession(p.sessionId, p.text, p.images, { stage }),
-		);
+		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, async (stage) => {
+			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
+			await steerSession(p.sessionId, p.text, p.images, { stage });
+		});
 	},
 	"session.followUp": (p, ctx) => {
-		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			followUpSession(p.sessionId, p.text, p.images, { stage }),
-		);
+		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, async (stage) => {
+			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
+			await followUpSession(p.sessionId, p.text, p.images, { stage });
+		});
 	},
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
