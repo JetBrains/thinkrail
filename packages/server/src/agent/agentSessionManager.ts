@@ -2989,11 +2989,13 @@ async function queueNativeInput(
 ) {
 	const release = admitPreflight(entry, true);
 	try {
-		return await runInputScope(entry, stage?.("scope"), () =>
+		const disposition = await runInputScope(entry, stage?.("scope"), () =>
 			entry.session[method](text, images, {
 				onQueueInput: trackQueueInput(entry, stage),
 			}),
 		);
+		if (disposition === "handled") stage?.().finish(false);
+		return disposition;
 	} finally {
 		release();
 	}

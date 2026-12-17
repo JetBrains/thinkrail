@@ -295,8 +295,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   claim. Scope preparation independently of admission, including early dialog preparation. Idle
   prompts and native streaming inputs borrow the scope without detaching the original submission:
   a slash command can start a run and queue a second send that outlives it. Only actual extension
-  sends inherit the intent. When Pi handles an idle input without admitting the parent, detach
-  that parent so a later timer wake cannot claim it. Each extension send inherits only from its live
+  sends inherit the intent. When Pi handles an idle or streaming input without admitting the parent,
+  detach that parent. Otherwise a timer wake or a run whose forwarded input was removed can still
+  inherit the parent's origin. Each extension send inherits only from its live
   same-session parent, including nested commands and input hooks. Each child has its own intent. If
   admission queues it before another turn's canonical start, transfer that intent to the receiving
   cycle until start or withdrawal; promise completion alone says nothing about delivery. Close the dispatch scope at handler

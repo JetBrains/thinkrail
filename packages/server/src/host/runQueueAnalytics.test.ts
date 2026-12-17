@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { TODO_NUDGE_PREFIX } from "@thinkrail/contracts";
 import { TodoStore } from "pi-todos/core";
 import {
 	configurePiRuntime,
@@ -624,6 +625,67 @@ test.each([
 		await turn.catch(() => {});
 	}
 });
+
+test.each([
+	["steering", "remove"],
+	["followUp", "remove"],
+	["steering", "clear"],
+	["followUp", "clear"],
+	["steering", "keep"],
+	["followUp", "keep"],
+] as const)(
+	"handled streaming %s leaves only the forwarded input's intent: %s",
+	async (kind, action) => {
+		const extensions = join(directory, "pi", "extensions");
+		const hold = join(directory, "hold");
+		const preparing = join(directory, "preparing");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(hold, "");
+		writeFileSync(
+			join(extensions, "forward.ts"),
+			`import {existsSync,writeFileSync} from "node:fs";
+	export default function(pi) {
+		pi.on("before_agent_start",async()=>{
+			writeFileSync(${JSON.stringify(preparing)}, "");
+			while(existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
+		});
+		pi.on("input", e=>{
+			if(e.text!=="forward") return;
+			pi.sendUserMessage("child",{deliverAs:"${kind === "steering" ? "steer" : "followUp"}"});
+			return {action:"handled"};
+		});
+	}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(true);
+		provider.appendResponses([fauxAssistantMessage("follow-up")]);
+		const nudge = handleRequest(
+			"session.nudge",
+			{ workspaceId: "workspace", sessionId, text: `${TODO_NUDGE_PREFIX}start` },
+			context,
+		);
+		try {
+			while (!existsSync(preparing)) await Bun.sleep(5);
+			await handleRequest(
+				kind === "steering" ? "session.steer" : "session.followUp",
+				{ sessionId, text: "forward" },
+				context,
+			);
+			while (!getSessionState(sessionId).queuedCount) await Bun.sleep(5);
+			if (action === "remove")
+				await handleRequest("session.removeQueued", { sessionId, kind, index: 0 }, context);
+			if (action === "clear") await handleRequest("session.clearQueue", { sessionId }, context);
+			expect(getSessionState(sessionId).queuedCount).toBe(action === "keep" ? 1 : 0);
+		} finally {
+			rmSync(hold, { force: true });
+			await nudge;
+		}
+		await shutdownAnalytics();
+		const origins = events
+			.filter((e) => e.event.startsWith("agent_run_"))
+			.map((e) => e.properties.origin);
+		expect(origins).toEqual(action === "keep" ? ["mixed", "mixed"] : ["internal", "internal"]);
+	},
+);
 
 test.each(["session.prompt", "session.followUp"] as const)(
 	"idle %s does not attribute an unrelated wake to a handled command",
