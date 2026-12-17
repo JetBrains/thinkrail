@@ -106,6 +106,7 @@ interface HeldCompletion {
 	roleName: string;
 	child: ChildHandle;
 	stopped: boolean;
+	fallback?: { requested: string };
 }
 
 type DeliveryMode = { idle: true } | { idle: false; runContinues: boolean };
@@ -164,13 +165,17 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			for (const [index, completion] of ordered.entries()) {
 				if (closed || !sender) break;
 				const delivery = deliveryOf(mode, batchWakes, index);
-				const { outcome, roleName, child } = completion;
+				const { outcome, roleName, child, fallback } = completion;
 				pending.delete(completion);
+				const note =
+					fallback === undefined
+						? ""
+						: `Model "${fallback.requested}" is not available in this session; ran on the parent's model instead.\n\n`;
 				try {
 					sender.send(
 						{
 							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}`,
+							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${note}${boundedText(outcome)}`,
 							display: true,
 							details: { ...outcome.details, delivery } satisfies SubagentCompletionDetails,
 						},
@@ -392,7 +397,13 @@ ${known}`,
 						run
 							.then((outcome) => {
 								if (closed) return;
-								pending.add({ outcome, roleName: definition.name, child, stopped: false });
+								pending.add({
+									outcome,
+									roleName: definition.name,
+									child,
+									stopped: false,
+									...(fallback !== undefined ? { fallback } : {}),
+								});
 								flushCompletions();
 							})
 							.catch(() => {});

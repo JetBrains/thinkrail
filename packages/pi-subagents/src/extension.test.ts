@@ -665,6 +665,17 @@ test.each([false, true])(
 		);
 		expect(lastToolResultText()).toContain("parent's model");
 		await waitFor(() => transcript().includes("CHILD_FALLBACK_OK"));
+		if (background) {
+			const completion = parent.messages.find(
+				(message) =>
+					message.role === "custom" &&
+					message.customType === SUBAGENT_COMPLETION_MESSAGE &&
+					JSON.stringify(message.content).includes("CHILD_FALLBACK_OK"),
+			) as { content?: string } | undefined;
+			expect(completion?.content).toContain(
+				'Model "fauxa/missing:xhigh" is not available in this session',
+			);
+		}
 		expect(service.childrenOf(parent.sessionId)[0]?.snapshot?.details.model).toBe("fauxa/fauxa");
 		await waitFor(() => transcript().includes("PARENT_AFTER_FALLBACK"));
 		await service.disposeChildrenOf(parent.sessionId);
