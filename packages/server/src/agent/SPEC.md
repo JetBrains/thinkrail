@@ -507,6 +507,8 @@ re-opened transcripts provider-valid.
     and `markWorkspaceRead` receipts every unread completion in the workspace; both cover disk-only sessions
     and publish each changed record. For Settle, the optional read guard checks activity and the observed
     unread ids after discovery; `null` means vetoed before any write, distinct from `[]` (nothing to read).
+    On an id mismatch, republish the unobserved records even if unchanged: a client may never have seen
+    a disk-only completion created since its connection snapshot, and must be able to retry without reconnecting.
     The shared collector awaits disk discovery *first* and then assembles
     live and disk sources in one synchronous pass (live wins by id), so a chat that attaches mid-scan is
     counted once instead of slipping between the two lists — the same holds for `listSessionStates`; `nudgeSession` atomically skips needs-input,

@@ -635,8 +635,18 @@ test("a replayed Settle cannot receipt a later result or partially acknowledge t
 	first.appendMessage(fauxAssistantMessage("B"));
 	const latest = await observedUnread(ws.id);
 	expect(latest[first.getSessionId()]).not.toBe(click.observedUnread[first.getSessionId()]);
+	const published: SessionStateRecord[] = [];
+	setSessionStatePublisher((record) => published.push(record));
+	onTestFinished(() => setSessionStatePublisher(() => {}));
 	for (const params of [click, { id: ws.id }, { id: ws.id, observedUnread: {} }]) {
+		published.length = 0;
 		await handleRequest("workspace.settle", params, CTX);
+		expect(
+			published.find((record) => record.sessionId === first.getSessionId())?.state,
+		).toMatchObject({
+			completionUnread: true,
+			completion: { completionId: latest[first.getSessionId()] },
+		});
 		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
 		expect(await observedUnread(ws.id)).toEqual(latest);
 	}

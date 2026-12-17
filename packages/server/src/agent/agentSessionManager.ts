@@ -2087,13 +2087,15 @@ export async function markWorkspaceRead(
 			: [];
 	});
 	if (unread.length === 0) return [];
-	if (
-		guard &&
-		unread.some(
+	if (guard) {
+		const unseen = unread.filter(
 			({ source, completionId }) => guard.observedUnread[source.record.sessionId] !== completionId,
-		)
-	)
-		return null;
+		);
+		if (unseen.length > 0) {
+			for (const { source } of unseen) publishState(source.record);
+			return null;
+		}
+	}
 	const currentReceipts = initializedReceipts();
 	const handledCompletionBySession = { ...currentReceipts.handledCompletionBySession };
 	for (const { source, completionId } of unread) {
