@@ -202,6 +202,8 @@ let installedExtensionHalfSource: () => readonly InstalledExtensionHalf[] = () =
 /** The installed set and enablement the shared catalog was last built from; grows on each change. */
 let installedProviderRevision = 0;
 let installedProviderSnapshot: string | undefined;
+/** Bumped when the source is rewired, so a pass discovered under a stopped server never applies. */
+let installedProviderSeam = 0;
 /** The revision each runtime's installed-provider pass saw, so activation can tell a stale catalog. */
 const installedProviderRevisions = new WeakMap<ModelRuntime, number>();
 
@@ -210,6 +212,14 @@ export function configureInstalledExtensionHalves(
 	source?: () => readonly InstalledExtensionHalf[],
 ): void {
 	installedExtensionHalfSource = source ?? (() => []);
+}
+
+/** Returns the installed-half source to its default and aborts any pass discovered under it. */
+export function resetInstalledExtensionHalves(): void {
+	installedExtensionHalfSource = () => [];
+	installedProviderSnapshot = undefined;
+	installedProviderRevision = 0;
+	installedProviderSeam += 1;
 }
 
 async function createRuntimeOfflineByDefault(): Promise<ModelRuntime> {
@@ -287,10 +297,12 @@ async function createRuntimeWithExtensions(
 	const installedLoads = startInstalledHalfLoads(deadline);
 	const user = await userLoad;
 	const loads = await Promise.all(installedLoads.loads);
-	const userQueues: ProviderQueue[] = user
-		? [{ registrations: user.runtime, virtualModels: true, exclude: NO_CANCELLATIONS }]
-		: [];
 	const installed = installedHalfQueues(runtime, loads);
+	// A chat's loader queues user files before inline factories, so a half's `unregisterProvider` also
+	// drops an earlier user extension's queued provider.
+	const userQueues: ProviderQueue[] = user
+		? [{ registrations: user.runtime, virtualModels: true, exclude: installed.cancelled }]
+		: [];
 	// One pass for both sources: pi's session services apply every ordinary registration before any native
 	// one across all the factories a loader holds, so a native user provider outranks an ordinary installed
 	// one and the catalog keeps the provider a chat binds.
@@ -496,9 +508,7 @@ function recordingCancellations(
 				},
 			});
 	return factories.map((factory) =>
-		typeof factory === "function"
-			? wrap(factory)
-			: { name: factory.name, factory: wrap(factory.factory) },
+		typeof factory === "function" ? wrap(factory) : { ...factory, factory: wrap(factory.factory) },
 	);
 }
 
@@ -577,19 +587,23 @@ interface InstalledHalfLoads {
 	readonly loads: readonly Promise<InstalledHalfLoad>[];
 }
 
-/** Starts one bounded load per installed half, side by side, and records the revision they will reflect. */
-function startInstalledHalfLoads(deadline: number): InstalledHalfLoads {
+/**
+ * Starts one bounded load per installed half, side by side, and records the revision they will reflect;
+ * a half the target runtime already applied is not loaded again.
+ */
+function startInstalledHalfLoads(deadline: number, runtime?: ModelRuntime): InstalledHalfLoads {
 	const halves = installedExtensionHalfSource();
-	return {
-		revision: recordInstalledProviderSnapshot(halves),
-		loads: halves.map((half) => loadInstalledHalf(half, deadline)),
-	};
+	const revision = recordInstalledProviderSnapshot(halves);
+	const applied = runtime ? appliedInstalledHalves.get(runtime) : undefined;
+	const toLoad = applied ? halves.filter((half) => !applied.has(halfKey(half))) : halves;
+	return { revision, loads: toLoad.map((half) => loadInstalledHalf(half, deadline)) };
 }
 
 interface InstalledHalfQueues {
 	readonly queues: ProviderQueue[];
 	readonly failures: number;
 	readonly missed: number;
+	readonly cancelled: ReadonlySet<string>;
 }
 
 /** Halves already replayed on each runtime, so a later pass never undoes what a chat registered there. */
@@ -637,7 +651,7 @@ function installedHalfQueues(
 		virtualModels: false,
 		exclude: laterCancels[index] ?? NO_CANCELLATIONS,
 	}));
-	return { queues, failures, missed };
+	return { queues, failures, missed, cancelled };
 }
 
 function logUserExtensionCounts(
@@ -759,17 +773,20 @@ export function setInstalledProviderPublisher(publisher: (() => void) | null): v
 async function applyInstalledExtensionProviders(): Promise<boolean> {
 	// A swap during discovery retries against the generation that replaced it; nothing is replayed on a
 	// runtime live chats have retained, where a new registration would change their model list.
+	const seam = installedProviderSeam;
 	for (let attempt = 0; attempt < 2; attempt += 1) {
 		const active = activeGeneration;
 		const generation = await active?.catch(() => undefined);
-		if (!generation) return false;
+		if (!generation || installedProviderSeam !== seam) return false;
 		const deadline = Date.now() + EXTENSION_LOAD_TIMEOUT_MS;
-		const started = startInstalledHalfLoads(deadline);
+		const started = startInstalledHalfLoads(deadline, generation.runtime);
 		const loads = await Promise.all(started.loads);
+		if (installedProviderSeam !== seam) return false;
 		if (activeGeneration !== active) continue;
 		const pass = applyInstalledHalfLoads(generation.runtime, loads, started.revision);
 		if (pass.applied === 0) return false;
 		await refreshProviderCatalog(generation.runtime, deadline);
+		if (installedProviderSeam !== seam) return false;
 		if (activeGeneration !== active) continue;
 		activeGeneration = Promise.resolve({
 			...generation,

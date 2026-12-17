@@ -125,6 +125,7 @@ export {
 	piLoginOptions,
 	preparePiRuntimeGeneration,
 	refreshInstalledExtensionProviders,
+	resetInstalledExtensionHalves,
 	setInstalledProviderPublisher,
 	settledAvailableModels,
 } from "./piRuntime";

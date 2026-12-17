@@ -47,6 +47,7 @@ import {
 	refreshCatalogs,
 	refreshCatalogsDetached,
 	refreshInstalledExtensionProviders,
+	resetInstalledExtensionHalves,
 	setInstalledProviderPublisher,
 	settlePiCredentialWrites,
 } from "./piRuntime";
@@ -317,6 +318,33 @@ function nativeProviderExtensionSource(providerId: string): string {
 		'    stream: () => { throw new Error("fixture providers never stream"); },',
 		'    streamSimple: () => { throw new Error("fixture providers never stream"); },',
 		"  });",
+		"}",
+		"",
+	].join("\n");
+}
+
+/** A user extension that registers an ordinary named provider, for cross-source cancellation. */
+function namedProviderExtensionSource(providerId: string): string {
+	const config = {
+		name: `${providerId} name`,
+		api: "openai-completions",
+		baseUrl: `https://${providerId}.invalid/v1`,
+		apiKey: "fixture-key",
+		models: [
+			{
+				id: `${providerId}-model`,
+				name: `${providerId} model`,
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 8192,
+				maxTokens: 1024,
+			},
+		],
+	};
+	return [
+		"export default function (pi) {",
+		`  pi.registerProvider(${JSON.stringify(providerId)}, ${JSON.stringify(config)});`,
 		"}",
 		"",
 	].join("\n");
@@ -798,6 +826,83 @@ test("a later half cancels an earlier half's provider as one chat loader would",
 			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("shared-provider");
 			expect(generation.extensionProviderIds.has("shared-provider")).toBe(false);
 		} finally {
+			stop();
+		}
+	});
+});
+
+test("an installed half's unregisterProvider cancels a user extension's queued provider at boot", async () => {
+	await inAgentDir(async ({ root, extensionsDir }) => {
+		writeFileSync(
+			join(extensionsDir, "named-provider.ts"),
+			namedProviderExtensionSource("shared-cancel"),
+		);
+		const source = writeInstalledHalf(root, "cancelling-ext", { cancel: ["shared-cancel"] });
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("shared-cancel");
+			expect(generation.runtime.getRegisteredProviderIds()).toContain("cancelling-ext");
+			expect(generation.extensionProviderIds.has("shared-cancel")).toBe(false);
+		} finally {
+			stop();
+		}
+	});
+});
+
+test("a pass with no new installed half loads no factory", async () => {
+	const started: string[] = [];
+	await inAgentDir(async ({ root }) => {
+		const source = writeInstalledHalf(root, "installed-ext");
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { stop } = installedExtensionsFor(root, [source]);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			installedHalfHooks.__thinkrailInstalledHalfStarted = (name) => started.push(name);
+			expect(await refreshInstalledExtensionProviders()).toBe(false);
+			expect(started).toEqual([]);
+		} finally {
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			stop();
+		}
+	});
+});
+
+test("a pass whose source is rewired mid-load applies nothing", async () => {
+	let openGate = () => {};
+	let entered = () => {};
+	await inAgentDir(async ({ root }) => {
+		configureInstalledExtensionHalves(installedExtensionHalves);
+		const { dataDir, stop } = installedExtensionsFor(root);
+		try {
+			await installedExtensions()?.reconcile();
+			const generation = await preparedGeneration();
+			activatePiRuntimeGeneration(generation);
+			const source = writeInstalledHalf(root, "late-ext", { gate: true });
+			const started = new Promise<void>((resolve) => {
+				entered = resolve;
+			});
+			installedHalfHooks.__thinkrailInstalledHalfStarted = () => entered();
+			installedHalfHooks.__thinkrailInstalledHalfGates = {
+				"late-ext": new Promise<void>((resolve) => {
+					openGate = resolve;
+				}),
+			};
+			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [source] }));
+			await installedExtensions()?.reconcile();
+			const refreshing = refreshInstalledExtensionProviders();
+			await started;
+			resetInstalledExtensionHalves();
+			openGate();
+			expect(await refreshing).toBe(false);
+			expect(generation.runtime.getRegisteredProviderIds()).not.toContain("late-ext");
+		} finally {
+			delete installedHalfHooks.__thinkrailInstalledHalfStarted;
+			delete installedHalfHooks.__thinkrailInstalledHalfGates;
 			stop();
 		}
 	});
