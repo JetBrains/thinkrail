@@ -1030,8 +1030,9 @@ const handlers: WsHandlers = {
 			};
 			assertNotWorking();
 			if (activityAdvanced()) return current;
+			let questions: Workspace["settledQuestions"];
 			if (isSessionStateInitialized()) {
-				const read = await markWorkspaceRead(sessionStateWorkspace(current), {
+				const confirmed = await markWorkspaceRead(sessionStateWorkspace(current), {
 					observedUnread: params.observedUnread ?? {},
 					observedQuestions: params.observedQuestions ?? {},
 					shouldCommit: () => {
@@ -1039,11 +1040,12 @@ const handlers: WsHandlers = {
 						return !activityAdvanced();
 					},
 				});
-				if (read === null) return getWorkspace(params.id);
+				if (confirmed === null) return getWorkspace(params.id);
+				questions = confirmed;
 			}
 			assertNotWorking();
 			if (activityAdvanced()) return getWorkspace(params.id);
-			return settleWorkspace(params.id);
+			return settleWorkspace(params.id, questions);
 		});
 	},
 	"workspace.unsettle": (params) =>

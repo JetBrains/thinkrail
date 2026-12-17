@@ -415,7 +415,8 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   index refreshes too, which is why the sha, not the event, is the signal), with `seedWorkspaceHead(id)`
   observing HEAD **whenever a worktree watcher starts**: the first observation in a host lifetime seeds,
   while watcher recreation compares against the retained baseline and counts work performed while the
-  watcher was absent. `settleWorkspace(id)` / `unsettleWorkspace(id)` — set `"settled"` / `"active"` with `settledAt`,
+  watcher was absent. `settleWorkspace(id, questions?)` / `unsettleWorkspace(id)` — set `"settled"` / `"active"` with `settledAt`,
+  retaining `settledQuestions` only for the lifetime of that specific manual settlement,
   **throw on `kind: "default"`** (the project folder is never shelved); `clearWorkspaceSettledOverride(id)` —
   drops only a `"settled"` override with its `settledAt`, leaving `lastActiveAt` and `"active"` pins untouched
   (no-op for unknown ids); `setWorkspaceReview(id, review |

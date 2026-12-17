@@ -405,7 +405,7 @@ export const CHAT_HANDOFF_SUMMARY_MAX_LENGTH = 4000;
 
 export interface WorkspaceSettleObservations {
 	observedUnread: Record<string, string>;
-	observedQuestions: Record<string, { runId: string | null; interactionId: string }>;
+	observedQuestions: NonNullable<Workspace["settledQuestions"]>;
 }
 
 export interface WorkspaceRemoved {

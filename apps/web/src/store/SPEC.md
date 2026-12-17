@@ -155,9 +155,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   when clicked, so even a replay can acknowledge or park only observed items, while
   keeping this check above `settledOverride` ensures persisted v147 settled+unread rows never vanish silently
   after an upgrade), or the Default workspace, is live;
-  `settledOverride: "settled"` settles (outranking paused unanswered questions — manual settle parks open
-  questions, and `selectProjectNeedsAttention` / `selectProjectIsRunning` skip manually-settled non-working
-  read workspaces when loaded so open questions stay quiet on collapsed rollups); any remaining
+  `settledOverride: "settled"` outranks only the exact questions in `settledQuestions`. Partition and
+  collapsed rollups share this check so a newly recognized disk question stays visible even when no
+  running event cleared the override. Any remaining
   `selectWorkspaceNeedsAttention` row stays live (so idle and merged/closed-PR automatic settling never hide
   unseen results or unanswered questions); below v148 (`workspaceSettleAttentionSupported: false`),
   `selectWorkspaceSettleBlocked` falls back to `selectWorkspaceIsRunning || selectWorkspaceNeedsAttention`

@@ -2123,11 +2123,11 @@ export function markWorkspaceRead(workspace: SessionStateWorkspace): Promise<Ses
 export function markWorkspaceRead(
 	workspace: SessionStateWorkspace,
 	guard: WorkspaceReadGuard,
-): Promise<SessionStateRecord[] | null>;
+): Promise<WorkspaceSettleObservations["observedQuestions"] | null>;
 export async function markWorkspaceRead(
 	workspace: SessionStateWorkspace,
 	guard?: WorkspaceReadGuard,
-): Promise<SessionStateRecord[] | null> {
+): Promise<SessionStateRecord[] | WorkspaceSettleObservations["observedQuestions"] | null> {
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
 	if (guard) {
@@ -2144,7 +2144,19 @@ export async function markWorkspaceRead(
 			? [{ source, completionId: state.completion.completionId }]
 			: [];
 	});
-	if (unread.length === 0) return [];
+	const questions: WorkspaceSettleObservations["observedQuestions"] = {};
+	if (guard) {
+		for (const {
+			record: { sessionId, state },
+		} of sources) {
+			if (state.needsInput?.kind === "tool-response")
+				questions[sessionId] = {
+					runId: state.runId,
+					interactionId: state.needsInput.interactionId,
+				};
+		}
+	}
+	if (unread.length === 0) return guard ? questions : [];
 	const currentReceipts = initializedReceipts();
 	const handledCompletionBySession = { ...currentReceipts.handledCompletionBySession };
 	for (const { source, completionId } of unread) {
@@ -2153,7 +2165,8 @@ export async function markWorkspaceRead(
 	const nextReceipts: SessionReceipts = { ...currentReceipts, handledCompletionBySession };
 	saveSessionReceipts(nextReceipts);
 	sessionReceipts = nextReceipts;
-	return unread.map(({ source }) => source.publish());
+	const records = unread.map(({ source }) => source.publish());
+	return guard ? questions : records;
 }
 
 export async function initializeSessionStates(

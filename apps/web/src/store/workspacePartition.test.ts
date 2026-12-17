@@ -170,7 +170,11 @@ describe("selectWorkspaceSettledReason", () => {
 
 	test("manual settle overrides unread completions and unanswered questions, while auto-settle stays blocked", () => {
 		const idle = { lastActiveAt: NOW - 30 * DAY };
-		const parked = { ...idle, settledOverride: "settled" as const };
+		const parked = {
+			...idle,
+			settledOverride: "settled" as const,
+			settledQuestions: { s1: { runId: null, interactionId: "tool:q1" } },
+		};
 		const needsInput = {
 			interactionId: "tool:q1",
 			kind: "tool-response" as const,
@@ -259,7 +263,10 @@ describe("selectWorkspaceSettledReason", () => {
 			toolCallId: "q1",
 			blocksTurn: true as const,
 		};
-		const settledQuestion = ws("settled-q", { settledOverride: "settled" });
+		const settledQuestion = ws("settled-q", {
+			settledOverride: "settled",
+			settledQuestions: { s1: { runId: null, interactionId: needsInput.interactionId } },
+		});
 		const liveQuestion = ws("live-q");
 		const quietState = {
 			workspaceSettlingSupported: true,
@@ -269,6 +276,28 @@ describe("selectWorkspaceSettledReason", () => {
 		};
 		expect(selectProjectNeedsAttention(quietState, "p1")).toBe(false);
 		expect(selectProjectIsRunning(quietState, "p1")).toBe(false);
+
+		for (const settledQuestions of [
+			{},
+			{ s2: { runId: null, interactionId: "tool:q1" } },
+			{ s1: { runId: "prior", interactionId: "tool:q1" } },
+			{ s1: { runId: null, interactionId: "tool:other" } },
+		]) {
+			const row = ws("settled-q", { settledOverride: "settled", settledQuestions });
+			const visible = { ...base, ...quietState, workspaces: { p1: [row] } };
+			expect(selectWorkspaceSettledReason(visible, row, NOW)).toBeNull();
+			expect(selectProjectNeedsAttention(visible, "p1")).toBe(true);
+			expect(selectProjectIsRunning(visible, "p1")).toBe(true);
+		}
+		const discovered = ws("settled-q", { settledOverride: "settled" });
+		const disk = {
+			...base,
+			workspaces: { p1: [discovered] },
+			sessionStateByWorkspace: session("settled-q", { execution: "idle", needsInput }),
+		};
+		expect(selectWorkspaceSettledReason(disk, discovered, NOW)).toBeNull();
+		expect(selectProjectNeedsAttention(disk, "p1")).toBe(true);
+		expect(selectProjectIsRunning(disk, "p1")).toBe(false);
 
 		const pre148State = { ...quietState, workspaceSettleAttentionSupported: false };
 		expect(selectProjectNeedsAttention(pre148State, "p1")).toBe(true);

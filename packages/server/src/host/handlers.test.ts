@@ -771,10 +771,14 @@ test("workspace.removeSettled refuses a workspace with a disk-only unanswered qu
 	};
 	const settled = (await handleRequest(
 		"workspace.settle",
-		{ ...click, observedQuestions },
+		{
+			...click,
+			observedQuestions: { ...observedQuestions, stale: { runId: null, interactionId: "stale" } },
+		},
 		CTX,
 	)) as Workspace;
 	expect(settled.settledOverride).toBe("settled");
+	expect(getWorkspace(ws.id).settledQuestions).toEqual(observedQuestions);
 	expect(await observedUnread(ws.id)).toEqual({});
 
 	expect(

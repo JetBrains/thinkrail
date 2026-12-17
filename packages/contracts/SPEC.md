@@ -532,7 +532,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
   the response is the updated record and the `workspace.updated` push converges every client);
   **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
-  contract: `workspace.settle { id, observedUnread?, observedQuestions? }` rejects active work
+  contract: the optional `Workspace.settledQuestions` records only host-confirmed session → run and
+  interaction identities for the current manual override. Missing identities never suppress questions.
+  `workspace.settle { id, observedUnread?, observedQuestions? }` rejects active work
   (`isSessionActivelyWorking`). `WorkspaceSettleObservations` snapshots each unread completion id and
   each question's run and interaction ids by session at click time. Missing maps mean nothing observed.
   If any current unread result or question is missing or differs, republish the unseen records and

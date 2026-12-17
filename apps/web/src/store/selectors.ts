@@ -558,7 +558,7 @@ export function selectWorkspaceSettledReason(
 	if (selectWorkspaceSettleBlocked(state, workspace.id)) {
 		return null;
 	}
-	if (selectWorkspaceHasUnread(state, workspace.id)) {
+	if (hasUnparkedAttention(state, workspace)) {
 		return null;
 	}
 	if (workspace.settledOverride === "settled") {
@@ -668,9 +668,16 @@ export function selectWorkspaceSettleObservations(
 	return observed;
 }
 
-function selectWorkspaceHasUnread(state: SessionStateProjection, workspaceId: string): boolean {
-	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
-		(record) => record.state.completionUnread,
+function hasUnparkedAttention(state: SessionStateProjection, workspace: Workspace): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspace.id] ?? {}).some(
+		({ sessionId, state: session }) => {
+			if (session.completionUnread) return true;
+			if (!session.needsInput) return false;
+			const parked = workspace.settledQuestions?.[sessionId];
+			return (
+				parked?.interactionId !== session.needsInput.interactionId || parked.runId !== session.runId
+			);
+		},
 	);
 }
 
@@ -808,7 +815,7 @@ function settledQuietWorkspaceIds(
 			!isDefaultWorkspace(workspace) &&
 			!isChatWorkspace(workspace) &&
 			!selectWorkspaceSettleBlocked(state, workspace.id) &&
-			!selectWorkspaceHasUnread(state, workspace.id)
+			!hasUnparkedAttention(state, workspace)
 		) {
 			quiet ??= new Set();
 			quiet.add(workspace.id);

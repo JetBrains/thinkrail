@@ -1130,7 +1130,8 @@ enabled/confirmed choice before entering analytics attribution.
   from the click, so a reconnect or incomplete snapshot cannot hide unseen work. Otherwise it
   calls `markWorkspaceRead` when session state is initialized (failing the request before saving an override
   if receipting fails, so a hidden `"settled"` override can never sit behind an unread result) and then
-  persists `settleWorkspace(id)` so `completionUnread: false` lands before `settledOverride: "settled"`;
+  persists the manual override with only the questions present at successful host discovery, never extra
+  client observations. `completionUnread: false` lands before `settledOverride: "settled"`;
   `workspace.unsettle` pins active under `withChangeLock`; `workspace.markUnread` acquires `withChangeLock`
   up front before reading the workspace, changing the receipt, and calling `clearWorkspaceSettledOverride` in
   the same locked turn so no delayed reply can reapply a stale unread state; settling never touches disk.
