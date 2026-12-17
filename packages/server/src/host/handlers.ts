@@ -1588,18 +1588,8 @@ const handlers: WsHandlers = {
 			followUpSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
-	"session.clearQueue": (p) => {
-		const cleared = clearQueueSession(p.sessionId, p.requireTextOnly);
-		runObservation.clearQueue(p.sessionId);
-		return cleared;
-	},
-	"session.removeQueued": async (p) => {
-		const result = await removeQueuedSession(p.sessionId, p.kind, p.index);
-		if (result.queue.steering.length === 0 && result.queue.followUp.length === 0) {
-			runObservation.clearQueue(p.sessionId);
-		}
-		return result;
-	},
+	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
+	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
 	"session.abort": async (p) => {
 		const stopping = abortSession(p.sessionId, p.restoreQueue);
 		if (p.restoreQueue) runObservation.clearQueue(p.sessionId);

@@ -152,12 +152,16 @@ test.each([
 	"forward remove",
 	"forward keep",
 	"forward clear custom",
+	"forward custom remove last",
+	"fix remove last",
+	"fix clear last",
 ])("staged input keeps its original grant and receiving cycle: %s", async (scenario) => {
 	const extensions = join(directory, "pi", "extensions");
 	const hold = join(directory, "hold");
 	const started = join(directory, "started");
 	const forward = scenario.startsWith("forward ");
-	const custom = scenario === "custom pre-grant" || forward;
+	const editFix = scenario.startsWith("fix ") && scenario.endsWith("last");
+	const custom = scenario === "custom pre-grant" || forward || editFix;
 	const preparing = join(directory, "preparing");
 	const admitted = join(directory, "admitted");
 	mkdirSync(extensions, { recursive: true });
@@ -172,6 +176,7 @@ test.each([
 				writeFileSync(${JSON.stringify(admitted)}, "");
 			}});
 			pi.on("before_agent_start", async () => {
+				if (${editFix} && existsSync(${JSON.stringify(started)})) writeFileSync(${JSON.stringify(admitted)}, "");
 				while (existsSync(${JSON.stringify(preparing)})) await new Promise(resolve=>setTimeout(resolve,5));
 				if (${custom} && existsSync(${JSON.stringify(started)})) await new Promise(resolve=>setTimeout(resolve,50));
 			});
@@ -190,30 +195,37 @@ test.each([
 	try {
 		while (!existsSync(started)) await Bun.sleep(5);
 		if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
+		if (forward || editFix) writeFileSync(preparing, "");
 		if (forward) {
-			writeFileSync(preparing, "");
 			await handleRequest("session.steer", { sessionId, text: `/${scenario}` }, context);
-		} else if (scenario === "fix pre-grant") await requestFix(sessionId, context);
+		} else if (scenario === "fix pre-grant" || editFix) await requestFix(sessionId, context);
 		else await handleRequest("session.steer", { sessionId, text: "private input" }, context);
 		if (scenario === "withdrawn") await handleRequest("session.clearQueue", { sessionId }, context);
 		if (scenario.endsWith("regrant")) setAdditionalAnalyticsEnabled(false);
 		if (!stable) setAdditionalAnalyticsEnabled(true);
-		if (forward) {
+		if (forward || editFix) {
 			rmSync(hold);
 			while (
 				!existsSync(admitted) ||
-				(!scenario.includes("custom") && !getSessionState(sessionId).queuedCount)
+				(!editFix && !scenario.includes("custom") && !getSessionState(sessionId).queuedCount)
 			)
 				await Bun.sleep(5);
 			if (scenario === "forward clear custom")
 				await handleRequest("session.clearQueue", { sessionId }, context);
-			if (scenario === "forward remove" || scenario === "forward keep") {
+			if (
+				scenario === "forward remove" ||
+				scenario === "forward keep" ||
+				scenario.endsWith("last")
+			) {
 				await handleRequest("session.followUp", { sessionId, text: "private input" }, context);
-				await handleRequest(
-					"session.removeQueued",
-					{ sessionId, kind: "followUp", index: scenario === "forward keep" ? 1 : 0 },
-					context,
-				);
+				if (scenario === "fix clear last")
+					await handleRequest("session.clearQueue", { sessionId }, context);
+				else
+					await handleRequest(
+						"session.removeQueued",
+						{ sessionId, kind: "followUp", index: scenario === "forward keep" ? 1 : 0 },
+						context,
+					);
 			}
 		}
 	} finally {
@@ -225,12 +237,15 @@ test.each([
 		await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
 	while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
 	expect(provider.state.callCount).toBe(
-		forward && scenario !== "forward steer" && scenario !== "forward clear custom" ? 3 : 2,
+		(forward || editFix) && scenario !== "forward steer" && scenario !== "forward clear custom"
+			? 3
+			: 2,
 	);
 	await shutdownAnalytics();
 	const runs = events.filter((event) => event.event.startsWith("agent_run_"));
 	if (stable)
 		expect(runs.map((e) => e.properties.origin)).toEqual(["internal", "internal", "user", "user"]);
+	else if (scenario.endsWith("last")) expect(runs).toEqual([]);
 	else if (scenario === "forward clear custom")
 		expect(runs.map((e) => e.properties.origin)).toEqual(["unknown", "unknown"]);
 	else if (scenario === "withdrawn" || scenario === "forward remove")

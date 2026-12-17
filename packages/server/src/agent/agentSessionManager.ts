@@ -3117,7 +3117,7 @@ function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
 
 function dropHostMessage(entry: Entry, message: PendingHostMessage): void {
 	forgetHostMessage(entry, message);
-	message.observation?.finish(false);
+	message.stageInput?.().finish(false);
 	message.handoff?.reject(new Error("The queued host message was cancelled before delivery"));
 	message.onDropped?.();
 }
@@ -3155,6 +3155,7 @@ function queueStateOf(entry: Entry): SessionQueueState {
 export function clearQueueSession(sessionId: string, requireTextOnly = false): SessionQueueContent {
 	const entry = mustGetEntry(sessionId);
 	const drained = drainEntryQueue(entry, requireTextOnly);
+	for (const stage of drained.stages.values()) stage().finish(false);
 	for (const message of drained.hostMessages) requeueHostMessage(entry, message);
 	return drained.content;
 }

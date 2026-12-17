@@ -287,7 +287,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   settlement, detach from the ending cycle immediately. Drop or rejection discards their intent. The host binds the original
   grant and origin only at Pi claim, never by reading consent anew at delivery. A native keeper can
   start a later cycle after an Interrupt timeout or handled replacement. Restaging uses that message's
-  original grant, not the edit's, and removal discards only the removed message's intent. If a custom turn is still
+  original grant, not the edit's. An edit discards only withdrawn intents: empty composer lanes say
+  nothing about hidden custom messages. Even clearing the composer queue can retain host messages;
+  only Stop clears all queued origins. If a custom turn is still
   in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
   receiving `agent_start` or queue removal. Input hooks can launch a turn and return `handled` before
   claim. Scope preparation independently of admission, including early dialog preparation and native
