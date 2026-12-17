@@ -2629,11 +2629,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   serves typing and mirroring: the slot that owns an insertion (the active slot it grows, or the
   group-mate a mirror writes) covers exactly the inserted text, and every other empty slot at that point
   keeps its template order around it, earlier ones before the text and later ones after, so no range
-  inverts. *Superseded:* a mirror into an empty group-mate mapped it like an outside insertion, so its
+  inverts. The chat opts in through its edit lists and `onEdit`; the workspace textarea keeps the original
+  mapping and send order (`prompt/SPEC.md`). *Superseded:* a mirror into an empty group-mate mapped it like an outside insertion, so its
   start moved past the copy while its end stayed (`[23,17]`); the send then spliced the copy in again
   (`Name Widget then WidgetWidgetWidget again.`), and typing over the backwards selection sent `GWidget`
   (independent review, 2026-12).
-  It re-tracks every slot via `shiftSlots`, and flags the slot the edit landed in
+  It re-tracks every slot via `applyTemplateSlotEdit`, and flags the slot the edit landed in
   `filled: true` **and** `edited: true`; an edit that consumes the **entire** prior value (a
   select-all-and-type/delete) ends the session instead of re-tracking a now-meaningless collapsed range
   set. On send, `submit()` runs the same group-mirroring pass over **every user-edited slot**, not just

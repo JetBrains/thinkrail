@@ -124,7 +124,21 @@ export function shiftSlots(
 	editStart: number,
 	removedLen: number,
 	insertedLen: number,
-	owner = -1,
+): TemplateSlot[] {
+	const editEnd = editStart + removedLen;
+	return slots.map((slot) => ({
+		...slot,
+		start: mapOffset(slot.start, editStart, editEnd, insertedLen, true),
+		end: mapOffset(slot.end, editStart, editEnd, insertedLen, false),
+	}));
+}
+
+function shiftAround(
+	slots: TemplateSlot[],
+	editStart: number,
+	removedLen: number,
+	insertedLen: number,
+	owner: number,
 ): TemplateSlot[] {
 	const editEnd = editStart + removedLen;
 	return slots.map((slot, index) => {
@@ -157,9 +171,10 @@ export function mirrorSlotGroup(
 		if (nextValue.slice(sib.start, sib.end) === text) continue;
 		onEdit?.(sib.start, sib.end, nextSlots[sourceIdx]);
 		nextValue = nextValue.slice(0, sib.start) + text + nextValue.slice(sib.end);
-		nextSlots = shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length, i).map(
-			(s, si) => (si === i ? { ...s, filled: true } : s),
-		);
+		const shifted = onEdit
+			? shiftAround(nextSlots, sib.start, sib.end - sib.start, text.length, i)
+			: shiftSlots(nextSlots, sib.start, sib.end - sib.start, text.length);
+		nextSlots = shifted.map((s, si) => (si === i ? { ...s, filled: true } : s));
 	}
 	return { value: nextValue, slots: nextSlots };
 }
@@ -291,7 +306,10 @@ function editSlots(
 	const end = start + removed;
 	const growing = typing && removed === 0 && inserted > 0 && slots[activeIndex]?.end === start;
 	const owner = growing ? activeIndex : -1;
-	return shiftSlots(slots, start, removed, inserted, explicit ? owner : -1).map((slot, index) => {
+	const shifted = explicit
+		? shiftAround(slots, start, removed, inserted, owner)
+		: shiftSlots(slots, start, removed, inserted);
+	return shifted.map((slot, index) => {
 		if (index === owner) return { ...slot, end: start + inserted, filled: true, edited: true };
 		const original = slots[index];
 		return original && touches(original, start, end)
@@ -358,13 +376,14 @@ export function finalizeTemplateSlotSession(
 	},
 ): string {
 	if (!session) return value;
-	const left = leaveActiveSlot(value, session, options?.onEdit);
-	const mirrored = mirrorAllGroups(left.value, left.slots, options?.onEdit);
+	const onEdit = options?.onEdit;
+	const left = onEdit ? leaveActiveSlot(value, session, onEdit) : { value, slots: session.slots };
+	const mirrored = mirrorAllGroups(left.value, left.slots, onEdit);
 	return stripUntouchedSlots(
 		mirrored.value,
 		mirrored.slots,
 		options?.preserveSpacing,
-		options?.onEdit,
+		onEdit,
 		options?.joinable,
 	);
 }

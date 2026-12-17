@@ -681,6 +681,7 @@ test("with explicit edits, an insertion that lands on an empty slot without grow
 function drive(template: string, hint = "", caret = false) {
 	const begun = beginTemplateSlotSession(parseTemplateSlots(template, hint));
 	if (!begun.session) throw new Error("no session");
+	const onEdit = caret ? undefined : () => {};
 	let value = begun.value;
 	let session: TemplateSlotSessionState = begun.session;
 	let selection = begun.selection;
@@ -714,7 +715,7 @@ function drive(template: string, hint = "", caret = false) {
 		},
 		tab(direction: 1 | -1 = 1) {
 			const left = session.slots[session.activeIndex];
-			const stepped = stepTemplateSlotSession(value, session, direction);
+			const stepped = stepTemplateSlotSession(value, session, direction, onEdit);
 			if (!stepped.session) throw new Error("the session ended");
 			[value, session, selection] = [stepped.value, stepped.session, stepped.selection];
 			settle();
@@ -729,7 +730,10 @@ function drive(template: string, hint = "", caret = false) {
 		},
 		texts: () => session.slots.map(({ start, end }) => value.slice(start, end)),
 		selected: () => value.slice(selection.start, selection.end),
-		send: () => finalizeTemplateSlotSession(value, session, { preserveSpacing: !caret }),
+		send: () =>
+			onEdit
+				? finalizeTemplateSlotSession(value, session, { preserveSpacing: true, onEdit })
+				: finalizeTemplateSlotSession(value, session),
 	};
 }
 
@@ -847,38 +851,19 @@ test("a mirrored copy deleted and refilled is the chosen value for both copies",
 	expect(draft.send()).toBe("Name Doohickey then Doohickey again.");
 });
 
-test("the caret form mirrors into an empty group-mate exactly and never inverts an empty neighbour", () => {
-	const mirrored = drive(`\${1:-x} then \${1:-}`, "", true);
-	mirrored.type("W");
-	mirrored.tab();
-	expect(mirrored.value).toBe("W then W");
-	expect(mirrored.send()).toBe("W then W");
-	const adjacent = drive(`\${1:-}\${2:-} end`, "", true);
-	adjacent.type("x");
-	adjacent.tab();
-	expect(adjacent.selected()).toBe("");
-});
-
-test("shiftSlots gives its owner the replacement and keeps empty slots at the insertion point in template order", () => {
-	const slots = [
-		gslot(0, 2, 0, true),
-		gslot(2, 2, 1, true),
-		gslot(2, 2, 0, true),
-		gslot(2, 2, 2, true),
-		gslot(2, 5, 3, true),
-	];
-	expect(shiftSlots(slots, 2, 0, 3, 2).map(({ start, end }) => [start, end])).toEqual([
-		[0, 2],
-		[2, 2],
-		[2, 5],
-		[5, 5],
-		[5, 8],
-	]);
-	expect(shiftSlots(slots, 2, 0, 3).map(({ start, end }) => [start, end])).toEqual([
-		[0, 2],
-		[5, 5],
-		[5, 5],
-		[5, 5],
-		[5, 8],
-	]);
+test("a value typed over a mirrored copy is chat's send, while the workspace caret form still sends the earliest edited value", () => {
+	for (const [caret, sent] of [
+		[false, "Rename Gadget and update every Gadget reference."],
+		[true, "Rename Widget and update every Widget reference."],
+	] as const) {
+		const draft = drive("Rename $1 and update every $1 reference.", "[name]", caret);
+		draft.type("Widget");
+		draft.tab();
+		expect(draft.selected()).toBe("Widget");
+		draft.type("Gadget");
+		expect(draft.value).toBe("Rename Widget and update every Gadget reference.");
+		expect(draft.send()).toBe(sent);
+		draft.tab();
+		expect(draft.send()).toBe("Rename Gadget and update every Gadget reference.");
+	}
 });
