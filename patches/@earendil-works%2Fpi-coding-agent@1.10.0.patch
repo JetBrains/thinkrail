@@ -1,17 +1,18 @@
 diff --git a/dist/core/agent-session.d.ts b/dist/core/agent-session.d.ts
-index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..04c930f405ab68d309ac1037da511ff56168beb3 100644
+index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..e424744c68334c773c3e9a34b18f1849cfd6d847 100644
 --- a/dist/core/agent-session.d.ts
 +++ b/dist/core/agent-session.d.ts
-@@ -177,6 +177,8 @@ export type QueuedInputDisposition = "handled" | "queued";
+@@ -177,6 +177,9 @@ export type QueuedInputDisposition = "handled" | "queued";
  export type PromptDisposition = QueuedInputDisposition | "started";
  /** Options for AgentSession.prompt() */
  export interface PromptOptions {
++    onQueueInput?: AgentSession["onQueueInput"];
 +    preparedInput?: boolean;
 +    claimInput?: (text: string, images?: ImageContent[], command?: boolean) => boolean;
      /** Whether to dispatch extension commands and expand skill commands and prompt templates (default: true) */
      expandPromptTemplates?: boolean;
      /** Image attachments */
-@@ -232,6 +234,8 @@ export interface TreeNavigationTarget {
+@@ -232,6 +235,8 @@ export interface TreeNavigationTarget {
   */
  export declare function resolveTreeNavigationTarget(entry: SessionEntry): TreeNavigationTarget;
  export declare class AgentSession {
@@ -20,7 +21,7 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..04c930f405ab68d309ac1037da511ff5
      readonly agent: Agent;
      readonly sessionManager: SessionManager;
      readonly settingsManager: SettingsManager;
-@@ -611,6 +615,7 @@ export declare class AgentSession {
+@@ -611,6 +616,7 @@ export declare class AgentSession {
       * Emits errors via extension runner if file read fails.
       */
      private _expandSkillCommand;
@@ -28,8 +29,24 @@ index 3aac910d8fe66bbd109ceaa36f726129bc0a0a31..04c930f405ab68d309ac1037da511ff5
      private _queueUserInput;
      /**
       * Queue a steering message while the agent is running.
+@@ -622,6 +628,7 @@ export declare class AgentSession {
+      * @throws Error if text is an extension command
+      */
+     steer(text: string, images?: ImageContent[], options?: {
++        onQueueInput?: AgentSession["onQueueInput"];
+         source?: InputSource;
+     }): Promise<QueuedInputDisposition>;
+     /**
+@@ -633,6 +640,7 @@ export declare class AgentSession {
+      * @throws Error if text is an extension command
+      */
+     followUp(text: string, images?: ImageContent[], options?: {
++        onQueueInput?: AgentSession["onQueueInput"];
+         source?: InputSource;
+     }): Promise<QueuedInputDisposition>;
+     /**
 diff --git a/dist/core/agent-session.js b/dist/core/agent-session.js
-index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e6af4b5ac 100644
+index 38d008107175bdd3b508b9972bd4117fc0434f2d..adabefd9036e66137d31e808051890487ddcca61 100644
 --- a/dist/core/agent-session.js
 +++ b/dist/core/agent-session.js
 @@ -135,6 +135,7 @@ export class AgentSession {
@@ -95,7 +112,7 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e
          await this._startRun({ messageType: "user", prompt: prepared.text, images: prepared.images }, () => preflightResult?.("started"));
      }
      /**
-@@ -1825,6 +1819,7 @@ export class AgentSession {
+@@ -1825,21 +1819,22 @@ export class AgentSession {
      }
      /** Queue an expanded prompt into the active run by its streamingBehavior; throws without one. */
      async _queuePrompt(text, images, options) {
@@ -103,7 +120,16 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e
          if (!options?.streamingBehavior) {
              throw new Error("Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message.");
          }
-@@ -1839,7 +1834,7 @@ export class AgentSession {
+         if (options.streamingBehavior === "followUp") {
+-            await this._queueFollowUp(text, images);
++            await this._queueFollowUp(text, images, options.onQueueInput);
+         }
+         else {
+-            await this._queueSteer(text, images);
++            await this._queueSteer(text, images, options.onQueueInput);
+         }
+         options.preflightResult?.("queued");
+     }
      /**
       * Try to execute an extension command. Returns true if command was found and executed.
       */
@@ -120,22 +146,54 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e
          try {
              await command.handler(args, ctx);
              return true;
-@@ -1893,6 +1889,10 @@ export class AgentSession {
+@@ -1893,7 +1889,11 @@ export class AgentSession {
              return text; // Return original on error
          }
      }
+-    async _queueUserInput(text, images, behavior, source) {
 +    async prepareQueuedInput(text, images) {
 +        if (text.startsWith("/")) this._throwIfExtensionCommand(text);
 +        return this._preparePrompt(text, { images });
 +    }
-     async _queueUserInput(text, images, behavior, source) {
++    async _queueUserInput(text, images, behavior, source, onQueueInput) {
          if (text.startsWith("/")) {
              this._throwIfExtensionCommand(text);
-@@ -1937,6 +1937,7 @@ export class AgentSession {
+         }
+@@ -1903,10 +1903,10 @@ export class AgentSession {
+         let expandedText = this._expandSkillCommand(processedInput.text);
+         expandedText = expandPromptTemplate(expandedText, [...this.promptTemplates]);
+         if (behavior === "steer") {
+-            await this._queueSteer(expandedText, processedInput.images);
++            await this._queueSteer(expandedText, processedInput.images, onQueueInput);
+         }
+         else {
+-            await this._queueFollowUp(expandedText, processedInput.images);
++            await this._queueFollowUp(expandedText, processedInput.images, onQueueInput);
+         }
+         return "queued";
+     }
+@@ -1920,7 +1920,7 @@ export class AgentSession {
+      * @throws Error if text is an extension command
+      */
+     async steer(text, images, options) {
+-        return this._queueUserInput(text, images, "steer", options?.source ?? "interactive");
++        return this._queueUserInput(text, images, "steer", options?.source ?? "interactive", options?.onQueueInput);
+     }
+     /**
+      * Queue a follow-up message to be processed after the agent finishes.
+@@ -1931,12 +1931,13 @@ export class AgentSession {
+      * @throws Error if text is an extension command
+      */
+     async followUp(text, images, options) {
+-        return this._queueUserInput(text, images, "followUp", options?.source ?? "interactive");
++        return this._queueUserInput(text, images, "followUp", options?.source ?? "interactive", options?.onQueueInput);
+     }
+     /**
       * Internal: Queue a steering message (already expanded, no extension command check).
       */
-     async _queueSteer(text, images) {
-+        this.onQueueInput?.("steering", text, images);
+-    async _queueSteer(text, images) {
++    async _queueSteer(text, images, onQueueInput = this.onQueueInput) {
++        onQueueInput?.("steering", text, images);
          this._steeringMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];
@@ -149,8 +207,9 @@ index 38d008107175bdd3b508b9972bd4117fc0434f2d..ad369169b21a8d75b45d7047fc37e52e
      /**
       * Internal: Queue a follow-up message (already expanded, no extension command check).
       */
-     async _queueFollowUp(text, images) {
-+        this.onQueueInput?.("followUp", text, images);
+-    async _queueFollowUp(text, images) {
++    async _queueFollowUp(text, images, onQueueInput = this.onQueueInput) {
++        onQueueInput?.("followUp", text, images);
          this._followUpMessages.push(text);
          this._emitQueueUpdate();
          const content = [{ type: "text", text }];

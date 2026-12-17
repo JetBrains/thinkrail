@@ -181,6 +181,7 @@ import {
 const log = logger("agent");
 
 interface TrackedQueuedMessage {
+	stageInput?: StageInput | undefined;
 	id: number;
 	text: string;
 	images?: ImageContent[];
@@ -196,6 +197,7 @@ export type StageInput = () => {
 type SendOptions = { stage?: StageInput | undefined };
 
 interface SettlementInput {
+	stageInput?: StageInput | undefined;
 	interrupt?: true;
 	observation?: ReturnType<StageInput>;
 	stage: "raw" | "preparing" | "prepared" | "rejected";
@@ -744,8 +746,8 @@ export function nudgeSession(
 	if (entry.session.isStreaming || entry.nudgePromptPending) {
 		return {
 			disposition: "queued",
-			send: async () => {
-				await queueNativeInput(entry, "followUp", text, images);
+			send: async (stage) => {
+				await queueNativeInput(entry, "followUp", text, images, stage);
 			},
 		};
 	}
@@ -1436,13 +1438,7 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
-	session.onQueueInput = (kind, text, images) => {
-		entry.queuedMessages[kind].push({
-			id: entry.nextQueuedMessageId++,
-			text,
-			...(images?.length ? { images: [...images] } : {}),
-		});
-	};
+	session.onQueueInput = trackQueueInput(entry);
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
 		if (canUseSessionResources(sessionId, workspaceId))
@@ -2582,6 +2578,20 @@ export async function respondToTool(
 	}
 }
 
+function trackQueueInput(
+	entry: Entry,
+	stageInput?: StageInput,
+): NonNullable<AgentSession["onQueueInput"]> {
+	return (kind, text, images) => {
+		entry.queuedMessages[kind].push({
+			id: entry.nextQueuedMessageId++,
+			text,
+			stageInput,
+			...(images?.length ? { images: [...images] } : {}),
+		});
+	};
+}
+
 function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly string[]): void {
 	const current = entry.queuedMessages[kind];
 	if (texts.length >= current.length) {
@@ -2624,12 +2634,19 @@ function hasQueuedImages(entry: Entry): boolean {
 	);
 }
 
-function queueContentOf(entry: Entry): Record<QueueLane, QueuedMessageContent[]> {
+function queueContentOf(
+	entry: Entry,
+	stages: Map<QueuedMessageContent, StageInput>,
+): Record<QueueLane, QueuedMessageContent[]> {
 	synchronizeQueueFromSession(entry);
-	const project = (message: TrackedQueuedMessage): QueuedMessageContent => ({
-		text: message.text,
-		...(message.images && message.images.length > 0 ? { images: [...message.images] } : {}),
-	});
+	const project = (message: TrackedQueuedMessage): QueuedMessageContent => {
+		const content = {
+			text: message.text,
+			...(message.images?.length ? { images: [...message.images] } : {}),
+		};
+		if (message.stageInput) stages.set(content, message.stageInput);
+		return content;
+	};
 	return {
 		steering: entry.queuedMessages.steering.map(project),
 		followUp: entry.queuedMessages.followUp.map(project),
@@ -2682,7 +2699,7 @@ async function deferSettlementInput(
 		stage: dialog ? "preparing" : "raw",
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
-		...(onStage ? { observation: onStage() } : {}),
+		...(onStage ? { stageInput: onStage, observation: onStage() } : {}),
 	};
 	if (mode === "interrupt") {
 		clearInterrupt(entry);
@@ -2767,6 +2784,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			};
 			const submit = () =>
 				entry.session.prompt(content.text, {
+					onQueueInput: trackQueueInput(entry, next.stageInput),
 					...(content.images ? { images: [...content.images] } : {}),
 					claimInput: (text, images, command) => {
 						const position = entry.settlementInputs.indexOf(next);
@@ -2828,10 +2846,13 @@ async function queueNativeInput(
 	method: "steer" | "followUp",
 	text: string,
 	images: ImageContent[] | undefined,
+	stage?: StageInput,
 ) {
 	const release = admitPreflight(entry, true);
 	try {
-		return await entry.session[method](text, images);
+		return await entry.session[method](text, images, {
+			onQueueInput: trackQueueInput(entry, stage),
+		});
 	} finally {
 		release();
 	}
@@ -2841,8 +2862,9 @@ async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
+	stage?: StageInput,
 ): Promise<void> {
-	const disposition = await queueNativeInput(entry, "steer", text, images);
+	const disposition = await queueNativeInput(entry, "steer", text, images, stage);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
 	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
@@ -2867,10 +2889,10 @@ export async function promptSession(
 		return;
 	}
 	if (entry.session.isStreaming) {
-		await steerEntry(entry, text, images);
+		await steerEntry(entry, text, images, opts.stage);
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, true, opts.onPreflight);
+	await submitIdlePrompt(entry, text, images, true, opts.stage, opts.onPreflight);
 }
 
 async function submitIdlePrompt(
@@ -2878,11 +2900,13 @@ async function submitIdlePrompt(
 	text: string,
 	images: ImageContent[] | undefined,
 	answersDialogs: boolean,
+	stage?: StageInput,
 	onPreflight?: () => void,
 ): Promise<void> {
 	const release = admitPreflight(entry, true);
 	try {
 		await entry.session.prompt(text, {
+			onQueueInput: trackQueueInput(entry, stage),
 			...(images ? { images } : {}),
 			preflightResult: (disposition) => {
 				if (answersDialogs && disposition !== "handled")
@@ -2906,7 +2930,7 @@ export async function steerSession(
 	admitRun(entry);
 	if (settlingRun(entry) || entry.interruptPending)
 		return deferSettlementInput(entry, "steering", text, images, opts);
-	await steerEntry(entry, text, images);
+	await steerEntry(entry, text, images, opts.stage);
 }
 
 export async function followUpSession(
@@ -2930,11 +2954,11 @@ async function followUpEntry(
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
-		const disposition = await queueNativeInput(entry, "followUp", text, images);
+		const disposition = await queueNativeInput(entry, "followUp", text, images, opts.stage);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, answersDialogs);
+	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage);
 }
 
 // Callers MUST `ackSend`-wrap this: a pre-turn rejection has to roll the review record back — see submodule-server-todos.
@@ -3062,13 +3086,15 @@ function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent 
 }
 
 interface DrainedQueue {
+	stages: Map<QueuedMessageContent, StageInput>;
 	content: SessionQueueContent;
 	followUpIds: number[];
 	hostMessages: PendingHostMessage[];
 }
 
 function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
-	const content = queueContentOf(entry);
+	const stages = new Map<QueuedMessageContent, StageInput>();
+	const content = queueContentOf(entry, stages);
 	const followUpIds = entry.queuedMessages.followUp.map((message) => message.id);
 	if (requireTextOnly && hasQueuedImages(entry)) {
 		throw new Error("Cannot restore queued image messages as text");
@@ -3087,7 +3113,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	}
 	entry.session.clearQueue();
 	hostMessages.sort((a, b) => a.id - b.id);
-	return { content, followUpIds, hostMessages };
+	return { content, followUpIds, hostMessages, stages };
 }
 
 function hasWaitingHostSend(entry: Entry): boolean {
@@ -3115,7 +3141,7 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 
 async function requeueKeepers(
 	entry: Entry,
-	{ content, followUpIds, hostMessages }: DrainedQueue,
+	{ content, followUpIds, hostMessages, stages }: DrainedQueue,
 ): Promise<void> {
 	const followUps = [
 		...content.followUp.map((message, position) => ({
@@ -3138,12 +3164,20 @@ async function requeueKeepers(
 	const batch: StagedMessage[] = [];
 	const admissions: Promise<void>[] = [];
 	const submit = (kind: QueueLane, content: QueuedMessageContent) => {
+		const stageInput = stages.get(content);
 		if (stage) {
-			batch.push({ kind, content, stage: "prepared", release: admitPreflight(entry, true) });
+			batch.push({
+				kind,
+				content,
+				stage: "prepared",
+				release: admitPreflight(entry, true),
+				...(stageInput ? { stageInput, observation: stageInput() } : {}),
+			});
 			return;
 		}
 		admissions.push(
 			entry.session.prompt(content.text, {
+				onQueueInput: trackQueueInput(entry, stageInput),
 				...(content.images ? { images: [...content.images] } : {}),
 				preparedInput: true,
 				streamingBehavior: kind === "steering" ? "steer" : "followUp",
@@ -3187,6 +3221,7 @@ export async function removeQueuedSession(
 		const drained = drainEntryQueue(entry, false, false);
 		const lane = [...drained.content[kind]];
 		const removed = index >= 0 && index < lane.length ? (lane.splice(index, 1)[0] ?? null) : null;
+		if (removed) drained.stages.get(removed)?.().finish(false);
 		const keep = { ...drained.content, [kind]: lane };
 		const followUpIds =
 			kind === "followUp" && removed !== null

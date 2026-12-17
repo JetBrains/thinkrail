@@ -284,7 +284,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   after `ackSend`); unproven provenance stays unknown and retries remain one cycle until `agent_settled`.
   Accepted queued origins survive send resolution until canonical cycle observation; rejected sends do not
   contribute. Settlement-staged sends detach from the ending cycle immediately. The host binds the original
-  grant and origin only at Pi claim, never by reading consent anew at delivery. If a custom turn is still
+  grant and origin only at Pi claim, never by reading consent anew at delivery. A native keeper can
+  start a later cycle after an Interrupt timeout or handled replacement. Restaging uses that message's
+  original grant, not the edit's, and removal discards only the removed message's intent. If a custom turn is still
   in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
   receiving `agent_start` or queue removal. A staged extension command can launch a fire-and-forget
   turn whose `agent_start` follows handler return. Each extension send inherits only from its live

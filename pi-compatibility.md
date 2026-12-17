@@ -213,7 +213,10 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   wakes. Drop this hunk when Pi exposes command-scoped send admission and completion; verify the staged
   command cases in `host/runQueueAnalytics.test.ts` including timers and delayed input.
   Queue edits reuse `preparedInput` for already-admitted keepers: Pi's public `steer` and `followUp`
-  reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message images). Normal
+  reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message
+  images). Its per-send override on prompt, steer and follow-up retains the original observation across
+  requeues, even for equal text or overlapping hooks. Remove that override when Pi exposes the admitted
+  item identity to its sender; run the native-edit fallback tests in `host/runQueueAnalytics.test.ts`. Normal
   prompts are unchanged. Protect each user send separately: the shared
   `waitForIdle()` retained for Pi-deferred custom messages can resolve on compaction or the first nested
   turn. **Removal gate:** remove the patch and both dependency entries when Pi supports cancellable,

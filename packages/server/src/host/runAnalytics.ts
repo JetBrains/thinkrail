@@ -160,9 +160,10 @@ export class RunObservation {
 		const cleanup = this.register(sessionId, intent);
 		const run = this.runs.get(sessionId);
 		let staged = false;
+		let detach = cleanup;
 		const stage: StageInput = () => {
 			staged = true;
-			cleanup();
+			detach();
 			let unregister: (() => void) | undefined;
 			const scope: CommandScope = { sessionId };
 			return {
@@ -171,7 +172,10 @@ export class RunObservation {
 				claim: (command) => {
 					if (!this.activeSessions.has(sessionId)) {
 						if (command) scope.intent = intent;
-						else unregister = this.register(sessionId, intent);
+						else {
+							unregister = this.register(sessionId, intent);
+							detach = unregister;
+						}
 						return;
 					}
 					const receiving = this.runs.get(sessionId);

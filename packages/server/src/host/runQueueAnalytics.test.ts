@@ -270,6 +270,72 @@ test.each([
 		);
 });
 
+test.each([
+	["steering", "handled"],
+	["followUp", "handled"],
+	["steering", "missing"],
+	["followUp", "missing"],
+	["followUp", "stable"],
+	["steering", "removed"],
+	["followUp", "requeued"],
+] as const)(
+	"edited native %s keeps only the retained intent on Interrupt fallback: %s",
+	async (kind, scenario) => {
+		const extensions = join(directory, "pi", "extensions");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(
+			join(extensions, "ignore.ts"),
+			`export default function(pi) {
+		pi.on("input", e => e.text === "ignore" ? {action:"handled"} : undefined);
+	}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(scenario === "stable");
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		provider.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+		]);
+		const turn = runObservation.send(sessionId, "internal", () =>
+			promptSession(sessionId, "start"),
+		);
+		try {
+			await started.promise;
+			const method = kind === "steering" ? "session.steer" : "session.followUp";
+			await handleRequest(method, { sessionId, text: "remove" }, context);
+			if (scenario === "removed") setAdditionalAnalyticsEnabled(true);
+			await handleRequest(method, { sessionId, text: "keep" }, context);
+			if (scenario === "requeued") {
+				await handleRequest(method, { sessionId, text: "keep" }, context);
+				await handleRequest("session.removeQueued", { sessionId, kind, index: 1 }, context);
+			}
+			const abort = handleRequest("session.abort", { sessionId }, context);
+			await handleRequest("session.removeQueued", { sessionId, kind, index: 0 }, context);
+			finish.resolve();
+			await abort;
+			await turn;
+			setAdditionalAnalyticsEnabled(true);
+			if (scenario !== "missing")
+				await handleRequest("session.prompt", { sessionId, text: "ignore" }, context);
+			while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
+				await Bun.sleep(5);
+			await shutdownAnalytics();
+			const origins = events
+				.filter((e) => e.event.startsWith("agent_run_"))
+				.map((e) => e.properties.origin);
+			if (scenario === "stable") expect(origins).toEqual(["internal", "mixed", "user", "user"]);
+			else expect(origins).toEqual(scenario === "removed" ? ["user", "user"] : []);
+		} finally {
+			finish.resolve();
+			await turn.catch(() => {});
+		}
+	},
+);
+
 test.each(["clear", "remove", "restore-on-abort"] as const)(
 	"%s removes a parked pre-consent intent before a fresh consented run",
 	async (method) => {
