@@ -78,7 +78,6 @@ export function runTextSearch(request: TextSearchRequest, connection: number): v
 			if (result.superseded) failTextSearch(seq);
 		})
 		.catch(() => {
-			forgetRequest();
-			failTextSearch(seq);
+			if (failTextSearch(seq)) forgetRequest();
 		});
 }

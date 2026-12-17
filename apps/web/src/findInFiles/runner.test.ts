@@ -126,3 +126,47 @@ test("a search still running when the connection changes is asked again there; a
 	});
 	expect(wasRequested(requestKeyOf(request), 2)).toBe(true);
 });
+
+test("a cleared query stays idle when the search it replaced sends batches or rejects late; the next search still runs", async () => {
+	let reject: (error: Error) => void = () => {};
+	answer = () =>
+		new Promise((_resolve, fail) => {
+			reject = fail;
+		});
+	const push = (batch: TextSearchBatch) =>
+		subscriptions.get(WS_CHANNELS.searchTextResults)?.(batch);
+	const request = { query: "needle", caseSensitive: false, wholeWord: false, context };
+	const idle = { searching: false, failed: false, results: null, selected: null };
+	runTextSearch(request, 1);
+	const seq = requests[0]?.seq ?? 0;
+	const blank = { ...request, query: "" };
+	runTextSearch(blank, 1);
+	expect(useFindInFiles.getState()).toMatchObject(idle);
+
+	push({
+		seq,
+		files: [
+			{
+				path: "a.ts",
+				matches: [{ line: 1, column: 1, length: 6, text: "needle", ranges: [[0, 6]] }],
+			},
+		],
+	});
+	expect(useFindInFiles.getState()).toMatchObject(idle);
+	push({ seq, files: [], done: { reason: "failed", files: 0, lines: 0 } });
+	expect(useFindInFiles.getState()).toMatchObject(idle);
+	reject(new Error("offline"));
+	await settle();
+	expect(useFindInFiles.getState()).toMatchObject(idle);
+	expect(wasRequested(requestKeyOf(blank), 1)).toBe(true);
+
+	answer = (params) => Promise.resolve({ seq: params.seq });
+	runTextSearch(request, 1);
+	const next = requests[1]?.seq ?? 0;
+	expect(next).toBeGreaterThan(seq);
+	expect(useFindInFiles.getState().searching).toBe(true);
+	push({ seq: next, files: [], done: { reason: "complete", files: 0, lines: 0 } });
+	expect(useFindInFiles.getState()).toMatchObject({ searching: false, failed: false });
+	expect(useFindInFiles.getState().results?.seq).toBe(next);
+	await settle();
+});
