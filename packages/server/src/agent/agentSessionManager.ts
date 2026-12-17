@@ -2885,6 +2885,10 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 				await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 				continue;
 			}
+			if (next.kind === "host" && !hasHostReceiver(entry)) {
+				dropIdleHostMessages(entry);
+				continue;
+			}
 			if (next.kind === "host" || next.kind === "extension") {
 				entry.settlementInputs.splice(index, 1);
 				if (next.kind === "extension") requeueExtension(entry, next);
@@ -3233,16 +3237,35 @@ export function clearQueueSession(sessionId: string, requireTextOnly = false): S
 	const entry = mustGetEntry(sessionId);
 	const drained = drainEntryQueue(entry, requireTextOnly);
 	for (const stage of drained.stages.values()) stage().finish(false);
-	for (const message of drained.hostMessages) {
-		if (settlementInputBlocked(entry)) entry.settlementInputs.push(stageHostMessage(message));
-		else requeueHostMessage(entry, message);
+	if (settlementInputBlocked(entry)) {
+		for (const message of drained.hostMessages)
+			entry.settlementInputs.push(stageHostMessage(message));
+	} else if (!hasHostReceiver(entry)) {
+		dropHostMessages(entry, drained.hostMessages);
+	} else {
+		for (const message of drained.hostMessages) requeueHostMessage(entry, message);
 	}
 	return drained.content;
 }
 
 function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent {
 	const drained = drainEntryQueue(entry, false, includeHeld);
-	const dropped = new Set(drained.hostMessages);
+	dropHostMessages(entry, drained.hostMessages);
+	return drained.content;
+}
+
+function dropIdleHostMessages(entry: Entry, native: PendingHostMessage[] = []): void {
+	const dropped = [...native];
+	entry.settlementInputs = entry.settlementInputs.filter((input) => {
+		if (input.kind !== "host") return true;
+		dropped.push(input.host);
+		return false;
+	});
+	dropHostMessages(entry, dropped);
+}
+
+function dropHostMessages(entry: Entry, messages: PendingHostMessage[]): void {
+	const dropped = new Set(messages);
 	const fixes = entry.hostMessages.filter(
 		(m) => m.customType === TODO_REVIEW_FIX_CUSTOM_TYPE && dropped.has(m),
 	);
@@ -3251,7 +3274,6 @@ function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent 
 		dropHostMessage(entry, message);
 	}
 	for (const message of dropped) dropHostMessage(entry, message);
-	return drained.content;
 }
 
 interface DrainedQueue {
@@ -3296,8 +3318,9 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	return { content, ids, extensions, hostMessages, stages };
 }
 
-function hasPendingTurnInput(entry: Entry): boolean {
+function hasHostReceiver(entry: Entry): boolean {
 	return (
+		entry.session.isStreaming ||
 		entry.hostMessages.some((message) => message.handoff !== undefined) ||
 		entry.settlementInputs.some((input) => input.kind !== "host" && eligibleForDelivery(input))
 	);
@@ -3314,10 +3337,6 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 				throw error;
 			}),
 		);
-		return;
-	}
-	if (!entry.session.isStreaming && !hasPendingTurnInput(entry)) {
-		dropHostMessage(entry, message);
 		return;
 	}
 	message.id = entry.nextQueuedMessageId++;
@@ -3349,18 +3368,14 @@ async function requeueKeepers(
 	entry: Entry,
 	{ content, ids, extensions, hostMessages, stages }: DrainedQueue,
 ): Promise<void> {
-	const stage = !entry.session.isStreaming || settlementInputBlocked(entry);
+	const blocked = settlementInputBlocked(entry);
+	const stage = !entry.session.isStreaming || blocked;
 	const firstOrdinary = entry.settlementInputs.findIndex(
 		(input) => !("content" in input) || !input.interrupt,
 	);
 	const insertAt = firstOrdinary < 0 ? entry.settlementInputs.length : firstOrdinary;
-	const stageHost =
-		stage &&
-		(entry.session.isStreaming ||
-			entry.interruptPending ||
-			extensions.length > 0 ||
-			insertAt > 0 ||
-			hasPendingTurnInput(entry));
+	const dropHosts = !blocked && extensions.length === 0 && !hasHostReceiver(entry);
+	if (dropHosts) dropIdleHostMessages(entry, hostMessages);
 	const batch: StagedMessage[] = [];
 	const admissions: Promise<void>[] = [];
 	const submit = (kind: QueueLane, content: QueuedMessageContent) => {
@@ -3391,12 +3406,14 @@ async function requeueKeepers(
 				content: message,
 			})),
 			...extensions.filter((item) => item.lane === lane),
-			...(lane === "followUp" ? hostMessages.map((host) => ({ id: host.id, host })) : []),
+			...(lane === "followUp" && !dropHosts
+				? hostMessages.map((host) => ({ id: host.id, host }))
+				: []),
 		].sort((a, b) => a.id - b.id);
 		for (const item of items) {
 			if ("content" in item) submit(lane, item.content);
 			else if ("host" in item) {
-				if (stageHost) batch.push(stageHostMessage(item.host));
+				if (stage) batch.push(stageHostMessage(item.host));
 				else requeueHostMessage(entry, item.host);
 			} else if (stage) batch.push(item);
 			else requeueExtension(entry, item);

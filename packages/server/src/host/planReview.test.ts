@@ -14,10 +14,13 @@ import { isPlanReviewResult } from "@thinkrail/contracts";
 import { TodoStore } from "pi-todos/core";
 import {
 	abortSession,
+	clearQueueSession,
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	followUpSession,
 	promptSession,
+	removeQueuedSession,
 	setRequestReviewHandler,
 	setSessionManagerFactory,
 	setSessionPublisher,
@@ -267,6 +270,57 @@ test.each(["manual", "automatic"])(
 			expect((await finish()).sent).toBe(1);
 		}
 	},
+);
+
+test.each(["clear", "remove", "staged", "approved"])(
+	"idle %s unwinds two queued fixes without resurrecting superseded feedback",
+	async (scenario) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const ref = { workspaceId: WS, sessionId, id };
+		const running = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		faux.setResponses([
+			async () => {
+				running.resolve();
+				await release.promise;
+				return fauxAssistantMessage("first");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await running.promise;
+			for (const feedback of ["first fix", "second fix"]) {
+				await handleRequest("todo.requestFix", { ...ref, feedback }, { clientKey: "test" });
+				while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			}
+			await followUpSession(sessionId, "unrelated");
+			const interrupted = abortSession(sessionId);
+			release.resolve();
+			await Promise.all([turn, interrupted]);
+			expect(todoReviewRecord(ref)?.feedback).toBe("second fix");
+			if (scenario === "approved") todos.approveTodoReview(ref, "agent");
+			if (scenario === "remove") await Bun.sleep(2100);
+			if (scenario === "clear" || scenario === "approved")
+				expect(clearQueueSession(sessionId).followUp).toEqual([{ text: "unrelated" }]);
+			else
+				expect((await removeQueuedSession(sessionId, "followUp", 0)).removed?.text).toBe(
+					"unrelated",
+				);
+			if (scenario === "staged") {
+				const deadline = Date.now() + 3500;
+				while (todoReviewRecord(ref)?.feedback === "second fix" && Date.now() < deadline)
+					await Bun.sleep(10);
+			}
+			if (scenario === "approved") expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+			else expect(todoReviewRecord(ref)).toBeUndefined();
+		} finally {
+			release.resolve();
+			await turn;
+			await abortSession(sessionId, true);
+		}
+	},
+	10000,
 );
 
 test.each(["stable", "pre-grant", "regrant"])(
