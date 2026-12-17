@@ -321,6 +321,81 @@ test("a slow staged steer that outlives its run waits through the next settlemen
 	}
 });
 
+test.each(["remove", "Stop", "command", "Interrupt"])(
+	"%s during staged preflight respects admission order and the reload reservation",
+	async (action) => {
+		const p = await parent();
+		const start = events().length;
+		const count = (kind: string) =>
+			events()
+				.slice(start)
+				.filter((e) => e.kind === kind).length;
+		const before = reloads();
+		const finish = Promise.withResolvers<void>();
+		const streaming = action === "Interrupt" || action === "command";
+		faux.setResponses([
+			fauxAssistantMessage("First"),
+			async () => {
+				await finish.promise;
+				return fauxAssistantMessage("Second");
+			},
+			fauxAssistantMessage("Third"),
+			fauxAssistantMessage("Fourth"),
+		]);
+		writeFileSync(settlementHold, "");
+		writeFileSync(inputHold, "");
+		rmSync(latch, { force: true });
+		const turn = promptSession(p.sessionId, "Start");
+		try {
+			await waitFor(() => count("settling") === 1);
+			if (streaming) await followUpSession(p.sessionId, "next turn");
+			await steerSession(p.sessionId, action === "command" ? "/gate-wait" : "slow:next");
+			rmSync(settlementHold);
+			await waitFor(() => count("next") === 1);
+			if (action === "Interrupt") {
+				const aborting = abortSession(p.sessionId);
+				finish.resolve();
+				await aborting;
+				await promptSession(p.sessionId, "replacement");
+				rmSync(inputHold);
+				await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+				const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+				expect(userTexts(messages).slice(-2)).toEqual(["replacement", "slow:next"]);
+				expect(count("next")).toBe(1);
+				return;
+			}
+			expect(await requestSessionReload(p.sessionId)).toBe("deferred");
+			if (action === "remove") {
+				expect((await removeQueuedSession(p.sessionId, "steering", 0)).removed).toEqual({
+					text: "slow:next",
+				});
+			} else {
+				const stopping = abortSession(p.sessionId, true);
+				finish.resolve();
+				expect((await stopping)?.steering).toEqual(
+					action === "command" ? [] : [{ text: "slow:next" }],
+				);
+			}
+			expect(getSessionState(p.sessionId).queuedCount).toBe(0);
+			expect(hasActivelyWorkingSession(p.workspaceId)).toBe(true);
+			expect(reloads()).toBe(before);
+		} finally {
+			finish.resolve();
+			rmSync(inputHold, { force: true });
+			rmSync(settlementHold, { force: true });
+			writeFileSync(latch, "");
+			await turn;
+			await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+			if (action !== "Interrupt") await waitFor(() => reloads() > before);
+		}
+		const sequence = events()
+			.slice(start)
+			.map((e) => e.kind);
+		expect(sequence).toContain(action === "command" ? "command" : "prepared");
+		expect(sequence.at(-1)).toBe("shutdown");
+	},
+);
+
 test.each(["slow:next", "/gate-wait"])(
 	"a reload cannot overtake deferred %s during settlement",
 	async (text) => {
@@ -423,6 +498,66 @@ test("removing a queued message keeps the others when the run settles with a rel
 	expect(texts).toContain("slow: keep one");
 	expect(texts).toContain("keep two");
 	expect(texts).not.toContain("drop me");
+});
+
+test("editing native steers across idle never replays a rejected staged send", async () => {
+	const p = await parent();
+	const start = events().length;
+	const observed = (kind: string) =>
+		events()
+			.slice(start)
+			.some((e) => e.kind === kind);
+	const original = AgentSession.prototype.prompt;
+	const prompt = spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+		this: AgentSession,
+		text,
+		options,
+	) {
+		if (text === "rejected" && options?.claimInput) throw new Error("preflight denied");
+		return original.call(this, text, options);
+	});
+	const finish = Promise.withResolvers<void>();
+	const running = Promise.withResolvers<void>();
+	faux.setResponses([
+		fauxAssistantMessage("First"),
+		async () => {
+			running.resolve();
+			await finish.promise;
+			return fauxAssistantMessage("unrelated");
+		},
+		fauxAssistantMessage("kept"),
+		fauxAssistantMessage("unexpected replay"),
+	]);
+	writeFileSync(settlementHold, "");
+	const first = promptSession(p.sessionId, "Start");
+	try {
+		await waitFor(() => observed("settling"));
+		await followUpSession(p.sessionId, "rejected");
+		rmSync(settlementHold);
+		await first;
+		await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
+		const turn = promptSession(p.sessionId, "unrelated");
+		await running.promise;
+		await steerSession(p.sessionId, "slow:keeper");
+		await steerSession(p.sessionId, "remove");
+		writeFileSync(inputHold, "");
+		const removal = removeQueuedSession(p.sessionId, "steering", 1);
+		finish.resolve();
+		await turn;
+		rmSync(inputHold);
+		expect((await removal).queue.followUp).toEqual(["rejected"]);
+		const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+		expect(userTexts(messages)).toEqual(["Start", "unrelated", "slow:keeper"]);
+		expect((await removeQueuedSession(p.sessionId, "followUp", 0)).removed).toEqual({
+			text: "rejected",
+		});
+	} finally {
+		prompt.mockRestore();
+		finish.resolve();
+		for (const file of [inputHold, settlementHold]) rmSync(file, { force: true });
+		await first;
+		await abortSession(p.sessionId, true);
+	}
 });
 
 test("nothing is admitted while a reload runs", async () => {

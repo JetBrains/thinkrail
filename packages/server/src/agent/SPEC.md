@@ -519,7 +519,10 @@ re-opened transcripts provider-valid.
     not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
     text and images on drain. After subscriber settlement, wait for each admission, not its entire turn:
     remaining sends enter Pi's steering or follow-up lane during the first run. Each holds its own
-    reservation through preflight. Stop can still withdraw an input until Pi claims it for a run or lane.
+    reservation through preflight, even if removal or Stop withdraws its content mid-hook. A recognized
+    slash command leaves the queue immediately before handler dispatch, never after side effects have
+    begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
+    only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
     Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
     a different turn starting cannot erase attachments still in asynchronous input handlers.
     Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
@@ -560,7 +563,8 @@ re-opened transcripts provider-valid.
     with its images in order (`steer()`/`followUp()` per lane — each re-queue emits its own `queue_update`, so
     clients converge by events alone). **No-loss guarantee:** if the run settled during the operation the
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
-    through the same idle-delivery fallback as `followUpSession` — the first becomes a `prompt`, the rest
+    through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
+    never resubmit a rejected or pending staged send as a keeper. The first keeper becomes a `prompt`, the rest
     steer into the run it starts; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request

@@ -2632,7 +2632,7 @@ function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
 	if (index < 0) return;
 	entry.settlementInputs.splice(index, 1);
 	if (!entry.settlementInputs.length) clearInterrupt(entry);
-	input.release();
+	if (input.stage !== "preparing") input.release();
 	publishQueue(entry);
 }
 
@@ -2671,6 +2671,7 @@ async function deferSettlementInput(
 		withdrawSettlementInput(entry, input);
 		throw error;
 	} finally {
+		if (input.stage === "preparing") input.release();
 		scheduleSettlementInputs(entry);
 	}
 }
@@ -2692,11 +2693,14 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	if (entry.deliveringInputs || hasActiveRun(entry)) return;
 	entry.deliveringInputs = true;
 	try {
+		const firstEligible = () =>
+			entry.settlementInputs.findIndex((input) => input.stage !== "rejected");
 		while (!settlementInputBlocked(entry) && !entry.disposed && !entry.resourcesClosing) {
-			const index = entry.settlementInputs.findIndex((input) => input.stage !== "rejected");
+			const index = firstEligible();
 			const next = entry.settlementInputs[index];
 			if (!next || next.stage === "preparing") break;
-			const { content, kind, release } = next;
+			const { content, kind, release, stage } = next;
+			next.stage = "preparing";
 			const admitted = Promise.withResolvers<void>();
 			let claimed = false;
 			let paused = false;
@@ -2710,26 +2714,26 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			void entry.session
 				.prompt(content.text, {
 					...(content.images ? { images: [...content.images] } : {}),
-					claimInput: (text, images) => {
+					claimInput: (text, images, command) => {
 						const position = entry.settlementInputs.indexOf(next);
 						if (position < 0) return false;
-						if (settlementInputBlocked(entry)) {
+						if (settlementInputBlocked(entry) || position !== firstEligible()) {
 							paused = true;
-							next.stage = "prepared";
+							next.stage = command ? "raw" : "prepared";
 							next.content = { text, ...(images?.length ? { images } : {}) };
 							publishQueue(entry);
 							return false;
 						}
 						entry.settlementInputs.splice(position, 1);
 						claimed = true;
-						if (!entry.session.isStreaming) publishQueue(entry);
+						if (command || !entry.session.isStreaming) publishQueue(entry);
 						return true;
 					},
 					preflightResult: (disposition) => {
 						if (disposition === "handled") withdrawSettlementInput(entry, next);
 						finish();
 					},
-					preparedInput: next.stage === "prepared",
+					preparedInput: stage === "prepared",
 					streamingBehavior: kind === "steering" ? "steer" : "followUp",
 				})
 				.catch((error: unknown) => {
@@ -2969,7 +2973,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 		clearInterrupt(entry);
 		for (const pending of entry.settlementInputs.splice(0)) {
 			content[pending.kind].push(pending.content);
-			pending.release();
+			if (pending.stage !== "preparing") pending.release();
 		}
 	}
 	entry.session.clearQueue();
@@ -3040,7 +3044,8 @@ export async function removeQueuedSession(
 			);
 		}
 		if (!session.isStreaming && session.pendingMessageCount > 0) {
-			const parked = clearQueueSession(sessionId);
+			const { content: parked, hostMessages } = drainEntryQueue(entry, false, false);
+			for (const message of hostMessages) requeueHostMessage(entry, message);
 			for (const message of [...parked.steering, ...parked.followUp]) {
 				await followUpEntry(
 					entry,
