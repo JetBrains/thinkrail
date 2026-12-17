@@ -3046,16 +3046,18 @@ async function submitIdlePrompt(
 ): Promise<void> {
 	const release = admitPreflight(entry, true);
 	try {
-		await entry.session.prompt(text, {
-			onQueueInput: trackQueueInput(entry, stage),
-			...(images ? { images } : {}),
-			preflightResult: (disposition) => {
-				if (answersDialogs && disposition !== "handled")
-					cancelExtUiForSession(entry.session.sessionId);
-				release();
-				onPreflight?.();
-			},
-		});
+		await runInputScope(entry, stage?.("scope"), () =>
+			entry.session.prompt(text, {
+				onQueueInput: trackQueueInput(entry, stage),
+				...(images ? { images } : {}),
+				preflightResult: (disposition) => {
+					if (disposition === "handled") stage?.().finish(false);
+					else if (answersDialogs) cancelExtUiForSession(entry.session.sessionId);
+					release();
+					onPreflight?.();
+				},
+			}),
+		);
 	} finally {
 		release();
 	}

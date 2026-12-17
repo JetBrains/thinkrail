@@ -625,6 +625,111 @@ test.each([
 	}
 });
 
+test.each(["session.prompt", "session.followUp"] as const)(
+	"idle %s does not attribute an unrelated wake to a handled command",
+	async (method) => {
+		const extensions = join(directory, "pi", "extensions");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(
+			join(extensions, "idle.ts"),
+			`export default function(pi){
+			pi.registerCommand("later",{handler:async()=>{setTimeout(()=>pi.sendUserMessage("unrelated"),20);}});
+		}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(true);
+		await handleRequest(method, { sessionId, text: "/later" }, context);
+		while (!provider.state.callCount || hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+		await shutdownAnalytics();
+		expect(
+			events.filter((e) => e.event.startsWith("agent_run_")).map((e) => e.properties.origin),
+		).toEqual(["unknown", "unknown"]);
+	},
+);
+
+test.each([
+	["user", "steer", "pre-grant"],
+	["user", "followUp", "pre-grant"],
+	["custom", "steer", "pre-grant"],
+	["custom", "followUp", "pre-grant"],
+	["user", "steer", "regrant"],
+	["custom", "followUp", "regrant"],
+	["user", "followUp", "stable"],
+	["custom", "steer", "stable"],
+] as const)(
+	"idle command keeps its forwarded %s %s grant through Interrupt edits: %s",
+	async (kind, lane, consent) => {
+		const extensions = join(directory, "pi", "extensions");
+		const running = join(directory, "running");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(
+			join(extensions, "idle.ts"),
+			`import {existsSync} from "node:fs";
+	export default function(pi){
+		pi.registerCommand("enqueue", {handler:async()=>{
+			pi.sendUserMessage("first");
+			while(!existsSync(${JSON.stringify(running)})) await new Promise(resolve=>setTimeout(resolve,5));
+			const deliverAs="${lane}";
+			if(${kind === "custom"}) pi.sendMessage({customType:"note",content:"retained",display:true},{triggerTurn:true,deliverAs});
+			else pi.sendUserMessage("retained",{deliverAs});
+		}});
+	}`,
+		);
+		const { sessionId, context, events, provider } = await setupQueue(consent !== "pre-grant");
+		const finish = Promise.withResolvers<void>();
+		const received: string[] = [];
+		setSessionPublisher(({ sessionId, event }) => {
+			runObservation.observe(sessionId, event);
+			if (
+				event.type === "message_start" &&
+				(event.message.role === "user" || event.message.role === "custom")
+			)
+				received.push(
+					...(JSON.stringify(event.message.content).match(/first|retained|remove/g) ?? []),
+				);
+		});
+		provider.setResponses([
+			async () => {
+				writeFileSync(running, "");
+				await finish.promise;
+				return fauxAssistantMessage("answer");
+			},
+			fauxAssistantMessage("done"),
+		]);
+		try {
+			await handleRequest("session.prompt", { sessionId, text: "/enqueue" }, context);
+			if (kind === "user") while (!getSessionState(sessionId).queuedCount) await Bun.sleep(5);
+			await handleRequest("session.followUp", { sessionId, text: "remove" }, context);
+			const abort = handleRequest("session.abort", { sessionId }, context);
+			await handleRequest(
+				"session.removeQueued",
+				{ sessionId, kind: "followUp", index: kind === "user" && lane === "followUp" ? 1 : 0 },
+				context,
+			);
+			if (consent === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			finish.resolve();
+			await abort;
+			while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
+				await Bun.sleep(5);
+			expect(received).toEqual(["first", "retained"]);
+			await shutdownAnalytics();
+			const origins = events
+				.filter((e) => e.event.startsWith("agent_run_"))
+				.map((e) => e.properties.origin);
+			expect(origins).toEqual(
+				consent === "stable"
+					? ["user", "user", "user", "user"]
+					: consent === "regrant"
+						? ["user"]
+						: [],
+			);
+		} finally {
+			finish.resolve();
+		}
+	},
+	10000,
+);
+
 test.each([
 	["steering", "handled"],
 	["followUp", "handled"],

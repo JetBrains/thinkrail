@@ -292,9 +292,11 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   only Stop clears all queued origins. If a custom turn is still
   in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
   receiving `agent_start` or queue removal. Input hooks can launch a turn and return `handled` before
-  claim. Scope preparation independently of admission, including early dialog preparation and native
-  streaming input hooks. The latter borrow the scope without detaching the original submission, so only
-  actual extension sends inherit the intent. Each extension send inherits only from its live
+  claim. Scope preparation independently of admission, including early dialog preparation. Idle
+  prompts and native streaming inputs borrow the scope without detaching the original submission:
+  a slash command can start a run and queue a second send that outlives it. Only actual extension
+  sends inherit the intent. When Pi handles an idle input without admitting the parent, detach
+  that parent so a later timer wake cannot claim it. Each extension send inherits only from its live
   same-session parent, including nested commands and input hooks. Each child has its own intent. If
   admission queues it before another turn's canonical start, transfer that intent to the receiving
   cycle until start or withdrawal; promise completion alone says nothing about delivery. Close the dispatch scope at handler
