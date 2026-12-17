@@ -678,7 +678,11 @@ function fireTodoFixPrompt(
 	});
 	void ackSend(
 		runObservation.send(p.sessionId, "internal", (stage) =>
-			sendReviewFixToSession(p.sessionId, pkg, details, { stage, onDropped: rollback }),
+			sendReviewFixToSession(p.sessionId, pkg, details, {
+				stage,
+				onDropped: rollback,
+				onDelivered: () => captureReviewCommentsSent(capture, findings),
+			}),
 		),
 	)
 		.then(() => {
@@ -686,7 +690,6 @@ function fireTodoFixPrompt(
 				name: "review_decided",
 				params: { actor: "user", verdict: "changes_requested" },
 			});
-			captureReviewCommentsSent(capture, findings);
 		}, rollback)
 		.catch((err) => {
 			log.warn("todo fix acknowledgement failed", err);

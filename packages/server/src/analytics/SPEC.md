@@ -84,8 +84,10 @@ The review-comment funnel is host-observed off existing wire/tool actions: `revi
 off the `review.commentAdd` handler (human, `author:user`) and each plan-review finding the host files
 into the Review tab (`author:agent`, with the persisted `kind`, so an anchor fallback reads as `review`).
 `review_comment_sent` fires once per comment for every delivery to an agent: `review.sendComment` /
-`review.sendBatch`, the plan-review fix delivered to the worker (button path after its acknowledgement,
-tool path when its locked file+mark+record transaction commits), and the user's Request-fix. Per-comment
+`review.sendBatch`, the plan-review fix delivered to the worker and the user's Request-fix.
+The tool path counts its locked file+mark+record commit. For manual and automatic host messages,
+count only when Pi takes the message, using the submission grant. A timed-out acknowledgement
+leaves the fix cancellable, so it cannot prove delivery. Per-comment
 keeps added→sent→resolved countable across a personless population (a per-action count bucket would make
 that ratio unrecoverable); `outdated` reports anchor drift in the already-re-anchored send set. It fires on
 **acceptance**, not when a detached prompt starts: a pre-turn rejection (bad model/expired key) rolls the

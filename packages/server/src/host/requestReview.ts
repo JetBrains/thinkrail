@@ -335,10 +335,10 @@ async function deliverFixToWorker(
 				sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
 					stage,
 					onDropped: rollback,
+					onDelivered: () => captureReviewCommentsSent(capture, sent),
 				}),
 			),
 		);
-		captureReviewCommentsSent(capture, sent);
 		return { kind: "changes", canAutoFix: true, findings: filed };
 	} catch (err) {
 		if (!terminateRound) throw err;

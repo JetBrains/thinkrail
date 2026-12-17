@@ -277,6 +277,7 @@ test.each([
 		todos.dropTodoReviewVerdict(ref);
 	}
 	await abortSession(sessionId);
+	const finish = recordHostSend(true);
 	const ack = acknowledgements.ackSend;
 	const sending = Promise.withResolvers<void>();
 	const spy = spyOn(acknowledgements, "ackSend").mockImplementation((run) => {
@@ -327,6 +328,7 @@ test.each([
 	} finally {
 		spy.mockRestore();
 		await abortSession(sessionId, true);
+		expect((await finish()).sent).toBe(0);
 	}
 });
 

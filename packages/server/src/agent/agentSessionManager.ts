@@ -241,6 +241,7 @@ interface PendingHostMessage {
 	readonly content: string;
 	readonly details: unknown;
 	readonly onDropped: (() => void) | undefined;
+	readonly onDelivered: (() => void) | undefined;
 	queued?: QueuedExtension["message"];
 }
 
@@ -1514,9 +1515,13 @@ async function prepareSessionEntry(
 	};
 	session.onCustomMessageStart = (started) => {
 		entry.queuedExtensions = entry.queuedExtensions.filter((item) => item.message !== started);
-		entry.hostMessages = entry.hostMessages.filter((message) =>
-			message.queued ? message.queued !== started : message.details !== started.details,
+		const delivered = entry.hostMessages.find((message) =>
+			message.queued ? message.queued === started : message.details === started.details,
 		);
+		if (delivered) {
+			forgetHostMessage(entry, delivered);
+			delivered.onDelivered?.();
+		}
 	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
@@ -3095,7 +3100,10 @@ async function followUpEntry(
 	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage, opts.onPreflight);
 }
 
-type HostSendOptions = Pick<SendOptions, "stage"> & { onDropped?: () => void };
+type HostSendOptions = Pick<SendOptions, "stage"> & {
+	onDropped?: () => void;
+	onDelivered?: () => void;
+};
 
 export async function sendReviewFixToSession(
 	sessionId: string,
@@ -3122,6 +3130,7 @@ export async function sendHostMessageToSession(
 		content,
 		details,
 		onDropped: options.onDropped,
+		onDelivered: options.onDelivered,
 		stageInput: options.stage,
 	};
 	entry.hostMessages.push(message);

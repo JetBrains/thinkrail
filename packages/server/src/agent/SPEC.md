@@ -1859,7 +1859,9 @@ prompt has priority over that prefix. Keep host arrivals behind the active admis
 until it finishes, including the gap after claim. A parked delivery that rejects before Pi takes it
 notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
 before the Interrupt grace period. Review-fix callers pass their compensation callback through
-`sendReviewFixToSession` and also handle early `ackSend` rejection. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
+`sendReviewFixToSession` and also handle early `ackSend` rejection. On consumption, remove the
+pending entry before invoking `onDelivered` once, independent of the acknowledgement timer. Host
+entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run, replacement or pending fresh host
 or staged user input to receive the backlog, drops the message
 and calls the sender's `onDropped`. When cancelling a batch, unwind review fixes in reverse submission
