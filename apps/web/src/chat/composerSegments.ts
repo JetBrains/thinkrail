@@ -109,6 +109,38 @@ export function replaceEditorRange(
 	return mergeAdjacentTextSegments(out);
 }
 
+const BOLD = "**";
+
+export function toggleBold(
+	segments: readonly Segment[],
+	start: number,
+	end: number,
+): { segments: Segment[]; start: number; end: number } {
+	const shown = segments
+		.map((segment) =>
+			segment.type === "text" ? segment.text : CHIP_PLACEHOLDER.repeat(shownLength(segment)),
+		)
+		.join("");
+	const marker: Segment[] = [{ type: "text", text: BOLD }];
+	if (
+		shown.slice(start - BOLD.length, start) === BOLD &&
+		shown.slice(end, end + BOLD.length) === BOLD
+	) {
+		const inner = replaceEditorRange(segments, end, end + BOLD.length, []);
+		return {
+			segments: replaceEditorRange(inner, start - BOLD.length, start, []),
+			start: start - BOLD.length,
+			end: end - BOLD.length,
+		};
+	}
+	const closed = replaceEditorRange(segments, end, end, marker);
+	return {
+		segments: replaceEditorRange(closed, start, start, marker),
+		start: start + BOLD.length,
+		end: end + BOLD.length,
+	};
+}
+
 export function chipEditorRange(
 	segments: readonly Segment[],
 	index: number,

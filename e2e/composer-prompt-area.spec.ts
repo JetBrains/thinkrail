@@ -11,6 +11,7 @@ import {
 	copyComposer,
 	expectComposerText,
 	pasteIntoComposer,
+	setComposerSelection,
 } from "./fixtures/composer";
 import { gitAs } from "./fixtures/git";
 import { githubOrigin, writeGhScenario } from "./fixtures/github";
@@ -204,6 +205,17 @@ test("a multi-line paste right after a link or on a heading keeps its line break
 	await expectComposerText(input, sent);
 	await input.press("Enter");
 	await expect.poll(() => prompts).toEqual([sent]);
+});
+
+test("⇧⌘B wraps the selection in bold and unwraps it again", async ({ page }) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("make this loud");
+	await setComposerSelection(input, 5, 9);
+	await pressPlatformShortcut(page, "Shift+B");
+	await expectComposerText(input, "make **this** loud");
+	await expect(input.locator(".font-bold")).toHaveText("this");
+	await pressPlatformShortcut(page, "Shift+B");
+	await expectComposerText(input, "make this loud");
 });
 
 test("⌘/Ctrl+click on a link opens it", async ({ page }) => {

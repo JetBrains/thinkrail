@@ -17,6 +17,7 @@ import {
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
+	toggleBold,
 	typedTrigger,
 } from "./composerSegments";
 
@@ -116,6 +117,25 @@ describe("replaceEditorRange", () => {
 		expect(segmentsSource(replaceEditorRange(draft, 4, 4, [text("[")]))).toBe(
 			"see [@src/chat/index.ts and\n\t  - keep ",
 		);
+	});
+});
+
+describe("toggleBold", () => {
+	test("wraps a selection in ** and keeps the selection on the same words", () => {
+		const bold = toggleBold([text("make this loud")], 5, 9);
+		expect(segmentsSource(bold.segments)).toBe("make **this** loud");
+		expect([bold.start, bold.end]).toEqual([7, 11]);
+	});
+
+	test("unwraps a selection that is already bold", () => {
+		const plain = toggleBold([text("make **this** loud")], 7, 11);
+		expect(segmentsSource(plain.segments)).toBe("make this loud");
+		expect([plain.start, plain.end]).toEqual([5, 9]);
+	});
+
+	test("wraps around a chip without splitting it", () => {
+		const bold = toggleBold([text("see "), fileChip("a.md"), text(" now")], 0, 3);
+		expect(segmentsSource(bold.segments)).toBe("**see** @a.md now");
 	});
 });
 

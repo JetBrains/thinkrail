@@ -95,6 +95,7 @@ import {
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
+	toggleBold,
 	typedTrigger,
 } from "./composerSegments";
 import { FileChip } from "./FileChip";
@@ -914,7 +915,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
 
-	const applySegments = (next: Segment[], caretAt: number) => {
+	const applySegments = (next: Segment[], caretAt: number, selectionEnd = caretAt) => {
 		const source = segmentsSource(next);
 		recallIdxRef.current = null;
 		setSlotSession(null);
@@ -922,7 +923,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		setRepick(null);
 		setField({ source, segments: next, external: true });
 		onChange(source);
-		focusSelection(sourceOffset(next, caretAt));
+		focusSelection(sourceOffset(next, caretAt), sourceOffset(next, selectionEnd));
 	};
 	const insertAt = (start: number, end: number, inserted: Segment[]) =>
 		applySegments(
@@ -1145,6 +1146,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			const atStart = selection?.start === 0 && selection.end === 0;
 			if (composerTranscriptStep(draftNeedsExpansion, atStart) === "enter") onEnterTranscript();
 			else focusSelection(0);
+			return;
+		}
+		if (local === "composer.bold") {
+			e.preventDefault();
+			const selection = fieldRef.current?.getSelection();
+			if (!selection || selection.start === selection.end) return;
+			const bold = toggleBold(segments, selection.start, selection.end);
+			applySegments(bold.segments, bold.start, bold.end);
 			return;
 		}
 		if (local === "composer.interrupt" || local === "composer.followUp") {

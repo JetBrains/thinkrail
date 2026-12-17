@@ -4948,6 +4948,7 @@
 	"shortcuts.arrows.up": "Letter that works like ↑",
 	"shortcuts.chatHistory": "Search chat history",
 	"shortcuts.closeTab": "Close tab",
+	"shortcuts.composer.bold": "Wrap the selection in **bold**, or unwrap it",
 	"shortcuts.composer.enterTranscript": "Go to the newest message",
 	"shortcuts.composer.followUp": "Queue a follow-up while the agent works",
 	"shortcuts.composer.interrupt": "Interrupt the agent and send",
