@@ -527,10 +527,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   ignored still means it crossed the snapshot ordering boundary. The
   single-event **`handlePiEvent`** delegates to that same path so tests and non-wire callers cannot drift.
   Transport flushes a pending batch before delivering any later response or non-Pi push, preserving the
-  revision fence's received-message ordering. **Only idle sends enter the transcript
+  revision fence's received-message ordering. **Only uncontested idle sends enter the transcript
   optimistically** (`ChatView.onSubmit` → `appendUserMessage`); the last-turn echo dedup below is
-  sufficient precisely because nothing intervenes before the echo. A **streaming send (`steer`/`followUp`
-  or an Interrupt replacement sent via `session.prompt`)
+  sufficient precisely because nothing intervenes before the echo. A **potentially queued send (`steer`/`followUp`,
+  Interrupt, or `session.prompt` dispatched while streaming, busy with admission or showing queued input)
   never appends a turn**: its text lives in `queue` (folded verbatim from the host-projected
   `queue_update`, seeded from the summary at hydration), alongside the optional conservative `hasImages`
   aggregate that guards destructive text-only queue restoration; the turn lands only via pi's canonical

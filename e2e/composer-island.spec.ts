@@ -674,13 +674,21 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 	}
 });
 
-for (const outcome of ["removed", "delivered"]) {
-	test(`an Interrupt held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+for (const [mode, outcome] of [
+	["Interrupt", "removed"],
+	["Interrupt", "delivered"],
+	["idle Send", "removed"],
+	["idle Send", "delivered"],
+	["idle Send", "rejected"],
+] as const) {
+	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy`, async ({
 		page,
 	}) => {
 		const socket = await interceptAppWire(page);
 		await openFixtureProject(page);
-		const title = `held Interrupt ${outcome}`;
+		const title = `held ${mode} ${outcome}`;
+		const interrupt = mode === "Interrupt";
+		const prefix = interrupt ? [] : ["earlier steer", "another steer"];
 		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 			name: title,
 			messages: [
@@ -710,12 +718,18 @@ for (const outcome of ["removed", "delivered"]) {
 					frame.method === "session.removeQueued"
 				) {
 					requests.push(frame.method);
-					const queue = { steering: [] as string[], followUp: [] as string[] };
+					if (outcome === "rejected") {
+						wire.send(
+							JSON.stringify({ id: frame.id, ok: false, error: { message: "admission failed" } }),
+						);
+						return;
+					}
+					const queue = { steering: prefix, followUp: [] as string[] };
 					if (frame.method !== "session.abort")
 						push({
 							type: "queue_update",
 							...queue,
-							steering: frame.method === "session.prompt" ? [text] : [],
+							steering: frame.method === "session.prompt" ? [...prefix, text] : prefix,
 						});
 					wire.send(
 						JSON.stringify({
@@ -731,25 +745,52 @@ for (const outcome of ["removed", "delivered"]) {
 			});
 			push({ type: "agent_start" });
 			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const bubble = page.getByTestId("island-bubble-queue");
+			if (!interrupt) {
+				push({ type: "agent_settled", terminal: null });
+				push({ type: "queue_update", steering: prefix, followUp: [] });
+				await expect(page.getByTestId("chat-abort")).toBeHidden();
+				await expect(bubble).toBeVisible();
+			}
 			const input = page.getByTestId("chat-input");
 			await input.fill(text);
-			await input.press("ControlOrMeta+Shift+Enter");
-			const bubble = page.getByTestId("island-bubble-queue");
+			await input.press(interrupt ? "ControlOrMeta+Shift+Enter" : "Enter");
+			await expect
+				.poll(() => requests)
+				.toEqual(interrupt ? ["session.abort", "session.prompt"] : ["session.prompt"]);
 			await expect(bubble).toBeVisible();
-			expect(requests).toEqual(["session.abort", "session.prompt"]);
 			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
 				hasText: text,
 			});
+			if (outcome === "rejected") {
+				await expect(input).toHaveValue(text);
+				await expect(copies).toHaveCount(0);
+				return;
+			}
 			if (outcome === "removed") {
 				await bubble.click();
-				await page.getByTestId("queue-item-remove").click();
-				await expect(bubble).toBeHidden();
+				await page
+					.getByTestId("queue-item")
+					.filter({ hasText: text })
+					.getByTestId("queue-item-remove")
+					.click();
+				await expect.poll(() => requests.at(-1)).toBe("session.removeQueued");
+				if (interrupt) await expect(bubble).toBeHidden();
 			}
-			push({ type: "agent_settled", terminal: null });
+			if (interrupt) push({ type: "agent_settled", terminal: null });
 			await expect(page.getByTestId("chat-abort")).toBeHidden();
 			if (outcome === "delivered") {
 				push({ type: "queue_update", steering: [], followUp: [] });
 				push({ type: "agent_start" });
+				for (const earlier of prefix)
+					push({
+						type: "message_start",
+						message: {
+							role: "user",
+							content: [{ type: "text", text: earlier }],
+							timestamp: Date.now(),
+						},
+					});
 				push({
 					type: "message_start",
 					message: { role: "user", content: [{ type: "text", text }], timestamp: Date.now() },

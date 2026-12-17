@@ -855,6 +855,20 @@ interface CompletionAckState extends SessionStateProjection, MarkedUnreadState {
 	renderedCompletionBySession: Record<string, string>;
 }
 
+export function selectPromptMayQueue(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): boolean {
+	const runtime = state.sessions[sessionId];
+	return (
+		!!runtime &&
+		(runtime.isStreaming ||
+			runtime.hostState?.settleBusy === true ||
+			runtime.queue.steering.length > 0 ||
+			runtime.queue.followUp.length > 0)
+	);
+}
+
 export function selectReadyCompletionAck(
 	state: CompletionAckState,
 	workspaceId: string,

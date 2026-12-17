@@ -1772,8 +1772,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `held` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
-  `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
-  bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
+  `appendUserMessage` for `steer`/`followUp`. An ordinary Send can also wait behind earlier input after
+  settlement. Check the live runtime at dispatch (including after file upload); if the prompt might
+  queue, use canonical echo and scrolling and restore text and attachments on rejection. Queued texts
+  surface as the composer's queue bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
   `queue-item` testids, `data-kind` + `data-index`; full text + delivery meaning in the row `title`),
   sourced from the runtime's `queue`. **Each row carries its own edit and remove actions**
   (`queue-item-edit` / `queue-item-remove`) — both call `session.removeQueued { kind, index }` (rows
