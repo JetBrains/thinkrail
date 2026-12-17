@@ -20,7 +20,13 @@ import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { PromptArea, type PromptAreaHandle, type Segment, type TriggerConfig } from "prompt-area";
+import {
+	PromptArea,
+	type PromptAreaHandle,
+	plainTextToSegments,
+	type Segment,
+	type TriggerConfig,
+} from "prompt-area";
 import {
 	type ClipboardEvent,
 	type FocusEvent,
@@ -81,7 +87,6 @@ import {
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
-	textSegments,
 } from "./composerSegments";
 import { FileChip } from "./FileChip";
 import type { BubblePlacement } from "./IslandBubbles";
@@ -127,11 +132,6 @@ const COMPOSER_EDITOR_LIMIT_CLASS = {
 	"half-chat":
 		"[&_.prompt-area-editor]:max-h-[calc(50cqh-var(--space-16)-var(--space-16)-var(--space-4)-var(--space-4)-var(--space-4)-var(--space-4))]",
 } satisfies Record<ComposerGrowthLimit, string>;
-
-const FIELD_INSET = {
-	bottom: "[&_.prompt-area-editor]:py-4",
-	header: "[&_.prompt-area-editor]:py-0",
-} as const;
 
 const MENTION_MENU = '[role="listbox"]';
 
@@ -218,10 +218,32 @@ export function islandNeedsOwnRow({
 
 const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
+function flattenDecorationAt(editor: HTMLElement, range: Range): void {
+	let child: Node = range.startContainer;
+	while (child.parentNode && child.parentNode !== editor) child = child.parentNode;
+	if (child.parentNode !== editor || !(child instanceof HTMLElement) || child.tagName === "BR")
+		return;
+	if (child.hasAttribute("data-chip-trigger")) {
+		range.setStartAfter(child);
+		range.collapse(true);
+		return;
+	}
+	const before = editor.ownerDocument.createRange();
+	before.setStart(child, 0);
+	before.setEnd(range.startContainer, range.startOffset);
+	const offset = before.toString().length;
+	const text = editor.ownerDocument.createTextNode(child.textContent ?? "");
+	child.replaceWith(text);
+	range.setStart(text, offset);
+	range.collapse(true);
+}
+
 function insertPlainText(editor: HTMLElement, text: string): void {
 	const selection = editor.ownerDocument.getSelection();
 	const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
 	if (!selection || !range || !editor.contains(range.commonAncestorContainer)) return;
+	range.deleteContents();
+	flattenDecorationAt(editor, range);
 	const lines = text.split("\n");
 	const fragment = editor.ownerDocument.createDocumentFragment();
 	lines.forEach((line, index) => {
@@ -229,7 +251,6 @@ function insertPlainText(editor: HTMLElement, text: string): void {
 		if (line) fragment.append(line);
 	});
 	const last = fragment.lastChild;
-	range.deleteContents();
 	range.insertNode(fragment);
 	if (last instanceof HTMLBRElement && last === editor.lastChild) {
 		const sentinel = editor.ownerDocument.createElement("br");
@@ -257,7 +278,7 @@ function menuKey(event: KeyboardEvent<HTMLElement>): boolean {
 
 function editsField(event: KeyboardEvent<HTMLElement>): boolean {
 	if (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") return true;
-	return hasPlatformModifier(event.nativeEvent) && /^[bivxyz]$/i.test(event.key);
+	return hasPlatformModifier(event.nativeEvent) && /^[ivxyz]$/i.test(event.key);
 }
 
 function contentWidth(element: HTMLElement): number {
@@ -519,9 +540,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	useEffect(() => {
 		if (attachmentCount === 0) setSubmitError(null);
 	}, [attachmentCount]);
-	const [field, setField] = useState(() => ({ source: value, segments: textSegments(value) }));
-	if (field.source !== value) setField({ source: value, segments: textSegments(value) });
-	const segments = field.source === value ? field.segments : textSegments(value);
+	const [field, setField] = useState(() => ({
+		source: value,
+		segments: plainTextToSegments(value),
+		external: false,
+	}));
+	if (field.source !== value) {
+		setField({ source: value, segments: plainTextToSegments(value), external: true });
+	}
+	const segments = field.segments;
 	const [formatting, setFormatting] = useState(true);
 	const [pendingSelection, setPendingSelection] = useState<{ start: number; end: number } | null>(
 		null,
@@ -590,6 +617,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const slashQuery = slashCommandQuery(value);
 	useEffect(() => onSlashActive(slashQuery !== null), [slashQuery, onSlashActive]);
+
+	useEffect(() => {
+		if (field.external) editorRef.current?.dispatchEvent(new Event("input", { bubbles: true }));
+	}, [field]);
 
 	const focusSelection = useCallback((start: number, end: number = start) => {
 		setPendingSelection({ start, end });
@@ -857,7 +888,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const slashOpen = !uploading && slashCompletion.open;
 	const menuOpen = slashOpen || prMenuOpen;
 	const slotsActive = slots !== null && !uploading;
-	const mentionMenuOpen = () => boxRef.current?.querySelector(MENTION_MENU) != null;
+	const mentionMenu = () => boxRef.current?.querySelector(MENTION_MENU) ?? null;
+	const mentionMenuOpen = () => mentionMenu()?.querySelector("button") != null;
 
 	const openHistory = () => {
 		slashCompletion.dismiss();
@@ -948,7 +980,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			attachedImages.cancelUpload();
 			return;
 		}
-		if (uploading && (editsField(e) || (mentionMenuOpen() && menuKey(e)))) {
+		const locked = uploading || dictating;
+		if ((locked || !mentionMenuOpen()) && mentionMenu() && menuKey(e)) {
+			e.preventDefault();
+			return;
+		}
+		if (locked && editsField(e)) {
 			e.preventDefault();
 			return;
 		}
@@ -966,7 +1003,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			submit(isStreaming ? (local === "composer.interrupt" ? "interrupt" : "followUp") : "send");
 			return;
 		}
-		if (!uploading && mentionMenuOpen()) return;
+		if (!locked && mentionMenuOpen()) return;
 		const fixed = local === null && !e.altKey && !e.ctrlKey && !e.metaKey;
 		if (fixed && slotsActive && !menuOpen) {
 			if (e.key === "Tab") {
@@ -1077,11 +1114,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (source !== null) e.clipboardData.setData("text/plain", source);
 	};
 	const onFieldChange = (next: Segment[]) => {
+		if (uploading) {
+			setField({ source: value, segments: [...field.segments], external: true });
+			return;
+		}
 		const source = segmentsSource(next);
 		const selection = fieldRef.current?.getSelection();
 		const nextCaret = selection ? sourceOffset(next, selection.start) : source.length;
 		if (selection) caretRef.current = selection.start;
-		setField({ source, segments: next });
+		setField({ source, segments: next, external: false });
 		setSubmitError(null);
 		const recalled = recallIdxRef.current;
 		if (recalled !== null && source !== recentPrompts[recalled]) recallIdxRef.current = null;
@@ -1399,7 +1440,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								collapsed
 									? cn(
 											"[&_.prompt-area-editor]:overflow-y-hidden [&_.prompt-area-editor]:whitespace-pre [&_.prompt-area-editor]:px-4",
-											FIELD_INSET[top ? "header" : "bottom"],
+											island.fieldInset,
 										)
 									: cn(
 											"[&_.prompt-area-editor]:min-h-[calc(1lh+var(--space-8)+var(--space-8))]! [&_.prompt-area-editor]:overflow-y-auto [&_.prompt-area-editor]:px-12 [&_.prompt-area-editor]:py-8",

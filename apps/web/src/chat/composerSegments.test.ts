@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Segment } from "prompt-area";
+import { plainTextToSegments, type Segment } from "prompt-area";
 import {
 	clipboardSource,
 	editorOffset,
@@ -9,7 +9,6 @@ import {
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
 	sourceOffset,
-	textSegments,
 } from "./composerSegments";
 
 const chip = (value: string): Segment => ({
@@ -35,11 +34,11 @@ describe("segmentsSource", () => {
 	});
 
 	test("keeps leading and trailing whitespace verbatim", () => {
-		expect(segmentsSource(textSegments("  \n\tindented\n  "))).toBe("  \n\tindented\n  ");
+		expect(segmentsSource(plainTextToSegments("  \n\tindented\n  "))).toBe("  \n\tindented\n  ");
 	});
 
 	test("an empty draft has no segments", () => {
-		expect(textSegments("")).toEqual([]);
+		expect(plainTextToSegments("")).toEqual([]);
 		expect(segmentsSource([])).toBe("");
 	});
 });

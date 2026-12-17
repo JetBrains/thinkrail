@@ -2,10 +2,6 @@ import type { ChipSegment, Segment, TriggerSuggestion } from "prompt-area";
 
 export const SEGMENTS_CLIPBOARD_TYPE = "text/prompt-area-segments";
 
-export function textSegments(text: string): Segment[] {
-	return text === "" ? [] : [{ type: "text", text }];
-}
-
 function sourceOf(segment: Segment): string {
 	return segment.type === "text" ? segment.text : `${segment.trigger}${segment.value}`;
 }

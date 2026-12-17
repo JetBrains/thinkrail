@@ -91,6 +91,37 @@ test("pasting keeps LaTeX backslashes, list markers and indentation as typed", a
 	await expect.poll(() => prompts).toEqual([plain]);
 });
 
+test("a multi-line paste right after a link or on a heading keeps its line breaks", async ({
+	page,
+}) => {
+	const { input, prompts } = await openComposer(page);
+
+	await page.keyboard.type("See https://example.com/run/1");
+	await expect(input.locator("a")).toHaveCount(1);
+	await pasteIntoComposer(input, { "text/plain": "\nline 1\nline 2" });
+	await expectComposerText(input, "See https://example.com/run/1\nline 1\nline 2");
+
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("## Plan");
+	await pasteIntoComposer(input, { "text/plain": " A\nB" });
+	const sent = "See https://example.com/run/1\nline 1\nline 2\n## Plan A\nB";
+	await expectComposerText(input, sent);
+	await input.press("Enter");
+	await expect.poll(() => prompts).toEqual([sent]);
+});
+
+test("Enter before the @ results arrive sends the typed text instead of a stale pick", async ({
+	page,
+}) => {
+	const { input, prompts } = await openComposer(page);
+
+	await page.keyboard.type("ping @READ");
+	await page.keyboard.press("Enter");
+	await expect.poll(() => prompts).toEqual(["ping @READ"]);
+	await expectComposerText(input, "");
+	await expect(page.getByRole("listbox", { name: "@ suggestions" })).toHaveCount(0);
+});
+
 test("leading and trailing whitespace is sent verbatim", async ({ page }) => {
 	const { input, prompts } = await openComposer(page);
 
