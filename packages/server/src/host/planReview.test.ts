@@ -220,6 +220,8 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 test.each([
 	["manual", "early"],
 	["manual", "late"],
+	["manual", "two requests"],
+	["manual", "two requests then approval"],
 	["automatic", "early"],
 	["automatic", "late"],
 	["automatic", "approved"],
@@ -254,17 +256,27 @@ test.each([
 		if (timing !== "early") while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
 		expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
 		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
-		if (timing === "approved") todos.approveTodoReview(ref, "agent");
+		if (timing === "two requests" || timing === "two requests then approval") {
+			await handleRequest(
+				"todo.requestFix",
+				{ ...ref, feedback: "second request" },
+				{ clientKey: "test" },
+			);
+			while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			expect(todoReviewRecord(ref)?.feedback).toBe("second request");
+		}
+		const approved = timing === "approved" || timing === "two requests then approval";
+		if (approved) todos.approveTodoReview(ref, "agent");
 		if (timing === "path delta") todos.dropTodoReviewVerdict(ref);
 		if (timing === "new round")
 			todos.recordAgentChangesRequested({ ...ref, autoCycles: 1, note: "replacement" });
 		await abortSession(sessionId, true);
 		while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
-		if (sender === "manual") expect(todoReviewRecord(ref)).toBeUndefined();
-		else if (timing === "approved") {
+		if (approved) {
 			expect(todoReviewRecord(ref)?.state).toBe("reviewed");
 			expect(todoReviewAutoCycles(ref)).toBeUndefined();
-		} else if (timing === "new round") {
+		} else if (sender === "manual") expect(todoReviewRecord(ref)).toBeUndefined();
+		else if (timing === "new round") {
 			expect(todoReviewRecord(ref)?.feedback).toBe("replacement");
 			expect(todoReviewAutoCycles(ref)).toBe(1);
 		} else {

@@ -1847,7 +1847,9 @@ before the Interrupt grace period. Review-fix callers pass their compensation ca
 `sendReviewFixToSession` and also handle early `ackSend` rejection. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run, replacement or pending fresh host
 or staged user input to receive the backlog, drops the message
-and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
+and calls the sender's `onDropped`. When cancelling a batch, unwind review fixes in reverse submission
+order, independent of requeue ids: each request can restore the verdict written by its predecessor.
+Other drop callbacks keep their queue order. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
 second continuation call joins the first, so the repeat costs one turn, nothing else.
 

@@ -471,7 +471,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   marks, so it neither strands a failed request nor overwrites a newer decision. The same identity-safe
   compensation runs on detached pre-turn rejection or a queue drop after acknowledgement. Both fix
   senders share a once-only failure handler: `ackSend` bounds the RPC wait, not the lifetime of the
-  queued fix. A rollback failure is logged without interrupting queue teardown.
+  queued fix. After acknowledgement another request can replace a still-queued one. Stop unwinds
+  their identity-checked rollbacks newest first so neither cancelled request survives, while a newer
+  approval stays intact. A rollback failure is logged without interrupting queue teardown.
   A manual or automatic fix claims one in-memory per-item latch (`claimItemFix`) before its first
   await and holds it through package preparation and fix-send acceptance/failure, so overlapping
   manual sends are rejected. `isItemUnderActiveReview(sessionId, id)` surfaces both that latch and

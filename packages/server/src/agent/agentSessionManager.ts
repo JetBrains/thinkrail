@@ -3162,7 +3162,15 @@ export function clearQueueSession(sessionId: string, requireTextOnly = false): S
 
 function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent {
 	const drained = drainEntryQueue(entry, false, includeHeld);
-	for (const message of drained.hostMessages) dropHostMessage(entry, message);
+	const dropped = new Set(drained.hostMessages);
+	const fixes = entry.hostMessages.filter(
+		(m) => m.customType === TODO_REVIEW_FIX_CUSTOM_TYPE && dropped.has(m),
+	);
+	for (const message of fixes.reverse()) {
+		dropped.delete(message);
+		dropHostMessage(entry, message);
+	}
+	for (const message of dropped) dropHostMessage(entry, message);
 	return drained.content;
 }
 
