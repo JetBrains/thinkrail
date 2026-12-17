@@ -2309,13 +2309,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     field and handed it back to Send when the turn ended. The island and its bubbles share one row capped at
     the reading column (`--chat-transcript-width`, the Line width setting), idle and working alike — a
     360px pill squeezed the live step (user, 2026-12).
-    When sharing the row would leave the island under 160px, the bubbles take a row of their own
-    (`islandNeedsOwnRow`, re-measured on resize; the same fallback as the expanded footer): above the
-    island at the bottom edge, under it in the header, whose first row then grows. Under a 320px chat the
-    `focus.composer` keycaps, Attach and History hide (opening the box reaches them) and a focused island
-    drops its live status, its field taking the room, so the field, Aa, Expand, Stop, Send and its options
-    stay inside the island down to a 200px chat in both orders, idle, focused and working with four
-    bubbles (review findings, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped
+    The bubbles share that row only while the island's measured width fits beside them
+    (`islandNeedsOwnRow` with `islandWidth`, re-measured on every render and resize): the shell's padding,
+    its fixed controls as laid out, the field and status at their minimum widths, plus the wider of the two
+    focus states' own controls (`data-island-face`) — keycaps against Attach, History and send options, the
+    live status against the question warning's icon + time. The other state's controls stay mounted
+    offstage (`ISLAND_OFFSTAGE`: invisible, out of flow, out of Tab order and the accessibility tree), so
+    both states measure the same and focus never moves the bubbles (review finding, 2026-12: a fixed 160px
+    floor let Aa and Expand push Stop and Send out of a shared island at 377–535px chats; *rejected:*
+    per-placement floors, which drift with keycaps, locale and controls, and measuring only the current
+    state, which made the bubbles jump rows whenever focus landed). Otherwise the bubbles take a row of
+    their own (the same fallback as the expanded footer): above the island at the bottom edge, under it in
+    the header, whose first row then grows. Under a 320px chat the `focus.composer` keycaps, Attach and
+    History hide (opening the box reaches them) and a focused island moves its live status offstage, its
+    field taking the room above the same 8px caret floor (no floor while a question waits, in either
+    state), so the field, Aa, Expand, Stop, Send and its options stay inside the island down to a 200px
+    chat in both orders, idle, focused and working with four bubbles (review findings, 2026-12: at 320px with four bubbles the island shrank to 14–18px and clipped
     Stop; hiding Aa there contradicted the approved compact controls). Island Stop and Send keep the
     island sizes from `composerGeometry` at every width; the footer's compact widths never reach them.
   - **Live activity** replaces the transcript's old status row (user-settled 2026-12): while working the

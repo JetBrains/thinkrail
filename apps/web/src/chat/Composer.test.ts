@@ -36,12 +36,13 @@ test("a short footer first folds the model picker into its bubble, then moves th
 	});
 });
 
-test("the island's bubbles take a row of their own only when the island would drop under its minimum", () => {
-	const row = { available: 600, model: 36, space: 4 };
+test("the island's bubbles take a row of their own only when the island's measured width would not fit beside them", () => {
+	const row = { available: 600, model: 36, space: 4, island: 243 };
 	expect(islandNeedsOwnRow({ ...row, bubbles: 0, available: 100 })).toBe(false);
-	expect(islandNeedsOwnRow({ ...row, bubbles: 396 })).toBe(false);
-	expect(islandNeedsOwnRow({ ...row, bubbles: 397 })).toBe(true);
-	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 432 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 313 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 314 })).toBe(true);
+	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 349 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, island: 244, model: 0, bubbles: 349 })).toBe(true);
 });
 
 test("the compact picker fills the footer line and is as wide as the fit reserves", () => {

@@ -6,7 +6,9 @@ export const PICKER_MIN_WIDTH = 120;
 export const PICKER_BUBBLE_WIDTH = 28;
 export const PICKER_BUBBLE = "size-28 p-2";
 
-export const ISLAND_MIN_WIDTH = 160;
+export const ISLAND_OFFSTAGE = "invisible absolute top-0 left-0 max-w-full";
+export const ISLAND_OFFSTAGE_XS =
+	"@max-xs:invisible @max-xs:absolute @max-xs:top-0 @max-xs:left-0 @max-xs:max-w-full";
 
 export const DOCKED_TOOLBAR = "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-4";
 export const TOOLBAR_GROUP = "flex shrink-0 items-center gap-2";

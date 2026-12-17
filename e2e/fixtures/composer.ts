@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export interface ComposerSelection {
 	start: number;
@@ -139,4 +139,26 @@ export async function copyComposerText(input: Locator): Promise<string> {
 		);
 		return data.getData("text/plain");
 	});
+}
+
+export async function settledComposer(page: Page, width: number): Promise<void> {
+	await page.getByTestId("chat-composer").evaluate(async (root, viewport) => {
+		const geometry = () =>
+			[root, ...root.querySelectorAll("button, [data-testid=chat-input], [data-code-header]")]
+				.map((element) => {
+					const { x, y, width, height } = element.getBoundingClientRect();
+					return `${x},${y},${width},${height}`;
+				})
+				.join(" ");
+		let previous = "";
+		let stableFrames = 0;
+		for (let frame = 0; frame < 120; frame += 1) {
+			await new Promise(requestAnimationFrame);
+			const current = window.innerWidth === viewport ? geometry() : "";
+			stableFrames = current && current === previous ? stableFrames + 1 : 0;
+			if (stableFrames >= 4) return;
+			previous = current;
+		}
+		throw new Error(`the composer did not settle at ${viewport}px`);
+	}, width);
 }

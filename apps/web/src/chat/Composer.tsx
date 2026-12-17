@@ -78,7 +78,8 @@ import {
 	FOOTER_LINE,
 	ICON_COMPACT,
 	ISLAND,
-	ISLAND_MIN_WIDTH,
+	ISLAND_OFFSTAGE,
+	ISLAND_OFFSTAGE_XS,
 	PICKER_BUBBLE,
 	PICKER_BUBBLE_WIDTH,
 	PICKER_MIN_WIDTH,
@@ -205,32 +206,74 @@ export function islandNeedsOwnRow({
 	model,
 	bubbles,
 	space,
+	island,
 }: {
 	available: number;
 	model: number;
 	bubbles: number;
 	space: number;
+	island: number;
 }): boolean {
-	return bubbles > 0 && model + bubbles + 2 * space + ISLAND_MIN_WIDTH > available;
+	return bubbles > 0 && model + bubbles + 2 * space + island > available;
 }
 
 const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
+function horizontalChrome(style: CSSStyleDeclaration): number {
+	return [
+		style.borderLeftWidth,
+		style.borderRightWidth,
+		style.paddingLeft,
+		style.paddingRight,
+	].reduce((sum, value) => sum + Number.parseFloat(value), 0);
+}
+
 function contentWidth(element: HTMLElement): number {
-	const style = getComputedStyle(element);
-	return (
-		element.getBoundingClientRect().width -
-		[style.borderLeftWidth, style.borderRightWidth, style.paddingLeft, style.paddingRight].reduce(
-			(sum, value) => sum + Number.parseFloat(value),
-			0,
-		)
-	);
+	return element.getBoundingClientRect().width - horizontalChrome(getComputedStyle(element));
 }
 
 function flexItems(element: Element): Element[] {
 	return [...element.children].flatMap((child) =>
 		getComputedStyle(child).display === "contents" ? flexItems(child) : [child],
 	);
+}
+
+const ISLAND_FACE = "[data-island-face]";
+
+const laidOut = (element: Element) => element.getClientRects().length > 0;
+const offstage = (element: Element) => getComputedStyle(element).position === "absolute";
+
+function floorWidth(element: Element): number {
+	const { flexShrink, minWidth } = getComputedStyle(element);
+	return flexShrink === "0"
+		? element.getBoundingClientRect().width
+		: Number.parseFloat(minWidth) || 0;
+}
+
+function layoutGap(element: Element): number {
+	let parent = element.parentElement;
+	while (parent && getComputedStyle(parent).display === "contents") parent = parent.parentElement;
+	return parent ? Number.parseFloat(getComputedStyle(parent).columnGap) || 0 : 0;
+}
+
+function islandWidth(shell: HTMLElement): number {
+	const style = getComputedStyle(shell);
+	const items = flexItems(shell).filter((item) => laidOut(item) && !offstage(item));
+	let width =
+		horizontalChrome(style) +
+		items.reduce((sum, item) => sum + floorWidth(item), 0) +
+		(Number.parseFloat(style.columnGap) || 0) * Math.max(0, items.length - 1);
+	const faces = { focused: 0, unfocused: 0 };
+	for (const element of shell.querySelectorAll<HTMLElement>(ISLAND_FACE)) {
+		if (!laidOut(element)) continue;
+		const share = floorWidth(element) + layoutGap(element);
+		const face = element.dataset.islandFace;
+		if (face === "focused" || face === "unfocused") {
+			faces[face] += share;
+			if (!offstage(element)) width -= share;
+		} else if (offstage(element)) width += share;
+	}
+	return width + Math.max(faces.focused, faces.unfocused);
 }
 
 function unwrappedWidth(element: HTMLElement): number {
@@ -277,12 +320,14 @@ function useIslandRow(
 	rowRef: { current: HTMLElement | null },
 	modelRef: { current: HTMLElement | null },
 	bubblesRef: { current: HTMLElement | null },
+	shellRef: { current: HTMLElement | null },
 ): boolean {
 	const [ownRow, setOwnRow] = useState(false);
 	useLayoutEffect(() => {
 		const row = rowRef.current;
 		const bubbles = bubblesRef.current;
-		if (!active || !row || !bubbles) return;
+		const shell = shellRef.current;
+		if (!active || !row || !bubbles || !shell) return;
 		const measure = () =>
 			setOwnRow(
 				islandNeedsOwnRow({
@@ -290,13 +335,15 @@ function useIslandRow(
 					model: modelRef.current?.getBoundingClientRect().width ?? 0,
 					bubbles: bubbles.getBoundingClientRect().width,
 					space: Number.parseFloat(getComputedStyle(row).columnGap) || 0,
+					island: islandWidth(shell),
 				}),
 			);
 		measure();
 		const observer = new ResizeObserver(measure);
-		for (const element of [row, bubbles, modelRef.current]) if (element) observer.observe(element);
+		for (const element of [row, bubbles, modelRef.current, ...shell.querySelectorAll(ISLAND_FACE)])
+			if (element) observer.observe(element);
 		return () => observer.disconnect();
-	}, [active, rowRef, modelRef, bubblesRef]);
+	});
 	return active && ownRow;
 }
 
@@ -581,27 +628,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		islandRowRef,
 		modelBubbleRef,
 		islandBubblesRef,
+		shellRef,
 	);
 	const bubbleRow = footer.ownRow;
 	const footerRow = bubbleRow ? "row-start-3" : "row-start-2";
 	const questionWarning = awaitingResponse && focusInside;
-	const islandStatus =
-		collapsed && !questionWarning
-			? activity
-				? { kind: "live" as const, node: <LiveActivity status={activity} /> }
-				: outcome && !isStreaming
-					? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
-					: null
-			: null;
-	const placeholder = islandStatus
-		? ""
-		: awaitingResponse
-			? t("chat.composer.placeholderQuestion")
-			: isStreaming
-				? t("chat.composer.placeholderStreaming")
-				: expanded && !collapsed
-					? t("chat.composer.placeholderExpanded")
-					: t("chat.composer.placeholder");
+	const islandStatus = collapsed
+		? activity
+			? { kind: "live" as const, node: <LiveActivity status={activity} /> }
+			: outcome && !isStreaming
+				? { kind: "outcome" as const, node: <RoundOutcomeFlash {...outcome} /> }
+				: null
+		: null;
+	const placeholder =
+		islandStatus && !questionWarning
+			? ""
+			: awaitingResponse
+				? t("chat.composer.placeholderQuestion")
+				: isStreaming
+					? t("chat.composer.placeholderStreaming")
+					: expanded && !collapsed
+						? t("chat.composer.placeholderExpanded")
+						: t("chat.composer.placeholder");
 	const highlights: ComposerHighlight[] = [];
 	if (slots) {
 		for (const { state, start, text } of withOffsets(highlightSegments(value, slots, slotIdx))) {
@@ -1404,12 +1452,22 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						<span
 							data-testid="composer-island-status"
 							data-kind={islandStatus.kind}
-							className={cn("flex min-w-16 flex-1", focusInside && "@max-xs:hidden")}
+							data-island-face={awaitingResponse ? "unfocused" : "any"}
+							className={cn(
+								"flex min-w-16 flex-1",
+								questionWarning ? ISLAND_OFFSTAGE : focusInside && ISLAND_OFFSTAGE_XS,
+							)}
 						>
 							{islandStatus.kind === "live" ? withPreview(islandStatus.node) : islandStatus.node}
 						</span>
-					) : collapsed && activity ? (
-						<LiveActivity status={activity} labelled={false} className="shrink-0 @max-xs:hidden" />
+					) : null}
+					{collapsed && activity && awaitingResponse ? (
+						<span
+							data-island-face="focused"
+							className={cn("flex shrink-0 @max-xs:hidden", !questionWarning && ISLAND_OFFSTAGE)}
+						>
+							<LiveActivity status={activity} labelled={false} />
+						</span>
 					) : null}
 					<div
 						className={cn(
@@ -1470,8 +1528,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 											island.editor,
 											islandStatus
 												? cn(
-														"w-24 min-w-8 flex-initial",
-														focusInside && "@max-xs:min-w-0 @max-xs:flex-1",
+														awaitingResponse ? "min-w-0" : "min-w-8",
+														questionWarning
+															? "flex-1"
+															: cn("w-24 flex-initial", focusInside && "@max-xs:flex-1"),
 													)
 												: "min-w-0 flex-1",
 										)
@@ -1502,8 +1562,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								className={cn("col-span-2 col-start-1 row-start-1", editorArea)}
 							/>
 						) : null}
-						{collapsed && !focusInside && focusKeys.length > 0 ? (
-							<Keycaps keys={focusKeys} className="shrink-0 @max-xs:hidden" />
+						{collapsed && focusKeys.length > 0 ? (
+							<span
+								data-island-face="unfocused"
+								className={cn("flex shrink-0 @max-xs:hidden", focusInside && ISLAND_OFFSTAGE)}
+							>
+								<Keycaps keys={focusKeys} />
+							</span>
 						) : null}
 						{docked ? (
 							<ComposerFormatBar
@@ -1597,7 +1662,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						)}
 					>
 						<span
-							className={cn("contents", collapsed && (focusInside ? "@max-xs:hidden" : "hidden"))}
+							data-island-face={collapsed ? "focused" : undefined}
+							className={
+								collapsed
+									? cn(
+											"flex shrink-0 items-center gap-4 @max-xs:hidden",
+											!focusInside && ISLAND_OFFSTAGE,
+										)
+									: "contents"
+							}
 						>
 							<AttachFilesButton
 								testId="composer-attach"
@@ -1697,17 +1770,19 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										</kbd>
 									)}
 								</button>
-								{sendMenu ? (
-									<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
+								{isStreaming ? (
+									<Popover open={sendMenu && sendMenuOpen} onOpenChange={setSendMenuOpen}>
 										<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
 											<PopoverTrigger asChild>
 												<button
 													type="button"
 													data-testid="send-menu"
+													data-island-face={collapsed ? "focused" : undefined}
 													aria-label={t("chat.composer.sendOptions")}
 													className={cn(
 														SEND_MORE,
-														collapsed && "rounded-r-sm pr-4 pl-0",
+														collapsed && "shrink-0 rounded-r-sm pr-4 pl-0",
+														!sendMenu && ISLAND_OFFSTAGE,
 														canSend
 															? "hover:bg-control-primary-bg-hovered"
 															: "hover:text-text-default",

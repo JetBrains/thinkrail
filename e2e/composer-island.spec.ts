@@ -17,7 +17,12 @@ import {
 	openWorkspaceChat,
 	pressPlatformShortcut,
 } from "./fixtures/app";
-import { composerSelection, expectComposerText, setComposerSelection } from "./fixtures/composer";
+import {
+	composerSelection,
+	expectComposerText,
+	setComposerSelection,
+	settledComposer,
+} from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -768,6 +773,67 @@ for (const order of ["oldest-first", "newest-first"] as const)
 			}
 		});
 
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`working bubbles share the island's row only while both focus states fit, so focus never moves them or clips Stop and Send, ${order}`, async ({
+		page,
+	}) => {
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		const seeded = await openBackgroundChat(
+			page,
+			`island row ${order}`,
+			(scope) =>
+				({
+					...subagentsAndDev(scope),
+					mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+				}) as BackgroundWork,
+		);
+		try {
+			for (const frame of toolCallReplay(
+				seeded.id,
+				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+				Date.now(),
+			))
+				seeded.wire.send(frame);
+			seeded.wire.push(seeded.id, {
+				type: "queue_update",
+				steering: [],
+				followUp: ["Then update the README"],
+			});
+			await expect(page.getByTestId("island-bubble-queue")).toBeVisible();
+			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const input = page.getByTestId("chat-input");
+			const compact = ["composer-toolbar-toggle", "composer-expand", "chat-abort", "chat-send"];
+			const rowAt = async (width: number) => {
+				await page.setViewportSize({ width, height: 720 });
+				const rows: (string | null)[] = [];
+				for (const focused of [false, true]) {
+					if (focused) await input.focus();
+					else await input.evaluate((field) => (field as HTMLElement).blur());
+					await settledComposer(page, width);
+					await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+					await expectIslandHolds(page, focused ? [...compact, "send-menu"] : compact, 8);
+					rows.push(await page.locator("[data-island-row]").getAttribute("data-island-row"));
+				}
+				expect(rows[1], `${width}px focused`).toBe(rows[0]);
+				return rows[0];
+			};
+			let own = 760;
+			let shared = 1400;
+			expect(await rowAt(own)).toBe("own");
+			expect(await rowAt(shared)).toBe("shared");
+			while (shared - own > 1) {
+				const width = Math.round((own + shared) / 2);
+				if ((await rowAt(width)) === "shared") shared = width;
+				else own = width;
+			}
+		} finally {
+			rmSync(seeded.path, { force: true });
+		}
+	});
+
 test("a focused working island keeps the question warning and its send options", async ({
 	page,
 }) => {
@@ -784,7 +850,7 @@ test("a focused working island keeps the question warning and its send options",
 			seeded.wire.send(frame);
 		const status = page.getByTestId("composer-island-status");
 		await expect(status).toHaveAttribute("data-kind", "live");
-		await expect(page.getByTestId("send-menu")).toHaveCount(0);
+		await expect(page.getByTestId("send-menu")).toBeHidden();
 		const scope = seeded.wire.scope();
 		seeded.wire.send(
 			JSON.stringify({
@@ -806,7 +872,7 @@ test("a focused working island keeps the question warning and its send options",
 		);
 		await page.getByTestId("chat-input").focus();
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
-		await expect(status).toHaveCount(0);
+		await expect(status).toBeHidden();
 		await expect(page.getByTestId("chat-input")).toHaveAttribute(
 			"aria-placeholder",
 			"Reply in your own words — this replaces the question…",

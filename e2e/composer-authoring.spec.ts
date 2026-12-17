@@ -16,6 +16,7 @@ import {
 	composerText,
 	copyComposerText as copy,
 	setComposerSelection,
+	settledComposer,
 } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -893,28 +894,6 @@ async function caretAtSource(input: Locator, offset: number): Promise<void> {
 		return blocks.length - 1;
 	}, offset);
 	await setComposerSelection(input, offset - joins);
-}
-
-async function settledComposer(page: Page, width: number): Promise<void> {
-	await page.getByTestId("chat-composer").evaluate(async (root, viewport) => {
-		const geometry = () =>
-			[root, ...root.querySelectorAll("button, [data-testid=chat-input], [data-code-header]")]
-				.map((element) => {
-					const { x, y, width, height } = element.getBoundingClientRect();
-					return `${x},${y},${width},${height}`;
-				})
-				.join(" ");
-		let previous = "";
-		let stableFrames = 0;
-		for (let frame = 0; frame < 120; frame += 1) {
-			await new Promise(requestAnimationFrame);
-			const current = window.innerWidth === viewport ? geometry() : "";
-			stableFrames = current && current === previous ? stableFrames + 1 : 0;
-			if (stableFrames >= 4) return;
-			previous = current;
-		}
-		throw new Error(`the composer did not settle at ${viewport}px`);
-	}, width);
 }
 
 async function recordCopies(page: Page): Promise<void> {
