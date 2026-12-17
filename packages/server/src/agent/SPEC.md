@@ -540,7 +540,10 @@ re-opened transcripts provider-valid.
     in its lane, with no live reservation or automatic replay; errors after acceptance never duplicate it.
     An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
     Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
-    the replacement. An uncontested idle replacement retains direct prompt error handling. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
+    the replacement. Once it starts, an earlier staged send still awaiting admission keeps priority in
+    its lane. Later prompts and steers join the steering tail; nudges, user and host follow-ups share
+    the follow-up tail, including during ordinary settlement. Rejected entries never hold the lane.
+    An uncontested idle replacement retains direct prompt error handling. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
     client or a locally rejected frame must not strand accepted sends. Stop instead restores both lanes
     and records cancellation through the subscriber settlement,
     never retroactively on an idle run.
@@ -1827,9 +1830,7 @@ merge host and user follow-ups by their original ids before staging. New host fo
 handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
 admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
 if no replacement arrives Pi may start the turn as for any fresh idle send. Before that idle fallback,
-restore the older native backlog ahead of staged sends. New arrivals cannot bypass earlier messages
-still being admitted after the replacement starts. Host entries stay out of
-composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
+restore the older native backlog ahead of staged sends. Host entries stay out of composer lanes and counts. A native-only edit must not collect staged host messages again. Any other
 clear (Stop, disposal, shutdown), or an edit with no surviving run or replacement, drops the message
 and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
 for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a

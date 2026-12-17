@@ -182,7 +182,7 @@ function tmpCwd(prefix: string): string {
 
 function installAskToolGate(
 	name: string,
-	hook: "tool_call" | "agent_settled" = "tool_call",
+	hook: "tool_call" | "agent_settled" | "before_agent_start" = "tool_call",
 	dialog = false,
 ): {
 	startedPath: string;
@@ -722,6 +722,81 @@ test("Stop restores both lanes with images during a nudge-started settlement hoo
 		} finally {
 			gate.release();
 			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test.each(["steer", "prompt", "followUp", "nudge"])(
+	"%s stays behind earlier same-lane input while the Interrupt replacement starts",
+	(method) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-replacement", "before_agent_start");
+			const cwd = tmpCwd("trpi-handoff-order-");
+			const workspaceId = "ws-handoff-order";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const steering = method === "steer" || method === "prompt";
+			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
+			try {
+				await abortSession(sessionId);
+				await (steering ? steerSession : followUpSession)(sessionId, "EARLIER_INPUT");
+				await promptSession(sessionId, "REPLACEMENT");
+				await waitForPath(gate.startedPath);
+				if (method === "nudge") await nudgeSession(sessionId, "LATER_INPUT").send();
+				else if (method === "prompt") await promptSession(sessionId, "LATER_INPUT");
+				else await (steering ? steerSession : followUpSession)(sessionId, "LATER_INPUT");
+				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+				gate.release();
+				await waitForNextSettlement(sessionId, 1);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(JSON.stringify(messages).match(/REPLACEMENT|EARLIER_INPUT|LATER_INPUT/g)).toEqual([
+					"REPLACEMENT",
+					"EARLIER_INPUT",
+					"LATER_INPUT",
+				]);
+				expect(summary.queue?.[steering ? "steering" : "followUp"]).toEqual([
+					"EARLIER_INPUT",
+					"LATER_INPUT",
+				]);
+			} finally {
+				gate.release();
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test("a host follow-up stays behind a user follow-up during ordinary settlement", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("hold-host-order", "agent_settled");
+		const cwd = tmpCwd("trpi-settle-order-");
+		const workspaceId = "ws-settle-order";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
+		const first = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await followUpSession(sessionId, "EARLIER_INPUT");
+			const host = sendHostMessageToSession(sessionId, "test-host", "LATER_HOST", {});
+			gate.release();
+			await Promise.all([first, host]);
+			await waitForNextSettlement(sessionId);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			expect(JSON.stringify(messages).match(/EARLIER_INPUT|LATER_HOST/g)).toEqual([
+				"EARLIER_INPUT",
+				"LATER_HOST",
+			]);
+		} finally {
+			gate.release();
+			await first.catch(() => {});
 			gate.remove();
 			await removeSession(sessionId);
 		}

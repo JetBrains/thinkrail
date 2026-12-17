@@ -728,6 +728,17 @@ function settlingRun(entry: Entry): Promise<void> | null {
 	return entry.session.isStreaming ? null : entry.activeRunIdle;
 }
 
+function hasStagedPredecessor(entry: Entry, lane: QueueLane): boolean {
+	return (
+		!!entry.interruptPending ||
+		entry.settlementInputs.some((input) =>
+			input.kind === "host"
+				? lane === "followUp"
+				: input.stage !== "rejected" && (input.interrupt || input.kind === lane),
+		)
+	);
+}
+
 export function nudgeSession(
 	sessionId: string,
 	text: string,
@@ -739,7 +750,7 @@ export function nudgeSession(
 	const entry = mustGetEntry(sessionId);
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
-	if (settlingRun(entry) || entry.interruptPending) {
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp")) {
 		return {
 			disposition: "queued",
 			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage }),
@@ -2892,7 +2903,7 @@ export async function promptSession(
 	admitRun(entry);
 	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
 		clearInterrupt(entry);
-	if (settlingRun(entry) || entry.interruptPending) {
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
 		await deferSettlementInput(entry, "steering", text, images, {
 			stage: opts.stage,
 			mode: entry.interruptPending ? "interrupt" : "composer",
@@ -2940,7 +2951,7 @@ export async function steerSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (settlingRun(entry) || entry.interruptPending)
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerEntry(entry, text, images, opts.stage);
 }
@@ -2962,7 +2973,7 @@ async function followUpEntry(
 	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
-	if (settlingRun(entry) || entry.interruptPending)
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
@@ -3004,15 +3015,7 @@ export async function sendHostMessageToSession(
 	};
 	entry.hostMessages.push(message);
 	try {
-		if (
-			entry.interruptPending ||
-			(options.stage && settlingRun(entry)) ||
-			entry.settlementInputs.some(
-				(input) =>
-					input.kind === "host" ||
-					(input.stage !== "rejected" && (input.interrupt || entry.deliveringInputs)),
-			)
-		) {
+		if (hasStagedPredecessor(entry, "followUp") || (options.stage && settlingRun(entry))) {
 			message.handoff = Promise.withResolvers<void>();
 			entry.settlementInputs.push(stageHostMessage(message));
 			await message.handoff.promise;
