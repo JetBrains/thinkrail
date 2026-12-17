@@ -84,6 +84,7 @@ import {
 	replyMcpProbe,
 	resolveExtUi,
 	respondToTool,
+	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
 	setModelContextWindow,
@@ -519,7 +520,7 @@ async function sendUserMessage(
 	sessionId: string,
 	text: string,
 	clientKey: string,
-	operation: () => Promise<void>,
+	operation: (stage: StageInput) => Promise<void>,
 ): Promise<{ ok: true }> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (workspaceId !== undefined) assertWorkspaceAcceptsInput(workspaceId);
@@ -559,8 +560,8 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 	const preflight = new Promise<void>((resolve) => {
 		preflighted = resolve;
 	});
-	const send = () =>
-		promptSession(sessionId, kickoff.text, kickoff.images, { onPreflight: preflighted });
+	const send = (stage: StageInput) =>
+		promptSession(sessionId, kickoff.text, kickoff.images, { onPreflight: preflighted, stage });
 	const sent = internal
 		? ackSend(runObservation.send(sessionId, "internal", send))
 		: sendUserMessage("prompt", sessionId, kickoff.text, clientKey, send);
@@ -625,10 +626,14 @@ function fireReviewPrompt(
 	sessionId: string,
 	pkg: string,
 	capture: AdditionalAnalyticsCapture | null,
-	send: (sessionId: string, text: string) => Promise<void> = promptSession,
+	send: typeof followUpSession = promptSession,
 ): void {
 	const ids = comments.map((c) => c.id);
-	void ackSend(runObservation.send(sessionId, "internal", () => send(sessionId, pkg)))
+	void ackSend(
+		runObservation.send(sessionId, "internal", (stage) =>
+			send(sessionId, pkg, undefined, { stage }),
+		),
+	)
 		.then(
 			() => captureReviewCommentsSent(capture, comments),
 			(err) => {
@@ -1567,18 +1572,18 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
-		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, () =>
-			promptSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			promptSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
 	"session.steer": (p, ctx) => {
-		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, () =>
-			steerSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			steerSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
 	"session.followUp": (p, ctx) => {
-		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, () =>
-			followUpSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			followUpSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
 	"session.clearQueue": (p) => {

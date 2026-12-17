@@ -1,5 +1,5 @@
 import type { PiEvent } from "@thinkrail/contracts";
-import { getSessionWorkspaceId } from "../agent";
+import { getSessionWorkspaceId, type StageInput } from "../agent";
 import {
 	type AdditionalAnalyticsCapture,
 	type AdditionalAnalyticsEvent,
@@ -118,24 +118,51 @@ export class RunObservation {
 		return capture;
 	}
 
-	send<T>(sessionId: string, origin: "user" | "internal", operation: () => Promise<T>): Promise<T> {
-		const capture = this.currentCapture();
-		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
+	private register(sessionId: string, intent: SendIntent): () => void {
 		let pending = this.intents.get(sessionId);
 		if (!pending) {
 			pending = new Set();
 			this.intents.set(sessionId, pending);
 		}
 		pending.add(intent);
-		const run = this.runs.get(sessionId);
-		const cleanup = () => {
+		return () => {
 			pending.delete(intent);
 			if (pending.size === 0 && this.intents.get(sessionId) === pending)
 				this.intents.delete(sessionId);
 		};
+	}
+
+	send<T>(
+		sessionId: string,
+		origin: "user" | "internal",
+		operation: (stage: StageInput) => Promise<T>,
+	): Promise<T> {
+		const capture = this.currentCapture();
+		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
+		const cleanup = this.register(sessionId, intent);
+		const run = this.runs.get(sessionId);
+		let staged = false;
+		const stage: StageInput = () => {
+			staged = true;
+			cleanup();
+			let unregister: (() => void) | undefined;
+			return {
+				claim: () => {
+					if (!this.activeSessions.has(sessionId)) {
+						unregister = this.register(sessionId, intent);
+						return;
+					}
+					const receiving = this.runs.get(sessionId);
+					if (receiving && receiving.capture === capture)
+						receiving.properties.origin = combineOrigin(receiving.properties.origin, origin);
+				},
+				finish: () => unregister?.(),
+			};
+		};
 		try {
-			return operation().then(
+			return operation(stage).then(
 				(result) => {
+					if (staged) return result;
 					const cleared = intent.state === "cleared";
 					intent.state = "accepted";
 					if (

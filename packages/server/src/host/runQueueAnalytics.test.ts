@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -9,6 +9,8 @@ import {
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	hasActivelyWorkingSession,
+	promptSession,
 	setSessionCreatedPublisher,
 	setSessionManagerFactory,
 	setSessionPublisher,
@@ -61,66 +63,126 @@ afterEach(async () => {
 	}
 });
 
+async function setupQueue(additionalEnabled = false) {
+	const model = {
+		id: "queue-analytics",
+		name: "Queue analytics",
+		reasoning: false,
+		input: ["text"] as ("text" | "image")[],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 100_000,
+		maxTokens: 4096,
+	};
+	const provider = createFauxCore({
+		provider: "queue-analytics",
+		api: "queue-analytics",
+		models: [model],
+		tokensPerSecond: 2000,
+	});
+	provider.setResponses([fauxAssistantMessage("Complete")]);
+	const runtime = await ModelRuntime.create({
+		credentials: new InMemoryCredentialStore(),
+		modelsPath: null,
+		allowModelNetwork: false,
+	});
+	runtime.registerProvider("queue-analytics", {
+		api: provider.api,
+		baseUrl: "http://faux.local",
+		apiKey: "faux",
+		streamSimple: provider.streamSimple,
+		models: [{ ...model, api: provider.api }],
+	});
+	configurePiRuntime(runtime);
+	saveWorkspaces([
+		{
+			id: "workspace",
+			projectId: "project",
+			kind: "default",
+			name: "Test",
+			branch: "main",
+			baseBranch: "main",
+			worktreePath: directory,
+		},
+	]);
+	const events: { event: string; properties: Record<string, unknown> }[] = [];
+	initializeAnalytics({
+		posthogApiKey: TEST_KEY,
+		additionalEnabled,
+		env: {},
+		fetchImpl: (async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+			events.push(...JSON.parse(String(init?.body)).batch);
+			return new Response("{}");
+		}) as typeof fetch,
+	});
+	const session = await createSession({
+		cwd: directory,
+		workspaceId: "workspace",
+		model: toWireModel(provider.getModel()),
+	});
+	return { sessionId: session.sessionId, context: { clientKey: "client" }, events, provider };
+}
+
+test.each(["stable", "pre-grant", "regrant", "withdrawn"])(
+	"staged input keeps its original grant and receiving cycle: %s",
+	async (scenario) => {
+		const extensions = join(directory, "pi", "extensions");
+		const hold = join(directory, "hold");
+		const started = join(directory, "started");
+		mkdirSync(extensions, { recursive: true });
+		writeFileSync(hold, "");
+		writeFileSync(
+			join(extensions, "hold.ts"),
+			`import {existsSync,writeFileSync} from "node:fs";
+		export default function(pi) {
+			pi.on("agent_settled", async () => {
+				writeFileSync(${JSON.stringify(started)}, "");
+				while(existsSync(${JSON.stringify(hold)})) await new Promise(resolve=>setTimeout(resolve,5));
+			});
+		}`,
+		);
+		const stable = scenario === "stable";
+		const { sessionId, context, events, provider } = await setupQueue(
+			stable || scenario === "regrant",
+		);
+		provider.appendResponses([fauxAssistantMessage("answer")]);
+		const first = runObservation.send(sessionId, "internal", () =>
+			promptSession(sessionId, "first"),
+		);
+		try {
+			while (!existsSync(started)) await Bun.sleep(5);
+			await handleRequest("session.steer", { sessionId, text: "private input" }, context);
+			if (scenario === "withdrawn")
+				await handleRequest("session.clearQueue", { sessionId }, context);
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			if (!stable) setAdditionalAnalyticsEnabled(true);
+		} finally {
+			rmSync(hold, { force: true });
+			await first;
+		}
+		if (scenario === "withdrawn")
+			await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
+		while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
+		expect(provider.state.callCount).toBe(2);
+		await shutdownAnalytics();
+		const runs = events.filter((event) => event.event.startsWith("agent_run_"));
+		if (stable)
+			expect(runs.map((e) => e.properties.origin)).toEqual([
+				"internal",
+				"internal",
+				"user",
+				"user",
+			]);
+		else if (scenario === "withdrawn")
+			expect(runs.map((e) => e.properties.origin)).toEqual(["user", "user"]);
+		else expect(runs.filter((e) => e.properties.origin !== "internal")).toEqual([]);
+		expect(JSON.stringify(events)).not.toContain("private input");
+	},
+);
+
 test.each(["clear", "remove", "restore-on-abort"] as const)(
 	"%s removes a parked pre-consent intent before a fresh consented run",
 	async (method) => {
-		const model = {
-			id: "queue-analytics",
-			name: "Queue analytics",
-			reasoning: false,
-			input: ["text"] as ("text" | "image")[],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 100_000,
-			maxTokens: 4096,
-		};
-		const provider = createFauxCore({
-			provider: "queue-analytics",
-			api: "queue-analytics",
-			models: [model],
-			tokensPerSecond: 2000,
-		});
-		provider.setResponses([fauxAssistantMessage("Complete")]);
-		const runtime = await ModelRuntime.create({
-			credentials: new InMemoryCredentialStore(),
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
-		runtime.registerProvider("queue-analytics", {
-			api: provider.api,
-			baseUrl: "http://faux.local",
-			apiKey: "faux",
-			streamSimple: provider.streamSimple,
-			models: [{ ...model, api: provider.api }],
-		});
-		configurePiRuntime(runtime);
-		saveWorkspaces([
-			{
-				id: "workspace",
-				projectId: "project",
-				kind: "default",
-				name: "Test",
-				branch: "main",
-				baseBranch: "main",
-				worktreePath: directory,
-			},
-		]);
-		const events: { event: string; properties: Record<string, unknown> }[] = [];
-		initializeAnalytics({
-			posthogApiKey: TEST_KEY,
-			additionalEnabled: false,
-			env: {},
-			fetchImpl: (async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-				events.push(...JSON.parse(String(init?.body)).batch);
-				return new Response("{}");
-			}) as typeof fetch,
-		});
-		const session = await createSession({
-			cwd: directory,
-			workspaceId: "workspace",
-			model: toWireModel(provider.getModel()),
-		});
-		const { sessionId } = session;
-		const context = { clientKey: "client" };
+		const { sessionId, context, events } = await setupQueue();
 		await handleRequest(
 			"session.steer",
 			{ sessionId, text: "discard this private input" },

@@ -283,7 +283,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   Run timing starts at canonical `agent_start`, with local send intent recorded before calling pi (not
   after `ackSend`); unproven provenance stays unknown and retries remain one cycle until `agent_settled`.
   Accepted queued origins survive send resolution until canonical cycle observation; rejected sends do not
-  contribute. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
+  contribute. Settlement-staged sends detach from the ending cycle immediately. The host binds the original
+  grant and origin only at Pi claim, never by reading consent anew at delivery. Unclaimed sends contribute
+  nothing; a handled command or failed admission leaves no marker for an unrelated run. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
   session deletion and full host reset release their corresponding transient intent state.
   Task observation reads reduced group state synchronously through the existing pi-free `TodoStore` /
   `groupStatus` boundary before a completion-capable mutation, then reads artifacts after reconciliation;
