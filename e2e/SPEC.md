@@ -842,10 +842,14 @@ Playwright checks a click's hit target only on its first event, so a layout shif
 pointerup sends the click to a common ancestor and loses it without a retry. In a workspace, Settings →
 Extensions renders its rows from the cached catalog, and the `packages.list` reply then inserts the
 untrusted-project notice above them, moving every row down. A scenario clicks a switch there only after
-the list's loading rows (`skeleton-rows`) are gone. A scripted caret (`setComposerSelection`) in a draft with
-a tagged fence likewise waits for the fence's `data-code-token` decorations. A token publication changes
-decorations, so ProseMirror writes its own selection back over a DOM selection whose `selectionchange` it
-has not read yet; under load the caret then jumps back to where the paste left it.
+the list's loading rows (`skeleton-rows`) are gone. A composer token publication changes decorations, so
+ProseMirror writes its selection to the DOM; the publication first carries over a caret the browser moved
+since the editor last rendered ([[submodule-web-chat]]), so a scripted caret (`setComposerSelection`) needs
+no wait for a fence's `data-code-token` decorations, though the bare-paragraph scenario keeps one. A
+composer-authoring scenario forces that order: an init script holds the highlighter worker's token replies
+and delivers them inside a native arrow key's `selectionchange`, from a listener registered before
+ProseMirror's. A second releases one reply while the field is blurred, so its redraw moves the DOM caret,
+and the other as the field regains focus, which must keep ProseMirror's caret.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,

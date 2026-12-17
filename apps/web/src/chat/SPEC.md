@@ -1807,8 +1807,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     decorations that `index.css` maps to the same roles as chat, so a theme swap needs no new highlight.
     Replies are published together, one transaction per microtask, never inside a view update; each
     applies at that moment to every block in the budget with its tag and body, and is dropped if none
-    has them. An IME composition holds publication until it ends. A body that comes back unchanged while
-    still wanted (a same-text paste) regains its colors from the cache. Until the next reply, applied
+    has them. An IME composition holds publication until it ends. A publication changes decorations, so
+    ProseMirror writes its selection to the DOM and would overwrite a native caret move or extension whose
+    `selectionchange` it has not read yet (ArrowLeft, then `v`, typed `notev`). The publication therefore
+    carries the DOM selection, direction included (`withNativeSelection`), when the focused editor's DOM
+    selection changed since the plugin view recorded it after the last render, the state holds a text
+    selection and both ends map into text. With a gap cursor or node selection, an unfocused editor, or a
+    DOM selection moved while the editor was blurred (blur drops the record until the next render),
+    ProseMirror's selection stands. *Rejected:* flushing ProseMirror's private DOM observer, or holding publication until
+    the selections agree, which needs a fallback that may never fire. A body that comes back unchanged
+    while still wanted (a same-text paste) regains its colors from the cache. Until the next reply, applied
     ranges move with edits. An empty reply (no, plain or opaque tag, unknown language,
     oversized block, missing worker) clears the block. A draft reset builds a fresh state, so ProseMirror
     replaces the plugin view: the old one releases every key and ignores late replies, the new one asks again.

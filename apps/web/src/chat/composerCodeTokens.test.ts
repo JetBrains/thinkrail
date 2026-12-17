@@ -1,8 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { getSchema } from "@tiptap/core";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CODE_TOKEN_MAX_CHARS, type CodeTokenRange } from "@/lib/highlightCode";
-import { type CodeTokenDeps, codeTokenDecorations, codeTokenSync } from "./composerCodeTokens";
+import {
+	type CodeTokenDeps,
+	codeTokenDecorations,
+	codeTokenSync,
+	nativeRange,
+	withNativeSelection,
+} from "./composerCodeTokens";
 import { composerExtensions, composerPlugins, pasteComposerText } from "./composerDocument";
 import type { ComposerDraft } from "./composerDraft";
 import {
@@ -392,5 +399,46 @@ describe("composer code tokens", () => {
 		calls[2]?.resolve([[0, 6, "keyword"]]);
 		await settle();
 		expect(colored(view.state)).toEqual([["import", "keyword"]]);
+	});
+
+	test("a publication takes a native selection moved in the focused editor since its last render, with its direction, and nothing else", () => {
+		const text = "```ts\nconst a = 1;\n```\nnote";
+		const state = EditorState.create({ doc: composerContent(schema, { text, chips: [] }) });
+		const end = toDocPos(state.doc, text.length);
+		const nodes = { anchorNode: {}, focusNode: {} };
+		let reads = 0;
+		const native = (anchor: number, head = anchor, focused = true, inside = true) => {
+			const getSelection = () => {
+				reads++;
+				return { ...nodes, anchorOffset: anchor, focusOffset: head };
+			};
+			const view = {
+				dom: { ownerDocument: { getSelection }, contains: () => inside },
+				hasFocus: () => focused,
+				posAtDOM: (_node: unknown, offset: number) => offset,
+			};
+			return view as unknown as Parameters<typeof nativeRange>[0];
+		};
+		const rendered = nativeRange(native(end));
+		const caret = () => state.tr.setSelection(TextSelection.create(state.doc, end));
+		const publish = (view: Parameters<typeof nativeRange>[0], tr = caret(), synced = rendered) => {
+			const { selection } = withNativeSelection(view, tr, synced);
+			return [selection.anchor, selection.head, selection instanceof GapCursor];
+		};
+		expect(publish(native(end - 1))).toEqual([end - 1, end - 1, false]);
+		expect(publish(native(end, end - 2))).toEqual([end, end - 2, false]);
+		const before = reads;
+		expect(publish(native(end - 1, end - 1, false))).toEqual([end, end, false]);
+		expect(reads).toBe(before);
+		expect(nativeRange(native(end, end, false))).toBeUndefined();
+		expect(withNativeSelection(native(end - 1), caret(), undefined).selection.head).toBe(end);
+		const stale = nativeRange(native(end - 3));
+		expect(publish(native(end - 3), caret(), stale)).toEqual([end, end, false]);
+		expect(publish(native(end - 1, end - 1, true, false))).toEqual([end, end, false]);
+		expect(publish(native(state.doc.content.size))).toEqual([end, end, false]);
+		expect(publish(native(-1))).toEqual([end, end, false]);
+		const after = state.doc.content.size;
+		const gap = state.tr.setSelection(new GapCursor(state.doc.resolve(after)));
+		expect(publish(native(end - 1), gap)).toEqual([after, after, true]);
 	});
 });

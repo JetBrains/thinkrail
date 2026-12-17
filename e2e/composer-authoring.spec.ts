@@ -1192,6 +1192,123 @@ test("editing mid-block recolors only from the new text, and undo restores both"
 	await expect.poll(() => codeTokens(input)).toEqual(expect.arrayContaining([["let", "keyword"]]));
 });
 
+function holdTokenReplies() {
+	const hold = { on: false, key: "", held: [] as (() => void)[] };
+	Object.assign(window, { tokenHold: hold });
+	const add = EventTarget.prototype.addEventListener;
+	Worker.prototype.addEventListener = function (
+		this: Worker,
+		type: string,
+		listener: EventListenerOrEventListenerObject | null,
+		options?: boolean | AddEventListenerOptions,
+	) {
+		if (type !== "message" || typeof listener !== "function")
+			return add.call(this, type, listener, options);
+		const held = (event: Event) => {
+			const data: unknown = (event as MessageEvent).data;
+			if (hold.on && data && typeof data === "object" && "tokens" in data)
+				hold.held.push(() => listener.call(this, event));
+			else listener.call(this, event);
+		};
+		return add.call(this, type, held, options);
+	};
+	const caret = () => {
+		const selection = document.getSelection();
+		return selection
+			? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
+			: [];
+	};
+	let before: unknown[] | null = null;
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.isTrusted && hold.key === event.key) before = caret();
+		},
+		true,
+	);
+	document.addEventListener("selectionchange", () => {
+		const moved = caret();
+		if (!before || moved.every((part, index) => part === before?.[index])) return;
+		before = null;
+		hold.on = false;
+		for (const deliver of hold.held.splice(0)) deliver();
+	});
+}
+
+async function pasteWithHeldTokens(
+	input: Locator,
+	source: string,
+	key: string,
+	replies = 1,
+): Promise<void> {
+	await input.evaluate((_field, value) => {
+		Object.assign((window as unknown as { tokenHold: object }).tokenHold, { on: true, key: value });
+	}, key);
+	await paste(input, source);
+	await expect
+		.poll(() =>
+			input.evaluate(
+				() => (window as unknown as { tokenHold: { held: unknown[] } }).tokenHold.held.length,
+			),
+		)
+		.toBe(replies);
+	await expect(input.locator("[data-code-token]")).toHaveCount(0);
+}
+
+test("a token reply published between a native caret move and its selectionchange keeps the moved caret and the selection's direction", async ({
+	page,
+}) => {
+	await page.addInitScript(holdTokenReplies);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const draft = "```ts\nconst a = 1;\n```\nnote";
+	await pasteWithHeldTokens(input, draft, "ArrowLeft");
+	await page.keyboard.press("ArrowLeft");
+	await expect(input.locator("[data-code-token]").first()).toBeAttached();
+	await page.keyboard.type("v");
+	await expect.poll(() => copy(input)).toBe(draft.replace(/note$/, "notve"));
+
+	const extended = "```ts\nconst b = 2;\n```\nnote";
+	await clearDraft(page, input);
+	await pasteWithHeldTokens(input, extended, "ArrowLeft");
+	await page.keyboard.press("Shift+ArrowLeft");
+	await expect(input.locator("[data-code-token]").first()).toBeAttached();
+	await page.keyboard.press("Shift+ArrowLeft");
+	await page.keyboard.type("v");
+	await expect.poll(() => copy(input)).toBe(extended.replace(/note$/, "nov"));
+});
+
+test("a token reply published as the field regains focus keeps its caret, not one a redraw moved while it was blurred", async ({
+	page,
+}) => {
+	await page.addInitScript(holdTokenReplies);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const draft = "```ts\nconst a = 1;\n```\n```py\nb = 2\n```\nnote";
+	await pasteWithHeldTokens(input, draft, "", 2);
+	const caret = draft.indexOf(" = 1");
+	await setComposerSelection(input, caret);
+	const moved = await input.evaluate(async (field) => {
+		const { tokenHold } = window as unknown as { tokenHold: { on: boolean; held: (() => void)[] } };
+		const selection = field.ownerDocument.getSelection();
+		const before = [selection?.anchorNode, selection?.anchorOffset];
+		if (!(field instanceof HTMLElement)) return false;
+		field.blur();
+		tokenHold.held.shift()?.();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const after = [selection?.anchorNode, selection?.anchorOffset];
+		field.focus();
+		tokenHold.on = false;
+		for (const deliver of tokenHold.held.splice(0)) deliver();
+		return after.some((part, index) => part !== before[index]);
+	});
+	expect(moved).toBe(true);
+	await page.keyboard.type("v");
+	await expect.poll(() => copy(input)).toBe(`${draft.slice(0, caret)}v${draft.slice(caret)}`);
+});
+
 test("each block's header copies, collapses or retags that block with the caret elsewhere, and suggests a language only on confirmation", async ({
 	page,
 }) => {
