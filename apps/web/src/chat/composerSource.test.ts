@@ -237,6 +237,14 @@ describe("source structure", () => {
 		]);
 		const long = `- head\n${"x".repeat(64_001)}\n- tail`;
 		expect(blocks(long)).toEqual([long]);
+		expect(blocks("$$\nL = a\n  + b\n  - c\n$$\n- real")).toEqual([
+			"$$\nL = a\n  + b\n  - c\n$$",
+			"- real",
+		]);
+		expect(blocks("- a $$\n> b\n- c\n$$\n- d\n\\[x\n+ y\\]")).toEqual([
+			"- a $$\n> b\n- c\n$$",
+			"- d\n\\[x\n+ y\\]",
+		]);
 	});
 
 	test("a fence is one code textblock keeping its fences, blank lines, indentation and chips", () => {

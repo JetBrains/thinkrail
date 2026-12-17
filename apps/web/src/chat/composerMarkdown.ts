@@ -29,7 +29,12 @@ import {
 } from "./composerGfm";
 import { COMPOSER_STRUCTURE } from "./composerHistory";
 import { toggleComposerTask } from "./composerList";
-import { type ComposerMathDeps, composerMath } from "./composerMath";
+import {
+	type ComposerMathDeps,
+	composerFormulas,
+	composerMath,
+	FORMULA_LIMIT,
+} from "./composerMath";
 import { dispatchWithNativeSelection } from "./composerNativeSelection";
 import {
 	COMPOSER_LINE,
@@ -115,7 +120,6 @@ const VISIBLE_LIMIT = 16_000;
 const RUN_COUNT = 200;
 const ATTENTION_LIMIT = 1_000;
 const SPAN_LIMIT = 1_000;
-const FORMULA_LIMIT = 2_000;
 const MATH_LIMIT = 64;
 const TASK_LABEL_UNITS = 80;
 const TASK_LABEL_SCAN = 1_000;
@@ -296,53 +300,18 @@ function collect(
 	for (const child of root.children) visit(child, 0);
 }
 
-function escaped(body: string, at: number): boolean {
-	let count = 0;
-	while (at - 1 - count >= 0 && body[at - 1 - count] === "\\") count++;
-	return count % 2 === 1;
-}
-
 function formulas(body: string, guarded: readonly Range[]): Raw[] {
-	const out: Raw[] = [];
-	const blocked = (from: number, to: number) =>
-		guarded.some((range) => range.from < to && from < range.to);
-	let at = 0;
-	while (at < body.length - 1) {
-		const lead = body[at];
-		const next = body[at + 1];
-		const bracket = lead === "\\" && (next === "(" || next === "[");
-		if ((!bracket && !(lead === "$" && next === "$")) || escaped(body, at)) {
-			at++;
-			continue;
-		}
-		const close = !bracket ? "$$" : next === "(" ? "\\)" : "\\]";
-		const limit = at + 2 + FORMULA_LIMIT;
-		let end = body.indexOf(close, at + 2);
-		while (end >= 0 && end < limit && escaped(body, end)) end = body.indexOf(close, end + 1);
-		const formula = end >= 0 && end < limit ? body.slice(at + 2, end) : "";
-		if (
-			!formula.trim() ||
-			/\n[ \t]*\n/.test(formula) ||
-			formula.includes(CHIP_PLACEHOLDER) ||
-			blocked(at, end + 2)
-		) {
-			at += 2;
-			continue;
-		}
-		out.push({
-			kind: "math",
-			from: at,
-			to: end + 2,
-			marks: [
-				{ from: at, to: at + 2, hide: false },
-				{ from: end, to: end + 2, hide: false },
-			],
-			formula,
-			display: next !== "(",
-		});
-		at = end + 2;
-	}
-	return out;
+	return composerFormulas(body, guarded).map(({ from, to, display }) => ({
+		kind: "math",
+		from,
+		to,
+		marks: [
+			{ from, to: from + 2, hide: false },
+			{ from: to - 2, to, hide: false },
+		],
+		formula: body.slice(from + 2, to - 2),
+		display,
+	}));
 }
 
 function constructsOf(root: GfmRoot, body: string): Derived {
@@ -360,13 +329,16 @@ function constructsOf(root: GfmRoot, body: string): Derived {
 				raw.from < formula.to &&
 				(raw.from > formula.from || raw.to < formula.to),
 		);
+	const inside = (raw: Raw) =>
+		math.some((formula) => formula.from < raw.from && raw.from < formula.to);
 	const kept = [...found, ...math].filter(
 		(raw) =>
 			raw.to <= body.length &&
 			!(
 				INLINE.has(raw.kind) &&
 				(overlaps(raw) || body.slice(raw.from, raw.to).includes(CHIP_PLACEHOLDER))
-			),
+			) &&
+			!(PREFIX_KINDS.has(raw.kind) && inside(raw)),
 	);
 	const result = { raws: kept, defines };
 	derived.set(root, result);
@@ -859,7 +831,12 @@ function buildDecorations(
 		if (!live) return;
 		const level = span.level ?? 0;
 		const $line = PREFIX_KINDS.has(span.kind) ? doc.resolve(placed.lineFrom) : null;
-		if ($line?.depth === 1 && $line.parentOffset === 0 && $line.parent.type.name === COMPOSER_LINE)
+		if (
+			$line?.depth === 1 &&
+			$line.parentOffset === 0 &&
+			$line.parent.type.name === COMPOSER_LINE &&
+			/^[ \t]*$/.test(doc.textBetween(placed.lineFrom, from))
+		)
 			decorations.push(
 				Decoration.node($line.before(), $line.after(), {
 					class: HANGING[Math.min(level, HANGING.length - 1)] ?? "",
@@ -1026,14 +1003,17 @@ export function markdownCodeAt(state: EditorState, pos: number): Range | null {
 	return code ? { from: code.from, to: code.to } : null;
 }
 
-function stepTarget(state: EditorState, dir: -1 | 1): number | null {
+function stepTarget(
+	state: EditorState,
+	dir: -1 | 1,
+): { target: number; marker: Range | null } | null {
 	const value = markdownKey.getState(state);
 	const { selection } = state;
 	if (!value?.live || value.suppressed || !(selection instanceof TextSelection)) return null;
 	const { head } = selection;
 	if (hiddenReach(value.decorations, head, dir) === head) return null;
 	const shown = new Set(value.revealed);
-	let target: number | null = null;
+	let step: { target: number; marker: Range | null } | null = null;
 	value.model.placed.forEach(({ span, from, to, marks, lineFrom, stale }, index) => {
 		if (stale || shown.has(index) || LINE_KINDS.has(span.kind)) return;
 		const prefix = PREFIX_KINDS.has(span.kind);
@@ -1043,11 +1023,11 @@ function stepTarget(state: EditorState, dir: -1 | 1): number | null {
 		if (dir > 0 && from === head && !prefix && edge?.from === from) candidate = edge.to;
 		if (
 			candidate !== null &&
-			(target === null || (dir < 0 ? candidate > target : candidate < target))
+			(step === null || (dir < 0 ? candidate > step.target : candidate < step.target))
 		)
-			target = candidate;
+			step = { target: candidate, marker: prefix ? { from, to } : null };
 	});
-	return target;
+	return step;
 }
 
 function wordBeside(state: EditorState, pos: number, dir: -1 | 1): Range | null {
@@ -1097,10 +1077,16 @@ function stepIntoSyntax(view: EditorView, event: KeyboardEvent): boolean {
 	const { selection } = view.state;
 	if (arrow && (event.altKey || event.ctrlKey || event.metaKey)) return false;
 	if (!selection.empty && !(arrow && event.shiftKey)) return false;
-	const target = stepTarget(view.state, dir);
-	if (target === null) return false;
-	const anchor = arrow && event.shiftKey ? selection.anchor : target;
-	const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, target));
+	const step = stepTarget(view.state, dir);
+	if (!step) return false;
+	if (event.key === "Backspace" && step.marker) {
+		const tr = view.state.tr.delete(step.marker.from, step.marker.to);
+		view.dispatch(closeHistory(tr.scrollIntoView()));
+		view.dispatch(closeHistory(view.state.tr));
+		return true;
+	}
+	const anchor = arrow && event.shiftKey ? selection.anchor : step.target;
+	const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, anchor, step.target));
 	view.dispatch(tr.scrollIntoView());
 	return true;
 }

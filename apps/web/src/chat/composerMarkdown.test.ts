@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { getSchema } from "@tiptap/core";
+import { redo, undo } from "@tiptap/pm/history";
 import { EditorState, type Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { type Decoration, DecorationSet } from "@tiptap/pm/view";
 import { composerExtensions, composerPlugins } from "./composerDocument";
@@ -212,6 +213,20 @@ describe("markdownSpans", () => {
 			["z", true],
 			["a*b*c", false],
 			["\nE = mc^2\n", true],
+		]);
+	});
+
+	it("never reads a plus or minus line inside a formula as a list item; a real item after it stays one", () => {
+		expect(syntax("$$\nL = a\n  + b\n  - c\n$$")).toEqual([
+			["math", "$$\nL = a\n  + b\n  - c\n$$", ["!$$", "!$$"]],
+		]);
+		expect(marks("\\[\nx\n- [ ] y\n1. z\n\\]\n- real")).toEqual([
+			["math", "\\[\nx\n- [ ] y\n1. z\n\\]"],
+			["item", "- "],
+		]);
+		expect(marks("- $$a\n+ b$$")).toEqual([
+			["item", "- "],
+			["math", "$$a\n+ b$$"],
 		]);
 	});
 
@@ -938,6 +953,21 @@ function press(
 	return markdown.props.handleKeyDown?.call(markdown, view as never, event) === true;
 }
 
+function keydown({ view }: ReturnType<typeof editor>, key: string): boolean {
+	const event = {
+		key,
+		keyCode: 0,
+		isComposing: false,
+		shiftKey: false,
+		altKey: false,
+		ctrlKey: false,
+		metaKey: false,
+	} as unknown as KeyboardEvent;
+	return view.state.plugins.some(
+		(plugin) => plugin.props.handleKeyDown?.call(plugin, view as never, event) === true,
+	);
+}
+
 const selection = (state: EditorState) => ({
 	anchor: toTextOffset(state.doc, state.selection.anchor),
 	head: toTextOffset(state.doc, state.selection.head),
@@ -1048,6 +1078,52 @@ describe("fragment reveal and syntax boundaries", () => {
 		expect(hanging()).toEqual([]);
 	});
 
+	it("hangs only an item that starts its own block, never a quoted item's block or the lines after it", () => {
+		const hanging = (text: string) => {
+			const { view, markdown } = editor(text, 0);
+			view.dispatch(setComposerFocus(view.state.tr, false));
+			return decorations(view.state, markdown)
+				.filter((decoration) =>
+					(
+						decoration as unknown as { type: { attrs?: { class?: string } } }
+					).type.attrs?.class?.includes("hanging"),
+				)
+				.map((decoration) => view.state.doc.nodeAt(decoration.from)?.textContent);
+		};
+		expect(hanging("> - quoted item\n\nA plain paragraph")).toEqual([]);
+		expect(hanging("- a\n> - b\nplain")).toEqual(["- a"]);
+		expect(hanging("  - nested\nmore")).toEqual(["  - nested\nmore"]);
+	});
+
+	it("draws a formula holding plus and minus lines as a formula, with no item markers, hidden marks or hanging, the caret inside or outside it", () => {
+		const text = "Loss:\n$$\nL = a\n  + b\n  - c\n$$\n\nend";
+		const { view, markdown } = editor(text);
+		let blocks = 0;
+		view.state.doc.forEach(() => {
+			blocks++;
+		});
+		expect(blocks).toBe(1);
+		const block = text.indexOf("$$\nL");
+		const formula = text.slice(block + 2, text.indexOf("$$\n\nend"));
+		expect(placedWidgets(view.state, markdown)).toEqual([
+			["anchor:start", block, 1],
+			[`math:B:${formula}`, text.indexOf("\n\nend"), -1],
+		]);
+		const lineClasses = () =>
+			decorations(view.state, markdown)
+				.map(
+					(decoration) =>
+						(decoration as unknown as { type: { attrs?: { class?: string } } }).type.attrs?.class,
+				)
+				.filter((className) => className?.includes("hanging"));
+		expect(lineClasses()).toEqual([]);
+		moveTo(view, text.indexOf("+ b") + 2);
+		expect(placedWidgets(view.state, markdown)).toEqual([]);
+		expect(hiddenMarks(view.state, markdown)).toEqual([]);
+		expect(lineClasses()).toEqual([]);
+		expect(readComposerDoc(view.state.doc).text).toBe(text);
+	});
+
 	it("shows every construct finished when the field loses focus, and reveals the caret's fragment again on focus", () => {
 		const text = "a **bold** b\n## Head\n\nend";
 		const { view, markdown } = editor(text, text.indexOf("bold") + 1);
@@ -1145,6 +1221,58 @@ describe("fragment reveal and syntax boundaries", () => {
 			expect(press(field, key, modifiers)).toBe(false);
 		}
 		expect(readComposerDoc(view.state.doc).text).toBe(text);
+	});
+});
+
+describe("Backspace at a list item's text", () => {
+	const text = (view: { state: EditorState }) => readComposerDoc(view.state.doc).text;
+	const caret = (view: { state: EditorState }) =>
+		toTextOffset(view.state.doc, view.state.selection.head);
+
+	it("through the keymap removes the marker of a new item, and the next Backspace joins the line above", () => {
+		const field = editor("- first\n- ");
+		expect(keydown(field, "Backspace")).toBe(true);
+		expect([text(field.view), caret(field.view)]).toEqual(["- first\n", 8]);
+		expect(keydown(field, "Backspace")).toBe(true);
+		expect([text(field.view), caret(field.view)]).toEqual(["- first", 7]);
+	});
+
+	it("removes exactly a bullet, number, task box or nested marker, keeping the text, its line and the quote, as one undo step", () => {
+		for (const [source, word, expected] of [
+			["- first\n- second", "second", "- first\nsecond"],
+			["intro\n- [ ] task **b**\n\nend", "task", "intro\ntask **b**\n\nend"],
+			["- a\n  * nested\n\nend", "nested", "- a\n  nested\n\nend"],
+			["7) seven\n\nend", "seven", "seven\n\nend"],
+			["> - quoted\n\nend", "quoted", "> quoted\n\nend"],
+		] as const) {
+			const field = editor(source, source.indexOf(word));
+			const { view } = field;
+			expect(keydown(field, "Backspace")).toBe(true);
+			const at = expected.indexOf(word);
+			expect([text(view), caret(view)]).toEqual([expected, at]);
+			view.dispatch(view.state.tr.insertText("x"));
+			expect(text(view)).toBe(`${expected.slice(0, at)}x${expected.slice(at)}`);
+			undo(view.state, view.dispatch);
+			expect(text(view)).toBe(expected);
+			undo(view.state, view.dispatch);
+			expect(text(view)).toBe(source);
+			redo(view.state, view.dispatch);
+			expect(text(view)).toBe(expected);
+		}
+	});
+
+	it("leaves ArrowLeft stepping to the line start, and revealed source and off mode to the browser", () => {
+		const source = "- first\n- second";
+		const field = editor(source, source.indexOf("second"));
+		const { view } = field;
+		expect(keydown(field, "ArrowLeft")).toBe(true);
+		expect(caret(view)).toBe(source.indexOf("- second"));
+		moveTo(view, source.indexOf("- second") + 1);
+		expect(keydown(field, "Backspace")).toBe(false);
+		view.dispatch(setLiveMarkdown(view.state.tr, false));
+		moveTo(view, source.indexOf("second"));
+		expect(keydown(field, "Backspace")).toBe(false);
+		expect(text(view)).toBe(source);
 	});
 });
 

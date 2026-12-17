@@ -190,6 +190,31 @@ describe("live list keys", () => {
 		expect(key(view, "Enter")).toBe(false);
 	});
 
+	test("a plus or minus line inside a formula is formula source: no list keys there or on its lines continuing an item, and Tab over it moves only real items", () => {
+		const formula = "$$\nL = a\n  + b\n  - c\n$$";
+		for (const [source, at] of [
+			[formula, formula.indexOf(" b") + 2],
+			[formula, formula.indexOf(" c") + 2],
+			[`intro\n${formula}\n\nend`, formula.indexOf(" b") + 8],
+			["- a $$\n- b\n$$", 10],
+			["- a \\[\nb\n\\]", 8],
+		] as const) {
+			const view = viewOf(source, at);
+			expect(inLiveList(view.state)).toBe(false);
+			expect(claimsEnter(view.state)).toBe(false);
+			expect(key(view, "Enter")).toBe(false);
+			expect(key(view, "Tab")).toBe(false);
+			expect(text(view)).toBe(source);
+		}
+		const after = viewOf(`${formula}\n- real`);
+		expect(key(after, "Enter")).toBe(true);
+		expect(text(after)).toBe(`${formula}\n- real\n- `);
+		const touched = "- a\n- b $$\n- c\n$$\n- d";
+		const range = viewOf(touched, 4, touched.length);
+		expect(key(range, "Tab")).toBe(true);
+		expect(text(range)).toBe("- a\n  - b $$\n- c\n$$\n  - d");
+	});
+
 	test("lines GFM reads as text keep the shell's Enter: an empty marker or a number other than 1 right after a paragraph line, four columns of indentation with no item above", () => {
 		for (const source of [
 			"Title\n-",

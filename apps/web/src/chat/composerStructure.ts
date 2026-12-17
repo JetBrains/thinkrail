@@ -396,6 +396,7 @@ const BODY_CELL = { role: "cell", class: "tabular-nums" };
 function gapWidget(view: EditorView): HTMLElement {
 	const gap = view.dom.ownerDocument.createElement("div");
 	gap.className = GAP_CLASS;
+	gap.contentEditable = "true";
 	gap.dataset.composerGap = "";
 	gap.setAttribute("aria-hidden", "true");
 	return gap;
@@ -514,7 +515,11 @@ export function composerPresentationPlugin(): Plugin {
 				if (!(selection instanceof GapCursor)) return DecorationSet.create(state.doc, tables);
 				return DecorationSet.create(state.doc, [
 					...tables,
-					Decoration.widget(selection.head, gapWidget, { key: "composer-gap", side: -1 }),
+					Decoration.widget(selection.head, gapWidget, {
+						key: "composer-gap",
+						side: -1,
+						ignoreSelection: true,
+					}),
 				]);
 			},
 		},

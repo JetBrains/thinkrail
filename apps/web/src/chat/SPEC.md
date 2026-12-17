@@ -1634,7 +1634,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   line breaks, inline atoms), a fenced code block or a recognized GFM table. A list item line, with the
   non-blank lines continuing it (not a fence, heading, rule or quote), is a text block of its own
   (`composerItems.ts`, one linear line scan that reads interruption and indented code as GFM does), so its
-  wrapped lines can hang at its text; other lines between tables and fences stay one block. At most 1,000
+  wrapped lines can hang at its text; other lines between tables and fences stay one block. A line
+  starting inside a formula (the scanner of *Live Markdown formatting*, here without the parse, so a
+  delimiter in inline code counts) never opens one: it continues the open item or stays text, so `+ b`
+  in a multi-line `$$…$$` keeps the formula in one block. At most 1,000
   item blocks per draft, and none in a stretch over 64,000 UTF-16 units, which stays one literal block.
   The list keys read the run of adjacent text blocks as one text, and `editLines` replaces more than 64
   lines across such a run in one step, as within one block. A code block is one
@@ -1741,7 +1744,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     removed and the gap restored; committed, prefix and text become one undo step. Keydown caret
     reconciliation skips the gap, and focusing the field writes the gap back to the DOM, so a Tab or
     raw `focus()` after a reset or a click elsewhere never lets the browser move the caret to the
-    start; a click into the field still places the caret where it lands.
+    start; a click into the field still places the caret where it lands. The caret line is an editable
+    widget whose DOM selection ProseMirror ignores: WebKit refuses a caret after a trailing
+    non-editable block, so text inserted there without key events (`insertText`, as from the character
+    viewer or text services) fired no event at all and was lost; now its cancelable `beforeinput` takes
+    the prefix rule like typing.
   - **Contextual keys** (`runLiveKey`, a context registry that code blocks and lists also use). Priority: IME →
     open menu → template slot Tab/Escape → live context → shell (Shift+Tab out, recall, send). In a cell,
     Tab/Shift+Tab select the next/previous cell's content in row order and past either end move to the
@@ -1963,7 +1970,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     autolinks; images read as links and load nothing), footnote references and definitions, and formulas
     in `\(…\)`, `\[…\]` and `$$…$$` — never a single `$`, never inside code, never after an escaping
     backslash, never holding a chip, never in a link's destination, an autolink or an image. Formulas
-    outrank the emphasis or links micromark finds inside them.
+    outrank the emphasis or links micromark finds inside them, and the list or task items it reads from
+    their lines. `composerMath.ts` is the one formula scanner, shared by the decorations, the item blocks
+    and the list keys; it scans linearly, each delimiter, blank-line and chip search resuming where the
+    last one ended.
     An inline construct holding a chip is not shown. Each construct is a `data-markdown` decoration over
     its whole source; live, each piece of its syntax is also a `data-markdown-mark` decoration naming the
     construct, so a construct renders as several spans.
@@ -1988,7 +1998,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     list and task widgets sit at the item's text. Keys never act on hidden syntax: ArrowLeft, Backspace
     (any modifier) at a drawn construct's end and ArrowRight, Delete at its start step inside across that
     syntax instead (Shift extends), revealing it, with no text change; Left at an item's text steps to its
-    line start. A double-click beside hidden syntax selects the visible word next to it, not the syntax.
+    line start, and Backspace (any modifier) there removes its marker and box as one undo step, keeping
+    the text on its line (the next Backspace joins the line above). A double-click beside hidden syntax
+    selects the visible word next to it, not the syntax.
     Home and a click at a line start put the caret before a leading construct; typing there and after
     one lands outside it. *Rejected:* revealing syntax adjacent to the caret (the old line rule, and the
     closing tail it needed) — it hid finished formulas and moved text as the caret passed; zero-width
@@ -1997,9 +2009,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     in a box `20px` per depth wide (`data-composer-marker`, the glyph a pseudo-element, so no widget text
     reaches the source or copy), its indentation hidden; a task's box sits in the same box. Its block
     (*Composer source structure*) hangs at `20px` per depth (`text-indent: … hanging`), so wrapped lines
-    and continuation lines start under the item's text. Nothing is renumbered or normalized, and the
-    caret in the indentation or marker shows them literally (wider numbers than the box shift the first
-    line, never the source). *Rejected:* an inline wrapper per line (ProseMirror wraps each text piece
+    and continuation lines start under the item's text — only an item starting its block after
+    indentation alone: a quoted item's block, which holds the lines around it, hangs nothing. Nothing is
+    renumbered or normalized, and the caret in the indentation or marker shows them literally (wider
+    numbers than the box shift the first line, never the source). *Rejected:* an inline wrapper per line (ProseMirror wraps each text piece
     between decorations separately, so a line cannot own one box), a hanging indent on the whole block
     (it hangs plain paragraph lines too).
   - **Long blocks stay literal.** A text block over 64,000 positions — the size *Long text runs* splits —
@@ -2043,7 +2056,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     continues one without a blank line between (as GFM reads a lazy line), quote prefixes and
     indentation kept — but, as GFM reads them, an empty marker or a number other than 1 right after a
     paragraph line (a setext underline, continuation text) and a line indented four columns with no item
-    above (indented code) are text, so Enter there stays the shell's and never edits the line; emptiness is
+    above (indented code) are text, so Enter there stays the shell's and never edits the line, and so is a
+    line starting inside a formula, found from its paragraph (at most 200 lines back); emptiness is
     judged right after the marker, as GFM does, so a task box is content and `Title\n- [ ] ` is an item
     whose Enter ends the checklist instead of sending — Enter starts the next item (an ordered number plus one, a task unchecked) and moves
     the text after the caret into it; on an item with no content it clears the line's marker, ending the

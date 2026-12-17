@@ -2087,6 +2087,35 @@ test("a complete $$ formula typed at the end renders at once at a legible size, 
 	await expect.poll(() => copy(input)).toBe(`${full.slice(0, -2)}+c$$`);
 });
 
+test("plus and minus lines inside a multi-line formula stay its source, never list items, with the caret inside or outside it", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const source = "Loss:\n$$\nL = a\n  + b\n  - c\n$$\n\nend";
+	await paste(input, source);
+	const formulas = input.locator("[data-composer-math]");
+	await expect(formulas).toHaveCount(1);
+	await expect(formulas.first()).toHaveAttribute("data-composer-math", "block");
+	const indents = () =>
+		input
+			.locator("[data-composer-line]")
+			.evaluateAll((lines) => lines.map((line) => getComputedStyle(line).textIndent));
+	const plain = async () => {
+		await expect(input.locator("[data-composer-marker]")).toHaveCount(0);
+		await expect(input.locator('[data-markdown="item"]')).toHaveCount(0);
+		expect(await indents()).toEqual(["0px"]);
+	};
+	await plain();
+	await formulas.first().click();
+	await expect(formulas).toHaveCount(0);
+	await expect(markdownMarks(input, "math").first()).toBeVisible();
+	await plain();
+	await expect.poll(() => composerText(input)).toBe(source);
+	expect(await copy(input)).toBe(source);
+});
+
 test("the selection toolbar and formatting keys wrap and unwrap exact syntax while Mod+B and Mod+K stay the shell's", async ({
 	page,
 }) => {
@@ -2338,6 +2367,45 @@ test("bullet, ordered and task items show a bullet, their written number or a bo
 	await expect.poll(() => copy(input)).toBe(source.replace("- [ ] task", "- [ ] task\n- [ ] next"));
 });
 
+test("Backspace at a list item's text removes its marker in one undo step and keeps the text on its line; after Enter on an item two Backspaces return to the line above", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const markers = input.locator("[data-composer-marker]");
+	await page.keyboard.type("- first");
+	await page.keyboard.press("Enter");
+	await expect.poll(() => composerText(input)).toBe("- first\n- ");
+	await page.keyboard.press("Backspace");
+	await expect.poll(() => composerText(input)).toBe("- first\n");
+	await expect(markers).toHaveCount(1);
+	await page.keyboard.press("Backspace");
+	await expect.poll(() => composerText(input)).toBe("- first");
+	await page.keyboard.press("Enter");
+	await page.keyboard.type("second");
+	const source = "- first\n- second";
+	await expect.poll(() => composerText(input)).toBe(source);
+	for (let step = 0; step < "second".length; step++) await page.keyboard.press("ArrowLeft");
+	const start = source.indexOf("second");
+	await expect.poll(() => composerSelection(input)).toEqual({ start, end: start });
+	await expect(markers).toHaveCount(2);
+	await page.keyboard.press("Backspace");
+	const removed = "- first\nsecond";
+	await expect.poll(() => composerText(input)).toBe(removed);
+	await expect(markers).toHaveCount(1);
+	await expect
+		.poll(() => composerSelection(input))
+		.toEqual({ start: removed.indexOf("second"), end: removed.indexOf("second") });
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => composerText(input)).toBe(source);
+	await expect(markers).toHaveCount(2);
+	await input.press("ControlOrMeta+Shift+z");
+	await expect.poll(() => composerText(input)).toBe(removed);
+	await page.keyboard.type("x");
+	expect(await copy(input)).toBe("- first\nxsecond");
+});
+
 test("a table typed in one input ending at its last closing pipe becomes a styled grid with the caret below it, like a paste, and text typed next starts a paragraph", async ({
 	page,
 }) => {
@@ -2371,6 +2439,39 @@ test("a table typed in one input ending at its last closing pipe becomes a style
 	await expect.poll(() => copy(input)).toBe(`${table}\n\nafter`);
 	await input.press("ControlOrMeta+z");
 	await expect.poll(() => copy(input)).toBe(table);
+});
+
+test("text inserted without key events at the gap below a typed table lands once after the gap's blank line, also right after the closing pipe", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	const gap = input.locator("[data-composer-gap]");
+	const table = "Intro\n| a | b |\n|---|---|";
+	await page.keyboard.type("Intro");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("| a | b |");
+	await page.keyboard.press("Shift+Enter");
+	await page.keyboard.type("|---|---|");
+	await page.keyboard.insertText("Я");
+	await expect.poll(() => sourceOf(input)).toBe(`${table}\n\nЯ`);
+	await page.keyboard.insertText("ю");
+	await page.keyboard.type("x");
+	await expect.poll(() => sourceOf(input)).toBe(`${table}\n\nЯюx`);
+	await input.press("ControlOrMeta+z");
+	await expect.poll(() => sourceOf(input)).toBe(table);
+	await expect(gap).toBeVisible();
+	await expectLiveGrid(input, ["a", "b"]);
+
+	await caretAtEnd(cell(input, 1));
+	await expect(gap).toHaveCount(0);
+	await page.keyboard.press("ArrowRight");
+	await expect(gap).toBeVisible();
+	await page.keyboard.insertText("Итог");
+	await expect.poll(() => sourceOf(input)).toBe(`${table}\n\nИтог`);
+	await expect(gap).toHaveCount(0);
+	expect(await copy(input)).toBe(`${table}\n\nИтог`);
 });
 
 test("a double-click and a drag on idle syntax select exactly the text under the pointer", async ({

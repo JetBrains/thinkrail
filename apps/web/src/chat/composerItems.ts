@@ -1,4 +1,5 @@
 import type { ComposerSourceLine } from "./composerFence";
+import { type ComposerFormula, insideFormula } from "./composerMath";
 
 export const LIST_QUOTE = /^(?:[ \t]*>[ \t]?)*/;
 export const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))([ \t]+|$)(\[[ xX]\](?:[ \t]+|$))?/;
@@ -12,7 +13,11 @@ export function indentColumns(indent: string): number {
 	return width;
 }
 
-export function listItemLines(lines: readonly ComposerSourceLine[], limit: number) {
+export function listItemLines(
+	lines: readonly ComposerSourceLine[],
+	limit: number,
+	formulas: readonly ComposerFormula[] = [],
+) {
 	const items: { from: number; to: number }[] = [];
 	let open: { from: number; to: number } | null = null;
 	let paragraph = false;
@@ -22,6 +27,11 @@ export function listItemLines(lines: readonly ComposerSourceLine[], limit: numbe
 		open = null;
 	};
 	for (const { from, to, text } of lines) {
+		if (insideFormula(formulas, from)) {
+			if (open) open.to = to;
+			else paragraph = true;
+			continue;
+		}
 		const match = items.length < limit && !LIST_RULE.test(text) ? LIST_ITEM.exec(text) : null;
 		if (match) {
 			const [whole, indent = "", , digits] = match;

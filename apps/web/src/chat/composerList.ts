@@ -8,6 +8,7 @@ import {
 } from "@tiptap/pm/state";
 import { CHIP_PLACEHOLDER } from "./composerFence";
 import { indentColumns, LIST_BREAK, LIST_ITEM, LIST_QUOTE, LIST_RULE } from "./composerItems";
+import { composerFormulas, FORMULA_LIMIT, insideFormula } from "./composerMath";
 import {
 	COMPOSER_LINE,
 	editLines,
@@ -176,6 +177,17 @@ function lineRun(doc: PMNode, selection: Selection): LineRun | null {
 	};
 }
 
+function formulaLines(text: string, first: number, last: number): (start: number) => boolean {
+	let from = first;
+	for (const [start, end] of previousLines(text, first)) {
+		if (!text.slice(start, end).trim()) break;
+		from = start;
+	}
+	const window = text.slice(from, Math.min(text.length, last + FORMULA_LIMIT + 4));
+	const formulas = composerFormulas(window);
+	return (start) => insideFormula(formulas, start - from);
+}
+
 function listContext(state: EditorState): ListContext | null {
 	const { selection } = state;
 	if (!isLiveMarkdown(state) || selection instanceof AllSelection) return null;
@@ -185,6 +197,7 @@ function listContext(state: EditorState): ListContext | null {
 	const caret = run.toOffset(selection.head);
 	const start = lineStart(text, caret);
 	const end = lineEnd(text, caret);
+	if (formulaLines(text, start, start)(start)) return null;
 	const own = itemAt(text, start, end);
 	if (own && startsItem(text, own)) return { text, run, start, end, item: own, own: true };
 	const owner = continuedItem(text, start, end);
@@ -236,9 +249,11 @@ function itemsTouched(state: EditorState, context: ListContext): ListItem[] {
 	if (selection.from < run.from || selection.to > run.to) return [];
 	const items: ListItem[] = [];
 	const to = run.toOffset(selection.to);
-	for (let from = lineStart(text, run.toOffset(selection.from)); from <= to; ) {
+	const first = lineStart(text, run.toOffset(selection.from));
+	const inFormula = formulaLines(text, first, lineStart(text, to));
+	for (let from = first; from <= to; ) {
 		const end = lineEnd(text, from);
-		const item = itemAt(text, from, end);
+		const item = inFormula(from) ? null : itemAt(text, from, end);
 		if (item) items.push(item);
 		if (end >= text.length) break;
 		from = end + 1;

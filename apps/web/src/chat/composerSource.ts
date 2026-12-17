@@ -19,6 +19,7 @@ import {
 } from "./composerFence";
 import { gfmParser } from "./composerGfm";
 import { listItemLines } from "./composerItems";
+import { composerFormulas } from "./composerMath";
 import { type ComposerTableLayout, type ComposerTableRange, composerTables } from "./composerTable";
 
 export const COMPOSER_LINE = "composerLine";
@@ -311,12 +312,15 @@ function itemBlocks(text: string, blocks: readonly ComposerTableRange[]): Compos
 	for (const { from, to } of [...blocks, { from: text.length + 1, to: text.length }]) {
 		const end = from - 1;
 		if (end >= at && end - at <= ITEM_SEGMENT_LIMIT) {
-			const lines = sourceLines(text.slice(at, end)).map((line) => ({
-				...line,
-				from: line.from + at,
-				to: line.to + at,
-			}));
-			items.push(...listItemLines(lines, ITEM_BLOCK_LIMIT - items.length));
+			const segment = text.slice(at, end);
+			const shift = <T extends ComposerTableRange>(range: T): T => ({
+				...range,
+				from: range.from + at,
+				to: range.to + at,
+			});
+			const formulas = composerFormulas(segment).map(shift);
+			const lines = sourceLines(segment).map(shift);
+			items.push(...listItemLines(lines, ITEM_BLOCK_LIMIT - items.length, formulas));
 		}
 		at = to + 1;
 	}
