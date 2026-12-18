@@ -9,6 +9,7 @@ import {
 	reserveInstalledOwner,
 	setInstalledToolRenderers,
 } from "../chat/toolRegistry";
+import { isRecord } from "../lib";
 import { clientErrorReport, getTransport, reportClientError } from "../transport";
 
 export interface InstalledWebExtension {
@@ -119,10 +120,6 @@ class LoadError extends Error {
 	}
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
 const REACT_COMPONENT_OBJECTS = new Set([
 	Symbol.for("react.memo"),
 	Symbol.for("react.forward_ref"),
@@ -131,7 +128,7 @@ const REACT_COMPONENT_OBJECTS = new Set([
 
 function isComponentType(value: unknown): boolean {
 	if (typeof value === "function") return true;
-	const kind = isObject(value) ? value.$$typeof : undefined;
+	const kind = isRecord(value) ? value.$$typeof : undefined;
 	return typeof kind === "symbol" && REACT_COMPONENT_OBJECTS.has(kind);
 }
 
@@ -159,7 +156,7 @@ const REGISTRATION_OPTIONS: Record<keyof ToolRegistrationOptions, (value: unknow
 
 function registrationOptionsOf(value: unknown): ToolRegistrationOptions | null {
 	if (value === undefined) return {};
-	if (!isObject(value)) return null;
+	if (!isRecord(value)) return null;
 	const options: Record<string, unknown> = {};
 	for (const [key, accepts] of Object.entries(REGISTRATION_OPTIONS)) {
 		const option = value[key];
@@ -171,12 +168,12 @@ function registrationOptionsOf(value: unknown): ToolRegistrationOptions | null {
 }
 
 function webExtensionOf(module: unknown): InstalledWebHalf | null {
-	const candidate = isObject(module) ? module.default : undefined;
-	if (!isObject(candidate) || typeof candidate.name !== "string") return null;
-	if (!isObject(candidate.toolRenderers)) return null;
+	const candidate = isRecord(module) ? module.default : undefined;
+	if (!isRecord(candidate) || typeof candidate.name !== "string") return null;
+	if (!isRecord(candidate.toolRenderers)) return null;
 	const toolRenderers: InstalledWebHalf["toolRenderers"] = {};
 	for (const [tool, entry] of Object.entries(candidate.toolRenderers)) {
-		if (!isObject(entry) || !isComponentType(entry.renderer)) return null;
+		if (!isRecord(entry) || !isComponentType(entry.renderer)) return null;
 		const options = registrationOptionsOf(entry.options);
 		if (!options) return null;
 		toolRenderers[tool] = { renderer: entry.renderer as ToolRenderer, options };

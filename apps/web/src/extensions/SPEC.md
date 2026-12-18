@@ -84,7 +84,7 @@ such command is the extension's own and unscoped.
   `name` and `toolRenderers` whose entries carry a `renderer` the chat can render as `<Renderer {...props} />`
   — a function or a React `memo` / `forwardRef` / `lazy` object, recognised by its `$$typeof` symbol
   without React internals (`ToolRenderer`'s call signature already admits them in TypeScript) — and
-  optional object `options`. The loader copies only the eight registration options the contract names
+  optional object `options`. Arrays are invalid both as the `toolRenderers` map and as `options`. The loader copies only the eight registration options the contract names
   (`summary`, `chrome`, `prominence`, `width`, `defaultExpanded`, `interactive`, `dock`,
   `composerSuggestions`), each checked against its type or its allowed values, and drops every other
   key: an extension's own `renderer` or `extension` field inside `options` can therefore never replace
