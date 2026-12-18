@@ -301,19 +301,76 @@ test("a staged deletion with a replacement shows only the net worktree change", 
 	expect(readFileSync(join(repo, ".git/index"))).toEqual(index);
 });
 
-test("replacement diffs honor inherited literal pathspecs", async () => {
+test("replacement diffs preserve the real split index and unrelated staging", async () => {
+	seedWorkspace();
+	git(repo, "config", "core.splitIndex", "true");
+	git(repo, "config", "splitIndex.sharedIndexExpire", "now");
+	writeFileSync(join(repo, "other.txt"), "staged\n");
+	git(repo, "add", "other.txt");
+	git(repo, "rm", "--cached", "README.md");
+	const staged = () => {
+		const result = Bun.spawnSync(["git", "diff", "--cached", "--name-status"], { cwd: repo });
+		expect(result.success).toBe(true);
+		return result.stdout.toString();
+	};
+	const before = staged();
+	expect(before).toContain("D\tREADME.md");
+	expect(before).toContain("A\tother.txt");
+	await gitStatus("w1");
+	expect(staged()).toBe(before);
+});
+
+test("identical replacements stay clean when normal diffs disable index refresh", async () => {
+	seedWorkspace();
+	git(repo, "config", "diff.autoRefreshIndex", "false");
+	git(repo, "rm", "--cached", "README.md");
+	expect((await gitStatus("w1")).changes).toEqual([]);
+});
+
+posix.each(["diff", "read-tree"])("replacement diffs pin HEAD before %s", async (command) => {
+	seedWorkspace();
+	git(repo, "branch", "earlier");
+	commitOnFeature("README.md", "changed\n", "new base");
+	git(repo, "rm", "--cached", "README.md");
+	writeFileSync(join(repo, "README.md"), "# repo\n");
+	const executable = JSON.stringify(Bun.which("git"));
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin);
+	const wrapper = join(bin, "git");
+	writeFileSync(
+		wrapper,
+		`#!/bin/sh
+case " $* " in
+  *" ${command} "*) ${executable} -C ${JSON.stringify(repo)} symbolic-ref HEAD refs/heads/earlier || exit 1;;
+esac
+exec ${executable} "$@"
+`,
+	);
+	chmodSync(wrapper, 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(tryCurrentBranch(repo)).toBe("earlier");
+	expect(changes).toEqual([{ path: "README.md", status: "modified", added: 1, removed: 1 }]);
+});
+
+test.each([
+	"GIT_LITERAL_PATHSPECS",
+	"GIT_ICASE_PATHSPECS",
+	"GIT_GLOB_PATHSPECS",
+	"GIT_NOGLOB_PATHSPECS",
+])("replacement diffs tolerate inherited %s", async (key) => {
 	seedWorkspace();
 	git(repo, "rm", "--cached", "README.md");
 	writeFileSync(join(repo, "README.md"), "edited\n");
-	const previous = process.env.GIT_LITERAL_PATHSPECS;
+	const previous = process.env[key];
 	try {
-		process.env.GIT_LITERAL_PATHSPECS = "1";
+		process.env[key] = "1";
 		expect((await gitStatus("w1")).changes).toEqual([
 			{ path: "README.md", status: "modified", added: 1, removed: 1 },
 		]);
 	} finally {
-		if (previous === undefined) delete process.env.GIT_LITERAL_PATHSPECS;
-		else process.env.GIT_LITERAL_PATHSPECS = previous;
+		if (previous === undefined) delete process.env[key];
+		else process.env[key] = previous;
 	}
 });
 

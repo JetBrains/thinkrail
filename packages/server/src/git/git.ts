@@ -361,6 +361,8 @@ function mapStatus(code: string): GitFileStatus {
 	return "modified";
 }
 
+const SCRATCH_INDEX_ARGS = ["-c", "core.splitIndex=false"];
+
 async function trackedChanges(
 	worktreePath: string,
 	range: DiffRange,
@@ -368,7 +370,7 @@ async function trackedChanges(
 ): Promise<GitFileChange[]> {
 	const args = changedFileArgs(range, ["--raw", "--numstat"], true);
 	if (batch) {
-		args.unshift("--literal-pathspecs");
+		args.unshift(...SCRATCH_INDEX_ARGS, "-c", "diff.autoRefreshIndex=true", "--literal-pathspecs");
 		args.push(...batch.paths);
 	}
 	const counts = new Map<string, { added: number; removed: number }>();
@@ -405,8 +407,14 @@ async function trackedChanges(
 async function diffReplacements(cwd: string, range: DiffRange, replacements: Set<string>) {
 	const scratch = await mkdtemp(join(tmpdir(), "thinkrail-diff-"));
 	try {
-		const env = { ...nonInteractiveGitEnv(), GIT_INDEX_FILE: join(scratch, "index") };
-		const base = await gitAsync(cwd, ["read-tree", ...range.listRevs], { env });
+		const env = nonInteractiveGitEnv();
+		env.GIT_INDEX_FILE = join(scratch, "index");
+		delete env.GIT_GLOB_PATHSPECS;
+		delete env.GIT_NOGLOB_PATHSPECS;
+		delete env.GIT_ICASE_PATHSPECS;
+		const base = await gitAsync(cwd, [...SCRATCH_INDEX_ARGS, "read-tree", ...range.listRevs], {
+			env,
+		});
 		if (!base.ok) throw diffFailure(base.err);
 		const changes: GitFileChange[] = [];
 		for (const paths of pathArgBatches(replacements)) {
@@ -517,6 +525,9 @@ export function gitUncommittedPaths(workspaceId: string): string[] {
 export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Promise<GitStatus> {
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
+	if (range.modifiedRef === null && range.resolvedOriginalOid) {
+		range.listRevs = [range.resolvedOriginalOid];
+	}
 	let changes = await trackedChanges(ws.worktreePath, range);
 
 	if (range.untracked) {
