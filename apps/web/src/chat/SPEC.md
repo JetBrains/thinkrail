@@ -1333,6 +1333,27 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   with `./` so trimming the prompt on send cannot change its name. Pi 1.11 file tools take `@` literally,
   so only the search trigger goes away on selection. Preserve every `@` in the path and leave manually
   typed text alone, including on send.
+- **Subagent tags** (`agentMentions.ts`, `useMentionAgents`, `MentionAgentsContext`) — `@` also tags
+  agents from the host's `subagent.mentionCatalog` ([[module-contracts]] § Subagent mentions).
+  - **Catalog.** It is read when the chat mounts and again each time the `@` menu opens.
+  - **Menu.** The menu is one listbox: **Agents** above **Files**, filtered by the same query. Agents
+    match fuzzily on their token, or on word starts in the summary; name hits rank first. At most five
+    show, then an "N more match" line.
+  - **Resolving.** One pure resolver serves both the tint and the send. A tag is `@token` exactly, or a
+    bare name two systems share, which goes to `pi`. A hand-typed exact name counts the same as a pick.
+  - **Composer.** Resolved tags get the `mention` tone of the prompt tint; a slash command's tint wins,
+    and slot highlighting replaces both. A "Delegates to X and Y, in parallel" note sits above the field.
+    A draft `@token` that this chat once recorded as a tag but that no longer resolves gets a warning.
+    Send is never blocked. File mentions are unchanged.
+  - **Records and history.** The host's `subagent-mention` records become non-rendering `mentionRecord`
+    turns, so live events and every hydration path carry them without extra runtime state.
+    `deriveRows` pairs them with user rows in order (`pairMentionRecords`). `PlainUserTurn` draws each
+    recorded token as a tinted tooltip trigger showing the agent's summary, or "No longer available",
+    muted, once the catalog lacks it. Clicking does nothing.
+  - **Missed delegation.** A round that ended without an `Agent` (`subagent_type`) or `subagent`
+    (`agent` keys, or a quoted name in a workflow) call for a tag carries `undelegated` on its divider.
+    The divider then shows a quiet "tagged but not delegated to" line.
+  - **Not built.** Hovering a tag does not yet highlight its run row.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions, `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in
