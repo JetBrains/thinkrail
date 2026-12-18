@@ -13,6 +13,7 @@ import {
 	selectOnboardingEligible,
 	selectRepoProjects,
 	selectSupportsOnboarding,
+	selectWorkflowEnabled,
 	toast,
 	useAppStore,
 } from "../store";
@@ -127,6 +128,7 @@ export function WelcomePanel() {
 		});
 	const noProjects = project == null;
 	const canStartChat = useAppStore(canStartProjectlessChat);
+	const workflowEnabled = useAppStore(selectWorkflowEnabled);
 	const showWizard = wizard === "shown" && noProjects;
 
 	useEffect(() => {
@@ -254,7 +256,7 @@ export function WelcomePanel() {
 								<CardSkeleton />
 								<CardSkeleton />
 							</>
-						) : hasSpecs ? (
+						) : hasSpecs || !workflowEnabled ? (
 							<>
 								<Card
 									cta

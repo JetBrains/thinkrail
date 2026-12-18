@@ -1243,11 +1243,13 @@ re-opened transcripts provider-valid.
     that were inactive by default) idle-sync / streaming-deferred to `agent_settled`, latest policy wins, and
     `setActiveToolsByName` drops their guidance with them. Hooks of a disabled extension keep running in an
     open session until its next resource reload — pi cannot unload an extension, and reloading on every
-    disable would bust the prompt cache. Two cases do reload, gated through `requestSessionReload`: an
+    disable would bust the prompt cache. Three cases do reload, gated through `requestSessionReload`: an
     enabled extension the session never loaded (created while it was off) and that did not fail to load,
-    and a disabled extension whose **skills the session has loaded** (`loadsDisabledExtensionSkills`) —
-    skills live in the system prompt, which only a reload rebuilds, and a skill left behind would steer
-    the agent at withheld tools. Skill-less extensions keep the no-reload disable. An extension counts as loadable when it has static or per-session parent
+    a disabled extension whose **skills the session has loaded** (`loadsDisabledExtensionSkills`), and a
+    disabled extension that still has a **`before_agent_start` hook loaded** (`loadsDisabledPromptHook`; the
+    `workflow` router keeps injecting its rule, even when no skill of it was admitted) — skills and rules
+    live in the system prompt, which only a reload rebuilds, and one left behind would steer the agent at
+    withheld tools. Tool-only extensions keep the no-reload disable. An extension counts as loadable when it has static or per-session parent
     factories. Registration applies the same reconciliation, and a completed reload reapplies
     it without requesting another reload — unless the extension policy **moved while it ran**: a running
     reload snapshotted the policy before the toggle, so its result can be stale (re-enable during a

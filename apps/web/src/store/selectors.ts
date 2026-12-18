@@ -1691,6 +1691,12 @@ export function supportsArtifactRoles(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= ARTIFACT_ROLES_PROTOCOL_VERSION;
 }
 
+const WORKFLOW_EXTENSION = "workflow";
+
+export function selectWorkflowEnabled(state: { disabledExtensions: readonly string[] }): boolean {
+	return !state.disabledExtensions.includes(WORKFLOW_EXTENSION);
+}
+
 const OUTPUTS_EXTENSION = "outputs";
 
 export function selectArtifactOutputsOffered(state: {

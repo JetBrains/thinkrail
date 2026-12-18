@@ -47,6 +47,7 @@ import {
 	selectRecordFirstPrompts,
 	selectSettledRemovalCandidates,
 	selectSupportsOnboarding,
+	selectWorkflowEnabled,
 	selectWorkspaceById,
 	selectWorkspaceReadAction,
 	selectWorkspaceSettleBlocked,
@@ -134,6 +135,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const t = useT();
 	const status = useAppStore((s) => s.status);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const workflowEnabled = useAppStore(selectWorkflowEnabled);
 	const projects = useAppStore((s) => s.projects);
 	const workspaces = useAppStore((s) => s.workspaces);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
@@ -264,7 +266,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			t,
 			contextProjectId: contextRepoProject?.id ?? null,
 			canStartChat,
-			reviewAvailable: supportsPullRequestReview(protocolVersion),
+			reviewAvailable: supportsPullRequestReview(protocolVersion) && workflowEnabled,
 			activeWorkspace,
 			editors,
 			historyAvailable: historySessionId !== null,
@@ -362,6 +364,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		historySessionId,
 		readAction,
 		protocolVersion,
+		workflowEnabled,
 		settled,
 		settleBlocked,
 		settleAttentionSupported,

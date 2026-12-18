@@ -2170,6 +2170,44 @@ test("switching an extension's skills off reloads the idle chat once; a skill-le
 	}
 });
 
+test("switching off an extension whose prompt hook is loaded reloads the chat even when none of its skills loaded", async () => {
+	let disabled = new Set<string>();
+	setDisabledExtensionsResolver(() => disabled);
+	setSkillAdmissionResolver(() =>
+		admissionContextFor({ piResourceTrust: "granted", disabledGroups: ["bundled"] }),
+	);
+	let sessionId: string | undefined;
+	try {
+		const session = await createSession({
+			cwd: tmpCwd("trpi-extension-hook-toggle-"),
+			workspaceId: "ws-extension-hook-toggle",
+			model: toWireModel(fauxA.getModel()),
+		});
+		sessionId = session.sessionId;
+		const check = async (label: string) => {
+			fauxA.setResponses([
+				(context) =>
+					fauxAssistantMessage(
+						`${label}_${getCurrentSystemPrompt(context.messages).includes("<pi-thinkrail-workflow>") ? "RULE_ON" : "RULE_OFF"}`,
+					),
+			]);
+			await promptSession(session.sessionId, `Check ${label}.`);
+		};
+		await check("START");
+		expect(seen(sessionId)).toContain("START_RULE_ON");
+
+		disabled = new Set(["workflow"]);
+		refreshExtensionTools();
+		await Bun.sleep(300);
+		await check("OFF");
+		expect(seen(sessionId)).toContain("OFF_RULE_OFF");
+	} finally {
+		setDisabledExtensionsResolver(() => new Set());
+		setSkillAdmissionResolver(() => admissionContextFor({ piResourceTrust: "granted" }));
+		if (sessionId) await removeSession(sessionId);
+	}
+});
+
 test("an unchanged or skill-less policy refresh during a reload never buys a second reload", async () => {
 	let disabled = new Set<string>();
 	setDisabledExtensionsResolver(() => disabled);

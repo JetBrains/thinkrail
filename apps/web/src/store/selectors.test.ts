@@ -66,6 +66,7 @@ import {
 	selectSkillsStale,
 	selectSupportsModelPicker,
 	selectUnnamedChatFirstPrompts,
+	selectWorkflowEnabled,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
 	selectWorkspaceReadAction,
@@ -1369,4 +1370,10 @@ test("a manual compaction waits for the agent and for a compaction already runni
 			"s1",
 		),
 	).toBe("compacting");
+});
+
+test("selectWorkflowEnabled follows the workflow extension's switch", () => {
+	expect(selectWorkflowEnabled({ disabledExtensions: [] })).toBe(true);
+	expect(selectWorkflowEnabled({ disabledExtensions: ["visualize"] })).toBe(true);
+	expect(selectWorkflowEnabled({ disabledExtensions: ["visualize", "workflow"] })).toBe(false);
 });

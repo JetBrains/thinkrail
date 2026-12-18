@@ -13,7 +13,11 @@ references: [submodule-server-extensions, submodule-server-agent]
 The ThinkRail wrapping of the bundled **`pi-thinkrail-workflow`** package: the workflow-router rule and
 the workflow skill family ([[module-thinkrail-workflow]]). Being a registry extension is what lets
 Settings → Extensions switch it off as a unit, for users who bring their own review or process skills.
-Off removes the router rule and every skill the package ships; no per-project setting exists.
+Off removes the router rule and every skill the package ships; no per-project setting exists. The host
+reloads an open chat when the switch flips, even if none of the skills had loaded, because the router is a
+`before_agent_start` hook ([[submodule-server-agent]]). The web app offers no entry point that seeds a
+workflow skill while it is off: Set up project (project creation, Welcome, `startProjectSetupChat`) and
+Review a pull request (palette) are hidden or inert.
 
 ## Boundary
 
