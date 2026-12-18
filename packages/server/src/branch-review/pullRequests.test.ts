@@ -11,6 +11,8 @@ import {
 	type PullRequestRunner,
 	pullRequestSearch,
 	pullRequestSizes,
+	referenceSearch,
+	searchReferences,
 } from "./pullRequests";
 
 const dirs: string[] = [];
@@ -348,4 +350,154 @@ test("authors degrade to an empty page without a GitHub remote or on failure", a
 			run,
 		}),
 	).toEqual({ authors: [] });
+});
+
+const issue = (number: number, over: Record<string, unknown> = {}) => ({
+	__typename: "Issue",
+	number,
+	title: `Issue ${number}`,
+	url: `https://github.com/acme/app/issues/${number}`,
+	state: "OPEN",
+	stateReason: null,
+	...over,
+});
+const pull = (number: number, over: Record<string, unknown> = {}) => ({
+	__typename: "PullRequest",
+	number,
+	title: `PR ${number}`,
+	url: `https://github.com/acme/app/pull/${number}`,
+	state: "OPEN",
+	isDraft: false,
+	...over,
+});
+const referenceAnswer = (nodes: unknown[], exact?: unknown, errors?: unknown[]) =>
+	JSON.stringify({
+		data: {
+			...(exact !== undefined ? { repository: { issueOrPullRequest: exact } } : {}),
+			search: { nodes },
+		},
+		...(errors ? { errors } : {}),
+	});
+
+test("the reference search covers issues and pull requests in any state, words in titles only", () => {
+	expect(referenceSearch("acme/app", undefined)).toBe("repo:acme/app sort:updated-desc");
+	expect(referenceSearch("acme/app", "fix repo:x/y OR login")).toBe(
+		"repo:acme/app sort:updated-desc fix login in:title",
+	);
+	expect(referenceSearch("acme/app", "123")).toBe("repo:acme/app sort:updated-desc");
+});
+
+test("references are issues and pull requests of every state from one search", async () => {
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const { calls, run } = runner(() => ({
+		ok: true,
+		out: referenceAnswer([
+			issue(9),
+			pull(8, { state: "MERGED" }),
+			issue(7, { state: "CLOSED", stateReason: "NOT_PLANNED" }),
+			pull(6, { isDraft: true }),
+			pull(5, { url: "https://github.com/other/app/pull/5" }),
+			issue(4, { url: "https://github.com/acme/app/pull/4" }),
+			{},
+		]),
+	}));
+	const page = await searchReferences(cwd, "fix", { run });
+	expect(page).toEqual({
+		references: [
+			{
+				kind: "issue",
+				number: 9,
+				title: "Issue 9",
+				url: "https://github.com/acme/app/issues/9",
+				state: "open",
+			},
+			{
+				kind: "pull-request",
+				number: 8,
+				title: "PR 8",
+				url: "https://github.com/acme/app/pull/8",
+				state: "merged",
+			},
+			{
+				kind: "issue",
+				number: 7,
+				title: "Issue 7",
+				url: "https://github.com/acme/app/issues/7",
+				state: "closed",
+				notPlanned: true,
+			},
+			{
+				kind: "pull-request",
+				number: 6,
+				title: "PR 6",
+				url: "https://github.com/acme/app/pull/6",
+				state: "open",
+				draft: true,
+			},
+		],
+	});
+	expect(calls).toHaveLength(1);
+	expect(flag(calls[0], "q")).toBe("repo:acme/app sort:updated-desc fix in:title");
+	expect(flag(calls[0], "query")).not.toContain("issueOrPullRequest");
+	expect(flag(calls[0], "owner")).toBeUndefined();
+});
+
+test("a number leads with that exact issue or pull request, then recent ones starting with it", async () => {
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const { calls, run } = runner(() => ({
+		ok: true,
+		out: referenceAnswer([pull(140), issue(12), pull(1402), issue(14)], issue(14)),
+	}));
+	const page = await searchReferences(cwd, "14", { run });
+	expect(page.references.map((row) => row.number)).toEqual([14, 140, 1402]);
+	expect(flag(calls[0], "query")).toContain("issueOrPullRequest(number: 14)");
+	expect(flag(calls[0], "q")).toBe("repo:acme/app sort:updated-desc");
+	expect([flag(calls[0], "owner"), flag(calls[0], "name")]).toEqual(["acme", "app"]);
+});
+
+test("a number GitHub cannot resolve still answers the recent matches", async () => {
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const missing = [{ type: "NOT_FOUND", path: ["repository", "issueOrPullRequest"] }];
+	const { run } = runner(() => ({
+		ok: false,
+		out: referenceAnswer([pull(70), issue(3)], null, missing),
+	}));
+	const probe = async () => "unauthenticated" as const;
+	expect(
+		(await searchReferences(cwd, "7", { run, setupProblem: probe })).references.map(
+			(row) => row.number,
+		),
+	).toEqual([70]);
+	const other = runner(() => ({
+		ok: true,
+		out: referenceAnswer([pull(70)], null, [{ type: "FORBIDDEN" }]),
+	}));
+	expect((await searchReferences(cwd, "71", { run: other.run })).unavailable).toBe("failed");
+});
+
+test("references name their failures like a page and keep successes for a minute", async () => {
+	expect(
+		await searchReferences(repo({}), undefined, { run: runner(() => ({ ok: true, out: "" })).run }),
+	).toEqual({
+		references: [],
+		unavailable: "not-github",
+	});
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const failing = runner(() => ({ ok: false, out: "" }));
+	expect(
+		await searchReferences(cwd, "a", { run: failing.run, setupProblem: async () => "missing" }),
+	).toEqual({ references: [], unavailable: "missing" });
+	expect(
+		(await searchReferences(cwd, "a", { run: failing.run, setupProblem: async () => null }))
+			.unavailable,
+	).toBe("failed");
+	let clock = 5_000;
+	const { calls, run } = runner(() => ({ ok: true, out: referenceAnswer([issue(1)]) }));
+	const deps = { run, now: () => clock };
+	await searchReferences(cwd, "b", deps);
+	await searchReferences(cwd, "b", deps);
+	expect(calls).toHaveLength(1);
+	clock += PULL_REQUEST_CACHE_TTL_MS;
+	await searchReferences(cwd, "b", deps);
+	expect(calls).toHaveLength(2);
 });

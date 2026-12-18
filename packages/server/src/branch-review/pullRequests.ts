@@ -1,12 +1,15 @@
 import type {
 	GhSetupProblem,
+	IssueReference,
 	PullRequestAuthorPage,
 	PullRequestFilter,
+	PullRequestListProblem,
 	PullRequestPage,
 	PullRequestSize,
 	PullRequestSizeEntry,
 	PullRequestState,
 	PullRequestSummary,
+	ReferencePage,
 } from "@thinkrail/contracts";
 import { gitAsync } from "../git";
 import { ghSetupProblem } from "../github";
@@ -406,5 +409,130 @@ export async function getPullRequest(
 		return summary(parseJson(viewed.out), remote, false, true);
 	} catch {
 		return null;
+	}
+}
+
+const REFERENCE_FIELDS = `__typename
+      ... on Issue { number title url state stateReason }
+      ... on PullRequest { number title url state isDraft }`;
+const referenceCache = new Map<string, { at: number; value: ReferencePage }>();
+
+export function referenceSearch(slug: string, query: string | undefined): string {
+	const parts = [`repo:${slug}`, "sort:updated-desc"];
+	const words = /^\d+$/.test(query ?? "") ? [] : searchWords(query);
+	if (words.length > 0) parts.push(...words, "in:title");
+	return parts.join(" ");
+}
+
+function referenceQuery(number: number | null): string {
+	const search = `search(query: $q, type: ISSUE, first: ${PULL_REQUEST_PAGE_SIZE}) {
+    nodes { ${REFERENCE_FIELDS} }
+  }`;
+	if (number === null) return `query($q: String!) {\n  ${search}\n}`;
+	return `query($q: String!, $owner: String!, $name: String!) {
+  repository(owner: $owner, name: $name) {
+    issueOrPullRequest(number: ${number}) { ${REFERENCE_FIELDS} }
+  }
+  ${search}
+}`;
+}
+
+function reference(item: unknown, slug: string): IssueReference | null {
+	const row = record(item);
+	if (!row) return null;
+	const kind =
+		row.__typename === "Issue" ? "issue" : row.__typename === "PullRequest" ? "pull-request" : null;
+	const number = row.number;
+	const url = text(row.url);
+	const state = prState(row.state);
+	if (!kind || !state || typeof number !== "number" || !Number.isSafeInteger(number)) return null;
+	const path = kind === "issue" ? "issues" : "pull";
+	if (url.toLowerCase() !== `https://github.com/${slug.toLowerCase()}/${path}/${number}`)
+		return null;
+	return {
+		kind,
+		number,
+		title: text(row.title),
+		url,
+		state,
+		...(kind === "pull-request" && row.isDraft === true ? { draft: true as const } : {}),
+		...(kind === "issue" && text(row.stateReason) === "NOT_PLANNED"
+			? { notPlanned: true as const }
+			: {}),
+	};
+}
+
+function parseReferences(
+	output: string,
+	slug: string,
+	digits: string | null,
+): IssueReference[] | null {
+	const answer = record(parseJson(output));
+	const errors = answer?.errors;
+	if (Array.isArray(errors) && errors.some((error) => record(error)?.type !== "NOT_FOUND")) {
+		return null;
+	}
+	const data = record(answer?.data);
+	const nodes = record(data?.search)?.nodes;
+	if (!Array.isArray(nodes)) return null;
+	const exact = reference(record(data?.repository)?.issueOrPullRequest, slug);
+	const recent = nodes
+		.map((node) => reference(node, slug))
+		.filter((row): row is IssueReference => row !== null)
+		.filter((row) => digits === null || String(row.number).startsWith(digits))
+		.filter((row) => row.number !== exact?.number);
+	return exact ? [exact, ...recent] : recent;
+}
+
+export async function searchReferences(
+	cwd: string,
+	query: string | undefined,
+	deps: PullRequestDeps = {},
+): Promise<ReferencePage> {
+	const now = deps.now ?? Date.now;
+	const run = deps.run ?? runProviderCommand;
+	const left = deadline(now);
+	const empty = (reason: PullRequestListProblem): ReferencePage => ({
+		references: [],
+		unavailable: reason,
+	});
+	try {
+		const remote = await githubRemote(cwd, left);
+		if (remote === "failed") return empty("failed");
+		if (remote === null) return empty("not-github");
+		const trimmed = query?.trim() ?? "";
+		const digits = /^\d{1,9}$/.test(trimmed) ? trimmed : null;
+		const number = digits === null ? 0 : Number(digits);
+		const q = referenceSearch(remote.slug, trimmed);
+		const key = `${cwd}\u0000${q}\u0000${digits ?? ""}`;
+		const hit = referenceCache.get(key);
+		if (hit && now() - hit.at < PULL_REQUEST_CACHE_TTL_MS) return hit.value;
+		const lookup = number > 0 ? number : null;
+		const command = [
+			"gh",
+			"api",
+			"graphql",
+			"-f",
+			`query=${referenceQuery(lookup)}`,
+			"-f",
+			`q=${q}`,
+		];
+		if (lookup !== null) {
+			const [owner = "", name = ""] = remote.slug.split("/");
+			command.push("-f", `owner=${owner}`, "-f", `name=${name}`);
+		}
+		const result = await run(cwd, command, left());
+		const references = parseReferences(result.out, remote.slug, digits);
+		if (!references) {
+			if (result.ok) return empty("failed");
+			const problem = await problemWithin(deps.setupProblem ?? ghSetupProblem, left());
+			return empty(problem ?? "failed");
+		}
+		const value: ReferencePage = { references };
+		pruneExpired(referenceCache, now());
+		referenceCache.set(key, { at: now(), value });
+		return value;
+	} catch {
+		return empty("failed");
 	}
 }
