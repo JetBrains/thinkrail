@@ -1890,7 +1890,7 @@ a project picker, the prompt hero, and the reused
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
   while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
-  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  map (a built-in with no mapped description shows its server `description` untranslated, until #1423) (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
   extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
   while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi

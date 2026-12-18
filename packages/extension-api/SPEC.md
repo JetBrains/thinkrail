@@ -212,7 +212,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   on it), optional display copy `title` / `description` for the Settings catalog, `extensions`, optional
   `sessionExtensions`, optional `interactiveTools`, optional `artifactTools`, optional `settings` (declared per-extension settings —
   today only `{ type: "boolean", default, title?, description? }`; the values live in the host's config
-  keyed by extension name; a built-in's Settings copy is the app's locale keys, an installed extension's
+  keyed by extension name; a built-in's Settings copy is the app's locale keys (a built-in without them shows its server
+  `description` untranslated, like an installed extension, until extension-owned translations land, #1423), an installed extension's
   is its own untranslated `title` / `description`, carried through the catalog), optional `childExtensions`, optional
   `skillPackages` specifiers and optional `supersedesPackages` (npm names of vanilla pi packages whose
   extensions the host leaves out of its sessions while this extension is on — a user's vanilla install of

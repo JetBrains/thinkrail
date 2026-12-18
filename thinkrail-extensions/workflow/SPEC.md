@@ -23,5 +23,5 @@ Review a pull request (palette) are hidden or inert.
 
 One entrypoint, `@thinkrail/ext-workflow/server`, default-exporting
 `defineServerExtension({ name: "workflow", title, description, extensions: [workflow], skillPackages: ["pi-thinkrail-workflow"] })`.
-It may import `extension-api/server`, `pi-thinkrail-workflow` and pi types; never host internals. It has
+It may import `extension-api/server`, `pi-thinkrail-workflow` and pi types; never host internals (the boundary script allows `pi-thinkrail-workflow` because this `package.json` lists it). Its Settings description is the server `description`, untranslated until #1423. It has
 no web half and no child extensions: subagents do not receive the router rule.

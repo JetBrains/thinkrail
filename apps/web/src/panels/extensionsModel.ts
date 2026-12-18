@@ -91,7 +91,6 @@ const BUILTIN_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
 	"session-insights": "settings.extensions.session-insights.description",
 	visualize: "settings.extensions.visualize.description",
 	"web-access": "settings.extensions.web-access.description",
-	workflow: "settings.extensions.workflow.description",
 };
 
 export interface BuiltinSettingCopy {

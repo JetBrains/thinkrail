@@ -36,7 +36,7 @@ action, rail icon or rail chord (the shell's one `openableExtensionPanels` rule,
 The first extension (`visualize`, [[module-ext-visualize]]) ships both halves; the host composes them from
 the two registry files below ([[submodule-server-extensions]], [[submodule-web-extensions]]). **Per-extension
 settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions shows each as a switch
-in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
+in its extension's details view (copy from locale keys, or a built-in's server `description` untranslated where none is mapped, as for installed extensions until #1423; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
 exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
@@ -188,7 +188,8 @@ What a `./web` half may import:
   `ext-*/web → ui, extension-api, resource-renderers, contracts` plus **type-only** imports of its own pi
   package (the argument/result shapes belong to the package; the existing browser rule still rejects a
   value import of any pi package);
-  `ext-*/server → extension-api, its pi package`;
+  `ext-*/server → extension-api, its pi package`, plus any `packages/pi-*` workspace package its own
+  `package.json` lists in `dependencies` (read by the script; no per-extension special case);
   `apps/web → contracts, ui, extension-api, resource-renderers, ext-*/web`;
   `packages/server → extension-api, ext-*/server` (and no longer directly on pi packages an extension owns).
 
