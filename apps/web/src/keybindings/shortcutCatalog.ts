@@ -721,6 +721,12 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 			local: "composer.enterTranscript",
 		},
 		{
+			id: "composer.bold",
+			title: "shortcuts.composer.bold",
+			surface: "composer",
+			local: "composer.bold",
+		},
+		{
 			id: "composer.scrollTranscript",
 			title: "shortcuts.composer.scrollTranscript",
 			surface: "composer",

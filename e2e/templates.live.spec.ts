@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { activeWorktreeRow, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2eWire } from "./fixtures/wire";
 
 test("picking the seeded template from the / menu sends the expanded text and gets a reply", {
@@ -13,10 +14,10 @@ test("picking the seeded template from the / menu sends the expanded text and ge
 	const rows = page.locator('[data-testid="slash-command"][data-source="prompt"]');
 	await expect(rows).toHaveCount(1);
 	await rows.first().click();
-	await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
+	await expectComposerText(input, /^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
 
 	await page.keyboard.type("SPEC.md");
-	await expect(input).toHaveValue(/^Review SPEC\.md for issues, focusing on src\/\.\s*$/);
+	await expectComposerText(input, /^Review SPEC\.md for issues, focusing on src\/\.\s*$/);
 	await input.press("Tab");
 	await expect(page.getByTestId("slot-hint")).toContainText("slot 2/2");
 	await page.keyboard.type("the repository");

@@ -65,6 +65,7 @@ import type {
 	PullRequestPage,
 	PullRequestSizeEntry,
 	PullRequestSummary,
+	ReferencePage,
 	RepeatHintAction,
 	RepeatMatch,
 	ResourceHistoryCursor,
@@ -173,7 +174,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const REFERENCES_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -521,6 +523,7 @@ export const WS_METHODS = {
 	prGet: "pr.get",
 	prSizes: "pr.sizes",
 	prAuthors: "pr.authors",
+	prReferences: "pr.references",
 	fsReadDir: "fs.readDir",
 	fsReadFile: "fs.readFile",
 	fsCopy: "fs.copy",
@@ -1234,6 +1237,10 @@ export interface WsMethodMap {
 	"pr.authors": {
 		params: { projectId: string; cursor?: string };
 		result: PullRequestAuthorPage;
+	};
+	"pr.references": {
+		params: { projectId: string; query?: string };
+		result: ReferencePage;
 	};
 	"pr.sizes": {
 		params: { projectId: string; numbers: number[] };

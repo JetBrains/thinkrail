@@ -315,6 +315,38 @@ export function isPullRequestFilter(value: unknown): value is PullRequestFilter 
 /** Why `pr.list` could not list: `gh` absent, signed out, a repository with no GitHub remote, or any other failure. */
 export type PullRequestListProblem = GhSetupProblem | "not-github" | "failed";
 
+/** v149 `pr.references`: an issue or pull request of a project's GitHub repository, in any state. */
+export interface IssueReference {
+	kind: "issue" | "pull-request";
+	number: number;
+	title: string;
+	url: string;
+	state: PullRequestState;
+	/** A draft pull request. */
+	draft?: true;
+	/** An issue closed as not planned. */
+	notPlanned?: true;
+}
+
+export const REFERENCE_LIMIT = 20;
+
+/** Whether a reference fits the text typed after `#`: digits a number prefix, words each inside the title. */
+export function referenceMatches(
+	reference: Pick<IssueReference, "number" | "title">,
+	query: string,
+): boolean {
+	const typed = query.trim().toLowerCase();
+	if (/^\d+$/.test(typed)) return String(reference.number).startsWith(typed);
+	const title = reference.title.toLowerCase();
+	return typed.split(/\s+/).every((word) => title.includes(word));
+}
+
+export interface ReferencePage {
+	/** Most recently updated first; an exact number match leads. Empty when `unavailable` is set. */
+	references: IssueReference[];
+	unavailable?: PullRequestListProblem;
+}
+
 export interface PullRequestPage {
 	/** One page of matching open pull requests, most recently updated first; empty when `unavailable` is set. */
 	pullRequests: PullRequestSummary[];

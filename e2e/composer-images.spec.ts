@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 declare global {
 	interface Window {
@@ -133,14 +134,14 @@ test("/compact preserves attached images and its draft until the images are remo
 	await expect(page.getByTestId("composer-command-error")).toContainText(
 		"Remove images to use /compact",
 	);
-	await expect(input).toHaveValue(command);
+	await expectComposerText(input, command);
 	await expect(page.getByTestId("composer-image")).toHaveCount(1);
 	await expect(page.getByTestId("compaction-notice")).toHaveCount(0);
 	await expect(page.locator('[data-testid="chat-message"][data-role="user"]')).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Remove image" }).click();
 	await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
-	await expect(input).toHaveValue(command);
+	await expectComposerText(input, command);
 });
 
 test("draft image attachments survive a chat tab remount", async ({ page }, testInfo) => {
@@ -153,7 +154,7 @@ test("draft image attachments survive a chat tab remount", async ({ page }, test
 	await page.getByTestId("file-node").filter({ hasText: "README.md" }).dblclick();
 	await expect(page.getByTestId("chat-input")).toHaveCount(0);
 	await chatTab.getByRole("tab").click();
-	await expect(page.getByTestId("chat-input")).toHaveValue("Keep this text and image together");
+	await expectComposerText(page.getByTestId("chat-input"), "Keep this text and image together");
 	await page.screenshot({ path: testInfo.outputPath("draft-image-after-remount.png") });
 	await expect(page.getByTestId("composer-image")).toHaveCount(1);
 	await expect(page.getByTestId("composer-image")).toHaveAttribute("data-width", "640");
@@ -221,13 +222,13 @@ test("an accepted composer submission clears its image draft across remounts", a
 	await expect(page.getByTestId("composer-image")).toHaveCount(1);
 	await expect(page.getByTestId("chat-send")).toBeEnabled();
 	await page.getByTestId("chat-send").click();
-	await expect(page.getByTestId("chat-input")).toHaveValue("");
+	await expectComposerText(page.getByTestId("chat-input"), "");
 	await expect(page.getByTestId("composer-image")).toHaveCount(0);
 	const chat = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
 	await revealWorkbenchTool(page, "files");
 	await page.getByTestId("file-node").filter({ hasText: "README.md" }).dblclick();
 	await expect(page.getByTestId("chat-input")).toHaveCount(0);
 	await chat.getByRole("tab").click();
-	await expect(page.getByTestId("chat-input")).toHaveValue("");
+	await expectComposerText(page.getByTestId("chat-input"), "");
 	await expect(page.getByTestId("composer-image")).toHaveCount(0);
 });

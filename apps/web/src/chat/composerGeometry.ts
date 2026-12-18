@@ -14,6 +14,7 @@ export interface IslandGeometry {
 	readonly shell: string;
 	readonly editor: string;
 	readonly editorInset: string;
+	readonly fieldInset: string;
 	readonly control: ButtonSize;
 	readonly stop: string;
 	readonly sendPill: string;
@@ -27,6 +28,7 @@ export const ISLAND = {
 		shell: "h-36 py-2 pl-12",
 		editor: "h-28",
 		editorInset: "py-4",
+		fieldInset: "[&_.prompt-area-editor]:py-4",
 		control: "m",
 		stop: "w-28 rounded-sm px-0",
 		sendPill: "",
@@ -38,6 +40,7 @@ export const ISLAND = {
 		shell: "h-24 py-0 pl-8",
 		editor: "h-20",
 		editorInset: "py-0",
+		fieldInset: "[&_.prompt-area-editor]:py-0",
 		control: "s",
 		stop: "h-20 w-20 rounded-sm px-0",
 		sendPill: "h-20",

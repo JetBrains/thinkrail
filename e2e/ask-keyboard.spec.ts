@@ -18,6 +18,7 @@ import {
 	seedQuestionnaire,
 } from "./fixtures/ask";
 import { waitForScrollStability } from "./fixtures/chatScroll";
+import { expectComposerText } from "./fixtures/composer";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
@@ -464,10 +465,10 @@ test("a question arriving while a draft is typed keeps focus in the composer and
 
 		await page.keyboard.press("Escape");
 		await expect(card.getByTestId("ask-option").first()).toBeFocused();
-		await expect(composer(page)).toHaveValue("half a reply");
+		await expectComposerText(composer(page), "half a reply");
 		await page.keyboard.press("Escape");
 		await expect(composer(page)).toBeFocused();
-		await expect(composer(page)).toHaveValue("half a reply");
+		await expectComposerText(composer(page), "half a reply");
 	} finally {
 		rmSync(path, { force: true });
 	}
@@ -478,7 +479,7 @@ test("a question arriving while the composer is empty takes focus", async ({ pag
 	try {
 		await composer(page).click();
 		await expect(composer(page)).toBeFocused();
-		await expect(composer(page)).toHaveValue("");
+		await expectComposerText(composer(page), "");
 		held.release();
 		await expect(card.getByTestId("ask-option").first()).toBeFocused();
 		await expect(card.getByTestId("ask-waiting")).toHaveCount(0);
@@ -495,7 +496,7 @@ test("a question arriving after Mod+L put focus in the empty composer takes focu
 		await page.getByTestId("chat-scroll").click();
 		await pressPlatformShortcut(page, "L");
 		await expect(composer(page)).toBeFocused();
-		await expect(composer(page)).toHaveValue("");
+		await expectComposerText(composer(page), "");
 		held.release();
 		await expect(card.locator("[data-focus-claim]")).toBeFocused();
 		await expect(card.getByTestId("ask-waiting")).toHaveCount(0);
@@ -507,9 +508,9 @@ test("a question arriving after Mod+L put focus in the empty composer takes focu
 test("a question arriving after Mod+L won over an earlier one takes focus", async ({ page }) => {
 	const { held, path, card } = await openHeldRound(page, "arrival after the chord won");
 	try {
-		await expect(composer(page)).not.toHaveAttribute("placeholder", /replaces the question/);
+		await expect(composer(page)).not.toHaveAttribute("aria-placeholder", /replaces the question/);
 		held.waitOn("ask-keys-earlier");
-		await expect(composer(page)).toHaveAttribute("placeholder", /replaces the question/);
+		await expect(composer(page)).toHaveAttribute("aria-placeholder", /replaces the question/);
 		await blur(page);
 		await pressPlatformShortcut(page, "L");
 		await expect(composer(page)).toBeFocused();

@@ -16,6 +16,7 @@ import {
 	openSettingsSection,
 	openWorkspaceChat,
 } from "./fixtures/app";
+import { composerSelection, expectComposerText, setComposerSelection } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -37,7 +38,7 @@ test("an idle message box stays an island until something is typed", async ({ pa
 	await page.keyboard.type("S");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(model).toBeVisible();
-	await expect(input).toHaveValue("S");
+	await expectComposerText(input, "S");
 	await page.keyboard.press("Backspace");
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
@@ -55,7 +56,7 @@ test("an idle message box stays an island until something is typed", async ({ pa
 
 	await input.fill("Also add a usage example");
 	await input.evaluate((element) => (element as HTMLElement).blur());
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await page.getByTestId("chat-composer-shell").click();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(input).toBeFocused();
@@ -88,43 +89,31 @@ test("the island's model bubble names model and effort and opens the picker with
 	await expect(bubble).toHaveCount(0);
 	await expect(page.getByTestId("model-selector")).toHaveAttribute("data-variant", "pill");
 	await input.evaluate((element) => (element as HTMLElement).blur());
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await bubble.click();
-	await expect(picker).toBeVisible();
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(bubble).toHaveCount(0);
 });
 
-test("an unfocused draft collapses into the island and keeps its text", async ({ page }) => {
+test("an unfocused draft keeps the full message box, its text and its caret", async ({ page }) => {
 	await openWorkspaceChat(page);
 	const composer = page.getByTestId("chat-composer");
 	const input = page.getByTestId("chat-input");
 	const draft = "Also add the same example to the README usage block";
 
 	await input.fill(draft);
-	await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(9, 9));
+	await setComposerSelection(input, 9, 9);
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await page.keyboard.press("Escape");
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await expect(input).toHaveValue(draft);
+	await expect(input).not.toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expectComposerText(input, draft);
 	await expect(page.getByTestId("chat-send-pill")).toHaveAttribute("data-armed", "true");
-	expect(await input.evaluate((element) => element.scrollLeft)).toBe(0);
 
 	const shell = await box(page.getByTestId("chat-composer-shell"));
-	await page.mouse.click(shell.x + 3, shell.y + shell.height / 2);
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(9);
-
-	await page.keyboard.press("Escape");
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	const field = await box(input);
-	await page.mouse.click(field.x + 4, field.y + field.height / 2);
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	expect(
-		await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart),
-	).toBeLessThanOrEqual(1);
+	await page.mouse.click(shell.x + shell.width - 3, shell.y + 3);
+	await expect(input).toBeFocused();
+	await expect.poll(async () => (await composerSelection(input))?.start).toBe(9);
 	await page.keyboard.type("X");
-	await expect(input).toHaveValue(/^A?X/);
+	await expectComposerText(input, "Also add X".concat(draft.slice(9)));
 });
 
 test("turning the setting off keeps the full message box", async ({ page }) => {
@@ -180,7 +169,7 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 			"running-tool",
 		);
 		await expect(status).toContainText("Running bash…");
-		await expect(page.getByTestId("chat-input")).toHaveAttribute("placeholder", "");
+		await expect(page.getByTestId("chat-input")).toHaveAttribute("aria-placeholder", "");
 		await expect(page.getByTestId("chat-input")).toHaveAccessibleName("Message");
 		await expect(page.getByTestId("chat-abort")).toBeVisible();
 		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
@@ -627,7 +616,7 @@ test("a focused working island keeps the question warning and its send options",
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
 		await expect(status).toHaveCount(0);
 		await expect(page.getByTestId("chat-input")).toHaveAttribute(
-			"placeholder",
+			"aria-placeholder",
 			"Reply in your own words — this replaces the question…",
 		);
 		const menu = page.getByTestId("send-menu");
@@ -763,7 +752,7 @@ for (const [mode, outcome] of [
 				hasText: text,
 			});
 			if (outcome === "rejected") {
-				await expect(input).toHaveValue(text);
+				await expectComposerText(input, text);
 				await expect(copies).toHaveCount(0);
 				return;
 			}

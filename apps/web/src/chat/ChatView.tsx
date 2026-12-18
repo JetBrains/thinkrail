@@ -98,6 +98,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
+import { useReferenceSearch } from "./referenceSearch";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
@@ -157,6 +158,8 @@ export default function ChatView({
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
+	const composerView = useAppStore((s) => s.composerView);
+	const setComposerView = useAppStore((s) => s.setComposerView);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -275,8 +278,6 @@ export default function ChatView({
 		enabled: sessionExists,
 	});
 
-	const [mentionQuery, setMentionQuery] = useState<string | null>(null);
-	const [mentionCandidates, setMentionCandidates] = useState<MentionCandidate[]>([]);
 	const [slashActive, setSlashActive] = useState(false);
 	const [templates, setTemplates] = useState<TemplateInfo[]>([]);
 	const [templatesEmpty, setTemplatesEmpty] = useState(false);
@@ -462,6 +463,8 @@ export default function ChatView({
 			? prArgument.query
 			: null,
 	);
+	const [hashQuery, setHashQuery] = useState<string | null>(null);
+	const references = useReferenceSearch(repositoryProjectId, hashQuery);
 
 	const mergedCommands = useMemo(
 		() =>
@@ -476,36 +479,22 @@ export default function ChatView({
 		[canRenameChat, commands, t, templates],
 	);
 
-	useEffect(() => {
-		if (mentionQuery === null) {
-			setMentionCandidates([]);
-			return;
-		}
-		const { dir, prefix } = mentionLookup(mentionQuery);
-		let cancelled = false;
-		const timer = setTimeout(() => {
-			getTransport()
-				.request("fs.readDir", { workspaceId, path: dir })
-				.then((nodes) => {
-					if (cancelled) return;
-					setMentionCandidates(
-						nodes
-							.filter((n) => n.name.toLowerCase().startsWith(prefix))
-							.slice(0, 12)
-							.map((n) => ({ path: n.path, name: n.name, kind: n.kind })),
-					);
-				})
-				.catch(() => {
-					if (!cancelled) setMentionCandidates([]);
-				});
-		}, 120);
-		return () => {
-			cancelled = true;
-			clearTimeout(timer);
-		};
-	}, [mentionQuery, workspaceId]);
-
-	const onMentionQuery = useCallback((q: string | null) => setMentionQuery(q), []);
+	const searchMentions = useCallback(
+		async (query: string, signal: AbortSignal): Promise<MentionCandidate[]> => {
+			const { dir, prefix } = mentionLookup(query);
+			try {
+				const nodes = await getTransport().request("fs.readDir", { workspaceId, path: dir });
+				if (signal.aborted) return [];
+				return nodes
+					.filter((n) => n.name.toLowerCase().startsWith(prefix))
+					.slice(0, 12)
+					.map((n) => ({ path: n.path, name: n.name, kind: n.kind }));
+			} catch {
+				return [];
+			}
+		},
+		[workspaceId],
+	);
 
 	const liveRuntime = () => useAppStore.getState().sessions[sessionId];
 	const pairSelection = useRef(0);
@@ -931,7 +920,11 @@ export default function ChatView({
 			growthLimit={composerGrowthLimit}
 			commands={mergedCommands}
 			templatePending={templatePending}
-			mentionCandidates={mentionCandidates}
+			searchMentions={searchMentions}
+			onReferenceQuery={setHashQuery}
+			onOpenFile={onOpenFile}
+			view={composerView}
+			onViewChange={setComposerView}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -939,7 +932,6 @@ export default function ChatView({
 			currentModel={currentModel}
 			thinkingLevel={thinkingLevel}
 			modelPreferences={modelPreferences}
-			onMentionQuery={onMentionQuery}
 			onSlashActive={setSlashActive}
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}
@@ -953,6 +945,7 @@ export default function ChatView({
 			onManageTemplates={onManageTemplates}
 			templatesEmpty={templatesEmpty}
 			pullRequests={pullRequests}
+			references={references}
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
 			holdOpen={historyState.open}
@@ -1126,7 +1119,12 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+			<div
+				className={cn(
+					"relative shrink-0 has-[[data-maximized=true]]:flex has-[[data-maximized=true]]:min-h-0 has-[[data-maximized=true]]:flex-[999_1_0%] has-[[data-maximized=true]]:flex-col",
+					composerAtTop && !cardAtHeader && "pb-8",
+				)}
+			>
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}

@@ -9,6 +9,7 @@ import {
 	revealWorkbenchTool,
 	useLinuxKeyboard,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 import {
@@ -160,7 +161,7 @@ test.describe("templates management", () => {
 			.filter({ hasText: "roundtrip" })
 			.first()
 			.click();
-		await expect(input).toHaveValue("Notes for the day");
+		await expectComposerText(input, "Notes for the day");
 		await input.fill("");
 
 		await openSettingsSection(page, "templates");
