@@ -37,6 +37,7 @@ export {
 	rememberPullRequestFilter,
 	respondToTool,
 	runHostUpdate,
+	setExtensionEnabled,
 	supportsChangeMutations,
 	supportsExtensionQuery,
 	supportsExtensionSettings,

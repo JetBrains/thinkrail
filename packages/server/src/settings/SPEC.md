@@ -83,8 +83,10 @@ interval (`1–3600`, default 30), because those values govern host process cade
   extension on). A wire update must be a list of non-blank strings or the whole mutation is rejected;
   duplicates are deduped, and **unknown names are kept** — the registry, not settings, decides what a name
   means, so a stale entry for a removed extension never breaks boot or a later update. A malformed stored
-  list keeps its valid names. Settings owns only the list; `host` turns it into the agent's resolver and the
-  live tool refresh ([[module-server]] § host-mediated policy).
+  list keeps its valid names. `setExtensionEnabled` applies one name to the current list in the same
+  synchronous read/write turn, rejecting a blank name or non-boolean state. Whole-list `settings.update`
+  remains for older clients. Settings owns only the list; `host` turns it into the agent's resolver and
+  the live tool refresh ([[module-server]] § host-mediated policy).
 - `extensionSettings` maps extension `name` → setting key → boolean; absent means `{}` (every declared
   default applies). A wire update must be an object of non-blank names to objects of non-blank keys with
   boolean values, or the whole mutation is rejected; it is **merged per key** into the stored map, so a

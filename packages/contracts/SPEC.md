@@ -1700,6 +1700,9 @@ what they always did.
   `disabledExtensions` and `extensionSettings` as for a built-in; `title` is the manifest's, else the
   name; `description` the package's. An installed entry's `settings` carry the extension's own `title` /
   `description` (`ExtensionSettingDescriptor`), which a client shows instead of locale keys.
+- **`extension.setEnabled { name, enabled }`** (v149, `EXTENSION_ENABLEMENT_PROTOCOL_VERSION`):
+  applies one ThinkRail extension's on/off state to the current host settings and answers `Ack`.
+  `settings.changed` still carries the full authoritative snapshot.
 - **Web half route:** `GET /extensions/<encodeURIComponent(name)>/<token>/<manifest path>`
   (`EXTENSION_ASSETS_ROUTE`, a value export, is the `/extensions/` prefix) — the token
   changes with the files, so the response is immutable; a client uses the URLs as given.
