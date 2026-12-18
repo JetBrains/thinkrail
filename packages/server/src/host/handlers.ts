@@ -64,7 +64,6 @@ import {
 	listSubagentCatalog,
 	markWorkspaceRead,
 	markWorkspaceUnread,
-	noteSubagentMentions,
 	notifyExtUi,
 	nudgeSession,
 	PROJECT_SKILL_ROOTS,
@@ -89,6 +88,7 @@ import {
 	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
+	sendWithSubagentMentions,
 	setModelContextWindow,
 	setSessionModel,
 	setSessionThinkingLevel,
@@ -1583,22 +1583,25 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
-		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, async (stage) => {
-			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
-			await promptSession(p.sessionId, p.text, p.images, { stage });
-		});
+		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
+				promptSession(p.sessionId, p.text, p.images, { stage }),
+			),
+		);
 	},
 	"session.steer": (p, ctx) => {
-		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, async (stage) => {
-			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
-			await steerSession(p.sessionId, p.text, p.images, { stage });
-		});
+		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
+				steerSession(p.sessionId, p.text, p.images, { stage }),
+			),
+		);
 	},
 	"session.followUp": (p, ctx) => {
-		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, async (stage) => {
-			await noteSubagentMentions(p.sessionId, p.text, p.mentions);
-			await followUpSession(p.sessionId, p.text, p.images, { stage });
-		});
+		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
+				followUpSession(p.sessionId, p.text, p.images, { stage }),
+			),
+		);
 	},
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),

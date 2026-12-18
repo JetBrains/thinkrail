@@ -176,7 +176,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const SUBAGENT_MENTIONS_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -815,7 +816,7 @@ export function isSubagentMentionMessage(message: unknown): message is SubagentM
 	);
 }
 
-/** pi may append image-resize hints to a sent text, so a record matches its message by prefix. */
+/** Whether a user message is the one a `subagent-mention` record describes (contracts SPEC § Subagent mentions). */
 export function isMentionRecordFor(messageText: string, details: SubagentMentionDetails): boolean {
 	return messageText === details.text || messageText.startsWith(`${details.text}\n\n`);
 }

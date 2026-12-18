@@ -43,7 +43,6 @@ import type {
 	SessionSummary,
 	SlashCommandInfo,
 	SubagentMention,
-	SubagentMentionDetails,
 	ThinkingLevel,
 	TranscriptMessage,
 	WireModel,
@@ -164,13 +163,16 @@ import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { listSubagentDefinitionFiles } from "./subagentCatalog";
 import {
+	claimPendingMention,
 	listPiAgents,
 	mentionRecord,
 	mergeMentionAgents,
+	type PendingMention,
 	PI_SUBAGENT_TOOL,
 	piSubagentsRoot,
 	subagentMentionsExtension,
 	THINKRAIL_AGENT_TOOL,
+	userText,
 	validateMentions,
 } from "./subagentMentions";
 import {
@@ -931,7 +933,16 @@ function piResourceTrustFor(workspaceId: string): boolean {
 	return skillAdmissionResolver(workspaceId).piResourceTrusted;
 }
 
-const pendingMentions = new Map<string, SubagentMentionDetails[]>();
+const pendingMentions = new Map<string, PendingMention[]>();
+
+function pendingMentionsOf(sessionId: string): PendingMention[] {
+	let pending = pendingMentions.get(sessionId);
+	if (!pending) {
+		pending = [];
+		pendingMentions.set(sessionId, pending);
+	}
+	return pending;
+}
 
 /** The agents a chat can tag right now: the built-in `Agent` tool's and, when its `subagent` tool is active, the npm pi-subagents'. */
 export async function listSessionMentionAgents(sessionId: string): Promise<MentionAgent[]> {
@@ -950,22 +961,28 @@ export async function listSessionMentionAgents(sessionId: string): Promise<Menti
 	return mergeMentionAgents(builtin, pi);
 }
 
-/** Records a message's validated tags and makes the must-delegate instruction travel with it; call right before sending the text. */
-export async function noteSubagentMentions(
+/**
+ * Sends a message with its validated tags: they wait as pending until the message lands, which records
+ * them and lets the must-delegate instruction travel with it. A refused send forgets them.
+ */
+export async function sendWithSubagentMentions(
 	sessionId: string,
 	text: string,
 	mentions: readonly SubagentMention[] | undefined,
+	send: () => Promise<void>,
 ): Promise<void> {
-	if (!mentions || mentions.length === 0) return;
+	if (!mentions || mentions.length === 0) return send();
 	const valid = validateMentions(mentions, await listSessionMentionAgents(sessionId));
-	if (valid.length === 0) return;
-	const details: SubagentMentionDetails = { text, mentions: valid };
-	const { session } = mustGetEntry(sessionId);
-	pendingMentions.set(sessionId, [...(pendingMentions.get(sessionId) ?? []), details]);
-	await session.sendCustomMessage(
-		mentionRecord(details),
-		session.isStreaming ? { triggerTurn: false } : { deliverAs: "nextTurn" },
-	);
+	if (valid.length === 0) return send();
+	const entry: PendingMention = { details: { text, mentions: valid }, recorded: false };
+	const pending = pendingMentionsOf(sessionId);
+	pending.push(entry);
+	try {
+		await send();
+	} catch (error) {
+		if (!entry.recorded) pending.splice(pending.indexOf(entry), 1);
+		throw error;
+	}
 }
 
 const enabledByDefault = (): boolean => true;
@@ -1597,9 +1614,23 @@ async function prepareSessionEntry(
 		}
 		if (event.type === "message_start" && isSubagentMentionMessage(event.message)) {
 			const landed = event.message.details.text;
-			const waiting = pendingMentions.get(session.sessionId) ?? [];
-			const index = waiting.findIndex((pending) => pending.text === landed);
-			if (index >= 0) pendingMentions.set(session.sessionId, waiting.toSpliced(index, 1));
+			const pending = pendingMentionsOf(session.sessionId);
+			const index = pending.findIndex(
+				(candidate) => candidate.recorded && candidate.details.text === landed,
+			);
+			if (index >= 0) pending.splice(index, 1);
+		}
+		if (event.type === "message_start" && event.message.role === "user") {
+			const text = userText(event.message);
+			const claimed =
+				text === undefined
+					? undefined
+					: claimPendingMention(pendingMentionsOf(session.sessionId), text);
+			if (claimed) {
+				void session
+					.sendCustomMessage(mentionRecord(claimed.details), { triggerTurn: false })
+					.catch((error: unknown) => log.warn("a subagent mention record was not kept", error));
+			}
 		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
@@ -1898,7 +1929,7 @@ async function createParentSessionInternal(
 					...mcpHost.extensions,
 					extraUsageModelSelectExtension(sessionId),
 					withoutSpecRule(workspaceId),
-					subagentMentionsExtension(() => pendingMentions.get(sessionId) ?? []),
+					subagentMentionsExtension(() => pendingMentionsOf(sessionId)),
 				],
 				{ ...toolResponseSessionServices(toolResponseWaiters), workspaceFiles },
 			),
