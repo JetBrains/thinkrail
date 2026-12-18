@@ -1999,7 +1999,6 @@
 	"resources.mcp.callsEmpty": "В этом чате к этому серверу ещё не обращались.",
 	"resources.mcp.disable": "Отключить в этом чате",
 	"resources.mcp.disableHint": "Отключение вступит в силу, когда чат будет простаивать; перезапустятся остальные серверы этого чата.",
-	"resources.mcp.empty": "В этом чате нет серверов MCP.",
 	"resources.mcp.enable": "Включить в этом чате",
 	"resources.mcp.pendingReload": "вступит в силу, когда чат будет простаивать",
 	"resources.mcp.reconnect": "Подключить заново",

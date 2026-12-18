@@ -1519,7 +1519,6 @@
 	"resources.log.unavailable": "ログは利用できなくなりました。コマンドの出力は、このホストでの最近の作業分のみ保持されます。",
 	"resources.mcp.disable": "このチャットで無効化",
 	"resources.mcp.disableHint": "無効化はチャットのアイドル時に反映され、このチャットの他のサーバーも再起動します。",
-	"resources.mcp.empty": "このチャットに MCP サーバーはありません。",
 	"resources.mcp.enable": "このチャットで有効化",
 	"resources.mcp.pendingReload": "チャットのアイドル時に反映",
 	"resources.mcp.reconnect": "再接続",

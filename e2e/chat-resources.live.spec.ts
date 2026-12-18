@@ -45,7 +45,7 @@ async function openResources(page: Page) {
 }
 
 /** A section without live work starts collapsed to its header; open it to read its history. */
-async function openSection(pane: Locator, section: "subagent" | "command" | "mcp") {
+async function openSection(pane: Locator, section: "subagent" | "command") {
 	const toggle = pane.locator(
 		`[data-testid="resources-section-toggle"][data-section="${section}"]`,
 	);

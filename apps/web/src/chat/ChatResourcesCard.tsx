@@ -1,17 +1,11 @@
 import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useShallow } from "zustand/react/shallow";
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { DOUBLE_CLICK_SETTLE_MS } from "@/lib";
-import {
-	EMPTY_RUNTIME,
-	type ResourcesCardEdge,
-	selectResourcesCardEdge,
-	useAppStore,
-} from "@/store";
+import { type ResourcesCardEdge, selectResourcesCardEdge, useAppStore } from "@/store";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { RESOURCES_OPENER } from "./IslandBubbles";
-import { mcpServerUsage } from "./mcpServerCalls";
+import { useMcpServerUsage } from "./mcpServerCalls";
 import {
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
@@ -173,26 +167,6 @@ export type ChatResourcesCardData = Pick<
 	| "onStopSubagent"
 >;
 
-function useMcpUsage(sessionId: string, servers: ChatResourcesCardData["mcpServers"]) {
-	const { turns, toolResults } = useAppStore(
-		useShallow((state) => {
-			const runtime = state.sessions[sessionId] ?? EMPTY_RUNTIME;
-			return { turns: runtime.turns, toolResults: runtime.toolResults };
-		}),
-	);
-	return useMemo(
-		() =>
-			servers
-				? mcpServerUsage(
-						turns,
-						toolResults,
-						servers.map((server) => server.name),
-					)
-				: undefined,
-		[turns, toolResults, servers],
-	);
-}
-
 interface ShownCardProps {
 	workspaceId: string;
 	sessionId: string;
@@ -207,7 +181,7 @@ function ShownCard({
 	card,
 	data,
 }: ShownCardProps & { placement: ResourcesCardPlacement }) {
-	const mcpUsage = useMcpUsage(sessionId, data.mcpServers);
+	const mcpUsage = useMcpServerUsage(sessionId, data.mcpServers);
 	const preview = useResourcePreview(workspaceId, sessionId, data.mcpServers);
 	return (
 		<ResourcesCard

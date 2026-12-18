@@ -16,7 +16,7 @@ rows of the chat header's `⋯` menu, the tool's rail tile — are the parent ch
 ([[submodule-web-chat]] *Chat header*, *Chat Resources*). Together they make agent-created work —
 background commands and subagents — glanceable while you type, inspectable without scrolling to old tool
 calls, and stoppable, without confusing it with user-owned workspace terminals; and they show the chat's
-MCP servers, each inspectable for its state and per-chat actions.
+MCP servers — quietly, in a bar under the roster — each inspectable for its state and per-chat actions.
 
 Both render one host-reported snapshot through one row grammar. A resource's detail is a workbench
 **resource tab**, which the parent chat composes from this module's `ResourceDetailHeader` and its own
@@ -28,7 +28,8 @@ subagent reads the same in the chat as in the roster's history.
 
 - **Owns:** props-driven `ResourcesCard`, `ResourcesRoster`, `ResourceDetailHeader`,
   `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
-  they share and the private MCP rows and detail header (`mcpRow.tsx`). The result row's expanded body is
+  they share, the private MCP rows and detail header (`mcpRow.tsx`) and the roster's private MCP bar and
+  its popover (`McpBar.tsx`). The result row's expanded body is
   a slot the parent fills. The bubbles that open the card, its open/highlight/pin state, where it floats
   or docks, the per-server call tallies (`McpUsage`) and the pane that mounts the roster are the parent
   chat's (`IslandBubbles`, `ChatResourcesCard`, `ResourcesRailPane`, [[submodule-web-chat]]).
@@ -68,7 +69,7 @@ wire statuses into one in-flight presentation and four settled ones:
 one CSS grid and each row a subgrid row: **state icon · name · activity · elapsed · exit** (exit in the
 roster only), so names, activities and times line up down the whole list; the name is capped (about 45% of
 a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
-robot, plug). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
+robot; the plug heads the card's MCP column and the roster's MCP bar). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
 elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
 success green and no error red. No state word shows: it is in the row's accessible name
@@ -95,8 +96,8 @@ called a report, since a run that failed without text has none (review finding, 
 happened and what to do. A footer names click → preview tab and double-click → tab. Colour follows the
 list rows. The card and roster take one `preview: ResourcePreview` from the parent — the open `target`, its
 `detail` and `onOpenChange` — so the parent reads data only for the one open preview (the module stays
-props-only); the preview opens away from the composer in the card and to the left of the roster's pane,
-clearing the list it belongs to. Built on the owned `Tooltip` (open delay, collision handling, a
+props-only); the preview opens away from the composer in the card and to the left of the roster's pane
+(the MCP bar's chips included), clearing the list it belongs to. Built on the owned `Tooltip` (open delay, collision handling, a
 non-hoverable pass-through surface), like the island's activity preview.
 
 Elapsed time is coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration,
@@ -173,17 +174,18 @@ reads as the chat's status, so it covers the chat's own run too (user-settled 20
 work as well, `N active` for background work alone — neutral, with a small breathing primary dot — and
 `idle` only when both are quiet; while not authoritative it says why instead. The chip is plain text with its
 dot, no outline (user-settled 2026-12: a bordered pill beside the title read as a button). **Stop all** is a
-neutral icon button, destructive only on hover, focus or press. The roster is one list grid (*Row grammar*) grouping work by kind —
+neutral icon button, destructive only on hover, focus or press. The roster's root is a column: a scrolling
+listbox (the header line, the work sections, the retention footer) and, pinned under it, the MCP bar
+(*MCP servers*). The listbox is one list grid (*Row grammar*) grouping work by kind —
 **Subagents**, then **Commands**, each headed with its kind icon and its live and finished counts and
-omitted while it has neither; one empty line stands in when the chat never ran any — then MCP servers.
+omitted while it has neither; one empty line stands in when the chat never ran any.
 **Every section header is its collapse toggle** (`SectionHeader`: a chevron disclosure button inside the
-`h3`, `aria-expanded`; MCP's Settings stays a sibling button, never nested). By default a work section is
+`h3`, `aria-expanded`). By default a section is
 open while it has live rows and collapsed to its header line otherwise, the header then carrying the
-history's outcome tally; MCP servers is open only while a server needs attention (`mcpNeedsAction`)
-(user-settled 2026-12, `resources` mockup). A manual toggle is the parent's per-section
+history's outcome tally (user-settled 2026-12, `resources` mockup). A manual toggle is the parent's per-section
 `SectionChoice { open, defaultOpen }` (`sections` / `onSectionChange`, same lifetime as the history
 expansion): it holds while the default it overrode still applies, and the next change of that default —
-work starting or ending, a server needing attention or recovering — hands the section back to the rule,
+work starting or ending — hands the section back to the rule,
 so a section closed by hand opens again when new work starts there. The pane then discards the choice
 (`pruneSectionChoices` over `rosterSectionDefaults`, the roster's own default rule), so the old default
 coming back later does not revive it (review finding, 2026-12). A collapsed section still keeps the
@@ -193,7 +195,7 @@ it; the fold row (below) exists only under live rows. Rows emit the shell's focu
 ([[submodule-web-shell]], *Focus recovery*): each section is a `data-focus-list` (`resources:<section>`),
 each roster row a `data-focus-row` with its option as `data-focus-row-primary`, and the section toggle is
 the list's `data-focus-fallback` — so when a section collapses on its own under a focused row (its work
-ended, its attention cleared), focus lands on that section's header, not the pane's first one. The fold,
+ended), focus lands on that section's header, not the pane's first one. The fold,
 Show more and Collapse carry a kind-scoped `data-focus-slot` (`resources-fold:<kind>`, …): recovery
 matches a slot before a list fallback, and a bare test id shared across kinds sent focus to the other
 section's fold (review finding, 2026-12). Every section control has an explicit tab stop (`apps/web`
@@ -246,26 +248,45 @@ with a roster and a detail column, which made the transcript `inert` and returne
 trigger — it hid the chat it described and duplicated what resource tabs show; a tool beside the chat
 plus preview tabs keeps both in view.
 
-**MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`; `null` hides
-the list) the roster adds a third section after the work, headed by the plug icon and a borderless **Settings**
-button (`resources-mcp-settings`, `Button ghost s`; *Superseded (2026-12, user-settled):* `soft-primary`,
-an accent that announced nothing, then `outline`, a frame that competed with the rows). A server is not work: the card shows only those this
-chat used or that need attention (above), and no server counts toward the work bubbles. Each is a listbox option like a work row (`mcp:<name>`, after the work rows in `↑`/`↓` order), opening
-the server's resource tab the same way: the MCP state icon · name · the shared state label (with the tool
-count when connected) across the remaining columns, attention rows first. The **MCP state icon** of list
-rows is a warning glyph for needs sign-in, failed, pending approval or invalid config (and the label turns
-warning), a neutral dot while connected or starting, and a grey ⊖ otherwise; the detail header keeps the
-plug glyph with a state-coloured dot. The option holds no control; its actions sit in the
-detail header (user-settled, 2026-11: buttons in the narrow roster made rows uneven), which repeats name
-and state and adds the transport (stdio "runs on host"), "Added by an extension" for a `registered`
-server, and the pending-reload note. Actions follow the state: **Disable in this chat** / **Enable in this
-chat** (applied at the chat's next idle reload, which restarts its other servers — a helper line says so;
-never offered for a `registered` server, which the host refuses to disable per chat), **Reconnect** for
-failed or disconnected, and Sign in / Review / Edit for needs-sign-in, pending approval or invalid config,
-which open Settings (`resource-mcp-settings`). There is no PID and no immediate stop: pi offers neither.
-Controls are disabled without authority, one request per server is in flight, and errors stay in the
-header. The body under it — this chat's call history with the server, its summary and Show in chat — is
-the parent's `McpServerDetail` ([[submodule-web-chat]] *MCP server detail*), not this module's.
+**MCP servers.** When the snapshot carries `mcpServers` (a host at `MCP_PROTOCOL_VERSION`) with at least
+one server, the roster pins a compact **MCP bar** under its listbox (user-settled 2026-12, `resources-redesign`
+mockup P10); `null` (an older host) or no servers shows no bar. A server is not work: it never counts toward
+the work bubbles or the sections, and `↑`/`↓` never reach it. Line 1 is the bar's popover trigger — plug ·
+**MCP** · `N connected` (connected or starting) `· M used in this chat` (servers this chat called, from the
+parent's `McpUsage`; omitted at zero) — and a ghost Settings icon button (Settings › MCP servers). While a
+server needs attention (`mcpNeedsAction`: sign-in, failed, pending approval, invalid config) the used count
+gives way to an attention phrase in the warning colour: the state when they share one (`1 needs sign-in`,
+`2 failed`), else `N need attention`. Line 2 — chips — shows only while a server needs attention or an MCP
+resource tab of this chat is selected (`selectedId`, the roster's "selected row stays visible" rule), in
+order: attention servers, servers this chat called (dot · name · `N calls`), then the selected one; the rest
+fold into **+N unused**, which opens the popover. A chip opens the server's resource tab like a row (click →
+preview, a repeated click's second press ignored, double-click → kept tab; the hover preview; `data-selected`
+for the open tab). An attention chip is split: its name opens the tab and its other half runs the state's
+one action — Sign in / Review / Edit open Settings › MCP servers, Reconnect is `mcp.reconnect`. Every chip
+control is its own tab stop (no roving focus); the chips are a focus list whose fallback is the trigger.
+The **popover** (owned `Popover`, opening up from the bar) lists every server of the chat attention-first:
+the MCP state icon · name (a button: opens the tab as a preview and closes the popover) · the state word, or
+for a connected server `N tools · K calls` · the state's one action (as on the chip) · a **Use in this
+chat** `Switch` (Disable / Enable in this chat, applied at the chat's next idle reload — the footer says so
+with `disableHint`), shown only where `mcpRowActions` offers enable/disable, so never for a `registered`
+server, which the host refuses to disable per chat. Its header reads `MCP servers · this chat` with a
+Settings button. One request per server is in flight (the `mcp:<name>` action keys), its error stays in its
+row, and every action and switch is disabled without authority. The **MCP state icon** of list rows and
+chips is a warning glyph for an attention state (the state word turns warning), a neutral dot while
+connected or starting, and a grey ⊖ otherwise; the detail header keeps the plug glyph with a
+state-coloured dot.
+*Superseded (2026-12, user-settled):* MCP servers as the roster's third listbox section — options after the
+work rows, open only while a server needed attention, a Settings button in its header — connections took
+list room equal to running work; the bar stays one quiet line while every server is fine.
+The detail header (`McpDetailHeader`) heads a server's resource tab: it repeats name and state and adds the
+transport (stdio "runs on host"), "Added by an extension" for a `registered` server, and the pending-reload
+note, with the same per-state actions as buttons — **Disable in this chat** / **Enable in this chat** (a
+helper line says the idle reload restarts the chat's other servers), **Reconnect** for failed or
+disconnected, and Sign in / Review / Edit, which open Settings (`resource-mcp-settings`). There is no PID and no immediate stop:
+pi offers neither. Controls are disabled without authority, one request per server is in flight, and
+errors stay in the header. The body under it — this chat's call history with the server, its summary and
+Show in chat — is the parent's `McpServerDetail` ([[submodule-web-chat]] *MCP server detail*), not this
+module's.
 
 **Receipts.** The transcript's turn divider may carry a "N still running" chip supplied by the parent;
 it opens the card on the kind that has live work and is the only chat-body roster hint — there is no inline list.
@@ -316,17 +337,23 @@ their state icon per state with no visible state word (it stays in the accessibl
 success/error colour, exit only when nonzero, kind icons in the group headers and the MCP attention
 warning; the hover preview's content per kind (command output tail / loading / unavailable, subagent Now +
 Last message, MCP calls / attention text / none) with no success/error colour; the
-roster's grouping by kind (subagents first), its collapsible sections (default open with live work or MCP
-attention, a manual choice retired on the first default change, a collapsed section keeping its selected
+roster's grouping by kind (subagents first), its collapsible sections (default open with live work,
+a manual choice retired on the first default change, a collapsed section keeping its selected
 row, a quiet section opening straight into its history), its fold under live rows (only the selected and
 just-left rows above it, one effective tally, expanded order, paging with what is left, older-host absence),
 focus landing on a section's own controls when rows or its fold disappear, one-line options with their accessible names,
-click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection, the
-Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, MCP
-options and their detail header's per-state actions, absence for older hosts, safe plain-text logs,
+click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection over work
+rows, the
+Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, the
+MCP bar (no bar without servers or for older hosts, its summary per state mix, its chips — attention, called,
+selected, +N unused — and the split chip's routing), its popover rows (state, the one action, the switch
+absent for `registered` and pending-approval servers, everything disabled without authority) and the detail
+header's per-state actions, absence for older hosts, safe plain-text logs,
 row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,
-the card's rows opening preview and kept tabs, ✓N revealing the tool, the hover preview opening on hover
+the card's rows opening preview and kept tabs, ✓N revealing the tool, an MCP popover row opening its
+server's tab with that server's chip selected, the popover reflecting a per-chat disable, an attention
+server's chip and phrase in the bar, the hover preview opening on hover
 and keyboard focus (without moving focus) and closing on leave, and no cancellation from view closure.

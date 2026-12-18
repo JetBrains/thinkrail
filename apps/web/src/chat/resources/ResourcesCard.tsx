@@ -21,7 +21,7 @@ import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { mcpNeedsAction } from "@/lib";
-import { McpCardRow, type McpUsage } from "./mcpRow";
+import { McpCardRow, type McpUsage, mcpOpenTarget } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
@@ -266,11 +266,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 					</button>
 				) : null,
 			rows: shown.map((server) => {
-				const target: ResourceOpenTarget = {
-					resource: "mcp",
-					resourceId: server.name,
-					name: server.name,
-				};
+				const target = mcpOpenTarget(server);
 				return (
 					<McpCardRow
 						key={server.name}

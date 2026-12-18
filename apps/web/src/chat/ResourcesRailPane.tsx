@@ -10,6 +10,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
+import { useMcpServerUsage } from "./mcpServerCalls";
 import {
 	mcpResourceId,
 	pruneSectionChoices,
@@ -54,6 +55,7 @@ export default function ResourcesRailPane({
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
 	const preview = useResourcePreview(workspaceId, sessionId, resources.groups.mcpServers);
+	const mcpUsage = useMcpServerUsage(sessionId, resources.groups.mcpServers);
 	const watchesMcp = !!resources.groups.mcpServers?.length;
 	useEffect(
 		() => (watchesMcp && connectionGeneration > 0 ? watchMcpWorkspace(workspaceId) : undefined),
@@ -113,7 +115,10 @@ export default function ResourcesRailPane({
 				onStopCommand={resources.stopCommand}
 				onStopSubagent={resources.stopSubagent}
 				onStopAll={() => setStopAllOpen(true)}
+				mcpUsage={mcpUsage}
 				onOpenMcpSettings={() => useAppStore.getState().openSettings(SettingsSection.Mcp)}
+				onSetMcpEnabled={resources.setMcpEnabled}
+				onReconnectMcp={resources.reconnectMcp}
 				preview={preview}
 			/>
 			<StopAllSubagentsDialog

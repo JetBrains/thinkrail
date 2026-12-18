@@ -2129,7 +2129,6 @@
 	"resources.mcp.callsEmpty": "Ten serwer nie ma jeszcze wywołań w tym czacie.",
 	"resources.mcp.disable": "Wyłącz w tym czacie",
 	"resources.mcp.disableHint": "Wyłączenie zastosuje się, gdy czat będzie bezczynny — ponownie uruchomi inne serwery tego czatu.",
-	"resources.mcp.empty": "Brak serwerów MCP w tym czacie.",
 	"resources.mcp.enable": "Włącz w tym czacie",
 	"resources.mcp.pendingReload": "zastosuje się, gdy czat będzie bezczynny",
 	"resources.mcp.reconnect": "Połącz ponownie",

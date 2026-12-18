@@ -2431,10 +2431,11 @@ double-click opens a kept tab instead: the tab replaces the chat — and the car
 immediate preview would swallow the double-click. That pending preview dies with the card: Esc, ×, Open
 all, an outside press (at pointerdown — the popover only dismisses on the click), the card leaving or
 unmounting all cancel it, so a dismissed card never opens a tab
-later (review finding, 2026-12). `ChatResourcesCard` reads the chat's turns only while
-the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
-attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
-`constructor`). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
+later (review finding, 2026-12). The per-server tallies (`McpUsage`) come from one shared hook,
+`useMcpServerUsage` in `mcpServerCalls.ts`: one `mcpServerUsage` pass over the `mcpServerCalls`
+attribution of the chat's turns, keyed by server name in a null-prototype map read by own entries only — a
+server may be called `constructor`. `ChatResourcesCard` runs it only while the card is shown, for its MCP
+column's +N unused, and `ResourcesRailPane` while the Resources tool shows the chat, for the roster's MCP bar. *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
 footer and a Stop all confirmed by `ChatView`'s own `StopAllSubagentsDialog` — Stop all now lives only in
 the Resources tool, which keeps its dialog.
 
@@ -2444,22 +2445,24 @@ the Resources tool, which keeps its dialog.
 workspace attention, since a restored resource tab has no editor-cache entry — else the workspace's chat tab — so opening a
 row never switches the pane to another chat). The pane owns the roster's per-kind expansion and its
 selection, which follows the workspace's active center tab while that is one of this chat's resource
-tabs (the same attention read) and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
-double-click keep), and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
+tabs (the same attention read) and otherwise stays on the last row picked; rows and the MCP bar's chips
+open resource tabs (click/`Enter` preview, double-click keep), the bar's switch and Reconnect reach
+`useChatResources`' `setMcpEnabled` / `reconnectMcp`, and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
 and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
 inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
 transcript, the Escape veto for composer popups and the focus return to the `⋯` trigger — a tool beside
 the chat and preview tabs replace it ([[submodule-web-chat-resources]] *Roster*).
 
 Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
-names rather than imports of the capability packages. The resources view has a third list,
-the session's MCP servers (`SessionResources.mcpServers`): `useChatResources` passes it only on an
-MCP-capable protocol (older hosts omit the field; either way there is no list) and
+names rather than imports of the capability packages. The resources view also shows the session's MCP
+servers (`SessionResources.mcpServers` — the roster's MCP bar, the card's MCP column, a server's resource
+tab): `useChatResources` passes them only on an MCP-capable protocol (older hosts omit the field; either
+way there is no bar) and
 extends the shared controls with `mcp.setSessionOverride` (Disable / Enable in this chat, applied at the
 next idle reload) and `mcp.reconnect`, keyed `mcp:<name>` beside the stop actions. `ChatView` adds the
 connected/starting servers to the Resources row's count without making it breathe, adds the MCP-attention
 row (and the `⋯` trigger's dot) while a server needs sign-in, failed or awaits approval, and deep-links that row and
-the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
+the bar's and detail header's Settings, Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
 chat with servers, and while an MCP resource tab is shown, each runs `watchMcpWorkspace`, restarted on
 every connected generation so a reconnect gets a fresh bounded read: the host publishes no edge when a
 server finishes connecting, and the `mcp.list` re-read is what makes it refresh status and push
@@ -2509,7 +2512,8 @@ The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`Resourc
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
-`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, `ResourceTab` → the transcript pane
+`McpUsage` type) and `store` (the chat's turns, for `useMcpServerUsage`), `ChatResourcesCard` →
+`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls`, `ResourceTab` → the transcript pane
 and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
 data: one open target at a time, read through `useCommandLog` (the command's output), its own
 `subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
@@ -2601,9 +2605,10 @@ Unknown custom messages retain their existing behavior.
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
   **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
-  Resources card's state, placement and its MCP tallies from the chat's turns), **`useLiveActivity.ts`** (the
+  Resources card's state and placement), **`useLiveActivity.ts`** (the
   island's live status and outcome flash), **`McpServerDetail.tsx`** /
-  **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
+  **`mcpServerCalls.ts`** (an MCP server's detail body, the chat's calls to it and the shared per-server
+  tallies hook `useMcpServerUsage`),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
   **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
   `panels`' Context pane),

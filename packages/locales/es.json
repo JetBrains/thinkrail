@@ -1675,7 +1675,6 @@
 	"resources.log.unavailable": "Los registros ya no están disponibles. La salida de comandos solo se conserva para el trabajo reciente en este host.",
 	"resources.mcp.disable": "Deshabilitar en este chat",
 	"resources.mcp.disableHint": "La deshabilitación se aplica cuando el chat está inactivo: reinicia los demás servidores de este chat.",
-	"resources.mcp.empty": "No hay servidores MCP en este chat.",
 	"resources.mcp.enable": "Habilitar en este chat",
 	"resources.mcp.pendingReload": "se aplica cuando el chat está inactivo",
 	"resources.mcp.reconnect": "Reconectar",

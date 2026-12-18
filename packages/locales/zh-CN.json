@@ -1673,7 +1673,6 @@
 	"resources.log.unavailable": "日志已不可用。命令输出只为该 host 上的近期工作保留。",
 	"resources.mcp.disable": "在此会话中停用",
 	"resources.mcp.disableHint": "停用会在会话空闲时生效，会重启此会话的其他服务器。",
-	"resources.mcp.empty": "此会话中没有 MCP 服务器。",
 	"resources.mcp.enable": "在此会话中启用",
 	"resources.mcp.pendingReload": "会话空闲时生效",
 	"resources.mcp.reconnect": "重新连接",

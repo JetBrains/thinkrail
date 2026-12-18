@@ -25,6 +25,7 @@ import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as resources from "./index";
+import { McpBar, McpServerList } from "./McpBar";
 import { mcpResourceId, mcpRowActions } from "./mcpRow";
 import { elapsedLabel, formatElapsed, resourceState, sortLive } from "./resourceRow";
 
@@ -990,59 +991,260 @@ test("MCP rows offer per-chat actions by state: disable, enable, reconnect, and 
 	expect(registered("needs-sign-in")).toEqual(["settings"]);
 });
 
-test("the roster lists the chat's MCP servers as options whose actions live in their detail header, and hides them for older hosts", () => {
-	const mcpServers: McpServerResourceSummary[] = [
-		{ name: "linear", state: "needs-sign-in", transport: "http" },
-		{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" },
-		{ name: "quiet", state: "disabled-in-chat", transport: "stdio" },
-	];
+const linear: McpServerResourceSummary = {
+	name: "linear",
+	state: "needs-sign-in",
+	transport: "http",
+};
+const fixture: McpServerResourceSummary = {
+	name: "fixture",
+	state: "connected",
+	toolCount: 4,
+	transport: "stdio",
+};
+const docs: McpServerResourceSummary = {
+	name: "docs",
+	state: "connected",
+	toolCount: 2,
+	transport: "http",
+};
+const quiet: McpServerResourceSummary = {
+	name: "quiet",
+	state: "disabled-in-chat",
+	transport: "stdio",
+};
+const fixtureUsage = { fixture: { calls: 7, failed: 1, lastAt: NOW - 60_000 } };
+const barProps: ComponentProps<typeof McpBar> = {
+	servers: [],
+	usage: {},
+	selectedId: null,
+	authoritative: true,
+	actions: {},
+	onOpen: () => {},
+	onOpenSettings: () => {},
+	onSetEnabled: () => {},
+	onReconnect: () => {},
+};
+const renderBar = (overrides: Partial<ComponentProps<typeof McpBar>>) =>
+	renderRoster(<McpBar {...barProps} {...overrides} />);
+const summaryText = (html: string) =>
+	visibleText(
+		html.match(/data-testid="resources-mcp-summary"[^>]*>([\s\S]*?)<\/span><\/button>/)?.[1] ?? "",
+	)
+		.replace(/\s+/g, " ")
+		.trim();
+const chipNames = (html: string) =>
+	[...html.matchAll(/data-testid="resources-mcp-chip" data-name="([^"]+)"/g)].map((m) => m[1]);
+const chipHtml = (html: string, name: string) => {
+	const start = html.indexOf(`data-testid="resources-mcp-chip" data-name="${name}"`);
+	const next = html.indexOf('data-testid="resources-mcp-chip" data-name=', start + 1);
+	return html.slice(start, next === -1 ? html.indexOf("resources-mcp-unused", start) : next);
+};
+
+test("the roster leaves MCP servers to a bar pinned below its list, and shows no bar without servers or for older hosts", () => {
 	const html = renderRoster(
 		<resources.ResourcesRoster
 			{...rosterProps}
 			commands={[command]}
-			mcpServers={mcpServers}
-			actions={{ "mcp:fixture": { pending: false, error: "Disable failed" } }}
+			mcpServers={[linear, fixture, quiet]}
+			mcpUsage={fixtureUsage}
 		/>,
 	);
-	expect(html).toContain('data-testid="resources-mcp"');
-	expect(html.match(/data-testid="resource-mcp"/g)).toHaveLength(3);
-	expect(html).toMatch(/data-testid="resource-mcp-state"[^>]*>Connected · 2 tools</);
-	expect(html).toMatch(
-		/data-name="quiet" data-state="disabled-in-chat" data-resource-id="mcp:quiet"/,
-	);
-	expect(html).toMatch(
-		/data-resource-id="mcp:fixture"[\s\S]*?role="option" data-focus-row-primary="true" aria-selected="false" aria-label="fixture: stdio · runs on host, Connected · 2 tools"/,
-	);
-	expect(html).not.toContain('data-testid="resource-mcp-detail"');
-	expect(html).not.toContain('data-testid="resource-mcp-enable"');
-	expect(html).not.toContain('data-testid="resource-mcp-disable"');
-	expect(html).not.toContain("Disable failed");
-	expect(openingTag(html, "resources-mcp-settings")).toContain('data-variant="ghost"');
-	expect(rowHtml(html, "mcp:linear")).toContain(iconPath(RiErrorWarningLine));
-	expect(rowHtml(html, "mcp:linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
-	expect(rowHtml(html, "mcp:fixture")).toContain(
-		'<span class="size-6 rounded-full bg-text-muted"></span>',
-	);
-	expect(rowHtml(html, "mcp:fixture")).not.toContain("feedback-");
-	expect(rowHtml(html, "mcp:quiet")).toContain(iconPath(RiIndeterminateCircleLine));
-	expect(html.split('data-testid="resources-mcp"')[1]?.split('role="none"')[0]).toContain(
-		iconPath(RiPlugLine),
+	expect(html).not.toContain('data-testid="resources-mcp"');
+	expect(html).not.toContain('data-section="mcp"');
+	expect(html).not.toContain('data-resource-id="mcp:');
+	const list = html.indexOf('data-testid="resources-roster"');
+	const listEnd = html.indexOf('data-testid="resources-mcp-bar"');
+	expect(list).toBeGreaterThan(-1);
+	expect(listEnd).toBeGreaterThan(list);
+	expect(html.slice(list, listEnd)).toContain("Logs and transcripts are kept");
+	expect(html.slice(list, listEnd)).not.toContain("resources-mcp-");
+	expect(html).toMatch(/data-preview-boundary="true" class="flex min-h-0 min-w-0 flex-1 flex-col"/);
+	expect(
+		renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />),
+	).not.toContain("resources-mcp-bar");
+	expect(
+		renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={null} />),
+	).not.toContain("resources-mcp-bar");
+	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
+		"resources-mcp-bar",
 	);
 	expect(mcpResourceId("fixture")).toBe("mcp:fixture");
+});
 
-	const selected = renderRoster(
-		<resources.ResourcesRoster
-			{...rosterProps}
-			commands={[command]}
-			mcpServers={mcpServers}
-			selectedId="mcp:fixture"
-		/>,
-	);
-	expect(selected).toMatch(
-		/data-resource-id="mcp:fixture" data-focus-row="mcp:fixture" data-selected="true"/,
-	);
-	expect(selected).toMatch(/data-resource-id="build"[^>]*>[\s\S]*?aria-selected="false"/);
+test("the MCP bar sums up in one line while every server is fine: connected count and the servers this chat used", () => {
+	const html = renderBar({ servers: [fixture, docs, quiet], usage: fixtureUsage });
+	expect(summaryText(html)).toBe("· 2 connected · 1 used in this chat");
+	expect(html).not.toContain('data-testid="resources-mcp-chips"');
+	expect(html).not.toContain("feedback-warning");
+	expect(html).toMatch(/data-testid="resources-mcp-trigger"[^>]*>[\s\S]*?>MCP<\/span>/);
+	expect(html).toContain(iconPath(RiPlugLine));
+	expect(openingTag(html, "resources-mcp-trigger")).toContain('tabindex="0"');
+	expect(openingTag(html, "resources-mcp-settings")).toContain('tabindex="0"');
+	expect(openingTag(html, "resources-mcp-settings")).toContain('aria-label="MCP settings"');
+	expect(summaryText(renderBar({ servers: [fixture, docs] }))).toBe("· 2 connected");
+});
 
+test("the MCP bar names what needs attention in the warning colour: one state specifically, several as attention", () => {
+	const attention = (...servers: McpServerResourceSummary[]) =>
+		renderBar({ servers: [fixture, ...servers], usage: fixtureUsage });
+	const one = attention(linear);
+	expect(summaryText(one)).toBe("· 1 connected · 1 needs sign-in");
+	expect(one).toMatch(
+		/data-testid="resources-mcp-warning" class="text-feedback-warning">1 needs sign-in</,
+	);
+	const failed = (name: string): McpServerResourceSummary => ({
+		name,
+		state: "failed",
+		transport: "stdio",
+	});
+	expect(summaryText(attention(failed("a")))).toBe("· 1 connected · 1 failed");
+	expect(summaryText(attention(failed("a"), failed("b")))).toBe("· 1 connected · 2 failed");
+	expect(
+		summaryText(attention({ name: "repo", state: "pending-approval", transport: "stdio" })),
+	).toBe("· 1 connected · 1 awaits approval");
+	expect(summaryText(attention({ name: "bad", state: "invalid-config", transport: "stdio" }))).toBe(
+		"· 1 connected · 1 has invalid config",
+	);
+	expect(
+		summaryText(attention(linear, { name: "repo", state: "pending-approval", transport: "stdio" })),
+	).toBe("· 1 connected · 2 need attention");
+});
+
+test("the MCP bar's chips show attention servers, then the ones this chat called, then the open tab's, and fold the rest into +N unused", () => {
+	const html = renderBar({
+		servers: [fixture, docs, quiet, linear],
+		usage: fixtureUsage,
+		actions: { "mcp:linear": { pending: false, error: "Sign-in failed" } },
+	});
+	expect(chipNames(html)).toEqual(["linear", "fixture"]);
+	expect(html).toMatch(/data-testid="resources-mcp-unused"[^>]*>\+2 unused</);
+	const attention = chipHtml(html, "linear");
+	expect(attention).toContain('data-state="needs-sign-in"');
+	expect(attention).toContain("border-feedback-warning-muted");
+	expect(attention).toContain(iconPath(RiErrorWarningLine));
+	expect(attention).toMatch(
+		/data-testid="resources-mcp-chip-action" data-action="settings" aria-label="Sign in: linear"[^>]*>Sign in</,
+	);
+	expect(attention).toContain('aria-label="linear: HTTP, Needs sign-in"');
+	const called = chipHtml(html, "fixture");
+	expect(called).toContain(">7 calls<");
+	expect(called).not.toContain("resources-mcp-chip-action");
+	expect(called).not.toContain("feedback-");
+	expect(called).toContain('aria-label="fixture: 7 calls · 1 failed, Connected · 4 tools"');
+	for (const tag of html.match(/<button[^>]*>/g) ?? []) expect(tag).toContain('tabindex="0"');
+
+	const selected = renderBar({
+		servers: [fixture, docs, quiet],
+		usage: fixtureUsage,
+		selectedId: "mcp:docs",
+	});
+	expect(chipNames(selected)).toEqual(["fixture", "docs"]);
+	expect(chipHtml(selected, "docs")).toContain('data-selected="true"');
+	expect(chipHtml(selected, "fixture")).not.toContain("data-selected");
+	expect(selected).toMatch(/data-testid="resources-mcp-unused"[^>]*>\+1 unused</);
+	const selectedCalled = renderBar({
+		servers: [fixture, docs],
+		usage: fixtureUsage,
+		selectedId: "mcp:fixture",
+	});
+	expect(chipNames(selectedCalled)).toEqual(["fixture"]);
+	expect(chipHtml(selectedCalled, "fixture")).toContain('data-selected="true"');
+	expect(renderBar({ servers: [fixture, docs], selectedId: "build" })).not.toContain(
+		"resources-mcp-chips",
+	);
+	const stale = renderBar({ servers: [linear], authoritative: false });
+	expect(openingTag(stale, "resources-mcp-chip-action")).toContain('disabled=""');
+	expect(stale).not.toContain("resources-mcp-unused");
+});
+
+test("the MCP popover lists every server attention-first with its state, one action and a Use in this chat switch where the chat may toggle it", () => {
+	const registered: McpServerResourceSummary = {
+		name: "ext",
+		state: "connected",
+		toolCount: 1,
+		transport: "http",
+		registered: true,
+	};
+	const broken: McpServerResourceSummary = { name: "broken", state: "failed", transport: "stdio" };
+	const repo: McpServerResourceSummary = {
+		name: "repo",
+		state: "pending-approval",
+		transport: "stdio",
+	};
+	const list = (overrides: Partial<ComponentProps<typeof McpServerList>> = {}) =>
+		renderRoster(
+			<McpServerList
+				servers={[fixture, quiet, registered, linear, broken, repo]}
+				usage={fixtureUsage}
+				authoritative
+				actions={{ "mcp:broken": { pending: false, error: "Reconnect failed" } }}
+				onOpen={() => {}}
+				onOpenSettings={() => {}}
+				onSetEnabled={() => {}}
+				onReconnect={() => {}}
+				{...overrides}
+			/>,
+		);
+	const html = list();
+	const rowOf = (source: string, name: string) => {
+		const start = source.indexOf(`data-testid="resources-mcp-popover-row" data-name="${name}"`);
+		const next = source.indexOf('data-testid="resources-mcp-popover-row"', start + 1);
+		return source.slice(start, next === -1 ? undefined : next);
+	};
+	expect(
+		[...html.matchAll(/data-testid="resources-mcp-popover-row" data-name="(\w+)"/g)].map(
+			(m) => m[1],
+		),
+	).toEqual(["linear", "broken", "repo", "fixture", "quiet", "ext"]);
+	expect(html).toContain("MCP servers");
+	expect(html).toContain("· this chat");
+	expect(openingTag(html, "resources-mcp-popover-settings")).toContain('tabindex="0"');
+	expect(html).toContain("Disabling applies when the chat is idle");
+	const state = (name: string) =>
+		visibleText(
+			rowOf(html, name).match(/data-testid="resources-mcp-popover-state"[^>]*>([^<]*)</)?.[1] ?? "",
+		);
+	expect(state("fixture")).toBe("4 tools · 7 calls");
+	expect(state("ext")).toBe("1 tool");
+	expect(state("quiet")).toBe("Disabled in this chat");
+	expect(state("linear")).toBe("Needs sign-in");
+	expect(rowOf(html, "linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
+	const action = (name: string) =>
+		rowOf(html, name).match(/data-testid="resources-mcp-action" data-action="(\w+)"/)?.[1];
+	expect(action("linear")).toBe("settings");
+	expect(action("broken")).toBe("reconnect");
+	expect(action("repo")).toBe("settings");
+	expect(rowOf(html, "repo")).toContain(">Review<");
+	expect(action("fixture")).toBeUndefined();
+	const toggle = (name: string) =>
+		rowOf(html, name).match(/role="switch" aria-checked="(true|false)"/)?.[1] ?? null;
+	expect(toggle("fixture")).toBe("true");
+	expect(toggle("quiet")).toBe("false");
+	expect(toggle("linear")).toBe("true");
+	expect(toggle("broken")).toBe("true");
+	expect(toggle("ext")).toBeNull();
+	expect(toggle("repo")).toBeNull();
+	expect(rowOf(html, "fixture")).toContain('aria-label="Use fixture in this chat"');
+	expect(rowOf(html, "broken")).toMatch(/role="alert"[^>]*>Reconnect failed</);
+	expect(rowOf(html, "fixture")).not.toContain('role="alert"');
+	for (const tag of html.match(/<button[^>]*>/g) ?? []) expect(tag).toContain('tabindex="0"');
+
+	const stale = list({ authoritative: false });
+	const controls =
+		stale.match(/<button[^>]*data-testid="resources-mcp-(?:action|use)"[^>]*>/g) ?? [];
+	expect(controls).toHaveLength(7);
+	for (const tag of controls) expect(tag).toContain('disabled=""');
+	expect(stale).not.toMatch(/data-testid="resources-mcp-popover-open"[^>]*disabled/);
+	const pending = list({ actions: { "mcp:fixture": { pending: true, error: null } } });
+	expect(rowOf(pending, "fixture")).toMatch(/data-testid="resources-mcp-use"[^>]*disabled=""/);
+	expect(rowOf(pending, "quiet")).not.toMatch(/data-testid="resources-mcp-use"[^>]*disabled=""/);
+	expect(list({ servers: [registered, repo] })).not.toContain(
+		"Disabling applies when the chat is idle",
+	);
+});
+
+test("the detail header stands alone for a server's tab with its per-state actions", () => {
 	const header = (
 		server: McpServerResourceSummary,
 		overrides: Partial<ComponentProps<typeof resources.ResourceDetailHeader>> = {},
@@ -1056,8 +1258,8 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 				{...overrides}
 			/>,
 		);
-	const [linear, fixture] = mcpServers as [McpServerResourceSummary, McpServerResourceSummary];
-	const detail = header(fixture, {
+	const connected: McpServerResourceSummary = { ...fixture, toolCount: 2 };
+	const detail = header(connected, {
 		actions: { "mcp:fixture": { pending: false, error: "Disable failed" } },
 	});
 	expect(detail).toMatch(/data-testid="resource-mcp-detail" data-name="fixture"/);
@@ -1077,28 +1279,12 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 	expect(registered).toContain("Added by an extension");
 	expect(registered).toContain("HTTP");
 	expect(registered).not.toContain("Disabling applies when the chat is idle");
-	expect(header(fixture, { authoritative: false })).toMatch(
+	expect(header(connected, { authoritative: false })).toMatch(
 		/data-testid="resource-mcp-disable"[^>]*disabled=""/,
-	);
-
-	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />);
-	expect(empty).toMatch(/data-testid="resources-mcp" data-open="false"/);
-	expect(empty).not.toContain("No MCP servers in this chat.");
-	expect(
-		renderRoster(
-			<resources.ResourcesRoster
-				{...rosterProps}
-				mcpServers={[]}
-				sections={{ mcp: { open: true, defaultOpen: false } }}
-			/>,
-		),
-	).toContain("No MCP servers in this chat.");
-	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
-		'data-testid="resources-mcp"',
 	);
 });
 
-test("sections open by default only with live work or an MCP server needing attention, and a manual choice holds until that default changes", () => {
+test("sections open by default only with live work, and a manual choice holds until that default changes", () => {
 	const changes: Array<[string, boolean, boolean]> = [];
 	const render = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) =>
 		renderRoster(
@@ -1106,7 +1292,7 @@ test("sections open by default only with live work or an MCP server needing atte
 				{...rosterProps}
 				finishedCommands={[{ ...command, id: "done", status: "completed", exitCode: 0 }]}
 				finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
-				mcpServers={[{ name: "quiet", state: "connected", toolCount: 1, transport: "stdio" }]}
+				mcpServers={[{ name: "figma", state: "needs-sign-in", transport: "http" }]}
 				onSectionChange={(section, open, defaultOpen) => changes.push([section, open, defaultOpen])}
 				{...overrides}
 			/>,
@@ -1116,17 +1302,12 @@ test("sections open by default only with live work or an MCP server needing atte
 	const idle = render({});
 	expect(open(idle, "resources-subagents")).toBe(false);
 	expect(open(idle, "resources-commands")).toBe(false);
-	expect(open(idle, "resources-mcp")).toBe(false);
 	const order = [...idle.matchAll(/data-section="(\w+)"/g)].map((match) => match[1]);
-	expect(order).toEqual(["subagent", "command", "mcp"]);
+	expect(order).toEqual(["subagent", "command"]);
 
-	const busy = render({
-		subagents: [child],
-		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
-	});
+	const busy = render({ subagents: [child] });
 	expect(open(busy, "resources-subagents")).toBe(true);
 	expect(open(busy, "resources-commands")).toBe(false);
-	expect(open(busy, "resources-mcp")).toBe(true);
 
 	const closedByHand = { subagent: { open: false, defaultOpen: true } };
 	expect(open(render({ subagents: [child], sections: closedByHand }), "resources-subagents")).toBe(
@@ -1148,8 +1329,8 @@ test("sections open by default only with live work or an MCP server needing atte
 });
 
 test("a manual section choice dies on the first change of its default and never comes back with it", () => {
-	const live = { subagents: [], commands: [command], mcpServers: [] };
-	const idle = { subagents: [], commands: [], mcpServers: [] };
+	const live = { subagents: [], commands: [command] };
+	const idle = { subagents: [], commands: [] };
 	let choices: resources.SectionChoices = { command: { open: false, defaultOpen: true } };
 	const step = (groups: Parameters<typeof resources.rosterSectionDefaults>[0]) => {
 		choices = resources.pruneSectionChoices(choices, resources.rosterSectionDefaults(groups));
@@ -1160,17 +1341,7 @@ test("a manual section choice dies on the first change of its default and never 
 	expect(choices.command).toEqual({ open: false, defaultOpen: true });
 	expect(step(idle)).toEqual({});
 	expect(step(live)).toEqual({});
-
-	const attention = [
-		{ name: "figma", state: "needs-sign-in" as const, transport: "http" as const },
-	];
-	const fine = [
-		{ name: "figma", state: "connected" as const, toolCount: 1, transport: "http" as const },
-	];
-	choices = { mcp: { open: false, defaultOpen: true } };
-	expect(step({ ...idle, mcpServers: attention }).mcp).toEqual({ open: false, defaultOpen: true });
-	expect(step({ ...idle, mcpServers: fine })).toEqual({});
-	expect(step({ ...idle, mcpServers: attention })).toEqual({});
+	expect(resources.rosterSectionDefaults(idle)).toEqual({ subagent: false, command: false });
 });
 
 test("the fold's outcome tally and the header's count read one history even when the client holds more rows than the host tallied", () => {
@@ -1283,8 +1454,7 @@ describe("the mounted roster", () => {
 						{...rosterProps}
 						commands={[command]}
 						subagents={[child]}
-						mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
-						sections={{ mcp: { open: true, defaultOpen: false } }}
+						mcpServers={[linear, fixture]}
 						onSelect={(id) => selected.push(id)}
 						onOpen={(target, intent) =>
 							opened.push([target.resource, target.resourceId, target.name, intent])
@@ -1302,21 +1472,28 @@ describe("the mounted roster", () => {
 			return found;
 		};
 
+		expect(container.querySelector('[data-resource-id^="mcp:"]')).toBeNull();
+		const chip = container.querySelector(
+			'[data-testid="resources-mcp-chip"][data-name="linear"] [data-testid="resources-mcp-chip-open"]',
+		);
+		if (!chip) throw new Error("no linear chip");
+
 		await fire(option("build"), "click");
 		await fire(option("build"), "dblclick");
 		await fire(option("child"), "keydown", { key: "Enter" });
-		await fire(option("mcp:fixture"), "click");
+		await fire(chip, "click", { detail: 1 });
 		expect(opened).toEqual([
 			["command", "build", "Build <script>", "preview"],
 			["command", "build", "Build <script>", "keep"],
 			["subagent", "child", "scout", "preview"],
-			["mcp", "fixture", "fixture", "preview"],
+			["mcp", "linear", "linear", "preview"],
 		]);
-		expect(selected).toEqual(["build", "build", "child", "mcp:fixture"]);
+		expect(selected).toEqual(["build", "build", "child", "mcp:linear"]);
 
 		await fire(option("child"), "keydown", { key: "ArrowDown" });
-		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
-		expect(selected.slice(4)).toEqual(["build", "build"]);
+		await fire(option("build"), "keydown", { key: "ArrowDown" });
+		await fire(option("build"), "keydown", { key: "ArrowUp" });
+		expect(selected.slice(4)).toEqual(["build", "child"]);
 		expect(opened).toHaveLength(4);
 		await act(async () => root.unmount());
 	});
@@ -1332,7 +1509,7 @@ describe("the mounted roster", () => {
 				<TooltipProvider>
 					<resources.ResourcesRoster
 						{...rosterProps}
-						commands={[command]}
+						commands={[command, { ...command, id: "late", startedAt: NOW - 1000 }]}
 						finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
 						mcpServers={[{ name: "figma", state: "failed", transport: "http" }]}
 						onSelect={(id) => selected.push(id)}
@@ -1350,17 +1527,92 @@ describe("the mounted roster", () => {
 		};
 		await fire(toggle("subagent"), "click");
 		await fire(toggle("command"), "click");
-		await fire(toggle("mcp"), "click");
 		expect(changes).toEqual([
 			["subagent", true, false],
 			["command", false, true],
-			["mcp", false, true],
 		]);
+		expect(container.querySelector('[data-section="mcp"]')).toBeNull();
 		const build = container.querySelector('[data-resource-id="build"] [role="option"]');
 		if (!build) throw new Error("no build option");
+		await fire(build, "keydown", { key: "ArrowUp" });
 		await fire(build, "keydown", { key: "ArrowDown" });
-		expect(selected).toEqual(["mcp:figma"]);
+		expect(selected).toEqual(["late"]);
 		expect(container.querySelector('[data-resource-id="child-done"]')).toBeNull();
+		await act(async () => root.unmount());
+	});
+
+	test("an MCP chip previews on click and keeps on double-click, and a chip's or popover row's action and switch reach their handlers", async () => {
+		const calls: string[] = [];
+		const broken: McpServerResourceSummary = {
+			name: "broken",
+			state: "failed",
+			transport: "stdio",
+		};
+		const handlers = {
+			authoritative: true,
+			actions: {},
+			onOpenSettings: () => calls.push("settings"),
+			onSetEnabled: (name: string, enabled: boolean) => calls.push(`enabled:${name}:${enabled}`),
+			onReconnect: (name: string) => calls.push(`reconnect:${name}`),
+		};
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<McpBar
+						{...handlers}
+						servers={[linear, broken, fixture, quiet]}
+						usage={fixtureUsage}
+						selectedId={null}
+						onOpen={(target, intent) => calls.push(`open:${intent}:${target.resourceId}`)}
+					/>
+					<McpServerList
+						{...handlers}
+						servers={[fixture, quiet, broken]}
+						usage={fixtureUsage}
+						onOpen={(server) => calls.push(`list:${server.name}`)}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const within = (selector: string, testId: string) => {
+			const found = container.querySelector(`${selector} [data-testid="${testId}"]`);
+			if (!found) throw new Error(`no ${testId} in ${selector}`);
+			return found;
+		};
+		const chip = (name: string) => `[data-testid="resources-mcp-chip"][data-name="${name}"]`;
+		const row = (name: string) => `[data-testid="resources-mcp-popover-row"][data-name="${name}"]`;
+
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "click", { detail: 1 });
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "click", { detail: 2 });
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "dblclick");
+		await fire(within(chip("linear"), "resources-mcp-chip-action"), "click");
+		await fire(within(chip("broken"), "resources-mcp-chip-action"), "click");
+		await fire(within(chip("fixture"), "resources-mcp-chip-open"), "click", { detail: 0 });
+		await fire(within("", "resources-mcp-settings"), "click");
+		expect(calls.splice(0)).toEqual([
+			"open:preview:linear",
+			"open:keep:linear",
+			"settings",
+			"reconnect:broken",
+			"open:preview:fixture",
+			"settings",
+		]);
+
+		await fire(within(row("fixture"), "resources-mcp-use"), "click");
+		await fire(within(row("quiet"), "resources-mcp-use"), "click");
+		await fire(within(row("broken"), "resources-mcp-action"), "click");
+		await fire(within(row("fixture"), "resources-mcp-popover-open"), "click");
+		await fire(within("", "resources-mcp-popover-settings"), "click");
+		expect(calls).toEqual([
+			"enabled:fixture:false",
+			"enabled:quiet:true",
+			"reconnect:broken",
+			"list:fixture",
+			"settings",
+		]);
 		await act(async () => root.unmount());
 	});
 

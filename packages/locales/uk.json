@@ -2129,7 +2129,6 @@
 	"resources.mcp.callsEmpty": "У цьому чаті ще не було викликів цього сервера.",
 	"resources.mcp.disable": "Вимкнути в цьому чаті",
 	"resources.mcp.disableHint": "Вимкнення застосовується, коли чат неактивний, — інші сервери цього чату перезапускаються.",
-	"resources.mcp.empty": "У цьому чаті немає серверів MCP.",
 	"resources.mcp.enable": "Увімкнути в цьому чаті",
 	"resources.mcp.pendingReload": "застосується, коли чат неактивний",
 	"resources.mcp.reconnect": "Перепідключити",
