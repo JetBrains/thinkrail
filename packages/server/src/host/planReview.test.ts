@@ -1886,6 +1886,33 @@ test("a tool claim waiting for reconciliation does not retry a failed review on 
 	expect(runs).toBe(1);
 });
 
+test("a tool claim waiting for reconciliation does not retry a blocked approval on release", async () => {
+	const { ref, edit, done } = await liveStep(false);
+	const { sessionId, id } = ref;
+	installRequestReviewSeam(verdictRunner(requestChanges));
+	const initial = await requestAsWorker(sessionId, id);
+	if (!isPlanReviewResult(initial.details)) throw new Error("missing first verdict");
+	await edit("fix");
+	const reconciliation = done();
+	let runs = 0;
+	const runner = verdictRunner(approve, () => runs++);
+	installRequestReviewSeam(runner);
+	const automatic = maybeAutoReReview(WS, sessionId, runner);
+	const tool = requestAsWorker(sessionId, id);
+	expect(itemReviewActive(sessionId, id)).toBe(true);
+	await reconciliation;
+	await automatic;
+	expect((await tool).details).toMatchObject({ verdict: "approve", blockedByOpenFindings: 1 });
+	await settle(sessionId, id);
+	expect(runs).toBe(1);
+	expect(todoReviewAutoCycles(ref)).toBe(1);
+
+	reviews.resolveCommentFromAgent(sessionId, initial.details.findings[0]?.id ?? "");
+	expect((await requestAsWorker(sessionId, id)).details).toMatchObject({ verdict: "approve" });
+	expect(runs).toBe(2);
+	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+});
+
 test("sequential pi tool calls after done deliver a tool-won follow-up only once", async () => {
 	const { ref, edit } = await liveStep();
 	const { sessionId, id } = ref;
