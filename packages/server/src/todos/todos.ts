@@ -444,7 +444,7 @@ export function pendingReviewCurrent(params: {
 	const item = new TodoStore(root, sessionId).get(id);
 	if (
 		item &&
-		(item.status === "in_progress" || commitShas(item).some((sha) => !pending.shas?.includes(sha)))
+		(item.status !== "done" || commitShas(item).some((sha) => !pending.shas?.includes(sha)))
 	) {
 		supersedeReview(root, sessionId, id);
 		return false;

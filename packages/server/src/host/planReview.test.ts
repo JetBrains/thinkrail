@@ -1758,6 +1758,32 @@ test.each(["initial", "automatic"])(
 	},
 );
 
+test("a reopened commit step demoted to pending rejects stale automatic approval", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	const store = new TodoStore(worktree, sessionId);
+	todos.recordAgentChangesRequested({ ...ref, autoCycles: 1 });
+	store.update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	const runner = verdictRunner(approve, () => {
+		store.update(id, { status: "in_progress" });
+		const other = store.add({ title: "another step" });
+		store.update(other.id, { status: "in_progress" });
+	});
+	await maybeAutoReReview(WS, sessionId, runner);
+	await settle(sessionId, id);
+	expect(store.get(id)?.status).toBe("pending");
+	expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
+	expect(todoReviewAutoCycles(ref)).toBe(1);
+	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
+});
+
 test.each(["automatic", "manual"])(
 	"a newer commit during %s review respects the pending watermark",
 	async (kind) => {
