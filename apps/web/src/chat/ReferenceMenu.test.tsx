@@ -17,16 +17,26 @@ const row = (number: number, over: Partial<IssueReference> = {}): IssueReference
 });
 
 test("only an answer with rows or a fixable problem is shown; no GitHub and no rows show nothing", () => {
-	expect(referencesToShow({ references: [] })).toBeNull();
-	expect(referencesToShow({ references: [], unavailable: "not-github" })).toBeNull();
-	expect(referencesToShow({ references: [], unavailable: "unauthenticated" })).toEqual({
+	expect(referencesToShow({ references: [] }, "", "")).toBeNull();
+	expect(referencesToShow({ references: [], unavailable: "not-github" }, "", "")).toBeNull();
+	expect(referencesToShow({ references: [], unavailable: "unauthenticated" }, "", "x")).toEqual({
 		references: [],
 		problem: "unauthenticated",
 	});
-	expect(referencesToShow({ references: [row(1)] })).toEqual({
+	expect(referencesToShow({ references: [row(1)] }, "", "")).toEqual({
 		references: [row(1)],
 		problem: null,
 	});
+});
+
+test("an answer to an earlier query keeps only the rows that still match what is typed", () => {
+	const page = {
+		references: [row(41, { title: "Add search" }), row(42, { title: "Make settings searchable" })],
+	};
+	expect(referencesToShow(page, "4", "41")?.references.map((r) => r.number)).toEqual([41]);
+	expect(referencesToShow(page, "", "SETT")?.references.map((r) => r.number)).toEqual([42]);
+	expect(referencesToShow(page, "", "zz")).toBeNull();
+	expect(referencesToShow(page, "x", "x")?.references).toHaveLength(2);
 });
 
 test("each row names its kind and state, its number and title", () => {

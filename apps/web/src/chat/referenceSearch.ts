@@ -18,12 +18,25 @@ export interface ReferenceSearch {
 	retry: () => void;
 }
 
+function stillMatches(reference: IssueReference, query: string): boolean {
+	const typed = query.trim().toLowerCase();
+	if (/^\d+$/.test(typed)) return String(reference.number).startsWith(typed);
+	const title = reference.title.toLowerCase();
+	return typed.split(/\s+/).every((word) => title.includes(word));
+}
+
 export function referencesToShow(
 	page: ReferencePage,
+	answered: string,
+	query: string,
 ): Pick<ReferenceSearch, "references" | "problem"> | null {
 	if (page.unavailable === "not-github") return null;
 	if (page.unavailable) return { references: [], problem: page.unavailable };
-	return page.references.length > 0 ? { references: page.references, problem: null } : null;
+	const references =
+		answered === query
+			? page.references
+			: page.references.filter((row) => stillMatches(row, query));
+	return references.length > 0 ? { references, problem: null } : null;
 }
 
 export function useReferenceSearch(
@@ -34,7 +47,11 @@ export function useReferenceSearch(
 		(s) => s.protocolVersion !== null && s.protocolVersion >= REFERENCES_PROTOCOL_VERSION,
 	);
 	const enabled = supported && projectId !== null && query !== null;
-	const [answer, setAnswer] = useState<{ projectId: string; page: ReferencePage } | null>(null);
+	const [answer, setAnswer] = useState<{
+		projectId: string;
+		query: string;
+		page: ReferencePage;
+	} | null>(null);
 	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
@@ -48,7 +65,7 @@ export function useReferenceSearch(
 				.request("pr.references", { projectId, ...(query ? { query } : {}) })
 				.then(
 					(page) => {
-						if (!cancelled) setAnswer({ projectId, page });
+						if (!cancelled) setAnswer({ projectId, query, page });
 					},
 					() => {},
 				);
@@ -59,7 +76,7 @@ export function useReferenceSearch(
 		};
 	}, [enabled, projectId, query, attempt]);
 
-	if (!enabled || answer === null || answer.projectId !== projectId) return null;
-	const shown = referencesToShow(answer.page);
+	if (!enabled || query === null || answer === null || answer.projectId !== projectId) return null;
+	const shown = referencesToShow(answer.page, answer.query, query);
 	return shown ? { ...shown, retry: () => setAttempt((n) => n + 1) } : null;
 }

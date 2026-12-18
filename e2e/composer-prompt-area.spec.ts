@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
@@ -15,8 +16,8 @@ import {
 	setComposerSelection,
 } from "./fixtures/composer";
 import { gitAs } from "./fixtures/git";
-import { githubOrigin, writeGhScenario } from "./fixtures/github";
-import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { type FakeGhScenario, githubOrigin, writeGhScenario } from "./fixtures/github";
+import { E2E_FIXTURE_REPO, E2E_GH_SCENARIO } from "./fixtures/paths";
 
 function captureSentPrompts(page: Page): string[] {
 	const prompts: string[] = [];
@@ -314,38 +315,134 @@ test("a picked slash command becomes a chip that sends its text", async ({ page 
 	await expectComposerText(input, "/compact keep the plan");
 });
 
-test("# lists the project's pull requests and sends the picked one as its link", async ({
-	page,
-}) => {
-	const prompts = captureSentPrompts(page);
-	await openFixtureProject(page);
-	const origin = githubOrigin(E2E_FIXTURE_REPO);
-	gitAs(E2E_FIXTURE_REPO, "push", "-q", "origin", "HEAD:refs/heads/main");
-	try {
-		writeGhScenario({
-			viewer: "ada",
-			prs: [
-				{ number: 42, headRefName: "feature-42", state: "OPEN", title: "Make settings searchable" },
-				{ number: 41, headRefName: "feature-41", state: "OPEN", title: "Add search" },
-			],
+function trackReferenceAnswers(page: Page): { answers: number } {
+	const pending = new Set<string>();
+	const seen = { answers: 0 };
+	page.on("websocket", (socket) => {
+		socket.on("framesent", ({ payload }) => {
+			const frame = JSON.parse(String(payload)) as { id?: string; method?: string };
+			if (frame.method === "pr.references" && frame.id) pending.add(frame.id);
 		});
-		await enterDefaultWorkspace(page);
-		await page.getByTestId("new-chat").first().click();
-		const input = page.getByTestId("chat-input");
-		await input.click();
-		await page.keyboard.type("Compare with #");
-		await expect(page.locator('[data-pr="41"]')).toBeVisible();
-		await page.keyboard.type("Make");
-		await expect(page.locator('[data-pr="41"]')).toHaveCount(0);
-		await expect(page.locator('[data-pr="42"]')).toBeVisible();
+		socket.on("framereceived", ({ payload }) => {
+			const frame = JSON.parse(String(payload)) as { id?: string };
+			if (frame.id && pending.delete(frame.id)) seen.answers += 1;
+		});
+	});
+	return seen;
+}
+
+async function watchReferenceMenu(page: Page): Promise<() => Promise<boolean>> {
+	await page.evaluate(() => {
+		const flag = window as unknown as { referenceMenuSeen: boolean };
+		flag.referenceMenuSeen = false;
+		new MutationObserver(() => {
+			if (document.querySelector('[data-testid="reference-menu"]')) flag.referenceMenuSeen = true;
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+	return () =>
+		page.evaluate(() => (window as unknown as { referenceMenuSeen: boolean }).referenceMenuSeen);
+}
+
+async function openGithubChat(page: Page, repository: string, scenario: FakeGhScenario) {
+	await openFixtureProject(page);
+	const origin = githubOrigin(E2E_FIXTURE_REPO, repository);
+	writeGhScenario(scenario);
+	gitAs(E2E_FIXTURE_REPO, "push", "-q", "origin", "HEAD:refs/heads/main");
+	await enterDefaultWorkspace(page);
+	await page.getByTestId("new-chat").first().click();
+	const input = page.getByTestId("chat-input");
+	await input.click();
+	return { input, origin };
+}
+
+const reference = (page: Page) => page.getByTestId("reference-item");
+
+test("# lists issues and pull requests in any state, by words or number, and sends links", async ({
+	page,
+}, testInfo) => {
+	const prompts = captureSentPrompts(page);
+	const repository = `acme/refs-${testInfo.project.name}-${Date.now()}`;
+	const { input, origin } = await openGithubChat(page, repository, {
+		prs: [
+			{
+				number: 42,
+				headRefName: "feature-42",
+				state: "OPEN",
+				title: "Make settings searchable",
+				updatedAt: "2026-03-03T00:00:00Z",
+			},
+			{
+				number: 41,
+				headRefName: "feature-41",
+				state: "MERGED",
+				title: "Add search",
+				updatedAt: "2026-03-01T00:00:00Z",
+			},
+		],
+		issues: [
+			{ number: 7, title: "Settings crash on start", updatedAt: "2026-03-02T00:00:00Z" },
+			{
+				number: 3,
+				title: "Dark mode for settings",
+				state: "CLOSED",
+				stateReason: "NOT_PLANNED",
+				updatedAt: "2026-02-01T00:00:00Z",
+			},
+		],
+	});
+	try {
+		await page.keyboard.type("Compare #");
+		await expect
+			.poll(() => reference(page).evaluateAll((rows) => rows.map((row) => row.dataset.state)))
+			.toEqual(["pull-open", "issue-open", "pull-merged", "issue-not-planned"]);
+		await page.keyboard.type("sett");
+		await expect(reference(page)).toHaveText([
+			"#42Make settings searchable",
+			"#7Settings crash on start",
+			"#3Dark mode for settings",
+		]);
+		await page.keyboard.press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(input.locator('[data-chip-trigger="#"]')).toHaveText(
-			"#42 Make settings searchable",
-		);
+		await expect(input.locator('[data-chip-trigger="#"]')).toHaveText("#7 Settings crash on start");
+		await expect(page.getByTestId("reference-menu")).toHaveCount(0);
+		await page.keyboard.type("and #4");
+		await expect(reference(page)).toHaveText(["#42Make settings searchable", "#41Add search"]);
+		await page.keyboard.type("1");
+		await page.keyboard.press("Tab");
+		await expect(input.locator('[data-chip-trigger="#"]').nth(1)).toHaveText("#41 Add search");
 		await page.keyboard.press("Enter");
 		await expect
 			.poll(() => prompts)
-			.toEqual(["Compare with https://github.com/acme/sample/pull/42 "]);
+			.toEqual([
+				`Compare https://github.com/${repository}/issues/7 and https://github.com/${repository}/pull/41 `,
+			]);
+	} finally {
+		origin.dispose();
+	}
+});
+
+test("the # menu never opens for an empty answer, and a failed answer offers Retry", async ({
+	page,
+}, testInfo) => {
+	const repository = `acme/refs-empty-${testInfo.project.name}-${Date.now()}`;
+	const references = trackReferenceAnswers(page);
+	const { input, origin } = await openGithubChat(page, repository, { prs: [] });
+	try {
+		const menuSeen = await watchReferenceMenu(page);
+		await page.keyboard.type("see #");
+		await expect.poll(() => references.answers).toBeGreaterThan(0);
+		await page.keyboard.type("zz");
+		await expect.poll(() => references.answers).toBeGreaterThan(1);
+		expect(await menuSeen()).toBe(false);
+		await expectComposerText(input, "see #zz");
+
+		rmSync(E2E_GH_SCENARIO, { force: true });
+		await page.keyboard.type(" #typo");
+		const unavailable = page.getByTestId("reference-unavailable");
+		await expect(unavailable).toHaveAttribute("data-reason", "failed");
+		writeGhScenario({ prs: [], issues: [{ number: 5, title: "Typo in README" }] });
+		await page.getByTestId("reference-retry").click();
+		await expect(reference(page)).toHaveText(["#5Typo in README"]);
 	} finally {
 		origin.dispose();
 	}
@@ -366,10 +463,13 @@ test("template slots are highlighted on the real text with the Highlight API", a
 	await expect.poll(() => composerHighlights(page)).toEqual({});
 });
 
-test("without a GitHub project # stays text and Enter sends it", async ({ page }) => {
+test("without a GitHub project # never opens a menu and Enter sends it", async ({ page }) => {
+	const references = trackReferenceAnswers(page);
 	const { input, prompts } = await openComposer(page);
+	const menuSeen = await watchReferenceMenu(page);
 	await page.keyboard.type("see #");
-	await expect(page.getByTestId("pull-request-completion")).toHaveCount(0);
+	await expect.poll(() => references.answers).toBeGreaterThan(0);
+	expect(await menuSeen()).toBe(false);
 	await expectComposerText(input, "see #");
 	await input.press("Enter");
 	await expect.poll(() => prompts).toEqual(["see #"]);
