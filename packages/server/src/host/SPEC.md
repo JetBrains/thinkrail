@@ -551,6 +551,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
   the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
   a surviving spent cycle is itself the "a fix landed" signal, there being no sha to watermark against.
+  A superseded pending review separately authorizes one replacement, even without a delivered round.
+  Check it on claim release and on completion; if reopened, retain the demand until the next done
+  snapshot starts. Both tool and detached starts share this eligibility and completion deduplication
+  (see `planReview.SPEC.md`).
   An eligible item is **enqueued onto the plan's serial chain even when another review is already running**
   (a fix landing while Review All reviews a different step), and the per-item claim dedupes — it must not be
   dropped when the chain is busy, or a step fixed mid-review would stay `changes_requested` at

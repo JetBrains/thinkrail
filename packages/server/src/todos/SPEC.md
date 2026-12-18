@@ -267,8 +267,20 @@ the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas
 sidecar), and `approveTodoReview` / `recordAgentChangesRequested` prefer those over the current shas, so
 a commit the worker lands WHILE the reviewer's turn is streaming stays an unreviewed delta instead of
 being silently watermarked as read. `unreviewed` is the absence of a record. An optional `autoReReviewed` marker on an accepted
-record scopes tool deduplication to the same completed revision after a host follow-up. A fresh
-commit escapes the watermark and a path-only attachment drops the marker with the record.
+record scopes tool deduplication to the same completed revision after an automatic follow-up,
+regardless of whether the host or tool won the claim. A fresh commit escapes the watermark and a
+path-only attachment drops the marker with the record.
+
+**Superseded snapshots.** Reopening a live-path step invalidates its pending snapshot immediately,
+not the previous verdict (only an actual live delta drops that). `pendingReviewCurrent` also supersedes
+an automatic follow-up still in progress on reopen or overtaken by commits outside `pending.shas`.
+Manual commit reviews retain the start-time watermark above. Superseding transfers the pending mark
+to a single `replacements` entry for the item and clears any old tool deduplication marker. This is
+an outstanding request, not a running review or a spent cycle. It survives verification windows and
+needs no `autoCycles`. `startTodoReview` consumes it together with marking the next done snapshot
+pending; a failed or blocked attempt therefore stays retryable without scheduling itself. A verdict
+or item removal also clears the demand.
+
 The same `listTodos` decoration pass ships `TodoItem.review` (state, `revision` = commit count,
 `unreviewedShas` = commits appended since the watermark — the "changed since review" delta the UI
 re-reviews instead of the original diff — and the `feedback` echo) and `TodoPlan.summary` (the plan-level
@@ -364,8 +376,9 @@ before the already-enqueued replacement pass has reconciled the current plan.
   0),
   `addTodo(...) → TodoItem` (validates a non-empty title; tags `origin: "user"`),
   `updateTodo(...) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
-  `listStoredReviewStates(workspaceId, sessionId)` (synchronous status + review decoration for
-  stored steps, so host auto-review can claim after reconciliation without yielding to Git reads),
+  `listStoredReviewStates(workspaceId, sessionId)` (synchronous follow-up eligibility for stored steps,
+  shared with `startTodoReview` so the host and tool classify a revision identically without Git reads),
+  `pendingReviewCurrent(...)` (validate or supersede the snapshot),
   `alreadyAutoReReviewed(...)` (same done revision), `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
   `TodoReviewRecord` type. **Mapping only** — no plan logic; `TodoStore` owns disk.

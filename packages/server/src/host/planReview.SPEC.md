@@ -181,18 +181,21 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   retries an unchanged failed review. Eligibility and claim are synchronous after the artifact barrier: awaiting
   Git decoration between them could start a second review on an obsolete snapshot. A fix that arrives
   while delivery still owns the claim schedules one item-specific eligibility check after release,
-  not a retry for a tool waiting on reconciliation. A live-path revision invalidates an in-flight
-  snapshot: drain artifact work and check pending immediately before spawning the child and again
+  not a retry for a tool waiting on reconciliation. Reopening a live-path step invalidates an in-flight
+  snapshot. An automatic review also checks for a reopened step or a commit beyond the pending
+  watermark (not the prior verdict's watermark); explicit commit reviews keep start-time semantics.
+  Drain artifact work and check pending immediately before spawning the child and again
   when it settles (including failure). Recheck after the barrier under the review lock before recording
-  either verdict. Skip superseded children/results. On release the original request still authorizes
-  one detached replacement for a done, unreviewed revision, even before the first fix round.
-  This uses the same claim and completion marker, never fabricates a cycle or changes the fix cap.
+  either verdict. Skip superseded children/results. On release recheck eligibility. If the step
+  is still open, its single replacement request survives until the next done window, even before
+  the first fix round. Starting the replacement consumes that request, not a fix cycle.
   The independent child gets prior findings for this session and step, including delivered findings archived by Clear and resolved or outdated anchors, as
   historical evidence, not as open blockers. It verifies the fixes and checks for regressions.
   A competing tool call returns a non-verdict `reviewStatus: pending`
   immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
-  the claim it returns the sole verdict normally. After a detached automatic verdict, an unchanged
-  done revision returns `reviewStatus: completed`, never a replay of the verdict or fix. Failed and
+  the claim it returns the sole verdict normally. After either a tool-won or detached automatic
+  verdict, even a sequential duplicate on that done revision returns `reviewStatus: completed`,
+  never a replay of the verdict or fix. The original instructions still apply. Failed and
   blocked reviews do not stamp completion. Buttons remain explicit and can review again.
 - **One review per plan at a time, one claim per step.** Both entry points serialize on the plan's chain
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's

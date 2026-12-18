@@ -15,6 +15,8 @@ export interface TodoReviewRecord {
 }
 
 export interface TodoReviewMeta {
+	replacements: string[];
+	autoCycles: Record<string, number>;
 	pending: Record<string, { at: string; shas?: string[] }>;
 }
 
@@ -24,7 +26,8 @@ export const AUTO_CYCLES_TERMINAL = -1;
 interface ReviewsFile {
 	version: 2;
 	items: Record<string, TodoReviewRecord>;
-	pending?: Record<string, { at: string; shas?: string[] }>;
+	pending?: TodoReviewMeta["pending"];
+	replacements?: string[];
 	// Auto fix→re-review cycles spent per item, kept OUTSIDE `items` on purpose: a redo that can't be
 	// committed (shared window / foreign dirt) drops the item's `items` entry entirely so the item reads
 	// `unreviewed` again (no sha to watermark a path-list delta against — see `todos/artifacts.ts`), but
@@ -90,6 +93,8 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 			}
 			if (Object.keys(pending).length > 0) file.pending = pending;
 		}
+		if (Array.isArray(o.replacements))
+			file.replacements = o.replacements.filter((id) => typeof id === "string");
 		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
 		if (autoCycles) file.autoCycles = autoCycles;
 		if (autoCycles && typeof o.autoCycleRequests === "object" && o.autoCycleRequests) {
@@ -110,6 +115,7 @@ function writeFile(root: string, sessionId: string, file: ReviewsFile): void {
 	const empty =
 		Object.keys(file.items).length === 0 &&
 		Object.keys(file.pending ?? {}).length === 0 &&
+		!file.replacements?.length &&
 		Object.keys(file.autoCycles ?? {}).length === 0;
 	if (empty) {
 		rmSync(path, { force: true });
@@ -122,7 +128,14 @@ function writeFile(root: string, sessionId: string, file: ReviewsFile): void {
 }
 
 export function readReviewMeta(root: string, sessionId: string): TodoReviewMeta {
-	return { pending: readFile(root, sessionId).pending ?? {} };
+	const { pending = {}, replacements = [], autoCycles = {} } = readFile(root, sessionId);
+	return { pending, replacements, autoCycles };
+}
+
+function clearReplacement(file: ReviewsFile, id: string): void {
+	if (!file.replacements?.includes(id)) return;
+	file.replacements = file.replacements.filter((key) => key !== id);
+	if (!file.replacements.length) delete file.replacements;
 }
 
 export function markReviewPending(
@@ -132,6 +145,7 @@ export function markReviewPending(
 	shas?: string[],
 ): void {
 	const file = readFile(root, sessionId);
+	clearReplacement(file, id);
 	file.pending = {
 		...(file.pending ?? {}),
 		[id]: { at: new Date().toISOString(), ...(shas ? { shas } : {}) },
@@ -201,6 +215,7 @@ export function commitReviewTransition(
 ): void {
 	const file = readFile(root, sessionId);
 	file.items[id] = opts.record;
+	clearReplacement(file, id);
 	if (opts.autoCycles === "clear") {
 		if (file.autoCycles?.[id] !== undefined) delete file.autoCycles[id];
 	} else {
@@ -229,19 +244,33 @@ export function restoreReviewRecord(
 	return true;
 }
 
-export function clearAutoCycles(root: string, sessionId: string, id: string): void {
+export function removeItemReview(root: string, sessionId: string, id: string): void {
 	const file = readFile(root, sessionId);
-	if (!file.autoCycles?.[id]) return;
-	delete file.autoCycles[id];
+	delete file.items[id];
+	delete file.autoCycles?.[id];
 	delete file.autoCycleRequests?.[id];
+	clearReplacement(file, id);
 	writeFile(root, sessionId, file);
 }
 
-export function invalidateLiveReview(root: string, sessionId: string, id: string): void {
+/** Transfer the pending request to the next snapshot, independently of the fix budget.
+ * Only a confirmed live delta also invalidates the previous verdict. */
+export function supersedeReview(
+	root: string,
+	sessionId: string,
+	id: string,
+	liveDelta = false,
+): void {
 	const file = readFile(root, sessionId);
-	if (!file.items[id] && !file.pending?.[id]) return;
-	delete file.items[id];
-	delete file.pending?.[id];
+	if (!file.pending?.[id] && !(liveDelta && file.items[id])) return;
+	if (liveDelta) delete file.items[id];
+	if (file.pending?.[id]) {
+		delete file.pending[id];
+		file.replacements ??= [];
+		file.replacements.push(id);
+		// A failed or blocked replacement must remain retryable even on a verification-only reopen.
+		delete file.items[id]?.autoReReviewed;
+	}
 	writeFile(root, sessionId, file);
 }
 

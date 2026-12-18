@@ -19,7 +19,7 @@ import {
 	readBaselines,
 	writeBaselines,
 } from "./baselines";
-import { invalidateLiveReview } from "./reviews";
+import { supersedeReview } from "./reviews";
 
 const log = logger("todos");
 
@@ -104,6 +104,8 @@ function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
 	const store = new TodoStore(root, sessionId);
 	const active = flatten(store.read()).find((item) => item.status === "in_progress");
 	if (!active) return;
+	if (active.artifacts?.some((a) => a.kind === "change"))
+		supersedeReview(root, sessionId, active.id);
 	const baselines = readBaselines(root, sessionId);
 	if (baselines[active.id]) return;
 	const shared = otherSessionWindows(root, sessionId);
@@ -309,7 +311,7 @@ export async function reconcileChangeArtifacts(
 			store.update(todo.id, { artifacts: [...preserved, ...commits, ...changes] });
 			acceptPlanWrite();
 		}
-		if (liveChanged || changes.length) invalidateLiveReview(root, sessionId, todo.id);
+		if (liveChanged || changes.length) supersedeReview(root, sessionId, todo.id, true);
 		// Closing a verification window can restore eligibility for a previously reconciled fix.
 		if (base) onCompletion?.(todo.id);
 		if (!flushBaselines()) return;

@@ -21,7 +21,6 @@ import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from 
 import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
 import {
 	AUTO_CYCLES_TERMINAL,
-	clearAutoCycles,
 	clearReviewPending,
 	commitReviewTransition,
 	dropReviewRecord,
@@ -30,9 +29,12 @@ import {
 	readAutoCycles,
 	readReviewMeta,
 	readReviewRecords,
+	removeItemReview,
 	removeSessionReviews,
 	restoreReviewRecord,
 	setAutoCycles,
+	supersedeReview,
+	type TodoReviewMeta,
 	type TodoReviewRecord,
 } from "./reviews";
 
@@ -374,8 +376,7 @@ export function removeTodo(
 		}
 		store.remove(params.id);
 		dropItemBaseline(root, params.sessionId, params.id);
-		dropReviewRecord(root, params.sessionId, params.id);
-		clearAutoCycles(root, params.sessionId, params.id);
+		removeItemReview(root, params.sessionId, params.id);
 		return { ok: true } as const;
 	});
 }
@@ -401,15 +402,54 @@ export function approveTodoReview(
 	return { ok: true } as const;
 }
 
+function needsFollowUp(
+	item: StoredItem,
+	record: TodoReviewRecord | undefined,
+	meta: TodoReviewMeta,
+): boolean {
+	if (item.status !== "done" || meta.pending[item.id]) return false;
+	const review = reviewInfo(item, record);
+	if (!review) return false;
+	return (
+		meta.replacements.includes(item.id) ||
+		((meta.autoCycles[item.id] ?? 0) > 0 &&
+			(review.state === "unreviewed" ||
+				(review.state === "changes_requested" && !!review.unreviewedShas)))
+	);
+}
+
 export function listStoredReviewStates(workspaceId: string, sessionId: string) {
 	const root = getWorkspace(workspaceId).worktreePath;
 	const records = readReviewRecords(root, sessionId);
-	const { pending } = readReviewMeta(root, sessionId);
+	const meta = readReviewMeta(root, sessionId);
 	return flatItems(new TodoStore(root, sessionId).read()).map((item) => ({
 		id: item.id,
-		status: item.status,
-		review: reviewInfo(item, records[item.id], item.id in pending),
+		needsFollowUp: needsFollowUp(item, records[item.id], meta),
 	}));
+}
+
+/** Automatic verdicts must settle the latest fix. Explicit reviews still watermark only
+ * their start-time commits, leaving any later commits visible as an unreviewed delta. */
+export function pendingReviewCurrent(params: {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+	autoReReviewed?: boolean;
+}): boolean {
+	const { sessionId, id } = params;
+	const root = getWorkspace(params.workspaceId).worktreePath;
+	const pending = readReviewMeta(root, sessionId).pending[id];
+	if (!pending) return false;
+	if (!params.autoReReviewed) return true;
+	const item = new TodoStore(root, sessionId).get(id);
+	if (
+		item &&
+		(item.status === "in_progress" || commitShas(item).some((sha) => !pending.shas?.includes(sha)))
+	) {
+		supersedeReview(root, sessionId, id);
+		return false;
+	}
+	return true;
 }
 
 export function alreadyAutoReReviewed(params: {
@@ -425,13 +465,19 @@ export function alreadyAutoReReviewed(params: {
 
 export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
 	pkg: string;
+	followUp: boolean;
 	reviewedSha: string;
 } {
 	const { root, item } = reviewableItem(params);
 	const record = readReviewRecords(root, params.sessionId)[params.id];
 	const shas = commitShas(item);
+	const meta = readReviewMeta(root, params.sessionId);
+	if (item.status !== "done" && meta.replacements.includes(item.id))
+		throw new Error("Finish the reopened step first. The host will re-review it when done.");
+	const followUp = needsFollowUp(item, record, meta);
 	markReviewPending(root, params.sessionId, params.id, shas);
 	return {
+		followUp,
 		pkg: renderReviewPackage(item, params.sessionId, record),
 		reviewedSha: shas.at(-1) ?? "",
 	};
@@ -508,7 +554,7 @@ export function todoReviewRecord(params: {
 }
 
 /** Auto fix→re-review cycles spent on an item, durable independent of the review record (survives
- * the path-list fallback's `invalidateLiveReview` — see `todos/artifacts.ts`, `reviews.ts`). */
+ * the path-list fallback's `supersedeReview` — see `todos/artifacts.ts`, `reviews.ts`). */
 export function todoReviewAutoCycles(params: {
 	workspaceId: string;
 	sessionId: string;
