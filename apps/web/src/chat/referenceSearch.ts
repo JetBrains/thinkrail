@@ -3,6 +3,7 @@ import {
 	type PullRequestListProblem,
 	REFERENCES_PROTOCOL_VERSION,
 	type ReferencePage,
+	referenceMatches,
 } from "@thinkrail/contracts";
 import { useEffect, useState } from "react";
 import { useAppStore } from "../store";
@@ -18,11 +19,11 @@ export interface ReferenceSearch {
 	retry: () => void;
 }
 
-function stillMatches(reference: IssueReference, query: string): boolean {
-	const typed = query.trim().toLowerCase();
-	if (/^\d+$/.test(typed)) return String(reference.number).startsWith(typed);
-	const title = reference.title.toLowerCase();
-	return typed.split(/\s+/).every((word) => title.includes(word));
+function stillNamed(reference: IssueReference, query: string): boolean {
+	const typed = query.trim();
+	return /^\d+$/.test(typed)
+		? reference.number === Number(typed)
+		: referenceMatches(reference, typed);
 }
 
 export function referencesToShow(
@@ -33,9 +34,7 @@ export function referencesToShow(
 	if (page.unavailable === "not-github") return null;
 	if (page.unavailable) return { references: [], problem: page.unavailable };
 	const references =
-		answered === query
-			? page.references
-			: page.references.filter((row) => stillMatches(row, query));
+		answered === query ? page.references : page.references.filter((row) => stillNamed(row, query));
 	return references.length > 0 ? { references, problem: null } : null;
 }
 
@@ -67,7 +66,11 @@ export function useReferenceSearch(
 					(page) => {
 						if (!cancelled) setAnswer({ projectId, query, page });
 					},
-					() => {},
+					() => {
+						if (!cancelled) {
+							setAnswer({ projectId, query, page: { references: [], unavailable: "failed" } });
+						}
+					},
 				);
 		}, SEARCH_DELAY_MS);
 		return () => {

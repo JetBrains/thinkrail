@@ -29,14 +29,19 @@ test("only an answer with rows or a fixable problem is shown; no GitHub and no r
 	});
 });
 
-test("an answer to an earlier query keeps only the rows that still match what is typed", () => {
+test("an answer to an earlier query keeps only the rows the typed text still names", () => {
 	const page = {
-		references: [row(41, { title: "Add search" }), row(42, { title: "Make settings searchable" })],
+		references: [
+			row(410, { title: "Add search" }),
+			row(41, { title: "Make settings searchable" }),
+			row(42, { title: "Settings crash" }),
+		],
 	};
 	expect(referencesToShow(page, "4", "41")?.references.map((r) => r.number)).toEqual([41]);
-	expect(referencesToShow(page, "", "SETT")?.references.map((r) => r.number)).toEqual([42]);
+	expect(referencesToShow(page, "4", "43")).toBeNull();
+	expect(referencesToShow(page, "", "SETT")?.references.map((r) => r.number)).toEqual([41, 42]);
 	expect(referencesToShow(page, "", "zz")).toBeNull();
-	expect(referencesToShow(page, "x", "x")?.references).toHaveLength(2);
+	expect(referencesToShow(page, "4", "4")?.references).toHaveLength(3);
 });
 
 test("each row names its kind and state, its number and title", () => {

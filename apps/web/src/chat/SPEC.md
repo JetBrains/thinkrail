@@ -1626,9 +1626,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     recent ones starting with it — and `ReferenceMenu` lists *state icon · #N · title* (no filters: those
     choose a PR to review, `/skill:reviewing-a-pr` keeps them). **The menu opens on the answer, never on the
     request**: nothing shows before the first answer, an empty answer or a project without GitHub shows
-    nothing (`#` stays text), the previous answer's rows that still match the typed text (number prefix,
-    title words) stay while the next loads — so a quick Enter never picks a row the text no longer names —
-    and a signed-out or missing `gh` shows one hint row, a failure one Retry row — a menu that mounted while
+    nothing (`#` stays text), while the next answer loads only the previous rows the typed text still names
+    stay — the exact number for digits (the fresh answer leads with it), titles containing every word
+    otherwise — so a quick Enter never picks a row the text does not name; the highlight follows its row (by
+    URL), not its index, when the answer reorders the list; a rejected request is a failure (Retry); and a
+    signed-out or missing `gh` shows one hint row, a failure one Retry row — a menu that mounted while
     loading and unmounted on an empty or unavailable answer flashed open and shut. ↑/↓, Enter or Tab picks, Esc dismisses; a pick is a
     chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
     Workspace); a picked regular command becomes a chip, a template still replaces the draft and `/model`

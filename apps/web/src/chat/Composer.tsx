@@ -594,7 +594,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const mentionMenu = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
-	const [hashActiveIndex, setHashActiveIndex] = useState(0);
+	const [hashActiveUrl, setHashActiveUrl] = useState<string | null>(null);
 	const chipPress = useRef<{ modified: boolean; ordinal: number } | null>(null);
 	const linkSpans = useRef<MarkdownSpan[]>([]);
 	const [pendingSelection, setPendingSelection] = useState<{ start: number; end: number } | null>(
@@ -804,7 +804,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		setMentionActiveIndex(0);
 	}, [mentionQuery]);
 	useEffect(() => {
-		setHashActiveIndex(0);
+		setHashActiveUrl(null);
 	}, [hashQuery]);
 
 	const [focusInside, setFocusInside] = useState(false);
@@ -1069,8 +1069,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		mentionDismissed !== menuKey &&
 		prCompletion.argument === null &&
 		references !== null;
-	const hashCount = references?.references.length ?? 0;
-	const hashActive = Math.min(hashActiveIndex, Math.max(hashCount - 1, 0));
+	const hashRows = references?.references ?? [];
+	const hashCount = hashRows.length;
+	const hashActive = Math.max(
+		hashRows.findIndex((row) => row.url === hashActiveUrl),
+		0,
+	);
 	const menuOpen = mentionOpen || hashOpen || slashOpen || prMenuOpen;
 	const slotsActive = slots !== null && !uploading;
 	useEffect(() => {
@@ -1235,7 +1239,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && hashCount > 0) {
 				e.preventDefault();
 				const step = e.key === "ArrowDown" ? 1 : -1;
-				setHashActiveIndex((hashActive + step + hashCount) % hashCount);
+				setHashActiveUrl(hashRows[(hashActive + step + hashCount) % hashCount]?.url ?? null);
 				return;
 			}
 			if (e.key === "Escape") {
@@ -1480,7 +1484,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					problem={references.problem}
 					activeIndex={hashActive}
 					onPick={pickHash}
-					onHover={setHashActiveIndex}
+					onHover={(index) => setHashActiveUrl(hashRows[index]?.url ?? null)}
 					onRetry={references.retry}
 					className={cn("absolute left-12", menuEdge)}
 				/>
