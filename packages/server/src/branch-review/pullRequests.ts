@@ -253,7 +253,7 @@ export async function listPullRequests(
 		if (remote === "failed") return unavailable("failed");
 		if (remote === null) return unavailable("not-github");
 		const q = pullRequestSearch(remote.slug, params.filter, params.query);
-		const key = `${cwd}\u0000${q}\u0000${params.cursor ?? ""}`;
+		const key = `${cwd}\u0000${remote.name}\u0000${q}\u0000${params.cursor ?? ""}`;
 		const hit = pageCache.get(key);
 		if (hit && now() - hit.at < PULL_REQUEST_CACHE_TTL_MS) return hit.value;
 		const command = ["gh", "api", "graphql", "-f", `query=${SEARCH_QUERY}`, "-f", `q=${q}`];
