@@ -230,9 +230,9 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
 
-## Subagent mentions (v148)
+## Subagent mentions (v149)
 
-`SUBAGENT_MENTIONS_PROTOCOL_VERSION` (148) gates `subagent.mentionCatalog({ sessionId })`. It returns
+`SUBAGENT_MENTIONS_PROTOCOL_VERSION` (149) gates `subagent.mentionCatalog({ sessionId })`. It returns
 `MentionAgent[]`: `name`, `system` (`SubagentSystem` = `thinkrail` | `pi`), `token` (what follows `@`),
 `summary` and `description`. The client checks the version and, on an older host, offers no agents.
 `session.prompt|steer|followUp` take an optional `mentions: SubagentMention[]` (`{ name, system }`), which
