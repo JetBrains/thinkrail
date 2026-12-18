@@ -1406,6 +1406,97 @@ test("a token reply published as the field regains focus keeps its caret, not on
 	await expect.poll(() => copy(input)).toBe(`${draft.slice(0, caret)}v${draft.slice(caret)}`);
 });
 
+function holdFieldResizes() {
+	const caret = () => {
+		const selection = document.getSelection();
+		return selection
+			? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
+			: [];
+	};
+	const hold = {
+		on: false,
+		held: [] as (() => void)[],
+		before: null as unknown[] | null,
+		arm: () => {
+			hold.before = caret();
+		},
+	};
+	Object.assign(window, { resizeHold: hold });
+	const Native = window.ResizeObserver;
+	window.ResizeObserver = class extends Native {
+		constructor(callback: ResizeObserverCallback) {
+			super((entries, observer) => {
+				if (hold.on) hold.held.push(() => callback(entries, observer));
+				else callback(entries, observer);
+			});
+		}
+	};
+	document.addEventListener("selectionchange", () => {
+		const moved = caret();
+		if (!hold.before || moved.every((part, index) => part === hold.before?.[index])) return;
+		hold.before = null;
+		hold.on = false;
+		for (const deliver of hold.held.splice(0)) deliver();
+	});
+}
+
+type ResizeHold = { resizeHold: { on: boolean; held: unknown[]; arm(): void } };
+
+async function holdNextResizes(input: Locator): Promise<void> {
+	await expect(input).toHaveAttribute("aria-placeholder", "Message…");
+	await input.evaluate(() => {
+		(window as unknown as ResizeHold).resizeHold.on = true;
+	});
+}
+
+async function armHeldResizes(input: Locator): Promise<void> {
+	await expect
+		.poll(() => input.evaluate(() => (window as unknown as ResizeHold).resizeHold.held.length))
+		.toBeGreaterThan(0);
+	await expect(input).toHaveAttribute("aria-placeholder", "Message…");
+	await input.evaluate(() => (window as unknown as ResizeHold).resizeHold.arm());
+}
+
+test("a field measurement landing between a set selection and its selectionchange keeps that selection", async ({
+	page,
+}) => {
+	await page.addInitScript(holdFieldResizes);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("x");
+	await clearDraft(page, input);
+	await holdNextResizes(input);
+	await paste(input, "Data:\nNext item");
+	await armHeldResizes(input);
+	await setComposerSelection(input, "Data:".length);
+	await expect(input).toHaveAttribute("aria-placeholder", /^Message the agent/);
+	await page.keyboard.type("!");
+	await expect.poll(() => copy(input)).toBe("Data:!\nNext item");
+});
+
+test("a field measurement landing between a native selection extension and its selectionchange keeps the extension and lets a held token reply publish", async ({
+	page,
+}) => {
+	await page.addInitScript(holdFieldResizes);
+	await page.addInitScript(holdTokenReplies);
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await page.keyboard.type("x");
+	await clearDraft(page, input);
+	const draft = "```ts\nconst b = 2;\n```\nnote";
+	await holdNextResizes(input);
+	await pasteWithHeldTokens(input, draft, "ArrowLeft");
+	await armHeldResizes(input);
+	await page.keyboard.press("Shift+ArrowLeft");
+	await expect(input.locator("[data-code-token]").first()).toBeAttached();
+	await expect(input).toHaveAttribute("aria-placeholder", /^Message the agent/);
+	await page.keyboard.press("Shift+ArrowLeft");
+	await page.keyboard.type("v");
+	await expect.poll(() => copy(input)).toBe(draft.replace(/note$/, "nov"));
+});
+
 test("each block's header copies, collapses or retags that block with the caret elsewhere, and suggests a language only on confirmation", async ({
 	page,
 }) => {

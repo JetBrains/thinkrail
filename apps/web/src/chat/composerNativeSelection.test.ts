@@ -8,6 +8,7 @@ import type { ComposerMathDeps } from "./composerMath";
 import {
 	composerNativeSelectionPlugin,
 	nativeRange,
+	setPropsWithNativeSelection,
 	withNativeSelection,
 } from "./composerNativeSelection";
 import { composerContent, readComposerDoc, toDocPos } from "./composerSource";
@@ -72,6 +73,7 @@ function nativeEditor(text: string, math = lateMath()) {
 		},
 		hasFocus: () => view.focused,
 		posAtDOM: (_node: unknown, offset: number) => offset,
+		setProps: () => render(),
 		dispatch(tr: Transaction) {
 			const previous = view.state;
 			view.state = view.state.apply(tr);
@@ -168,6 +170,22 @@ describe("composer native selection", () => {
 		editor.math.finish();
 		editor.type("v");
 		expect(editor.text()).toBe(text.replace(/note$/, "notve"));
+	});
+
+	test("a props redraw keeps a native caret move it has not read, and leaves an IME composition's caret alone", () => {
+		const text = "plain note";
+		const editor = nativeEditor(text);
+		editor.moveNatively(-1);
+		setPropsWithNativeSelection(editor.view as never, {});
+		editor.type("v");
+		expect(editor.text()).toBe("plain notve");
+		const composing = nativeEditor(text);
+		composing.view.composing = true;
+		composing.moveNatively(-1);
+		setPropsWithNativeSelection(composing.view as never, {});
+		composing.view.composing = false;
+		composing.type("v");
+		expect(composing.text()).toBe(`${text}v`);
 	});
 
 	test("after a blur the redraw keeps the editor's own caret, not one the page moved meanwhile", () => {

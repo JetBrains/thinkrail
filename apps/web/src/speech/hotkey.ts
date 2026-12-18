@@ -41,12 +41,7 @@ function layerFallback(active: Element | null): HTMLElement | null {
 	return field && isEligible(field) ? field : null;
 }
 
-/**
- * The field the chord dictates into: the focused text field, else, when nothing else owns the
- * keyboard (no modal, no other editor focused), the focused or most recently focused chat composer
- * while it is editable and rendered. Inside the one open modal layer that is a composer's own, it is
- * that composer.
- */
+/** The field the chord dictates into (speech SPEC, *Chord*). */
 export function chordTarget(
 	lastFallback: HTMLElement | null,
 	dictating: HTMLElement | null,

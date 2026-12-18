@@ -1,5 +1,5 @@
 import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
+import type { DirectEditorProps, EditorView } from "@tiptap/pm/view";
 
 type NativeView = Pick<EditorView, "dom" | "hasFocus" | "posAtDOM">;
 type NativeRange = readonly [Node | null, number, Node | null, number];
@@ -38,6 +38,15 @@ export function dispatchWithNativeSelection(
 	tr: Transaction,
 ): void {
 	view.dispatch(withNativeSelection(view, tr, synced.get(view)));
+}
+
+export function setPropsWithNativeSelection(
+	view: NativeView & Pick<EditorView, "state" | "composing" | "dispatch" | "setProps">,
+	props: Partial<DirectEditorProps>,
+): void {
+	const tr = view.composing ? null : withNativeSelection(view, view.state.tr, synced.get(view));
+	if (tr?.selectionSet) view.dispatch(tr);
+	view.setProps(props);
 }
 
 export function composerNativeSelectionPlugin(): Plugin {

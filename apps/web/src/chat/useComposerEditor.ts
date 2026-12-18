@@ -45,6 +45,7 @@ import {
 } from "./composerInsert";
 import { type ComposerSnapshot, restoredSelection } from "./composerLayer";
 import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
+import { setPropsWithNativeSelection } from "./composerNativeSelection";
 import { convertPaste, dismissPaste, type PasteConversion, pasteOfferOf } from "./composerPaste";
 import {
 	composerContent,
@@ -446,7 +447,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 				Decoration.inline(toDocPos(doc, from, -1), toDocPos(doc, to, 1), attrs),
 			),
 		);
-		view.setProps({
+		setPropsWithNativeSelection(view, {
 			attributes,
 			editable: () => !readOnly,
 			decorations: (state) => (state.doc === doc ? decorations : null),

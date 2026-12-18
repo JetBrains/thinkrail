@@ -1843,7 +1843,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     and drops it on blur, and a redraw carries the DOM selection, direction included, when it changed
     since that record, the state holds a text selection and both ends map into text. With a gap cursor or
     node selection, an unfocused editor, no record yet, or a DOM selection moved while the editor was
-    blurred, ProseMirror's selection stands; an IME composition still holds the redraws. *Rejected:*
+    blurred, ProseMirror's selection stands; an IME composition still holds the redraws. Setting the
+    editor's props on a render (`setPropsWithNativeSelection`) first dispatches that DOM selection the same
+    way, except during a composition: an attribute change redraws too, such as the placeholder the field's
+    line measurement swaps after a paste, which under load reverted a set caret or a Shift+Arrow extension
+    (2026-12). *Rejected:*
     flushing ProseMirror's private DOM observer, or holding a redraw until the selections agree, which
     needs a fallback that may never fire; a record per plugin, which left the Markdown and math redraws
     unguarded (independent review, 2026-12). A body that comes back unchanged
@@ -2218,8 +2222,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     own line: typing starts an ordinary paragraph before whatever followed the paste, and the caret never
     moves into text the paste did not bring. Any conversion whose caret ends the draft rests there as a
     paste does, so a folded literal reveal ending in a final table also takes its gap.
-  - **Bar** (`composer-paste-bar`: "Paste as" Code · Markdown · ×) shares the toolbar slot's conditions;
-    it no longer competes with the docked toolbar. It is an in-flow row on
+  - **Bar** (`composer-paste-bar`: "Paste as" Code · Markdown · ×) shows while focus is in the open,
+    editable box (no upload, dictation or preview) with no completion menu or slot session, whether or not
+    Aa hides the docked toolbar. It is an in-flow row on
     the box's outer edge, between the attachment chips and the box (below the box in newest-first), so it
     never covers text or a control at any width, and an action arriving late only lengthens or wraps the row.
     *Superseded:* a floating bar below the paste's last line covered the footer's model picker and buttons.
