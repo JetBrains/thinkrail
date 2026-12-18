@@ -272,7 +272,7 @@ test.each(["manual", "automatic"])(
 	},
 );
 
-test.each(["clear", "remove", "staged", "approved"])(
+test.each(["clear", "clear during grace", "remove", "staged", "approved"])(
 	"idle %s unwinds two queued fixes without resurrecting superseded feedback",
 	async (scenario) => {
 		const sessionId = await workerSession();
@@ -300,14 +300,16 @@ test.each(["clear", "remove", "staged", "approved"])(
 			await Promise.all([turn, interrupted]);
 			expect(todoReviewRecord(ref)?.feedback).toBe("second fix");
 			if (scenario === "approved") todos.approveTodoReview(ref, "agent");
-			if (scenario === "remove") await Bun.sleep(2100);
-			if (scenario === "clear" || scenario === "approved")
+			const duringGrace = scenario === "staged" || scenario === "clear during grace";
+			if (!duringGrace) await Bun.sleep(2100);
+			if (scenario === "clear" || scenario === "clear during grace" || scenario === "approved")
 				expect(clearQueueSession(sessionId).followUp).toEqual([{ text: "unrelated" }]);
 			else
 				expect((await removeQueuedSession(sessionId, "followUp", 0)).removed?.text).toBe(
 					"unrelated",
 				);
-			if (scenario === "staged") {
+			if (duringGrace) {
+				expect(todoReviewRecord(ref)?.feedback).toBe("second fix");
 				const deadline = Date.now() + 3500;
 				while (todoReviewRecord(ref)?.feedback === "second fix" && Date.now() < deadline)
 					await Bun.sleep(10);
