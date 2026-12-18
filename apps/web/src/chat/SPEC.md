@@ -1772,8 +1772,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `held` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
-  `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
-  bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
+  `appendUserMessage` for `steer`/`followUp`. An ordinary Send can also wait behind earlier input after
+  settlement. Check the live runtime at dispatch (including after file upload); if the prompt might
+  queue, use canonical echo and scrolling and restore text and attachments on rejection. Queued texts
+  surface as the composer's queue bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
   `queue-item` testids, `data-kind` + `data-index`; full text + delivery meaning in the row `title`),
   sourced from the runtime's `queue`. **Each row carries its own edit and remove actions**
   (`queue-item-edit` / `queue-item-remove`) — both call `session.removeQueued { kind, index }` (rows
@@ -1781,7 +1783,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and images to the draft and refocuses. Per-row actions exist because the original all-or-nothing dequeue
   (click strip → `clearQueue` → every message merged into one draft blob) proved undiscoverable and lossy
   in use. **Abort atomically restores the complete queue** (`onAbort` →
-  `session.abort { restoreQueue: true }`): the host drains both Pi lanes and signals abort as one operation,
+  `session.abort { restoreQueue: true }`): the host drains both lanes (including input held during settlement hooks) and signals abort as one operation,
   waits for idle, then returns each queued message's text + image content; the web prepends the texts and
   reattaches every image. Stop therefore cannot let a queued continuation run or silently discard an
   attachment. A **rejected** streaming send likewise restores its text to the draft alongside the
@@ -1810,9 +1812,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
-  awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
-  stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
-  the run the interrupt starts). Rejection restores the draft like other streaming sends.
+  awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not
+  prove the replacement will bypass the editable queue: settlement can finish between the two RPCs.
+  Only Pi's user echo enters the transcript, so removing the replacement leaves no phantom message.
+  Interrupt uses queued scrolling even when the replacement runs immediately: a following reader follows
+  delivery, but a reader who scrolled up stays put. Arming an immediate jump before an editable send
+  lands could instead move that reader on an unrelated turn after removal or a handled command.
+  The partial reply stays marked aborted, and messages still queued keep their lanes (they deliver in
+  the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
+  held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
+  streaming sends; a later preflight rejection of an already queued send leaves it available for recovery.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,
@@ -2287,8 +2296,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   pending question never claims the user owes an answer. The glance's working/waiting lifecycle comes
   from the normalized host `SessionState` — in the TODO rail and, through `sessionGlance`, in the Plan
   and Review panels — so a chat idle on its background commands or subagents reads as working (`isSessionWorking`); the transcript-derived glance is only the older-host
-  fallback. The interaction states remain only to identify and render the exact questionnaire/recap. **Unread results clear when seen** (no per-chat read gesture; the workspace menu's mark read/unread is
-  the explicit exception owned by [[submodule-web-store]]): `ChatTranscript`
+  fallback. The interaction states remain only to identify and render the exact questionnaire/recap. **Unread results clear when seen** (no per-chat read gesture; the workspace menu's mark read/unread and manual
+  Settle's acknowledgement of observed workspace results — which leaves pending questions intact — are the
+  explicit exceptions owned by [[submodule-web-store]]): `ChatTranscript`
   acknowledges the exact unread completion while the window has focus and is visible, the chat is
   attended (`selectChatAttended`: selected in the last-focused center group of the active workspace, no
   history overlay open or requested for it), no open modal dialog covers the transcript

@@ -159,6 +159,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const settleBlocked = useAppStore(
 		(s) => s.activeWorkspaceId !== null && selectWorkspaceSettleBlocked(s, s.activeWorkspaceId),
 	);
+	const settleAttentionSupported = useAppStore((s) => s.workspaceSettleAttentionSupported);
 	const settledRemovalReviewable = useAppStore((s) => {
 		const projectId = selectActiveWorkspace(s)?.projectId;
 		return selectSettledRemovalCandidates(s, now).some(
@@ -278,6 +279,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			canSettle: activeWorkspace !== null && canSettleWorkspace(protocolVersion, activeWorkspace),
 			settled,
 			settleBlocked,
+			settleAttentionSupported,
 			settledRemovalReviewable,
 			settingsGroups,
 			settingEntries,
@@ -362,6 +364,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		protocolVersion,
 		settled,
 		settleBlocked,
+		settleAttentionSupported,
 		settledRemovalReviewable,
 		nativeShortcuts,
 		keybindings,

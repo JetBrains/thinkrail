@@ -163,6 +163,7 @@ export interface Workspace {
 	/** Newest real activity (chat/agent turn, terminal input, HEAD move) in ms; viewing never counts. */
 	lastActiveAt?: number;
 	settledOverride?: SettledOverride;
+	settledQuestions?: Record<string, { runId: string | null; interactionId: string }>;
 	settledAt?: number;
 	/** The host's last-known review for the branch; refreshed host-side so every client sees one state. */
 	review?: OpenBranchReview;

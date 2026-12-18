@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, jest, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,13 +9,14 @@ import {
 	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ChatContinuation, ChatCreateResult, PiEvent, Workspace } from "@thinkrail/contracts";
 import {
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
 import {
+	abortSession,
 	CONTINUE_IN_WORKSPACE_TOOL_NAME,
 	configurePiRuntime,
 	disposeAllSessions,
@@ -29,6 +30,7 @@ import {
 	setSessionPublisher,
 	settleSessionsForShutdown,
 } from "../agent";
+import { setAdditionalAnalyticsEnabled } from "../analytics";
 import { loadChats } from "../persistence";
 import { openProject } from "../projects";
 import { resetConfigCache } from "../settings";
@@ -46,6 +48,8 @@ import {
 	startContinuation,
 } from "./continuations";
 import { handleRequest } from "./handlers";
+import { recordHostSend } from "./hostSendAnalytics.fixture";
+import { runObservation } from "./runAnalytics";
 
 const CTX = { clientKey: "continuation-test" };
 
@@ -359,6 +363,91 @@ test("a request queued behind a running turn survives an edit of the user's queu
 	expect(transcript).not.toContain("a queued question");
 	await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
 }, 60_000);
+
+test.each(["stable", "pre-grant", "regrant"])(
+	"continuation retains submission consent through Interrupt: %s",
+	async (scenario) => {
+		const project = openProject(gitRepo(join(root, `repo-grant-${scenario}`)));
+		const chat = await promptedChat();
+		const finish = recordHostSend(scenario !== "pre-grant");
+		setSessionPublisher(({ sessionId, event }) => {
+			runObservation.observe(sessionId, event);
+			observeForTest(sessionId, event);
+		});
+		try {
+			faux.setResponses(
+				scenario === "stable"
+					? [
+							fauxAssistantMessage([continueCall("Continue this work.")]),
+							fauxAssistantMessage("Continued."),
+							fauxAssistantMessage("Picking up."),
+						]
+					: [fauxAssistantMessage("not continuing")],
+			);
+			await abortSession(chat.sessionId);
+			const settled = nextSettle(chat.sessionId);
+			const request = startContinuation(chat.workspace.id, project.id);
+			await nextPush(
+				(push) => push.sourceSessionId === chat.sessionId && push.phase === "summarizing",
+			);
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			const { operationId } = await request;
+			await settled;
+			if (scenario === "stable")
+				expect((await phaseOf(operationId, "started")).firstMessage).toBe("sent");
+		} finally {
+			setSessionPublisher(({ sessionId, event }) => observeForTest(sessionId, event));
+			const { origins } = await finish();
+			await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
+			expect(origins).toEqual(
+				scenario === "stable" ? ["internal", "internal", "internal", "internal"] : [],
+			);
+		}
+	},
+	15000,
+);
+
+test.each(["before", "after"])(
+	"a parked continuation fails once if delivery rejects %s the send acknowledgement",
+	async (timing) => {
+		const project = openProject(gitRepo(join(root, `repo-${timing}-rejection`)));
+		const chat = await promptedChat();
+		const delivery = Promise.withResolvers<void>();
+		const attempted = Promise.withResolvers<void>();
+		const spy = jest
+			.spyOn(AgentSession.prototype, "sendCustomMessage")
+			.mockImplementationOnce(() => {
+				attempted.resolve();
+				return delivery.promise;
+			});
+		try {
+			await abortSession(chat.sessionId);
+			const request = startContinuation(chat.workspace.id, project.id);
+			const { operationId } = await nextPush(
+				(push) => push.sourceSessionId === chat.sessionId && push.phase === "summarizing",
+			);
+			if (timing === "before") {
+				faux.setResponses([fauxAssistantMessage("replacement")]);
+				await promptSession(chat.sessionId, "replace");
+			} else await request;
+			expect((await continuationStatus(operationId)).phase).toBe("summarizing");
+			await attempted.promise;
+			delivery.reject(new Error("admission failed"));
+			if (timing === "before") await expect(request).rejects.toThrow("admission failed");
+			await phaseOf(operationId, "failed");
+			expect((await continuationStatus(operationId)).phase).toBe("failed");
+			expect(
+				published.filter((push) => push.operationId === operationId && push.phase === "failed"),
+			).toHaveLength(1);
+		} finally {
+			spy.mockRestore();
+			delivery.resolve();
+			await handleRequest("chat.delete", { workspaceId: chat.workspace.id }, CTX);
+		}
+	},
+	60_000,
+);
 
 test("Stop drops a request still queued behind the turn and fails its operation", async () => {
 	const project = openProject(gitRepo(join(root, "repo-stopped")));

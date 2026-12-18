@@ -14,12 +14,17 @@ import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AppConfig,
 	OpenPrResult,
 	Project,
+	SessionStateRecord,
 	SlashCommandInfo,
 	SubagentCatalogEntry,
 	Template,
@@ -46,7 +51,13 @@ import {
 	type CreateSessionResult,
 	configurePiRuntime,
 	disposeAllSessions,
+	getPiRuntimeGeneration,
+	getSessionState,
+	initializeSessionStates,
+	promptSession,
 	setSessionManagerFactory,
+	setSessionProjectResolver,
+	setSessionStatePublisher,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
 import { reconcileArtifacts } from "../artifacts";
@@ -81,6 +92,7 @@ import {
 	shouldRefreshOpenReview,
 	workspaceCreationHandoff,
 } from "./handlers";
+import { withChangeLock } from "./reviewLock";
 
 const CTX = { clientKey: "test-client" };
 
@@ -91,7 +103,7 @@ const savedTestAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 let handlerFaux: ReturnType<typeof createFauxCore> | null = null;
 
-async function setupDefaultModelRuntime(): Promise<() => void> {
+async function setupDefaultModelRuntime(authenticated = true): Promise<() => void> {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const agentDir = join(dataDir, "agent");
 	mkdirSync(agentDir);
@@ -116,7 +128,7 @@ async function setupDefaultModelRuntime(): Promise<() => void> {
 	runtime.registerProvider("handler", {
 		api: "faux",
 		baseUrl: "http://faux.local",
-		apiKey: "faux",
+		...(authenticated ? { apiKey: "faux" } : {}),
 		streamSimple: faux.streamSimple,
 		models: [model],
 	});
@@ -552,6 +564,378 @@ test("a client older than the settled protocol never hears about a merged or clo
 	expect(openReviewForClient(merged, WORKSPACE_SETTLE_PROTOCOL_VERSION)).toBe(merged);
 	expect(openReviewForClient(merged, undefined)).toBe(merged);
 	expect(openReviewForClient(null, WORKSPACE_SETTLE_PROTOCOL_VERSION - 1)).toBeNull();
+});
+
+async function observedUnread(workspaceId: string): Promise<Record<string, string>> {
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	return Object.fromEntries(
+		states.flatMap((record) =>
+			record.workspaceId === workspaceId && record.state.completionUnread && record.state.completion
+				? [[record.sessionId, record.state.completion.completionId]]
+				: [],
+		),
+	);
+}
+
+test("workspace.settle marks unread completions read and workspace.markUnread clears a manual settled override", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Unread settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	const observed = await observedUnread(ws.id);
+	expect(observed[sessionId]).toBeDefined();
+	const settled = (await handleRequest(
+		"workspace.settle",
+		{ id: ws.id, observedUnread: observed },
+		CTX,
+	)) as Workspace;
+	expect(settled.settledOverride).toBe("settled");
+
+	const statesAfterSettle = (await handleRequest(
+		"session.stateList",
+		{},
+		CTX,
+	)) as SessionStateRecord[];
+	const afterSettle = statesAfterSettle.find(
+		(record) => record.workspaceId === ws.id && record.sessionId === sessionId,
+	);
+	expect(afterSettle?.state.completionUnread).toBe(false);
+
+	const unread = (await handleRequest("workspace.markUnread", { id: ws.id }, CTX)) as {
+		record: SessionStateRecord | null;
+	};
+	expect(unread.record?.state.completionUnread).toBe(true);
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+});
+
+test("a replayed Settle cannot receipt a later result or partially acknowledge the workspace", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Replayed settle" },
+		CTX,
+	)) as Workspace;
+	const first = SessionManager.create(ws.worktreePath);
+	const other = SessionManager.create(ws.worktreePath);
+	for (const sm of [first, other]) {
+		sm.appendMessage({ role: "user", content: "first", timestamp: 1 });
+		sm.appendMessage(fauxAssistantMessage("A"));
+	}
+	const click = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	expect(Object.keys(click.observedUnread)).toHaveLength(2);
+	first.appendMessage({ role: "user", content: "next", timestamp: 2 });
+	first.appendMessage(fauxAssistantMessage("B"));
+	const latest = await observedUnread(ws.id);
+	expect(latest[first.getSessionId()]).not.toBe(click.observedUnread[first.getSessionId()]);
+	const published: SessionStateRecord[] = [];
+	setSessionStatePublisher((record) => published.push(record));
+	onTestFinished(() => setSessionStatePublisher(() => {}));
+	for (const params of [click, { id: ws.id }, { id: ws.id, observedUnread: {} }]) {
+		published.length = 0;
+		await handleRequest("workspace.settle", params, CTX);
+		expect(
+			published.find((record) => record.sessionId === first.getSessionId())?.state,
+		).toMatchObject({
+			completionUnread: true,
+			completion: { completionId: latest[first.getSessionId()] },
+		});
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+		expect(await observedUnread(ws.id)).toEqual(latest);
+	}
+	await handleRequest("workspace.settle", { id: ws.id, observedUnread: latest }, CTX);
+	expect(getWorkspace(ws.id).settledOverride).toBe("settled");
+	expect(await observedUnread(ws.id)).toEqual({});
+});
+
+test("workspace.settle skips marking unread completions read when new work supersedes the override mid-scan", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Superseded settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	const params = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	const originalList = SessionManager.list.bind(SessionManager);
+	const listSpy = spyOn(SessionManager, "list").mockImplementation(async (cwd, sessionDir) => {
+		const listed = await originalList(cwd, sessionDir);
+		recordWorkspaceActivity(ws.id, Date.now() + 10_000);
+		return listed;
+	});
+	try {
+		await handleRequest("workspace.settle", params, CTX);
+	} finally {
+		listSpy.mockRestore();
+	}
+
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	const record = states.find(
+		(candidate) => candidate.workspaceId === ws.id && candidate.sessionId === sessionId,
+	);
+	expect(record?.state.completionUnread).toBe(true);
+});
+
+test("workspace.settle skips settling and receipting when activity advances while waiting for the change lock", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Lock-wait settle" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "hello", timestamp: 1 });
+	sm.appendMessage(fauxAssistantMessage("done"));
+	const sessionId = sm.getSessionId();
+
+	const params = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	const lock = Promise.withResolvers<void>();
+	const holder = withChangeLock(ws.id, () => lock.promise);
+	const settling = handleRequest("workspace.settle", params, CTX);
+	recordWorkspaceActivity(ws.id, Date.now() + 10_000);
+	lock.resolve();
+	await holder;
+	await settling;
+
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	const states = (await handleRequest("session.stateList", {}, CTX)) as SessionStateRecord[];
+	const record = states.find(
+		(candidate) => candidate.workspaceId === ws.id && candidate.sessionId === sessionId,
+	);
+	expect(record?.state.completionUnread).toBe(true);
+});
+
+test("workspace.removeSettled refuses a workspace with a disk-only unanswered question", async () => {
+	onTestFinished(() => disposeAllSessions());
+	await initializeSessionStates([]);
+	const ws = (await handleRequest(
+		"workspace.create",
+		{ projectId: "p1", name: "Disk question removal" },
+		CTX,
+	)) as Workspace;
+	const sm = SessionManager.create(ws.worktreePath);
+	sm.appendMessage({ role: "user", content: "Ask me", timestamp: 1 });
+	sm.appendMessage(
+		fauxAssistantMessage(
+			fauxToolCall(
+				"ask_user_question",
+				{
+					questions: [
+						{
+							question: "Continue?",
+							header: "Choice",
+							options: [
+								{ label: "Yes", description: "Go" },
+								{ label: "No", description: "Stop" },
+							],
+						},
+					],
+				},
+				{ id: "disk-q-remove" },
+			),
+		),
+	);
+	const other = SessionManager.create(ws.worktreePath);
+	other.appendMessage({ role: "user", content: "Work", timestamp: 2 });
+	other.appendMessage(fauxAssistantMessage("Done"));
+	const click = { id: ws.id, observedUnread: await observedUnread(ws.id) };
+	expect(click.observedUnread[other.getSessionId()]).toBeDefined();
+	const published: SessionStateRecord[] = [];
+	setSessionStatePublisher((record) => published.push(record));
+	onTestFinished(() => setSessionStatePublisher(() => {}));
+	await handleRequest("workspace.settle", click, CTX);
+	expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+	expect(await observedUnread(ws.id)).toEqual(click.observedUnread);
+	const question = published.find((record) => record.sessionId === sm.getSessionId());
+	if (!question?.state.needsInput)
+		throw new Error("Expected the unseen disk question to be published");
+	const observedQuestions = {
+		[question.sessionId]: {
+			runId: question.state.runId,
+			interactionId: question.state.needsInput.interactionId,
+		},
+	};
+	const settled = (await handleRequest(
+		"workspace.settle",
+		{
+			...click,
+			observedQuestions: { ...observedQuestions, stale: { runId: null, interactionId: "stale" } },
+		},
+		CTX,
+	)) as Workspace;
+	expect(settled.settledOverride).toBe("settled");
+	expect(getWorkspace(ws.id).settledQuestions).toEqual(observedQuestions);
+	expect(await observedUnread(ws.id)).toEqual({});
+
+	expect(
+		await handleRequest(
+			"workspace.removeSettled",
+			{ id: ws.id, lastActiveAt: settled.lastActiveAt },
+			CTX,
+		),
+	).toEqual({ removed: false, reason: "running" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+
+	const transcript = sm.getSessionFile();
+	if (!transcript) throw new Error("Expected a disk transcript");
+	writeFileSync(transcript, "");
+	await expect(handleRequest("session.stateList", {}, CTX)).rejects.toThrow(
+		"unreadable or malformed",
+	);
+	expect(
+		await handleRequest(
+			"workspace.removeSettled",
+			{ id: ws.id, lastActiveAt: settled.lastActiveAt },
+			CTX,
+		),
+	).toEqual({ removed: false, reason: "unsafe" });
+	expect(existsSync(ws.worktreePath)).toBe(true);
+	expect(getWorkspace(ws.id).settledOverride).toBe("settled");
+});
+
+test("workspace.settle rejects an actively running session on the host but allows a live paused question", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "settle-active-guard" }));
+	try {
+		await initializeSessionStates([]);
+		const ws = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: "Active settle guard" },
+			CTX,
+		)) as Workspace;
+		const models = (await handleRequest("model.list", {}, CTX)) as WireModel[];
+		const selected = models.find((model) => model.provider === "handler");
+		if (!selected) throw new Error("handler test model was not available");
+		const created = (await handleRequest(
+			"session.create",
+			{ workspaceId: ws.id, model: selected },
+			CTX,
+		)) as CreateSessionResult;
+
+		setSessionProjectResolver((id) => (id === ws.id ? ws.projectId : null));
+		const streaming = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		handlerFaux?.setResponses([
+			async () => {
+				streaming.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("Finished while waiting for the lock");
+			},
+		]);
+		const turn = promptSession(created.sessionId, "Work");
+		await streaming.promise;
+		const holder = withChangeLock(ws.id, async () => {
+			finish.resolve();
+			await turn;
+		});
+		const settling = handleRequest("workspace.settle", { id: ws.id }, CTX);
+		const [held, result] = await Promise.allSettled([holder, settling]);
+		expect(held.status).toBe("fulfilled");
+		expect(result).toEqual({
+			status: "rejected",
+			reason: new Error("Workspace has an active agent"),
+		});
+		expect(getSessionState(created.sessionId).completionUnread).toBe(true);
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+
+		let releaseStream = () => {};
+		const streamStarted = new Promise<void>((resolveStarted) => {
+			const gate = new Promise<void>((resolveGate) => {
+				releaseStream = resolveGate;
+			});
+			handlerFaux?.setResponses([
+				async () => {
+					resolveStarted();
+					await gate;
+					return fauxAssistantMessage(
+						fauxToolCall(
+							"ask_user_question",
+							{
+								questions: [
+									{
+										question: "Pick one?",
+										header: "Choice",
+										options: [
+											{ label: "A", description: "Option A" },
+											{ label: "B", description: "Option B" },
+										],
+									},
+								],
+							},
+							{ id: "settle-ask-1" },
+						),
+					);
+				},
+			]);
+		});
+
+		const prompting = handleRequest(
+			"session.prompt",
+			{ sessionId: created.sessionId, text: "Start work" },
+			CTX,
+		);
+		await streamStarted;
+
+		await expect(handleRequest("workspace.settle", { id: ws.id }, CTX)).rejects.toThrow(
+			"Workspace has an active agent",
+		);
+		expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+
+		const paused = Promise.withResolvers<void>();
+		setSessionStatePublisher(({ sessionId, state: { needsInput } }) => {
+			if (
+				sessionId === created.sessionId &&
+				needsInput?.kind === "tool-response" &&
+				needsInput.blocksTurn
+			) {
+				paused.resolve();
+			}
+		});
+		releaseStream();
+		await paused.promise;
+		const { runId, needsInput } = getSessionState(created.sessionId);
+		if (needsInput?.kind !== "tool-response") throw new Error("Expected a paused question");
+		const question = { runId, interactionId: needsInput.interactionId };
+		const click = { id: ws.id, observedUnread: {} };
+		for (const observedQuestions of [
+			{},
+			{ [created.sessionId]: { ...question, interactionId: "tool:earlier" } },
+			{ [created.sessionId]: { ...question, runId: "earlier" } },
+		]) {
+			await handleRequest("workspace.settle", { ...click, observedQuestions }, CTX);
+			expect(getWorkspace(ws.id).settledOverride).toBeUndefined();
+		}
+		const settled = (await handleRequest(
+			"workspace.settle",
+			{ ...click, observedQuestions: { [created.sessionId]: question } },
+			CTX,
+		)) as Workspace;
+		expect(settled.settledOverride).toBe("settled");
+
+		await handleRequest("session.abort", { sessionId: created.sessionId }, CTX);
+		await prompting.catch(() => {});
+	} finally {
+		disposeAllSessions();
+		setSessionStatePublisher(() => {});
+		setSessionProjectResolver(() => null);
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		cleanup();
+	}
 });
 
 test("starting a PR mutation reactivates a parked workspace before any network await", async () => {
@@ -1776,58 +2160,143 @@ test("todo.requestFix on a chat that isn't on disk rolls the record back and nev
 	expect(after?.sessionId).toBeUndefined();
 });
 
-test("a review send that names its chat lands every file's drafts there as one package", async () => {
-	const cleanup = await setupDefaultModelRuntime();
-	let sessions = 0;
-	setSessionManagerFactory((cwd) => {
-		sessions += 1;
-		return SessionManager.inMemory(cwd, { id: `review-send-${sessions}` });
-	});
-	try {
-		const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
-		const workspace = rows[0];
-		if (!workspace) throw new Error("expected a workspace");
-		writeFileSync(join(repo, "NOTES.md"), "notes\n");
-		const chat = (await handleRequest(
-			"session.create",
-			{ workspaceId: workspace.id },
-			CTX,
-		)) as CreateSessionResult;
-		const draft = (path: string) =>
-			addComment({
-				workspaceId: workspace.id,
-				kind: "inline",
-				anchor: {
-					path,
-					side: "worktree",
-					contentHash: "",
-					selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
-				},
-				body: `about ${path}`,
-			});
-		const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+test.each([
+	"accepted",
+	"rejected",
+	"rejected after Interrupt",
+	"remove",
+	"stop",
+	"clear",
+	"dispose",
+])(
+	"a review send that names its chat lands every file's drafts there as one package: %s",
+	async (scenario) => {
+		const cleanup = await setupDefaultModelRuntime(scenario === "accepted");
+		const events: { event: string }[] = [];
+		initializeAnalytics({
+			posthogApiKey: "phc_test",
+			additionalEnabled: true,
+			env: {},
+			fetchImpl: (async (_url: string | URL | Request, init?: RequestInit) => {
+				events.push(...JSON.parse(String(init?.body)).batch);
+				return new Response("{}", { status: 200 });
+			}) as typeof fetch,
+		});
+		handlerFaux?.setResponses([fauxAssistantMessage("accepted")]);
+		let sessions = 0;
+		setSessionManagerFactory((cwd) => {
+			sessions += 1;
+			return SessionManager.inMemory(cwd, { id: `review-send-${sessions}` });
+		});
+		try {
+			const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
+			const workspace = rows[0];
+			if (!workspace) throw new Error("expected a workspace");
+			writeFileSync(join(repo, "NOTES.md"), "notes\n");
+			const chat = (await handleRequest(
+				"session.create",
+				{ workspaceId: workspace.id },
+				CTX,
+			)) as CreateSessionResult;
+			const draft = (path: string) =>
+				addComment({
+					workspaceId: workspace.id,
+					kind: "inline",
+					anchor: {
+						path,
+						side: "worktree",
+						contentHash: "",
+						selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
+					},
+					body: `about ${path}`,
+				});
+			const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+			const staged = scenario !== "accepted" && scenario !== "rejected";
+			if (staged) await handleRequest("session.abort", { sessionId: chat.sessionId }, CTX);
 
-		const sent = (await handleRequest(
-			"review.sendBatch",
-			{ workspaceId: workspace.id, sessionId: chat.sessionId },
-			CTX,
-		)) as { sessions: { sessionId: string }[] };
+			const sent = (await handleRequest(
+				"review.sendBatch",
+				{ workspaceId: workspace.id, sessionId: chat.sessionId },
+				CTX,
+			)) as { sessions: { sessionId: string }[] };
 
-		expect(sent.sessions.map((session) => session.sessionId)).toEqual([chat.sessionId]);
-		const comments = (await getReviewSnapshot(workspace.id)).comments.filter((comment) =>
-			ids.includes(comment.id),
-		);
-		expect(comments.map((comment) => [comment.status, comment.sessionId])).toEqual([
-			["sent", chat.sessionId],
-			["sent", chat.sessionId],
-		]);
-	} finally {
-		disposeAllSessions();
-		configurePiRuntime(null);
-		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-		cleanup();
-	}
-});
+			expect(sent.sessions.map((session) => session.sessionId)).toEqual([chat.sessionId]);
+			if (scenario !== "accepted") {
+				if (staged) expect(getSessionState(chat.sessionId).queuedCount).toBe(1);
+				const sessionId = chat.sessionId;
+				const empty = { steering: [], followUp: [] };
+				if (scenario === "remove")
+					expect(
+						await handleRequest(
+							"session.removeQueued",
+							{ sessionId, kind: "followUp", index: 0 },
+							CTX,
+						),
+					).toMatchObject({ removed: null });
+				if (scenario === "stop")
+					expect(
+						await handleRequest("session.abort", { sessionId, restoreQueue: true }, CTX),
+					).toMatchObject({ restoredQueue: empty });
+				if (scenario === "clear")
+					expect(await handleRequest("session.clearQueue", { sessionId }, CTX)).toEqual(empty);
+				if (scenario === "dispose") await handleRequest("session.dispose", { sessionId }, CTX);
+				const deadline = Date.now() + 3500;
+				while (
+					Date.now() < deadline &&
+					(await getReviewSnapshot(workspace.id)).comments.some(
+						(c) => ids.includes(c.id) && c.status === "sent",
+					)
+				)
+					await Bun.sleep(10);
+				const snapshot = await getReviewSnapshot(workspace.id);
+				expect(
+					snapshot.comments.filter((c) => ids.includes(c.id)).map((c) => [c.status, c.sessionId]),
+				).toEqual([
+					["draft", undefined],
+					["draft", undefined],
+				]);
+				expect(Object.values(snapshot.review.fileSessions ?? {})).not.toContain(chat.sessionId);
+				if (staged && scenario !== "rejected after Interrupt") {
+					await shutdownAnalytics();
+					expect(events.filter((event) => event.event === "review_comment_sent")).toHaveLength(0);
+					expect(handlerFaux?.state.callCount).toBe(0);
+					return;
+				}
+				expect(getSessionState(chat.sessionId).queuedCount).toBe(0);
+				await (await getPiRuntimeGeneration()).runtime.setRuntimeApiKey("handler", "faux");
+				const model = ((await handleRequest("model.list", {}, CTX)) as WireModel[]).find(
+					(m) => m.provider === "handler",
+				);
+				if (!model) throw new Error("handler model missing");
+				await handleRequest("session.setModel", { sessionId: chat.sessionId, model }, CTX);
+				await handleRequest(
+					"review.sendBatch",
+					{ workspaceId: workspace.id, sessionId: chat.sessionId },
+					CTX,
+				);
+			}
+			const end = Date.now() + 1000;
+			while (Date.now() < end && !handlerFaux?.state.callCount) await Bun.sleep(5);
+			expect(handlerFaux?.state.callCount).toBe(1);
+			await shutdownAnalytics();
+			expect(events.filter((event) => event.event === "review_comment_sent")).toHaveLength(2);
+			const comments = (await getReviewSnapshot(workspace.id)).comments.filter((comment) =>
+				ids.includes(comment.id),
+			);
+			expect(comments.map((comment) => [comment.status, comment.sessionId])).toEqual([
+				["sent", chat.sessionId],
+				["sent", chat.sessionId],
+			]);
+		} finally {
+			await shutdownAnalytics();
+			resetAnalyticsForTests();
+			disposeAllSessions();
+			configurePiRuntime(null);
+			setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+			cleanup();
+		}
+	},
+);
 
 test("removeSettled removes a clean quiet workspace and keeps one with new work", async () => {
 	const clean = (await handleRequest(

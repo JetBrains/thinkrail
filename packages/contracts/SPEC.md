@@ -179,9 +179,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   hides their turns, the host's history indexer skips their text; both consume the index slot so jump
   anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
-  badge and glance uses) from `piProtocol` (`isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
+  badge and glance uses) + **`isSessionActivelyWorking(state)`** (activity stamping)
+  from `piProtocol`. Host and web use **`blocksWorkspaceSettle(state)`**: active work or the optional
+  v148 `settleBusy: true` for compaction or input admission. This temporary veto alone produces neither a
+  running badge nor a durable workspace activity stamp; absent means false. Background work and extension dialogs (even idle command prompts) always block
+  Settle. A running session blocks it unless the host
+  reports `needsInput.kind: "tool-response"` with `blocksTurn: true` (actually waiting and the only
+  executing tool). An announced question, a parallel wait or a `dialog` cannot prove the turn is paused.
+  `isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
   `session.getMessages` by it *and* `history` counts `messageIndex` by it, so two copies differing by a role
-  would silently shift every later jump anchor); `export *` (value) of `wsProtocol`
+  would silently shift every later jump anchor. `export *` (value) of `wsProtocol`
   (`WS_METHODS`, `WS_CHANNELS`, the typed maps, `PROTOCOL_VERSION`, `WS_MAX_FRAME_BYTES`, and
   feature-introduction versions).
 - **Allowed deps:** none at runtime. **Type-only** devDeps on `@earendil-works/pi-ai` +
@@ -525,7 +532,18 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fetching it) — the *partition* into live rows and the Settled shelf is a client selector over these facts
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
-  the response is the updated record and the `workspace.updated` push converges every client). Settling
+  the response is the updated record and the `workspace.updated` push converges every client);
+  **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
+  contract: the optional `Workspace.settledQuestions` records only host-confirmed session → run and
+  interaction identities for the current manual override. Missing identities never suppress questions.
+  `workspace.settle { id, observedUnread?, observedQuestions? }` rejects active work
+  (`blocksWorkspaceSettle`). `WorkspaceSettleObservations` snapshots each unread completion id and
+  each question's run and interaction ids by session at click time. Missing maps mean nothing observed.
+  If any current unread result or question is missing or differs, republish the unseen records and
+  return the current workspace without receipting or settling. Otherwise mark all unread results read before
+  settling. `workspace.markUnread` clears a manual `"settled"` override atomically
+  under the workspace change lock, allowing v148+ clients to settle past unread results and paused questions
+  and suppress settled-question project rollups without stranding older hosts. Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
   (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
   removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
@@ -1766,8 +1784,10 @@ session's state.
 `session.stateList` is an authoritative all-workspace snapshot of every top-level live or disk session and
 fails rather than returning an incomplete scan. `session.state` pushes a full record after the causative Pi
 event. `session.acknowledgeCompletion` compare-and-sets one exact completion id; needs-input is never
-acknowledgeable. `session.nudge` atomically no-ops for needs-input, queues during running work, and prompts
-an idle session. These coordinated methods start at `SESSION_STATE_PROTOCOL_VERSION`; older hosts simply
+acknowledgeable. `session.nudge` atomically no-ops for needs-input, queues while the agent can drain
+input, and prompts an idle session. During settlement hooks nudges and composer input remain cancellable
+in their original lanes until delivery after the hook. These coordinated methods start at
+`SESSION_STATE_PROTOCOL_VERSION`; older hosts simply
 provide no cross-workspace state.
 
 `workspace.markUnread` / `workspace.markRead` (`{ id }`, v86, **`WORKSPACE_READ_STATE_PROTOCOL_VERSION`**)
