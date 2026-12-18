@@ -1616,6 +1616,18 @@ test("extension.list reflects disabledExtensions written through settings.update
 	]);
 });
 
+test("extension.setEnabled composes independent writes against the current settings", async () => {
+	await handleRequest("settings.update", { config: { disabledExtensions: ["retired"] } }, CTX);
+	const disable = (name: string) =>
+		handleRequest("extension.setEnabled", { name, enabled: false }, CTX);
+	await Promise.all([disable("visualize"), disable("ask-user-question")]);
+	expect(getConfig().disabledExtensions).toEqual(["retired", "visualize", "ask-user-question"]);
+	await expect(disable(" ")).rejects.toThrow("extension name must be a non-blank string");
+	expect(getConfig().disabledExtensions).toEqual(["retired", "visualize", "ask-user-question"]);
+	await handleRequest("extension.setEnabled", { name: "visualize", enabled: true }, CTX);
+	expect(getConfig().disabledExtensions).toEqual(["retired", "ask-user-question"]);
+});
+
 test("extension.query refuses unknown queries and a switched-off extension with their codes", async () => {
 	await expect(
 		handleRequest("extension.query", { extension: "retired", method: "rows" }, CTX),

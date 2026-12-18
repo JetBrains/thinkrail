@@ -529,6 +529,23 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	return next;
 }
 
+export function setExtensionEnabled(name: string, enabled: boolean): AppConfig {
+	if (typeof name !== "string" || !name.trim()) {
+		throw new Error("extension name must be a non-blank string");
+	}
+	if (typeof enabled !== "boolean") {
+		throw new Error("extension enabled must be a boolean");
+	}
+	const current = getConfig();
+	const disabled = current.disabledExtensions;
+	if (enabled === !disabled.includes(name)) return current;
+	return updateConfig({
+		disabledExtensions: enabled
+			? disabled.filter((candidate) => candidate !== name)
+			: [...disabled, name],
+	});
+}
+
 export function setSubagentEnabled(name: string, enabled: boolean): AppConfig {
 	if (typeof name !== "string" || !name.trim()) {
 		throw new Error("subagent name must be a non-blank string");

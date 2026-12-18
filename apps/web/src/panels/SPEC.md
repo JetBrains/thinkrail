@@ -1832,8 +1832,8 @@ a project picker, the prompt hero, and the reused
     first, hidden when empty, each row carrying its fix button — and **All extensions**, the rest; an item is
     in exactly one.
   - **Switch and actions.** The switch of a built-in, web-only entry or installed extension is its name in
-    **`store.disabledExtensions`** (not the catalog's snapshot), written as the whole list through
-    `settings.update { disabledExtensions }` and converging on the broadcast (unknown names in the list are
+    **`store.disabledExtensions`** (not the catalog's snapshot), written per name through
+    `extension.setEnabled { name, enabled }` and converging on the broadcast (unknown names in the list are
     carried through); a web-only entry's switch applies at once (the shell unmounts the extension), which its
     own description says. A package's switch renders the host's `enabled` (closed over pi's package
     equivalence) and writes `settings.update { disabledPackages }` — on removes every key in its

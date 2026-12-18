@@ -2,7 +2,7 @@ import type { ExtensionCatalogEntry } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText, getTransport, refreshExtensionCatalog } from "@/transport";
+import { errorText, getTransport, refreshExtensionCatalog, setExtensionEnabled } from "@/transport";
 import { installedExtensionKey } from "./extensionsModel";
 
 export type InstalledExtensionAction =
@@ -28,21 +28,10 @@ export interface InstalledExtensionsController {
 	removeNow: () => void;
 }
 
-export function nextDisabledExtensions(
-	current: readonly string[],
-	name: string,
-	enabled: boolean,
-): string[] {
-	const without = current.filter((candidate) => candidate !== name);
-	return enabled ? without : [...without, name];
-}
-
 export function useInstalledExtensions({
 	enabled,
-	disabledExtensions,
 }: {
 	enabled: boolean;
-	disabledExtensions: readonly string[];
 }): InstalledExtensionsController {
 	const t = useT();
 	const [updates, setUpdates] = useState<ReadonlySet<string>>(new Set());
@@ -153,16 +142,7 @@ export function useInstalledExtensions({
 			case "toggle":
 				void run(
 					[action.entry],
-					() =>
-						getTransport().request("settings.update", {
-							config: {
-								disabledExtensions: nextDisabledExtensions(
-									disabledExtensions,
-									action.entry.name,
-									action.enabled,
-								),
-							},
-						}),
+					() => setExtensionEnabled(action.entry.name, action.enabled),
 					"settings.extensions.changeFailed",
 				);
 				return;
