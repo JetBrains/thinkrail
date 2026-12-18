@@ -30,7 +30,8 @@ contracts spec pins `state` to `WORKSPACE_SETTLE_PROTOCOL_VERSION` and the host 
 
 It also answers the prompts' pull-request completion (`pr.list` / `pr.sizes` / `pr.authors` / `pr.get`, v133,
 `pullRequests.ts`): pages of a project's open GitHub pull requests for a filter, their diff stats, and
-one pull request by number in any state, as `PullRequestSummary` rows. Not keyed by a branch.
+one pull request by number in any state, as `PullRequestSummary` rows; and the composer's `#` references
+(`pr.references`, v149): the repository's issues and pull requests in any state. Not keyed by a branch.
 
 - **The repository is the first GitHub remote in `gh`'s own order** (`upstream`, `github`, `origin`,
   then the rest) and every call names it (`repo:<slug>`, `--repo <slug>`, `owner`/`name` variables) so
@@ -63,10 +64,20 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   time, or the `THINKRAIL_GH_OFFLINE` seam,
   where the probe reports `null` by design) is `failed`, which the completion offers to retry.
   `pr.sizes` leaves out what it could not read, and `pr.authors` answers an empty page; `pr.get` degrades every failure to `null`.
+- **`pr.references` (v149) answers the composer's `#`** with issues and pull requests in any state — one
+  `gh api graphql` call: `search(type: ISSUE, first: 20)` over `repo:<slug> sort:updated-desc`, plus the
+  typed words with `in:title` (the same words-only sanitizer); a digits query adds
+  `repository.issueOrPullRequest(number:)` to the same call (its `$owner`/`$name` are declared only then —
+  GraphQL rejects unused variables), leads with that row and keeps the recent rows whose number starts with
+  the digits. An unknown number makes `gh` exit 1 while still printing the data with a `NOT_FOUND` error, so
+  an answer whose only errors are `NOT_FOUND` is used; any other error is a failure, named as a page's is. A
+  row is kept only when its URL is exactly `https://github.com/<slug>/(issues|pull)/<number>`; a draft PR
+  carries `draft`, an issue closed as `NOT_PLANNED` carries `notPlanned`. Successes are kept 60 s per
+  (worktree, search, digits), like pages.
 
 ## Boundary
 
-- **Owns:** remote-host detection and the bounded, asynchronous CLI lookup of a branch's review, returning an `OpenBranchReview` or `null`, plus the short-lived memory of successful lookup answers; and the uncached listing and lookup of a project's GitHub pull requests (`PullRequestList` / `PullRequestSummary`).
+- **Owns:** remote-host detection and the bounded, asynchronous CLI lookup of a branch's review, returning an `OpenBranchReview` or `null`, plus the short-lived memory of successful lookup answers; and the listing and lookup of a project's GitHub pull requests (`PullRequestPage` / `PullRequestSummary`) and issue/pull-request references (`ReferencePage`).
 - **Remote-host detection is asynchronous too.** Its `git config` / `git remote` reads run through
   `gitAsync` under `LOOKUP_TIMEOUT_MS`, never a synchronous spawn: the host's settled-lifecycle pass runs
   this lookup for every candidate row every five minutes, and the synchronous reads blocked the whole host
@@ -93,7 +104,7 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   them out without failing the lookup.
 - **Public surface:** `listPullRequests(cwd, { filter, query?, cursor? })` / `pullRequestSizes(cwd, numbers)` /
   `listPullRequestAuthors(cwd, cursor?)` /
-  `getPullRequest(cwd, number)` (above);
+  `getPullRequest(cwd, number)` / `searchReferences(cwd, query?)` (above);
   `findBranchReviewOutcome(cwd, branch, { fresh? })` → `{ value, reliable }` — `reliable`
   is the cacheable bit surfaced, so a host that *persists* the answer can tell "the provider says there is
   no review" from "the provider did not answer" and keep its last-known snapshot through a `gh` outage;

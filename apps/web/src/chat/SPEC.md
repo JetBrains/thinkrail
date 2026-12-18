@@ -1596,8 +1596,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the menus are ours (below).
   - **String boundary.** The store draft and the wire stay one string. `Composer` keeps the library's
     segments locally; `segmentsSource` sends a file chip as `@` + its full path (the library's
-    `segmentsToPlainText` would send the shown basename), a command chip as `/name`, a pull-request chip as
-    its URL, a paste chip as its full text, and text verbatim — except that in Rich a `•` the library drew
+    `segmentsToPlainText` would send the shown basename), a command chip as `/name`, an issue or pull-request
+    chip as its URL, a paste chip as its full text, and text verbatim — except that in Rich a `•` the library drew
     at the start of a line or of a text segment (its normalizer reads both as line starts) goes out as `-`;
     the sent text is **not trimmed**. A draft string that arrives from outside (recall, template, extension edit, remount)
     becomes plain text, so a chip comes back as its literal source — keeping chips across remounts would need
@@ -1620,15 +1620,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (chips masked). **`@`** lists `ChatView.searchMentions` (`mentionLookup` + `fs.readDir`, 120 ms
     debounce) in `mention-menu`; a file becomes a basename chip, a folder inserts `@dir/` text and drills
     in. **`#`** (bare after whitespace inside a line; at a line start it needs one more character, so a
-    heading never opens it) reuses `PullRequestCompletionMenu`
-    through `ChatView`'s `usePullRequestCompletion` (fed by the slash argument or this query) and stays
-    closed while the listing is unavailable (no GitHub remote, signed-out `gh`), so `#` is plain text there;
-    a pick is a chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
+    heading never opens it) refers to an issue or pull request of the project's GitHub repository in any state
+    (user-settled 2026-12): `ChatView`'s `useReferenceSearch` asks `pr.references` (v149, 150 ms debounce) —
+    bare `#` lists the 20 most recently updated, `#words` searches titles, `#123` leads with that number then
+    recent ones starting with it — and `ReferenceMenu` lists *state icon · #N · title* (no filters: those
+    choose a PR to review, `/skill:reviewing-a-pr` keeps them). **The menu opens on the answer, never on the
+    request**: nothing shows before the first answer, an empty answer or a project without GitHub shows
+    nothing (`#` stays text), the previous answer's rows that still match the typed text (number prefix,
+    title words) stay while the next loads — so a quick Enter never picks a row the text no longer names —
+    and a signed-out or missing `gh` shows one hint row, a failure one Retry row — a menu that mounted while
+    loading and unmounted on an empty or unavailable answer flashed open and shut. ↑/↓, Enter or Tab picks, Esc dismisses; a pick is a
+    chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
     Workspace); a picked regular command becomes a chip, a template still replaces the draft and `/model`
     still opens the picker. In Raw every pick inserts text. Results are kept with the query they answer,
     so a pick never comes from a stale list, and Esc/Ctrl+R dismiss only the token they were pressed on
     (trigger, start, query). **Chip click:** a file chip reopens `@` and replaces itself; ⌘/Ctrl+click
-    opens the file (`onOpenFile`) or a pull request's link.
+    opens the file (`onOpenFile`) or an issue's or pull request's link.
   - **Keys.** The library calls the consumer `onKeyDown` first and skips its own handling when it is
     `preventDefault`ed; `Composer`'s key order is unchanged and its menus own ↑/↓/Enter/Tab/Esc while
     open. Enter sends even on a list line (user-settled 2026-12); Shift+Enter inserts a newline and
@@ -2672,7 +2679,8 @@ Unknown custom messages retain their existing behavior.
   store-free `projectTrust.ts`), **`pullRequestCompletion.ts`** (`usePullRequestCompletion`: the pages,
   sizes, lookups and remembered filter behind a `/<command> <argument>` that takes a pull request — used by
   `ChatView` and `panels`' New Workspace prompt; its pure parsing lives in the store-free
-  `pullRequestArguments.ts`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
+  `pullRequestArguments.ts`), **`referenceSearch.ts`** (`useReferenceSearch`: the composer's `#` answers
+  from `pr.references`, behind the presentational `ReferenceMenu.tsx`), `TemplateEditorDialog.tsx`, **`RepeatHintSlot.tsx`** + **`useRepeatHint.ts`** +
   **`SkillEditorDialog.tsx`** / **`RuleEditorDialog.tsx`** (the repeat hint and its saves — see *Repeat hint*;
   `ChatView` and `panels`' New Workspace prompt mount the slot),
   `SubagentTranscriptPane.tsx`, **`ResourceTab.tsx`** + **`resourceTabs.ts`** (*Resource tabs*),

@@ -727,8 +727,11 @@ receive-pack from a local bare repo, so pushes, fetches, and remote-branch delet
 local path and never find a PR. The lane's fake **`gh`** (`fixtures/fakeGh.ts`, launched by a generated
 fake-bin shim under the runner's bun, since the host PATH has none) answers `pr list|view` and `repo view`
 from a test-written scenario file, applies `pr ready|merge|reopen` to it, and logs every argv so a spec
-asserts the exact mutations. `api graphql` answers the pull-request completion's two queries from the
-same scenario: a `search(...)` honours `is:open`, `review-requested:@me`, `author:@me` (the scenario's
+asserts the exact mutations. `api graphql` answers the pull-request completion's two queries, and the
+composer's `#` references, from the same scenario. A query that asks `__typename` is a reference search:
+the scenario's PRs and `issues` (number, title, state, `stateReason`, `updatedAt`) in any state, title
+words, newest first; with `issueOrPullRequest(number: N)` it adds that row, or prints the answer with a
+`NOT_FOUND` error and exits 1, as `gh` does for an unknown number. Otherwise: a `search(...)` honours `is:open`, `review-requested:@me`, `author:@me` (the scenario's
 `viewer`, default `me`), `author:<login>`, `draft:false` and title words, sorted by `updatedAt`, paged by
 the query's `first:` with the offset as cursor; aliased `p<N>: pullRequest(...)` fields return sizes. `pr
 view <n>` answers in any state; rows carry `title`, `author` (a login, projected as `{ login }`), size and
@@ -1097,7 +1100,8 @@ These four specs, `settings-keyboard.spec.ts` (Settings' tab stops and its Esc h
 reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's section headers) and
 `keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
 run in a **`webkit` Playwright project**, as does `composer-prompt-area.spec.ts` (the contenteditable chat
-composer: chips and menus, the Rich / Raw view, paste, whitespace, IME Enter, undo, Expand field and
+composer: chips and menus — `#` issues and PRs in any state, a `MutationObserver` proving its menu never mounts
+for an empty or no-GitHub answer — the Rich / Raw view, paste, whitespace, IME Enter, undo, Expand field and
 Highlight API slots, code and links; it reads the draft through `fixtures/composer.ts` — the helpers every chat-input assertion uses instead
 of textarea APIs, including `composerHighlights` for the slot and tint ranges): the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
