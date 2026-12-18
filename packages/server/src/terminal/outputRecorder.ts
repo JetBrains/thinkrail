@@ -15,7 +15,20 @@ const ESC = "\u001b";
 
 const PRIVATE_MODE_RE = new RegExp(`${ESC}\\[\\?([0-9;]+)([hl])`, "g");
 
-const PARTIAL_MODE_RE = new RegExp(`${ESC}(?:\\[\\??[0-9;]{0,16})?$`);
+const PARTIAL_MODE_RE = new RegExp(`${ESC}(?:\\[(?:\\?[0-9;]*)?)?$`);
+
+function modeCarry(partial: string): string {
+	if (partial.length <= 64) return partial;
+	const params = partial.slice(3).split(";");
+	const tail = params.pop() ?? "";
+	const modes = new Set<number>();
+	for (const raw of params) {
+		const mode = Number(raw);
+		if (ALT_BUFFER_MODES.has(mode) || TRACKED_MODES.has(mode)) modes.add(mode);
+	}
+	const unfinished = tail.replace(/^0+/, "").slice(0, 5) || "0";
+	return `${ESC}[?${[...modes, unfinished].join(";")}`;
+}
 
 export interface OutputRecorder {
 	push(chunk: string): void;
@@ -78,13 +91,9 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 			const text = carry + chunk;
 			carry = "";
 			const partial = PARTIAL_MODE_RE.exec(text);
-			if (partial && partial.index > 0) {
-				carry = text.slice(partial.index);
-				consume(text.slice(0, partial.index));
-				return;
-			}
-			if (partial && partial.index === 0) {
-				carry = text;
+			if (partial) {
+				carry = modeCarry(partial[0]);
+				if (partial.index > 0) consume(text.slice(0, partial.index));
 				return;
 			}
 			consume(text);

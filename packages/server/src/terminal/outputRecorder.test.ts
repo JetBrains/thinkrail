@@ -104,6 +104,31 @@ describe("outputRecorder", () => {
 			expect(text).not.toContain("VIM SCREEN");
 		});
 
+		test("combined entry and exit work at every read boundary", () => {
+			const modes = `${ESC}[?1049;1000;1006;2004`;
+			const stream = `before${modes}hhidden${modes}lafter`;
+			for (let i = 1; i < stream.length; i++) {
+				const recorder = createOutputRecorder();
+				recorder.push(stream.slice(0, i));
+				recorder.push(stream.slice(i));
+				expect(recorder.snapshot()).toBe(`${ESC}[0m${ESC}[?2004lbeforeafter`);
+			}
+		});
+
+		test("long unfinished mode lists retain the switch and partial parameter", () => {
+			const recorder = createOutputRecorder();
+			recorder.push(`${ESC}[?1049;${"1000;".repeat(1000)}20`);
+			recorder.push(`04hhidden${ESC}[?1049lplain`);
+			expect(recorder.snapshot()).toBe(`${ESC}[0m${ESC}[?2004hplain`);
+		});
+
+		test("a long list of ignored modes ending at a separator never enters the body", () => {
+			const recorder = createOutputRecorder();
+			recorder.push(`${ESC}[?${"1000;".repeat(100)}`);
+			recorder.push("hplain");
+			expect(recorder.snapshot()).toBe(`${ESC}[0mplain`);
+		});
+
 		test("enter and exit inside one read keep both sides of it", () => {
 			const recorder = createOutputRecorder();
 			recorder.push(`head ${ALT_ON}HIDDEN${ALT_OFF} tail\r\n`);
