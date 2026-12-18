@@ -35,6 +35,7 @@ import type {
 	SlashCommandInfo,
 	SpecGraphNode,
 	SpeechStatus,
+	SubagentAccess,
 	SystemThemePair,
 	TerminalTabInfo,
 	TerminalWindowsShell,
@@ -70,6 +71,7 @@ import {
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
@@ -1346,6 +1348,7 @@ interface AppState {
 	subagentsEnabled: boolean;
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
+	subagentAccess: SubagentAccess;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
 	settledRemovalDays: number | null;
@@ -1842,6 +1845,9 @@ function configPatch(config: AppConfig) {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		subagentAccess: isSubagentAccess(config.subagentAccess)
+			? config.subagentAccess
+			: DEFAULT_CONFIG.subagentAccess,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -2900,6 +2906,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentsEnabled: DEFAULT_CONFIG.subagentsEnabled,
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
+	subagentAccess: DEFAULT_CONFIG.subagentAccess,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,
 	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,

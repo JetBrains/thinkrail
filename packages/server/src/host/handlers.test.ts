@@ -2104,6 +2104,38 @@ test("workspace.setSubagentMaxConcurrent persists a limit and null restores the 
 	).rejects.toThrow("Subagent limit must be a whole number from 1 to 16");
 });
 
+test("workspace.setSubagentCeiling merges a patch, null clears a field, and invalid values reject", async () => {
+	const created = (await handleRequest("workspace.create", { projectId: "p1" }, CTX)) as Workspace;
+	const raised = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { access: "read-only", maxDepth: 4 } },
+		CTX,
+	)) as Workspace;
+	expect(raised.subagentCeilingOverride).toEqual({ access: "read-only", maxDepth: 4 });
+	const merged = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { access: null, treeTurns: false } },
+		CTX,
+	)) as Workspace;
+	expect(merged.subagentCeilingOverride).toEqual({ maxDepth: 4, treeTurns: false });
+	const cleared = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { maxDepth: null, treeTurns: null } },
+		CTX,
+	)) as Workspace;
+	expect(cleared.subagentCeilingOverride).toBeUndefined();
+	await expect(
+		handleRequest(
+			"workspace.setSubagentCeiling",
+			{ id: created.id, patch: { access: "isolated" } },
+			CTX,
+		),
+	).rejects.toThrow("Invalid subagent ceiling value for access");
+	await expect(
+		handleRequest("workspace.setSubagentCeiling", { id: created.id, patch: { depth: 2 } }, CTX),
+	).rejects.toThrow("Unknown subagent ceiling field: depth");
+});
+
 test("workspace.watchReady waits for startup once, then reports an already-ready watcher", async () => {
 	const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
 	const workspace = rows[0];
@@ -2932,6 +2964,10 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 		source: "personal",
 		model: "provider/pinned",
 		thinking: "high",
+		relation: "worker",
+		access: "edit",
+		spawnDepth: 0,
+		backgroundCommands: false,
 	};
 	expect(await list()).toContainEqual(personal);
 	expect((await list({ cwd: repo })).some((entry) => entry.source === "project")).toBe(false);
@@ -2956,7 +2992,17 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 	for (const entry of trusted) {
 		expect(
 			Object.keys(entry).every((key) =>
-				["name", "description", "source", "model", "thinking"].includes(key),
+				[
+					"name",
+					"description",
+					"source",
+					"model",
+					"thinking",
+					"relation",
+					"access",
+					"spawnDepth",
+					"backgroundCommands",
+				].includes(key),
 			),
 		).toBe(true);
 	}

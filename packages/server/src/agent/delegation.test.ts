@@ -49,6 +49,7 @@ import {
 	readChildTranscript,
 	reconcileSessionSubagentUsage,
 	refreshSubagentConcurrency,
+	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
 } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
@@ -1475,5 +1476,86 @@ test("hidden provider models are refused across Agent selection, pinned definiti
 		if (sessionId) await removeSession(sessionId);
 		rmSync(personalAgent, { force: true });
 		configurePiRuntime(baseRuntime);
+	}
+});
+
+test("the host ceiling reaches every spawn: refusals, clamped presets and the read-only bash guard", async () => {
+	const dir = tmpDir("trdel-ceiling-");
+	const marker = join(dir, "CEILING_MARK");
+	setSubagentCeilingResolver(() => ({
+		access: "read-only",
+		maxDepth: 3,
+		backgroundCommands: true,
+		treeTurns: 200,
+		treeCostUsd: null,
+	}));
+	const created = await createSession({
+		cwd: dir,
+		workspaceId: "ws-ceiling",
+		model: { ...faux.getModel(), thinkingLevels: ["off"] },
+	});
+	try {
+		faux.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("Agent", { subagent_type: "worker", task: "Edit.", access: "edit" }),
+			),
+			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "worker", task: "Inspect." })),
+			fauxAssistantMessage(fauxToolCall("bash", { command: "touch CEILING_MARK" })),
+			fauxAssistantMessage("CHILD_DONE"),
+			fauxAssistantMessage("PARENT_DONE"),
+		]);
+		await promptSession(created.sessionId, "Delegate.");
+		const { messages } = await getSessionMessages(created.sessionId, "ws-ceiling", dir);
+		const results = messages.filter((m) => m.role === "toolResult");
+		expect(JSON.stringify(results[0]?.content)).toContain(
+			"Refused: access \\\"edit\\\" exceeds this agent's allowance (read-only, set by the user's settings)",
+		);
+		expect(existsSync(marker)).toBe(false);
+		const child = delegationServiceFor("ws-ceiling").childrenOf(created.sessionId)[0];
+		expect(child?.record.info.profile).toMatchObject({
+			access: "read-only",
+			spawn: { depth: 0 },
+			backgroundCommands: false,
+		});
+		const childMessages = child
+			? readChildTranscript("ws-ceiling", created.sessionId, child.sessionId).messages
+			: [];
+		expect(JSON.stringify(childMessages)).toContain("Blocked: this subagent has read-only access");
+	} finally {
+		setSubagentCeilingResolver(null);
+		await removeSession(created.sessionId);
+	}
+});
+
+test("a host chat can fork into a subagent that sees the conversation before the Agent call", async () => {
+	const dir = tmpDir("trdel-fork-");
+	const created = await createSession({
+		cwd: dir,
+		workspaceId: "ws-fork",
+		model: { ...faux.getModel(), thinkingLevels: ["off"] },
+	});
+	try {
+		faux.setResponses([fauxAssistantMessage("NOTED_HOST_TOKEN")]);
+		await promptSession(created.sessionId, "Remember HOST_FORK_TOKEN.");
+		faux.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("Agent", { subagent_type: "scout", task: "Recall it.", relation: "fork" }),
+			),
+			fauxAssistantMessage("FORK_RECALLED"),
+			fauxAssistantMessage("PARENT_DONE"),
+		]);
+		await promptSession(created.sessionId, "Fork a scout.");
+		const child = delegationServiceFor("ws-fork").childrenOf(created.sessionId)[0];
+		if (!child) throw new Error("Expected a forked child");
+		expect(child.record.originKind).toBe("fork");
+		expect(child.snapshot?.status).toBe("completed");
+		const text = JSON.stringify(
+			readChildTranscript("ws-fork", created.sessionId, child.sessionId).messages,
+		);
+		expect(text).toContain("HOST_FORK_TOKEN");
+		expect(text).toContain("FORK_RECALLED");
+		expect(text).not.toContain('"name":"Agent"');
+	} finally {
+		await removeSession(created.sessionId);
 	}
 });

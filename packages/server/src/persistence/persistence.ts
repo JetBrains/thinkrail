@@ -30,7 +30,13 @@ import {
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isTerminalWindowsShell,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
@@ -794,6 +800,28 @@ export function loadConfig(): AppConfig {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(value.subagentMaxConcurrent)
 			? value.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		subagentAccess: isSubagentAccess(value.subagentAccess)
+			? value.subagentAccess
+			: DEFAULT_CONFIG.subagentAccess,
+		subagentMaxDepth: isSubagentDepth(value.subagentMaxDepth)
+			? value.subagentMaxDepth
+			: DEFAULT_CONFIG.subagentMaxDepth,
+		subagentBackgroundCommands:
+			typeof value.subagentBackgroundCommands === "boolean"
+				? value.subagentBackgroundCommands
+				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentTreeTurns: isSubagentTreeTurns(value.subagentTreeTurns)
+			? value.subagentTreeTurns
+			: DEFAULT_CONFIG.subagentTreeTurns,
+		subagentTreeTurnsMax: isSubagentTreeTurnsMax(value.subagentTreeTurnsMax)
+			? value.subagentTreeTurnsMax
+			: DEFAULT_CONFIG.subagentTreeTurnsMax,
+		subagentTreeCostUsd: isSubagentTreeCostUsd(value.subagentTreeCostUsd)
+			? value.subagentTreeCostUsd
+			: DEFAULT_CONFIG.subagentTreeCostUsd,
+		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(value.subagentHostMaxConcurrent)
+			? value.subagentHostMaxConcurrent
+			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
 		jbcentralQuotaEnabled:
 			typeof value.jbcentralQuotaEnabled === "boolean"
 				? value.jbcentralQuotaEnabled

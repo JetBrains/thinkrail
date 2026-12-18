@@ -28,6 +28,7 @@ export {
 	readChildTranscript,
 	refreshSubagentConcurrency,
 	runReviewSubagent,
+	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
 	trashWorkspaceDelegation,
 } from "./delegation";

@@ -72,6 +72,7 @@ export {
 	setWorkspacePublisher,
 	setWorkspaceReview,
 	setWorkspaceSkillOverride,
+	setWorkspaceSubagentCeiling,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	setWorktreeDirectoryResolver,

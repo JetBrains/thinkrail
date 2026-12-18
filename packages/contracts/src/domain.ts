@@ -136,6 +136,36 @@ export interface DiffStats {
 
 export type SubagentOverride = "on" | "off";
 
+/** The most a subagent may do to files: `read-only` < `edit`. */
+export type SubagentAccess = "read-only" | "edit";
+
+export type SubagentRelation = "worker" | "fork";
+
+/** A workspace's values over the global subagent ceiling; an absent field follows global, and it may be higher. */
+export interface SubagentCeilingOverride {
+	access?: SubagentAccess;
+	maxDepth?: number;
+	backgroundCommands?: boolean;
+	/** `false` = no tree turn budget in this workspace. */
+	treeTurns?: number | false;
+	/** `false` = no tree dollar budget in this workspace. */
+	treeCostUsd?: number | false;
+}
+
+/** The ceiling in force for a workspace: its override over the global settings, field by field. */
+export interface SubagentCeiling {
+	access: SubagentAccess;
+	maxDepth: number;
+	backgroundCommands: boolean;
+	treeTurns: number | null;
+	treeCostUsd: number | null;
+}
+
+/** `workspace.setSubagentCeiling` patch: a value sets that field, `null` clears it back to global. */
+export type SubagentCeilingPatch = {
+	[K in keyof SubagentCeilingOverride]?: Exclude<SubagentCeilingOverride[K], undefined> | null;
+};
+
 /** `"settled"` = the user parked the workspace on the shelf; `"active"` = the user pinned it live. */
 export type SettledOverride = "settled" | "active";
 
@@ -160,6 +190,7 @@ export interface Workspace {
 	subagentsOverride?: SubagentOverride;
 	/** Per-chat concurrent-subagent limit for this workspace; absent = the global `subagentMaxConcurrent`. */
 	subagentMaxConcurrentOverride?: number;
+	subagentCeilingOverride?: SubagentCeilingOverride;
 	/** Newest real activity (chat/agent turn, terminal input, HEAD move) in ms; viewing never counts. */
 	lastActiveAt?: number;
 	settledOverride?: SettledOverride;
@@ -1657,6 +1688,11 @@ export interface SubagentCatalogEntry {
 	source: "builtin" | "personal" | "project";
 	model?: string;
 	thinking?: ThinkingLevel;
+	/** v149: the definition's defaults, before the ceiling lowers them; absent from an older host. */
+	relation?: SubagentRelation;
+	access?: SubagentAccess;
+	spawnDepth?: number;
+	backgroundCommands?: boolean;
 }
 
 export interface AppConfig extends ThemePreference {
@@ -1696,6 +1732,19 @@ export interface AppConfig extends ThemePreference {
 	subagentsEnabled: boolean;
 	/** How many subagents one chat may run at once; more spawns queue FIFO. */
 	subagentMaxConcurrent: number;
+	/** The most any subagent may do to files; a call asking for more is refused. */
+	subagentAccess: SubagentAccess;
+	/** Levels of subagents below a chat (1 = children only). */
+	subagentMaxDepth: number;
+	subagentBackgroundCommands: boolean;
+	/** Turns one user request may spend across its subagent tree; `null` = no limit. */
+	subagentTreeTurns: number | null;
+	/** The most a parent may raise a tree's turn budget to. */
+	subagentTreeTurnsMax: number;
+	/** Dollars one user request may spend across its subagent tree; `null` = no limit. */
+	subagentTreeCostUsd: number | null;
+	/** Subagents running at once across the whole host. */
+	subagentHostMaxConcurrent: number;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	/** Which shell new workspace terminals start on Windows; ignored on other platforms. */
@@ -2200,6 +2249,79 @@ export function isSubagentMaxConcurrent(value: unknown): value is number {
 	);
 }
 
+export const SUBAGENT_ACCESS_LEVELS = [
+	"read-only",
+	"edit",
+] as const satisfies readonly SubagentAccess[];
+
+export function isSubagentAccess(value: unknown): value is SubagentAccess {
+	return SUBAGENT_ACCESS_LEVELS.some((level) => level === value);
+}
+
+function isWholeIn(value: unknown, range: { min: number; max: number }): value is number {
+	return (
+		typeof value === "number" && Number.isInteger(value) && value >= range.min && value <= range.max
+	);
+}
+
+export const SUBAGENT_DEPTH = { min: 1, max: 4, default: 2 } as const;
+
+export function isSubagentDepth(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_DEPTH);
+}
+
+export const SUBAGENT_TREE_TURNS = { min: 1, max: 10_000, default: 200, maxDefault: 600 } as const;
+
+export function isSubagentTreeTurns(value: unknown): value is number | null {
+	return value === null || isWholeIn(value, SUBAGENT_TREE_TURNS);
+}
+
+export function isSubagentTreeTurnsMax(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_TREE_TURNS);
+}
+
+export const SUBAGENT_TREE_COST_USD = { min: 0.01, max: 10_000 } as const;
+
+export function isSubagentTreeCostUsd(value: unknown): value is number | null {
+	return (
+		value === null ||
+		(typeof value === "number" &&
+			Number.isFinite(value) &&
+			value >= SUBAGENT_TREE_COST_USD.min &&
+			value <= SUBAGENT_TREE_COST_USD.max)
+	);
+}
+
+export const SUBAGENT_HOST_MAX_CONCURRENT = { min: 1, max: 64, default: 16 } as const;
+
+export function isSubagentHostMaxConcurrent(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_HOST_MAX_CONCURRENT);
+}
+
+const SUBAGENT_CEILING_FIELDS = {
+	access: isSubagentAccess,
+	maxDepth: isSubagentDepth,
+	backgroundCommands: (value: unknown) => typeof value === "boolean",
+	treeTurns: (value: unknown) => value === false || isSubagentTreeTurnsMax(value),
+	treeCostUsd: (value: unknown) => value === false || isSubagentTreeCostUsd(value),
+} satisfies { [K in keyof Required<SubagentCeilingOverride>]: (value: unknown) => boolean };
+
+export const SUBAGENT_CEILING_OVERRIDE_KEYS = [
+	"access",
+	"maxDepth",
+	"backgroundCommands",
+	"treeTurns",
+	"treeCostUsd",
+] as const satisfies readonly (keyof SubagentCeilingOverride)[];
+
+/** Whether `value` may be stored in that workspace ceiling field; `null` never can (it clears). */
+export function isSubagentCeilingValue<K extends keyof SubagentCeilingOverride>(
+	key: K,
+	value: unknown,
+): value is Exclude<SubagentCeilingOverride[K], undefined> {
+	return value !== null && SUBAGENT_CEILING_FIELDS[key](value);
+}
+
 export const JBCENTRAL_QUOTA_REFRESH_SECONDS = { min: 1, max: 3600, default: 30 } as const;
 
 export function isJbcentralQuotaRefreshSeconds(value: unknown): value is number {
@@ -2234,6 +2356,13 @@ export const DEFAULT_CONFIG: AppConfig = {
 	agentReviewEnabled: false,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: SUBAGENT_MAX_CONCURRENT.default,
+	subagentAccess: "edit",
+	subagentMaxDepth: SUBAGENT_DEPTH.default,
+	subagentBackgroundCommands: true,
+	subagentTreeTurns: SUBAGENT_TREE_TURNS.default,
+	subagentTreeTurnsMax: SUBAGENT_TREE_TURNS.maxDefault,
+	subagentTreeCostUsd: null,
+	subagentHostMaxConcurrent: SUBAGENT_HOST_MAX_CONCURRENT.default,
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,

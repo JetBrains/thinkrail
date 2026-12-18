@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import {
+	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+	type SubagentAccess,
+	type SubagentCeilingOverride,
 	type SubagentOverride,
 	type Workspace,
 } from "@thinkrail/contracts";
@@ -12,6 +15,7 @@ import { SubagentSettings } from "./SubagentSettings";
 function workspace(
 	subagentsOverride?: SubagentOverride,
 	subagentMaxConcurrentOverride?: number,
+	subagentCeilingOverride?: SubagentCeilingOverride,
 ): Workspace {
 	return {
 		id: "ws1",
@@ -22,6 +26,7 @@ function workspace(
 		baseBranch: "main",
 		...(subagentsOverride ? { subagentsOverride } : {}),
 		...(subagentMaxConcurrentOverride === undefined ? {} : { subagentMaxConcurrentOverride }),
+		...(subagentCeilingOverride ? { subagentCeilingOverride } : {}),
 	};
 }
 
@@ -29,11 +34,13 @@ function render({
 	protocolVersion = SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	globalEnabled = true,
 	globalLimit = 4,
+	globalAccess = "edit",
 	activeWorkspace,
 }: {
 	protocolVersion?: number;
 	globalEnabled?: boolean;
 	globalLimit?: number;
+	globalAccess?: SubagentAccess;
 	activeWorkspace?: Workspace;
 } = {}): string {
 	return renderToStaticMarkup(
@@ -42,11 +49,14 @@ function render({
 				protocolVersion={protocolVersion}
 				globalEnabled={globalEnabled}
 				globalLimit={globalLimit}
+				globalAccess={globalAccess}
 				workspace={activeWorkspace ?? null}
 				onGlobalEnabledChange={() => {}}
 				onWorkspaceEnabledChange={() => {}}
 				onGlobalLimitChange={() => undefined}
 				onWorkspaceLimitChange={() => {}}
+				onGlobalAccessChange={() => {}}
+				onWorkspaceAccessChange={() => {}}
 			/>
 		</TooltipProvider>,
 	);
@@ -96,21 +106,26 @@ test("global rows show Changed and Reset only away from the default", () => {
 	const changed = renderToStaticMarkup(
 		<TooltipProvider>
 			<SubagentSettings
-				protocolVersion={SUBAGENT_CONCURRENCY_PROTOCOL_VERSION}
+				protocolVersion={SUBAGENT_CAPABILITIES_PROTOCOL_VERSION}
 				globalEnabled={false}
 				globalLimit={6}
+				globalAccess="read-only"
 				workspace={null}
 				globalEnabledReset={reset}
 				globalLimitReset={reset}
+				globalAccessReset={reset}
 				onGlobalEnabledChange={() => {}}
 				onWorkspaceEnabledChange={() => {}}
 				onGlobalLimitChange={() => undefined}
 				onWorkspaceLimitChange={() => {}}
+				onGlobalAccessChange={() => {}}
+				onWorkspaceAccessChange={() => {}}
 			/>
 		</TooltipProvider>,
 	);
 	expect(changed).toContain('data-testid="settings-reset-subagents-allow"');
 	expect(changed).toContain('data-testid="settings-reset-subagents-per-chat"');
+	expect(changed).toContain('data-testid="settings-reset-subagents-access"');
 	expect(render()).not.toContain("settings-reset-");
 });
 
@@ -152,4 +167,56 @@ test("a workspace forced off disables its limit even when the global setting is 
 	expect(element(markup, "subagent-limit-workspace-input")).toContain('disabled=""');
 	expect(markup).toContain("Subagents are off in this workspace.");
 	expect(element(markup, "subagent-limit-global-input")).not.toContain('disabled=""');
+});
+
+test("hosts older than the capabilities protocol get no Access rows", () => {
+	const markup = render({ activeWorkspace: workspace() });
+	expect(markup).not.toContain("subagents-access-global");
+	expect(markup).not.toContain("subagents-workspace-access");
+});
+
+test("the global Access row selects the ceiling and describes what it allows", () => {
+	const edit = render({ protocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION });
+	expect(edit).toContain('data-setting-id="subagents-access"');
+	expect(element(edit, "subagents-access-global")).toContain('role="listbox"');
+	expect(element(edit, "subagents-access-global-edit")).toContain('aria-selected="true"');
+	expect(element(edit, "subagents-access-global-read-only")).toContain('aria-selected="false"');
+	expect(edit).toContain("Subagents may change files when their type or the request asks for it.");
+	const readOnly = render({
+		protocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
+		globalAccess: "read-only",
+	});
+	expect(element(readOnly, "subagents-access-global-read-only")).toContain('aria-selected="true"');
+	expect(readOnly).toContain("A request to change files is refused.");
+});
+
+test("the workspace Access row follows global until overridden, and may allow more than global", () => {
+	const following = render({
+		protocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
+		globalAccess: "read-only",
+		activeWorkspace: workspace(),
+	});
+	expect(element(following, "subagents-workspace-access-global")).toContain('aria-selected="true"');
+	expect(following).toContain("Follows the global setting, now Read-only, until you choose here.");
+	expect(element(following, "subagents-workspace-access-row")).not.toContain("data-changed");
+	expect(following).not.toContain('data-testid="settings-reset-subagents-workspace-access"');
+
+	const raised = render({
+		protocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
+		globalAccess: "read-only",
+		activeWorkspace: workspace(undefined, undefined, { access: "edit" }),
+	});
+	expect(element(raised, "subagents-workspace-access-edit")).toContain('aria-selected="true"');
+	expect(element(raised, "subagents-workspace-access-row")).toContain('data-changed="true"');
+	expect(raised).toContain('data-testid="settings-reset-subagents-workspace-access"');
+	expect(raised).toContain("Overrides the global setting here, even when it allows more.");
+});
+
+test("a workspace with subagents off disables its Access row", () => {
+	const markup = render({
+		protocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
+		activeWorkspace: workspace("off"),
+	});
+	expect(element(markup, "subagents-workspace-access-edit")).toContain('disabled=""');
+	expect(element(markup, "subagents-access-global-edit")).not.toContain('disabled=""');
 });

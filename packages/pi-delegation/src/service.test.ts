@@ -384,6 +384,20 @@ test("parent child admission snapshots caller-owned inputs before awaiting", asy
 	}
 });
 
+test("a consumer profile rides the frozen record untouched", async () => {
+	const profile = Object.freeze({ access: "read-only" });
+	const child = await service.createChild(
+		subagentSpec({ info: { createdBy: "tool:Agent", roleName: "scout", profile } }),
+	);
+	try {
+		expect(child.record.info.profile).toBe(profile);
+		expect(Object.isFrozen(child.record.info)).toBe(true);
+		expect(service.findChild(child.sessionId)?.record.info.profile).toBe(profile);
+	} finally {
+		await child.dispose();
+	}
+});
+
 test("a foreground run completes: outcome, registry, lineage storage, lifecycle events", async () => {
 	events.length = 0;
 	faux.setResponses([fauxAssistantMessage("CHILD_DONE")]);

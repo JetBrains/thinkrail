@@ -457,6 +457,68 @@ test("the subagent limit defaults to 4, round-trips, and a malformed stored valu
 	expect(getConfig().subagentMaxConcurrent).toBe(8);
 });
 
+test("the subagent ceiling settings default, round-trip, and fall back when stored malformed", () => {
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({
+			subagentAccess: "isolated",
+			subagentMaxDepth: 9,
+			subagentBackgroundCommands: "yes",
+			subagentTreeTurns: 0,
+			subagentTreeTurnsMax: null,
+			subagentTreeCostUsd: -1,
+			subagentHostMaxConcurrent: 99,
+		}),
+	);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({
+		subagentAccess: "edit",
+		subagentMaxDepth: 2,
+		subagentBackgroundCommands: true,
+		subagentTreeTurns: 200,
+		subagentTreeTurnsMax: 600,
+		subagentTreeCostUsd: null,
+		subagentHostMaxConcurrent: 16,
+	});
+	const update = {
+		subagentAccess: "read-only",
+		subagentMaxDepth: 4,
+		subagentBackgroundCommands: false,
+		subagentTreeTurns: null,
+		subagentTreeTurnsMax: 900,
+		subagentTreeCostUsd: 2.5,
+		subagentHostMaxConcurrent: 32,
+	} as const;
+	expect(updateConfig(update)).toMatchObject(update);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject(update);
+});
+
+test("invalid subagent ceiling updates are rejected before persistence", () => {
+	const before = getConfig();
+	for (const [key, value, message] of [
+		["subagentAccess", "isolated", "subagentAccess must be read-only or edit"],
+		["subagentMaxDepth", 5, "subagentMaxDepth must be a whole number from 1 to 4"],
+		["subagentBackgroundCommands", "yes", "subagentBackgroundCommands must be a boolean"],
+		["subagentTreeTurns", 0, "subagentTreeTurns must be a whole number from 1 to 10000, or null"],
+		["subagentTreeTurnsMax", null, "subagentTreeTurnsMax must be a whole number from 1 to 10000"],
+		[
+			"subagentTreeCostUsd",
+			0,
+			"subagentTreeCostUsd must be a dollar amount from 0.01 to 10000, or null",
+		],
+		[
+			"subagentHostMaxConcurrent",
+			65,
+			"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+		],
+	] as const) {
+		const invalid = { [key]: value } as unknown as AppConfigUpdate;
+		expect(() => updateConfig(invalid)).toThrow(message);
+	}
+	expect(getConfig()).toEqual(before);
+});
+
 test("disabled extensions default empty, round-trip deduped, and keep unknown names", () => {
 	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
 	const published: AppConfigUpdate[] = [];

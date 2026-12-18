@@ -1157,8 +1157,8 @@ re-opened transcripts provider-valid.
     tombstone suppresses the write, because pi's append would recreate the trashed file. Graceful host
     shutdown records within its budget; emergency disposal (`disposeAllSessions`) revokes the teardown
     writers together with the tombstones, so a late record can never recreate a trashed transcript, and
-    records it drops are recovered when the chat is next attached. Children cannot spawn children (`RECURSION_GUARD_TOOLS`), so deltas
-    never nest. **`subagentUsage`** makes the transcript, not the event, authoritative: every attach, and
+    records it drops are recovered when the chat is next attached. Children cannot spawn children yet (pi-subagents clamps every ceiling to
+    one level until nesting lands), so deltas never nest. **`subagentUsage`** makes the transcript, not the event, authoritative: every attach, and
     a deletion rolled back after its tombstone suppressed a terminal write, asynchronously totals each
     fresh child file without a queued or running run under the parent's delegation directory and appends
     the shortfall against the parent's `subagent` entries for that child. This recovers runs a
@@ -1175,12 +1175,20 @@ re-opened transcripts provider-valid.
     limit at creation (`null`, the default, leaves new services on the core limit), and
     `refreshSubagentConcurrency(workspaceId?)` re-resolves and live-resizes the
     cached services (core `setMaxConcurrentPerParent`) after a global or workspace limit change; `subagentsFor(workspaceId, isEnabled, canDeliverCompletion, isAgentEnabled)` creates one retained portable
-    `Subagents` owner per parent; its extension is injected on every resource load. A host-injected
+    `Subagents` owner per parent; its extension is injected on every resource load. The owner reads the
+    workspace's subagent ceiling live at every spawn through a host-injected
+    `setSubagentCeilingResolver` (the host resolves `AppConfig` plus `Workspace.subagentCeilingOverride`;
+    `null`, the default, uses `DEFAULT_CONFIG`'s ceiling), so a settings change reaches the next spawn
+    and the next turn's allowance line without a refresh. Each workspace service adds pi-subagents'
+    read-only bash guard to the child base set (looking children up in that same service) and the owner
+    passes `readOnlyBashGuard: true` plus `skill_search` as an extra read-only tool, so read-only
+    subagents keep a checked `bash` and the skill search their curated set carries. A host-injected
     `setSubagentsEnabledResolver` maps that
     workspace id to its current effective policy without creating an `agent` → settings/workspaces edge.
     `setSubagentEnabledResolver` injects the host's live per-name availability into every retained owner
     (`isAgentEnabled`), without importing settings. `listSubagentCatalog(cwd?, includeProject?)` projects
-    portable discovery onto `SubagentCatalogEntry`; without a cwd it never loads project definitions
+    portable discovery onto `SubagentCatalogEntry`, with each definition's capability defaults from
+    `definitionProfile` (relation, access, spawn depth, background commands); without a cwd it never loads project definitions
     ([[submodule-server-host]] supplies the trusted worktree).
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +
@@ -1691,14 +1699,15 @@ re-opened transcripts provider-valid.
   **`setSubagentsEnabledResolver`** + **`refreshSubagentTools`** (host resolves the effective global default
   plus workspace override; manager owns live-session activation timing) and the concurrency seams
   **`setSubagentConcurrencyResolver`** + **`refreshSubagentConcurrency`** (same split; `delegation` owns
-  applying the limit to its cached services);
+  applying the limit to its cached services) and **`setSubagentCeilingResolver`** (the live ceiling every
+  spawn reads; no refresh is needed);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test

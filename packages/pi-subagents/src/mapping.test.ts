@@ -3,12 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentDefinition } from "./definitions";
-import {
-	buildChildSystemPrompt,
-	RECURSION_GUARD_TOOLS,
-	resolveModelRef,
-	toSpawnMapping,
-} from "./mapping";
+import { buildChildSystemPrompt, resolveModelRef, toSpawnMapping } from "./mapping";
 
 const AVAILABLE = [
 	{ provider: "anthropic", id: "claude-opus-4-5" },
@@ -261,7 +256,7 @@ test("the env block reads the branch from .git/HEAD — plain repo, subdirectory
 	}
 });
 
-test("the mapping mirrors the definition onto SessionOptions with the recursion guard always on", () => {
+test("a legacy definition keeps its tools exactly and withholds spawn and background tools", () => {
 	const mapping = toSpawnMapping(
 		definition({
 			tools: ["read", "grep"],
@@ -277,11 +272,83 @@ test("the mapping mirrors the definition onto SessionOptions with the recursion 
 	expect(mapping.session.model).toEqual({ provider: "anthropic", id: "claude-haiku-4-5" });
 	expect(mapping.session.thinkingLevel).toBe("low");
 	expect(mapping.session.tools).toEqual(["read", "grep"]);
-	expect(mapping.session.excludeTools).toEqual([...RECURSION_GUARD_TOOLS]);
+	expect(mapping.session.excludeTools).toEqual([
+		"Agent",
+		"get_subagent_result",
+		"background_command",
+	]);
 	expect(mapping.session.contextFiles).toBe(true);
 	expect(mapping.session.skills).toEqual(["alpha"]);
 	expect(mapping.session.extensions).toBe(true);
 	expect(mapping.maxTurns).toBe(9);
+});
+
+test("explicit access derives the tool set; spawn and background tools follow the profile", () => {
+	const readOnly = toSpawnMapping(
+		definition({ access: "read-only", tools: ["read", "bash", "edit", "spec_create"] }),
+		{ cwd: "/tmp/x", availableModels: AVAILABLE, guardedBash: true },
+	);
+	expect(readOnly.session.tools).toEqual(["read", "bash"]);
+	const unguarded = toSpawnMapping(definition({ access: "read-only", tools: ["read", "bash"] }), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+	});
+	expect(unguarded.session.tools).toEqual(["read"]);
+	const spawning = toSpawnMapping(definition({ tools: ["read"] }), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		profile: {
+			relation: "worker",
+			access: "edit",
+			ask: "none",
+			spawn: { depth: 1, agents: "all" },
+			backgroundCommands: true,
+			budget: { turns: 3 },
+		},
+	});
+	expect(spawning.session.tools).toEqual([
+		"read",
+		"edit",
+		"write",
+		"bash",
+		"Agent",
+		"get_subagent_result",
+		"background_command",
+	]);
+	expect(spawning.session.excludeTools).toEqual([]);
+	expect(spawning.maxTurns).toBe(3);
+});
+
+test("a definition's own spawn and background defaults are clamped when no profile is given", () => {
+	const worker = toSpawnMapping(
+		definition({ access: "edit", spawnDepth: 1, backgroundCommands: true }),
+		{ cwd: "/tmp/x", availableModels: AVAILABLE },
+	);
+	expect(worker.session.tools).toBeUndefined();
+	expect(worker.session.excludeTools).toEqual([
+		"Agent",
+		"get_subagent_result",
+		"background_command",
+	]);
+});
+
+test("a fork tells the child that the conversation before its task is the parent's", () => {
+	const profile = {
+		relation: "fork",
+		access: "read-only",
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+		budget: {},
+	} as const;
+	const forked = toSpawnMapping(definition(), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		profile,
+	});
+	expect(forked.session.systemPrompt).toContain("copied up to the moment it delegated to");
+	const fresh = toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE });
+	expect(fresh.session.systemPrompt).not.toContain("copied up to the moment");
 });
 
 test("a per-call model selects the model for an unpinned definition", () => {
@@ -483,7 +550,11 @@ test("an unpinned definition inherits the parent: no model/thinking/tools in the
 	expect(mapping.session.skills).toBeUndefined();
 	expect(mapping.session.extensions).toBeUndefined();
 	expect(mapping.maxTurns).toBeUndefined();
-	expect(mapping.session.excludeTools).toEqual([...RECURSION_GUARD_TOOLS]);
+	expect(mapping.session.excludeTools).toEqual([
+		"Agent",
+		"get_subagent_result",
+		"background_command",
+	]);
 });
 
 test("an unavailable or ambiguous per-call model throws loud", () => {

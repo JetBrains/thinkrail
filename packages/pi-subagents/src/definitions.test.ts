@@ -103,6 +103,55 @@ test("max_turns accepts only plain positive decimal integers", () => {
 	}
 });
 
+test("capability keys parse from flat frontmatter", () => {
+	const parsed = parseAgentDefinition(
+		definitionFile(
+			"capable",
+			"relation: fork\naccess: edit\nask: user\nspawn_depth: 2\nspawn_agents: [scout, reviewer]\nbackground_commands: true\nmax_minutes: 7.5\n",
+		),
+		"personal",
+	);
+	expect(parsed).toMatchObject({
+		relation: "fork",
+		access: "edit",
+		ask: "user",
+		spawnDepth: 2,
+		spawnAgents: ["scout", "reviewer"],
+		backgroundCommands: true,
+		maxMinutes: 7.5,
+	});
+	expect(
+		parseAgentDefinition(definitionFile("any", "spawn_agents: all\n"), "personal")?.spawnAgents,
+	).toBe("all");
+});
+
+test("invalid capability values fall to the most restrictive setting and never skip the file", () => {
+	const parsed = parseAgentDefinition(
+		definitionFile(
+			"odd",
+			"relation: peer\naccess: isolated\nask: always\nspawn_depth: lots\nbackground_commands: yes\nmax_minutes: soon\n",
+		),
+		"project",
+	);
+	expect(parsed?.name).toBe("odd");
+	expect(parsed).toMatchObject({
+		relation: "worker",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
+		backgroundCommands: false,
+	});
+	expect(parsed?.maxMinutes).toBeUndefined();
+	for (const bad of ["0", "-1", "0x10", "99999"]) {
+		expect(
+			parseAgentDefinition(definitionFile("m", `max_minutes: ${bad}\n`), "project")?.maxMinutes,
+		).toBeUndefined();
+	}
+	const legacy = parseAgentDefinition(definitionFile("legacy", "tools: read, edit\n"), "personal");
+	expect(legacy?.tools).toEqual(["read", "edit"]);
+	expect(legacy?.access).toBeUndefined();
+});
+
 test("discovery precedence: builtins > personal > project, first-name-wins (trust posture)", () => {
 	const root = mkdtempSync(join(tmpdir(), "pi-subagents-defs-"));
 	try {

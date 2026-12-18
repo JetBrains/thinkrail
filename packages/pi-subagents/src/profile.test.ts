@@ -1,0 +1,297 @@
+import { expect, test } from "bun:test";
+import { BUILTIN_AGENTS } from "./builtins";
+import { type AgentDefinition, parseAgentDefinition } from "./definitions";
+import {
+	type CapabilityProfile,
+	type Ceiling,
+	childAllowance,
+	clampToAllowance,
+	definitionProfile,
+	deriveTools,
+	inferAccess,
+	isCapabilityProfile,
+	PURE_PI_CEILING,
+	READ_ONLY_TOOLS,
+	resolveProfile,
+	rootAllowance,
+	withoutNesting,
+} from "./profile";
+
+const CEILING: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
+
+function builtin(name: string): AgentDefinition {
+	const definition = BUILTIN_AGENTS.find((candidate) => candidate.name === name);
+	if (!definition) throw new Error(`Missing builtin ${name}`);
+	return definition;
+}
+
+function profile(overrides: Partial<CapabilityProfile> = {}): CapabilityProfile {
+	return {
+		relation: "worker",
+		access: "edit",
+		ask: "parent",
+		spawn: { depth: 2, agents: "all" },
+		backgroundCommands: true,
+		budget: {},
+		...overrides,
+	};
+}
+
+function effective(result: ReturnType<typeof resolveProfile>): CapabilityProfile {
+	if ("refusal" in result) throw new Error(result.refusal);
+	return result.effective;
+}
+
+function refusal(result: ReturnType<typeof resolveProfile>): string {
+	if ("effective" in result) throw new Error("Expected a refusal");
+	return result.refusal;
+}
+
+test("a top-level chat's allowance is the ceiling, one level down, all set by the settings", () => {
+	const allowance = rootAllowance(CEILING);
+	expect(allowance).toMatchObject({
+		relations: ["worker", "fork"],
+		access: "edit",
+		ask: "user",
+		spawnDepth: 2,
+		agents: "all",
+		backgroundCommands: true,
+	});
+	expect(allowance.turns).toBeUndefined();
+	expect(new Set(Object.values(allowance.setBy))).toEqual(new Set(["settings"]));
+});
+
+test("a child's allowance is its own profile intersected with the ceiling, naming who set each limit", () => {
+	const child = profile({
+		access: "read-only",
+		ask: "none",
+		spawn: { depth: 1, agents: ["scout"] },
+		backgroundCommands: false,
+		budget: { turns: 20 },
+	});
+	const allowance = childAllowance(child, { ...CEILING, turns: 50 }, 1);
+	expect(allowance).toMatchObject({
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
+		agents: ["scout"],
+		backgroundCommands: false,
+		turns: 20,
+	});
+	expect(allowance.setBy).toMatchObject({
+		access: "parent",
+		ask: "parent",
+		spawn_agents: "parent",
+		background_commands: "parent",
+		max_turns: "parent",
+		relation: "settings",
+	});
+	const capped = childAllowance(profile({ spawn: { depth: 5, agents: "all" } }), CEILING, 1);
+	expect(capped.spawnDepth).toBe(1);
+	expect(capped.setBy.spawn_depth).toBe("settings");
+	const readOnlyCeiling = childAllowance(profile(), { ...CEILING, access: "read-only" }, 1);
+	expect(readOnlyCeiling.access).toBe("read-only");
+	expect(readOnlyCeiling.setBy.access).toBe("settings");
+});
+
+test("until nesting lands the ceiling clamps depth to one level and background commands off", () => {
+	expect(withoutNesting(CEILING)).toEqual({
+		access: "edit",
+		depth: 1,
+		backgroundCommands: false,
+	});
+	expect(rootAllowance(withoutNesting(CEILING))).toMatchObject({
+		spawnDepth: 0,
+		backgroundCommands: false,
+	});
+	expect(rootAllowance(PURE_PI_CEILING)).toMatchObject({ spawnDepth: 0, access: "edit" });
+});
+
+test("preset defaults above the allowance are clamped silently", () => {
+	const allowance = rootAllowance({ access: "read-only", depth: 1, backgroundCommands: false });
+	const worker = effective(resolveProfile(definitionProfile(builtin("worker")), {}, allowance));
+	expect(worker).toEqual({
+		relation: "worker",
+		access: "read-only",
+		ask: "parent",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+		budget: {},
+	});
+	const planner = clampToAllowance(definitionProfile(builtin("planner")), allowance);
+	expect(planner.spawn).toEqual({ depth: 0, agents: ["scout"] });
+});
+
+test("call values may exceed the preset up to the allowance", () => {
+	const allowance = rootAllowance(CEILING);
+	const scout = effective(
+		resolveProfile(
+			definitionProfile(builtin("scout")),
+			{
+				relation: "fork",
+				access: "edit",
+				spawnDepth: 2,
+				spawnAgents: ["scout"],
+				backgroundCommands: true,
+				maxTurns: 40,
+				maxMinutes: 5,
+			},
+			allowance,
+		),
+	);
+	expect(scout).toEqual({
+		relation: "fork",
+		access: "edit",
+		ask: "none",
+		spawn: { depth: 2, agents: ["scout"] },
+		backgroundCommands: true,
+		budget: { turns: 40, minutes: 5 },
+	});
+	expect(Object.isFrozen(scout.spawn)).toBe(true);
+	expect(Object.isFrozen(scout.budget)).toBe(true);
+});
+
+test("call values above the allowance are refused with a do-not-retry message naming who set it", () => {
+	const settings = rootAllowance({ access: "read-only", depth: 1, backgroundCommands: false });
+	const preset = definitionProfile(builtin("scout"));
+	expect(refusal(resolveProfile(preset, { access: "edit" }, settings))).toBe(
+		`Refused: access "edit" exceeds this agent's allowance (read-only, set by the user's settings). Do not retry with a higher value; use read-only or do the step yourself.`,
+	);
+	expect(refusal(resolveProfile(preset, { spawnDepth: 1 }, settings))).toContain(
+		"spawn_depth 1 exceeds this agent's allowance (0, set by the user's settings)",
+	);
+	expect(refusal(resolveProfile(preset, { backgroundCommands: true }, settings))).toContain(
+		"background_commands true exceeds",
+	);
+	const fromParent = childAllowance(
+		profile({ access: "read-only", spawn: { depth: 2, agents: ["scout"] }, budget: { turns: 5 } }),
+		CEILING,
+		1,
+	);
+	expect(refusal(resolveProfile(preset, { access: "edit" }, fromParent))).toContain(
+		"set by your parent",
+	);
+	expect(refusal(resolveProfile(preset, { spawnAgents: ["worker"] }, fromParent))).toContain(
+		'spawn_agents "worker" exceeds this agent\'s allowance (scout, set by your parent)',
+	);
+	expect(refusal(resolveProfile(preset, { maxTurns: 6 }, fromParent))).toContain(
+		"max_turns 6 exceeds this agent's allowance (5, set by your parent)",
+	);
+	expect("effective" in resolveProfile(preset, { maxTurns: 5 }, fromParent)).toBe(true);
+	expect("effective" in resolveProfile(preset, { access: "read-only" }, settings)).toBe(true);
+});
+
+test("read-only subagents never get background commands, which would run unguarded shell", () => {
+	const allowance = rootAllowance(CEILING);
+	const scout = effective(
+		resolveProfile(definitionProfile(builtin("scout")), { backgroundCommands: true }, allowance),
+	);
+	expect(scout.backgroundCommands).toBe(false);
+	const worker = effective(
+		resolveProfile(definitionProfile(builtin("worker")), { access: "read-only" }, allowance),
+	);
+	expect(worker.backgroundCommands).toBe(false);
+	expect(deriveTools({ ...worker, backgroundCommands: true }, ["read"]).excludeTools).toContain(
+		"background_command",
+	);
+});
+
+test("reserved values are refused as unavailable in this version", () => {
+	const allowance = rootAllowance(CEILING);
+	const preset = definitionProfile(builtin("worker"));
+	expect(refusal(resolveProfile(preset, { relation: "peer" }, allowance))).toBe(
+		'Refused: relation "peer" is not available in this version. Do not retry with it; use worker or fork.',
+	);
+	expect(refusal(resolveProfile(preset, { access: "isolated" }, allowance))).toContain(
+		'access "isolated" is not available in this version',
+	);
+});
+
+test("a definition without access infers it from its tools; spawn, background and relation default off", () => {
+	expect(inferAccess(undefined)).toBe("edit");
+	expect(inferAccess(["read", "grep"])).toBe("read-only");
+	for (const tool of ["edit", "write", "bash", "powershell"]) {
+		expect(inferAccess(["read", tool])).toBe("edit");
+	}
+	const legacy = parseAgentDefinition(
+		"---\nname: legacy\ndescription: Old\ntools: read, ls\nmax_turns: 7\n---\nBody",
+		"personal",
+	);
+	if (!legacy) throw new Error("Expected a definition");
+	expect(definitionProfile(legacy)).toEqual({
+		relation: "worker",
+		access: "read-only",
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+		budget: { turns: 7 },
+	});
+});
+
+test("built-in presets carry their capability profiles", () => {
+	const summary = (name: string) => {
+		const preset = definitionProfile(builtin(name));
+		return [
+			preset.access,
+			preset.ask,
+			preset.spawn.depth,
+			preset.spawn.agents,
+			preset.backgroundCommands,
+		];
+	};
+	expect(summary("scout")).toEqual(["read-only", "none", 0, "all", false]);
+	expect(summary("planner")).toEqual(["read-only", "none", 1, ["scout"], false]);
+	expect(summary("reviewer")).toEqual(["read-only", "none", 0, "all", false]);
+	expect(summary("worker")).toEqual(["edit", "parent", 1, "all", true]);
+});
+
+test("read-only keeps only known read tools, failing closed on unknown and mutating ones", () => {
+	const readOnly = profile({ access: "read-only", spawn: { depth: 0, agents: "all" } });
+	expect(deriveTools(readOnly, ["read"]).tools).toEqual(["read"]);
+	const listed = deriveTools(readOnly, [
+		"read",
+		"edit",
+		"bash",
+		"custom_tool",
+		"web_search",
+		"+write",
+	]);
+	expect(listed.tools).toEqual(["read", "web_search"]);
+	expect(deriveTools(readOnly, ["read", "bash"], { guardedBash: true }).tools).toEqual([
+		"read",
+		"bash",
+	]);
+	expect(
+		deriveTools(readOnly, ["read", "custom_tool"], { readOnlyTools: ["custom_tool"] }).tools,
+	).toEqual(["read", "custom_tool"]);
+	expect(deriveTools(readOnly, undefined, { guardedBash: true }).tools).toEqual([
+		...READ_ONLY_TOOLS,
+		"bash",
+	]);
+	expect(listed.excludeTools).toEqual(["Agent", "get_subagent_result", "background_command"]);
+});
+
+test("edit adds the editing tools; spawn and background tools follow the profile, never unconditionally", () => {
+	const quiet = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
+	expect(deriveTools(quiet, ["read", "grep"])).toEqual({
+		tools: ["read", "grep", "edit", "write", "bash"],
+		excludeTools: ["Agent", "get_subagent_result", "background_command"],
+	});
+	expect(deriveTools(quiet, undefined)).toEqual({
+		excludeTools: ["Agent", "get_subagent_result", "background_command"],
+	});
+	const spawning = profile({ spawn: { depth: 1, agents: "all" }, backgroundCommands: false });
+	expect(deriveTools(spawning, ["read"])).toEqual({
+		tools: ["read", "edit", "write", "bash", "Agent", "get_subagent_result"],
+		excludeTools: ["background_command"],
+	});
+	expect(deriveTools(profile(), undefined)).toEqual({ excludeTools: [] });
+	expect(deriveTools(quiet, ["read", "Agent"], { keepBase: true }).tools).toEqual(["read"]);
+});
+
+test("the opaque child record is validated before it is trusted", () => {
+	expect(isCapabilityProfile(definitionProfile(builtin("scout")))).toBe(true);
+	expect(isCapabilityProfile(undefined)).toBe(false);
+	expect(isCapabilityProfile({ ...profile(), access: "isolated" })).toBe(false);
+	expect(isCapabilityProfile({ ...profile(), spawn: { depth: "1", agents: "all" } })).toBe(false);
+});

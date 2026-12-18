@@ -24,6 +24,13 @@ import {
 	isPlanReviewResult,
 	isQuestionPanelHeight,
 	isRetriedAttempt,
+	isSubagentAccess,
+	isSubagentCeilingValue,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isTerminalFontSize,
 	isValidTemplateName,
 	isWindowsDeviceName,
@@ -164,6 +171,43 @@ describe("config defaults", () => {
 
 	test("voice input is on by default", () => {
 		expect(DEFAULT_CONFIG.voiceInputEnabled).toBe(true);
+	});
+
+	test("the subagent ceiling defaults to edit, two levels, background commands and a 200-turn tree", () => {
+		expect(DEFAULT_CONFIG).toMatchObject({
+			subagentAccess: "edit",
+			subagentMaxDepth: 2,
+			subagentBackgroundCommands: true,
+			subagentTreeTurns: 200,
+			subagentTreeTurnsMax: 600,
+			subagentTreeCostUsd: null,
+			subagentHostMaxConcurrent: 16,
+		});
+		expect(isSubagentAccess("read-only")).toBe(true);
+		expect(isSubagentAccess("isolated")).toBe(false);
+		for (const valid of [1, 4]) expect(isSubagentDepth(valid)).toBe(true);
+		for (const invalid of [0, 5, 1.5, "2"]) expect(isSubagentDepth(invalid)).toBe(false);
+		for (const valid of [null, 1, 10_000]) expect(isSubagentTreeTurns(valid)).toBe(true);
+		for (const invalid of [0, 10_001, 2.5]) expect(isSubagentTreeTurns(invalid)).toBe(false);
+		expect(isSubagentTreeTurnsMax(null)).toBe(false);
+		for (const valid of [null, 0.01, 25.5]) expect(isSubagentTreeCostUsd(valid)).toBe(true);
+		for (const invalid of [0, -1, Number.NaN, 10_001]) {
+			expect(isSubagentTreeCostUsd(invalid)).toBe(false);
+		}
+		for (const valid of [1, 64]) expect(isSubagentHostMaxConcurrent(valid)).toBe(true);
+		for (const invalid of [0, 65]) expect(isSubagentHostMaxConcurrent(invalid)).toBe(false);
+	});
+
+	test("workspace ceiling values validate per field; false turns a budget off and null never stores", () => {
+		expect(isSubagentCeilingValue("access", "read-only")).toBe(true);
+		expect(isSubagentCeilingValue("access", null)).toBe(false);
+		expect(isSubagentCeilingValue("maxDepth", 4)).toBe(true);
+		expect(isSubagentCeilingValue("backgroundCommands", "yes")).toBe(false);
+		expect(isSubagentCeilingValue("treeTurns", false)).toBe(true);
+		expect(isSubagentCeilingValue("treeTurns", null)).toBe(false);
+		expect(isSubagentCeilingValue("treeTurns", 300)).toBe(true);
+		expect(isSubagentCeilingValue("treeCostUsd", 0)).toBe(false);
+		expect(isSubagentCeilingValue("treeCostUsd", false)).toBe(true);
 	});
 });
 

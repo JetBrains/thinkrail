@@ -1,12 +1,16 @@
 import {
+	isSubagentAccess,
 	isSubagentMaxConcurrent,
+	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_MAX_CONCURRENT,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+	type SubagentAccess,
 	type SubagentOverride,
 	type Workspace,
 } from "@thinkrail/contracts";
+import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Switch } from "@thinkrail/ui/switch";
 import type { ReactNode } from "react";
@@ -22,30 +26,44 @@ import { workspaceName } from "../store";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type WorkspaceChoice = "global" | SubagentOverride;
+type WorkspaceAccessChoice = "global" | SubagentAccess;
+
+export const ACCESS_LABEL: Record<SubagentAccess, MessageKey> = {
+	"read-only": "settings.subagents.accessReadOnly",
+	edit: "settings.subagents.accessEdit",
+};
 
 export function SubagentSettings({
 	protocolVersion,
 	globalEnabled,
 	globalLimit,
+	globalAccess,
 	workspace,
 	globalEnabledReset,
 	globalLimitReset,
+	globalAccessReset,
 	onGlobalEnabledChange,
 	onWorkspaceEnabledChange,
 	onGlobalLimitChange,
 	onWorkspaceLimitChange,
+	onGlobalAccessChange,
+	onWorkspaceAccessChange,
 	roster,
 }: {
 	protocolVersion: number | null;
 	globalEnabled: boolean;
 	globalLimit: number;
+	globalAccess: SubagentAccess;
 	workspace: Workspace | null;
 	globalEnabledReset?: SettingsReset | undefined;
 	globalLimitReset?: SettingsReset | undefined;
+	globalAccessReset?: SettingsReset | undefined;
 	onGlobalEnabledChange: (enabled: boolean) => void;
 	onWorkspaceEnabledChange: (override: SubagentOverride | null) => void;
 	onGlobalLimitChange: (value: number) => undefined | Promise<boolean>;
 	onWorkspaceLimitChange: (value: number | null) => void;
+	onGlobalAccessChange: (access: SubagentAccess) => void;
+	onWorkspaceAccessChange: (access: SubagentAccess | null) => void;
 	roster?: ReactNode;
 }) {
 	const t = useT();
@@ -53,6 +71,13 @@ export function SubagentSettings({
 		return null;
 	}
 	const limitSupported = protocolVersion >= SUBAGENT_CONCURRENCY_PROTOCOL_VERSION;
+	const accessSupported = protocolVersion >= SUBAGENT_CAPABILITIES_PROTOCOL_VERSION;
+	const rawAccessOverride = workspace?.subagentCeilingOverride?.access;
+	const accessOverride = isSubagentAccess(rawAccessOverride) ? rawAccessOverride : undefined;
+	const accessOptions = [
+		{ id: "read-only", label: t(ACCESS_LABEL["read-only"]) },
+		{ id: "edit", label: t(ACCESS_LABEL.edit) },
+	] as const;
 	const enabledOverride = workspace?.subagentsOverride;
 	const workspaceEnabled = enabledOverride === undefined ? globalEnabled : enabledOverride === "on";
 	const rawLimitOverride = workspace?.subagentMaxConcurrentOverride;
@@ -102,6 +127,30 @@ export function SubagentSettings({
 							/>
 						}
 						reset={globalLimitReset}
+					/>
+				) : null}
+				{accessSupported ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.subagentsAccess)}
+						description={t(
+							globalAccess === "edit"
+								? "settings.subagents.accessEditDescription"
+								: "settings.subagents.accessReadOnlyDescription",
+						)}
+						control={
+							<SettingsChoice<SubagentAccess>
+								label={t("settings.subagents.globalAccessLabel")}
+								testId="subagents-access-global"
+								cost="cheap"
+								value={globalAccess}
+								options={accessOptions.map((option) => ({
+									...option,
+									testId: `subagents-access-global-${option.id}`,
+								}))}
+								onSelect={onGlobalAccessChange}
+							/>
+						}
+						reset={globalAccessReset}
 					/>
 				) : null}
 				{workspace ? null : (
@@ -194,6 +243,46 @@ export function SubagentSettings({
 							reset={{
 								changed: limitOverride !== undefined,
 								onReset: () => onWorkspaceLimitChange(null),
+							}}
+						/>
+					) : null}
+					{accessSupported ? (
+						<SettingsRow
+							{...settingProps(t, SETTING.subagentsWorkspaceAccess)}
+							testId="subagents-workspace-access-row"
+							description={
+								!workspaceEnabled
+									? t("settings.subagents.workspaceLimitOff")
+									: accessOverride === undefined
+										? t("settings.subagents.workspaceAccessFollows", {
+												access: t(ACCESS_LABEL[globalAccess]),
+											})
+										: t("settings.subagents.workspaceAccessOverride")
+							}
+							control={
+								<SettingsChoice<WorkspaceAccessChoice>
+									label={t("settings.subagents.workspaceAccessLabel", { name: workspaceLabel })}
+									testId="subagents-workspace-access-toggle"
+									cost="cheap"
+									value={accessOverride ?? "global"}
+									disabled={!workspaceEnabled}
+									options={[
+										{
+											id: "global",
+											label: t("settings.subagents.source.useGlobal"),
+											testId: "subagents-workspace-access-global",
+										},
+										...accessOptions.map((option) => ({
+											...option,
+											testId: `subagents-workspace-access-${option.id}`,
+										})),
+									]}
+									onSelect={(next) => onWorkspaceAccessChange(next === "global" ? null : next)}
+								/>
+							}
+							reset={{
+								changed: accessOverride !== undefined,
+								onReset: () => onWorkspaceAccessChange(null),
 							}}
 						/>
 					) : null}

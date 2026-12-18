@@ -18,6 +18,7 @@ import {
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -199,6 +200,14 @@ export const SETTING = {
 		keywords: ["subagents", "concurrent", "limit"],
 		requiresProtocolVersion: SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	},
+	subagentsAccess: {
+		id: "subagents-access",
+		section: SettingsSection.Subagents,
+		label: "settings.subagents.access",
+		description: "settings.subagents.accessDescription",
+		keywords: ["subagents", "read-only", "edit", "permissions", "ceiling"],
+		requiresProtocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
+	},
 	subagentsWorkspace: {
 		id: "subagents-workspace",
 		section: SettingsSection.Subagents,
@@ -213,6 +222,14 @@ export const SETTING = {
 		label: "settings.catalog.subagentsWorkspaceLimit.label",
 		keywords: ["subagents", "concurrent", "limit", "this workspace"],
 		requiresProtocolVersion: SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+		when: inWorkspace,
+	},
+	subagentsWorkspaceAccess: {
+		id: "subagents-workspace-access",
+		section: SettingsSection.Subagents,
+		label: "settings.catalog.subagentsWorkspaceAccess.label",
+		keywords: ["subagents", "read-only", "edit", "permissions", "this workspace"],
+		requiresProtocolVersion: SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 		when: inWorkspace,
 	},
 	subagentRoles: {

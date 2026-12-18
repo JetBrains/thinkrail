@@ -29,6 +29,14 @@ function controls(page: Page) {
 		workspaceLimit: page.getByTestId("subagent-limit-workspace-input"),
 		limitRow: page.getByTestId("subagent-limit-workspace-row"),
 		resetLimit: page.getByTestId("settings-reset-subagents-workspace-limit"),
+		globalReadOnly: page.getByTestId("subagents-access-global-read-only"),
+		globalEdit: page.getByTestId("subagents-access-global-edit"),
+		resetGlobalAccess: page.getByTestId("settings-reset-subagents-access"),
+		accessRow: page.getByTestId("subagents-workspace-access-row"),
+		accessGlobal: page.getByTestId("subagents-workspace-access-global"),
+		accessReadOnly: page.getByTestId("subagents-workspace-access-read-only"),
+		accessEdit: page.getByTestId("subagents-workspace-access-edit"),
+		resetAccess: page.getByTestId("settings-reset-subagents-workspace-access"),
 	};
 }
 
@@ -41,7 +49,12 @@ async function restoreSubagentBaseline(page: Page): Promise<void> {
 		await current.global.click();
 		await expect(current.global).toHaveAttribute("data-active", "true");
 	}
-	for (const reset of [current.resetOverride, current.resetLimit]) {
+	for (const reset of [
+		current.resetOverride,
+		current.resetLimit,
+		current.resetAccess,
+		current.resetGlobalAccess,
+	]) {
 		if ((await reset.count()) > 0) {
 			await reset.click();
 			await expect(reset).toHaveCount(0);
@@ -78,6 +91,12 @@ test("an agent switch renders only the authoritative push and persists across re
 		await expect(catalog.getByTestId("agent-row-scout")).toContainText("Built-in");
 		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Personal");
 		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Parent model");
+		await expect(catalog.getByTestId("agent-capabilities-scout")).toHaveText(
+			"Read-only · Starts no subagents · No background commands",
+		);
+		await expect(catalog.getByTestId("agent-capabilities-worker")).toHaveText(
+			"Can edit · Starts subagents 1 level down · Background commands",
+		);
 		const toggle = page.getByTestId("agent-toggle-scout");
 
 		const held = channelHold.arm("settings.changed");
@@ -356,6 +375,66 @@ test("global and workspace subagent limits persist, inherit, and converge across
 		for (const current of [source, observer]) {
 			await expect(current.workspaceLimit).toHaveValue("");
 			await expect(current.limitRow).not.toHaveAttribute("data-changed");
+		}
+	} finally {
+		await restoreSubagentBaseline(page).catch(() => {});
+		await peer?.close();
+	}
+});
+
+test("global and workspace subagent access persist, override upward, and converge across clients", async ({
+	page,
+	context,
+}) => {
+	let peer: Page | undefined;
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await restoreSubagentBaseline(page);
+		peer = await context.newPage();
+		await peer.goto(page.url());
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await openSubagentSettings(peer);
+		const source = controls(page);
+		const observer = controls(peer);
+
+		await expect(source.globalEdit).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessGlobal).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessRow).toContainText("now Can edit");
+		await expect(source.resetGlobalAccess).toHaveCount(0);
+
+		await source.globalReadOnly.click();
+		for (const current of [source, observer]) {
+			await expect(current.globalReadOnly).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).toContainText("now Read-only");
+			await expect(current.accessRow).not.toHaveAttribute("data-changed");
+		}
+
+		await observer.accessEdit.click();
+		for (const current of [source, observer]) {
+			await expect(current.accessEdit).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).toHaveAttribute("data-changed", "true");
+			await expect(current.accessRow).toContainText("even when it allows more");
+		}
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.globalReadOnly).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessEdit).toHaveAttribute("aria-selected", "true");
+
+		await source.off.click();
+		await expect(source.accessEdit).toBeDisabled();
+		await source.resetOverride.click();
+		await expect(source.accessEdit).toBeEnabled();
+
+		await source.resetAccess.click();
+		await source.resetGlobalAccess.click();
+		for (const current of [source, observer]) {
+			await expect(current.accessGlobal).toHaveAttribute("aria-selected", "true");
+			await expect(current.globalEdit).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).not.toHaveAttribute("data-changed");
 		}
 	} finally {
 		await restoreSubagentBaseline(page).catch(() => {});

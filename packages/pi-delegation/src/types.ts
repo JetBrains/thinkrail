@@ -17,6 +17,8 @@ export interface ChildInfo {
 	roleName?: string;
 	roleSource?: string;
 	detached?: boolean;
+	/** Consumer-owned capability record; the core stores it with the frozen info and never reads it. */
+	profile?: unknown;
 }
 
 export interface SessionOptions {

@@ -19,9 +19,25 @@ import {
 	type RunStatus,
 } from "pi-delegation";
 import { Type } from "typebox";
-import { type AgentDefinition, discoverAgentDefinitions } from "./definitions";
-import { RECURSION_GUARD_TOOLS, toSpawnMapping } from "./mapping";
+import { type AgentDefinition, discoverAgentDefinitions, MAX_MINUTES_LIMIT } from "./definitions";
+import { toSpawnMapping } from "./mapping";
+import {
+	type Allowance,
+	type Ceiling,
+	type DeriveToolsOptions,
+	definitionProfile,
+	deriveTools,
+	describeAgents,
+	describeAllowance,
+	PURE_PI_CEILING,
+	resolveProfile,
+	rootAllowance,
+	SUBAGENT_TOOLS,
+	withoutNesting,
+} from "./profile";
+import { createReadOnlyBashGuard } from "./readOnlyBash";
 import { THINKING_LEVELS } from "./thinking";
+import { armTimeLimit } from "./timeLimit";
 
 export const SUBAGENT_COMPLETION_MESSAGE = "subagent-completion";
 
@@ -39,6 +55,9 @@ export interface SubagentsExtensionOptions {
 	isAgentEnabled?: (name: string) => boolean;
 	canDeliverCompletion?: () => boolean;
 	availableModels?: (ctx: ExtensionContext) => readonly Pick<Model<string>, "provider" | "id">[];
+	ceiling?: () => Ceiling;
+	readOnlyTools?: readonly string[];
+	readOnlyBashGuard?: boolean;
 }
 
 export interface Subagents {
@@ -55,16 +74,38 @@ function discoverFor(ctx: ExtensionContext): AgentDefinition[] {
 	});
 }
 
-function agentListLines(definitions: AgentDefinition[]): string {
-	return definitions
-		.map((d) => {
-			const model = d.model === undefined ? "parent unless set" : `pinned ${d.model}`;
-			const thinking =
-				d.thinking === undefined ? "" : `; thinking: ${d.thinking} (overrides suffix)`;
-			const tools = d.tools?.join(", ") ?? "pi defaults: read, bash, edit, write";
-			return `- "${d.name}" (${d.source}): ${d.description} [model: ${model}${thinking}; tools: ${tools}]`;
-		})
-		.join("\n");
+function agentLine(d: AgentDefinition, derive: DeriveToolsOptions): string {
+	const profile = definitionProfile(d);
+	const model = d.model === undefined ? "parent unless set" : `pinned ${d.model}`;
+	const thinking = d.thinking === undefined ? "" : `; thinking: ${d.thinking} (overrides suffix)`;
+	const { tools } = deriveTools(
+		{ ...profile, spawn: { ...profile.spawn, depth: 0 }, backgroundCommands: false },
+		d.tools,
+		{ ...derive, keepBase: d.access === undefined },
+	);
+	const toolText =
+		tools
+			?.map((tool) =>
+				tool === "bash" && profile.access === "read-only" ? "bash (read-only commands)" : tool,
+			)
+			.join(", ") ?? "pi defaults: read, bash, edit, write";
+	const { depth, agents } = profile.spawn;
+	const spawns =
+		depth === 0 ? "none" : `${depth} level${depth === 1 ? "" : "s"} (${describeAgents(agents)})`;
+	const relation = profile.relation === "fork" ? "; relation: fork" : "";
+	const background = profile.backgroundCommands ? "on" : "off";
+	return `- "${d.name}" (${d.source}): ${d.description} [model: ${model}${thinking}${relation}; access: ${profile.access}; spawns: ${spawns}; background commands: ${background}; tools: ${toolText}]`;
+}
+
+function agentListLines(definitions: AgentDefinition[], derive: DeriveToolsOptions): string {
+	return definitions.map((d) => agentLine(d, derive)).join("\n");
+}
+
+function spawnRefusal(name: string, allowance: Allowance): string | undefined {
+	const agents = allowance.agents;
+	if (agents === "all" || agents.includes(name)) return undefined;
+	const setBy = allowance.setBy.spawn_agents === "parent" ? "your parent" : "the user's settings";
+	return `Refused: subagent_type "${name}" is outside this agent's spawn_agents (${describeAgents(agents)}, set by ${setBy}). Do not retry with another type; use one of them or do the step yourself.`;
 }
 
 export function boundedText(run: {
@@ -215,6 +256,12 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const scope = options.scope ?? DEFAULT_SCOPE;
 		const isEnabled = () => !closed && (options.isEnabled?.() ?? true);
 		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
+		const allowanceNow = () =>
+			rootAllowance(withoutNesting(options.ceiling?.() ?? PURE_PI_CEILING));
+		const derive: DeriveToolsOptions = {
+			...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
+			guardedBash: options.service === undefined || options.readOnlyBashGuard === true,
+		};
 		const agentDisabled = (name: string) => `Subagent "${name}" is disabled.`;
 		const erroredRunDetails = new Map<string, DelegationRunDetails>();
 		pi.on("tool_result", (event) => {
@@ -278,13 +325,21 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						: undefined,
 				delegationRoot,
 				scope,
+				childBaseExtensionFactories: [
+					createReadOnlyBashGuard((sessionId) => fallbackService?.findChild(sessionId)),
+				],
 			});
 			return fallbackService;
 		}
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
-			const definitions = discoverFor(sessionCtx).filter((d) => isAgentEnabled(d.name));
-			const known = agentListLines(definitions);
+			const advertised = allowanceNow();
+			const definitions = discoverFor(sessionCtx).filter(
+				(d) =>
+					isAgentEnabled(d.name) &&
+					(advertised.agents === "all" || advertised.agents.includes(d.name)),
+			);
+			const known = agentListLines(definitions, derive);
 
 			pi.registerTool({
 				name: "Agent",
@@ -307,9 +362,18 @@ candidates as provider/id, so retry with one of them or ask the user. Explicit
 definition thinking overrides a suffix; without either, thinking inherits the parent. Pi clamps thinking to model capabilities.
 Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): call those yourself and put what the
 subagent needs in the task.
+Each type below lists its default capabilities. A call may override them: relation ("worker" starts
+fresh; "fork" starts from a copy of this conversation up to this call, so the task needs only the new
+instruction), access ("read-only" or "edit"), spawn_depth and spawn_agents (whether and which
+subagents it may start), background_commands, max_turns, and max_minutes (told to wrap up at the
+limit, stopped a minute later). A call may grant more than a type's default but never more than your
+allowance, the last line below: a value above it is refused and must not be retried, while a default
+above it is lowered silently. A read-only subagent's bash runs only read-only commands.
 
 Available subagent types:
-${known}`,
+${known}
+
+Your allowance for a subagent: ${describeAllowance(advertised)}.`,
 				parameters: Type.Object({
 					subagent_type: Type.String({
 						description: 'The agent definition to run, e.g. "scout"',
@@ -328,18 +392,76 @@ ${known}`,
 							description: "Do not wait: return the child session id immediately",
 						}),
 					),
+					relation: Type.Optional(
+						Type.Enum(["worker", "fork", "peer"], {
+							type: "string",
+							description:
+								'"worker" starts with a fresh context; "fork" starts from a copy of this conversation up to this call. "peer" is not available yet.',
+						}),
+					),
+					access: Type.Optional(
+						Type.Enum(["read-only", "edit", "isolated"], {
+							type: "string",
+							description:
+								'"read-only" cannot change files; "edit" can. "isolated" is not available yet.',
+						}),
+					),
+					spawn_depth: Type.Optional(
+						Type.Integer({
+							minimum: 0,
+							description: "Levels of subagents this subagent may start below itself; 0 = none",
+						}),
+					),
+					spawn_agents: Type.Optional(
+						Type.Array(Type.String(), {
+							description: "The agent types this subagent may start",
+						}),
+					),
+					background_commands: Type.Optional(
+						Type.Boolean({ description: "Whether this subagent may run background commands" }),
+					),
+					max_turns: Type.Optional(
+						Type.Integer({ minimum: 1, description: "Stop this subagent after this many turns" }),
+					),
+					max_minutes: Type.Optional(
+						Type.Number({
+							exclusiveMinimum: 0,
+							maximum: MAX_MINUTES_LIMIT,
+							description: "Tell this subagent to wrap up after this many minutes",
+						}),
+					),
 				}),
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
 					if (!isAgentEnabled(params.subagent_type)) {
 						throw new Error(agentDisabled(params.subagent_type));
 					}
+					const allowance = allowanceNow();
+					const outsideSpawnList = spawnRefusal(params.subagent_type, allowance);
+					if (outsideSpawnList) throw new Error(outsideSpawnList);
 					const definition = definitions.find((d) => d.name === params.subagent_type);
 					if (!definition) {
 						throw new Error(
-							`Unknown subagent type "${params.subagent_type}". Available:\n${agentListLines(definitions)}`,
+							`Unknown subagent type "${params.subagent_type}". Available:\n${agentListLines(definitions, derive)}`,
 						);
 					}
+					const resolved = resolveProfile(
+						definitionProfile(definition),
+						{
+							...(params.relation !== undefined ? { relation: params.relation } : {}),
+							...(params.access !== undefined ? { access: params.access } : {}),
+							...(params.spawn_depth !== undefined ? { spawnDepth: params.spawn_depth } : {}),
+							...(params.spawn_agents !== undefined ? { spawnAgents: params.spawn_agents } : {}),
+							...(params.background_commands !== undefined
+								? { backgroundCommands: params.background_commands }
+								: {}),
+							...(params.max_turns !== undefined ? { maxTurns: params.max_turns } : {}),
+							...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
+						},
+						allowance,
+					);
+					if ("refusal" in resolved) throw new Error(resolved.refusal);
+					const profile = resolved.effective;
 					const service = serviceFor(ctx);
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
@@ -347,15 +469,29 @@ ${known}`,
 							? options.availableModels(ctx)
 							: ctx.modelRegistry.getAvailable(),
 						...(params.model !== undefined ? { model: params.model } : {}),
+						profile,
+						...derive,
 					});
+					const parentSessionId = ctx.sessionManager.getSessionId();
+					const history =
+						profile.relation === "fork"
+							? await service.captureHistory({
+									kind: "session",
+									sessionId: parentSessionId,
+									sessionManager: ctx.sessionManager,
+									cut: { kind: "before-tool-call", toolCallId },
+								})
+							: undefined;
 					const child = await service.createChild({
-						parent: ctx.sessionManager.getSessionId(),
+						parent: parentSessionId,
 						visibility: "hidden",
+						...(history ? { origin: { kind: "fork-captured", history } } : {}),
 						info: {
 							createdBy: "tool:Agent",
 							roleName: definition.name,
 							roleSource: definition.source,
 							...(params.run_in_background ? { detached: true } : {}),
+							profile,
 						},
 						session: mapping.session,
 					});
@@ -369,6 +505,8 @@ ${known}`,
 					}
 
 					let dequeued = false;
+					let disarmTimeLimit: (() => void) | undefined;
+					const minutes = profile.budget.minutes;
 					const run = child.runQueued(params.task, {
 						...(mapping.maxTurns !== undefined ? { maxTurns: mapping.maxTurns } : {}),
 						...(!params.run_in_background && signal !== undefined ? { signal } : {}),
@@ -377,10 +515,13 @@ ${known}`,
 								dequeued = true;
 								if (!isAgentEnabled(definition.name))
 									void child.abort(agentDisabled(definition.name)).catch(() => {});
+								else if (minutes !== undefined) disarmTimeLimit = armTimeLimit(child, minutes);
 							}
 							onUpdate?.({ content: [{ type: "text", text: details.status }], details });
 						},
 					});
+					const settleTimeLimit = () => disarmTimeLimit?.();
+					void run.then(settleTimeLimit, settleTimeLimit);
 
 					if (params.run_in_background) {
 						run
@@ -495,7 +636,7 @@ ${known}`,
 				pi.setActiveTools(
 					pi
 						.getActiveTools()
-						.filter((name) => !RECURSION_GUARD_TOOLS.some((toolName) => toolName === name)),
+						.filter((name) => !SUBAGENT_TOOLS.some((toolName) => toolName === name)),
 				);
 			}
 			flushCompletions();

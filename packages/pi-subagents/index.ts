@@ -23,5 +23,22 @@ export {
 	type SpawnMapping,
 	toSpawnMapping,
 } from "./src/mapping";
+export {
+	type Access,
+	type AgentNames,
+	type Allowance,
+	type Ask,
+	type CapabilityProfile,
+	type Ceiling,
+	childAllowance,
+	definitionProfile,
+	deriveTools,
+	READ_ONLY_TOOLS,
+	type Relation,
+	resolveProfile,
+	rootAllowance,
+	SUBAGENT_TOOLS,
+} from "./src/profile";
+export { createReadOnlyBashGuard, readOnlyCommandViolation } from "./src/readOnlyBash";
 
 export default createSubagentsExtension();

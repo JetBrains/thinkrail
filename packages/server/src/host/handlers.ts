@@ -301,6 +301,7 @@ import {
 	setWorkspaceDiffBase,
 	setWorkspaceReview,
 	setWorkspaceSkillOverride,
+	setWorkspaceSubagentCeiling,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	stageWorktreeRemoval,
@@ -1561,6 +1562,7 @@ const handlers: WsHandlers = {
 		refreshSubagentConcurrency(p.id);
 		return workspace;
 	},
+	"workspace.setSubagentCeiling": (p) => setWorkspaceSubagentCeiling(p.id, p.patch),
 	"workspace.setDiffBase": (p) => {
 		return setWorkspaceDiffBase(p.id, p.ref);
 	},

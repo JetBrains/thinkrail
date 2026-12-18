@@ -1491,13 +1491,23 @@ a project picker, the prompt hero, and the reused
   global is off, because workspaces forced on still inherit it. Without a workspace the Global group ends
   with the muted line "Workspace overrides appear when a workspace is open." Limits follow the kit's draft
   (an invalid draft shows its range and is never sent, no clamping), validated against
-  `SUBAGENT_MAX_CONCURRENT`. Global mutations converge through `settings.changed`, workspace ones through
+  `SUBAGENT_MAX_CONCURRENT`. From `SUBAGENT_CAPABILITIES_PROTOCOL_VERSION` the Global group ends its rows
+  with **Access** (a cheap `SettingsChoice`, Read-only / Can edit, writing `subagentAccess`, Reset to Can
+  edit, its description saying what the choice allows) and the workspace group with **Subagent access in
+  this workspace** (Use global / Read-only / Can edit, writing `workspace.setSubagentCeiling` with
+  `{ access }` or `{ access: null }`; while it follows, the description names the global value, and an
+  override says it applies even when it allows more, since a workspace may raise the ceiling). It is
+  Changed while set, Resets to global, and is disabled while the workspace's subagents are off, like the
+  limit. The other ceiling settings (depth, background commands, budgets, host cap) get their rows with
+  nesting. Global mutations converge through `settings.changed`, workspace ones through
   `workspace.updated`; none is optimistic.
   From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
   `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
   group action): one row per definition `subagent.list` returns for the active repository workspace — name,
-  translated source, description, pinned raw model reference or parent/invocation inheritance, explicit
-  thinking effort — and a global per-name switch (Changed while off; Reset re-enables). Disabled
+  translated source, description, a capability line from a v149 host (fork when the definition forks,
+  access, how many levels of subagents it starts, background commands — the definition's defaults),
+  pinned raw model reference or parent/invocation inheritance, explicit thinking effort — and a global
+  per-name switch (Changed while off; Reset re-enables). Disabled
   definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
   global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
   Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust

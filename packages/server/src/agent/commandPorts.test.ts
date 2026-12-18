@@ -23,8 +23,8 @@ function fakeCommands() {
 		flushCompletions: () => {},
 		dispose: async () => {},
 	};
-	const report = (id: string, patch: Partial<BackgroundCommandSnapshot>) => {
-		snapshots.set(id, {
+	const report = (id: string, patch: Partial<BackgroundCommandSnapshot>, drop?: "addresses") => {
+		const next: BackgroundCommandSnapshot = {
 			id,
 			sessionId: "s",
 			name: id,
@@ -33,7 +33,11 @@ function fakeCommands() {
 			startedAt: 1,
 			...snapshots.get(id),
 			...patch,
-		});
+		};
+		if (drop) {
+			const { addresses: _addresses, ...rest } = next;
+			snapshots.set(id, rest);
+		} else snapshots.set(id, next);
 		for (const listener of [...listeners]) listener();
 	};
 	return { commands, report, listeners };
@@ -72,7 +76,7 @@ test("a printed address is probed at once and on every sweep, publishing only wh
 		await new Promise((resolve) => setTimeout(resolve, 40));
 		expect(ports.portsFor("w", "s", "dev")?.[0]?.listening).toBe(false);
 		expect(published).toBe(2);
-		report("dev", { status: "completed", finishedAt: 2, addresses: undefined });
+		report("dev", { status: "completed", finishedAt: 2 }, "addresses");
 		expect(ports.portsFor("w", "s", "dev")).toBeUndefined();
 		const before = probed.length;
 		await new Promise((resolve) => setTimeout(resolve, 40));

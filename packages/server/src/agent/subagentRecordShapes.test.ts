@@ -9,6 +9,7 @@ import {
 	type CompletionDelivery,
 	RECURSION_GUARD_TOOLS,
 	SUBAGENT_COMPLETION_MESSAGE,
+	SUBAGENT_TOOLS,
 	type SubagentCompletionDetails,
 } from "pi-subagents";
 import { SUBAGENT_USAGE_KIND } from "./subagentUsage";
@@ -17,11 +18,9 @@ test("the subagent record literals and shapes session insights parses structural
 	expect(SUBAGENT_COMPLETION_MESSAGE).toBe(insights.SUBAGENT_COMPLETION_MESSAGE);
 	expect(BACKGROUND_COMMAND_COMPLETION_MESSAGE).toBe(insights.BACKGROUND_COMPLETION_MESSAGE);
 	expect(SUBAGENT_USAGE_KIND).toBe(insights.SUBAGENT_USAGE_KIND);
-	expect(RECURSION_GUARD_TOOLS).toEqual([
-		insights.SUBAGENT_SPAWN_TOOL,
-		insights.SUBAGENT_RESULT_TOOL,
-	]);
-	expect([...insights.SUBAGENT_TOOLS]).toEqual([...RECURSION_GUARD_TOOLS]);
+	expect(SUBAGENT_TOOLS).toEqual([insights.SUBAGENT_SPAWN_TOOL, insights.SUBAGENT_RESULT_TOOL]);
+	expect(RECURSION_GUARD_TOOLS).toBe(SUBAGENT_TOOLS);
+	expect([...insights.SUBAGENT_TOOLS]).toEqual([...SUBAGENT_TOOLS]);
 	function pinShapes(
 		run: DelegationRunDetails,
 		completion: SubagentCompletionDetails,

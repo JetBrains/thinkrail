@@ -35,8 +35,11 @@ choice was settled: the decision log below.
   lifetime, while parent-turn abort does not. Late tool updates are dropped by Pi after the tool returns.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
   `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
-  and `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
-  reads `ctx.modelRegistry.getAvailable()`).
+  `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
+  reads `ctx.modelRegistry.getAvailable()`), and the capability options of Capabilities below:
+  `ceiling?()` (the user's live ceiling, read at every spawn and turn; absent = the pure-pi ceiling),
+  `readOnlyTools?` (the embedder's extra read-only tool names) and `readOnlyBashGuard?` (the injected
+  service's children load `createReadOnlyBashGuard`; absent or false, read-only subagents get no bash).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
   synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -65,13 +68,19 @@ choice was settled: the decision log below.
   `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
   `BUILTIN_AGENTS`.
-- Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS`.
+- Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS` (an
+  alias of `SUBAGENT_TOOLS`, kept for embedders that read the old name).
+- Capabilities: the `CapabilityProfile` / `Ceiling` / `Allowance` types (with `Access`, `Ask`,
+  `Relation`, `AgentNames`), `definitionProfile`, `rootAllowance`, `childAllowance`, `resolveProfile`,
+  `deriveTools`, `READ_ONLY_TOOLS`, `SUBAGENT_TOOLS`; the read-only bash guard
+  `createReadOnlyBashGuard(findChild)` (a tool-less `tool_call` hook for the embedder's child base set)
+  and its pure checker `readOnlyCommandViolation(command)`.
 
 ## The tools
 
 | Tool | Behavior |
 | --- | --- |
-| `Agent({ subagent_type, task, model?, run_in_background? })` | Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
+| `Agent({ subagent_type, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; a call with none of them behaves as before, its preset clamped to the allowance. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
@@ -128,13 +137,24 @@ First-name-wins in trust order — **builtins → personal (`<agentDir>/agents/*
 shadow a built-in or personal name (decision 6 below), and project definitions load only when
 `ctx.isProjectTrusted()`. Built-ins are **TS constants** (`builtins.ts`: scout / planner / worker /
 reviewer — user-settled), not `.md` files, so they survive `bun build --compile` and get
-typechecked; the `worker` alone can mutate files, and its prompt forbids history/index git
+typechecked. Their profiles: scout read-only, ask none, no spawns; planner read-only, one level of
+scouts only; reviewer read-only, no spawns; worker edit, ask parent, one level of any agent, background
+commands (spawns and background clamped until nesting lands). The read-only roles keep `bash` for
+inspection and their prompts say it runs only read-only commands — the guard enforces it. The `worker`
+alone can mutate files, and its prompt forbids history/index git
 (`commit`/`add`/`stash`/`reset`/`push`): a child shares the parent's worktree and branch, so a
 self-commit fragments the parent's history and detaches the work from whatever tracks it (in
 ThinkRail, the per-plan-step commit map); the parent/host owns
 committing, git-read stays open. User-authored definitions keep the community `.md` + frontmatter convention
 (`name`, `description`, `tools`, `model`, `thinking`, `max_turns`, `inherit_project_context`,
-`skills`, `extensions`; body = system prompt). Malformed files are skipped, never fatal. All four
+`skills`, `extensions`; body = system prompt), plus the flat capability keys `relation`, `access`,
+`ask`, `spawn_depth`, `spawn_agents` (a list or `all`), `background_commands` and `max_minutes`
+(`max_turns` is `budget.turns`). An invalid capability value takes the most restrictive setting
+(`worker`, `read-only`, `none`, depth 0, background off; the reserved `peer`/`isolated` count as
+invalid) and never skips the file; invalid budgets are ignored, like `max_turns`. A definition without
+`access` keeps its tool list exactly while its effective access is the one inferred from it
+(read-only when it lists none of edit, write, bash, powershell; no list infers edit); spawns default
+to 0, background to off and relation to worker. Malformed files are skipped, never fatal. All four
 builtins set `extensions: true` (the embedder's curated child set — inert under pure-pi
 zero-config) with the spec READ tools (`spec_search`/`spec_grep`/`spec_get`/`spec_graph`) allowlisted for the
 read-only roles and web tools (`web_search`/`fetch_content`) for the scout. The reviewer alone opts
@@ -196,11 +216,73 @@ its substring/display-name matching across families, lexicographic tie-breaking 
 fallback would violate this package's ambiguity/availability contract; the only tie-break here is
 newest-within-one-provider-and-family. A separate per-call thinking argument is not part of this surface.
 
-Child system prompt = definition body → subagent bridge → env block (cwd, git branch, platform) —
-**stable material first** for KV-cache prefix reuse. The
-recursion guard (`excludeTools: ["Agent", "get_subagent_result"]`) is unconditional.
-`extensions: true` passes through to the core's curated-set opt-in (core decision #25) — which
-extensions that set holds is the **embedder's** choice, never this package's.
+Child system prompt = definition body → subagent bridge (plus, for a fork, one paragraph saying the
+conversation before the task is the parent's) → env block (cwd, git branch, platform) — **stable
+material first** for KV-cache prefix reuse. The tool set and `maxTurns` come from the effective
+profile (Capabilities below), not an unconditional recursion guard. `extensions: true` passes through
+to the core's curated-set opt-in (core decision #25) — which extensions that set holds is the
+**embedder's** choice, never this package's.
+
+## Capabilities
+
+Each spawn composes a `CapabilityProfile` (`profile.ts`) — `relation` (`worker` | `fork`), `access`
+(`read-only` < `edit`), `ask` (`none` < `parent` < `user`, stored only until children can ask),
+`spawn` (`depth` = levels it may start below itself, `agents` = names or `all`), `backgroundCommands`
+and `budget` (`turns`, `minutes`); model and thinking stay with The mapping. Authority never grows down
+the tree: the **allowance** for a spawn is the spawner's own profile intersected with the live user
+`Ceiling` (lowest access/ask wins, child depth = min(spawner depth − 1, ceiling depth − child's
+depth), agent lists intersect, background ANDs, budgets take the minimum), and every limit records who
+set it (`parent` or `settings`). A top-level chat's own profile is the ceiling (`rootAllowance`);
+`childAllowance` serves a child that spawns. The effective profile is deep-frozen into the child's
+opaque `ChildInfo.profile`, which the core stores and never reads.
+
+- **Call values above the allowance are refused, preset defaults are clamped.** A call value over its
+  limit throws `Refused: <field> <value> exceeds this agent's allowance (<limit>, set by your parent |
+  the user's settings). Do not retry with a higher value; use <limit> or do the step yourself.` before
+  any child exists; silently clamping a call would let the model believe it holds access it lacks. The
+  preset's own defaults were not asked for, so they are lowered silently. A call may grant more than the
+  preset, up to the allowance. The reserved `relation: "peer"` and `access: "isolated"` are in the
+  schema and refused as not available in this version; `ask` is not a call parameter yet.
+- **Tools derive from the profile** (`deriveTools`), failing closed. `read-only` keeps only the
+  definition's tools that are in `READ_ONLY_TOOLS` (read, grep, find, ls, the spec read tools, the web
+  read tools) or the embedder's `readOnlyTools`, plus `bash` when the read-only bash guard is bound;
+  unknown and mutating tools, `+`/`-` modifiers and patterns are dropped, and a definition without a
+  tool list gets exactly that allowlist. `edit` adds read, edit, write and bash to a listed set, or
+  keeps pi's defaults when none is listed. `Agent` + `get_subagent_result` are added only when
+  `spawn.depth > 0` and `background_command` only for an `edit` profile with background commands;
+  whatever is not granted goes to `excludeTools`. A read-only profile never has background commands
+  (they would run unguarded shell).
+- **Read-only bash is enforced in code**, not by prompt: `createReadOnlyBashGuard(findChild)` is a
+  `tool_call` hook that looks up the calling child's record and, for a read-only profile, blocks every
+  bash call `readOnlyCommandViolation` rejects with a tool error that names the reason, lists what is
+  allowed and says not to retry. The allowlist: read-only git subcommands (status, diff, log, show,
+  blame, rev-parse, ls-files, ls-tree, grep, …; `branch` only listing; `-C` and `--no-pager` before the
+  subcommand, any other global option such as `-c` rejected), `rg`, `grep`, `ls`, `cat`, `head`,
+  `tail`, `wc`, `find`, `sort`, `uniq`, `cut`, `diff`, `jq`, `cd`, `echo`, `gh` view/list/diff/checks/
+  status and search, and similar plain readers. Segments may be joined by `|`, `&&` and `||` when every
+  segment is allowed. Rejected: `;` and newlines, a lone `&`, `|&`, `$(`, backticks, `$` expansions,
+  subshells, input redirection, output redirection except to `/dev/null` and fd duplication (`2>&1`),
+  leading environment assignments, `git --output` / `git grep -O`, `find -exec`/`-execdir`/`-ok`/
+  `-delete`/`-fprint*`/`-fls`, `rg --pre`, `sort -o`/`--compress-program`, `uniq` with an output file,
+  and unquoted wildcards or braces for the commands with dangerous options (git, rg, find, sort, uniq,
+  gh), because their expansion could produce an option. The pure-pi fallback service always binds the
+  guard; an embedder binds it in `childBaseExtensionFactories` and passes `readOnlyBashGuard`.
+- **Fork** (`relation: "fork"`): the child starts from the core's `fork-captured` origin, captured with
+  the `before-tool-call` cut of the `Agent` call, so the in-flight assistant message — the whole tool
+  batch, including sibling calls — never reaches the child; the core removes Anthropic-signed thinking
+  that cannot be replayed. A fork does not share the parent's prompt cache, because its system prompt
+  and tools differ.
+- **Time limit** (`budget.minutes`): when the run leaves the queue a timer starts; at the limit the
+  child is steered to wrap up and, 60 s later, aborted with reason `time-limit`. The timer is cleared
+  when the run settles. `budget.turns` is the core's existing turn cap.
+- **Until nesting lands** the extension clamps every ceiling to depth 1 with background commands off
+  (`withoutNesting`), so children still cannot spawn or run background commands whatever the ceiling
+  says; the pure-pi default ceiling (`access: edit`, depth 1, background off) keeps vanilla behaviour.
+- **The description** keeps a cache-stable order: the fixed text and one fixed paragraph about the
+  capability fields and refusals, then the per-turn definition snapshot — each line `[model…; relation
+  (fork only); access; spawns; background commands; tools]`, from the preset before clamping and
+  filtered by the allowance's agent list — and last a single `Your allowance for a subagent: …` line,
+  the only part a ceiling change alters.
 
 ## Boundary
 
@@ -229,7 +311,12 @@ user reason.
 
 ## Verification
 
-Unit suites in-package (`bun test`) pin literal-ID/suffix precedence, informal-name tiers, the
+Unit suites in-package (`bun test`) pin the capability intersection, refusal versus clamp, legacy
+inference, fail-closed parsing and tool derivation (`profile.test.ts`), the read-only command
+allowlist and guard (`readOnlyBash.test.ts`), the time limit under fake timers (`timeLimit.test.ts`),
+and through public Pi sessions the stable description with the allowance last, refusals before any
+child exists, the fork cut excluding the in-flight tool batch, and a blocked mutating bash in a
+read-only child; they also pin literal-ID/suffix precedence, informal-name tiers, the
 newest-in-family tie-break (dates and sizes), ambiguity with listed candidates, definition thinking,
 Pi-clamped child thinking, parent isolation and failures before child creation, including a two-extension regression where one extension
 registers a synthetic provider and the zero-config subagents extension delegates through it. Public Pi
@@ -276,8 +363,9 @@ commit/CI gate.
    pi-native `.pi` resources); no separate admission gate (earlier user decision).
 7. **Child context: narrow by default, per-definition opt-ins.** A child sees the definition body
    + the env block (contents: The mapping above) + the task; opt-ins: `inherit_project_context`
-   (worktree AGENTS.md), `skills:` (explicit list). No parent-conversation inheritance;
-   fork-mode inheritance is the recorded growth path (core `origin: fork`). Basis (2026-08,
+   (worktree AGENTS.md), `skills:` (explicit list). Parent-conversation inheritance is the explicit
+   `relation: "fork"` (Capabilities; core `fork-captured` history cut before the `Agent` call), never a
+   default. Basis (2026-08,
    source-verified): the reference implementations split between narrow-by-default with opt-ins
    (nicobailon — most adopted at 3.1k★ / 56k dl/wk — gotgenes-replace, tintinweb) and
    project-aware (pi example, gotgenes-append); nicobailon's narrow model was chosen as the
@@ -298,3 +386,12 @@ commit/CI gate.
    lane, survives aborts, leaves a pull window), boundary `custom_message` drafts (pi drops the whole
    chain when any extension's draft is invalid, so a claimed outcome could vanish), prompt-only
    guidance and web-only hiding (the extra turn and context growth stay).
+10. **Capabilities are composed per spawn, capped by the parent and the user** (2026-12, user-settled;
+    technical design in the task's context folder). A preset gives defaults, a call may override any
+    field up to the allowance, and the effective profile is the spawner's own ∩ the user's ceiling ∩
+    the request. The rules live here, not in the embedder, so vanilla pi enforces them too; the host
+    only supplies the ceiling. Rejected: call values that may only narrow (the product chose override up
+    to the allowance), silently clamping call values (the model would think it has access it lacks),
+    read-only by prompt or by a tool denylist (unknown tools must fail closed), an approval card for a
+    refused request (later), and `isolated` access now (it needs a workspace provider, merge-back and
+    restart cleanup — its own step).

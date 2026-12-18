@@ -196,7 +196,7 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
 
 | Pattern | Spec | Driven by |
 |---|---|---|
-| **Subagent** | `{origin: fresh, visibility: hidden, interactive: false, info: {createdBy: "tool:Agent", roleName, roleSource}, session: from definition}` | `runQueued(task)` — awaited (foreground) or not (background) |
+| **Subagent** | `{origin: fresh \| fork-captured (cut before the Agent call), visibility: hidden, interactive: false, info: {createdBy: "tool:Agent", roleName, roleSource, profile}, session: from definition + profile}` | `runQueued(task)` — awaited (foreground) or not (background) |
 | Interactive subsession | `{origin: fresh \| fork, visibility: listed, interactive: true, info: {createdBy: "user"}}` | the user, via the manager — never a run method |
 | Branch | `{origin: fork(current, entryId), visibility: listed, interactive: true, info: {createdBy: "user"}}` (no `session`) | the user |
 | Workflow step | `{interactive: false, info: {createdBy: "workflow:<name>"}}` | `runQueued`/`runNow` by an engine |
@@ -414,7 +414,9 @@ run-scoped signal. Non-user paths retain their behavior.
    a *core* axis because its consequences (storage root, manager registration) are creation-time
    actions only the core may perform, and it is not derivable from `interactive`.
 7. **`ChildInfo`** groups descriptive metadata (user round) — the "metadata, never behavior"
-   boundary is structural; role label **inlined** as `roleName`/`roleSource` (no nested object for
+   boundary is structural; its opaque `profile` is consumer-owned (pi-subagents freezes a child's
+   effective capabilities there and reads them back, for example from its read-only bash guard), and
+   the core stores it with the frozen info without reading it; role label **inlined** as `roleName`/`roleSource` (no nested object for
    two strings; mirrors `DelegationRunDetails`); `roleSource` an open string (the
    builtin/personal/project taxonomy is the subagents layer's vocabulary).
 8. **One id, eagerly created**: a run *is* a child session; the child exists from `createChild`
@@ -485,7 +487,8 @@ run-scoped signal. Non-user paths retain their behavior.
     cannot persist the prompt. The one unconditional set is `DelegationBindings.childBaseExtensionFactories`: every
     child — ordinary or resource, opted in or not — loads it ahead of the curated set. It carries
     tool-less infrastructure hooks an embedder needs on every child request (ThinkRail: the
-    oversized-image guard and the post-compaction skill carry-over; the guard was made necessary by decision #31's raw-image settings — PR #657 review:
+    oversized-image guard, the post-compaction skill carry-over and pi-subagents' read-only bash
+    guard; the image guard was made necessary by decision #31's raw-image settings — PR #657 review:
     custom agents default to no extensions, so an opt-in guard left them unguarded). A tool
     registered there would reach children that never opted in, so keeping the set tool-free is the
     embedder's contract; the core does not police it. Literal "inherit the parent's extensions" is

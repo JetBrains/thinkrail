@@ -88,6 +88,7 @@ import type {
 	SettledRemovalResult,
 	SpecGraphSnapshot,
 	SubagentCatalogEntry,
+	SubagentCeilingPatch,
 	SubagentCompletionDetails,
 	SubagentOverride,
 	SurveyInvitationResponse,
@@ -173,7 +174,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const SUBAGENT_CAPABILITIES_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -491,6 +493,7 @@ export const WS_METHODS = {
 	workspaceSetSkillOverride: "workspace.setSkillOverride",
 	workspaceSetSubagentsOverride: "workspace.setSubagentsOverride",
 	workspaceSetSubagentMaxConcurrent: "workspace.setSubagentMaxConcurrent",
+	workspaceSetSubagentCeiling: "workspace.setSubagentCeiling",
 	workspaceSetDiffBase: "workspace.setDiffBase",
 	chatCreate: "chat.create",
 	chatDelete: "chat.delete",
@@ -1168,6 +1171,10 @@ export interface WsMethodMap {
 	};
 	"workspace.setSubagentMaxConcurrent": {
 		params: { id: string; value: number | null };
+		result: Workspace;
+	};
+	"workspace.setSubagentCeiling": {
+		params: { id: string; patch: SubagentCeilingPatch };
 		result: Workspace;
 	};
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };

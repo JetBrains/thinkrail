@@ -6,8 +6,10 @@ import {
 	SessionManager,
 } from "@earendil-works/pi-coding-agent";
 import {
+	DEFAULT_CONFIG,
 	type DelegationRunStatus,
 	isTranscriptMessageRole,
+	type SubagentCeiling,
 	type ThinkingLevel,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
@@ -20,7 +22,12 @@ import {
 	deriveChildSessionFile,
 	type RunStatus,
 } from "pi-delegation";
-import { createSubagents, type Subagents } from "pi-subagents";
+import {
+	type Ceiling,
+	createReadOnlyBashGuard,
+	createSubagents,
+	type Subagents,
+} from "pi-subagents";
 import { projectImages } from "../images";
 import { dataDir } from "../persistence";
 import { trashFile } from "../trash";
@@ -40,6 +47,7 @@ import {
 import { isHiddenProvider } from "./modelAvailability";
 import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
+import { SKILL_SEARCH_TOOL } from "./skillCatalog";
 import {
 	createRunUsageRecorder,
 	reconcileSubagentUsage,
@@ -58,6 +66,23 @@ export function setSubagentConcurrencyResolver(
 	resolver: ((workspaceId: string) => number) | null,
 ): void {
 	concurrencyResolver = resolver;
+}
+
+let ceilingResolver: ((workspaceId: string) => SubagentCeiling) | null = null;
+
+export function setSubagentCeilingResolver(
+	resolver: ((workspaceId: string) => SubagentCeiling) | null,
+): void {
+	ceilingResolver = resolver;
+}
+
+function subagentCeiling(workspaceId: string): Ceiling {
+	const resolved = ceilingResolver?.(workspaceId);
+	return {
+		access: resolved?.access ?? DEFAULT_CONFIG.subagentAccess,
+		depth: resolved?.maxDepth ?? DEFAULT_CONFIG.subagentMaxDepth,
+		backgroundCommands: resolved?.backgroundCommands ?? DEFAULT_CONFIG.subagentBackgroundCommands,
+	};
 }
 
 export function refreshSubagentConcurrency(workspaceId?: string): void {
@@ -108,7 +133,10 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			delegationRoot: delegationRootDir(),
 			scope: workspaceId,
 			modelRuntime: getPiRuntime,
-			childBaseExtensionFactories: childBaseExtensionFactories(),
+			childBaseExtensionFactories: [
+				...childBaseExtensionFactories(),
+				createReadOnlyBashGuard((sessionId) => created.findChild(sessionId)),
+			],
 			childExtensionFactories: childExtensionFactories(workspaceId),
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,
@@ -148,6 +176,9 @@ export function subagentsFor(
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
+		ceiling: () => subagentCeiling(workspaceId),
+		readOnlyTools: [SKILL_SEARCH_TOOL],
+		readOnlyBashGuard: true,
 		availableModels: (ctx) => {
 			const runtime = liveParentContext(ctx.sessionManager.getSessionId())?.modelRuntime;
 			return runtime

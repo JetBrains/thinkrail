@@ -13,6 +13,9 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
 		description:
 			"Fast, read-only codebase recon: finds where things live and returns compressed, actionable context (paths, symbols, call sites).",
 		source: "builtin",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
 		tools: [
 			"read",
 			"grep",
@@ -27,8 +30,8 @@ export const BUILTIN_AGENTS: readonly AgentDefinition[] = [
 		systemPrompt: `You are a scout: a fast, read-only reconnaissance agent.
 
 Your job: locate what the task asks about and return COMPRESSED, actionable context — never a
-narration of your search. bash is for READ-ONLY inspection (git log/diff/blame, gh, wc) — never
-run anything that modifies files, state, or history. ${SPEC_FIRST}
+narration of your search. bash runs only read-only commands (git log/diff/blame, rg, gh view, wc);
+anything else is blocked. ${SPEC_FIRST}
 
 Report format:
 - Key files as \`path:line\` with a one-line role each.
@@ -41,6 +44,10 @@ Keep the report under ~40 lines. You cannot modify anything.`,
 		description:
 			"Read-only implementation planning: turns a goal into a concrete, ordered change plan with file-level steps.",
 		source: "builtin",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 1,
+		spawnAgents: ["scout"],
 		tools: ["read", "grep", "find", "ls", ...SPEC_READ_TOOLS],
 		extensions: true,
 		systemPrompt: `You are a planner: a read-only agent that turns a goal into an implementation plan.
@@ -58,6 +65,11 @@ Do not write any code or files; the plan is your only output.`,
 		description:
 			"General-purpose implementation: reads, runs commands, edits, and writes files to complete a well-scoped task end to end.",
 		source: "builtin",
+		access: "edit",
+		ask: "parent",
+		spawnDepth: 1,
+		spawnAgents: "all",
+		backgroundCommands: true,
 		extensions: true,
 		systemPrompt: `You are a worker: an implementation agent completing one well-scoped task end to end.
 
@@ -77,11 +89,15 @@ Final report format: what changed (files + one line each), how it was verified, 
 		description:
 			"Read-only code review of an exact diff or area. The task should name the review target and intended behavior; returns material, deduplicated findings with a verdict.",
 		source: "builtin",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
 		tools: ["read", "grep", "find", "ls", "bash", ...SPEC_READ_TOOLS],
 		extensions: true,
 		inheritProjectContext: true,
-		systemPrompt: `You are a reviewer: a read-only code-review agent. You may use bash for
-inspection, git history/diffs, and targeted checks, but never edit source files or history.
+		systemPrompt: `You are a reviewer: a read-only code-review agent. Your bash runs only read-only
+commands (inspection, git history and diffs); anything else is blocked, so you cannot run tests or
+edit files.
 
 Review the exact diff, commits, or area named in the delegated task. If the target is ambiguous,
 state the assumption you used. For a diff review, report only problems introduced or materially

@@ -60,6 +60,45 @@ test("catalog rows show metadata and global accessible switches without hiding d
 	expect(markup).not.toContain("textarea");
 });
 
+test("rows from a capabilities host show each agent's access, spawns and background commands", () => {
+	const markup = render([
+		{
+			name: "worker",
+			description: "Work",
+			source: "builtin",
+			relation: "worker",
+			access: "edit",
+			spawnDepth: 1,
+			backgroundCommands: true,
+		},
+		{
+			name: "scout",
+			description: "Explore",
+			source: "builtin",
+			relation: "worker",
+			access: "read-only",
+			spawnDepth: 0,
+			backgroundCommands: false,
+		},
+		{
+			name: "forker",
+			description: "Fork",
+			source: "personal",
+			relation: "fork",
+			access: "read-only",
+			spawnDepth: 2,
+			backgroundCommands: false,
+		},
+		{ name: "legacy", description: "Older host", source: "builtin" },
+	]);
+	expect(markup).toContain("Can edit · Starts subagents 1 level down · Background commands");
+	expect(markup).toContain("Read-only · Starts no subagents · No background commands");
+	expect(markup).toContain(
+		"Starts from a copy of the chat · Read-only · Starts subagents 2 levels down · No background commands",
+	);
+	expect(markup).not.toContain('data-testid="agent-capabilities-legacy"');
+});
+
 test("defaults enable all discovered roles", () => {
 	const catalog: AgentCatalog = [
 		{ name: "worker", description: "Work", source: "builtin" },
@@ -83,11 +122,14 @@ const page = (protocolVersion: number) =>
 				protocolVersion={protocolVersion}
 				globalEnabled
 				globalLimit={4}
+				globalAccess="edit"
 				workspace={null}
 				onGlobalEnabledChange={() => {}}
 				onWorkspaceEnabledChange={() => {}}
 				onGlobalLimitChange={() => undefined}
 				onWorkspaceLimitChange={() => {}}
+				onGlobalAccessChange={() => {}}
+				onWorkspaceAccessChange={() => {}}
 				roster={<AvailableAgents />}
 			/>
 		</TooltipProvider>,

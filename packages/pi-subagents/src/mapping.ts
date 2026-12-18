@@ -3,9 +3,19 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
 import type { SessionOptions } from "pi-delegation";
 import type { AgentDefinition } from "./definitions";
+import {
+	type CapabilityProfile,
+	clampToAllowance,
+	definitionProfile,
+	deriveTools,
+	inferAccess,
+	PURE_PI_CEILING,
+	rootAllowance,
+	SUBAGENT_TOOLS,
+} from "./profile";
 import { isThinkingLevel, THINKING_LEVELS } from "./thinking";
 
-export const RECURSION_GUARD_TOOLS = ["Agent", "get_subagent_result"] as const;
+export const RECURSION_GUARD_TOOLS = SUBAGENT_TOOLS;
 
 const PARENT_MODEL_ALIASES = new Set(["inherit", "parent", "default"]);
 const LISTED_MODELS_LIMIT = 20;
@@ -133,6 +143,9 @@ You are a subagent: you run non-interactively on one delegated task. Nobody answ
 never ask; decide and note assumptions instead. Your final message is your entire report to the
 delegating agent: make it self-contained, concrete, and free of filler.`;
 
+const FORK_BRIDGE = `The conversation before your task is your parent's, copied up to the moment it delegated to
+you. Use it as context only: act on the delegated task, not on earlier requests.`;
+
 function gitBranch(cwd: string): string | undefined {
 	try {
 		for (let dir = resolve(cwd); ; dir = dirname(dir)) {
@@ -158,7 +171,11 @@ function gitBranch(cwd: string): string | undefined {
 	}
 }
 
-export function buildChildSystemPrompt(definition: AgentDefinition, cwd: string): string {
+export function buildChildSystemPrompt(
+	definition: AgentDefinition,
+	cwd: string,
+	forked = false,
+): string {
 	const branch = gitBranch(cwd);
 	const env = [
 		"## Environment",
@@ -166,7 +183,8 @@ export function buildChildSystemPrompt(definition: AgentDefinition, cwd: string)
 		...(branch !== undefined ? [`- Git branch: ${branch}`] : []),
 		`- Platform: ${process.platform}`,
 	].join("\n");
-	return `${definition.systemPrompt.trim()}\n\n${BRIDGE}\n\n${env}`;
+	const bridge = forked ? `${BRIDGE}\n\n${FORK_BRIDGE}` : BRIDGE;
+	return `${definition.systemPrompt.trim()}\n\n${bridge}\n\n${env}`;
 }
 
 function listRefs(models: readonly ModelRef[]): string {
@@ -195,8 +213,14 @@ export function toSpawnMapping(
 		cwd: string;
 		availableModels: readonly Pick<Model<string>, "provider" | "id">[];
 		model?: string;
+		profile?: CapabilityProfile;
+		readOnlyTools?: readonly string[];
+		guardedBash?: boolean;
 	},
 ): SpawnMapping {
+	const profile =
+		options.profile ??
+		clampToAllowance(definitionProfile(definition), rootAllowance(PURE_PI_CEILING));
 	let model: { provider: string; id: string } | undefined;
 	let thinkingLevel = definition.thinking;
 	const invocationRef =
@@ -238,17 +262,22 @@ export function toSpawnMapping(
 		}
 		model = match.model;
 	}
+	const { tools, excludeTools } = deriveTools(profile, definition.tools, {
+		keepBase: definition.access === undefined && profile.access === inferAccess(definition.tools),
+		...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
+		...(options.guardedBash !== undefined ? { guardedBash: options.guardedBash } : {}),
+	});
 	return {
 		session: {
-			systemPrompt: buildChildSystemPrompt(definition, options.cwd),
+			systemPrompt: buildChildSystemPrompt(definition, options.cwd, profile.relation === "fork"),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-			...(definition.tools !== undefined ? { tools: definition.tools } : {}),
-			excludeTools: [...RECURSION_GUARD_TOOLS],
+			...(tools !== undefined ? { tools } : {}),
+			excludeTools,
 			...(definition.inheritProjectContext === true ? { contextFiles: true } : {}),
 			...(definition.skills !== undefined ? { skills: definition.skills } : {}),
 			...(definition.extensions === true ? { extensions: true } : {}),
 		},
-		...(definition.maxTurns !== undefined ? { maxTurns: definition.maxTurns } : {}),
+		...(profile.budget.turns !== undefined ? { maxTurns: profile.budget.turns } : {}),
 	};
 }

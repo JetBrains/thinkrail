@@ -1,7 +1,7 @@
 import { RiRefreshLine } from "@remixicon/react";
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
@@ -14,6 +14,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { ACCESS_LABEL } from "./SubagentSettings";
 import { SETTING } from "./settingsCatalog";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
@@ -22,6 +23,23 @@ const SOURCE: Record<SubagentCatalogEntry["source"], MessageKey> = {
 	personal: "settings.subagents.source.personal",
 	project: "settings.subagents.source.project",
 };
+
+function capabilityLine(t: Translator, entry: SubagentCatalogEntry): string | null {
+	if (entry.access === undefined) return null;
+	const depth = entry.spawnDepth ?? 0;
+	return [
+		...(entry.relation === "fork" ? [t("settings.subagents.forks")] : []),
+		t(ACCESS_LABEL[entry.access]),
+		depth === 0
+			? t("settings.subagents.spawnsNone")
+			: t("settings.subagents.spawns", { count: depth }),
+		t(
+			entry.backgroundCommands
+				? "settings.subagents.backgroundOn"
+				: "settings.subagents.backgroundOff",
+		),
+	].join(" · ");
+}
 
 export function AgentCatalogRows({
 	catalog,
@@ -70,6 +88,7 @@ export function AgentCatalogRows({
 		<div data-setting-id={SETTING.subagentRoles.id} className={SETTINGS_ROWS}>
 			{catalog.map((entry) => {
 				const enabled = !disabledNames.includes(entry.name);
+				const capabilities = capabilityLine(t, entry);
 				return (
 					<SettingsRow
 						key={entry.name}
@@ -80,6 +99,14 @@ export function AgentCatalogRows({
 							<>
 								<span className="block text-text-subtle">{t(SOURCE[entry.source])}</span>
 								<span className="block">{entry.description}</span>
+								{capabilities ? (
+									<span
+										className="mt-4 block text-text-subtle"
+										data-testid={`agent-capabilities-${entry.name}`}
+									>
+										{capabilities}
+									</span>
+								) : null}
 								<span className="mt-4 block break-all text-text-subtle">
 									{entry.model ? (
 										<>

@@ -331,7 +331,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
     the host data dir, a curated child-extension set, and the exact `ModelRuntime` retained by each
     parent session so children stay on that parent's provider generation across Central changes. The
     wire mirrors only the UI-facing run details and exposes transcript reads; neither portable package
-    depends on ThinkRail. The same core supports independent resource owners with explicit execution
+    depends on ThinkRail. Capability policy — per-spawn profiles capped by the parent and the user's
+    ceiling, derived tool sets, the read-only bash guard — lives in `pi-subagents` so vanilla pi enforces
+    it too; ThinkRail only supplies the ceiling from its settings. The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].

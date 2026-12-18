@@ -66,7 +66,7 @@ import {
 	createBackgroundCommandsExtension,
 } from "pi-background-commands";
 import type { ParentContext } from "pi-delegation";
-import { RECURSION_GUARD_TOOLS, type Subagents } from "pi-subagents";
+import { SUBAGENT_TOOLS, type Subagents } from "pi-subagents";
 import {
 	interactiveTools,
 	registryExtensionName,
@@ -948,7 +948,7 @@ function subagentsEnabled(workspaceId: string): boolean {
 }
 
 function isSubagentTool(name: string): boolean {
-	return RECURSION_GUARD_TOOLS.some((toolName) => toolName === name);
+	return SUBAGENT_TOOLS.some((toolName) => toolName === name);
 }
 
 function applySubagentTools(entry: Entry): void {
@@ -957,7 +957,7 @@ function applySubagentTools(entry: Entry): void {
 		.filter((name) => !isSubagentTool(name));
 	entry.session.setActiveToolsByName(
 		subagentsEnabled(entry.workspaceId)
-			? [...withoutSubagents, ...RECURSION_GUARD_TOOLS]
+			? [...withoutSubagents, ...SUBAGENT_TOOLS]
 			: withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;

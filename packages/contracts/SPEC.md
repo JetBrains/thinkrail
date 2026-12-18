@@ -221,7 +221,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
 `SUBAGENT_CATALOG_PROTOCOL_VERSION` (127) gates `subagent.list`, `subagent.setEnabled` and writes of
 `AppConfig.disabledSubagents` (default `[]`); the client checks it. `subagent.list({ workspaceId? })`
 returns `SubagentCatalogEntry[]` — `name`, `description`, `source` (`builtin` | `personal` | `project`),
-optional `model` and `thinking`, disabled entries included, never a prompt body or path; it takes no cwd
+optional `model` and `thinking`, from v149 (`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`) the definition's
+capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`), `access`,
+`spawnDepth`, `backgroundCommands` — disabled entries included, never a prompt body or path; it takes no cwd
 ([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
@@ -504,6 +506,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`SubagentOverride`** (`"on" | "off"`) + optional **`Workspace.subagentsOverride`** let a workspace
   force subagents on/off, while absence inherits the host's `AppConfig.subagentsEnabled` default;
   optional **`Workspace.subagentMaxConcurrentOverride`** likewise overrides `AppConfig.subagentMaxConcurrent`;
+  optional **`Workspace.subagentCeilingOverride`** (`SubagentCeilingOverride`, v149) overrides the subagent
+  ceiling field by field — `access`, `maxDepth`, `backgroundCommands`, `treeTurns`, `treeCostUsd`, where
+  `false` turns a tree budget off — and may be higher than the global settings (user-settled); an absent
+  field follows global, and `SubagentCeiling` is the resolved value with `null` for an off budget;
   "does it have specs?" is **not** a field — it's the lazy `project.hasSpecs` query, since it's a full-tree
   walk), **`ProjectPathStatus`** (a
   candidate path's kind — `repo` / `initable` / `missing` / `notDirectory` — so the UI opens, offers a
@@ -719,7 +725,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
-  jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
+  subagentAccess, subagentMaxDepth, subagentBackgroundCommands, subagentTreeTurns, subagentTreeTurnsMax,
+  subagentTreeCostUsd, subagentHostMaxConcurrent, jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
   onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
@@ -765,7 +772,18 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   behavior), overridden only by `Workspace.subagentsOverride`; `subagentMaxConcurrent` (whole number in
   **`SUBAGENT_MAX_CONCURRENT`** = 1–16, default 4, validated by `isSubagentMaxConcurrent`; on the wire from
   **`SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`** = v79) is how many subagents one chat runs at once — more
-  spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
+  spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; the **subagent ceiling**
+  (**`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`** = v149, validated by `isSubagentAccess`,
+  `isSubagentDepth`, `isSubagentTreeTurns`, `isSubagentTreeTurnsMax`, `isSubagentTreeCostUsd`,
+  `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "edit"`, default `edit` — the most any
+  subagent may do; a request for more is refused), `subagentMaxDepth` (`SUBAGENT_DEPTH` 1–4, default 2),
+  `subagentBackgroundCommands` (default `true`), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
+  default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
+  default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
+  `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16). The whole shape lands
+  at v149 so later steps add no settings; at v149 only access takes effect, and children still cannot
+  nest or run background commands whatever depth and background say ([[module-pi-subagents]]
+  Capabilities); **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
   **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
@@ -1177,7 +1195,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (per-workspace on/off/clear → the `Workspace`) / **`workspace.setSubagentsOverride`**
   (`"on"` / `"off"` / `null`-to-inherit → the updated `Workspace`) /
   **`workspace.setSubagentMaxConcurrent`** (a `SUBAGENT_MAX_CONCURRENT` number / `null`-to-inherit → the
-  updated `Workspace`, v79) / **`workspace.setDiffBase`** (re-point the diff target,
+  updated `Workspace`, v79) / **`workspace.setSubagentCeiling`** (`{ id, patch: SubagentCeilingPatch }`:
+  a value sets that override field, `null` clears it back to global, `SUBAGENT_CEILING_OVERRIDE_KEYS` and
+  `isSubagentCeilingValue` validate; → the updated `Workspace`, v149) / **`workspace.setDiffBase`** (re-point the diff target,
   `null` clears it back to the creation base — echoes the updated `Workspace` **and** broadcasts
   `workspace.updated`, so every client converges on the push) / **`workspace.watchReady`** (await the
   fresh watcher's conservative startup nudge before a skill-loading client captures its freshness baseline;

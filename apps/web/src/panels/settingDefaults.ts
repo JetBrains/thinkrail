@@ -37,6 +37,7 @@ export type ValueConfigKey = Extract<
 	| "repeatHints"
 	| "subagentsEnabled"
 	| "subagentMaxConcurrent"
+	| "subagentAccess"
 	| "jbcentralQuotaEnabled"
 	| "jbcentralQuotaRefreshSeconds"
 	| "settleIdleDays"

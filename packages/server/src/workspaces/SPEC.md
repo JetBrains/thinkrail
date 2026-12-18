@@ -289,6 +289,10 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   resolves effective agent policy; the host composes that across sibling boundaries;
   **`setWorkspaceSubagentMaxConcurrent(id, value | null)`** — the same contract for the numeric
   `Workspace.subagentMaxConcurrentOverride` (a `SUBAGENT_MAX_CONCURRENT` whole number, `null` deletes);
+  **`setWorkspaceSubagentCeiling(id, patch)`** — the same contract field by field for
+  `Workspace.subagentCeilingOverride`: a value must pass `isSubagentCeilingValue`, `null` deletes that
+  field, an unknown key or invalid value rejects the whole patch unchanged, and an emptied override is
+  removed;
   **`setWorkspaceDiffBase(id, ref | null)`** — re-point the ref this workspace's diff is
   measured against (`Workspace.diffBase`), `null` (or the creation base itself, which would be a redundant
   override) clearing it; persists + **broadcasts the updated record** so every client converges on the push,
@@ -509,7 +513,8 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
-  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,
+  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `setWorkspaceSubagentCeiling`,
+  `recordWorkspaceActivity`,
   `observedWorkspaceActivity`, `backfillWorkspaceActivity`,
   `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`,
   `clearWorkspaceSettledOverride`, `setWorkspaceReview`,

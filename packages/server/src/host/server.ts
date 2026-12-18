@@ -92,6 +92,7 @@ import {
 	setSessionStatePublisher,
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
+	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentEnabledResolver,
 	setSubagentsEnabledResolver,
@@ -266,7 +267,11 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
-import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
+import {
+	resolveSubagentCeiling,
+	resolveSubagentMaxConcurrent,
+	resolveSubagentsEnabled,
+} from "./subagentPolicy";
 import { taskObservation } from "./taskAnalytics";
 import {
 	BACKPRESSURE_RECONCILE_MS,
@@ -946,6 +951,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			return resolveSubagentMaxConcurrent(globalDefault, undefined);
 		}
 	});
+	setSubagentCeilingResolver((workspaceId) => {
+		try {
+			return resolveSubagentCeiling(getConfig(), getWorkspace(workspaceId));
+		} catch {
+			return resolveSubagentCeiling(getConfig(), undefined);
+		}
+	});
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1385,6 +1397,7 @@ function restoreSeamDefaults(): void {
 	setSubagentEnabledResolver(null);
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);
+	setSubagentCeilingResolver(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);

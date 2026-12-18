@@ -20,7 +20,13 @@ import {
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isSystemThemePair,
 	isTerminalFontSize,
 	isTerminalWindowsShell,
@@ -74,6 +80,13 @@ const ACCEPTED_UPDATE_KEYS = {
 	agentReviewEnabled: true,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: true,
+	subagentAccess: true,
+	subagentMaxDepth: true,
+	subagentBackgroundCommands: true,
+	subagentTreeTurns: true,
+	subagentTreeTurnsMax: true,
+	subagentTreeCostUsd: true,
+	subagentHostMaxConcurrent: true,
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
@@ -100,6 +113,40 @@ const ACCEPTED_UPDATE_KEYS = {
 	layout: true,
 	recentModels: true,
 } satisfies Record<keyof RuntimeAppConfigUpdate, true>;
+
+const SUBAGENT_CEILING_RULES: {
+	[K in keyof AppConfigUpdate]?: [check: (value: unknown) => boolean, message: string];
+} = {
+	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only or edit"],
+	subagentMaxDepth: [isSubagentDepth, "subagentMaxDepth must be a whole number from 1 to 4"],
+	subagentBackgroundCommands: [
+		(value) => typeof value === "boolean",
+		"subagentBackgroundCommands must be a boolean",
+	],
+	subagentTreeTurns: [
+		isSubagentTreeTurns,
+		"subagentTreeTurns must be a whole number from 1 to 10000, or null",
+	],
+	subagentTreeTurnsMax: [
+		isSubagentTreeTurnsMax,
+		"subagentTreeTurnsMax must be a whole number from 1 to 10000",
+	],
+	subagentTreeCostUsd: [
+		isSubagentTreeCostUsd,
+		"subagentTreeCostUsd must be a dollar amount from 0.01 to 10000, or null",
+	],
+	subagentHostMaxConcurrent: [
+		isSubagentHostMaxConcurrent,
+		"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+	],
+};
+
+function validateSubagentCeiling(update: AppConfigUpdate): void {
+	for (const [key, rule] of Object.entries(SUBAGENT_CEILING_RULES)) {
+		const value: unknown = Reflect.get(update, key);
+		if (rule && value !== undefined && !rule[0](value)) throw new Error(rule[1]);
+	}
+}
 
 function isHostProjectsFolder(value: unknown): value is string {
 	if (!isProjectsFolder(value)) return false;
@@ -380,6 +427,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	) {
 		throw new Error("subagentMaxConcurrent must be a whole number from 1 to 16");
 	}
+	validateSubagentCeiling(runtimeUpdate);
 	if (jbcentralQuotaEnabled !== undefined && typeof jbcentralQuotaEnabled !== "boolean") {
 		throw new Error("jbcentralQuotaEnabled must be a boolean");
 	}

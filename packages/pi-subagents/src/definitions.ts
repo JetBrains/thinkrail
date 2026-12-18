@@ -3,6 +3,14 @@ import { join } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { BUILTIN_AGENTS } from "./builtins";
+import {
+	ACCESS_LEVELS,
+	type Access,
+	ASK_LEVELS,
+	type Ask,
+	RELATIONS,
+	type Relation,
+} from "./profile";
 import { isThinkingLevel } from "./thinking";
 
 export interface AgentDefinition {
@@ -14,6 +22,13 @@ export interface AgentDefinition {
 	model?: string;
 	thinking?: ThinkingLevel;
 	maxTurns?: number;
+	maxMinutes?: number;
+	relation?: Relation;
+	access?: Access;
+	ask?: Ask;
+	spawnDepth?: number;
+	spawnAgents?: "all" | string[];
+	backgroundCommands?: boolean;
 	inheritProjectContext?: boolean;
 	skills?: string[];
 	extensions?: boolean;
@@ -33,6 +48,49 @@ function parseNameList(value: string): string[] {
 		.split(",")
 		.map((name) => name.trim().replace(/^["']|["']$/g, ""))
 		.filter((name) => name.length > 0);
+}
+
+export const MAX_MINUTES_LIMIT = 10_080;
+
+function oneOf<T extends string>(levels: readonly T[], value: string, fallback: T): T {
+	return levels.find((level) => level === value) ?? fallback;
+}
+
+function capabilityFields(fields: Map<string, string>): Partial<AgentDefinition> {
+	const relation = fields.get("relation");
+	const access = fields.get("access");
+	const ask = fields.get("ask");
+	const spawnDepth = fields.get("spawn_depth");
+	const spawnAgents = fields.get("spawn_agents");
+	const background = fields.get("background_commands");
+	const rawMinutes = fields.get("max_minutes");
+	const minutes =
+		rawMinutes !== undefined && /^\d+(?:\.\d+)?$/.test(rawMinutes)
+			? Number(rawMinutes)
+			: Number.NaN;
+	return {
+		...(relation !== undefined ? { relation: oneOf(RELATIONS, relation, "worker") } : {}),
+		...(access !== undefined ? { access: oneOf(ACCESS_LEVELS, access, "read-only") } : {}),
+		...(ask !== undefined ? { ask: oneOf(ASK_LEVELS, ask, "none") } : {}),
+		...(spawnDepth !== undefined
+			? {
+					spawnDepth:
+						Number.isSafeInteger(Number(spawnDepth)) && /^\d+$/.test(spawnDepth)
+							? Number(spawnDepth)
+							: 0,
+				}
+			: {}),
+		...(spawnAgents !== undefined
+			? {
+					spawnAgents:
+						spawnAgents === "all" || spawnAgents === "*" ? "all" : parseNameList(spawnAgents),
+				}
+			: {}),
+		...(background !== undefined ? { backgroundCommands: background === "true" } : {}),
+		...(Number.isFinite(minutes) && minutes > 0 && minutes <= MAX_MINUTES_LIMIT
+			? { maxMinutes: minutes }
+			: {}),
+	};
 }
 
 export function parseAgentDefinition(
@@ -72,6 +130,7 @@ export function parseAgentDefinition(
 		...(model !== undefined ? { model } : {}),
 		...(thinking !== undefined && isThinkingLevel(thinking) ? { thinking } : {}),
 		...(Number.isSafeInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
+		...capabilityFields(fields),
 		...(fields.get("inherit_project_context") === "true" ? { inheritProjectContext: true } : {}),
 		...(skills !== undefined ? { skills: parseNameList(skills) } : {}),
 		...(fields.get("extensions") === "true" ? { extensions: true } : {}),
