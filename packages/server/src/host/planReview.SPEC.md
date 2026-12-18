@@ -176,9 +176,12 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
 - **The host owns follow-up after automatic fixes.** Only a done, reconciled revision triggers
   `maybeAutoReReview`. Eligibility and claim are synchronous after the artifact barrier: awaiting
-  Git decoration between them could start a second review on an obsolete snapshot. The independent child gets prior findings for this session and step, including
-  resolved and outdated anchors as historical evidence, not as open blockers. It verifies the fixes
-  and checks for regressions. A competing tool call returns a non-verdict `reviewStatus: pending`
+  Git decoration between them could start a second review on an obsolete snapshot. A fix that arrives
+  while delivery still owns the claim schedules one item-specific eligibility check after release,
+  not a retry after every verdict. The independent child gets prior findings for this session and
+  step, including delivered findings archived by Clear and resolved or outdated anchors, as
+  historical evidence, not as open blockers. It verifies the fixes and checks for regressions.
+  A competing tool call returns a non-verdict `reviewStatus: pending`
   immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
   the claim it returns the sole verdict normally. After a detached automatic verdict, an unchanged
   done revision returns `reviewStatus: completed`, never a replay of the verdict or fix. Failed and
@@ -194,7 +197,7 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 - **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?, autoReReviewed?)`,
   `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
-  `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
+  `releaseItemReview` / `onItemReviewReleased` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
   `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks

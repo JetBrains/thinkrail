@@ -50,6 +50,7 @@ import {
 	claimItemReview,
 	enqueuePlanReview,
 	itemReviewActive,
+	onItemReviewReleased,
 	onPlanChain,
 	releaseItemReview,
 } from "./planReviewQueue";
@@ -624,17 +625,23 @@ export async function maybeAutoReReview(
 	workspaceId: string,
 	sessionId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
+	onlyItem?: string,
 ): Promise<void> {
 	try {
 		await settleChangeArtifacts(workspaceId);
 		for (const item of listStoredReviewStates(workspaceId, sessionId)) {
+			if (onlyItem && item.id !== onlyItem) continue;
 			const r = item.review;
 			if (r?.reviewing || item.status !== "done") continue;
 			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
-			startPlanReview(workspaceId, sessionId, item.id, runSubagent, true);
+			if (!startPlanReview(workspaceId, sessionId, item.id, runSubagent, true)) {
+				onItemReviewReleased(sessionId, item.id, () => {
+					void maybeAutoReReview(workspaceId, sessionId, runSubagent, item.id);
+				});
+			}
 		}
 	} catch (err) {
 		log.warn(`auto re-review skipped (${workspaceId}/${sessionId})`, err);

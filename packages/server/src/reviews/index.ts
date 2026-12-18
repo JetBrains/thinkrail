@@ -9,6 +9,7 @@ export { buildReviewFixDetails, renderPackage, toReviewFixComment } from "./pack
 export {
 	addComment,
 	anchorProblem,
+	archivedReviewComments,
 	buildSendPackage,
 	clearReview,
 	deleteComment,

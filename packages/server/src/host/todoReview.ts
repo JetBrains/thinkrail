@@ -1,7 +1,7 @@
 import type { ReviewComment, ReviewSnapshot } from "@thinkrail/contracts";
 import { logger } from "../log";
 import { getProjects } from "../projects";
-import { getReviewSnapshot } from "../reviews";
+import { archivedReviewComments, getReviewSnapshot } from "../reviews";
 import {
 	clearAllPendingReviews,
 	dropTodoReviewVerdict,
@@ -71,14 +71,16 @@ export function markClientStale<T extends ReviewSnapshot>(snapshot: T, workspace
 	};
 }
 
-export async function itemFindings(p: ItemRef, includeStale = false): Promise<ReviewComment[]> {
-	return (await getReviewSnapshot(p.workspaceId)).comments.filter(
-		(c) =>
-			c.author === "agent" &&
-			c.origin?.todoId === p.id &&
-			c.origin.sessionId === p.sessionId &&
-			(includeStale || !isFindingStale(p.workspaceId, c)),
-	);
+export async function itemFindings(p: ItemRef, includeHistory = false): Promise<ReviewComment[]> {
+	const { comments } = await getReviewSnapshot(p.workspaceId);
+	const belongsToItem = (c: ReviewComment) =>
+		c.author === "agent" && c.origin?.todoId === p.id && c.origin.sessionId === p.sessionId;
+	const findings = comments.filter(belongsToItem);
+	if (!includeHistory) return findings.filter((c) => !isFindingStale(p.workspaceId, c));
+	for (const comment of archivedReviewComments(p.workspaceId)) {
+		if (comment.sentAt !== undefined && belongsToItem(comment)) findings.push(comment);
+	}
+	return findings;
 }
 
 export async function itemFixFindings(p: ItemRef): Promise<ReviewComment[]> {

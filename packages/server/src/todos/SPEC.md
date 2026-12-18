@@ -139,7 +139,10 @@ as a permanently open foreign window and force every sibling chat into the fallb
   re-worked item (fresh baseline present) gets its new `commit` **appended** to the existing ones — the
   artifact list is the item's **revision history** (1 TODO = N commits is first-class; each fix cycle is
   one more commit, and the review watermark below diffs against the list) — while old `change` path-lists
-  are replaced (a live delta has no history to keep). A redo whose fresh attachment includes **any**
+  are replaced (a live delta has no history to keep). On reopen, the baseline also records file
+  version stamps for already-dirty paths owned by this item. A changed stamp at completion counts
+  as a live delta even without a new path or SHA; it never makes pre-existing dirt safe to commit.
+  A redo whose fresh attachment includes **any**
   path-list `change` **drops the item's review record** (→ `unreviewed`): a live-path delta can't be
   watermarked by sha and `reviewInfo` derives `unreviewedShas` from commits only, so a `change` riding
   alongside adopted commits would be invisible to review state (a covered sha set could read fully

@@ -690,6 +690,87 @@ test.each(["host", "tool"])("one follow-up after a tool fix, %s claims first", a
 	expect(runs).toBe(2);
 });
 
+test("a fix completed before delivery acknowledgement gets one follow-up after release", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const gate = Promise.withResolvers<void>();
+	const sending = Promise.withResolvers<void>();
+	const spy = spyOn(acknowledgements, "ackSend").mockImplementation(async (run) => {
+		await run;
+		sending.resolve();
+		await gate.promise;
+	});
+	let runs = 0;
+	const followUp = verdictRunner(approve, () => runs++);
+	try {
+		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		await sending.promise;
+		new TodoStore(worktree, sessionId).update(id, {
+			status: "done",
+			artifacts: [
+				{ kind: "commit", sha: "sha1", label: "a" },
+				{ kind: "commit", sha: "sha2", label: "fix" },
+			],
+		});
+		await maybeAutoReReview(WS, sessionId, followUp);
+		await maybeAutoReReview(WS, sessionId, followUp);
+		expect(runs).toBe(0);
+	} finally {
+		gate.resolve();
+		spy.mockRestore();
+		await settle(sessionId, id);
+	}
+	expect(runs).toBe(1);
+	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("changes_requested");
+});
+
+test("Clear preserves delivered findings for re-review without blocking approval", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	installRequestReviewSeam(verdictRunner(requestChanges));
+	await requestAsWorker(sessionId, id);
+	await reviews.clearReview(WS);
+	let prompt = "";
+	installRequestReviewSeam(async (...args) => {
+		prompt = args[2];
+		return verdictRunner(approve)(...args);
+	});
+	await requestAsWorker(sessionId, id);
+	expect(prompt).toContain("loop bound is wrong");
+	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("reviewed");
+	expect((await getReviewSnapshot(WS)).comments).toHaveLength(0);
+});
+
+test("reconciliation detects a fix to the same dirty path but not an unchanged reopen", async () => {
+	sh(worktree, "init", "-b", "main");
+	const sessionId = await workerSession();
+	const store = new TodoStore(worktree, sessionId);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "a.ts" }] });
+	store.update(id, { status: "done" });
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges), true);
+	await settle(sessionId, id);
+	const ref = { workspaceId: WS, sessionId, id };
+	const transition = async (status: "done" | "in_progress") => {
+		store.update(id, { status });
+		await todos.maybeAttachChangeArtifacts(WS, sessionId);
+	};
+	await transition("in_progress");
+	await transition("done");
+	expect(todos.alreadyAutoReReviewed(ref)).toBe(true);
+	await transition("in_progress");
+	writeFileSync(join(worktree, "a.ts"), "const a = 2;\nconst b = 2;\n");
+	await transition("done");
+	expect(todos.alreadyAutoReReviewed(ref)).toBe(false);
+	let runs = 0;
+	await maybeAutoReReview(
+		WS,
+		sessionId,
+		verdictRunner(approve, () => runs++),
+	);
+	await settle(sessionId, id);
+	expect(runs).toBe(1);
+});
+
 test("a blocked path-only re-review can be retried after resolving the finding", async () => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
