@@ -257,7 +257,9 @@ import {
 	approveTodoReview,
 	countOpenTodos,
 	generateTodoSummary,
+	isDeferredReplacement,
 	listTodos,
+	readReviewMeta,
 	removeSessionTodoWindows,
 	removeTodo,
 	requestTodoFix,
@@ -1329,12 +1331,14 @@ const handlers: WsHandlers = {
 			...plan.groups.flatMap((g) => g.todos),
 			...(plan.adoptedCommits ?? []),
 		];
+		const meta = readReviewMeta(ws.worktreePath, p.sessionId);
 		const targets = items.filter((it) => {
 			const r = it.review;
 			return (
 				r !== undefined &&
 				!(r.state === "reviewed" && (r.unreviewedShas?.length ?? 0) === 0) &&
-				r.reviewing !== true
+				r.reviewing !== true &&
+				!isDeferredReplacement(it, meta)
 			);
 		});
 		const started = targets.filter((it) => startPlanReview(p.workspaceId, p.sessionId, it.id));

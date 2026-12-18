@@ -1758,6 +1758,37 @@ test.each(["initial", "automatic"])(
 	},
 );
 
+test("Review All skips a deferred replacement and reviews the next completed step", async () => {
+	const { ref, edit, done } = await liveStep(false);
+	const { sessionId, id } = ref;
+	const completed = committedItem(sessionId, "completed");
+	new TodoStore(worktree, sessionId).update(completed, { status: "done" });
+	startPlanReview(WS, sessionId, id, async (...args) => {
+		await edit("revision B");
+		return verdictRunner(approve)(...args);
+	});
+	await settle(sessionId, id);
+	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
+	expect(() => todos.startTodoReview(ref)).toThrow("Finish the reopened step first");
+
+	faux.setResponses([fauxAssistantMessage(approve)]);
+	const batch = await handleRequest(
+		"todo.reviewAll",
+		{ workspaceId: WS, sessionId },
+		{ clientKey: "test" },
+	);
+	await settle(sessionId, completed);
+	expect(batch).toEqual({ ok: true, total: 1 });
+	expect(todoReviewRecord({ ...ref, id: completed })?.state).toBe("reviewed");
+	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
+
+	await done();
+	await maybeAutoReReview(WS, sessionId, verdictRunner(approve), [id]);
+	await settle(sessionId, id);
+	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([]);
+});
+
 test("a reopened commit step demoted to pending rejects stale automatic approval", async () => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);

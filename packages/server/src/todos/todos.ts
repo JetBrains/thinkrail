@@ -463,6 +463,13 @@ export function alreadyAutoReReviewed(params: {
 	return item.status === "done" && !reviewInfo(item, record)?.unreviewedShas;
 }
 
+export function isDeferredReplacement(
+	item: Pick<TodoItem, "id" | "status">,
+	meta: TodoReviewMeta,
+): boolean {
+	return item.status !== "done" && meta.replacements.includes(item.id);
+}
+
 export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
 	pkg: string;
 	followUp: boolean;
@@ -472,7 +479,7 @@ export function startTodoReview(params: { workspaceId: string; sessionId: string
 	const record = readReviewRecords(root, params.sessionId)[params.id];
 	const shas = commitShas(item);
 	const meta = readReviewMeta(root, params.sessionId);
-	if (item.status !== "done" && meta.replacements.includes(item.id))
+	if (isDeferredReplacement(item, meta))
 		throw new Error("Finish the reopened step first. The host will re-review it when done.");
 	const followUp = needsFollowUp(item, record, meta);
 	markReviewPending(root, params.sessionId, params.id, shas);

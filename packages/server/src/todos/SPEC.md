@@ -353,7 +353,7 @@ a workspace and drops every `pending` entry unconditionally; `host/todoReview`'s
 `reconcilePendingReviewsOnBoot` calls it for every workspace once, at boot, before any client can observe
 the stale spinner (see host/SPEC.md). Only the spinner is cleared — the underlying review record, if any,
 is untouched. **Review All** (`todo.reviewAll`) is pure host orchestration over this same flow: it starts
-every unsettled reviewable item on the plan's serial chain (`host/planReviewQueue.ts`), so it adds no
+every unsettled reviewable item except deferred replacements on the plan's serial chain (`host/planReviewQueue.ts`), so it adds no
 state here (see host/SPEC.md).
 
 **The read barrier.** `listTodos` first awaits the workspace's in-flight reconciles
@@ -378,6 +378,7 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `updateTodo(...) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
   `listStoredReviewStates(workspaceId, sessionId)` (synchronous follow-up eligibility for stored steps,
   shared with `startTodoReview` so the host and tool classify a revision identically without Git reads),
+  `isDeferredReplacement(item, meta)` (shared batch exclusion and single-start guard),
   `pendingReviewCurrent(...)` (validate or supersede the snapshot),
   `alreadyAutoReReviewed(...)` (same done revision), `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
