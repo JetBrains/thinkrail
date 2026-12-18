@@ -943,7 +943,7 @@ client while the palette stays open, and pins that the page sent no `session.lis
 the palette's host search has settled (no group indexing or refreshing): a re-ask stats the grown file and
 switches the pane to too large without reading it, so the refused refresh would never be asked. Find in Files coverage (`find-in-files.spec.ts`) writes its probe
 files into the fixture repository as an untracked folder removed after every test — a binary with NUL
-bytes so `git grep -I` skips it, and a file past the host's line limit — and pins the chord, grouping
+bytes that the host's text check (`classifyBytes`) drops after `git grep --text` matches it, and a file past the host's line limit — and pins the chord, grouping
 and counts, the Monaco preview and the open-at-line selection overlay, the restored window, smart-case
 and the `Aa` / `W` toggles, the limit banner, the Project Home scope entering the Default workspace, the
 palette command, double Shift staying inert over the window, the window staying inside a short and a

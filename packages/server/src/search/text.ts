@@ -69,7 +69,7 @@ export function textSearchArgs(query: TextQuery): string[] {
 		"--no-color",
 		"-n",
 		"-z",
-		"-I",
+		"--text",
 		...(pattern !== null
 			? ["--extended-regexp"]
 			: ["--fixed-strings", ...(query.caseSensitive ? [] : ["-i"])]),
