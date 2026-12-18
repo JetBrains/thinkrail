@@ -68,6 +68,7 @@ import type { PromptFile } from "@/store";
 import {
 	type AgentHit,
 	deadMentions,
+	fileMentionSpelling,
 	mentionTint,
 	resolveMentions,
 	uniqueAgents,
@@ -719,7 +720,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				? `@${c.hit.agent.token}`
 				: c.kind === "dir"
 					? `@${c.path}/`
-					: `@${c.path}`;
+					: `@${fileMentionSpelling(c.path, mentionAgents)}`;
 		const suffix = c.kind === "dir" ? "" : " ";
 		replaceDraft(
 			`${before}${insert}${suffix}${after}`,
