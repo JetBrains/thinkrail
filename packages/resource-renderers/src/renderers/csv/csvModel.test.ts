@@ -143,3 +143,10 @@ test("the delimiter is the one that splits the sampled records into a consistent
 	expect(sniffDelimiter("a.csv", "a;b;c\nd;e\nf;g;h\n")).toBe(",");
 	expect(sniffDelimiter("a.csv", "a;b|c\nd;e|f\n")).toBe(",");
 });
+
+test("delimiter sniffing samples records, so a quoted multiline field does not hide the delimiter", () => {
+	expect(sniffDelimiter("a.csv", 'id;note\n1;"hello\nworld"\n2;"bye"\n')).toBe(";");
+	expect(sniffDelimiter("a.csv", 'id,note\n1,"hello\nworld"\n2,"bye"\n')).toBe(",");
+	expect(sniffDelimiter("a.csv", 'id;note\n1;"say ""hi""\nthere"\n2;"bye"\n')).toBe(";");
+	expect(sniffDelimiter("a.csv", 'id;note\n1;""\n2;""\n')).toBe(";");
+});
