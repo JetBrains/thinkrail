@@ -2,15 +2,17 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/s
 import type { DirectEditorProps, EditorView } from "@tiptap/pm/view";
 
 type NativeView = Pick<EditorView, "dom" | "hasFocus" | "posAtDOM">;
-type NativeRange = readonly [Node | null, number, Node | null, number];
+type NativeRange = readonly [Node, number, Node, number];
 
 const nativeKey = new PluginKey("composerNativeSelection");
 const synced = new WeakMap<object, NativeRange>();
 
 export function nativeRange(view: NativeView): NativeRange | undefined {
 	const native = view.hasFocus() ? view.dom.ownerDocument.getSelection() : null;
-	return native
-		? [native.anchorNode, native.anchorOffset, native.focusNode, native.focusOffset]
+	const anchor = native?.anchorNode;
+	const focus = native?.focusNode;
+	return native && anchor && focus && view.dom.contains(anchor) && view.dom.contains(focus)
+		? [anchor, native.anchorOffset, focus, native.focusOffset]
 		: undefined;
 }
 
@@ -21,9 +23,8 @@ export function withNativeSelection(
 ): Transaction {
 	const native = rendered && nativeRange(view);
 	if (!rendered || !native || native.every((part, index) => part === rendered[index])) return tr;
+	if (!(tr.selection instanceof TextSelection)) return tr;
 	const [anchorNode, anchorOffset, focusNode, focusOffset] = native;
-	if (!anchorNode || !focusNode || !(tr.selection instanceof TextSelection)) return tr;
-	if (!view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return tr;
 	const anchor = view.posAtDOM(anchorNode, anchorOffset, 1);
 	const head = view.posAtDOM(focusNode, focusOffset, 1);
 	if (anchor === tr.selection.anchor && head === tr.selection.head) return tr;

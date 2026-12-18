@@ -1840,14 +1840,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     decoration redraw — this publication, the deferred Markdown parse and the formula refresh once math
     loads — therefore dispatches through one owner (`composerNativeSelection.ts`, a plugin with
     `dispatchWithNativeSelection`): its view records the focused editor's DOM selection after every render
-    and drops it on blur, and a redraw carries the DOM selection, direction included, when it changed
-    since that record, the state holds a text selection and both ends map into text. With a gap cursor or
-    node selection, an unfocused editor, no record yet, or a DOM selection moved while the editor was
-    blurred, ProseMirror's selection stands; an IME composition still holds the redraws. Setting the
-    editor's props on a render (`setPropsWithNativeSelection`) first dispatches that DOM selection the same
-    way, except during a composition: an attribute change redraws too, such as the placeholder the field's
-    line measurement swaps after a paste, which under load reverted a set caret or a Shift+Arrow extension
-    (2026-12). *Rejected:*
+    while both ends lie in the editor and drops it otherwise and on blur, and a redraw carries the DOM
+    selection, direction included, when it changed since that record, the state holds a text selection
+    and both ends map into text. With a gap cursor or node selection, an unfocused editor, no record yet,
+    a DOM selection moved while the editor was blurred, or the browser's placement on focus, ProseMirror's
+    selection stands; an IME composition still holds the redraws. WebKit's focus event still sees the
+    page's selection outside the field and only then puts the caret at the start, which a record of that
+    outside selection let the next render take (`!` typed after the search palette returned focus,
+    2026-12). Setting the editor's props on a render (`setPropsWithNativeSelection`) first dispatches
+    that DOM selection the same way, except during a composition: an attribute change redraws too, such
+    as the placeholder the field's line measurement swaps after a paste, which under load reverted a set
+    caret or a Shift+Arrow extension (2026-12). *Rejected:*
     flushing ProseMirror's private DOM observer, or holding a redraw until the selections agree, which
     needs a fallback that may never fire; a record per plugin, which left the Markdown and math redraws
     unguarded (independent review, 2026-12). A body that comes back unchanged

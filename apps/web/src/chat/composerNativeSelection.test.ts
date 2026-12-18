@@ -12,6 +12,7 @@ import {
 	withNativeSelection,
 } from "./composerNativeSelection";
 import { composerContent, readComposerDoc, toDocPos } from "./composerSource";
+import { setComposerFocus } from "./composerStructure";
 
 const schema = getSchema(composerExtensions());
 const OWNER = composerNativeSelectionPlugin().spec.key;
@@ -50,6 +51,7 @@ function nativeEditor(text: string, math = lateMath()) {
 	const plugins = composerPlugins(undefined, math.deps);
 	const timers: (() => void)[] = [];
 	const node = {};
+	let selected = node;
 	let native = { anchor: 0, head: 0 };
 	const view = {
 		state: EditorState.create({ doc, plugins, selection: TextSelection.atEnd(doc) }),
@@ -57,16 +59,16 @@ function nativeEditor(text: string, math = lateMath()) {
 		isDestroyed: false,
 		focused: true,
 		dom: {
-			contains: () => true,
+			contains: (other: unknown) => other === node,
 			ownerDocument: {
 				defaultView: {
 					setTimeout: (run: () => void) => timers.push(run),
 					clearTimeout: () => {},
 				},
 				getSelection: () => ({
-					anchorNode: node,
+					anchorNode: selected,
 					anchorOffset: native.anchor,
-					focusNode: node,
+					focusNode: selected,
 					focusOffset: native.head,
 				}),
 			},
@@ -101,6 +103,13 @@ function nativeEditor(text: string, math = lateMath()) {
 		blur() {
 			view.focused = false;
 			owner?.props.handleDOMEvents?.blur?.call(owner, view as never, new Event("blur") as never);
+		},
+		focusFromOutside() {
+			selected = {};
+			view.focused = true;
+			view.dispatch(setComposerFocus(view.state.tr, true));
+			selected = node;
+			native = { anchor: 1, head: 1 };
 		},
 		type(chars: string) {
 			view.dispatch(view.state.tr.insertText(chars));
@@ -186,6 +195,16 @@ describe("composer native selection", () => {
 		composing.view.composing = false;
 		composing.type("v");
 		expect(composing.text()).toBe(`${text}v`);
+	});
+
+	test("a focus that arrives with the page's selection outside keeps the editor's caret, not the browser's placement at the start", () => {
+		const text = "plain note";
+		const editor = nativeEditor(text);
+		editor.blur();
+		editor.focusFromOutside();
+		setPropsWithNativeSelection(editor.view as never, {});
+		editor.type("!");
+		expect(editor.text()).toBe(`${text}!`);
 	});
 
 	test("after a blur the redraw keeps the editor's own caret, not one the page moved meanwhile", () => {

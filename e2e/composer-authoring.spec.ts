@@ -1497,6 +1497,38 @@ test("a field measurement landing between a native selection extension and its s
 	await expect.poll(() => copy(input)).toBe(draft.replace(/note$/, "nov"));
 });
 
+test("focus returned from the search palette keeps the field's caret and selection, not the browser's placement at the start", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const search = page.getByTestId("search-input");
+	await input.focus();
+	await page.keyboard.type("hello world");
+	for (let step = 0; step < 6; step++) await page.keyboard.press("ArrowLeft");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 5, end: 5 });
+	await page.keyboard.press("ControlOrMeta+k");
+	await page.keyboard.type("abc");
+	await expect(search).toHaveValue("abc");
+	await page.keyboard.press("Escape");
+	await expect(search).toHaveValue("");
+	await page.keyboard.press("Escape");
+	await expect(input).toBeFocused();
+	await page.keyboard.type("!");
+	await expect.poll(() => composerText(input)).toBe("hello! world");
+
+	await page.keyboard.press("ArrowRight");
+	for (let step = 0; step < 5; step++) await page.keyboard.press("Shift+ArrowRight");
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 12 });
+	await page.keyboard.press("ControlOrMeta+k");
+	await expect(search).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 12 });
+	await page.keyboard.type("X");
+	await expect.poll(() => copy(input)).toBe("hello! X");
+});
+
 test("each block's header copies, collapses or retags that block with the caret elsewhere, and suggests a language only on confirmation", async ({
 	page,
 }) => {
