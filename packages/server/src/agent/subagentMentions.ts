@@ -208,23 +208,47 @@ export function mentionInstruction(mentions: SubagentMentionDetails["mentions"])
 	].join("\n");
 }
 
-function userText(message: AgentMessage): string | undefined {
+/** A sent message's validated tags, kept until its `subagent-mention` record lands in the transcript. */
+export interface PendingMention {
+	details: SubagentMentionDetails;
+	recorded: boolean;
+}
+
+/** Marks the first unrecorded tags `text` carries as recorded and returns them, so each message gets one record. */
+export function claimPendingMention(
+	pending: readonly PendingMention[],
+	text: string,
+): PendingMention | undefined {
+	const entry = pending.find(
+		(candidate) => !candidate.recorded && isMentionRecordFor(text, candidate.details),
+	);
+	if (entry) entry.recorded = true;
+	return entry;
+}
+
+export function userText(message: AgentMessage): string | undefined {
 	if (message.role !== "user") return undefined;
 	if (typeof message.content === "string") return message.content;
 	return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 }
 
 /**
- * Host extension: hides the `subagent-mention` records from the model and places the must-delegate
- * instruction right after each tagged user message, whatever queue delivered it.
+ * Host extension: records a prompt's tags as its run starts, hides the `subagent-mention` records from
+ * the model and places the must-delegate instruction right after each tagged user message, whatever
+ * queue delivered it. Steered and queued messages are recorded by the host as they land.
  */
 export function subagentMentionsExtension(
-	pending: () => readonly SubagentMentionDetails[],
+	pending: () => PendingMention[],
 ): (pi: ExtensionAPI) => void {
 	return (pi) => {
-		pi.on("context", (event) => {
+		pi.on("before_agent_start", (event) => {
+			if (event.messageType !== "user") return;
+			const claimed = claimPendingMention(pending(), event.prompt);
+			return claimed ? { message: mentionRecord(claimed.details) } : undefined;
+		});
+		pi.on("context_with_system", (event) => {
 			const records = [
-				...pending(),
+				...pending().map((entry) => entry.details),
 				...event.messages.flatMap((message) =>
 					isSubagentMentionMessage(message) ? [message.details] : [],
 				),
