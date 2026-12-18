@@ -49,6 +49,7 @@ import {
 	gitBytes,
 	INDEX_WRITE_TIMEOUT_MS,
 	nonInteractiveGitEnv,
+	pathArgBatches,
 	SLOW_GIT_TIMEOUT_MS,
 	throwOnTimeout,
 } from "./gitExec";
@@ -363,16 +364,15 @@ function mapStatus(code: string): GitFileStatus {
 async function trackedChanges(
 	worktreePath: string,
 	range: DiffRange,
-	replacements?: Set<string>,
+	batch?: { paths: string[]; env: Record<string, string | undefined> },
 ): Promise<GitFileChange[]> {
 	const args = changedFileArgs(range, ["--raw", "--numstat"], true);
-	if (replacements) {
-		for (const path of replacements) args.push(`:(literal)${path}`);
+	if (batch) {
+		args.unshift("--literal-pathspecs");
+		args.push(...batch.paths);
 	}
 	const counts = new Map<string, { added: number; removed: number }>();
-	const out = replacements
-		? await diffReplacements(worktreePath, range, args)
-		: await gitAsync(worktreePath, args, { raw: true });
+	const out = await gitAsync(worktreePath, args, { raw: true, ...(batch && { env: batch.env }) });
 	if (!out.ok) throw diffFailure(out.err);
 	const fields = nulFields(out.out);
 	const changes: GitFileChange[] = [];
@@ -402,13 +402,17 @@ async function trackedChanges(
 	return changes.map((change) => ({ ...change, ...counts.get(change.path) }));
 }
 
-async function diffReplacements(cwd: string, range: DiffRange, args: string[]) {
+async function diffReplacements(cwd: string, range: DiffRange, replacements: Set<string>) {
 	const scratch = await mkdtemp(join(tmpdir(), "thinkrail-diff-"));
 	try {
 		const env = { ...nonInteractiveGitEnv(), GIT_INDEX_FILE: join(scratch, "index") };
 		const base = await gitAsync(cwd, ["read-tree", ...range.listRevs], { env });
 		if (!base.ok) throw diffFailure(base.err);
-		return await gitAsync(cwd, args, { env, raw: true });
+		const changes: GitFileChange[] = [];
+		for (const paths of pathArgBatches(replacements)) {
+			changes.push(...(await trackedChanges(cwd, range, { paths, env })));
+		}
+		return changes;
 	} finally {
 		await rm(scratch, { recursive: true, force: true });
 	}
@@ -525,7 +529,7 @@ export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Prom
 		}
 		if (replacements.size) {
 			changes = changes.filter((change) => !replacements.has(change.path));
-			changes = changes.concat(await trackedChanges(ws.worktreePath, range, replacements));
+			changes = changes.concat(await diffReplacements(ws.worktreePath, range, replacements));
 		}
 		const paths = [...loose];
 		const counts = await untrackedLineCounts(ws.worktreePath, paths);

@@ -301,6 +301,53 @@ test("a staged deletion with a replacement shows only the net worktree change", 
 	expect(readFileSync(join(repo, ".git/index"))).toEqual(index);
 });
 
+test("replacement diffs honor inherited literal pathspecs", async () => {
+	seedWorkspace();
+	git(repo, "rm", "--cached", "README.md");
+	writeFileSync(join(repo, "README.md"), "edited\n");
+	const previous = process.env.GIT_LITERAL_PATHSPECS;
+	try {
+		process.env.GIT_LITERAL_PATHSPECS = "1";
+		expect((await gitStatus("w1")).changes).toEqual([
+			{ path: "README.md", status: "modified", added: 1, removed: 1 },
+		]);
+	} finally {
+		if (previous === undefined) delete process.env.GIT_LITERAL_PATHSPECS;
+		else process.env.GIT_LITERAL_PATHSPECS = previous;
+	}
+});
+
+posix("replacement diffs batch long paths and keep counts from every batch", async () => {
+	seedWorkspace();
+	const paths = Array.from({ length: 150 }, (_, i) => `${"a".repeat(180)}-${i}`);
+	for (const path of paths) writeFileSync(join(repo, path), "before\n");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "long paths");
+	git(repo, "rm", "--cached", "--", ...paths);
+	for (const path of paths) writeFileSync(join(repo, path), "after\nextra\n");
+	const executable = Bun.which("git");
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin);
+	const wrapper = join(bin, "git");
+	writeFileSync(
+		wrapper,
+		`#!/bin/sh\nargs="$*"\n[ "\${#args}" -lt 25000 ] || exit 1\nexec ${JSON.stringify(executable)} "$@"\n`,
+	);
+	chmodSync(wrapper, 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	const { changes } = await gitStatus("w1");
+	expect(changes).toEqual(
+		paths
+			.sort((a, b) => a.localeCompare(b))
+			.map((path) => ({
+				path,
+				status: "modified",
+				added: 2,
+				removed: 1,
+			})),
+	);
+});
+
 test("gitStatus attaches per-file +/- counts, incl. untracked line counts", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "README.md"), "# repo\nline two\nline three\n");
