@@ -1437,7 +1437,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   does and its count equals the rows it reveals. With no query and no models the list reads "No models to
   show. Connect a provider, or show hidden models in Settings → Models → Visible models."; "No models
   found." appears only for a query. Hidden models never reach either picker: callers pass `store`'s
-  `selectPickerModels`, which keeps the current model. **Settings mounts the same picker** with three
+  `selectPickerModels`, which keeps the current model. Subagent defaults use `modelOnly`: additional
+  source rows before the catalog, no effort or pair actions, no level suffix selection, and close on
+  model choice. Effort has its own independent setting. **Settings mounts the same picker** with three
   additive props the composer never passes: `canSetDefault={false}` drops **Set as default** (the Chat
   model row *is* the default, and the Review pair must not overwrite it), `tabIndex={0}` gives the
   trigger the explicit tab stop WebKit's Tab needs, and `fitContainer` bounds the popover's position,
@@ -2629,7 +2631,7 @@ Unknown custom messages retain their existing behavior.
   a read per activation would hang a full host `runtime.refresh()` off every chat-tab switch, and the picker's
   Refresh row is the currency path. It reports **`fresh`** — read straight off the store's `modelsFresh`,
   because catalog authority belongs to the **shared list**, not to a consumer: true only for the installed
-  result of an awaited forced refresh **the host reported `complete`** (its wait is capped, so an unsettled
+  result of an awaited refresh **the host reported `complete`** (its wait is capped, so an unsettled
   pass still answers — with a list to render, not a verdict), and dropped by the next `model.list` install
   from *any* consumer. `model.list` answers from *before* the
   detached refresh it triggers, so it is never a basis for concluding a model is gone);

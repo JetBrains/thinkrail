@@ -39,6 +39,10 @@ Adopted:
   result still carries the run's final details — `pi-subagents` re-injects them via its
   `tool_result` override (its SPEC, PR #304 review finding) — so the `details.childSessionId` gate
   lights on both the live and hydrated paths (hydrate-pinned).
+- Show a fallback indicator in the summary and `details.modelWarning` outside the report fold, even
+  on live snapshots and background acknowledgements whose raw text is hidden. Strip only the matching
+  pi-subagents `Warning: …` envelope from the report, including a final warning paragraph after a
+  failure or abort reason with no partial output; the background result row follows the same rule.
 - **A background run's tool card freezes at its ack** (pi ignores `onUpdate` after the tool promise
   settles) — deliberate: the card says "started in the background", the message box's subagent bubble and Resources carry the live
   phase, and the parent chat's **result row** is the terminal signal (OpenCode's notice pattern). Its

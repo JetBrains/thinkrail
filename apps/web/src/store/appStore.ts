@@ -1345,6 +1345,7 @@ interface AppState {
 	notificationsEnabled: boolean;
 	subagentsEnabled: boolean;
 	disabledSubagents: string[];
+	subagentDefaults: AppConfig["subagentDefaults"];
 	subagentMaxConcurrent: number;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
@@ -1839,6 +1840,7 @@ function configPatch(config: AppConfig) {
 				: DEFAULT_CONFIG.notificationsEnabled,
 		subagentsEnabled: config.subagentsEnabled ?? DEFAULT_CONFIG.subagentsEnabled,
 		disabledSubagents: config.disabledSubagents ?? [],
+		subagentDefaults: config.subagentDefaults ?? DEFAULT_CONFIG.subagentDefaults,
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
@@ -2899,6 +2901,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	notificationsEnabled: DEFAULT_CONFIG.notificationsEnabled,
 	subagentsEnabled: DEFAULT_CONFIG.subagentsEnabled,
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
+	subagentDefaults: DEFAULT_CONFIG.subagentDefaults,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,

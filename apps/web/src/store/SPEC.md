@@ -77,6 +77,9 @@ re-read while a server starts. The state vocabulary and the attention/active pre
 
 ## Agent availability
 
+`subagentDefaults` mirrors the entire authoritative snapshot in the same fold, falling back to
+`DEFAULT_CONFIG.subagentDefaults` if absent. No local per-role draft or optimistic merge.
+
 `disabledSubagents` mirrors `AppConfig.disabledSubagents` through the welcome/`applyConfig` fold (`[]` from
 an older host); the roster's switches render only it. `selectActiveSubagentProjectTrust` is the active
 repository workspace's project `piResourceTrust` (undefined for a chat or no workspace), which keys the
@@ -584,7 +587,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   workspace is removed. Per-session buckets plus a purge on those two events are the fix when either
   becomes real. The host-wide **`models`** list stays global (not per session), plus
   **`modelsRefreshing`** — the awaited `model.refresh` in-flight flag — and **`modelsFresh`**, the
-  *provenance* of that list: true only while it holds the installed result of an awaited forced refresh,
+  *provenance* of that list: true only while it holds the installed result of an awaited refresh,
   which `NewWorkspaceDialog` needs before it may substitute a model the catalog lacks. It lives here,
   beside the list, precisely **because `models` is app-wide**: `setModelsForProviderVersion` (a guarded
   `model.list` snapshot, whose handler answers from before the detached refresh it starts) **drops** it in the same write, so authority

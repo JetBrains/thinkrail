@@ -99,12 +99,10 @@ export interface ModelSelection {
 	level?: ThinkingLevel;
 }
 
-export interface ModelEffortPickerProps {
+interface PickerProps {
 	models: WireModel[];
 	current: WireModel | null;
-	level: ThinkingLevel;
 	onSelect: (selection: ModelSelection) => void;
-	onSelectLevel: (level: ThinkingLevel) => void;
 	refreshing: boolean;
 	onRefresh: (force: boolean) => void;
 	preferences: ModelPreferences;
@@ -120,6 +118,22 @@ export interface ModelEffortPickerProps {
 	testId?: string;
 	onOpenChange?: (open: boolean) => void;
 }
+
+export type ModelEffortPickerProps = PickerProps &
+	(
+		| { modelOnly?: never; level: ThinkingLevel; onSelectLevel: (level: ThinkingLevel) => void }
+		| {
+				modelOnly: {
+					label: string;
+					sources: { id: string; label: string; active: boolean; onSelect: () => void }[];
+				};
+				level?: never;
+				onSelectLevel?: never;
+				defaultOption?: never;
+				canSetDefault?: false;
+				variant?: "pill";
+		  }
+	);
 
 const PILL_TRIGGER =
 	"flex h-32 min-w-0 items-center gap-8 rounded-sm px-8 tr-text-ui text-text-default transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring data-[open=true]:bg-control-bg-selected";
@@ -343,7 +357,8 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		{
 			models,
 			current,
-			level,
+			modelOnly,
+			level = "off",
 			onSelect,
 			onSelectLevel,
 			refreshing,
@@ -393,11 +408,14 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					? "recent"
 					: "all"
 			: null;
-		const initialRow = defaultOption?.active
-			? DEFAULT_PAIR_ROW
-			: listedCurrent && currentSection
-				? rowValue(currentSection, listedCurrent)
-				: "";
+		const source = modelOnly?.sources.find((option) => option.active);
+		const initialRow = source
+			? `source:${source.id}`
+			: defaultOption?.active
+				? DEFAULT_PAIR_ROW
+				: listedCurrent && currentSection
+					? rowValue(currentSection, listedCurrent)
+					: "";
 		useEffect(() => {
 			if (!list) return;
 			const observer = new ResizeObserver(() => {
@@ -433,19 +451,25 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			setShowAll(false);
 		};
 
-		const providers = useMemo(() => groupByProvider(t, models).map((g) => g.provider), [t, models]);
 		const folded = shortlist && !showAll && query.trim() === "";
+		const providers = useMemo(
+			() => (open && folded ? groupByProvider(t, models).map((g) => g.provider) : []),
+			[open, folded, t, models],
+		);
 		const searching = query !== "";
-		const groups = pickerGroups(t, models, {
-			pinned: preferences.favorites,
-			query,
-			expansion,
-			row: groupRow,
-		});
+		const groups =
+			open && !folded
+				? pickerGroups(t, models, {
+						pinned: preferences.favorites,
+						query,
+						expansion,
+						row: groupRow,
+					})
+				: [];
 		const emptyState = pickerEmptyState(query, models.length);
 
 		const pickModel = (model: WireModel) => {
-			const typedLevel = trailingLevel(query, model);
+			const typedLevel = !modelOnly && trailingLevel(query, model);
 			if (typedLevel) {
 				onSelect({ model, level: typedLevel });
 				close();
@@ -456,7 +480,8 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 				return;
 			}
 			onSelect({ model });
-			setQuery("");
+			if (modelOnly) close();
+			else setQuery("");
 		};
 
 		const renderModel = (model: WireModel, section: string) => {
@@ -554,7 +579,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			</CommandItem>
 		);
 
-		const effortLevels = current?.thinkingLevels ?? [];
+		const effortLevels = modelOnly ? [] : (current?.thinkingLevels ?? []);
 		const isDefaultPair = current !== null && preferences.isDefault(current, level);
 		const resetLevel =
 			preferences.defaultEffort !== undefined &&
@@ -573,9 +598,14 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		) : pillModel ? (
 			<ProviderGlyph provider={pillModel.provider} className={cn(iconSize, "text-text-muted")} />
 		) : null;
-		const pillName = defaultOption?.active
-			? t("common.default")
-			: (pillModel?.name ?? t("chat.modelPicker.selectModel"));
+		const searchLabel = t(
+			modelOnly ? "chat.modelPicker.search" : "chat.modelPicker.searchWithLevel",
+		);
+		const pillName = modelOnly
+			? modelOnly.label
+			: defaultOption?.active
+				? t("common.default")
+				: (pillModel?.name ?? t("chat.modelPicker.selectModel"));
 		const bubble = variant === "bubble";
 		const bubbleLabel = pillModel
 			? t("chat.modelPicker.bubbleLabel", {
@@ -619,7 +649,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 							icon={pillIcon}
 							name={pillName}
 							detail={defaultOption?.active ? pillModel?.name : undefined}
-							level={pillModel ? pillLevel : undefined}
+							level={pillModel && !modelOnly ? pillLevel : undefined}
 							levels={pillModel?.thinkingLevels ?? []}
 							levelTestId="thinking-selector"
 						/>
@@ -651,16 +681,12 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					className="flex w-416 flex-col p-0"
 				>
 					<Command
-						label={t("chat.modelPicker.searchWithLevel")}
+						label={searchLabel}
 						className="min-h-[calc(var(--space-32)+1px+var(--space-8)+var(--menu-row-height)+var(--panel-two-line-row-height))] flex-1 bg-transparent"
 						filter={pickerFilter(groups, groupRow)}
 						defaultValue={query === "" ? initialRow : ""}
 					>
-						<CommandInput
-							placeholder={t("chat.modelPicker.searchWithLevel")}
-							value={query}
-							onValueChange={setQuery}
-						/>
+						<CommandInput placeholder={searchLabel} value={query} onValueChange={setQuery} />
 						<CommandList ref={setList} className="max-h-320 min-h-0 flex-1">
 							{emptyState === "no-match" ? (
 								<CommandEmpty>{t("chat.modelPicker.noMatch")}</CommandEmpty>
@@ -669,6 +695,26 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 								<p className="px-8 py-12 text-center text-text-muted tr-text-ui">
 									{t(NO_MODELS_HINT)}
 								</p>
+							) : null}
+							{modelOnly && !searching ? (
+								<CommandGroup>
+									{modelOnly.sources.map((option) => (
+										<CommandItem
+											key={option.id}
+											value={`source:${option.id}`}
+											data-testid={`model-source-${option.id}`}
+											onSelect={() => {
+												option.onSelect();
+												close();
+											}}
+										>
+											{option.label}
+											{option.active ? (
+												<Check className="ml-auto size-14 shrink-0 text-primary" />
+											) : null}
+										</CommandItem>
+									))}
+								</CommandGroup>
 							) : null}
 							{defaultOption ? (
 								<CommandGroup>
@@ -745,7 +791,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 							)}
 						</CommandList>
 					</Command>
-					{current && effortLevels.length > 0 ? (
+					{onSelectLevel && current && effortLevels.length > 0 ? (
 						<EffortSlider
 							model={current}
 							level={level}
@@ -754,7 +800,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 						/>
 					) : null}
 					<div className="flex shrink-0 flex-wrap items-center gap-x-8 gap-y-4 border-border-default border-t px-8 py-4">
-						{canSetDefault && preferences.supported && current ? (
+						{!modelOnly && canSetDefault && preferences.supported && current ? (
 							<Button
 								variant="ghost"
 								size="s"
@@ -767,7 +813,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 								{isDefaultPair ? t("chat.modelPicker.isDefault") : t("chat.modelPicker.setDefault")}
 							</Button>
 						) : null}
-						{resetLevel ? (
+						{onSelectLevel && resetLevel ? (
 							<Button
 								variant="ghost"
 								size="s"
