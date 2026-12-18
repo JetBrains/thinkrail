@@ -665,6 +665,29 @@ restart and toggle-reload regressions on upgrades.
   append leaves no torn bytes. If pi ever stops rolling back memory, the first test fails: that is a
   reason to reinstate the restore, not to weaken the test.
 
+- **npm `pi-subagents` agent discovery** — [[submodule-server-agent]], `subagentMentions.ts`. The
+  third-party package (checked at v0.90.0) exports no way to list its agents: its event-bus RPC has no
+  `list`, and `pi-subagents/agents` only registers. So the `@` catalog finds the package root from its
+  loaded `subagent` tool's `sourceInfo.path` and imports the internal `src/agents/agents.js`
+  `discoverAgents(cwd, "both", undefined, { projectTrusted })`, clearing its discovery cache first. A
+  missing export or a throw only drops the npm agents from the catalog, logged as
+  `PI_SUBAGENTS_DISCOVERY_FAILED`. **Removal gate:** the package ships a public listing (an RPC `list` or
+  an exported discovery). Re-check the file path and signature whenever it updates.
+- **Subagent mention delivery** — [[submodule-server-agent]], `subagentMentions.ts`. Pi delivers queued
+  steers and follow-ups one per boundary by default, offers no way to attach hidden content to one queued
+  user message, and the host's queue edits and settlement staging drain and re-queue the kept messages. So
+  the must-delegate instruction is never a queued message. A `context_with_system` handler inserts it after
+  each tagged user message on every model call and strips the persisted `subagent-mention` records from the
+  request.
+  - It must not be a plain `context` handler. When one of those returns a changed list, pi rebuilds the
+    request around only the *current* system message and drops the transcript's mid-conversation system
+    messages. That changes the prefix that prompt caches and session-reusing providers see.
+    `subagentMentions.test.ts` pins this with a loadout change between turns.
+  - A record is written only when its message lands: on the user message's `message_start`
+    (`sendCustomMessage`, `triggerTurn: false`), named by the message's timestamp. Until then the claimed
+    tags reach the hook directly ([[submodule-server-agent]], `subagentMentions` › Binding).
+
+  **Removal gate:** a pi way to attach hidden content to a queued user message.
 - **Detached result hold** — [[module-pi-subagents]] (Result delivery) and
   [[module-pi-background-commands]], applied by [[submodule-server-agent]]'s `turn_end` and
   `compaction_end` flushes. Pi drains follow-up messages only when a run would otherwise stop, offers

@@ -1320,6 +1320,37 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
+- **Subagent tags** (`agentMentions.ts`, `useMentionAgents`, `MentionAgentsContext`) — `@` also tags
+  agents from the host's `subagent.mentionCatalog` ([[module-contracts]] § Subagent mentions).
+  - **Catalog.** It is read when the chat mounts and again each time the `@` menu opens.
+  - **Menu.** The menu is one listbox: **Agents** above **Files**, filtered by the same query. Agents
+    match fuzzily on their token, or on word starts in the summary; name hits rank first. At most five
+    show, then an "N more match" line.
+  - **Resolving.** One pure resolver serves both the tint and the send, reading spans with the shared
+    grammar (`mentionSpans`). A tag is the token exactly, or a bare name two systems share, which goes to
+    `pi`. A hand-typed exact name counts the same as a pick. The send carries every spelling the message
+    used for each agent.
+  - **Unambiguous picks.** An agent pick inserts its token, quoted when the name is not one token. A
+    picked file whose plain spelling would name an agent is inserted as `@./path`, so it stays a file.
+  - **Composer.** Resolved tags get the `mention` tone of the prompt tint; a slash command's tint wins,
+    and slot highlighting replaces both. A "Delegates to X and Y, in parallel" note sits above the field.
+    A draft spelling that this chat once recorded as a tag but that no longer resolves gets a warning.
+    Send is never blocked. File mentions are otherwise unchanged.
+  - **Records and history.** The host's `subagent-mention` records become non-rendering `mentionRecord`
+    turns, so live events and every hydration path carry them without extra runtime state.
+    `deriveRows` gives each user row the record that names its timestamp (`mentionsByMessage`).
+    `PlainUserTurn`, and the user request under a skill card, draw each tag as written (its token or a
+    recorded spelling) as a tinted tooltip trigger showing the agent's summary, or "No longer available",
+    muted, once the catalog lacks it. Clicking does nothing.
+  - **Missed delegation.** Judged per round, on the same `opensRound` boundaries as the divider, from the
+    round's executed calls only (a dead call never ran).
+    - What counts: an `Agent` call's `subagent_type`; a `subagent` call's structured `agent` fields; and
+      `agent:` entries in the script it runs, which is `options.script` or, for `workflow: true`, the
+      ```` ```js workflow ```` block (or lone ```` ```js ```` block) of the reply that issued it.
+    - A script path the page cannot read leaves the pi tags unjudged.
+    - Tags none of these ran put `undelegated` on the round's divider, which shows a quiet "tagged but
+      not delegated to" line.
+  - **Not built.** Hovering a tag does not yet highlight its run row.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
