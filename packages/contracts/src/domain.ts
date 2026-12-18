@@ -2476,7 +2476,7 @@ export interface TextSearchFile {
 	matches: TextSearchMatch[];
 }
 
-export type TextSearchEnd = "complete" | "limit" | "failed";
+export type TextSearchEnd = "complete" | "limit" | "file-limit" | "failed";
 
 export interface TextSearchBatch {
 	seq: number;

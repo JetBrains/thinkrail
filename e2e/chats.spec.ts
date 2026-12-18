@@ -92,6 +92,38 @@ test("with no project open, the Welcome starts a chat without a project: its own
 	await expect(page.getByTestId("files-mode-changed")).toHaveCount(0);
 });
 
+test("Find in Files reports an incomplete chat folder scan even with no hits", async ({ page }) => {
+	test.setTimeout(60_000);
+	await openAppFresh(page);
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	let chat: Workspace;
+	try {
+		({ workspace: chat } = await wire.request("chat.create", {}));
+	} finally {
+		wire.close();
+	}
+	await page.locator(`[data-focus-row="${chat.id}"]`).getByRole("treeitem").click();
+	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
+	const fixture = join(chat.worktreePath, "walk-limit-fixture");
+	mkdirSync(join(fixture, "nested"), { recursive: true });
+	try {
+		writeFileSync(join(fixture, "nested", "match.txt"), "audit-needle\n");
+		for (let index = 0; index < 20_000; index += 1) {
+			writeFileSync(join(fixture, `f-${index}.txt`), "ordinary\n");
+		}
+		await pressPlatformShortcut(page, "Shift+F");
+		await page.getByTestId("find-in-files-input").fill("audit-needle");
+		await expect(page.getByTestId("find-in-files-limit")).toContainText(
+			"Some files in this chat folder weren’t searched",
+			{ timeout: 30_000 },
+		);
+		await expect(page.getByTestId("find-in-files-status")).toHaveText("0 matches in 0 files");
+		await expect(page.getByTestId("find-in-files-empty")).toHaveCount(0);
+	} finally {
+		rmSync(fixture, { recursive: true, force: true });
+	}
+});
+
 test("a double click starts one chat, and a topbar Delete confirmation closes when another window deletes its chat", async ({
 	page,
 }) => {
