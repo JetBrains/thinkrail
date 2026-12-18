@@ -752,7 +752,7 @@ for (const [mode, outcome] of [
 				hasText: text,
 			});
 			if (outcome === "rejected") {
-				await expect(input).toHaveValue(text);
+				await expectComposerText(input, text);
 				await expect(copies).toHaveCount(0);
 				return;
 			}
