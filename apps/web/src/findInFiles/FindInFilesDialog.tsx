@@ -293,12 +293,15 @@ function FindInFilesBody({
 					{status}
 				</span>
 			</div>
-			{current?.done?.reason === "limit" ? (
+			{current?.done?.reason === "limit" || current?.done?.reason === "file-limit" ? (
 				<p
 					data-testid="find-in-files-limit"
+					role="status"
 					className="shrink-0 border-border-muted border-b bg-feedback-warning-subtle px-16 py-4 tr-text-metadata text-feedback-warning"
 				>
-					{t("findInFiles.limit", { count: current.done.lines })}
+					{current.done.reason === "file-limit"
+						? t("findInFiles.fileLimit")
+						: t("findInFiles.limit", { count: current.done.lines })}
 				</p>
 			) : null}
 			<div
