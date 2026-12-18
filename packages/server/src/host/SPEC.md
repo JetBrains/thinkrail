@@ -401,7 +401,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `listSkillCatalog`; `skill.list` and the project-located `template.list`/`template.get` with a `baseRef`
   read from `workspaces`' `previewRefPaths(project, baseRef, [...PROJECT_SKILL_ROOTS, PROJECT_TEMPLATE_ROOT])`
   folder instead of the project checkout (same admission, so trust gates are unchanged), falling back to the
-  checkout when the preview is `null`; the **MCP set** (`mcp.*`, `host/mcp.ts`) composes `agent`'s MCP
+  checkout when the preview is `null`; a `skill.list` without `projectId` (v149) lists the host-wide catalog
+  — default admission, no project, `baseRef` ignored, resolved from the pi agent dir so no project-local
+  skill is discovered, and still honoring disabled extensions; the **MCP set** (`mcp.*`, `host/mcp.ts`) composes `agent`'s MCP
   service with `projects` (approvals, overrides, pi-level trust) and publishes `mcp.status` snapshots (topic
   subscribed only by clients at `MCP_PROTOCOL_VERSION` or later) plus `session.resourcesChanged`
   invalidations. Every request that names a workspace resolves it and its project; one without (user scope

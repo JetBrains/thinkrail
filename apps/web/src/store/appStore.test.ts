@@ -5894,3 +5894,51 @@ test("plan-summary anchors cover chat, Plan and plan export tabs but never a res
 	] as const satisfies readonly EditorTab[];
 	expect(planSummarySessionIds(tabs)).toEqual(["chat"]);
 });
+
+function loadedSkillScopes() {
+	useAppStore.setState({
+		skillNamesByScope: { "": ["skill:a"], p1: ["skill:a"], p2: ["skill:a"] },
+	});
+}
+
+test("skill names are dropped when extensions or other-agent skills change, not on other config", () => {
+	const store = useAppStore.getState();
+	loadedSkillScopes();
+	store.applyConfig({ ...DEFAULT_CONFIG, theme: "dark" });
+	expect(Object.keys(useAppStore.getState().skillNamesByScope)).toHaveLength(3);
+	store.applyConfig({ ...DEFAULT_CONFIG, disabledExtensions: ["workflow"] });
+	expect(useAppStore.getState().skillNamesByScope).toEqual({});
+	loadedSkillScopes();
+	store.applyConfig({
+		...DEFAULT_CONFIG,
+		disabledExtensions: ["workflow"],
+		otherAgentSkills: !DEFAULT_CONFIG.otherAgentSkills,
+	});
+	expect(useAppStore.getState().skillNamesByScope).toEqual({});
+});
+
+test("a project's skill names are dropped only when its skill admission changes", () => {
+	const store = useAppStore.getState();
+	const p1 = project();
+	store.installProjectSnapshot([p1], [p1]);
+	loadedSkillScopes();
+	store.applyProjectUpdated({ ...p1, lastOpened: 200 });
+	expect(Object.keys(useAppStore.getState().skillNamesByScope)).toHaveLength(3);
+	store.applyProjectUpdated({ ...p1, disabledGroups: ["agents"] });
+	expect(Object.keys(useAppStore.getState().skillNamesByScope).sort()).toEqual(["", "p2"]);
+	loadedSkillScopes();
+	store.applyProjectUpdated({ ...p1, disabledGroups: ["agents"], trusted: true });
+	expect(useAppStore.getState().skillNamesByScope.p1).toBeUndefined();
+});
+
+test("a welcome snapshot drops every skill scope and fences an in-flight install", () => {
+	const store = useAppStore.getState();
+	loadedSkillScopes();
+	const revision = useAppStore.getState().skillNamesRevision;
+	store.installWelcomeSnapshot(1, [], []);
+	expect(useAppStore.getState().skillNamesByScope).toEqual({});
+	store.installSkillNames("", ["skill:stale"], revision);
+	expect(useAppStore.getState().skillNamesByScope).toEqual({});
+	store.installSkillNames("", ["skill:fresh"], useAppStore.getState().skillNamesRevision);
+	expect(useAppStore.getState().skillNamesByScope[""]).toEqual(["skill:fresh"]);
+});

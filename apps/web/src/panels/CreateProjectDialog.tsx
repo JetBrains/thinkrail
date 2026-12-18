@@ -13,8 +13,8 @@ import {
 import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
 import { useState } from "react";
-import { selectWorkflowEnabled, useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
+import { useAppStore } from "@/store";
+import { errorText, getTransport, useSkillAvailable } from "@/transport";
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
 
@@ -42,7 +42,7 @@ export function CreateProjectDialog({
 	const [name, setName] = useState("");
 	const [parent, setParent] = useState(() => useAppStore.getState().projectsFolder);
 	const [setup, setSetup] = useState(true);
-	const workflowEnabled = useAppStore(selectWorkflowEnabled);
+	const setupAvailable = useSkillAvailable("setting-up-a-project");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -63,6 +63,8 @@ export function CreateProjectDialog({
 		}
 	};
 
+	const runSetup = setup && setupAvailable;
+
 	const create = async () => {
 		setBusy(true);
 		setError(null);
@@ -73,7 +75,7 @@ export function CreateProjectDialog({
 				displayName: name.trim(),
 			});
 			setBusy(false);
-			onCreated(project, setup && workflowEnabled);
+			onCreated(project, runSetup);
 			onClose();
 		} catch (err) {
 			setBusy(false);
@@ -150,7 +152,7 @@ export function CreateProjectDialog({
 						</span>
 					</div>
 
-					{workflowEnabled ? (
+					{setupAvailable ? (
 						<div className="flex items-center gap-12">
 							<span className="min-w-0 flex-1">
 								<span className="block tr-title-compact text-text-default">

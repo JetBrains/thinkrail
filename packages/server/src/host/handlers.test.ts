@@ -55,6 +55,7 @@ import {
 	getSessionState,
 	initializeSessionStates,
 	promptSession,
+	setDisabledExtensionsResolver,
 	setSessionManagerFactory,
 	setSessionProjectResolver,
 	setSessionStatePublisher,
@@ -1399,6 +1400,33 @@ test("skill and template previews read the selected base branch instead of the c
 	expect(
 		names(await handleRequest("skill.list", { projectId: "p1", baseRef: "gone" }, CTX)),
 	).not.toContain("skill:upgrade");
+});
+
+test("a project-less skill.list returns host-wide skills only and follows disabled extensions", async () => {
+	mkdirSync(join(dataDir, "pi", "skills", "globalone"), { recursive: true });
+	writeFileSync(
+		join(dataDir, "pi", "skills", "globalone", "SKILL.md"),
+		"---\nname: globalone\ndescription: A user skill.\n---\nBody\n",
+	);
+	mkdirSync(join(repo, ".agents", "skills", "localone"), { recursive: true });
+	writeFileSync(
+		join(repo, ".agents", "skills", "localone", "SKILL.md"),
+		"---\nname: localone\ndescription: A project skill.\n---\nBody\n",
+	);
+	const names = (commands: unknown) => (commands as SlashCommandInfo[]).map((c) => c.name);
+	const hostWide = names(await handleRequest("skill.list", {}, CTX));
+	expect(hostWide).toContain("skill:globalone");
+	expect(hostWide).not.toContain("skill:localone");
+	expect(hostWide).toContain("skill:setting-up-a-project");
+	expect(names(await handleRequest("skill.list", { baseRef: "main" }, CTX))).toEqual(hostWide);
+	setDisabledExtensionsResolver(() => new Set(["workflow"]));
+	try {
+		expect(names(await handleRequest("skill.list", {}, CTX))).not.toContain(
+			"skill:setting-up-a-project",
+		);
+	} finally {
+		setDisabledExtensionsResolver(null);
+	}
 });
 
 test("a background create hands the finished workspace a terminal and the held chat", async () => {

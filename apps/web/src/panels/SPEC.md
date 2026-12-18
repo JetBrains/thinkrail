@@ -653,9 +653,9 @@ because a power user there may be adding a second provider.
 `~/thinkrail`, which is also every older host's default here), editable as a host path or picked with the native
 directory picker — previewed as the final path, then `project.create` (folder + `git init` + initial commit
 + open; there is no "skip git" choice because a non-repo cannot be a project). A **Draft the
-specs with the agent** switch (default **on**) makes the caller (`startProjectSetupChat`) enter the new
+specs with the agent** switch (default **on**, shown only while `useSkillAvailable("setting-up-a-project")` — the host-wide catalog, no project exists yet — lists that skill, never by extension state) makes the caller (`startProjectSetupChat`) enter the new
 project's **Default workspace** and open a fresh chat whose composer is pre-filled — not sent — with
-`/skill:setting-up-a-project`: a brand-new repo has nothing to isolate, so a second Create-workspace dialog would
+`/skill:setting-up-a-project` (`startProjectSetupChat` awaits the project's skill names and does nothing if the skill is absent; Welcome's setup card follows the same gate): a brand-new repo has nothing to isolate, so a second Create-workspace dialog would
 only add clicks before anything exists. The continuation is fenced on navigation: it proceeds only while the
 new project's home is still what the user is looking at (selected, no workspace active) and starts the chat only
 while that Default workspace is still the active one, so wandering off during `workspace.list` drops it; a

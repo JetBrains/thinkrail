@@ -7,6 +7,7 @@ import {
 	SEARCH_PROTOCOL_VERSION,
 	type SessionState,
 	type SessionStateRecord,
+	SKILL_AVAILABILITY_PROTOCOL_VERSION,
 	type WireModel,
 	type Workspace,
 } from "@thinkrail/contracts";
@@ -63,10 +64,11 @@ import {
 	selectReadyCompletionAck,
 	selectResourcesCardEdge,
 	selectSessionNeedsAttention,
+	selectSkillAvailable,
+	selectSkillScopePending,
 	selectSkillsStale,
 	selectSupportsModelPicker,
 	selectUnnamedChatFirstPrompts,
-	selectWorkflowEnabled,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
 	selectWorkspaceReadAction,
@@ -1372,8 +1374,45 @@ test("a manual compaction waits for the agent and for a compaction already runni
 	).toBe("compacting");
 });
 
-test("selectWorkflowEnabled follows the workflow extension's switch", () => {
-	expect(selectWorkflowEnabled({ disabledExtensions: [] })).toBe(true);
-	expect(selectWorkflowEnabled({ disabledExtensions: ["visualize"] })).toBe(true);
-	expect(selectWorkflowEnabled({ disabledExtensions: ["visualize", "workflow"] })).toBe(false);
+test("selectSkillAvailable is open for old hosts and otherwise reads the scope's skill names", () => {
+	const names: Record<string, readonly string[]> = {
+		"": ["skill:host-wide"],
+		p1: ["skill:in-project"],
+	};
+	const at = (
+		protocolVersion: number | null,
+		skillNamesByScope: Record<string, readonly string[]> = names,
+	) => ({
+		protocolVersion,
+		skillNamesByScope,
+	});
+	expect(selectSkillAvailable(at(null, {}), "host-wide")).toBe(true);
+	expect(selectSkillAvailable(at(SKILL_AVAILABILITY_PROTOCOL_VERSION - 1, {}), "x", "p1")).toBe(
+		true,
+	);
+	const current = SKILL_AVAILABILITY_PROTOCOL_VERSION;
+	expect(selectSkillAvailable(at(current, {}), "host-wide")).toBe(false);
+	expect(selectSkillAvailable(at(current), "host-wide")).toBe(true);
+	expect(selectSkillAvailable(at(current), "host-wide", null)).toBe(true);
+	expect(selectSkillAvailable(at(current), "host-wide", "p1")).toBe(false);
+	expect(selectSkillAvailable(at(current), "in-project", "p1")).toBe(true);
+	expect(selectSkillAvailable(at(current), "in-project")).toBe(false);
+	expect(selectSkillAvailable(at(current), "in-project", "p2")).toBe(false);
+	expect(selectSkillAvailable(at(current, { "": ["host-wide"] }), "host-wide")).toBe(false);
+});
+
+test("selectSkillScopePending is true only for an unloaded scope on a host that supports availability", () => {
+	const at = (
+		protocolVersion: number | null,
+		skillNamesByScope: Record<string, readonly string[]>,
+	) => ({ protocolVersion, skillNamesByScope });
+	const current = SKILL_AVAILABILITY_PROTOCOL_VERSION;
+	expect(selectSkillScopePending(at(null, {}))).toBe(false);
+	expect(selectSkillScopePending(at(current - 1, {}), "p1")).toBe(false);
+	expect(selectSkillScopePending(at(current, {}))).toBe(true);
+	expect(selectSkillScopePending(at(current, {}), "p1")).toBe(true);
+	expect(selectSkillScopePending(at(current, { "": [] }))).toBe(false);
+	expect(selectSkillScopePending(at(current, { "": [] }), null)).toBe(false);
+	expect(selectSkillScopePending(at(current, { "": [] }), "p1")).toBe(true);
+	expect(selectSkillScopePending(at(current, { p1: [] }), "p1")).toBe(false);
 });

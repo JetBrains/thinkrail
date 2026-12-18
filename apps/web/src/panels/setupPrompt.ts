@@ -1,6 +1,7 @@
 import type { Workspace } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
-import { selectWorkflowEnabled, useAppStore } from "@/store";
+import { selectSkillAvailable, useAppStore } from "@/store";
+import { ensureSkillNames } from "@/transport";
 import { startProjectlessChat } from "./chatActions";
 import { enterDefaultWorkspace } from "./defaultWorkspace";
 import { startChatInTab } from "./openChat";
@@ -24,7 +25,8 @@ export function startAboutThinkrailChat(): Promise<Workspace | null> {
 }
 
 export async function startProjectSetupChat(projectId: string): Promise<void> {
-	if (!selectWorkflowEnabled(useAppStore.getState())) return;
+	await ensureSkillNames(projectId, { refresh: true });
+	if (!selectSkillAvailable(useAppStore.getState(), "setting-up-a-project", projectId)) return;
 	const onProjectHome = () => {
 		const state = useAppStore.getState();
 		return state.selectedProjectId === projectId && state.activeWorkspaceId === null;
