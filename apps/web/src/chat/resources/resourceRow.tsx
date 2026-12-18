@@ -13,6 +13,7 @@ import {
 import {
 	type BackgroundCommandStatus,
 	type BackgroundCommandSummary,
+	type CommandPort,
 	compareResourceHistory,
 	type DelegationRunStatus,
 	type ResourceRecord,
@@ -23,6 +24,7 @@ import {
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import { PortChip } from "./ports";
 
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
@@ -91,6 +93,11 @@ export function resourceState(resource: Resource): ResourceState {
 
 export function isLiveState(state: ResourceState): boolean {
 	return state === "working" || state === "queued" || state === "stopping";
+}
+
+export function livePorts(resource: Resource): readonly CommandPort[] {
+	if (resource.kind !== "command" || !isLiveState(resourceState(resource))) return [];
+	return resource.summary.ports ?? [];
 }
 
 export function startedAt(resource: Resource): number {
@@ -216,7 +223,8 @@ const STATE_DOT: Record<ResourceState, string> = {
 };
 
 export const CARD_LIST = "grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8";
-export const ROSTER_LIST = "grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8";
+export const ROSTER_LIST =
+	"grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8";
 export const LIST_ROW = "col-span-full grid grid-cols-subgrid";
 
 function StateIcon({ state }: { state: ResourceState }) {
@@ -408,6 +416,7 @@ export function ResourceRow({
 	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
 	const option = role === "option";
+	const ports = option ? livePorts(resource) : [];
 	const titled = option && !wrapTrigger;
 	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	const stopDisabled =
@@ -455,6 +464,7 @@ export function ResourceRow({
 					state === "working" ? "text-primary" : "text-text-subtle",
 					live && "group-hover:invisible group-focus-within:invisible in-data-hint-mode:invisible",
 					live && (option ? "min-w-24" : "min-w-20"),
+					option && "col-start-5",
 				)}
 			>
 				{elapsed}
@@ -469,7 +479,10 @@ export function ResourceRow({
 	const actions = live ? (
 		<span
 			data-hint-reveal="inline-flex"
-			className="col-start-4 row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex"
+			className={cn(
+				"row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex",
+				option ? "col-start-5" : "col-start-4",
+			)}
 		>
 			<RowActionButton
 				label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
@@ -529,6 +542,7 @@ export function ResourceRow({
 						) : null}
 					</div>,
 				)}
+				{ports.length > 0 ? <PortChip ports={ports} className="col-start-4 row-start-1" /> : null}
 				{actions}
 			</div>
 		);

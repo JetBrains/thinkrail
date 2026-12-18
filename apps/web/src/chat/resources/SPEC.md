@@ -28,8 +28,9 @@ subagent reads the same in the chat as in the roster's history.
 
 - **Owns:** props-driven `ResourcesCard`, `ResourcesRoster`, `ResourceDetailHeader`,
   `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
-  they share, the private MCP rows and detail header (`mcpRow.tsx`) and the roster's private MCP bar and
-  its popover (`McpBar.tsx`). The result row's expanded body is
+  they share, the private MCP rows and detail header (`mcpRow.tsx`), the roster's private MCP bar and
+  its popover (`McpBar.tsx`), the private port chip, addresses and Open links (`ports.tsx`) and the
+  log's pure local-URL split (`localUrls.ts`). The result row's expanded body is
   a slot the parent fills. The bubbles that open the card, its open/highlight/pin state, where it floats
   or docks, the per-server call tallies (`McpUsage`) and the pane that mounts the roster are the parent
   chat's (`IslandBubbles`, `ChatResourcesCard`, `ResourcesRailPane`, [[submodule-web-chat]]).
@@ -66,9 +67,9 @@ wire statuses into one in-flight presentation and four settled ones:
   which is neither the user's stop nor the work's failure.
 
 **List rows** — the card's and the roster's (user-settled 2026-12, `resources-rows-v3` mockup). A list is
-one CSS grid and each row a subgrid row: **state icon · name · activity · elapsed · exit** (exit in the
-roster only), so names, activities and times line up down the whole list; the name is capped (about 45% of
-a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
+one CSS grid and each row a subgrid row: **state icon · name · activity · port · elapsed · exit** (port
+and exit in the roster only), so names, activities, ports and times line up down the whole list; the name
+is capped (about 45% of a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
 robot; the plug heads the card's MCP column and the roster's MCP bar). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
 elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
@@ -76,6 +77,17 @@ success green and no error red. No state word shows: it is in the row's accessib
 (`name: activity, state[, elapsed]`) and `data-state`. Exit codes are plain subtle text, shown only when
 nonzero. Stop takes the elapsed time's cell on hover, focus and hint mode for live rows (a settled row has
 no Stop), so rows never change height.
+
+**Port chip** (`task-resources-ports`, user-settled 2026-12). A live command whose snapshot carries
+`ports` (local addresses it printed, with the host's latest TCP answer) shows one chip in the roster's port
+column — never in the card, on a settled row (the host sends none; the row checks liveness too) or a
+subagent. Like Stop it is a **sibling** of the option, so the option holds no control and the preview never
+opens over it. The chip leads with the first answering port: `:5173 ↗`, a link
+(`target="_blank"`, explicit tab stop) the desktop routes to the system browser, in the info colour — the
+link colour, not a state; a port that stopped answering is dimmed subtle text, not a link, titled *Not
+responding*. More ports add a subtle `+N`; the title and the link's name list every address with its
+answer. *Decided here:* the first answering port leads, so a dead first port never hides a live one; the
+dimmed chip drops the arrow; ports stay openable in a stale snapshot (a URL, not a control on the work).
 
 **Result rows and the detail header** keep glyph + colour + word — the kind glyph with a status dot, the
 state word in the success/error colours, an exit badge — because each stands alone rather than in a list to
@@ -88,7 +100,8 @@ preview after 500 ms of pointer hover or on keyboard (focus-visible) focus — n
 closes when the pointer leaves, focus moves, on press or on `Escape`; it never takes focus or the pointer
 and leaves the accessible name untouched. It shows what the row does not, never a repeat of it (a tooltip
 with the state word was rejected as duplicate): the header (kind icon · name · subagent model or MCP
-transport and tool count · short status), then — a command: its full command and the last five output
+transport and tool count · short status), then — a command: its addresses first, as text (the preview
+takes no pointer; one that stopped answering says so), its full command and the last five output
 lines (skeleton while loading, an honest line when unavailable); a subagent: the full task, **Now** (its
 latest tool call) and **Last message**, only **Last message** once settled — a transcript excerpt is never
 called a report, since a run that failed without text has none (review finding, 2026-12); an MCP server: its calls in this chat
@@ -227,8 +240,8 @@ preview, a double-click as a kept tab** (`onOpen(target, intent)`, VS Code's exp
 2026-12); `↑`/`↓` only move the selection (`onSelect`), starting from the focused option. Selection is the
 parent's (`selectedId`): the roster never selects a row on its own. Each option keeps its activity in its
 accessible name (`name: activity, state[, elapsed]`), so two same-role subagents stay distinguishable; the option
-contains no control — its Stop is a sibling inside a presentational row wrapper, which carries the row's
-test ids and `data-selected`. **Stop all subagents** is guarded by the parent's confirmation that names
+contains no control — its Stop and port chip are siblings inside a presentational row wrapper, which
+carries the row's test ids and `data-selected`. **Stop all subagents** is guarded by the parent's confirmation that names
 the current active count; it never stops the main chat or disables future delegation. A
 non-authoritative snapshot disables controls and says why, in the summary chip and the card's tools
 alike: `disconnected` → "reconnecting" plus the stale banner; `refreshFailed` → "out of date" with
@@ -238,10 +251,11 @@ retry that will not come; a brief in-flight `refreshing` → "updating" with no 
 flashes the stale banner. "Reconnecting" is reserved for a socket that is actually down.
 
 `ResourceDetailHeader` heads a resource tab: it repeats the row's name and state and offers Stop for live
-rows, a reason line for an interrupted run, plus — for a subagent whose snapshot carries `model` — a
-**Model** item rendered by the parent's `renderSubagentModel(summary)` (nothing when the host sent no
-model). Roster and card rows deliberately omit the model: it would crowd out the task, which is what
-tells two runs apart.
+rows, an outline **Open :port** link per answering port of a live command (system browser), a reason
+line for an interrupted run, plus — for a subagent whose snapshot carries `model` — a **Model** item
+rendered by the parent's `renderSubagentModel(summary)` (nothing when the host sent no model). Roster
+and card rows deliberately omit the model: it would crowd out the task, which is what tells two runs
+apart.
 
 *Superseded (2026-12, user-settled):* the **Resources inspector**, a non-modal dialog over the transcript
 with a roster and a detail column, which made the transcript `inert` and returned focus to the `⋯`
@@ -306,7 +320,10 @@ carries `data-chat-item-toggle`, the marker the transcript's keyboard model clic
 claims current authority — whether the open action exists is the parent's call from its own snapshot.
 Its status-dot ring is drawn against the transcript canvas, not the elevated card surface.
 
-Command output is plain monospaced text, not an interactive terminal or interpreted markup. Show when
+Command output is plain monospaced text, not an interactive terminal or interpreted markup; the one
+exception is a local URL (`http(s)://` `localhost` · `127.0.0.1` · `0.0.0.0` · `[::]` · `[::1]` with a
+port), which becomes a link to the system browser, a wildcard bind opened through `localhost` — the
+host's address scanner's rule, restated because web may not import that package. Show when
 only a bounded tail remains, and distinguish empty output, loading, transient read failure and
 permanently unavailable output — and why it is unavailable: an interrupted command whose host died before
 it could keep the log says so; from a host that keeps logs (`retained`) anything else is simply missing;
@@ -348,7 +365,11 @@ Interrupted state and its log message, the Resources row's breathing-only-while-
 MCP bar (no bar without servers or for older hosts, its summary per state mix, its chips — attention, called,
 selected, +N unused — and the split chip's routing), its popover rows (state, the one action, the switch
 absent for `registered` and pending-approval servers, everything disabled without authority) and the detail
-header's per-state actions, absence for older hosts, safe plain-text logs,
+header's per-state actions, absence for older hosts, safe plain-text logs with only local URLs linked
+(a wildcard bind through `localhost`), the port chip (a link only while answering, dimmed otherwise,
+`+N` with every address in its name, outside the option, in its own column with Stop still on elapsed,
+absent from the card, settled rows and subagents, rows without ports unchanged), the preview's
+addresses and the header's Open link per answering port,
 row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
@@ -356,4 +377,6 @@ the tool is closed, the tool's rows opening preview and kept tabs with the open 
 the card's rows opening preview and kept tabs, ✓N revealing the tool, an MCP popover row opening its
 server's tab with that server's chip selected, the popover reflecting a per-chat disable, an attention
 server's chip and phrase in the bar, the hover preview opening on hover
-and keyboard focus (without moving focus) and closing on leave, and no cancellation from view closure.
+and keyboard focus (without moving focus) and closing on leave, no cancellation from view closure, and —
+provider-backed, since only an agent starts a command — a served port's chip opening its page and dimming
+once the socket closes while the command runs.

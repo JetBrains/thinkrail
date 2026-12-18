@@ -224,7 +224,11 @@ authority — the host reads it as interrupted — so this is not a seeded runni
 the archive with the rest of the lane's state. Tagged provider-backed probes launch real commands and
 children through agent tools, inspect bounded plain-text logs/transcripts in resource tabs opened from
 the Resources tool, verify chat isolation, reload and completion while the tool is closed, and exercise
-individual Stop and confirmed Stop all. They never
+individual Stop and confirmed Stop all. One starts a fixture server (`fixtures/port-server.ts`, through the
+runner's absolute `bun`) that prints its local URL: the roster's port chip answers and opens that page, the
+tab offers Open and links the URL in its log, and once a marker file closes the socket while the command
+keeps running the chip dims within the host's probe interval. Only an agent can start a background command
+(the wire has no `backgroundCommand.start`), so the no-agent suite has no port probe. They never
 select a model or seed a running-resource catalog. SDK faux-provider unit tests are not evidence of
 browser agent execution. `attention-background-work.live` pins the background-work unread hold end to end:
 while a real background command or detached subagent runs after the parent settled, the host never

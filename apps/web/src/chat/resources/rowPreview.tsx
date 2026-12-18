@@ -29,12 +29,14 @@ import {
 } from "react";
 import { mcpStateLabel, mcpToolCountLabel, turnTimeLabel } from "@/lib";
 import { McpListIcon, mcpListLook } from "./mcpRow";
+import { PortAddresses } from "./ports";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import { outputTail } from "./ResultRow";
 import {
 	elapsedLabel,
 	isLiveState,
 	ListStateIcon,
+	livePorts,
 	type ResourceOpenTarget,
 	resourceName,
 	resourceState,
@@ -357,8 +359,10 @@ function CommandBody({
 	summary: BackgroundCommandSummary;
 	detail: Extract<ResourcePreviewDetail, { kind: "command" }> | null;
 }) {
+	const ports = livePorts({ kind: "command", summary });
 	return (
 		<>
+			{ports.length > 0 ? <PortAddresses ports={ports} /> : null}
 			<p className="break-all px-12 pb-8 text-text-muted tr-code-text-small">{summary.command}</p>
 			<div className="border-border-muted border-t bg-container-content-bg px-12 py-8">
 				<CommandOutput summary={summary} detail={detail} />

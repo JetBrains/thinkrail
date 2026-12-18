@@ -472,7 +472,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		/>,
 	);
 	expect(html).toContain(
-		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8">',
+		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8">',
 	);
 	expect(html).toMatch(
 		/data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
@@ -527,6 +527,119 @@ test("list rows show state by icon shape — a primary pulse only while working,
 	const stopAll = openingTag(html, "resources-stop-all");
 	expect(stopAll).not.toMatch(RESTING_FEEDBACK);
 	expect(stopAll).toContain("enabled:hover:text-feedback-error");
+});
+
+const port = (number: number, listening = true) => ({
+	port: number,
+	url: `http://localhost:${number}/`,
+	listening,
+});
+
+test("a serving command's port sits in the roster's port column beside its option: a link while it answers, dimmed text when not, +N for more, and never on settled rows, subagents or the card", () => {
+	const serving = (id: string, ports: ReturnType<typeof port>[]) => ({ ...command, id, ports });
+	const plain = { ...command, id: "plain", startedAt: NOW - 5 * 60_000 };
+	const settled = {
+		...command,
+		id: "settled",
+		status: "completed" as const,
+		exitCode: 0,
+		finishedAt: NOW - 60_000,
+		ports: [port(4000)],
+	};
+	const props = {
+		...rosterProps,
+		subagents: [child],
+		finishedCommands: [settled],
+		expanded: { command: true },
+	};
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...props}
+			commands={[
+				plain,
+				serving("web", [port(5173)]),
+				serving("dead", [port(6006, false)]),
+				serving("pair", [port(3000, false), port(3001)]),
+			]}
+		/>,
+	);
+	const options = html.match(/<div role="option"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
+	for (const option of options) expect(option).not.toContain("resource-port");
+
+	const web = rowHtml(html, "web");
+	expect(web.match(/data-testid="resource-port"/g)).toHaveLength(1);
+	expect(web).toMatch(
+		/<span title="Open http:\/\/localhost:5173\/" class="[^"]*col-start-4 row-start-1"><a data-testid="resource-port" data-port="5173" data-listening="true" href="http:\/\/localhost:5173\/" target="_blank" rel="noopener noreferrer" tabindex="0" aria-label="Open http:\/\/localhost:5173\/" class="[^"]*bg-feedback-info-subtle text-feedback-info[^"]*">:5173<svg/,
+	);
+	expect(web).toMatch(/<span class="[^"]*col-start-5">4 min<\/span>/);
+	expect(web).toMatch(/data-testid="resource-stop"/);
+	expect(openingTag(web, "resource-stop")).not.toContain("col-start-4");
+	expect(web).toMatch(/<span data-hint-reveal="inline-flex" class="[^"]*col-start-5"/);
+	expect(web).not.toMatch(RESTING_FEEDBACK);
+
+	const dead = rowHtml(html, "dead");
+	expect(dead).not.toMatch(/<a [^>]*resource-port/);
+	expect(dead).toMatch(
+		/<span title="Not responding" [^>]*><span data-testid="resource-port" data-port="6006" data-listening="false" class="[^"]*text-text-subtle[^"]*">:6006<span class="sr-only">Not responding<\/span><\/span><\/span>/,
+	);
+	expect(dead).not.toContain("feedback-info");
+
+	const pair = rowHtml(html, "pair");
+	expect(pair).toMatch(/<a data-testid="resource-port" data-port="3001" data-listening="true"/);
+	expect(pair).toContain(
+		'title="Open http://localhost:3001/\nhttp://localhost:3000/ — not responding"',
+	);
+	expect(pair).toMatch(
+		/aria-label="Open http:\/\/localhost:3001\/\nhttp:\/\/localhost:3000\/ — not responding"/,
+	);
+	expect(pair).toMatch(/<span aria-hidden="true" class="[^"]*">\+1<\/span>/);
+
+	for (const id of ["plain", "settled", "child"])
+		expect(rowHtml(html, id)).not.toContain("resource-port");
+	const alone = renderRoster(<resources.ResourcesRoster {...props} commands={[plain]} />);
+	const plainRow = (markup: string) => rowHtml(markup, "plain").split("</button></span></div>")[0];
+	expect(plainRow(html)).toBe(plainRow(alone));
+	expect(rowHtml(html, "plain")).toMatch(
+		/<span class="[^"]*col-start-5">5 min<\/span><\/div><span data-hint-reveal/,
+	);
+
+	const card = renderCard({ commands: [serving("web", [port(5173)])] });
+	expect(card).not.toContain("resource-port");
+	expect(card).toContain("grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8");
+	expect(openingTag(card, "resource-stop")).toBe(
+		openingTag(renderCard({ commands: [command] }), "resource-stop"),
+	);
+});
+
+test("the detail header opens each answering port of a live command in the browser, and none once it settles", () => {
+	const header = (summary: BackgroundCommandSummary) =>
+		renderRoster(
+			<resources.ResourceDetailHeader
+				subject={{ kind: "command", summary }}
+				now={NOW}
+				authoritative
+				actions={{}}
+			/>,
+		);
+	const live = header({ ...command, ports: [port(5173), port(6006, false), port(8080)] });
+	expect(live.match(/data-testid="resource-detail-open-port"/g)).toHaveLength(2);
+	expect(live).toMatch(
+		/<a data-testid="resource-detail-open-port" data-port="5173" href="http:\/\/localhost:5173\/" target="_blank" rel="noopener noreferrer" tabindex="0" title="http:\/\/localhost:5173\/" class="[^"]*border-control-border-default[^"]*"><svg[^>]*>[\s\S]*?<\/svg>Open :5173<\/a>/,
+	);
+	expect(live).toContain('data-port="8080"');
+	expect(live).not.toContain('data-port="6006"');
+	expect(live.indexOf("resource-detail-open-port")).toBeLessThan(
+		live.indexOf("resource-detail-stop"),
+	);
+	expect(header({ ...command, ports: [port(6006, false)] })).not.toContain(
+		"resource-detail-open-port",
+	);
+	expect(
+		header({ ...command, status: "completed", exitCode: 0, finishedAt: NOW, ports: [port(5173)] }),
+	).not.toContain("resource-detail-open-port");
+	expect(
+		header({ ...command, status: "stopped", interrupted: true, ports: [port(5173)] }),
+	).not.toContain("resource-detail-open-port");
 });
 
 test("the roster keeps the selected finished row, disables controls when stale, and surfaces failures with retry", () => {
@@ -846,7 +959,7 @@ test("the detail header stands alone for a tab: work rows with Stop and model, M
 	expect(server).toContain('data-testid="resource-mcp-reconnect"');
 });
 
-test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text", () => {
+test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text, linking only local URLs", () => {
 	const log = (overrides: Partial<ComponentProps<typeof resources.CommandLogView>>) =>
 		renderToStaticMarkup(
 			<resources.CommandLogView
@@ -884,6 +997,20 @@ test("command logs distinguish loading, empty, retry, permanent unavailability, 
 	expect(html).toContain("**not markdown**");
 	expect(html).not.toContain("<script>");
 	expect(html).not.toContain("<strong>");
+	const served = log({
+		result: {
+			available: true,
+			command,
+			output: {
+				text: "Local: http://0.0.0.0:5173/\nNetwork: http://10.0.0.2:5173/ <a href=x>",
+				truncated: false,
+			},
+		},
+	});
+	expect(served).toContain(
+		'Local: <a href="http://localhost:5173/" target="_blank" rel="noopener noreferrer" tabindex="0" class="text-feedback-info underline underline-offset-2 focus-visible:focus-ring">http://0.0.0.0:5173/</a>\nNetwork: http://10.0.0.2:5173/ &lt;a href=x&gt;</pre>',
+	);
+	expect(served.match(/<a /g)).toHaveLength(1);
 });
 
 test("the result row maps a completion to the shared states, teases the last output line and stays collapsed unless told", () => {

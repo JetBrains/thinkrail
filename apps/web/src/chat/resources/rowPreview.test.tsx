@@ -102,6 +102,29 @@ test("a command preview shows the full command and the last five output lines, a
 	expect(fail).not.toMatch(RESTING_FEEDBACK);
 });
 
+test("a serving command's preview leads with its addresses as text, saying which one stopped answering", () => {
+	const ports = [
+		{ port: 5173, url: "http://localhost:5173/", listening: true },
+		{ port: 6006, url: "http://localhost:6006/", listening: false },
+	];
+	const shown = card({ kind: "command", summary: { ...command, ports } }, null);
+	expect(text(shown)).toMatch(
+		/http:\/\/localhost:5173\/ http:\/\/localhost:6006\/ — not responding bun run dev --host/,
+	);
+	expect(shown).toMatch(
+		/<li data-port="5173" data-listening="true" class="[^"]*text-feedback-info">http:\/\/localhost:5173\/<\/li>/,
+	);
+	expect(shown).toMatch(
+		/<li data-port="6006" data-listening="false" class="[^"]*text-text-subtle">/,
+	);
+	expect(shown).not.toMatch(/<a |<button/);
+	expect(shown).not.toMatch(RESTING_FEEDBACK);
+	expect(card({ kind: "command", summary: command }, null)).not.toContain("resource-preview-ports");
+	expect(card({ kind: "command", summary: { ...failed, ports } }, null)).not.toContain(
+		"resource-preview-ports",
+	);
+});
+
 test("a subagent preview shows the task, its latest step and message while live, and its report once settled", () => {
 	const live = text(
 		card(

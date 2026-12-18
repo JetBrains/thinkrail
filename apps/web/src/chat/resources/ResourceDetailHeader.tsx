@@ -9,12 +9,14 @@ import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import { McpDetailHeader } from "./mcpRow";
+import { PortOpenLinks } from "./ports";
 import {
 	actionKey,
 	ExitBadge,
 	elapsedLabel,
 	isLiveState,
 	KindGlyph,
+	livePorts,
 	type Resource,
 	type ResourceActions,
 	resourceActivity,
@@ -87,6 +89,7 @@ function WorkDetailHeader({
 				</span>
 				<StateText state={state} kind={resource.kind} />
 				<span className="flex-1" />
+				<PortOpenLinks ports={livePorts(resource)} />
 				{live ? (
 					<Button
 						variant="outline"
