@@ -1619,9 +1619,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Menus** are ours and localized; the library's exported `detectActiveTrigger` finds the typed token
     (chips masked). **`@`** lists `ChatView.searchMentions` (`mentionLookup` + `fs.readDir`, 120 ms
     debounce) in `mention-menu`; a file becomes a basename chip, a folder inserts `@dir/` text and drills
-    in. **`#`** + a query (a bare `#` or a heading's `##` never opens it) reuses `PullRequestCompletionMenu`
-    through `ChatView`'s `usePullRequestCompletion` (fed by the slash argument or this query); a pick is a
-    chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
+    in. **`#`** (bare after whitespace inside a line; at a line start it needs one more character, so a
+    heading never opens it) reuses `PullRequestCompletionMenu`
+    through `ChatView`'s `usePullRequestCompletion` (fed by the slash argument or this query) and stays
+    closed while the listing is unavailable (no GitHub remote, signed-out `gh`), so `#` is plain text there;
+    a pick is a chip `#42 Title` that sends the URL. **`/`** stays `prompt`'s string-driven menu (shared with New
     Workspace); a picked regular command becomes a chip, a template still replaces the draft and `/model`
     still opens the picker. In Raw every pick inserts text. Results are kept with the query they answer,
     so a pick never comes from a stale list, and Esc/Ctrl+R dismiss only the token they were pressed on
@@ -1636,10 +1638,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     global one (`keybindings`). **Read-only** has no attribute to lean on: while a send is held, a library
     edit is rolled back to the held segments; during an upload or dictation the keys the library edits
     with are swallowed and our own programmatic edits do nothing.
-  - **Highlights.** Slot states and the command/argument tint are CSS Custom Highlight API ranges on the
-    real text (`composerHighlights.ts`: one shared `CSS.highlights` entry per name across mounted
-    composers), so they follow chips, hidden markers and scrolling; the textarea's mirrored backdrops are
-    gone.
+  - **Highlights.** Slot states, the command/argument tint and — in Rich — code (`` `inline` `` and ```
+    fences, an unclosed fence running to the end) and the text of `[text](url)` links are CSS Custom
+    Highlight API ranges on the real text (`composerHighlights.ts`: one shared `CSS.highlights` entry per
+    name across mounted composers; `markdownSpans` finds code and links in the editor text), so they follow
+    chips, hidden markers and scrolling; the textarea's mirrored backdrops are gone. The API cannot change
+    fonts, so code is tinted, not monospaced. ⌘/Ctrl+click on a link's text opens its url (a capture
+    `click` maps the pointer to an editor offset); bare `http(s)://` links are the library's own anchors.
+  - **Expand field** (`composer-expand`, beside Rich / Raw; not in the newest-first header placement) grows
+    the composer to almost the whole chat: `data-maximized` on the fieldset, `ChatView`'s composer row grows
+    through `has-[[data-maximized=true]]:flex-[999_1_0%]` while the transcript stays mounted, and the shell
+    and editor fill without a growth cap. The button keeps focus (mousedown prevented); a second press or
+    an accepted send restores it. Expanded, the menus and the slot hint open inside the box.
   - **Literal-source repairs.** Native line breaks (`insertParagraph`, a multi-line `insertText` — Android
     Enter, Playwright `fill`) take our own `<br>` insertion, because the library's block unwrap moves such a
     newline to the line's end; any insertion first flattens the decoration it lands in (a link, `**…**`, a
@@ -1672,16 +1682,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - **Rule** (`isComposerCollapsed`, pure): collapsed = the client-local `composerCollapse` setting is on,
     no outside surface holds it open (`holdOpen`: the history overlay; also the footer model picker that
     `/model …` opens imperatively, until it closes, so the picker stays anchored to a visible trigger — review
-    finding, 2026-12), and the field is **unfocused —
-    even with a draft — or focused but empty**. *Empty* means no text, attachments, pending decodes,
+    finding, 2026-12), and the composer is **empty**, focused or not. *Empty* means no text, attachments, pending decodes,
     errors, slot session, upload or dictation. The focused-empty case exists because a send (a clicked Send returns
     focus to the field before the disabled button could drop it) and chat landing both leave focus in the field: a focus-only rule kept the full box exactly while the user
     watched the agent work. So the box **expands only when there is something in it** (user-settled
     2026-12, round 5): a press on the island, `Mod+L` and Tab focus the field without expanding it; the
-    first typed character, a paste or an attachment expands it by the rule itself, and a field already
-    holding a draft expands as soon as it is focused, so the draft is visible. *Superseded:* a press or Tab
-    set an `opened` flag that expanded the empty box — it opened the full box when the user only meant to
-    look, and Tab now moves on as in any field.
+    first typed character, a paste or an attachment expands it by the rule itself. **A draft keeps the full
+    box when focus leaves** (user-settled 2026-12-17, Prompt Area experiment: a one-line island hid the
+    draft the user was still writing). *Superseded:* an unfocused box collapsed even with a draft (round 5);
+    a press or Tab set an `opened` flag that expanded the empty box — it opened the full box when the user
+    only meant to look, and Tab now moves on as in any field.
   - **One field.** The island restyles the same shell and keeps the editable rendered as its one-line
     field — visible, focusable, fillable — so region landing, focus recovery (`canFocus` needs a box),
     `data-focus-default`, the dictation fallback, `applyEdit` and every e2e `fill()` keep working; the footer
