@@ -37,14 +37,26 @@ test("a working turn rides the island, and a click opens it with the complete ac
 	await page.getByTestId("chat-send").click();
 
 	const composer = page.getByTestId("chat-composer");
+	const status = page.getByTestId("composer-island-status");
+	const sendMenu = page.getByTestId("send-menu");
 	await expect(page.getByTestId("chat-abort")).toBeVisible();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
-	await page.getByTestId("composer-island-status").click();
+	await expect(input).toBeFocused();
+	await expect(status).toHaveAttribute("data-kind", "live");
+	await expect(status).toBeHidden();
+	await expect(sendMenu).toBeVisible();
+
+	await page.keyboard.press("Escape");
+	await expect(input).not.toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(sendMenu).toBeHidden();
+	await expect(status).toBeVisible();
+	await expect(status).toHaveAttribute("data-kind", "live");
+	await status.click();
 	await expect(input).toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await page.keyboard.type("A");
-	await expect(page.getByTestId("send-menu")).toBeVisible();
+	await expect(sendMenu).toBeVisible();
 	await expect(composer).toHaveAttribute("data-expanded", "true");
 	const inputBox = await input.boundingBox();
 	const modelBox = await page.getByTestId("model-selector").boundingBox();
