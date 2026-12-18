@@ -1,16 +1,19 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	type AgentMessage,
-	isMentionRecordFor,
+	formatMentionToken,
 	isSubagentMentionMessage,
 	type MentionAgent,
+	type RecordedSubagentMention,
 	SUBAGENT_MENTION_CUSTOM_TYPE,
 	type SubagentMention,
 	type SubagentMentionDetails,
 	type SubagentSystem,
+	unquoteMentionToken,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
@@ -22,6 +25,7 @@ export const PI_SUBAGENT_TOOL = "subagent";
 export const SUBAGENT_MENTION_INSTRUCTION_CUSTOM_TYPE = "subagent-mention-instruction";
 
 const SUMMARY_MAX = 160;
+const MAX_SPELLINGS = 4;
 const PI_SUBAGENTS_PACKAGE = "pi-subagents";
 const PI_DISCOVERY_FILE = join("src", "agents", "agents.js");
 
@@ -74,13 +78,14 @@ export function mergeMentionAgents(
 		systemsByName.set(name, systems);
 	}
 	return entries
-		.map(({ name, description, system }) => ({
-			name,
-			system,
-			token: (systemsByName.get(name)?.size ?? 0) > 1 ? `${system}/${name}` : name,
-			summary: agentSummary(description),
-			description,
-		}))
+		.flatMap(({ name, description, system }) => {
+			const token = formatMentionToken(
+				(systemsByName.get(name)?.size ?? 0) > 1 ? `${system}/${name}` : name,
+			);
+			return token === undefined
+				? []
+				: [{ name, system, token, summary: agentSummary(description), description }];
+		})
 		.sort((a, b) => a.token.localeCompare(b.token));
 }
 
@@ -163,19 +168,39 @@ export async function listPiAgents(
 	}
 }
 
-/** Keeps only the mentions this session's catalog still offers, deduplicated, with their tokens. */
+/** Whether `spelling` is a well-formed way to write `agent`: its token, or its bare name. */
+function spells(agent: MentionAgent, spelling: string): boolean {
+	const written = unquoteMentionToken(spelling);
+	if (formatMentionToken(written) !== spelling) return false;
+	return written === unquoteMentionToken(agent.token) || written === agent.name;
+}
+
+/** Keeps only the mentions this session's catalog still offers, once per agent, with the spellings the message used. */
 export function validateMentions(
 	mentions: readonly SubagentMention[] | undefined,
 	catalog: readonly MentionAgent[],
-): SubagentMentionDetails["mentions"] {
-	const valid: SubagentMentionDetails["mentions"] = [];
+): RecordedSubagentMention[] {
+	const valid: RecordedSubagentMention[] = [];
 	for (const mention of mentions ?? []) {
 		const agent = catalog.find(
 			(entry) => entry.name === mention.name && entry.system === mention.system,
 		);
-		if (agent && !valid.some((kept) => kept.token === agent.token)) {
-			valid.push({ name: agent.name, system: agent.system, token: agent.token });
+		if (!agent) continue;
+		const spellings = (mention.spellings ?? []).filter(
+			(spelling) => typeof spelling === "string" && spells(agent, spelling),
+		);
+		const kept = valid.find((entry) => entry.token === agent.token);
+		const target = kept ?? {
+			name: agent.name,
+			system: agent.system,
+			token: agent.token,
+			spellings: [],
+		};
+		for (const spelling of spellings) {
+			if (target.spellings.length < MAX_SPELLINGS && !target.spellings.includes(spelling))
+				target.spellings.push(spelling);
 		}
+		if (!kept) valid.push(target);
 	}
 	return valid;
 }
@@ -208,60 +233,142 @@ export function mentionInstruction(mentions: SubagentMentionDetails["mentions"])
 	].join("\n");
 }
 
-/** A sent message's validated tags, kept until its `subagent-mention` record lands in the transcript. */
-export interface PendingMention {
-	details: SubagentMentionDetails;
-	recorded: boolean;
-}
-
-/** Marks the first unrecorded tags `text` carries as recorded and returns them, so each message gets one record. */
-export function claimPendingMention(
-	pending: readonly PendingMention[],
-	text: string,
-): PendingMention | undefined {
-	const entry = pending.find(
-		(candidate) => !candidate.recorded && isMentionRecordFor(text, candidate.details),
-	);
-	if (entry) entry.recorded = true;
-	return entry;
-}
-
 export function userText(message: AgentMessage): string | undefined {
 	if (message.role !== "user") return undefined;
 	if (typeof message.content === "string") return message.content;
 	return message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 }
 
+function hasImages(message: AgentMessage): boolean {
+	return (
+		message.role === "user" &&
+		typeof message.content !== "string" &&
+		message.content.some((part) => part.type === "image")
+	);
+}
+
+/** One send's validated tags: `waiting` for its own message, `queued` in pi under a known text, then `claimed`. */
+export interface TagBinding {
+	mentions: RecordedSubagentMention[];
+	state: "waiting" | "queued" | "claimed";
+}
+
+interface QueuedTags {
+	binding: TagBinding;
+	text: string;
+}
+
 /**
- * Host extension: records a prompt's tags as its run starts, hides the `subagent-mention` records from
- * the model and places the must-delegate instruction right after each tagged user message, whatever
- * queue delivered it. Steered and queued messages are recorded by the host as they land.
+ * Keeps each send's tags with that send's own input (contracts SPEC § Subagent mentions): a binding is keyed by
+ * the send's stage, follows it into pi's queue, and is claimed by the user message it becomes. Nothing outlives
+ * its input: a drained queue releases its tags, and a binding nobody claims is garbage with its stage.
+ */
+export function createMentionTracker() {
+	const bindings = new WeakMap<object, TagBinding>();
+	const sending = new AsyncLocalStorage<TagBinding>();
+	const queued = new Map<string, QueuedTags[]>();
+	const claimed = new Map<string, SubagentMentionDetails[]>();
+
+	return {
+		/** Keys `binding` by the send's stage, the identity its input keeps while staged, queued or requeued. */
+		bind(key: object, binding: TagBinding): void {
+			bindings.set(key, binding);
+		},
+		/** Runs a send's submission so the user message it starts directly can find its tags. */
+		submitWith<T>(binding: TagBinding, submit: () => Promise<T>): Promise<T> {
+			return sending.run(binding, submit);
+		},
+		/** pi queued `text` for the send keyed by `key`; its tags wait for that queued message. */
+		queue(sessionId: string, key: object | undefined, text: string): void {
+			const binding = key ? bindings.get(key) : undefined;
+			if (!binding || binding.state === "claimed") return;
+			binding.state = "queued";
+			const lane = queued.get(sessionId) ?? [];
+			lane.push({ binding, text });
+			queued.set(sessionId, lane);
+		},
+		/** The host emptied pi's queue: queued tags go back to waiting until (and unless) their input is queued again. */
+		drainQueued(sessionId: string): void {
+			for (const item of queued.get(sessionId) ?? []) {
+				if (item.binding.state === "queued") item.binding.state = "waiting";
+			}
+			queued.delete(sessionId);
+		},
+		withdraw(sessionId: string, binding: TagBinding): void {
+			const lane = queued.get(sessionId)?.filter((item) => item.binding !== binding);
+			if (lane) queued.set(sessionId, lane);
+			if (binding.state !== "claimed") binding.state = "waiting";
+		},
+		/** The tags `message` carries, bound to it by its timestamp; each send's tags are claimed once. */
+		claim(sessionId: string, message: AgentMessage): SubagentMentionDetails | undefined {
+			if (message.role !== "user") return undefined;
+			let binding = sending.getStore();
+			if (binding?.state !== "waiting") {
+				binding = undefined;
+				const text = userText(message) ?? "";
+				const imageHint = hasImages(message);
+				const lane = queued.get(sessionId) ?? [];
+				const index = lane.findIndex(
+					(item) =>
+						item.binding.state === "queued" &&
+						(item.text === text || (imageHint && text.startsWith(`${item.text}\n\n`))),
+				);
+				if (index >= 0) binding = lane.splice(index, 1)[0]?.binding;
+			}
+			if (!binding) return undefined;
+			binding.state = "claimed";
+			const details: SubagentMentionDetails = {
+				messageTimestamp: message.timestamp,
+				mentions: binding.mentions,
+			};
+			claimed.set(sessionId, [...(claimed.get(sessionId) ?? []), details]);
+			return details;
+		},
+		/** Claimed tags whose record has not landed in the transcript yet. */
+		claimedFor(sessionId: string): readonly SubagentMentionDetails[] {
+			return claimed.get(sessionId) ?? [];
+		},
+		landed(sessionId: string, details: SubagentMentionDetails): void {
+			const left = (claimed.get(sessionId) ?? []).filter((entry) => entry !== details);
+			if (left.length > 0) claimed.set(sessionId, left);
+			else claimed.delete(sessionId);
+		},
+		forget(sessionId: string): void {
+			queued.delete(sessionId);
+			claimed.delete(sessionId);
+		},
+	};
+}
+
+export type MentionTracker = ReturnType<typeof createMentionTracker>;
+
+/**
+ * Host extension: hides the `subagent-mention` records from the model and places the must-delegate
+ * instruction right after the user message each record names by timestamp, whatever queue delivered it.
  */
 export function subagentMentionsExtension(
-	pending: () => PendingMention[],
+	claimedFor: () => readonly SubagentMentionDetails[],
 ): (pi: ExtensionAPI) => void {
 	return (pi) => {
-		pi.on("before_agent_start", (event) => {
-			if (event.messageType !== "user") return;
-			const claimed = claimPendingMention(pending(), event.prompt);
-			return claimed ? { message: mentionRecord(claimed.details) } : undefined;
-		});
 		pi.on("context_with_system", (event) => {
 			const records = [
-				...pending().map((entry) => entry.details),
+				...claimedFor(),
 				...event.messages.flatMap((message) =>
 					isSubagentMentionMessage(message) ? [message.details] : [],
 				),
 			];
 			if (records.length === 0) return;
+			const used = new Set<SubagentMentionDetails>();
 			const messages: AgentMessage[] = [];
 			for (const message of event.messages) {
 				if (isSubagentMentionMessage(message)) continue;
 				messages.push(message);
-				const text = userText(message);
-				if (text === undefined) continue;
-				const record = records.find((candidate) => isMentionRecordFor(text, candidate));
+				if (message.role !== "user") continue;
+				const record = records.find(
+					(candidate) => !used.has(candidate) && candidate.messageTimestamp === message.timestamp,
+				);
 				if (!record || record.mentions.length === 0) continue;
+				used.add(record);
 				messages.push({
 					role: "custom",
 					customType: SUBAGENT_MENTION_INSTRUCTION_CUSTOM_TYPE,

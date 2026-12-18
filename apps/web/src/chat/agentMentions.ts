@@ -1,69 +1,66 @@
 import {
-	isMentionRecordFor,
+	type AssistantMessage,
+	assistantToolCallsAreExecutable,
 	type MentionAgent,
+	type MentionSpan,
+	mentionSpans,
+	type RecordedSubagentMention,
 	type SubagentMention,
-	type SubagentMentionDetails,
+	unquoteMentionToken,
 } from "@thinkrail/contracts";
-import type { PromptTintSegment } from "../prompt/ArgumentCompletion";
+import type { PromptTintSegment } from "@/prompt";
 import type { ChatTurn } from "./types";
+
+export { type MentionSpan, mentionSpans };
 
 export const AGENT_MENU_LIMIT = 5;
 
-const MENTION_PATTERN = /(^|\s)@([\w+-]+(?:[./][\w+-]+)*)/g;
-
-export type RecordedMention = SubagentMentionDetails["mentions"][number];
-
-export interface MentionSpan {
-	start: number;
-	end: number;
-	token: string;
-}
+export type RecordedMention = RecordedSubagentMention;
 
 export interface ResolvedMention extends MentionSpan {
 	agent: MentionAgent;
 }
 
-export function mentionSpans(text: string): MentionSpan[] {
-	const spans: MentionSpan[] = [];
-	for (const match of text.matchAll(MENTION_PATTERN)) {
-		const token = match[2] ?? "";
-		const start = (match.index ?? 0) + (match[1]?.length ?? 0);
-		spans.push({ start, end: start + 1 + token.length, token });
-	}
-	return spans;
-}
-
-/** `@token` exactly, or a bare name two systems share, which goes to pi-subagents. */
+/** The agent a written spelling names: its token, or a bare name two systems share, which goes to pi-subagents. */
 export function resolveAgent(
-	token: string,
+	spelling: string,
 	agents: readonly MentionAgent[],
 ): MentionAgent | undefined {
+	const written = unquoteMentionToken(spelling);
 	return (
-		agents.find((agent) => agent.token === token) ??
-		agents.find((agent) => agent.name === token && agent.system === "pi")
+		agents.find((agent) => unquoteMentionToken(agent.token) === written) ??
+		agents.find((agent) => agent.name === written && agent.system === "pi")
 	);
 }
 
 export function resolveMentions(text: string, agents: readonly MentionAgent[]): ResolvedMention[] {
 	if (agents.length === 0) return [];
 	return mentionSpans(text).flatMap((span) => {
-		const agent = resolveAgent(span.token, agents);
+		const agent = resolveAgent(span.spelling, agents);
 		return agent ? [{ ...span, agent }] : [];
 	});
 }
 
+const sameAgent = (a: { name: string; system: string }, b: { name: string; system: string }) =>
+	a.name === b.name && a.system === b.system;
+
 export function uniqueAgents(mentions: readonly ResolvedMention[]): MentionAgent[] {
 	const agents: MentionAgent[] = [];
 	for (const { agent } of mentions) {
-		if (!agents.some((kept) => kept.name === agent.name && kept.system === agent.system)) {
-			agents.push(agent);
-		}
+		if (!agents.some((kept) => sameAgent(kept, agent))) agents.push(agent);
 	}
 	return agents;
 }
 
+/** Each tagged agent once, with every spelling the message used for it. */
 export function mentionsToSend(text: string, agents: readonly MentionAgent[]): SubagentMention[] {
-	return uniqueAgents(resolveMentions(text, agents)).map(({ name, system }) => ({ name, system }));
+	const sent: (SubagentMention & { spellings: string[] })[] = [];
+	for (const { agent, spelling } of resolveMentions(text, agents)) {
+		const kept = sent.find((entry) => sameAgent(entry, agent));
+		if (!kept) sent.push({ name: agent.name, system: agent.system, spellings: [spelling] });
+		else if (!kept.spellings.includes(spelling)) kept.spellings.push(spelling);
+	}
+	return sent;
 }
 
 export function mentionTint(
@@ -84,19 +81,28 @@ export function mentionTint(
 	return segments;
 }
 
-/** `@tokens` in a draft that were tags in this chat's history but no longer resolve. */
+/** Spellings in a draft that were tags in this chat's history but no longer resolve. */
 export function deadMentions(
 	text: string,
 	agents: readonly MentionAgent[],
 	recorded: readonly string[],
 ): string[] {
 	const dead: string[] = [];
-	for (const { token } of mentionSpans(text)) {
-		if (recorded.includes(token) && !resolveAgent(token, agents) && !dead.includes(token)) {
-			dead.push(token);
+	for (const { spelling } of mentionSpans(text)) {
+		if (
+			recorded.includes(spelling) &&
+			!resolveAgent(spelling, agents) &&
+			!dead.includes(spelling)
+		) {
+			dead.push(spelling);
 		}
 	}
 	return dead;
+}
+
+/** Whether `spelling` is how `mention` was written: its recorded token or a spelling the message used. */
+export function spellsMention(mention: RecordedMention, spelling: string): boolean {
+	return mention.token === spelling || mention.spellings.includes(spelling);
 }
 
 type Range = readonly [number, number];
@@ -171,71 +177,133 @@ export function searchAgents(
 	};
 }
 
-export interface ToolCallView {
-	toolName: string;
-	args: unknown;
+const OPEN_FENCE = /^(`{3,}|~{3,})/;
+const WORKFLOW_FENCE = /^```(?:js|javascript) workflow[ \t]*$/;
+const PLAIN_JS_FENCE = /^```(?:js|javascript)[ \t]*$/;
+const SCRIPT_AGENT = /\bagent\s*:\s*(["'`])([^"'`\n]+)\1/g;
+
+/** The script a `workflow: true` call runs: the reply's ```js workflow block, or its only plain ```js block. */
+function replyWorkflowScript(text: string): string | undefined {
+	const tagged: string[] = [];
+	const plain: string[] = [];
+	let fence: { marker: string; kind?: "tagged" | "plain"; body: string[] } | undefined;
+	for (const raw of text.split("\n")) {
+		const line = raw.replace(/\r$/, "");
+		if (!fence) {
+			const open = OPEN_FENCE.exec(line);
+			if (open?.[1]) {
+				const kind = WORKFLOW_FENCE.test(line)
+					? "tagged"
+					: PLAIN_JS_FENCE.test(line)
+						? "plain"
+						: undefined;
+				fence = { marker: open[1], body: [], ...(kind ? { kind } : {}) };
+			}
+			continue;
+		}
+		if (line.trimEnd() === fence.marker) {
+			if (fence.kind === "tagged") tagged.push(fence.body.join("\n"));
+			if (fence.kind === "plain") plain.push(fence.body.join("\n"));
+			fence = undefined;
+			continue;
+		}
+		fence.body.push(line);
+	}
+	if (tagged.length > 0) return tagged.length === 1 ? tagged[0] : undefined;
+	return plain.length === 1 ? plain[0] : undefined;
 }
 
-function agentArgs(value: unknown, into: Set<string>): void {
+function structuredAgents(value: unknown, into: Set<string>): void {
 	if (Array.isArray(value)) {
-		for (const item of value) agentArgs(item, into);
+		for (const item of value) structuredAgents(item, into);
 		return;
 	}
 	if (!value || typeof value !== "object") return;
 	for (const [key, child] of Object.entries(value)) {
 		if (key === "agent" && typeof child === "string") into.add(child);
-		else agentArgs(child, into);
+		else if (key !== "script") structuredAgents(child, into);
 	}
 }
 
-/** Tags in `mentions` whose agent none of the round's subagent calls ran. */
-export function undelegatedMentions(
-	mentions: readonly RecordedMention[],
-	calls: readonly ToolCallView[],
-): RecordedMention[] {
-	const builtin = new Set<string>();
-	const pi = new Set<string>();
-	const scripts: string[] = [];
-	for (const { toolName, args } of calls) {
-		if (toolName === "Agent") {
-			const type = (args as { subagent_type?: unknown } | null)?.subagent_type;
-			if (typeof type === "string") builtin.add(type);
-		} else if (toolName === "subagent") {
-			agentArgs(args, pi);
-			scripts.push(JSON.stringify(args ?? null));
+interface Delegations {
+	builtin: Set<string>;
+	pi: Set<string>;
+	/** A pi-subagents script this page cannot read (a workflow file path) ran, so any pi agent may have. */
+	piUnknown: boolean;
+}
+
+function textOf(message: AssistantMessage): string {
+	return message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+}
+
+/** The agents a round's executed subagent calls launched, read from their structured fields and script source. */
+function roundDelegations(messages: readonly AssistantMessage[]): Delegations {
+	const found: Delegations = { builtin: new Set(), pi: new Set(), piUnknown: false };
+	for (const message of messages) {
+		if (!assistantToolCallsAreExecutable(message.stopReason)) continue;
+		for (const block of message.content) {
+			if (block.type !== "toolCall") continue;
+			const args = (block.arguments ?? {}) as Record<string, unknown>;
+			if (block.name === "Agent") {
+				if (typeof args.subagent_type === "string") found.builtin.add(args.subagent_type);
+				continue;
+			}
+			if (block.name !== "subagent") continue;
+			structuredAgents(args, found.pi);
+			const options = args.options as { script?: unknown } | undefined;
+			const inline =
+				typeof options?.script === "string" && options.script !== "null"
+					? options.script
+					: typeof args.script === "string"
+						? args.script
+						: undefined;
+			const workflow = args.workflow;
+			const script =
+				inline ??
+				(workflow === true || workflow === "true"
+					? replyWorkflowScript(textOf(message))
+					: undefined);
+			if (script !== undefined) {
+				for (const match of script.matchAll(SCRIPT_AGENT)) if (match[2]) found.pi.add(match[2]);
+			} else if (typeof workflow === "string" && workflow !== "parallel" && workflow !== "true") {
+				found.piUnknown = true;
+			}
 		}
 	}
-	const scripted = (name: string) =>
-		scripts.some((json) => json.includes(`\\"${name}\\"`) || json.includes(`'${name}'`));
+	return found;
+}
+
+/** Tags in `mentions` that none of the round's executed subagent calls ran. */
+export function undelegatedMentions(
+	mentions: readonly RecordedMention[],
+	roundMessages: readonly AssistantMessage[],
+): RecordedMention[] {
+	const { builtin, pi, piUnknown } = roundDelegations(roundMessages);
 	return mentions.filter((mention) =>
-		mention.system === "pi"
-			? !pi.has(mention.name) && !scripted(mention.name)
-			: !builtin.has(mention.name),
+		mention.system === "pi" ? !piUnknown && !pi.has(mention.name) : !builtin.has(mention.name),
 	);
 }
 
-/** Pairs each user message with the next unused record of the same text, in order. */
-export function pairMentionRecords(
-	texts: readonly string[],
-	records: readonly SubagentMentionDetails[],
-): (RecordedMention[] | undefined)[] {
-	const used = new Set<number>();
-	return texts.map((text) => {
-		const index = records.findIndex(
-			(record, at) => !used.has(at) && isMentionRecordFor(text, record),
-		);
-		if (index < 0) return undefined;
-		used.add(index);
-		return records[index]?.mentions;
-	});
-}
-
-/** Tokens this chat's history recorded as tags, sorted for a stable shallow comparison. */
-export function recordedMentionTokensOf(turns: readonly ChatTurn[]): string[] {
-	const tokens = new Set<string>();
+/** Each tagged message's tags, keyed by the user message's timestamp the record names. */
+export function mentionsByMessage(turns: readonly ChatTurn[]): Map<number, RecordedMention[]> {
+	const byMessage = new Map<number, RecordedMention[]>();
 	for (const turn of turns) {
 		if (turn.kind !== "mentionRecord") continue;
-		for (const mention of turn.details.mentions) tokens.add(mention.token);
+		if (!byMessage.has(turn.details.messageTimestamp))
+			byMessage.set(turn.details.messageTimestamp, turn.details.mentions);
 	}
-	return [...tokens].sort();
+	return byMessage;
+}
+
+/** Spellings this chat's history recorded as tags, sorted for a stable shallow comparison. */
+export function recordedMentionTokensOf(turns: readonly ChatTurn[]): string[] {
+	const spellings = new Set<string>();
+	for (const turn of turns) {
+		if (turn.kind !== "mentionRecord") continue;
+		for (const mention of turn.details.mentions) {
+			spellings.add(mention.token);
+			for (const spelling of mention.spellings) spellings.add(spelling);
+		}
+	}
+	return [...spellings].sort();
 }

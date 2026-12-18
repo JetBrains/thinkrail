@@ -147,6 +147,12 @@ export {
 	parseMatchTerms,
 	prepareContent,
 } from "./match";
+export {
+	formatMentionToken,
+	type MentionSpan,
+	mentionSpans,
+	unquoteMentionToken,
+} from "./mentionTokens";
 export type * from "./nativeClient";
 export type * from "./piProtocol";
 export {

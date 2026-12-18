@@ -75,8 +75,8 @@ test("@ lists matching agents above files; a picked or typed tag is tinted, name
 	await expect
 		.poll(() => sentParams(frames, "session.prompt").at(-1)?.mentions)
 		.toEqual([
-			{ name: "echo", system: "thinkrail" },
-			{ name: "scout", system: "thinkrail" },
+			{ name: "echo", system: "thinkrail", spellings: ["echo"] },
+			{ name: "scout", system: "thinkrail", spellings: ["scout"] },
 		]);
 });
 
@@ -108,8 +108,8 @@ test("history shows a message's tags with their descriptions, a removed agent as
 				customType: "subagent-mention",
 				text: "",
 				details: {
-					text: "@scout map the repo",
-					mentions: [{ name: "scout", system: "thinkrail", token: "scout" }],
+					messageTimestamp: BASE_TS,
+					mentions: [{ name: "scout", system: "thinkrail", token: "scout", spellings: ["scout"] }],
 				},
 				timestamp: BASE_TS + 1,
 			},
@@ -120,8 +120,10 @@ test("history shows a message's tags with their descriptions, a removed agent as
 				customType: "subagent-mention",
 				text: "",
 				details: {
-					text: "@ui-designer tighten it",
-					mentions: [{ name: "ui-designer", system: "pi", token: "ui-designer" }],
+					messageTimestamp: BASE_TS + 3,
+					mentions: [
+						{ name: "ui-designer", system: "pi", token: "ui-designer", spellings: ["ui-designer"] },
+					],
 				},
 				timestamp: BASE_TS + 4,
 			},

@@ -40,7 +40,7 @@ import {
 import { CustomIcon } from "@/components/CustomIcon";
 import { parseSkillInvocation, projectRelativePath, type SkillInvocation, userText } from "@/lib";
 import { ActivityGroup } from "./ActivityGroup";
-import { mentionSpans, type RecordedMention } from "./agentMentions";
+import { mentionSpans, type RecordedMention, spellsMention } from "./agentMentions";
 import {
 	type AssistantFailure,
 	errorTurnText,
@@ -313,7 +313,11 @@ function UserTurn({
 					<SkillInvocationCard foldId={`${id}:skill`} invocation={skill} />
 					{skill.userMessage ? (
 						<div data-testid="skill-user-request" className={USER_BUBBLE}>
-							{skill.userMessage}
+							{mentions ? (
+								<MentionedText text={skill.userMessage} mentions={mentions} />
+							) : (
+								skill.userMessage
+							)}
 						</div>
 					) : null}
 				</div>
@@ -359,7 +363,7 @@ function UserTurn({
 	);
 }
 
-function MentionTag({ mention }: { mention: RecordedMention }) {
+function MentionTag({ mention, spelling }: { mention: RecordedMention; spelling: string }) {
 	const t = useT();
 	const agents = useContext(MentionAgentsContext);
 	const agent = agents?.find(
@@ -376,7 +380,7 @@ function MentionTag({ mention }: { mention: RecordedMention }) {
 					gone ? "bg-control-bg-hovered text-text-muted" : "bg-primary-soft text-text-default",
 				)}
 			>
-				@{mention.token}
+				@{spelling}
 			</TooltipTrigger>
 			<TooltipContent data-testid="user-mention-tooltip" className="max-w-[20rem]">
 				<span className="block text-text-default">{mention.name}</span>
@@ -392,10 +396,10 @@ function MentionedText({ text, mentions }: { text: string; mentions: RecordedMen
 	const parts: ReactNode[] = [];
 	let cursor = 0;
 	for (const span of mentionSpans(text)) {
-		const mention = mentions.find((candidate) => candidate.token === span.token);
+		const mention = mentions.find((candidate) => spellsMention(candidate, span.spelling));
 		if (!mention) continue;
 		if (span.start > cursor) parts.push(text.slice(cursor, span.start));
-		parts.push(<MentionTag key={span.start} mention={mention} />);
+		parts.push(<MentionTag key={span.start} mention={mention} spelling={span.spelling} />);
 		cursor = span.end;
 	}
 	if (cursor < text.length) parts.push(text.slice(cursor));
