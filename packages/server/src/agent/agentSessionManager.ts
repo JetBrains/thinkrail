@@ -2829,8 +2829,12 @@ function bindStagedForward(entry: Entry, send: () => Promise<void>): () => Promi
 	};
 }
 
+function hasUnclaimedForwards(input: SettlementInput): boolean {
+	return !!(input.preparation?.pending || input.preparation?.held.length);
+}
+
 function finishHandledInput(entry: Entry, input: SettlementInput): void {
-	if (input.preparation?.pending || input.preparation?.held.length) input.stage = "forwarded";
+	if (hasUnclaimedForwards(input)) input.stage = "forwarded";
 	else withdrawSettlementInput(entry, input);
 }
 
@@ -2987,7 +2991,11 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					claimInput: (text, images, command) => {
 						const position = entry.settlementInputs.indexOf(next);
 						if (position < 0) return false;
-						if (settlementInputBlocked(entry) || position !== firstEligible()) {
+						if (
+							settlementInputBlocked(entry) ||
+							position !== firstEligible() ||
+							hasUnclaimedForwards(next)
+						) {
 							paused = true;
 							next.stage = command ? "raw" : "prepared";
 							next.content = { text, ...(images?.length ? { images } : {}) };

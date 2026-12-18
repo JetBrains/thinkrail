@@ -99,8 +99,8 @@ beforeAll(async () => {
 			'      if (event.text === "forward:custom") pi.sendMessage({customType:"note",content:"FORWARDED",display:true},{triggerTurn:true,deliverAs:"steer"});',
 			'      else if (event.text === "forward:implicit") pi.sendUserMessage("FORWARDED");',
 			'      else pi.sendUserMessage("FORWARDED", {deliverAs:"steer"});',
-			'      if (event.text === "forward:transform") return { action: "transform", text: "TRANSFORMED" };',
 			'      appendFileSync(marker, JSON.stringify({ kind: "dispatched" }) + "\\n");',
+			`      if (event.text === "forward:transform") { await held(${JSON.stringify(startHold)}); return { action: "transform", text: "TRANSFORMED" }; }`,
 			'      return { action: "handled" };',
 			"    }",
 			'    if (event.text === "FORWARDED") {',
@@ -421,6 +421,7 @@ test.each([
 	["admission", "Interrupt"],
 	["implicit", "Interrupt"],
 	["transform", "Interrupt"],
+	["transform", "rollback"],
 	["user", "Stop"],
 	["custom", "Stop"],
 ] as const)(
@@ -450,6 +451,7 @@ test.each([
 			]);
 			await promptSession(p.sessionId, "Start");
 			writeFileSync(inputHold, "");
+			if (kind === "transform" && action === "rollback") writeFileSync(startHold, "");
 			await abortSession(p.sessionId);
 			await steerSession(p.sessionId, `forward:${kind}`);
 			await promptSession(p.sessionId, "ignore");
@@ -472,8 +474,7 @@ test.each([
 				await trash.promise;
 			}
 			rmSync(inputHold);
-			if (kind !== "transform")
-				await waitFor(() => count(kind === "admission" ? "ready" : "dispatched") === 1);
+			await waitFor(() => count(kind === "admission" ? "ready" : "dispatched") === 1);
 			if (action === "Stop") {
 				expect((await abortSession(p.sessionId, true))?.steering).toEqual([
 					{ text: `forward:${kind}` },
@@ -492,6 +493,7 @@ test.each([
 					return;
 				}
 				await expect(deletion).rejects.toThrow("trash failed");
+				if (kind === "transform") rmSync(startHold);
 			}
 			await waitFor(
 				() => faux.state.callCount >= calls + 2 && !hasActivelyWorkingSession(p.workspaceId),
@@ -504,6 +506,7 @@ test.each([
 			expect(count("child")).toBe(kind === "custom" ? 0 : 1);
 		} finally {
 			finish.resolve();
+			rmSync(startHold, { force: true });
 			rmSync(inputHold, { force: true });
 			await deletion?.catch(() => {});
 			setTrashImplementationForTests(undefined);
