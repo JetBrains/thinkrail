@@ -9,6 +9,7 @@ import type { Todo } from "pi-todos/core";
 import {
 	getSessionWorkspaceId,
 	notifyExtUi,
+	type RequestReviewHandler,
 	runReviewSubagent,
 	sendReviewFixToSession,
 	setRequestReviewHandler,
@@ -26,12 +27,15 @@ import {
 	publishReview,
 	rollbackSend,
 	setReviewGuide,
+	toReviewFixComment,
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
 	AUTO_CYCLES_TERMINAL,
+	alreadyAutoReReviewed,
 	approveTodoReview,
 	cancelTodoReview,
+	listStoredReviewStates,
 	listTodos,
 	recordAgentChangesRequested,
 	renderFixPackage,
@@ -60,6 +64,7 @@ import { withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
+	itemFindings,
 	itemFixFindings,
 	itemOpenFindings,
 	releaseItemFix,
@@ -70,12 +75,20 @@ const log = logger("review");
 
 const DEFAULT_FIX_NOTE = "Address the reviewer's findings below.";
 
+const AUTO_FOLLOW_UP =
+	"Resolve addressed findings with resolve_comment before marking done. The host will re-review automatically; do not call request_review for this follow-up.";
+
 let reviewFailedPublisher: (payload: ReviewFailedPayload) => void = () => {};
 export function setReviewFailedPublisher(fn: (payload: ReviewFailedPayload) => void): void {
 	reviewFailedPublisher = fn;
 }
 
-type ReviewParams = { workspaceId: string; sessionId: string; id: string };
+type ReviewParams = {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+	autoReReviewed?: boolean;
+};
 
 /** Resolve an item's display title across every plan collection — stored todos, grouped todos, AND
  * wire-only `adoptedCommits` (a Review-All target the plan never stored) — so a result card or a
@@ -176,7 +189,7 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	}
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
-		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
+		? `Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply and verify the fixes, then mark the step done with a fresh summary and commitSubject. ${AUTO_FOLLOW_UP}`
 		: "The automatic fix rounds are spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
 	return `${head} ${next}${rationale}${findings}`;
 }
@@ -317,10 +330,9 @@ async function deliverFixToWorker(
 				marked = sentIds;
 				sent = findings;
 			}
+			const instructions = renderFixPackage(item, note, AUTO_FOLLOW_UP);
 			return {
-				text: fixPackage
-					? `${renderFixPackage(item, note)}\n\n${fixPackage}`
-					: renderFixPackage(item, note),
+				text: fixPackage ? `${instructions}\n\n${fixPackage}` : instructions,
 				details: buildReviewFixDetails({
 					itemId: item.id,
 					itemTitle: item.title,
@@ -499,6 +511,10 @@ async function runReview(
 	const def = await resolveNewChatModel({});
 	const model = cfg.reviewModel ?? def.model;
 	const thinkingLevel = cfg.reviewEffort ?? def.thinkingLevel;
+	if ((todoReviewAutoCycles(params) ?? 0) > 0) {
+		const prior = (await itemFindings(params, true)).map(toReviewFixComment);
+		pkg += `\n\nRE-REVIEW: Prior findings (historical evidence, including resolved or outdated comments):\n${JSON.stringify(prior)}`;
+	}
 	const run = await runSubagent(
 		params.workspaceId,
 		params.sessionId,
@@ -524,14 +540,25 @@ async function handleRequestReview(
 	itemId: string,
 	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
-): Promise<{ result: PlanReviewResult; text: string }> {
+): ReturnType<RequestReviewHandler> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
-	if (!claimItemReview(sessionId, itemId)) throw new Error("This step is already being reviewed.");
+	if (!claimItemReview(sessionId, itemId)) {
+		return {
+			result: { reviewStatus: "pending" },
+			text: "Review already queued or running for this step. Wait for it to finish; do not retry. This is not approval.",
+		};
+	}
 	const params = { workspaceId, sessionId, id: itemId };
 	try {
 		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
 		await settleChangeArtifacts(workspaceId);
+		if (alreadyAutoReReviewed(params)) {
+			return {
+				result: { reviewStatus: "completed" },
+				text: "The host already re-reviewed this revision. Check the plan and Review for the outcome; do not retry. This is not approval.",
+			};
+		}
 		const { pkg, reviewedSha } = startTodoReview(params);
 		return await onPlanChain(workspaceId, sessionId, async () => {
 			const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
@@ -559,9 +586,10 @@ export function startPlanReview(
 	sessionId: string,
 	itemId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
+	autoReReviewed = false,
 ): boolean {
 	if (itemReviewActive(sessionId, itemId)) return false;
-	const params = { workspaceId, sessionId, id: itemId };
+	const params = { workspaceId, sessionId, id: itemId, autoReReviewed };
 	const { pkg, reviewedSha } = startTodoReview(params);
 	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async () => {
 		let itemTitle = itemId;
@@ -598,16 +626,15 @@ export async function maybeAutoReReview(
 	runSubagent: ReviewRunner = runReviewSubagent,
 ): Promise<void> {
 	try {
-		const plan = await listTodos({ workspaceId, sessionId });
-		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
-		for (const item of items) {
+		await settleChangeArtifacts(workspaceId);
+		for (const item of listStoredReviewStates(workspaceId, sessionId)) {
 			const r = item.review;
 			if (r?.reviewing || item.status !== "done") continue;
 			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
-			startPlanReview(workspaceId, sessionId, item.id, runSubagent);
+			startPlanReview(workspaceId, sessionId, item.id, runSubagent, true);
 		}
 	} catch (err) {
 		log.warn(`auto re-review skipped (${workspaceId}/${sessionId})`, err);

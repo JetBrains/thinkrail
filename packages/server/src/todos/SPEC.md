@@ -257,7 +257,9 @@ shas at that moment; for the AGENT flow the pending mark carries the truth — *
 the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas }`, durable in the
 sidecar), and `approveTodoReview` / `recordAgentChangesRequested` prefer those over the current shas, so
 a commit the worker lands WHILE the reviewer's turn is streaming stays an unreviewed delta instead of
-being silently watermarked as read. `unreviewed` is the absence of a record.
+being silently watermarked as read. `unreviewed` is the absence of a record. An optional `autoReReviewed` marker on an accepted
+record scopes tool deduplication to the same completed revision after a host follow-up. A fresh
+commit escapes the watermark and a path-only attachment drops the marker with the record.
 The same `listTodos` decoration pass ships `TodoItem.review` (state, `revision` = commit count,
 `unreviewedShas` = commits appended since the watermark — the "changed since review" delta the UI
 re-reviews instead of the original diff — and the `feedback` echo) and `TodoPlan.summary` (the plan-level
@@ -353,7 +355,9 @@ before the already-enqueued replacement pass has reconciled the current plan.
   0),
   `addTodo(...) → TodoItem` (validates a non-empty title; tags `origin: "user"`),
   `updateTodo(...) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
-  `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
+  `listStoredReviewStates(workspaceId, sessionId)` (synchronous status + review decoration for
+  stored steps, so host auto-review can claim after reconciliation without yielding to Git reads),
+  `alreadyAutoReReviewed(...)` (same done revision), `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
   `TodoReviewRecord` type. **Mapping only** — no plan logic; `TodoStore` owns disk.
   **`listStoredPlans(root) → StoredPlanFile[]`** is the Git-free reader the search palette's host

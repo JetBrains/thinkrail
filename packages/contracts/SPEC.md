@@ -486,6 +486,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     findings) is what the chat card renders — the host resolves each finding's `path`/lines from its
     anchor at send time so the client re-parses nothing. See [[submodule-server-todos]] +
     [[submodule-web-chat]].
+- The `request_review` tool's `details` carry either a strict `PlanReviewResult` verdict or a
+  `PlanReviewReceipt` for a redundant request (`pending` or `completed`, neither implying approval).
 - **domain.ts** — app entities: `Project` (git repo + unique `slug` + optional **`closed: true`** — the
   persisted open-rail membership bit; absence means open for backward compatibility, and closing never
   changes the project's id or deletes its workspace associations — plus optional **`rank`**, the host-owned

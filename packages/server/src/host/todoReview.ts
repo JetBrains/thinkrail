@@ -71,13 +71,13 @@ export function markClientStale<T extends ReviewSnapshot>(snapshot: T, workspace
 	};
 }
 
-async function itemFindings(p: ItemRef): Promise<ReviewComment[]> {
+export async function itemFindings(p: ItemRef, includeStale = false): Promise<ReviewComment[]> {
 	return (await getReviewSnapshot(p.workspaceId)).comments.filter(
 		(c) =>
 			c.author === "agent" &&
 			c.origin?.todoId === p.id &&
 			c.origin.sessionId === p.sessionId &&
-			!isFindingStale(p.workspaceId, c),
+			(includeStale || !isFindingStale(p.workspaceId, c)),
 	);
 }
 

@@ -381,7 +381,7 @@ export function removeTodo(
 }
 
 export function approveTodoReview(
-	params: { workspaceId: string; sessionId: string; id: string },
+	params: { workspaceId: string; sessionId: string; id: string; autoReReviewed?: boolean },
 	by?: "agent",
 ): {
 	ok: true;
@@ -391,6 +391,7 @@ export function approveTodoReview(
 		record: {
 			state: "reviewed",
 			reviewedShas: reviewedWatermark(root, params.sessionId, params.id, item),
+			...(by && params.autoReReviewed ? { autoReReviewed: true } : {}),
 			at: new Date().toISOString(),
 			...(by ? { reviewedBy: by } : {}),
 		},
@@ -398,6 +399,28 @@ export function approveTodoReview(
 		clearPending: true,
 	});
 	return { ok: true } as const;
+}
+
+export function listStoredReviewStates(workspaceId: string, sessionId: string) {
+	const root = getWorkspace(workspaceId).worktreePath;
+	const records = readReviewRecords(root, sessionId);
+	const { pending } = readReviewMeta(root, sessionId);
+	return flatItems(new TodoStore(root, sessionId).read()).map((item) => ({
+		id: item.id,
+		status: item.status,
+		review: reviewInfo(item, records[item.id], item.id in pending),
+	}));
+}
+
+export function alreadyAutoReReviewed(params: {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+}): boolean {
+	const record = todoReviewRecord(params);
+	if (!record?.autoReReviewed) return false;
+	const { item } = reviewableItem(params);
+	return item.status === "done" && !reviewInfo(item, record)?.unreviewedShas;
 }
 
 export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
@@ -450,6 +473,7 @@ export function recordAgentChangesRequested(params: {
 	sessionId: string;
 	id: string;
 	note?: string;
+	autoReReviewed?: boolean;
 	autoCycles: number;
 }): { item: StoredItem; terminateRound: () => void } {
 	const { root, item } = reviewableItem(params);
@@ -458,6 +482,7 @@ export function recordAgentChangesRequested(params: {
 		record: {
 			state: "changes_requested",
 			reviewedShas: reviewedWatermark(root, params.sessionId, params.id, item),
+			...(params.autoReReviewed ? { autoReReviewed: true } : {}),
 			...(params.note ? { feedback: params.note } : {}),
 			at: new Date().toISOString(),
 		},
@@ -524,7 +549,7 @@ export function renderReviewPackage(
 		`Change set: ${changeSet}`,
 		...(rereview
 			? [
-					`RE-REVIEW: only ${fresh.map((s) => s.slice(0, 12)).join(", ")} is new since the last verdict — review only that delta. Earlier findings the fix addressed are resolved by the worker or excluded as stale; approve is blocked only by what's still open.`,
+					`RE-REVIEW: only ${fresh.map((s) => s.slice(0, 12)).join(", ")} is new since the last verdict — start with that delta.`,
 				]
 			: []),
 	];
@@ -570,7 +595,7 @@ export function rollbackTodoFix(
 	);
 }
 
-export function renderFixPackage(item: StoredItem, feedback: string): string {
+export function renderFixPackage(item: StoredItem, feedback: string, followUp?: string): string {
 	const shas = commitShas(item);
 	const paths = (item.artifacts ?? []).flatMap((a) =>
 		a.kind === "change" && a.path ? [a.path] : [],
@@ -594,7 +619,7 @@ export function renderFixPackage(item: StoredItem, feedback: string): string {
 		"",
 		adoptedCommitSha(item.id)
 			? `Address the feedback by revising the change in ${changeSet}: make the fix and commit it. This commit belongs to no plan step, so there is nothing to re-open — your follow-up commit surfaces as a new entry. Leave unrelated commits untouched.`
-			: `Address the feedback on THIS step: flip ${item.id} back to in_progress (todo_update), make the fix, then mark it done with a fresh summary AND a fresh commitSubject describing the fix (the revision is its own commit). Do not create a new item for it.`,
+			: `Address the feedback on THIS step: flip ${item.id} back to in_progress (todo_update), make the fix, then mark it done with a fresh summary AND a fresh commitSubject describing the fix (the revision is its own commit). Do not create a new item for it.${followUp ? ` ${followUp}` : ""}`,
 	];
 	return lines.join("\n");
 }

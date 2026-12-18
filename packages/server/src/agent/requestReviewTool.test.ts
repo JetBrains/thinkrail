@@ -12,7 +12,8 @@ test("the tool guidance is policy-neutral — it defers to the tool result's nex
 	// It must tell the worker to follow the result, not hardcode an always-fix-and-re-review policy that a
 	// stronger system prompt could use to override a configured "do not fix" stop.
 	expect(guidance).toContain("follow the next action");
-	expect(guidance).not.toContain("request_review again before moving to the next step");
+	expect(guidance).toContain("do not call request_review for that follow-up");
+	expect(guidance).not.toContain("request_review again");
 	expect(guidance).not.toContain("address every finding");
 });
 

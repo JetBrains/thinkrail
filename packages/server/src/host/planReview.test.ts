@@ -623,6 +623,97 @@ test("a one-round limit makes the first re-review's request_changes terminal", a
 	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
 });
 
+function requestAsWorker(sessionId: string, itemId: string) {
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	return createRequestReviewTool().execute("tc", { itemId }, undefined, undefined, ctx);
+}
+
+test.each(["host", "tool"])("one follow-up after a tool fix, %s claims first", async (first) => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	const store = new TodoStore(worktree, sessionId);
+	store.update(id, { status: "done" });
+	const request = () => requestAsWorker(sessionId, id);
+	installRequestReviewSeam(verdictRunner(requestChanges));
+	const initial = await request();
+	if (!isPlanReviewResult(initial.details)) throw new Error("missing first verdict");
+	store.update(id, { status: "in_progress" });
+	writeFileSync(join(worktree, "a.ts"), "const a = 2;\nconst b = 2;\n");
+	const artifacts = [
+		{ kind: "commit" as const, sha: "sha1", label: "a" },
+		{ kind: "commit" as const, sha: "sha2", label: "fix" },
+	];
+	store.update(id, { artifacts });
+	reviews.resolveCommentFromAgent(sessionId, initial.details.findings[0]?.id ?? "");
+	const gate = Promise.withResolvers<void>();
+	const started = Promise.withResolvers<string>();
+	let runs = 0;
+	const runner: ReviewRunner = async (_ws, _session, prompt) => {
+		runs++;
+		started.resolve(prompt);
+		await gate.promise;
+		return { childSessionId: "child", status: "completed", finalText: approve };
+	};
+	installRequestReviewSeam(runner);
+	await maybeAutoReReview(WS, sessionId, runner);
+	expect(itemReviewActive(sessionId, id)).toBe(false);
+	store.update(id, { status: "done" });
+	const owner = first === "tool" ? request() : undefined;
+	await maybeAutoReReview(WS, sessionId, runner);
+	try {
+		const prompt = await started.promise;
+		for (let i = 0; i < 2; i++) {
+			const redundant = await request();
+			expect(redundant.details).toEqual({ reviewStatus: "pending" });
+			expect(redundant.content[0]).toMatchObject({
+				text: expect.stringMatching(/wait.*do not retry.*not approval/i),
+			});
+			expect(itemReviewActive(sessionId, id)).toBe(true);
+			expect(todoReviewAutoCycles(ref)).toBe(1);
+		}
+		expect(prompt).toContain("sha2");
+		expect(prompt).toContain("loop bound is wrong");
+	} finally {
+		gate.resolve();
+		await owner;
+		await settle(sessionId, id);
+	}
+	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+	if (first === "host") expect((await request()).details).toEqual({ reviewStatus: "completed" });
+	expect(runs).toBe(1);
+	expect((await getReviewSnapshot(WS)).comments).toHaveLength(1);
+	store.update(id, { artifacts: [...artifacts, { kind: "commit", sha: "sha3", label: "new" }] });
+	await request();
+	expect(runs).toBe(2);
+});
+
+test("a blocked path-only re-review can be retried after resolving the finding", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	installRequestReviewSeam(verdictRunner(requestChanges));
+	const initial = await requestAsWorker(sessionId, id);
+	if (!isPlanReviewResult(initial.details)) throw new Error("missing first verdict");
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [{ kind: "change", path: "a.ts" }],
+	});
+	todos.dropTodoReviewVerdict(ref);
+	let runs = 0;
+	const runner = verdictRunner(approve, () => runs++);
+	await maybeAutoReReview(WS, sessionId, runner);
+	await settle(sessionId, id);
+	expect(runs).toBe(1);
+	expect(todoReviewRecord(ref)).toBeUndefined();
+	reviews.resolveCommentFromAgent(sessionId, initial.details.findings[0]?.id ?? "");
+	installRequestReviewSeam(runner);
+	expect((await requestAsWorker(sessionId, id)).details).toMatchObject({ verdict: "approve" });
+	expect(runs).toBe(2);
+});
+
 test("auto re-review follows a later round's fix but never a terminal step", async () => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
@@ -642,6 +733,10 @@ test("auto re-review follows a later round's fix but never a terminal step", asy
 	await maybeAutoReReview(WS, sessionId, verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	expect(todoReviewAutoCycles(ref)).toBe(2);
+	installRequestReviewSeam(verdictRunner(requestChanges));
+	expect((await requestAsWorker(sessionId, id)).details).toEqual({ reviewStatus: "completed" });
+	expect(todoReviewAutoCycles(ref)).toBe(2);
+	expect((await getReviewSnapshot(WS)).comments).toHaveLength(2);
 
 	fixLands("sha3");
 	let reReviewed = false;
@@ -765,9 +860,13 @@ test("a fix landing during another step's review is re-reviewed, not dropped", a
 			reviewedA = true;
 		}),
 	);
-	expect(itemReviewActive(sessionId, a)).toBe(true);
-
-	releaseB();
+	try {
+		expect((await requestAsWorker(sessionId, a)).details).toEqual({ reviewStatus: "pending" });
+		expect(itemReviewActive(sessionId, a)).toBe(true);
+		expect(reviewedA).toBe(false);
+	} finally {
+		releaseB();
+	}
 	await settle(sessionId, b);
 	await settle(sessionId, a);
 	expect(reviewedA).toBe(true);

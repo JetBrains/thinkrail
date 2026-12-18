@@ -124,7 +124,7 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   compute the same `canAutoFix`; the tool path reports it in the tool result text, the button path acts
   on it by sending the fix. Without a shared cap the tool path loops fix → review → fix forever.
 - **The static tool guidance is policy-neutral; the tool result carries the next action.** `composeText`
-  can say either “fix and request_review again” or “do NOT fix now — report to the user” depending on
+  can say either “fix, resolve addressed comments and mark done for host re-review” or “do NOT fix now — report to the user” depending on
   `canAutoFix`. So `requestReviewTool`'s description/promptGuidelines must NOT hardcode “always fix and
   re-review” — they tell the worker to follow the tool result's stated next action, so a stronger
   system-level prompt can't override the configured stop.
@@ -174,7 +174,16 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   from only the active tools' guidelines, dropping the tool also drops its guidance — no stale "always
   request_review" instruction survives a disable. It gates only the tool: the Review button
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
-- **One review per plan at a time, one per step ever.** Both entry points serialize on the plan's chain
+- **The host owns follow-up after automatic fixes.** Only a done, reconciled revision triggers
+  `maybeAutoReReview`. Eligibility and claim are synchronous after the artifact barrier: awaiting
+  Git decoration between them could start a second review on an obsolete snapshot. The independent child gets prior findings for this session and step, including
+  resolved and outdated anchors as historical evidence, not as open blockers. It verifies the fixes
+  and checks for regressions. A competing tool call returns a non-verdict `reviewStatus: pending`
+  immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
+  the claim it returns the sole verdict normally. After a detached automatic verdict, an unchanged
+  done revision returns `reviewStatus: completed`, never a replay of the verdict or fix. Failed and
+  blocked reviews do not stamp completion. Buttons remain explicit and can review again.
+- **One review per plan at a time, one claim per step.** Both entry points serialize on the plan's chain
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
   request racing a button review of a different step — from opening two provider streams at once; the
@@ -182,7 +191,7 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 ## Boundary
 
-- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
+- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?, autoReReviewed?)`,
   `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.

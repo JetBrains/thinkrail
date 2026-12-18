@@ -10,6 +10,7 @@ export interface TodoReviewRecord {
 	feedback?: string;
 	at: string;
 	reviewedBy?: "agent";
+	autoReReviewed?: true;
 	requestId?: string;
 }
 
@@ -47,6 +48,7 @@ function isRecord(raw: unknown): raw is TodoReviewRecord {
 		o.reviewedShas.every((s) => typeof s === "string") &&
 		(o.feedback === undefined || typeof o.feedback === "string") &&
 		(o.reviewedBy === undefined || o.reviewedBy === "agent") &&
+		(o.autoReReviewed === undefined || o.autoReReviewed === true) &&
 		(o.requestId === undefined || typeof o.requestId === "string") &&
 		typeof o.at === "string"
 	);

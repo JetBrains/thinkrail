@@ -2720,6 +2720,10 @@ export interface ReviewFixDetails {
 	comments: ReviewFixComment[];
 }
 
+export interface PlanReviewReceipt {
+	reviewStatus: "pending" | "completed";
+}
+
 export type PlanReviewVerdict = "approve" | "request_changes";
 
 /** Result of the worker-invoked request_review tool (Option A): a review subagent's structured verdict on

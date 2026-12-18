@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { PlanReviewResult } from "@thinkrail/contracts";
+import type { PlanReviewReceipt, PlanReviewResult } from "@thinkrail/contracts";
 import { Type } from "typebox";
 
 export const REQUEST_REVIEW_TOOL_NAME = "request_review";
@@ -10,17 +10,16 @@ export const RequestReviewSchema = Type.Object({
 	}),
 });
 
-const DESCRIPTION = `Request an independent review of a completed plan step's change set — the commits or file changes the host attached to that step. Spawns a review subagent that inspects the step's commits/files and returns a structured verdict — "approve" or "request_changes" with inline findings. Call this right after you mark a step done when that step changed files; a step that changed none (running checks, opening a PR, replying to a comment) has no change set, and the tool refuses it. Then do exactly what the tool result's next action says — it encodes the current review policy: it may tell you to fix the findings and request_review again, or to stop and report them to the user. The reviewer is read-only; it never edits your files.`;
+const DESCRIPTION = `Request an independent, read-only review of a completed plan step's change set. Call this for an initial review when the step changed files. Follow the result's next action: fix, report, or wait. After an automatic fix the host re-reviews the completed step; do not call request_review for that follow-up.`;
 
 const PROMPT_GUIDELINES = [
-	"After you mark a plan step done that changed files, call request_review with that step's id: an independent review subagent inspects its change set and returns a verdict.",
+	"For initial review, call request_review with the step's id after marking a step done that changed files.",
 	"Skip request_review for a step that changed no files — running checks, opening a PR, replying to a comment: it has no change set, so there is nothing to review and the tool refuses it.",
-	"Then follow the next action stated in the tool result verbatim — it encodes the configured review policy. When it says to fix, do so immediately and autonomously (set the step back to in_progress, apply every fix, mark done, re-review) — never ask the user for permission or report findings when the result tells you to fix. When it says to stop and report, do that instead.",
-	"This is how plan steps get reviewed — the user does not trigger review manually.",
+	"Follow the next action stated in the tool result. When told to fix automatically, reopen the step, fix immediately without asking, resolve addressed comments with resolve_comment, then mark done. The host re-reviews automatically; do not call request_review for that follow-up. When told to stop and report or wait, do that instead.",
 ];
 
 export interface RequestReviewOutcome {
-	result: PlanReviewResult;
+	result: PlanReviewResult | PlanReviewReceipt;
 	/** The worker-facing text the tool returns — composed host-side so it can honor reviewAutoFix. */
 	text: string;
 }
@@ -43,7 +42,7 @@ export function setRequestReviewHandler(fn: RequestReviewHandler | null): void {
 
 export function createRequestReviewTool(): ToolDefinition<
 	typeof RequestReviewSchema,
-	PlanReviewResult
+	RequestReviewOutcome["result"]
 > {
 	return {
 		name: REQUEST_REVIEW_TOOL_NAME,
