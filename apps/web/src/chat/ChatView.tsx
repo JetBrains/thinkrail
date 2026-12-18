@@ -98,6 +98,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
+import { useReferenceSearch } from "./referenceSearch";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
@@ -455,14 +456,15 @@ export default function ChatView({
 	}, [slashActive, workspaceId]);
 
 	const prArgument = slashArgument(draft, commands);
-	const [hashQuery, setHashQuery] = useState<string | null>(null);
 	const pullRequests = usePullRequestCompletion(
 		repositoryProjectId,
 		prArgument?.command.argumentCompletion === "pull-request" &&
 			!isPullRequestArgumentComplete(prArgument.query)
 			? prArgument.query
-			: hashQuery,
+			: null,
 	);
+	const [hashQuery, setHashQuery] = useState<string | null>(null);
+	const references = useReferenceSearch(repositoryProjectId, hashQuery);
 
 	const mergedCommands = useMemo(
 		() =>
@@ -919,7 +921,7 @@ export default function ChatView({
 			commands={mergedCommands}
 			templatePending={templatePending}
 			searchMentions={searchMentions}
-			onPullRequestQuery={setHashQuery}
+			onReferenceQuery={setHashQuery}
 			onOpenFile={onOpenFile}
 			view={composerView}
 			onViewChange={setComposerView}
@@ -943,6 +945,7 @@ export default function ChatView({
 			onManageTemplates={onManageTemplates}
 			templatesEmpty={templatesEmpty}
 			pullRequests={pullRequests}
+			references={references}
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
 			holdOpen={historyState.open}

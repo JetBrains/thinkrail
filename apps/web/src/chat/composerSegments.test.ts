@@ -13,7 +13,7 @@ import {
 	pasteChip,
 	pasteLineCount,
 	plainPasteText,
-	pullRequestChip,
+	referenceChip,
 	replaceEditorRange,
 	segmentsSource,
 	sourceOffset,
@@ -35,7 +35,7 @@ describe("segmentsSource", () => {
 	});
 
 	test("sends a pull request chip as its link and a paste chip as its text", () => {
-		const pr = pullRequestChip({ number: 42, title: "Fix it", url: "https://x/pull/42" });
+		const pr = referenceChip({ number: 42, title: "Fix it", url: "https://x/pull/42" });
 		const log = pasteChip("line 1\n• raw\nline 3", "Pasted · 3 lines");
 		expect(segmentsSource([text("see "), pr, text(" and "), log])).toBe(
 			"see https://x/pull/42 and line 1\n• raw\nline 3",
@@ -227,7 +227,7 @@ describe("chips", () => {
 	});
 
 	test("a pull request chip shows its number and title", () => {
-		const chip = pullRequestChip({ number: 7, title: "Add search", url: "u" });
+		const chip = referenceChip({ number: 7, title: "Add search", url: "u" });
 		expect(`${chip.trigger}${chip.displayText}`).toBe("#7 Add search");
 	});
 });

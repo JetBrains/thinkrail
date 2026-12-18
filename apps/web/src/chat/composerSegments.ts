@@ -238,12 +238,16 @@ export function commandChip(name: string): ChipSegment {
 	return { type: "chip", trigger: COMMAND_TRIGGER, value: name, displayText: name };
 }
 
-export function pullRequestChip(pr: { number: number; title: string; url: string }): ChipSegment {
+export function referenceChip(reference: {
+	number: number;
+	title: string;
+	url: string;
+}): ChipSegment {
 	return {
 		type: "chip",
 		trigger: PR_TRIGGER,
-		value: pr.url,
-		displayText: `${pr.number} ${pr.title}`,
+		value: reference.url,
+		displayText: `${reference.number} ${reference.title}`,
 	};
 }
 

@@ -97,7 +97,7 @@ import {
 	pasteChip,
 	pasteLineCount,
 	plainPasteText,
-	pullRequestChip,
+	referenceChip,
 	replaceEditorRange,
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
@@ -132,6 +132,8 @@ import {
 } from "./promptImages";
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "./pullRequestArguments";
 import type { PullRequestCompletion } from "./pullRequestCompletion";
+import { ReferenceMenu } from "./ReferenceMenu";
+import type { ReferenceSearch } from "./referenceSearch";
 import { composerShiftTabOut, composerTranscriptStep } from "./transcriptNavigation";
 import type { ChatAttachment } from "./types";
 import type { ModelPreferences } from "./useModelPreferences";
@@ -433,7 +435,7 @@ interface ComposerProps {
 	commands: SlashCommandItem[];
 	templatePending: boolean;
 	searchMentions: (query: string, signal: AbortSignal) => Promise<MentionCandidate[]>;
-	onPullRequestQuery?: (query: string | null) => void;
+	onReferenceQuery?: (query: string | null) => void;
 	onOpenFile?: OpenChatFile | undefined;
 	view: ComposerView;
 	onViewChange: (view: ComposerView) => void;
@@ -464,6 +466,8 @@ interface ComposerProps {
 	templatesEmpty?: boolean;
 	/** The pull requests a `/<command> <argument>` draft offers, when its command declares a PR argument. */
 	pullRequests?: PullRequestCompletion | null;
+	/** The issues and pull requests a `#` trigger offers, once the host has answered. */
+	references?: ReferenceSearch | null;
 	/** One line above the pull-request filters (the chat says where a review would run). */
 	pullRequestNotice?: string;
 	collapsible?: boolean;
@@ -501,7 +505,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		commands,
 		templatePending,
 		searchMentions,
-		onPullRequestQuery,
+		onReferenceQuery,
 		onOpenFile,
 		view,
 		onViewChange,
@@ -525,6 +529,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onManageTemplates,
 		templatesEmpty,
 		pullRequests = null,
+		references = null,
 		pullRequestNotice,
 		collapsible = false,
 		holdOpen = false,
@@ -794,7 +799,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			clearTimeout(timer);
 		};
 	}, [mentionQuery, searchMentions]);
-	useEffect(() => onPullRequestQuery?.(hashQuery), [hashQuery, onPullRequestQuery]);
+	useEffect(() => onReferenceQuery?.(hashQuery), [hashQuery, onReferenceQuery]);
 	useEffect(() => {
 		setMentionActiveIndex(0);
 	}, [mentionQuery]);
@@ -951,10 +956,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	const pickHash = (index: number) => {
-		const pr = pullRequests?.pick(index);
-		if (!pr || !typed) return;
+		const reference = references?.references[index];
+		if (!reference || !typed) return;
 		insertAt(typed.start, typed.end, [
-			rich ? pullRequestChip(pr) : textSegment(pr.url),
+			rich ? referenceChip(reference) : textSegment(reference.url),
 			textSegment(" "),
 		]);
 	};
@@ -1063,8 +1068,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		hashQuery !== null &&
 		mentionDismissed !== menuKey &&
 		prCompletion.argument === null &&
-		pullRequests !== null &&
-		pullRequests.listing.kind !== "unavailable";
+		references !== null;
+	const hashCount = references?.references.length ?? 0;
+	const hashActive = Math.min(hashActiveIndex, Math.max(hashCount - 1, 0));
 	const menuOpen = mentionOpen || hashOpen || slashOpen || prMenuOpen;
 	const slotsActive = slots !== null && !uploading;
 	useEffect(() => {
@@ -1225,12 +1231,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				return;
 			}
 		}
-		if (fixed && hashOpen && pullRequests) {
-			const count = pullRequests.optionCount;
-			if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && count > 0) {
+		if (fixed && hashOpen) {
+			if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.shiftKey && hashCount > 0) {
 				e.preventDefault();
 				const step = e.key === "ArrowDown" ? 1 : -1;
-				setHashActiveIndex((index) => (index + step + count) % count);
+				setHashActiveIndex((hashActive + step + hashCount) % hashCount);
 				return;
 			}
 			if (e.key === "Escape") {
@@ -1238,14 +1243,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				setMentionDismissed(menuKey);
 				return;
 			}
-			if (e.key === "Enter" && !e.shiftKey && count > 0) {
+			if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && hashCount > 0) {
 				e.preventDefault();
-				pickHash(Math.min(hashActiveIndex, count - 1));
-				return;
-			}
-			if (e.key === "Tab" && !e.shiftKey && prChipRef.current) {
-				e.preventDefault();
-				prChipRef.current.focus();
+				pickHash(hashActive);
 				return;
 			}
 		}
@@ -1474,17 +1474,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					side={maximized || top ? "bottom" : "top"}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
-			) : hashOpen && pullRequests ? (
-				<PullRequestCompletionMenu
-					completion={pullRequests}
-					activeIndex={hashActiveIndex}
+			) : hashOpen && references ? (
+				<ReferenceMenu
+					references={references.references}
+					problem={references.problem}
+					activeIndex={hashActive}
 					onPick={pickHash}
 					onHover={setHashActiveIndex}
-					firstChipRef={prChipRef}
-					onLeaveFilters={() => fieldRef.current?.focus()}
-					anchor={maximized ? viewRowRef : shellRef}
-					side={maximized || top ? "bottom" : "top"}
-					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
+					onRetry={references.retry}
+					className={cn("absolute left-12", menuEdge)}
 				/>
 			) : mentionOpen ? (
 				<div
