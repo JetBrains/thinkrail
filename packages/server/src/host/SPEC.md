@@ -613,7 +613,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `resolveSubagentCeiling(config, workspace)` — each valid `Workspace.subagentCeilingOverride` field,
   else the valid global `AppConfig` value, else the contracts default; an override may be higher than
   global (user-settled) and an unknown workspace uses global — and `workspace.setSubagentCeiling`
-  persists the patch through `workspaces`; the owner reads the ceiling live, so nothing is refreshed. Extension on/off is global only: `setDisabledExtensionsResolver` returns
+  persists the patch through `workspaces`; the owner reads the ceiling live, so nothing is refreshed. The
+  ceiling's `treeTurnsMax` is the global `subagentTreeTurnsMax`, never below the effective `treeTurns`. The
+  host-wide subagent cap is global only: `createServer` passes `subagentHostMaxConcurrent` to
+  `setSubagentHostMaxConcurrent` at start and after a `settings.update` that changes it. Extension on/off is global only: `setDisabledExtensionsResolver` returns
   `AppConfig.disabledExtensions` as a set (unknown names are inert), `setExtensionSettingsResolver` returns
   `AppConfig.extensionSettings` the same way (cleared on shutdown), and `extension.list` answers with the
   `extensions` catalog joined with that same setting — the switch itself writes through `settings.update`,

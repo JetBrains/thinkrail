@@ -95,6 +95,7 @@ import {
 	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentEnabledResolver,
+	setSubagentHostMaxConcurrent,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
@@ -951,6 +952,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			return resolveSubagentMaxConcurrent(globalDefault, undefined);
 		}
 	});
+	setSubagentHostMaxConcurrent(getConfig().subagentHostMaxConcurrent);
 	setSubagentCeilingResolver((workspaceId) => {
 		try {
 			return resolveSubagentCeiling(getConfig(), getWorkspace(workspaceId));
@@ -1130,6 +1132,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 		if (appliedUpdate.subagentsEnabled !== undefined) refreshSubagentTools();
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
+		if (appliedUpdate.subagentHostMaxConcurrent !== undefined)
+			setSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent);
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
 		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
@@ -1398,6 +1402,7 @@ function restoreSeamDefaults(): void {
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);
 	setSubagentCeilingResolver(null);
+	setSubagentHostMaxConcurrent(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);

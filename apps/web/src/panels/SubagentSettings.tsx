@@ -5,6 +5,7 @@ import {
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_MAX_CONCURRENT,
+	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	type SubagentAccess,
 	type SubagentOverride,
@@ -48,6 +49,8 @@ export function SubagentSettings({
 	onWorkspaceLimitChange,
 	onGlobalAccessChange,
 	onWorkspaceAccessChange,
+	limitRows,
+	workspaceLimitRows,
 	roster,
 }: {
 	protocolVersion: number | null;
@@ -64,6 +67,10 @@ export function SubagentSettings({
 	onWorkspaceLimitChange: (value: number | null) => void;
 	onGlobalAccessChange: (access: SubagentAccess) => void;
 	onWorkspaceAccessChange: (access: SubagentAccess | null) => void;
+	/** v150 rows closing the Global group: depth, background commands, budgets, host cap. */
+	limitRows?: ReactNode;
+	/** v150 rows closing the workspace group: its overrides of depth, background commands and budgets. */
+	workspaceLimitRows?: ReactNode;
 	roster?: ReactNode;
 }) {
 	const t = useT();
@@ -72,6 +79,7 @@ export function SubagentSettings({
 	}
 	const limitSupported = protocolVersion >= SUBAGENT_CONCURRENCY_PROTOCOL_VERSION;
 	const accessSupported = protocolVersion >= SUBAGENT_CAPABILITIES_PROTOCOL_VERSION;
+	const nestingSupported = protocolVersion >= SUBAGENT_NESTING_PROTOCOL_VERSION;
 	const rawAccessOverride = workspace?.subagentCeilingOverride?.access;
 	const accessOverride = isSubagentAccess(rawAccessOverride) ? rawAccessOverride : undefined;
 	const accessOptions = [
@@ -153,6 +161,7 @@ export function SubagentSettings({
 						reset={globalAccessReset}
 					/>
 				) : null}
+				{nestingSupported ? limitRows : null}
 				{workspace ? null : (
 					<p
 						data-testid="subagents-workspace-hint"
@@ -286,6 +295,7 @@ export function SubagentSettings({
 							}}
 						/>
 					) : null}
+					{nestingSupported ? workspaceLimitRows : null}
 				</SettingsGroup>
 			) : null}
 			{protocolVersion >= SUBAGENT_CATALOG_PROTOCOL_VERSION ? roster : null}

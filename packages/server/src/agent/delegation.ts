@@ -1,5 +1,6 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	buildSessionContext,
 	type SessionEntry,
@@ -8,25 +9,40 @@ import {
 import {
 	DEFAULT_CONFIG,
 	type DelegationRunStatus,
+	isSubagentHostMaxConcurrent,
 	isTranscriptMessageRole,
+	SUBAGENT_DEPTH,
+	SUBAGENT_TREE_TURNS,
 	type SubagentCeiling,
 	type ThinkingLevel,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
+	type BackgroundCommands,
+	createBackgroundCommands,
+	createBackgroundCommandsExtension,
+} from "pi-background-commands";
+import {
+	type ChildAttachment,
+	type ChildAttachmentContext,
 	type ChildHandle,
 	createDelegationService,
+	createRunLimiter,
 	type DelegationService,
 	delegationSessionDir,
 	deriveChildSessionFile,
+	type RunLimiter,
 	type RunStatus,
 } from "pi-delegation";
 import {
 	type Ceiling,
 	createReadOnlyBashGuard,
 	createSubagents,
+	isNodeProfile,
 	type Subagents,
+	type SubagentsExtensionOptions,
+	subagentsChildAttachment,
 } from "pi-subagents";
 import { projectImages } from "../images";
 import { dataDir } from "../persistence";
@@ -37,8 +53,15 @@ import {
 	liveParentContext,
 	recordSessionUsage,
 	scheduleSessionStatePublish,
+	subagentEnabled,
+	subagentsEnabled,
 } from "./agentSessionManager";
-import { archiveSubagentRun, publishSessionResourcesChanged } from "./chatResources";
+import {
+	archiveCommandHistory,
+	archiveSubagentRun,
+	publishSessionResourcesChanged,
+} from "./chatResources";
+import { trackCommandPorts } from "./commandPorts";
 import {
 	childBaseExtensionFactories,
 	childExtensionFactories,
@@ -78,11 +101,154 @@ export function setSubagentCeilingResolver(
 
 function subagentCeiling(workspaceId: string): Ceiling {
 	const resolved = ceilingResolver?.(workspaceId);
+	const treeTurns = resolved ? resolved.treeTurns : DEFAULT_CONFIG.subagentTreeTurns;
+	const treeCostUsd = resolved ? resolved.treeCostUsd : DEFAULT_CONFIG.subagentTreeCostUsd;
 	return {
 		access: resolved?.access ?? DEFAULT_CONFIG.subagentAccess,
 		depth: resolved?.maxDepth ?? DEFAULT_CONFIG.subagentMaxDepth,
 		backgroundCommands: resolved?.backgroundCommands ?? DEFAULT_CONFIG.subagentBackgroundCommands,
+		tree: {
+			...(treeTurns !== null
+				? {
+						turns: treeTurns,
+						turnsMax: Math.max(treeTurns, resolved?.treeTurnsMax ?? SUBAGENT_TREE_TURNS.maxDefault),
+					}
+				: {}),
+			...(treeCostUsd !== null ? { costUsd: treeCostUsd } : {}),
+		},
 	};
+}
+
+const hostLimiter = createRunLimiter(DEFAULT_CONFIG.subagentHostMaxConcurrent);
+
+/** Live host-wide cap for every workspace service (`null` = the default): depth-1 runs queue, deeper ones fail fast. */
+export function setSubagentHostMaxConcurrent(slots: number | null): void {
+	hostLimiter.resize(
+		isSubagentHostMaxConcurrent(slots) ? slots : DEFAULT_CONFIG.subagentHostMaxConcurrent,
+	);
+}
+
+export function subagentHostLimiter(): Pick<RunLimiter, "slots" | "running"> {
+	return hostLimiter;
+}
+
+interface ChildCommands {
+	readonly workspaceId: string;
+	readonly rootSessionId: string;
+	readonly commands: BackgroundCommands;
+}
+
+const childCommands = new Map<string, ChildCommands>();
+
+/** Command services of subagents in a chat's tree; each lives as long as its subagent. */
+export function childCommandServices(
+	workspaceId: string,
+	rootSessionId: string,
+): { ownerSessionId: string; commands: BackgroundCommands }[] {
+	return [...childCommands].flatMap(([ownerSessionId, owned]) =>
+		owned.workspaceId === workspaceId && owned.rootSessionId === rootSessionId
+			? [{ ownerSessionId, commands: owned.commands }]
+			: [],
+	);
+}
+
+function stopChildCommands(childSessionId: string): void {
+	const owned = childCommands.get(childSessionId);
+	if (!owned) return;
+	for (const snapshot of owned.commands.list())
+		if (snapshot.status === "running") owned.commands.find(snapshot.id)?.stop();
+}
+
+function publishRoot(workspaceId: string, rootSessionId: string): void {
+	if (canUseSessionResources(rootSessionId, workspaceId))
+		publishSessionResourcesChanged(workspaceId, rootSessionId);
+}
+
+function childCommandsAttachment(
+	workspaceId: string,
+	ctx: ChildAttachmentContext,
+): ChildAttachment {
+	const { rootSessionId, sessionId } = ctx;
+	const runLive = () => {
+		const signal = ctx.runSignal();
+		return signal !== undefined && !signal.aborted;
+	};
+	const commands = createBackgroundCommands({
+		sessionId,
+		getContext: () => {
+			const view = ctx.view();
+			if (!view) throw new Error("Subagent session is not ready");
+			return view;
+		},
+		canDeliverCompletion: () => runLive() && canUseSessionResources(rootSessionId, workspaceId),
+	});
+	let closing = false;
+	const history = archiveCommandHistory(
+		workspaceId,
+		rootSessionId,
+		commands,
+		() => closing,
+		sessionId,
+	);
+	const ports = trackCommandPorts(workspaceId, sessionId, commands, () =>
+		publishRoot(workspaceId, rootSessionId),
+	);
+	const unsubscribe = commands.onChange(() => publishRoot(workspaceId, rootSessionId));
+	childCommands.set(sessionId, { workspaceId, rootSessionId, commands });
+	return {
+		factories: [createBackgroundCommandsExtension({ service: commands, headless: true })],
+		close: async () => {
+			closing = true;
+			try {
+				await commands.dispose();
+			} finally {
+				history.finish();
+				ports.finish();
+				unsubscribe();
+				childCommands.delete(sessionId);
+				publishRoot(workspaceId, rootSessionId);
+			}
+		},
+	};
+}
+
+function availableModels(rootSessionId: string, ctx: ExtensionContext) {
+	const runtime = liveParentContext(rootSessionId)?.modelRuntime;
+	return runtime
+		? settledAvailableModels(runtime)
+		: ctx.modelRegistry.getAvailable().filter((model) => !isHiddenProvider(model.provider));
+}
+
+function ownerOptions(workspaceId: string): Omit<SubagentsExtensionOptions, "availableModels"> {
+	return {
+		delegationRoot: delegationRootDir(),
+		scope: workspaceId,
+		ceiling: () => subagentCeiling(workspaceId),
+		readOnlyTools: [SKILL_SEARCH_TOOL],
+		readOnlyBashGuard: true,
+	};
+}
+
+function attachChildResources(
+	workspaceId: string,
+	service: DelegationService,
+	ctx: ChildAttachmentContext,
+): ChildAttachment[] {
+	const { rootSessionId } = ctx;
+	const subagents = subagentsChildAttachment({
+		...ownerOptions(workspaceId),
+		service,
+		isEnabled: () => subagentsEnabled(workspaceId),
+		isAgentEnabled: subagentEnabled,
+		canDeliverCompletion: () => canUseSessionResources(rootSessionId, workspaceId),
+		availableModels: (childCtx) => availableModels(rootSessionId, childCtx),
+	})(ctx);
+	const profile = ctx.info.profile;
+	const commands =
+		isNodeProfile(profile) && profile.backgroundCommands && profile.access === "edit"
+			? childCommandsAttachment(workspaceId, ctx)
+			: undefined;
+	return [subagents, commands].filter((attachment) => attachment !== undefined);
 }
 
 export function refreshSubagentConcurrency(workspaceId?: string): void {
@@ -112,7 +278,9 @@ export function reconcileSessionSubagentUsage(
 	entries: () => readonly SessionEntry[] | undefined,
 ): Promise<void> {
 	return reconcileSubagentUsage({
-		dir: delegationSessionDir(delegationRootDir(), workspaceId, parentSessionId),
+		dirOf: (sessionId) => delegationSessionDir(delegationRootDir(), workspaceId, sessionId),
+		rootSessionId: parentSessionId,
+		maxDepth: SUBAGENT_DEPTH.max,
 		entries,
 		isLive: (childSessionId) => {
 			const status = services.get(workspaceId)?.findChild(childSessionId)?.snapshot?.status;
@@ -141,20 +309,24 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,
 			isModelAllowed: (model) => !isHiddenProvider(model.provider),
+			attachChild: (ctx) => attachChildResources(workspaceId, created, ctx),
+			runLimiter: hostLimiter,
 		});
 		created.onLifecycle((event) => {
+			const rootSessionId =
+				event.type === "child-created" ? event.record.rootSessionId : event.rootSessionId;
 			if (event.type === "run-progress") {
-				runUsage.progress(event.parentSessionId, event.sessionId, event.details);
+				runUsage.progress(rootSessionId, event.sessionId, event.details);
 				return;
 			}
-			if (event.type === "run-terminal")
-				runUsage.terminal(event.parentSessionId, event.sessionId, event.outcome.details);
+			if (event.type === "run-terminal") {
+				runUsage.terminal(rootSessionId, event.sessionId, event.outcome.details);
+				stopChildCommands(event.sessionId);
+			}
 			if (services.get(workspaceId) === created) archiveSubagentRun(workspaceId, created, event);
-			const parentSessionId =
-				event.type === "child-created" ? event.record.parentSessionId : event.parentSessionId;
-			if (canUseSessionResources(parentSessionId, workspaceId)) {
-				publishSessionResourcesChanged(workspaceId, parentSessionId);
-				scheduleSessionStatePublish(parentSessionId);
+			if (canUseSessionResources(rootSessionId, workspaceId)) {
+				publishSessionResourcesChanged(workspaceId, rootSessionId);
+				scheduleSessionStatePublish(rootSessionId);
 			}
 		});
 		services.set(workspaceId, created);
@@ -170,21 +342,12 @@ export function subagentsFor(
 	isAgentEnabled: (name: string) => boolean,
 ): Subagents {
 	return createSubagents({
+		...ownerOptions(workspaceId),
 		service: delegationServiceFor(workspaceId),
-		delegationRoot: delegationRootDir(),
-		scope: workspaceId,
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
-		ceiling: () => subagentCeiling(workspaceId),
-		readOnlyTools: [SKILL_SEARCH_TOOL],
-		readOnlyBashGuard: true,
-		availableModels: (ctx) => {
-			const runtime = liveParentContext(ctx.sessionManager.getSessionId())?.modelRuntime;
-			return runtime
-				? settledAvailableModels(runtime)
-				: ctx.modelRegistry.getAvailable().filter((model) => !isHiddenProvider(model.provider));
-		},
+		availableModels: (ctx) => availableModels(ctx.sessionManager.getSessionId(), ctx),
 	});
 }
 
@@ -248,6 +411,33 @@ function assertSessionId(value: string, label: string): void {
 	if (!isPiSessionId(value)) throw new Error(`Invalid ${label}: not a Pi session id`);
 }
 
+function lineageTranscript(
+	workspaceId: string,
+	rootSessionId: string,
+	childSessionId: string,
+): string | undefined {
+	const root = delegationRootDir();
+	let level = [rootSessionId];
+	for (let depth = 0; depth < SUBAGENT_DEPTH.max && level.length > 0; depth++) {
+		const next: string[] = [];
+		for (const node of level) {
+			const found = deriveChildSessionFile(root, workspaceId, node, childSessionId);
+			if (found) return found;
+			let names: string[] = [];
+			try {
+				names = readdirSync(delegationSessionDir(root, workspaceId, node));
+			} catch {}
+			for (const name of names) {
+				const separator = name.indexOf("_");
+				if (separator > 0 && name.endsWith(".jsonl"))
+					next.push(name.slice(separator + 1, -".jsonl".length));
+			}
+		}
+		level = next.filter(isPiSessionId);
+	}
+	return undefined;
+}
+
 export function readChildTranscript(
 	workspaceId: string,
 	parentSessionId: string,
@@ -256,14 +446,19 @@ export function readChildTranscript(
 	assertWorkspaceStorageId(workspaceId);
 	assertSessionId(parentSessionId, "parentSessionId");
 	assertSessionId(childSessionId, "childSessionId");
-	const path = deriveChildSessionFile(
-		delegationRootDir(),
-		workspaceId,
-		parentSessionId,
-		childSessionId,
-	);
 	const child = services.get(workspaceId)?.findChild(childSessionId);
-	const ownedChild = child?.record.parentSessionId === parentSessionId ? child : undefined;
+	const ownedChild =
+		child?.record.scope === workspaceId && child.record.rootSessionId === parentSessionId
+			? child
+			: undefined;
+	const path = ownedChild
+		? deriveChildSessionFile(
+				delegationRootDir(),
+				workspaceId,
+				ownedChild.record.parentSessionId,
+				childSessionId,
+			)
+		: lineageTranscript(workspaceId, parentSessionId, childSessionId);
 	if (!path) {
 		if (ownedChild) return { messages: [], status: ownedChild.snapshot?.status ?? "queued" };
 		throw new CodedError(

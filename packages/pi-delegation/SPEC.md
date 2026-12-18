@@ -131,6 +131,8 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
 
 ## Public surface (the barrel, `index.ts`)
 
+- `createRunLimiter(slots)` — the resizable host-wide run limiter an embedder shares across services
+  (`DelegationBindings.runLimiter`; Nesting below).
 - `createDelegationService(bindings)` — the service (`DelegationService`): `createChild` /
   `setMaxConcurrentPerParent` / `findChild` / `childrenOf` / `onLifecycle` / `disposeChildrenOf`, plus `registerResource` /
   `captureHistory`. Resource, birth and captured-history contract types are exported from the
@@ -167,7 +169,8 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   `InlineExtension`s, so an embedder passes bare factories or `{ name, factory }` and keeps the name
   in pi diagnostics — `buildChildSettings` (decision #31), and optional `isModelAllowed(model)` (host
   model-admission predicate enforced on explicit, inherited, pi-auto-picked and resource-child models;
-  absent allows every runtime model).
+  absent allows every runtime model), optional `attachChild(ctx)` (per-child host attachments) and
+  `runLimiter` (the shared host-wide limiter) — both under Nesting below.
 - Storage helpers: `defaultDelegationRoot` / `delegationSessionDir` / `deriveChildSessionFile`
   (post-restart transcript reads) / `DEFAULT_SCOPE`.
 - The contract types themselves (incl. `DelegationError`/`DelegationErrorCode`) — enumerated and
@@ -247,7 +250,7 @@ stateDiagram-v2
 |---|---|
 | Foreground | `await child.runQueued(task)`. pi executes a batch's tool calls concurrently (verified: `pi-agent-core` `executeToolCallsParallel`), so N `Agent` calls = N children in flight — no `tasks[]`/chain DSL needed. |
 | Per-run outcome | A `RunOutcome`'s `finalText`, `stopReason` and `details.usage` belong to **that run alone**: the run captures a session-stat baseline before `prompt()`, observes finalized assistant `message_end` events for text/stop evidence (never a shrinking message-array index), and reports usage/cost/token **deltas** against the baseline — never the child session's cumulative totals. A reusable child running sequential tasks would otherwise return the previous run's text after a preflight failure and double-count usage (PR #302 review finding). `contextTokens` stays a point-in-time snapshot by design. |
-| Concurrency | Semaphore **per parent session**, default 4; FIFO. Why: the model decides how many spawns to emit — each child is a full LLM session, so unbounded spawn multiplies token spend, provider 429 pressure, and load on the one shared event loop (no crash isolation). Resource governance, not correctness. The limit is **live**: `setMaxConcurrentPerParent(n)` resizes every existing parent semaphore and the default for later ones — growth admits queued runs at once (FIFO), shrinking never stops running children and only admits below the new limit. Resource semaphores keep their registration-time slots. The embedder owns the policy (ThinkRail: global setting + workspace override). Host-wide ceiling across parents: follow-up. |
+| Concurrency | Semaphore **per parent session**, default 4; FIFO. Why: the model decides how many spawns to emit — each child is a full LLM session, so unbounded spawn multiplies token spend, provider 429 pressure, and load on the one shared event loop (no crash isolation). Resource governance, not correctness. The limit is **live**: `setMaxConcurrentPerParent(n)` resizes every existing parent semaphore and the default for later ones — growth admits queued runs at once (FIFO), shrinking never stops running children and only admits below the new limit. Resource semaphores keep their registration-time slots. The embedder owns the policy (ThinkRail: global setting + workspace override). A child that spawns gets its own semaphore, so the limit is per node. Host-wide: the optional shared `runLimiter` (Nesting below). |
 | Background | Don't await the promise. Completion → `run-terminal` event; the subagent tool layer additionally injects a `subagent-completion` custom message into the parent. |
 | Result collection | Registry snapshot via `findChild(id)`: terminal → final output + details, marks `collected`; running → status snapshot (not an error); unknown id → error naming the restart-loss case + the derived transcript path. The subagent layer treats `collected` as "the parent already has it" and drops the pending completion message. |
 | Join / wait-all | **Not core.** Engine control flow over `run-terminal` events / run promises: join = `Promise.all` over run outcomes; fan-out = spawns sharing a dependency (the semaphore paces them); fail-fast = one shared `AbortController` across sibling `RunOptions.signal`s. |
@@ -277,7 +280,9 @@ to treat lifecycle snapshots as terminal authority.
   `<piAgentDir>/delegation` with `scope = "default"`. Hidden by construction: session listings
   scan only the default root.
 - **Lineage = the storage layout.** The directory structure *is* the parent edge; the
-  transcript path derives from `(scope, parentSessionId, childSessionId)` with no index file. A
+  transcript path derives from `(scope, parentSessionId, childSessionId)` with no index file. A grandchild
+  lives in `<scope>/<childSessionId>/` — flat directories, one per parent, not nested ones — so a reader
+  without the registry walks the lineage down from the root, bounded by depth. A
   persisted `SpawnRecord` index becomes real when `listed` visibility lands (the type exists now,
   the file does not).
 - **The core stores only the parent edge — a tree, never a DAG.** A workflow's steps are all
@@ -317,8 +322,8 @@ lineage section above.
 2. **The service API** (the barrel) — wire handlers (branch, subsession) and programmatic
    workflows call it directly.
 3. **Lifecycle events** — a declarative workflow engine subscribes; every event carries
-   `{sessionId, parentSessionId}` so engines build their own step graphs without the core storing
-   a DAG.
+   `{sessionId, parentSessionId, rootSessionId}` (a `child-created` record also its `depth`) so engines
+   build their own step graphs without the core storing a DAG.
 
 Plus the **workspace seam** (`WorkspaceProvider`): child isolation (git worktree, tmpdir,
 container) as a pluggable strategy. ThinkRail's natural provider already exists — the
@@ -389,6 +394,40 @@ The host uses `"user"` for explicit user cancellation; [[module-pi-subagents]] o
 policy. No UI dependency or second registry is involved. Queued cancellation settles immediately,
 returns any eventual slot grant and starts no provider work; running cancellation uses the existing
 run-scoped signal. Non-user paths retain their behavior.
+
+## Nesting
+
+A live child can be a parent. `createChild({ parent })` resolves `resolveParent(id)` and, when the
+embedder does not know the id, its own live child: the projection carries the child's cwd, current model
+and thinking, the runtime it was built on and the provider-owner paths it loaded for its own provider, and
+its trust is the child's captured trust AND the root's current trust, so a revoke reaches grandchildren.
+The root must still resolve; a disposed child refuses (`unknown-parent`). `SpawnRecord.depth` (1 = a direct
+child) and `rootSessionId` are set at birth; resource records carry neither.
+
+- **Subtree stop.** Every cancellation of a parent-owned run — `ChildHandle.abort(reason)`, a caller
+  signal, a turn cap, disposal — cancels that node's descendants first with the same reason, then its own
+  run; each run keeps its first reason, so a descendant already stopped for another reason keeps it.
+- **Cancel at run end.** When a child's run settles, any descendant still queued or running is cancelled
+  with `"parent-finished"` — a backstop: consumers join their background work before settling.
+- **Teardown.** Disposing a child awaits `disposeChildrenOf(child)` before disposing the node itself, so
+  descendants report `child-disposed` first.
+- **Host attachments.** `attachChild(ctx)` returns `ChildAttachment[]` for a parent-owned child: `factories`
+  load after the curated set and before the installed one (whether or not the child opted into
+  `extensions` — a capability, not an opt-in); `close()` runs after the descendants' teardown and before
+  the node's session is disposed, and also when assembly or the parent revalidation fails. `ctx` carries
+  `{sessionId, parentSessionId, rootSessionId, depth, info}`, `view()` — cwd, session file, model,
+  thinking, shell path and command prefix read live, `undefined` until the session is built — and
+  `runSignal()`, the current run's signal (`undefined` between runs). Pi's `ctx.signal` is unset at
+  `agent_before_settle`, so a consumer waiting there needs `runSignal()` to notice its own cancellation.
+- **Host-wide limiter.** `createRunLimiter(n)` is a FIFO semaphore with `tryAcquire`, shared by every
+  service the embedder binds it to and resized live. A parent-owned run takes it after its per-parent
+  slot: depth 1 waits FIFO; a deeper run starts only on a free slot and otherwise settles `error` with
+  `Host subagent limit reached (n running). Do this step yourself; do not retry.` and no provider work.
+  Nothing waits for a host slot while holding one, so the tree cannot deadlock. Resource children are
+  outside it (their own semaphores).
+
+Nothing persists the tree beyond the flat directories; after a restart the registry is gone and an
+embedder's archive marks in-flight nested runs interrupted like direct ones.
 
 ## Decision log (how the contract got its shape)
 
@@ -556,3 +595,10 @@ run-scoped signal. Non-user paths retain their behavior.
     Not covered: owners keeping per-instance session state (children reach the parent's instance), an
     owner re-registering after binding, `session_shutdown` for parent-owned children (unchanged, so
     owners keep per-child state), pure pi (its `ctx` carries no provenance) and resource contexts.
+33. **Nesting is lineage and lifetime only** (2026-12, sub-step 2 of the subagent-capabilities task).
+    The core lets a child parent, records depth and root, cascades stop/teardown down the subtree, cancels
+    stragglers at run end, hands the embedder per-child attachments and offers a shared host limiter;
+    capability rules, budgets and joining stay in [[module-pi-subagents]]. Rejected: nested storage
+    directories (a reader would need the whole path), a host cap counted per tree (it grows with fan-out),
+    lending a parent's slot to its children (deadlock), background grandchildren that outlive their child,
+    and `session_shutdown` to parent-owned children (decision #32 keeps owners' per-child state).

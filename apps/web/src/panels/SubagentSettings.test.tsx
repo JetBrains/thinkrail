@@ -80,14 +80,14 @@ test("hosts older than the concurrency protocol get only the Allow row", () => {
 	});
 	expect(markup).toContain('data-testid="subagents-global-toggle"');
 	expect(markup).toContain('data-testid="subagents-workspace-toggle"');
-	expect(markup).not.toContain("Per chat at once");
+	expect(markup).not.toContain("Per chat or subagent at once");
 	expect(markup).not.toContain("subagent-limit-");
 });
 
 test("without an active workspace only the global group renders, with the overrides line", () => {
 	const markup = render({ globalLimit: 7 });
 	expect(element(markup, "subagents-global-toggle")).toContain('aria-checked="true"');
-	expect(markup).toContain("Per chat at once");
+	expect(markup).toContain("Per chat or subagent at once");
 	expect(markup).toContain('data-setting-id="subagents-allow"');
 	expect(markup).toContain('data-setting-id="subagents-per-chat"');
 	expect(markup).not.toContain('data-testid="subagents-workspace-heading"');

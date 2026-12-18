@@ -23,7 +23,15 @@ type DeliveryMode = { idle: true } | { idle: false; runContinues: boolean; viaHo
 export interface BackgroundCommandsExtensionOptions {
 	service?: BackgroundCommands;
 	canDeliverCompletion?(): boolean;
+	/** For a session nobody prompts again, such as a subagent: commands end with its run and never wake it. */
+	headless?: boolean;
 }
+
+const COMPLETION_GUIDELINE =
+	"A finished background_command is reported to you automatically, before your next step while you work or as a new turn when you are idle; do not poll or sleep to wait, end your turn instead. Use output when recent logs are needed. Stop cancels without waking the parent.";
+
+const HEADLESS_GUIDELINE =
+	"Commands still running when you finish are stopped, and a command that finishes after you are done is never reported. A finished background_command is reported before your next step while you work; use output for recent logs. When you need a command's result, run it with bash instead.";
 
 export type BackgroundCommandInput =
 	| { action: "start"; command: string; name?: string; timeout?: number }
@@ -155,7 +163,7 @@ export function createBackgroundCommandsExtension(
 		};
 		const modeFor = (flush: BackgroundCommandFlush): DeliveryMode | undefined => {
 			if (boundary) return { idle: false, runContinues: boundary.runContinues, viaHost: false };
-			if (parentIdle()) return wakeDeferred ? undefined : { idle: true };
+			if (parentIdle()) return wakeDeferred || options.headless ? undefined : { idle: true };
 			if (flush.atTurnEnd && turnEnd) return { idle: false, ...turnEnd, viaHost: true };
 			return undefined;
 		};
@@ -233,13 +241,12 @@ export function createBackgroundCommandsExtension(
 			pi.registerTool({
 				name: "background_command",
 				label: "Background command",
-				description:
-					"Explicitly start a noninteractive background command, list this session's commands, read output, or stop one command by id. Output is a replacement snapshot of the last 2000 lines / 50 KiB, not an archive. Only start accepts command, name and timeout (seconds). At most 8 commands may be active; the latest 20 finished records are retained. Stop requests cancellation; stopping is not yet terminal.",
+				description: `Explicitly start a noninteractive background command, list this session's commands, read output, or stop one command by id. Output is a replacement snapshot of the last 2000 lines / 50 KiB, not an archive. Only start accepts command, name and timeout (seconds). At most 8 commands may be active; the latest 20 finished records are retained. Stop requests cancellation; stopping is not yet terminal.${options.headless ? ` ${HEADLESS_GUIDELINE}` : ""}`,
 				promptSnippet: "Start, inspect, and stop session-owned background commands",
 				promptGuidelines: [
 					"Use background_command only for explicitly background work; ordinary bash behavior is unchanged.",
 					"Keep background_command shell commands foreground: do not detach with &, nohup, disown, daemonization, or similar escapes. Managed commands have no stdin or PTY.",
-					"A finished background_command is reported to you automatically, before your next step while you work or as a new turn when you are idle; do not poll or sleep to wait, end your turn instead. Use output when recent logs are needed. Stop cancels without waking the parent.",
+					options.headless ? HEADLESS_GUIDELINE : COMPLETION_GUIDELINE,
 				],
 				parameters,
 				async execute(_toolCallId, params, _signal, _onUpdate, currentContext) {

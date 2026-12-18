@@ -771,8 +771,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   and the explicit Dark default; `subagentsEnabled` is the host-wide subagent default (`true` for current
   behavior), overridden only by `Workspace.subagentsOverride`; `subagentMaxConcurrent` (whole number in
   **`SUBAGENT_MAX_CONCURRENT`** = 1–16, default 4, validated by `isSubagentMaxConcurrent`; on the wire from
-  **`SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`** = v79) is how many subagents one chat runs at once — more
-  spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; the **subagent ceiling**
+  **`SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`** = v79) is how many subagents one chat — and, from v150, each
+  subagent — runs at once — more spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`;
+  the **subagent ceiling**
   (**`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`** = v149, validated by `isSubagentAccess`,
   `isSubagentDepth`, `isSubagentTreeTurns`, `isSubagentTreeTurnsMax`, `isSubagentTreeCostUsd`,
   `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "edit"`, default `edit` — the most any
@@ -780,10 +781,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `subagentBackgroundCommands` (default `true`), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
   default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
   default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
-  `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16). The whole shape lands
-  at v149 so later steps add no settings; at v149 only access takes effect, and children still cannot
-  nest or run background commands whatever depth and background say ([[module-pi-subagents]]
-  Capabilities); **`settleIdleDays`** (default `7`, `null` = never; on the wire
+  `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16, global only — runs across the
+  whole host). The whole shape landed at v149 with only access in effect; from
+  **`SUBAGENT_NESTING_PROTOCOL_VERSION`** = v150 every field does ([[module-pi-subagents]] Capabilities and
+  Nesting): children spawn down to the depth, run background commands, share the per-request budgets, and the
+  host cap holds. A workspace's raised `treeTurns` lifts the effective maximum with it; the cost cap has no
+  maximum a chat may raise to; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
   **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
@@ -1412,8 +1415,9 @@ v70 must not receive these requests. No native Pi background-task protocol is im
 without importing that package. Subagents retain their Pi child session ids and delegation statuses.
 
 - `session.resources({workspaceId, sessionId})` returns separate command and subagent summaries:
-  every live record plus the newest twenty finished ones per kind. The snapshot echoes workspace
-  and session identity. Commands mirror the owner's bounded snapshot; subagent summaries carry only
+  every live record plus the newest twenty finished ones per kind, across the chat's whole delegation tree
+  from v150. The snapshot echoes workspace and session identity. Commands mirror the owner's bounded
+  snapshot; subagent summaries carry only
   child/parent ids, role, task, status, creation time, the child's actual `model` (`provider/id`) and
   effective `thinkingLevel` (both optional — absent from an older host), optional abort reason,
   `detached: true` for a background run (from the child's `info`; absent for a foreground run and from
@@ -1422,7 +1426,13 @@ without importing that package. Subagents retain their Pi child session ids and 
   Subagent role/task summaries are capped at 200/2,000 characters. A running command may carry
   `ports: CommandPort[]` (`port`, `url`, `listening`) — the local addresses its output printed (the owner's
   `addresses`) with the host's latest TCP answer; settled and archived commands carry none. It is additive and
-  optional, so an older host simply sends none and needs no protocol bump. Finished records outlive the host
+  optional, so an older host simply sends none and needs no protocol bump.
+- **Nesting (v150, `SUBAGENT_NESTING_PROTOCOL_VERSION`).** A subagent started by another subagent carries
+  `spawnedBy` (its parent's child session id) and `depth` (from 2; absent = a direct child), while
+  `parentSessionId` stays the chat. A command a subagent started carries `ownerSessionId` (that subagent)
+  while `sessionId` stays the chat. The snapshot, history pages, `backgroundCommand.output/stop`,
+  `subagent.stop` and `subagent.getTranscript` accept any node of the chat's tree. An older client shows
+  the tree as one flat list and its controls still work. Finished records outlive the host
   ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
   historical tool acknowledgements nor persisted PIDs make anything stoppable after a restart.
 - **History (v96, `RESOURCE_HISTORY_PROTOCOL_VERSION`).** The snapshot adds `history`: per kind, a
@@ -1449,7 +1459,8 @@ without importing that package. Subagents retain their Pi child session ids and 
   A successful `Ack` acknowledges intent, not observed termination.
 - `subagent.stopAll({workspaceId, parentSessionId})` captures the currently active direct children,
   requests every cancellation before returning `Ack & {targeted: number}`, and never waits for child
-  settlement. The individual subagent stop follows the same intent-only acknowledgement rule. Neither
+  settlement; stopping a node stops its subtree ([[module-pi-delegation]]), so the count stays the direct
+  children while every descendant stops too. The individual subagent stop follows the same intent-only acknowledgement rule. Neither
   operation stops the parent, removes child records, or disables future launches; lifecycle invalidations
   report eventual settlement.
 - `session.resourcesChanged` is a scoped `{workspaceId, sessionId}` invalidation on membership or

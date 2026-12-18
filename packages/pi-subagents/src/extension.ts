@@ -7,6 +7,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import {
+	type ChildAttachment,
+	type ChildAttachmentContext,
 	type ChildHandle,
 	createDelegationService,
 	DEFAULT_SCOPE,
@@ -20,26 +22,39 @@ import {
 } from "pi-delegation";
 import { Type } from "typebox";
 import { type AgentDefinition, discoverAgentDefinitions, MAX_MINUTES_LIMIT } from "./definitions";
+import {
+	budgetNotice,
+	describeSpend,
+	type LedgerBook,
+	type LedgerState,
+	ledgerBookFor,
+} from "./ledger";
 import { toSpawnMapping } from "./mapping";
 import {
 	type Allowance,
+	type CapabilityProfile,
 	type Ceiling,
+	childAllowance,
 	type DeriveToolsOptions,
 	definitionProfile,
 	deriveTools,
 	describeAgents,
 	describeAllowance,
+	isNodeProfile,
+	type NodeProfile,
 	PURE_PI_CEILING,
 	resolveProfile,
+	resumeRefusal,
 	rootAllowance,
 	SUBAGENT_TOOLS,
-	withoutNesting,
 } from "./profile";
 import { createReadOnlyBashGuard } from "./readOnlyBash";
 import { THINKING_LEVELS } from "./thinking";
 import { armTimeLimit } from "./timeLimit";
 
 export const SUBAGENT_COMPLETION_MESSAGE = "subagent-completion";
+
+export const SUBAGENT_BUDGET_MESSAGE = "subagent-budget";
 
 export type CompletionDelivery = "wake" | "run" | "appended";
 
@@ -58,6 +73,16 @@ export interface SubagentsExtensionOptions {
 	ceiling?: () => Ceiling;
 	readOnlyTools?: readonly string[];
 	readOnlyBashGuard?: boolean;
+	/** Set for the owner a child loads to spawn its own subagents. */
+	node?: SubagentNode;
+}
+
+export interface SubagentNode {
+	sessionId: string;
+	profile: CapabilityProfile;
+	depth: number;
+	ledgerId?: string;
+	runSignal?: () => AbortSignal | undefined;
 }
 
 export interface Subagents {
@@ -140,6 +165,32 @@ export function createSubagents(
 	return createOwner(options, true);
 }
 
+/** The owner a child loads so it can spawn its own subagents; delivery is open only during its runs. */
+export function subagentsChildAttachment(
+	options: Omit<SubagentsExtensionOptions, "node"> & { service: DelegationService },
+): (ctx: ChildAttachmentContext) => ChildAttachment | undefined {
+	return (ctx) => {
+		const profile = ctx.info.profile;
+		if (!isNodeProfile(profile) || profile.spawn.depth <= 0) return undefined;
+		const runLive = () => {
+			const signal = ctx.runSignal();
+			return signal !== undefined && !signal.aborted;
+		};
+		const owner = createSubagents({
+			...options,
+			canDeliverCompletion: () => runLive() && (options.canDeliverCompletion?.() ?? true),
+			node: {
+				sessionId: ctx.sessionId,
+				profile,
+				depth: ctx.depth,
+				...(profile.ledgerId !== undefined ? { ledgerId: profile.ledgerId } : {}),
+				runSignal: ctx.runSignal,
+			},
+		});
+		return { factories: [owner.extension], close: () => owner.dispose() };
+	};
+}
+
 interface HeldCompletion {
 	outcome: RunOutcome;
 	roleName: string;
@@ -173,11 +224,22 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
+	const notices: LedgerState[] = [];
+	const liveBackground = new Set<Promise<void>>();
+	let ledger: { book: LedgerBook; id: string } | undefined;
+	let ledgerStale = true;
+
+	function closeLedger(): void {
+		if (ledger && !options.node) ledger.book.close(ledger.id);
+		ledger = undefined;
+	}
 
 	function dispose(): void {
 		closed = true;
 		sender = undefined;
 		pending.clear();
+		notices.length = 0;
+		closeLedger();
 	}
 
 	function parentIdle(): boolean {
@@ -192,6 +254,24 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		if (flushing || closed || !sender || !(options.canDeliverCompletion?.() ?? true)) return false;
 		flushing = true;
 		try {
+			while (notices.length > 0 && !closed && sender) {
+				const notice = notices[0];
+				if (!notice) break;
+				try {
+					sender.send(
+						{
+							customType: SUBAGENT_BUDGET_MESSAGE,
+							content: budgetNotice(notice),
+							display: true,
+							details: notice,
+						},
+						{ triggerTurn: false },
+					);
+				} catch {
+					break;
+				}
+				notices.shift();
+			}
 			for (const completion of pending) {
 				if (completion.child.snapshot?.collected) pending.delete(completion);
 			}
@@ -231,6 +311,25 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		}
 	}
 
+	async function joinBackground(signal: AbortSignal | undefined): Promise<boolean> {
+		if (liveBackground.size === 0 || signal?.aborted) return false;
+		let onAbort = () => {};
+		const aborted = new Promise<void>((resolve) => {
+			onAbort = resolve;
+			signal?.addEventListener("abort", onAbort, { once: true });
+		});
+		try {
+			while (liveBackground.size > 0 && !closed) {
+				await Promise.race([...liveBackground, aborted]);
+				if (signal?.aborted) return false;
+				if (deliver({ idle: false, runContinues: false })) return true;
+			}
+			return false;
+		} finally {
+			signal?.removeEventListener("abort", onAbort);
+		}
+	}
+
 	function flushCompletions(flush: { atTurnEnd?: boolean } = {}): void {
 		if (closed) return;
 		if (parentIdle()) {
@@ -256,8 +355,10 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const scope = options.scope ?? DEFAULT_SCOPE;
 		const isEnabled = () => !closed && (options.isEnabled?.() ?? true);
 		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
+		const ceilingNow = () => options.ceiling?.() ?? PURE_PI_CEILING;
+		const node = options.node;
 		const allowanceNow = () =>
-			rootAllowance(withoutNesting(options.ceiling?.() ?? PURE_PI_CEILING));
+			node ? childAllowance(node.profile, ceilingNow(), node.depth) : rootAllowance(ceilingNow());
 		const derive: DeriveToolsOptions = {
 			...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
 			guardedBash: options.service === undefined || options.readOnlyBashGuard === true,
@@ -287,10 +388,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		pi.on("agent_end", () => {
 			turnEnd = undefined;
 		});
-		pi.on("agent_before_settle", () => {
+		pi.on("agent_before_settle", async () => {
 			const wake = deliver({ idle: false, runContinues: owedWake }) || owedWake;
 			owedWake = false;
-			return wake ? { continue: true } : undefined;
+			if (wake) return { continue: true };
+			return node && (await joinBackground(node.runSignal?.())) ? { continue: true } : undefined;
 		});
 		pi.on("agent_settled", (event) => {
 			turnEnd = undefined;
@@ -328,8 +430,67 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				childBaseExtensionFactories: [
 					createReadOnlyBashGuard((sessionId) => fallbackService?.findChild(sessionId)),
 				],
+				attachChild: (childCtx) => {
+					const service = fallbackService;
+					if (!service) return [];
+					const attachment = subagentsChildAttachment({
+						...options,
+						service,
+						readOnlyBashGuard: true,
+					})(childCtx);
+					return attachment ? [attachment] : [];
+				},
 			});
 			return fallbackService;
+		}
+
+		function ledgerFor(service: DelegationService): string | undefined {
+			const book = ledgerBookFor(service);
+			if (node) return book.ledgerOf(node.sessionId) ?? node.ledgerId;
+			if (ledger && !ledgerStale && ledger.book === book) return ledger.id;
+			closeLedger();
+			ledgerStale = false;
+			ledger = {
+				book,
+				id: book.open(
+					() => ceilingNow().tree ?? {},
+					(state) => {
+						if (closed) return;
+						notices.push(state);
+						flushCompletions();
+					},
+				),
+			};
+			return ledger.id;
+		}
+
+		function budgetRefusal(service: DelegationService, ledgerId: string | undefined) {
+			const state = ledgerId === undefined ? undefined : ledgerBookFor(service).state(ledgerId);
+			if (!state?.reached) return undefined;
+			const raisable =
+				!node &&
+				state.turnLimit !== undefined &&
+				state.turnsMax !== undefined &&
+				state.turnsMax > state.turnLimit &&
+				(state.costLimit === undefined || state.cost < state.costLimit);
+			return raisable
+				? `Refused: this request's subagent budget is used up (${describeSpend(state)}). Do not retry as is: raise it with tree_budget_turns (at most ${state.turnsMax}) if the work must continue, or do the step yourself.`
+				: `Refused: this request's subagent budget is used up (${describeSpend(state)}, set by the user's settings). Do not retry; do the step yourself or report what remains.`;
+		}
+
+		function raiseBudget(service: DelegationService, ledgerId: string | undefined, turns: number) {
+			if (node)
+				throw new Error(
+					"Refused: only the top-level chat can raise the subagent budget (tree_budget_turns). Do not retry; finish with what this budget allows and report what remains.",
+				);
+			const state = ledgerId === undefined ? undefined : ledgerBookFor(service).state(ledgerId);
+			if (!state || state.turnLimit === undefined) return;
+			const max = state.turnsMax ?? state.turnLimit;
+			if (turns > max)
+				throw new Error(
+					`Refused: tree_budget_turns ${turns} exceeds the maximum (${max}, set by the user's settings). Do not retry with a higher value; use ${max} or accept the partial results.`,
+				);
+			ledgerBookFor(service).raise(state.id, turns);
 		}
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
@@ -340,6 +501,91 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					(advertised.agents === "all" || advertised.agents.includes(d.name)),
 			);
 			const known = agentListLines(definitions, derive);
+
+			function launch(
+				child: ChildHandle,
+				roleName: string,
+				task: string,
+				budget: CapabilityProfile["budget"],
+				background: boolean,
+				signal: AbortSignal | undefined,
+				onUpdate:
+					| ((result: {
+							content: { type: "text"; text: string }[];
+							details: DelegationRunDetails;
+					  }) => void)
+					| undefined,
+			): Promise<RunOutcome> {
+				let dequeued = false;
+				let disarmTimeLimit: (() => void) | undefined;
+				const run = child.runQueued(task, {
+					...(budget.turns !== undefined ? { maxTurns: budget.turns } : {}),
+					...(!background && signal !== undefined ? { signal } : {}),
+					onUpdate: (details) => {
+						if (!dequeued) {
+							dequeued = true;
+							if (!isAgentEnabled(roleName))
+								void child.abort(agentDisabled(roleName)).catch(() => {});
+							else if (budget.minutes !== undefined)
+								disarmTimeLimit = armTimeLimit(child, budget.minutes);
+						}
+						onUpdate?.({ content: [{ type: "text", text: details.status }], details });
+					},
+				});
+				const settleTimeLimit = () => disarmTimeLimit?.();
+				void run.then(settleTimeLimit, settleTimeLimit);
+				if (background) {
+					const tracked: Promise<void> = run
+						.then((outcome) => {
+							if (closed) return;
+							pending.add({ outcome, roleName, child, stopped: false });
+							flushCompletions();
+						})
+						.catch(() => {})
+						.finally(() => liveBackground.delete(tracked));
+					liveBackground.add(tracked);
+				}
+				return run;
+			}
+
+			async function finish(
+				run: Promise<RunOutcome>,
+				child: ChildHandle,
+				roleName: string,
+				background: boolean,
+				toolCallId: string,
+				verb: string,
+			) {
+				if (background) {
+					const details = child.snapshot?.details;
+					if (details === undefined) {
+						throw new Error("pi-delegation invariant violated: no run snapshot after runQueued");
+					}
+					return {
+						content: [
+							{
+								type: "text" as const,
+								text: `${verb} "${roleName}" in the background: ${child.sessionId}`,
+							},
+						],
+						details,
+					};
+				}
+				const outcome = await run;
+				if (outcome.details.abortReason === agentDisabled(roleName)) {
+					throw new Error(agentDisabled(roleName));
+				}
+				if (outcome.status === "error") {
+					erroredRunDetails.set(toolCallId, outcome.details);
+					throw new Error(
+						`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
+					);
+				}
+				return {
+					content: [{ type: "text" as const, text: boundedText(outcome) }],
+					details: outcome.details,
+				};
+			}
 
 			pi.registerTool({
 				name: "Agent",
@@ -369,15 +615,23 @@ subagents it may start), background_commands, max_turns, and max_minutes (told t
 limit, stopped a minute later). A call may grant more than a type's default but never more than your
 allowance, the last line below: a value above it is refused and must not be retried, while a default
 above it is lowered silently. A read-only subagent's bash runs only read-only commands.
+Set resume to the session id of one of your own finished or stopped subagents to send it back with a
+new task: it keeps its conversation and capabilities, and max_turns or max_minutes may be raised
+within your allowance. All subagents of one user request share a turn budget (and an optional cost
+cap): when it runs out they are told to wrap up, the top-level chat is told how to continue, and they
+are stopped at 125%. Only the top-level chat raises it, with tree_budget_turns up to its maximum.
 
 Available subagent types:
 ${known}
 
-Your allowance for a subagent: ${describeAllowance(advertised)}.`,
+Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ceilingNow().tree)}.`,
 				parameters: Type.Object({
-					subagent_type: Type.String({
-						description: 'The agent definition to run, e.g. "scout"',
-					}),
+					subagent_type: Type.Optional(
+						Type.String({
+							description:
+								'The agent definition to run, e.g. "scout"; required unless resume is set',
+						}),
+					),
 					task: Type.String({
 						description: "The complete, self-contained task for the subagent",
 					}),
@@ -430,19 +684,106 @@ Your allowance for a subagent: ${describeAllowance(advertised)}.`,
 							description: "Tell this subagent to wrap up after this many minutes",
 						}),
 					),
+					resume: Type.Optional(
+						Type.String({
+							description:
+								"Session id of one of your own finished or stopped subagents: run it again with this task, keeping its conversation and capabilities",
+						}),
+					),
+					tree_budget_turns: Type.Optional(
+						Type.Integer({
+							minimum: 1,
+							description:
+								"Raise this request's subagent turn budget to this many turns (top-level chat only, up to the maximum in your allowance)",
+						}),
+					),
 				}),
 				async execute(toolCallId, params, signal, onUpdate, ctx) {
 					if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
-					if (!isAgentEnabled(params.subagent_type)) {
-						throw new Error(agentDisabled(params.subagent_type));
+					const service = serviceFor(ctx);
+					const ledgerId = ledgerFor(service);
+					if (params.tree_budget_turns !== undefined)
+						raiseBudget(service, ledgerId, params.tree_budget_turns);
+					const background = params.run_in_background === true;
+					if (params.resume !== undefined) {
+						const overridden = (
+							[
+								"model",
+								"relation",
+								"access",
+								"spawn_depth",
+								"spawn_agents",
+								"background_commands",
+							] as const
+						).filter((key) => params[key] !== undefined);
+						if (overridden.length > 0)
+							throw new Error(
+								`resume keeps the subagent's own capabilities and model; drop ${overridden.join(", ")} and retry, or start a new subagent.`,
+							);
+						const found = service.findChild(params.resume);
+						const child =
+							found?.record.parentSessionId === ctx.sessionManager.getSessionId()
+								? found
+								: undefined;
+						if (!child)
+							throw new Error(
+								`Unknown subagent session ${params.resume}: only your own subagents can be resumed, and none is lost to a host restart yet.`,
+							);
+						const status = child.snapshot?.status;
+						if (status === "queued" || status === "running")
+							throw new Error(
+								`Subagent ${child.sessionId} is still ${status}; its report arrives on its own. Resume it once it has finished.`,
+							);
+						const profile = child.record.info.profile;
+						const roleName = child.record.info.roleName ?? "subagent";
+						if (!isNodeProfile(profile))
+							throw new Error(
+								`Subagent ${child.sessionId} was not started by Agent and cannot be resumed.`,
+							);
+						if (params.subagent_type !== undefined && params.subagent_type !== roleName)
+							throw new Error(
+								`Subagent ${child.sessionId} is a "${roleName}", not "${params.subagent_type}"; leave subagent_type out to resume it.`,
+							);
+						if (!isAgentEnabled(roleName)) throw new Error(agentDisabled(roleName));
+						const allowance = allowanceNow();
+						const above = resumeRefusal(profile, allowance);
+						if (above) throw new Error(above);
+						const resolved = resolveProfile(
+							profile,
+							{
+								...(params.max_turns !== undefined ? { maxTurns: params.max_turns } : {}),
+								...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
+							},
+							allowance,
+						);
+						if ("refusal" in resolved) throw new Error(resolved.refusal);
+						const exhausted = budgetRefusal(service, ledgerId);
+						if (exhausted) throw new Error(exhausted);
+						if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
+						const run = launch(
+							child,
+							roleName,
+							params.task,
+							resolved.effective.budget,
+							background,
+							signal,
+							onUpdate,
+						);
+						return finish(run, child, roleName, background, toolCallId, "Resumed");
+					}
+					const subagentType = params.subagent_type;
+					if (subagentType === undefined)
+						throw new Error("subagent_type is required unless resume is set.");
+					if (!isAgentEnabled(subagentType)) {
+						throw new Error(agentDisabled(subagentType));
 					}
 					const allowance = allowanceNow();
-					const outsideSpawnList = spawnRefusal(params.subagent_type, allowance);
+					const outsideSpawnList = spawnRefusal(subagentType, allowance);
 					if (outsideSpawnList) throw new Error(outsideSpawnList);
-					const definition = definitions.find((d) => d.name === params.subagent_type);
+					const definition = definitions.find((d) => d.name === subagentType);
 					if (!definition) {
 						throw new Error(
-							`Unknown subagent type "${params.subagent_type}". Available:\n${agentListLines(definitions, derive)}`,
+							`Unknown subagent type "${subagentType}". Available:\n${agentListLines(definitions, derive)}`,
 						);
 					}
 					const resolved = resolveProfile(
@@ -461,8 +802,13 @@ Your allowance for a subagent: ${describeAllowance(advertised)}.`,
 						allowance,
 					);
 					if ("refusal" in resolved) throw new Error(resolved.refusal);
-					const profile = resolved.effective;
-					const service = serviceFor(ctx);
+					const exhausted = budgetRefusal(service, ledgerId);
+					if (exhausted) throw new Error(exhausted);
+					const profile: NodeProfile = Object.freeze({
+						...resolved.effective,
+						depth: (node?.depth ?? 0) + 1,
+						...(ledgerId !== undefined ? { ledgerId } : {}),
+					});
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
 						availableModels: options.availableModels
@@ -490,11 +836,12 @@ Your allowance for a subagent: ${describeAllowance(advertised)}.`,
 							createdBy: "tool:Agent",
 							roleName: definition.name,
 							roleSource: definition.source,
-							...(params.run_in_background ? { detached: true } : {}),
+							...(background ? { detached: true } : {}),
 							profile,
 						},
 						session: mapping.session,
 					});
+					if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 
 					const enabled = isEnabled();
 					if (!enabled || !isAgentEnabled(definition.name)) {
@@ -504,69 +851,28 @@ Your allowance for a subagent: ${describeAllowance(advertised)}.`,
 						);
 					}
 
-					let dequeued = false;
-					let disarmTimeLimit: (() => void) | undefined;
-					const minutes = profile.budget.minutes;
-					const run = child.runQueued(params.task, {
-						...(mapping.maxTurns !== undefined ? { maxTurns: mapping.maxTurns } : {}),
-						...(!params.run_in_background && signal !== undefined ? { signal } : {}),
-						onUpdate: (details) => {
-							if (!dequeued) {
-								dequeued = true;
-								if (!isAgentEnabled(definition.name))
-									void child.abort(agentDisabled(definition.name)).catch(() => {});
-								else if (minutes !== undefined) disarmTimeLimit = armTimeLimit(child, minutes);
-							}
-							onUpdate?.({ content: [{ type: "text", text: details.status }], details });
+					const run = launch(
+						child,
+						definition.name,
+						params.task,
+						{
+							...(mapping.maxTurns !== undefined ? { turns: mapping.maxTurns } : {}),
+							...(profile.budget.minutes !== undefined ? { minutes: profile.budget.minutes } : {}),
 						},
-					});
-					const settleTimeLimit = () => disarmTimeLimit?.();
-					void run.then(settleTimeLimit, settleTimeLimit);
-
-					if (params.run_in_background) {
-						run
-							.then((outcome) => {
-								if (closed) return;
-								pending.add({ outcome, roleName: definition.name, child, stopped: false });
-								flushCompletions();
-							})
-							.catch(() => {});
-						const details = child.snapshot?.details;
-						if (details === undefined) {
-							throw new Error("pi-delegation invariant violated: no run snapshot after runQueued");
-						}
-						return {
-							content: [
-								{
-									type: "text",
-									text: `Started "${definition.name}" in the background: ${child.sessionId}`,
-								},
-							],
-							details,
-						};
-					}
-
-					const outcome = await run;
-					if (outcome.details.abortReason === agentDisabled(definition.name)) {
-						throw new Error(agentDisabled(definition.name));
-					}
-					if (outcome.status === "error") {
-						erroredRunDetails.set(toolCallId, outcome.details);
-						throw new Error(
-							`Subagent "${definition.name}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
-						);
-					}
-					return {
-						content: [{ type: "text", text: boundedText(outcome) }],
-						details: outcome.details,
-					};
+						background,
+						signal,
+						onUpdate,
+					);
+					return finish(run, child, definition.name, background, toolCallId, "Started");
 				},
 			});
 		}
 
 		pi.on("before_agent_start", (event, ctx) => {
-			if (event.messageType === "user")
+			if (event.messageType === "user") {
 				for (const completion of pending) completion.stopped = false;
+				if (!node) ledgerStale = true;
+			}
 			registerAgentTool(ctx);
 		});
 

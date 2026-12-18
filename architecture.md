@@ -328,12 +328,16 @@ dependency. This keeps test process drivers outside both launchers and the serve
     vanilla pi with the SDK as a `peerDependency` (peer deps are exempt from the exact-pin rule,
     decision #10), create in-process hidden pi sessions, and keep their host bindings optional.
     ThinkRail composes them in `packages/server`: one service per workspace, child transcripts under
-    the host data dir, a curated child-extension set, and the exact `ModelRuntime` retained by each
+    the host data dir, a curated child-extension set plus per-child attachments (a child's own subagents
+    owner and, when its profile allows, its own background-command service), one host-wide run limiter,
+    and the exact `ModelRuntime` retained by each
     parent session so children stay on that parent's provider generation across Central changes. The
     wire mirrors only the UI-facing run details and exposes transcript reads; neither portable package
     depends on ThinkRail. Capability policy — per-spawn profiles capped by the parent and the user's
-    ceiling, derived tool sets, the read-only bash guard — lives in `pi-subagents` so vanilla pi enforces
-    it too; ThinkRail only supplies the ceiling from its settings. The same core supports independent resource owners with explicit execution
+    ceiling, derived tool sets, the read-only bash guard, nesting with join-before-settle and the
+    per-request budget ledger — lives in `pi-subagents` so vanilla pi enforces it too; the core owns only
+    lineage and lifetime (depth and root on records, subtree stop and teardown). ThinkRail only supplies
+    the ceiling from its settings. The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].
@@ -351,8 +355,8 @@ dependency. This keeps test process drivers outside both launchers and the serve
 18. **Chat Resources projects capability owners; it is not a generic resource runtime.**
     [[module-pi-background-commands]] supplies explicit, session-owned log-only commands over Pi's
     public executor; normal Bash and workspace PTYs stay unchanged. `packages/server` embeds that
-    portable package through `agent` and projects it beside direct [[module-pi-delegation]] children
-    into the current-chat Resources view. Parent session entries own injected command services and
+    portable package through `agent` and projects it beside the chat's whole [[module-pi-delegation]]
+    tree — nested subagents and the commands subagents started — into the current-chat Resources view. Parent session entries own injected command services and
     retained subagent completion delivery across extension reload; scoped reads, controls, and
     invalidations are composed through the agent barrel. Detailed integration belongs to
     [[submodule-server-agent]], and live command lifetime and runtime retention to

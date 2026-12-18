@@ -73,7 +73,12 @@ import {
 	isSettleIdleDays,
 	isSubagentAccess,
 	isSubagentCompletionMessage,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
 	isWorktreeDirectory,
@@ -1349,6 +1354,12 @@ interface AppState {
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
 	subagentAccess: SubagentAccess;
+	subagentMaxDepth: number;
+	subagentBackgroundCommands: boolean;
+	subagentTreeTurns: number | null;
+	subagentTreeTurnsMax: number;
+	subagentTreeCostUsd: number | null;
+	subagentHostMaxConcurrent: number;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
 	settledRemovalDays: number | null;
@@ -1848,6 +1859,25 @@ function configPatch(config: AppConfig) {
 		subagentAccess: isSubagentAccess(config.subagentAccess)
 			? config.subagentAccess
 			: DEFAULT_CONFIG.subagentAccess,
+		subagentMaxDepth: isSubagentDepth(config.subagentMaxDepth)
+			? config.subagentMaxDepth
+			: DEFAULT_CONFIG.subagentMaxDepth,
+		subagentBackgroundCommands:
+			typeof config.subagentBackgroundCommands === "boolean"
+				? config.subagentBackgroundCommands
+				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentTreeTurns: isSubagentTreeTurns(config.subagentTreeTurns)
+			? config.subagentTreeTurns
+			: DEFAULT_CONFIG.subagentTreeTurns,
+		subagentTreeTurnsMax: isSubagentTreeTurnsMax(config.subagentTreeTurnsMax)
+			? config.subagentTreeTurnsMax
+			: DEFAULT_CONFIG.subagentTreeTurnsMax,
+		subagentTreeCostUsd: isSubagentTreeCostUsd(config.subagentTreeCostUsd)
+			? config.subagentTreeCostUsd
+			: DEFAULT_CONFIG.subagentTreeCostUsd,
+		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent)
+			? config.subagentHostMaxConcurrent
+			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -2907,6 +2937,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
 	subagentAccess: DEFAULT_CONFIG.subagentAccess,
+	subagentMaxDepth: DEFAULT_CONFIG.subagentMaxDepth,
+	subagentBackgroundCommands: DEFAULT_CONFIG.subagentBackgroundCommands,
+	subagentTreeTurns: DEFAULT_CONFIG.subagentTreeTurns,
+	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
+	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,
+	subagentHostMaxConcurrent: DEFAULT_CONFIG.subagentHostMaxConcurrent,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,
 	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,

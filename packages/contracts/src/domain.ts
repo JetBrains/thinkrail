@@ -158,6 +158,8 @@ export interface SubagentCeiling {
 	maxDepth: number;
 	backgroundCommands: boolean;
 	treeTurns: number | null;
+	/** The most the top-level chat may raise `treeTurns` to; never below it. */
+	treeTurnsMax: number;
 	treeCostUsd: number | null;
 }
 
@@ -702,6 +704,8 @@ export interface BackgroundCommandSummary {
 	interrupted?: true;
 	/** Local addresses a running command printed, with the host's latest TCP answer; absent once it settles. */
 	ports?: CommandPort[];
+	/** v150: the subagent that started it; absent = the chat itself (`sessionId`). */
+	ownerSessionId?: string;
 }
 
 export interface CommandPort {
@@ -733,6 +737,10 @@ export interface SubagentResourceSummary {
 	finishedAt?: number;
 	/** The host or the chat's teardown ended this run; `status` is then terminal (see `interruptedResource`). */
 	interrupted?: true;
+	/** v150: the subagent that started this one; absent = the chat (`parentSessionId`) did. */
+	spawnedBy?: string;
+	/** v150: levels below the chat, present from 2; absent = a direct child. */
+	depth?: number;
 }
 
 export type ResourceRecord =
@@ -1730,12 +1738,13 @@ export interface AppConfig extends ThemePreference {
 	/** When false, the worker's in-session `request_review` tool is withheld; the Review button still works. */
 	agentReviewEnabled: boolean;
 	subagentsEnabled: boolean;
-	/** How many subagents one chat may run at once; more spawns queue FIFO. */
+	/** How many subagents one chat or subagent may run at once; more spawns queue FIFO. */
 	subagentMaxConcurrent: number;
 	/** The most any subagent may do to files; a call asking for more is refused. */
 	subagentAccess: SubagentAccess;
 	/** Levels of subagents below a chat (1 = children only). */
 	subagentMaxDepth: number;
+	/** Whether subagents may run background commands; theirs stop when the subagent's run ends. */
 	subagentBackgroundCommands: boolean;
 	/** Turns one user request may spend across its subagent tree; `null` = no limit. */
 	subagentTreeTurns: number | null;
@@ -1743,7 +1752,7 @@ export interface AppConfig extends ThemePreference {
 	subagentTreeTurnsMax: number;
 	/** Dollars one user request may spend across its subagent tree; `null` = no limit. */
 	subagentTreeCostUsd: number | null;
-	/** Subagents running at once across the whole host. */
+	/** Subagents running at once across the whole host; deeper spawns fail instead of queueing. */
 	subagentHostMaxConcurrent: number;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;

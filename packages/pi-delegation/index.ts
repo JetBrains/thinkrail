@@ -1,3 +1,4 @@
+export { createRunLimiter } from "./src/limiter";
 export { scanReplayTools } from "./src/replayTools";
 export { createDelegationService } from "./src/service";
 export {
@@ -8,8 +9,11 @@ export {
 } from "./src/storage";
 export {
 	type CapturedHistory,
+	type ChildAttachment,
+	type ChildAttachmentContext,
 	type ChildHandle,
 	type ChildInfo,
+	type ChildView,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,
@@ -18,6 +22,7 @@ export {
 	type DelegationService,
 	type HistoryCaptureSource,
 	type LifecycleEvent,
+	type LineageIds,
 	type ParentContext,
 	type ResourceChildBirth,
 	type ResourceChildHandle,
@@ -26,6 +31,7 @@ export {
 	type ResourceDelegationOptions,
 	type ResourceSpawnRecord,
 	type RunLifecycleStatus,
+	type RunLimiter,
 	type RunOptions,
 	type RunOutcome,
 	type RunSnapshot,

@@ -181,6 +181,15 @@ the wake on retry. An explicit user/tool stop
 records the cancellation without starting an idle parent; it does not abort a parent already running.
 Actual session shutdown suppresses delivery into the dying session.
 
+**Headless** (`createBackgroundCommandsExtension({ headless: true })`) is for a session nobody prompts
+again once its run ends — a subagent. An idle session is never woken: completions are released only at
+its own step boundaries, so one finishing after its run waits for the next run (or never arrives). The tool
+description — which a subagent's system-prompt override cannot drop, unlike prompt guidelines — and the
+guideline both say that commands still running when it finishes are stopped and that bash, not a background
+command, gives a result it needs. Stopping them at run end is the embedder's lifetime decision
+([[submodule-server-agent]]). Commands are deliberately not joined before the run settles: a dev server
+never finishes.
+
 The tool and the host UI call the same handles. A service change subscription reports catalog or
 lifecycle changes, not every byte of output; output is read separately while inspected. Native
 `tool_execution_update` stops being a delivery path once the start acknowledgement resolves.
@@ -192,7 +201,8 @@ splits and ANSI styling (dedupe, cap, normalization, one change event, none once
 per-job stop isolation, parent-abort independence, duplicate stop, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
-finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven
+finished output never pushed again while a host read never claims, no wake after a parent stop, and
+headless guidance with no idle wake. Integration checks use real local commands and Pi's public executor; provider-driven
 coverage verifies tool use and completion through a real Pi session. Windows CI runs the package
 suite natively. The shutdown/process-tree test asserts that the descendant marker goes quiet everywhere
 except Windows, where the accepted gap above applies: there it still asserts the silent shutdown (no

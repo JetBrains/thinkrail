@@ -14,7 +14,6 @@ import {
 	READ_ONLY_TOOLS,
 	resolveProfile,
 	rootAllowance,
-	withoutNesting,
 } from "./profile";
 
 const CEILING: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
@@ -94,17 +93,35 @@ test("a child's allowance is its own profile intersected with the ceiling, namin
 	expect(readOnlyCeiling.setBy.access).toBe("settings");
 });
 
-test("until nesting lands the ceiling clamps depth to one level and background commands off", () => {
-	expect(withoutNesting(CEILING)).toEqual({
-		access: "edit",
-		depth: 1,
-		backgroundCommands: false,
-	});
-	expect(rootAllowance(withoutNesting(CEILING))).toMatchObject({
+test("the pure-pi ceiling keeps vanilla behaviour: one level, no background commands", () => {
+	expect(rootAllowance(PURE_PI_CEILING)).toMatchObject({
 		spawnDepth: 0,
+		access: "edit",
 		backgroundCommands: false,
 	});
-	expect(rootAllowance(PURE_PI_CEILING)).toMatchObject({ spawnDepth: 0, access: "edit" });
+	expect(rootAllowance(CEILING)).toMatchObject({ spawnDepth: 2, backgroundCommands: true });
+});
+
+test("refusals name the real source of a spawn or background limit", () => {
+	const settings = rootAllowance({ access: "edit", depth: 2, backgroundCommands: false });
+	const preset = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
+	expect(refusal(resolveProfile(preset, { spawnDepth: 2 }, settings))).toContain(
+		"spawn_depth 2 exceeds this agent's allowance (1, set by the user's settings)",
+	);
+	expect(refusal(resolveProfile(preset, { backgroundCommands: true }, settings))).toContain(
+		"(false, set by the user's settings)",
+	);
+	const quietParent = childAllowance(
+		profile({ spawn: { depth: 1, agents: ["scout"] }, backgroundCommands: false }),
+		{ ...CEILING, depth: 4 },
+		1,
+	);
+	expect(refusal(resolveProfile(preset, { spawnDepth: 1 }, quietParent))).toContain(
+		"(0, set by your parent)",
+	);
+	expect(refusal(resolveProfile(preset, { backgroundCommands: true }, quietParent))).toContain(
+		"(false, set by your parent)",
+	);
 });
 
 test("preset defaults above the allowance are clamped silently", () => {
@@ -183,9 +200,12 @@ test("call values above the allowance are refused with a do-not-retry message na
 
 test("read-only subagents never get background commands, which would run unguarded shell", () => {
 	const allowance = rootAllowance(CEILING);
-	const scout = effective(
-		resolveProfile(definitionProfile(builtin("scout")), { backgroundCommands: true }, allowance),
-	);
+	expect(
+		refusal(
+			resolveProfile(definitionProfile(builtin("scout")), { backgroundCommands: true }, allowance),
+		),
+	).toContain('background_commands true needs access "edit"');
+	const scout = effective(resolveProfile(definitionProfile(builtin("scout")), {}, allowance));
 	expect(scout.backgroundCommands).toBe(false);
 	const worker = effective(
 		resolveProfile(definitionProfile(builtin("worker")), { access: "read-only" }, allowance),

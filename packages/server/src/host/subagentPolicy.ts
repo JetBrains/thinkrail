@@ -7,8 +7,10 @@ import {
 	isSubagentMaxConcurrent,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	SUBAGENT_MAX_CONCURRENT,
 	type SubagentCeiling,
+	type SubagentCeilingOverride,
 	type Workspace,
 } from "@thinkrail/contracts";
 
@@ -37,6 +39,7 @@ type CeilingSettings = Pick<
 	| "subagentMaxDepth"
 	| "subagentBackgroundCommands"
 	| "subagentTreeTurns"
+	| "subagentTreeTurnsMax"
 	| "subagentTreeCostUsd"
 >;
 
@@ -49,10 +52,20 @@ export function resolveSubagentCeiling(
 	workspace: Pick<Workspace, "subagentCeilingOverride"> | undefined,
 ): SubagentCeiling {
 	const override = workspace?.subagentCeilingOverride ?? {};
-	const field = <K extends keyof SubagentCeiling>(key: K, global: SubagentCeiling[K]) =>
-		isSubagentCeilingValue(key, override[key]) ? override[key] : global;
+	const field = <K extends keyof SubagentCeilingOverride>(
+		key: K,
+		global: Exclude<SubagentCeilingOverride[K], undefined>,
+	) => {
+		const value = override[key];
+		return isSubagentCeilingValue(key, value) ? value : global;
+	};
 	const offWhenFalse = (value: number | false | null | undefined) =>
 		value === false ? null : (value ?? null);
+	const treeTurns = offWhenFalse(
+		isSubagentCeilingValue("treeTurns", override.treeTurns)
+			? override.treeTurns
+			: valid(config.subagentTreeTurns, isSubagentTreeTurns, DEFAULT_CONFIG.subagentTreeTurns),
+	);
 	return {
 		access: field(
 			"access",
@@ -68,10 +81,14 @@ export function resolveSubagentCeiling(
 				? config.subagentBackgroundCommands
 				: DEFAULT_CONFIG.subagentBackgroundCommands,
 		),
-		treeTurns: offWhenFalse(
-			isSubagentCeilingValue("treeTurns", override.treeTurns)
-				? override.treeTurns
-				: valid(config.subagentTreeTurns, isSubagentTreeTurns, DEFAULT_CONFIG.subagentTreeTurns),
+		treeTurns,
+		treeTurnsMax: Math.max(
+			valid(
+				config.subagentTreeTurnsMax,
+				isSubagentTreeTurnsMax,
+				DEFAULT_CONFIG.subagentTreeTurnsMax,
+			),
+			treeTurns ?? 0,
 		),
 		treeCostUsd: offWhenFalse(
 			isSubagentCeilingValue("treeCostUsd", override.treeCostUsd)

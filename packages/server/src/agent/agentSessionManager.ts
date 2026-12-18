@@ -931,7 +931,7 @@ export function setSubagentEnabledResolver(resolver: ((name: string) => boolean)
 	subagentEnabledResolver = resolver ?? enabledByDefault;
 }
 
-function subagentEnabled(name: string): boolean {
+export function subagentEnabled(name: string): boolean {
 	try {
 		return subagentEnabledResolver(name);
 	} catch {
@@ -939,7 +939,7 @@ function subagentEnabled(name: string): boolean {
 	}
 }
 
-function subagentsEnabled(workspaceId: string): boolean {
+export function subagentsEnabled(workspaceId: string): boolean {
 	try {
 		return subagentsEnabledResolver(workspaceId);
 	} catch {

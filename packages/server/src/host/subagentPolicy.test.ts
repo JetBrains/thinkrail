@@ -32,6 +32,7 @@ test("the ceiling follows global settings and falls back to defaults for invalid
 		maxDepth: 2,
 		backgroundCommands: true,
 		treeTurns: 200,
+		treeTurnsMax: 600,
 		treeCostUsd: null,
 	});
 	expect(
@@ -50,6 +51,7 @@ test("the ceiling follows global settings and falls back to defaults for invalid
 		maxDepth: 2,
 		backgroundCommands: true,
 		treeTurns: null,
+		treeTurnsMax: 600,
 		treeCostUsd: 3,
 	});
 });
@@ -71,6 +73,7 @@ test("valid workspace override fields win over global, may raise it, and false t
 		maxDepth: 4,
 		backgroundCommands: false,
 		treeTurns: null,
+		treeTurnsMax: 600,
 		treeCostUsd: 12,
 	});
 	const invalid = JSON.parse('{"access":"isolated","maxDepth":0,"treeTurns":null}');
@@ -78,5 +81,19 @@ test("valid workspace override fields win over global, may raise it, and false t
 		access: "read-only",
 		maxDepth: 1,
 		treeTurns: 200,
+	});
+});
+
+test("the tree budget's maximum is global and never below a workspace's raised budget", () => {
+	const global = { ...DEFAULT_CONFIG, subagentTreeTurns: 100, subagentTreeTurnsMax: 300 };
+	expect(resolveSubagentCeiling(global, undefined)).toMatchObject({
+		treeTurns: 100,
+		treeTurnsMax: 300,
+	});
+	expect(
+		resolveSubagentCeiling(global, { subagentCeilingOverride: { treeTurns: 900 } }),
+	).toMatchObject({ treeTurns: 900, treeTurnsMax: 900 });
+	expect(resolveSubagentCeiling({ ...global, subagentTreeTurnsMax: 0 }, undefined)).toMatchObject({
+		treeTurnsMax: 600,
 	});
 });

@@ -1,8 +1,10 @@
-import type { SubagentAccess, SubagentOverride } from "@thinkrail/contracts";
+import type { SubagentAccess, SubagentCeilingPatch, SubagentOverride } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { selectActiveWorkspace, toast, useAppStore } from "@/store";
+import { useShallow } from "zustand/react/shallow";
+import { selectActiveWorkspace, toast, useAppStore, workspaceName } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { AvailableAgents } from "./AvailableAgents";
+import { SubagentLimitRows, SubagentWorkspaceLimitRows } from "./SubagentLimitSettings";
 import { SubagentSettings } from "./SubagentSettings";
 import { saveSettings } from "./saveSettings";
 import { useConfigReset } from "./settingDefaults";
@@ -17,6 +19,30 @@ export function SubagentsSettings() {
 	const enabledReset = useConfigReset("subagentsEnabled", "settings.chat.globalSubagentsFailed");
 	const limitReset = useConfigReset("subagentMaxConcurrent", "settings.chat.subagentLimitFailed");
 	const accessReset = useConfigReset("subagentAccess", "settings.subagents.accessFailed");
+	const limits = useAppStore(
+		useShallow((state) => ({
+			subagentMaxDepth: state.subagentMaxDepth,
+			subagentBackgroundCommands: state.subagentBackgroundCommands,
+			subagentTreeTurns: state.subagentTreeTurns,
+			subagentTreeTurnsMax: state.subagentTreeTurnsMax,
+			subagentTreeCostUsd: state.subagentTreeCostUsd,
+			subagentHostMaxConcurrent: state.subagentHostMaxConcurrent,
+		})),
+	);
+	const limitResets = {
+		subagentMaxDepth: useConfigReset("subagentMaxDepth", "settings.subagents.limitsFailed"),
+		subagentBackgroundCommands: useConfigReset(
+			"subagentBackgroundCommands",
+			"settings.subagents.limitsFailed",
+		),
+		subagentTreeTurns: useConfigReset("subagentTreeTurns", "settings.subagents.limitsFailed"),
+		subagentTreeTurnsMax: useConfigReset("subagentTreeTurnsMax", "settings.subagents.limitsFailed"),
+		subagentTreeCostUsd: useConfigReset("subagentTreeCostUsd", "settings.subagents.limitsFailed"),
+		subagentHostMaxConcurrent: useConfigReset(
+			"subagentHostMaxConcurrent",
+			"settings.subagents.limitsFailed",
+		),
+	};
 
 	const setWorkspaceSubagents = (override: SubagentOverride | null) => {
 		if (!activeWorkspace) return;
@@ -48,6 +74,19 @@ export function SubagentsSettings() {
 			);
 	};
 
+	const setWorkspaceCeiling = (patch: SubagentCeilingPatch) => {
+		if (!activeWorkspace) return;
+		getTransport()
+			.request("workspace.setSubagentCeiling", { id: activeWorkspace.id, patch })
+			.catch((err: unknown) =>
+				toast.error(errorText(err), t("settings.subagents.workspaceCeilingFailed")),
+			);
+	};
+
+	const enabledOverride = activeWorkspace?.subagentsOverride;
+	const workspaceEnabled =
+		enabledOverride === undefined ? subagentsEnabled : enabledOverride === "on";
+
 	return (
 		<SubagentSettings
 			protocolVersion={protocolVersion}
@@ -70,6 +109,24 @@ export function SubagentsSettings() {
 				void saveSettings({ subagentAccess: access }, t("settings.subagents.accessFailed"))
 			}
 			onWorkspaceAccessChange={setWorkspaceSubagentAccess}
+			limitRows={
+				<SubagentLimitRows
+					limits={limits}
+					resets={limitResets}
+					onChange={(patch) => saveSettings(patch, t("settings.subagents.limitsFailed"))}
+				/>
+			}
+			workspaceLimitRows={
+				activeWorkspace ? (
+					<SubagentWorkspaceLimitRows
+						limits={limits}
+						override={activeWorkspace.subagentCeilingOverride}
+						workspaceName={workspaceName(t, activeWorkspace)}
+						enabled={workspaceEnabled}
+						onChange={setWorkspaceCeiling}
+					/>
+				) : null
+			}
 			roster={<AvailableAgents />}
 		/>
 	);

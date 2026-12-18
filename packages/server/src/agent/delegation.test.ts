@@ -1487,6 +1487,7 @@ test("the host ceiling reaches every spawn: refusals, clamped presets and the re
 		maxDepth: 3,
 		backgroundCommands: true,
 		treeTurns: 200,
+		treeTurnsMax: 600,
 		treeCostUsd: null,
 	}));
 	const created = await createSession({
@@ -1514,8 +1515,9 @@ test("the host ceiling reaches every spawn: refusals, clamped presets and the re
 		const child = delegationServiceFor("ws-ceiling").childrenOf(created.sessionId)[0];
 		expect(child?.record.info.profile).toMatchObject({
 			access: "read-only",
-			spawn: { depth: 0 },
+			spawn: { depth: 1 },
 			backgroundCommands: false,
+			depth: 1,
 		});
 		const childMessages = child
 			? readChildTranscript("ws-ceiling", created.sessionId, child.sessionId).messages

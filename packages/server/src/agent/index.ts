@@ -30,6 +30,7 @@ export {
 	runReviewSubagent,
 	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
+	setSubagentHostMaxConcurrent,
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {

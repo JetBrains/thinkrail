@@ -500,6 +500,8 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 			spawn: { depth: 0, agents: "all" },
 			backgroundCommands: false,
 			budget: {},
+			depth: 1,
+			ledgerId: expect.any(String),
 		},
 	});
 	expect(Object.isFrozen(children[0]?.record.info.profile)).toBe(true);
@@ -2071,7 +2073,12 @@ function storedChildMessages(child: { record: { sessionFile: string } }) {
 }
 
 test("the description keeps a cache-stable prefix and ends with the live allowance line", async () => {
-	let ceiling: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
+	let ceiling: Ceiling = {
+		access: "edit",
+		depth: 3,
+		backgroundCommands: true,
+		tree: { turns: 200, turnsMax: 600, costUsd: 5 },
+	};
 	const session = await makeSession(
 		undefined,
 		service,
@@ -2080,7 +2087,7 @@ test("the description keeps a cache-stable prefix and ends with the live allowan
 	try {
 		const first = session.getToolDefinition("Agent")?.description ?? "";
 		expect(first.split("\n").at(-1)).toBe(
-			"Your allowance for a subagent: access up to edit; relation worker or fork; spawn_depth up to 0; spawn_agents any; background_commands off; max_turns no limit; max_minutes no limit.",
+			"Your allowance for a subagent: access up to edit; relation worker or fork; spawn_depth up to 2; spawn_agents any; background_commands allowed; max_turns no limit; max_minutes no limit; subagent budget per request 200 turns (tree_budget_turns up to 600), $5 cost cap.",
 		);
 		expect(first).toContain(
 			'"scout" (builtin): Fast, read-only codebase recon: finds where things live and returns compressed, actionable context (paths, symbols, call sites). [model: parent unless set; access: read-only; spawns: none; background commands: off; tools: read, grep, find, ls, spec_search, spec_grep, spec_get, spec_graph, web_search, fetch_content]',
@@ -2103,13 +2110,13 @@ test("the description keeps a cache-stable prefix and ends with the live allowan
 	}
 });
 
-test("a call above the allowance is refused before any child exists, and nesting stays clamped", async () => {
+test("a call above the allowance is refused before any child exists", async () => {
 	const session = await makeSession(
 		undefined,
 		service,
 		createSubagentsExtension({
 			service,
-			ceiling: () => ({ access: "read-only", depth: 4, backgroundCommands: true }),
+			ceiling: () => ({ access: "read-only", depth: 1, backgroundCommands: false }),
 		}),
 	);
 	try {
@@ -2130,7 +2137,7 @@ test("a call above the allowance is refused before any child exists, and nesting
 			"spawn_depth 1 exceeds this agent's allowance (0, set by the user's settings)",
 		);
 		expect(await refused({ background_commands: true })).toContain(
-			"background_commands true exceeds",
+			"background_commands true exceeds this agent's allowance (false, set by the user's settings)",
 		);
 		expect(await refused({ relation: "peer" })).toContain(
 			'relation "peer" is not available in this version',
@@ -2164,9 +2171,11 @@ test("the old call shape runs a preset clamped to the ceiling, recorded frozen o
 			relation: "worker",
 			access: "read-only",
 			ask: "parent",
-			spawn: { depth: 0, agents: "all" },
+			spawn: { depth: 1, agents: "all" },
 			backgroundCommands: false,
 			budget: {},
+			depth: 1,
+			ledgerId: expect.any(String),
 		});
 	} finally {
 		await service.disposeChildrenOf(session.sessionId);

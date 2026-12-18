@@ -1478,8 +1478,8 @@ a project picker, the prompt hero, and the reused
   `SUBAGENT_SETTINGS_PROTOCOL_VERSION`, so an independently shipped client never offers unsupported
   mutations against an older host) composes the props-driven `SubagentSettings`: the global settings and
   this workspace's override on one page (user, 2026-11-17). A **Global** group holds **Allow subagents**
-  (switch, Reset to on) and, from `SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`, **Per chat at once**
-  (`SettingsNumberField`, 1–16, Reset to 4), both reset from `DEFAULT_CONFIG` through `useConfigReset`. With
+  (switch, Reset to on) and, from `SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`, **Per chat or subagent at once**
+  (`SettingsNumberField`, 1–16, Reset to 4 — the per-node fan-out), both reset from `DEFAULT_CONFIG` through `useConfigReset`. With
   an active workspace a **Workspace override** group follows, with the *This workspace* scope tag and the
   workspace named in its description: **Subagents in this workspace** is a cheap `SettingsChoice` (Use
   global / On / Off — while it follows global, the row's description states the global value) writing
@@ -1498,9 +1498,21 @@ a project picker, the prompt hero, and the reused
   `{ access }` or `{ access: null }`; while it follows, the description names the global value, and an
   override says it applies even when it allows more, since a workspace may raise the ceiling). It is
   Changed while set, Resets to global, and is disabled while the workspace's subagents are off, like the
-  limit. The other ceiling settings (depth, background commands, budgets, host cap) get their rows with
-  nesting. Global mutations converge through `settings.changed`, workspace ones through
-  `workspace.updated`; none is optimistic.
+  limit. From `SUBAGENT_NESTING_PROTOCOL_VERSION` (`SubagentLimitSettings.tsx`, passed in as
+  `SubagentSettings`' gated `limitRows` / `workspaceLimitRows`) the Global group continues with **Depth**
+  (number 1–4, levels), **Background commands** (switch), **Budget per request** (turns 1–10000; empty =
+  off, placeholder Off), **Budget maximum** (turns the chat may raise it to), **Cost cap per request**
+  (dollars 0.01–10000 with two decimals; empty = no cap) and **At once across all chats** (1–64, global
+  only — no workspace row), each Reset to its `DEFAULT_CONFIG` value through `useConfigReset`. The workspace
+  group continues with overrides of the fields `Workspace.subagentCeilingOverride` holds, all through
+  `workspace.setSubagentCeiling`: **Subagent depth in this workspace** (number, empty follows global,
+  placeholder = the global depth), **Background commands for subagents in this workspace** (Use global / On
+  / Off), **Subagent budget per request in this workspace** (Use global / Off / Custom — Custom writes the
+  global budget, or 200 when it is off, and shows a turns field) and **Subagent cost cap per request in this
+  workspace** (Use global / No cap / Custom with a dollar field). While following, each names the global
+  value; an override says it applies even when it allows more. Each is Changed while set, Resets to global
+  (`null`) and is disabled while the workspace's subagents are off. Global mutations converge through
+  `settings.changed`, workspace ones through `workspace.updated`; none is optimistic.
   From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
   `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
   group action): one row per definition `subagent.list` returns for the active repository workspace — name,

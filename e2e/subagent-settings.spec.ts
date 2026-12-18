@@ -37,8 +37,38 @@ function controls(page: Page) {
 		accessReadOnly: page.getByTestId("subagents-workspace-access-read-only"),
 		accessEdit: page.getByTestId("subagents-workspace-access-edit"),
 		resetAccess: page.getByTestId("settings-reset-subagents-workspace-access"),
+		depth: page.getByTestId("subagents-depth-global-input"),
+		background: page.getByTestId("subagents-background-global-toggle"),
+		treeTurns: page.getByTestId("subagents-tree-turns-global-input"),
+		treeTurnsMax: page.getByTestId("subagents-tree-turns-max-input"),
+		treeCost: page.getByTestId("subagents-tree-cost-global-input"),
+		hostLimit: page.getByTestId("subagents-host-limit-input"),
+		workspaceDepth: page.getByTestId("subagents-workspace-depth-input"),
+		workspaceDepthRow: page.getByTestId("subagents-workspace-depth-row"),
+		workspaceBackgroundOff: page.getByTestId("subagents-workspace-background-off"),
+		workspaceBackgroundRow: page.getByTestId("subagents-workspace-background-row"),
+		workspaceTurnsRow: page.getByTestId("subagents-workspace-tree-turns-row"),
+		workspaceTurnsCustom: page.getByTestId("subagents-workspace-tree-turns-custom"),
+		workspaceTurnsOff: page.getByTestId("subagents-workspace-tree-turns-off"),
+		workspaceTurns: page.getByTestId("subagents-workspace-tree-turns-input"),
+		workspaceCostRow: page.getByTestId("subagents-workspace-tree-cost-row"),
+		workspaceCostCustom: page.getByTestId("subagents-workspace-tree-cost-custom"),
+		workspaceCost: page.getByTestId("subagents-workspace-tree-cost-input"),
 	};
 }
+
+const LIMIT_RESETS = [
+	"settings-reset-subagents-workspace-depth",
+	"settings-reset-subagents-workspace-background",
+	"settings-reset-subagents-workspace-tree-turns",
+	"settings-reset-subagents-workspace-tree-cost",
+	"settings-reset-subagents-depth",
+	"settings-reset-subagents-background",
+	"settings-reset-subagents-tree-turns",
+	"settings-reset-subagents-tree-turns-max",
+	"settings-reset-subagents-tree-cost",
+	"settings-reset-subagents-host-limit",
+];
 
 async function restoreSubagentBaseline(page: Page): Promise<void> {
 	if (page.isClosed()) return;
@@ -54,6 +84,7 @@ async function restoreSubagentBaseline(page: Page): Promise<void> {
 		current.resetLimit,
 		current.resetAccess,
 		current.resetGlobalAccess,
+		...LIMIT_RESETS.map((id) => page.getByTestId(id)),
 	]) {
 		if ((await reset.count()) > 0) {
 			await reset.click();
@@ -435,6 +466,119 @@ test("global and workspace subagent access persist, override upward, and converg
 			await expect(current.accessGlobal).toHaveAttribute("aria-selected", "true");
 			await expect(current.globalEdit).toHaveAttribute("aria-selected", "true");
 			await expect(current.accessRow).not.toHaveAttribute("data-changed");
+		}
+	} finally {
+		await restoreSubagentBaseline(page).catch(() => {});
+		await peer?.close();
+	}
+});
+
+test("depth, background commands, budgets and the host cap persist, override per workspace and converge", async ({
+	page,
+	context,
+}) => {
+	let peer: Page | undefined;
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await restoreSubagentBaseline(page);
+		peer = await context.newPage();
+		await peer.goto(page.url());
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await openSubagentSettings(peer);
+		const source = controls(page);
+		const observer = controls(peer);
+
+		await expect(source.depth).toHaveValue("2");
+		await expect(source.background).toHaveAttribute("data-active", "true");
+		await expect(source.treeTurns).toHaveValue("200");
+		await expect(source.treeTurnsMax).toHaveValue("600");
+		await expect(source.treeCost).toHaveValue("");
+		await expect(source.treeCost).toHaveAttribute("placeholder", "No cap");
+		await expect(source.hostLimit).toHaveValue("16");
+		await expect(page.getByTestId("subagents-global")).toContainText(
+			"Per chat or subagent at once",
+		);
+
+		await source.depth.fill("5");
+		await expect(source.depth).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText("Use 1–4")).toBeVisible();
+		await source.depth.fill("3");
+		await source.depth.press("Enter");
+		await source.background.click();
+		await source.treeTurns.selectText();
+		await source.treeTurns.press("Backspace");
+		await source.treeTurns.press("Enter");
+		await source.treeTurnsMax.fill("900");
+		await source.treeTurnsMax.press("Enter");
+		await source.treeCost.fill("2.5");
+		await source.treeCost.press("Enter");
+		await source.hostLimit.fill("8");
+		await source.hostLimit.press("Enter");
+		for (const current of [source, observer]) {
+			await expect(current.depth).toHaveValue("3");
+			await expect(current.background).toHaveAttribute("data-active", "false");
+			await expect(current.treeTurns).toHaveValue("");
+			await expect(current.treeTurns).toHaveAttribute("placeholder", "Off");
+			await expect(current.treeTurnsMax).toHaveValue("900");
+			await expect(current.treeCost).toHaveValue("2.5");
+			await expect(current.hostLimit).toHaveValue("8");
+			await expect(current.workspaceDepth).toHaveAttribute("placeholder", "3");
+			await expect(current.workspaceTurnsRow).toContainText("now Off");
+			await expect(current.workspaceCostRow).toContainText("now $2.5");
+		}
+
+		await source.workspaceDepth.fill("4");
+		await source.workspaceDepth.press("Enter");
+		await source.workspaceBackgroundOff.click();
+		await source.workspaceTurnsCustom.click();
+		await expect(source.workspaceTurns).toHaveValue("200");
+		await source.workspaceTurns.fill("1200");
+		await source.workspaceTurns.press("Enter");
+		await source.workspaceCostCustom.click();
+		await expect(source.workspaceCost).toHaveValue("2.5");
+		await source.workspaceCost.fill("12");
+		await source.workspaceCost.press("Enter");
+		for (const current of [source, observer]) {
+			await expect(current.workspaceDepth).toHaveValue("4");
+			await expect(current.workspaceDepthRow).toHaveAttribute("data-changed", "true");
+			await expect(current.workspaceBackgroundOff).toHaveAttribute("aria-selected", "true");
+			await expect(current.workspaceTurns).toHaveValue("1200");
+			await expect(current.workspaceTurnsRow).toHaveAttribute("data-changed", "true");
+			await expect(current.workspaceCost).toHaveValue("12");
+			await expect(current.workspaceCostRow).toContainText("even when it allows more");
+		}
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.depth).toHaveValue("3");
+		await expect(source.hostLimit).toHaveValue("8");
+		await expect(source.workspaceTurns).toHaveValue("1200");
+
+		await source.workspaceTurnsOff.click();
+		await expect(observer.workspaceTurns).toHaveCount(0);
+		await expect(observer.workspaceTurnsOff).toHaveAttribute("aria-selected", "true");
+
+		await source.off.click();
+		await expect(source.workspaceDepth).toBeDisabled();
+		await expect(source.workspaceBackgroundOff).toBeDisabled();
+		await source.resetOverride.click();
+		await expect(source.workspaceDepth).toBeEnabled();
+
+		for (const id of LIMIT_RESETS) await page.getByTestId(id).click();
+		for (const current of [source, observer]) {
+			await expect(current.depth).toHaveValue("2");
+			await expect(current.background).toHaveAttribute("data-active", "true");
+			await expect(current.treeTurns).toHaveValue("200");
+			await expect(current.treeTurnsMax).toHaveValue("600");
+			await expect(current.treeCost).toHaveValue("");
+			await expect(current.hostLimit).toHaveValue("16");
+			await expect(current.workspaceDepth).toHaveValue("");
+			await expect(current.workspaceBackgroundRow).not.toHaveAttribute("data-changed");
+			await expect(current.workspaceTurnsRow).not.toHaveAttribute("data-changed");
+			await expect(current.workspaceCostRow).not.toHaveAttribute("data-changed");
 		}
 	} finally {
 		await restoreSubagentBaseline(page).catch(() => {});

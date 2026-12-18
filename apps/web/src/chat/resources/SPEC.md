@@ -340,10 +340,14 @@ supported-to-known-unsupported welcome retires the roster and the Stop-all confi
 reconnect with unknown protocol support keeps the roster as stale instead of misclassifying the host.
 Use token-only styling; a status icon without visible text (list rows) carries its word in the accessible name.
 
-The subagent list includes this chat's direct foreground and background children. A summary says
-`detached` for a background run (the child's `info`, never guessed from queued/running). This version has no
-recursive tree, workspace/global scope, restart/steer actions, artifacts, needs-you state (children run
-headless), or arbitrary shell-process discovery. Ordinary workspace terminal tabs do not appear.
+The subagent list includes every foreground and background subagent of this chat's delegation tree, and
+the command list the commands its subagents started. From v150 a nested subagent's summary carries
+`spawnedBy` and `depth` and a subagent's command `ownerSessionId` ([[module-contracts]] Chat Resources);
+until the delegation-tree view lands they show as one flat list, and Stop, output and the transcript work
+on any row. A summary says `detached` for a background run (the child's `info`, never guessed from
+queued/running). This version has no tree layout, workspace/global scope, restart/steer actions,
+artifacts, needs-you state (children cannot ask yet), or arbitrary shell-process discovery. Ordinary
+workspace terminal tabs do not appear.
 
 ## Verification obligations
 

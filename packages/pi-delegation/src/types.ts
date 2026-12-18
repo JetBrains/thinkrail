@@ -84,6 +84,10 @@ export interface SpawnRecord {
 	readonly visibility: "hidden" | "listed";
 	readonly createdAt: string;
 	readonly sessionFile: string;
+	/** 1 = a child of a session this service does not own; a grandchild is 2. */
+	readonly depth: number;
+	/** The session at the top of this child's lineage (its own parent at depth 1). */
+	readonly rootSessionId: string;
 }
 
 export interface RunSnapshot {
@@ -117,17 +121,18 @@ export interface DelegationRunDetails {
 	abortReason?: string;
 }
 
+export interface LineageIds {
+	sessionId: string;
+	parentSessionId: string;
+	rootSessionId: string;
+}
+
 export type LifecycleEvent =
 	| { type: "child-created"; record: SpawnRecord }
-	| { type: "run-queued" | "run-started"; sessionId: string; parentSessionId: string }
-	| {
-			type: "run-progress";
-			sessionId: string;
-			parentSessionId: string;
-			details: DelegationRunDetails;
-	  }
-	| { type: "run-terminal"; sessionId: string; parentSessionId: string; outcome: RunOutcome }
-	| { type: "child-disposed"; sessionId: string; parentSessionId: string };
+	| ({ type: "run-queued" | "run-started" } & LineageIds)
+	| ({ type: "run-progress"; details: DelegationRunDetails } & LineageIds)
+	| ({ type: "run-terminal"; outcome: RunOutcome } & LineageIds)
+	| ({ type: "child-disposed" } & LineageIds);
 
 export type DelegationErrorCode =
 	| "not-implemented"
@@ -164,7 +169,7 @@ export interface ChildHandle {
 	runQueued(task: string, opts?: RunOptions): Promise<RunOutcome>;
 	runNow(task: string, opts?: RunOptions): Promise<RunOutcome>;
 	steer(text: string): Promise<void>;
-	/** Installs cancellation synchronously; the promise may await active-run settlement. */
+	/** Cancels this child's descendants first, then its own run, synchronously; the promise may await settlement. */
 	abort(reason?: string): Promise<void>;
 	dispose(): Promise<void>;
 	onEvent(l: (e: LifecycleEvent) => void): () => void;
@@ -195,6 +200,43 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 		providerExtensionPaths?: (provider: string) => readonly string[];
 	};
 
+/** What a host-supplied service needs to act like the child's own session, read at call time. */
+export interface ChildView {
+	cwd: string;
+	sessionFile?: string | undefined;
+	model?: { provider: string; id: string } | undefined;
+	thinkingLevel?: ThinkingLevel | undefined;
+	shellPath?: string | undefined;
+	commandPrefix?: string | undefined;
+}
+
+export interface ChildAttachmentContext {
+	readonly sessionId: string;
+	readonly parentSessionId: string;
+	readonly rootSessionId: string;
+	readonly depth: number;
+	readonly info: Readonly<ChildInfo>;
+	/** Undefined until the child session is built. */
+	view(): ChildView | undefined;
+	/** The child's current run signal; undefined while it has no run. */
+	runSignal(): AbortSignal | undefined;
+}
+
+/** Host extensions for one child: loaded after the curated set, closed after its descendants, before disposal. */
+export interface ChildAttachment {
+	factories: InlineExtension[];
+	close?(): void | Promise<void>;
+}
+
+/** Host-wide run slots shared by services: depth 1 waits FIFO, deeper runs start only on a free slot. */
+export interface RunLimiter {
+	readonly slots: number;
+	readonly running: number;
+	resize(slots: number): void;
+	acquire(): Promise<() => void>;
+	tryAcquire(): (() => void) | undefined;
+}
+
 export interface DelegationBindings {
 	resolveParent?: (sessionId: string) => ParentContext | undefined;
 	delegationRoot?: string;
@@ -208,6 +250,8 @@ export interface DelegationBindings {
 	buildChildSettings?: (cwd: string, projectTrusted: boolean) => SettingsManager;
 	/** Optional host model-admission predicate; defaults to allowing every runtime model. */
 	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
+	attachChild?: (ctx: ChildAttachmentContext) => readonly ChildAttachment[];
+	runLimiter?: RunLimiter;
 }
 
 export type HistoryCaptureSource =
@@ -245,7 +289,10 @@ export interface ResourceDelegationOptions {
 	childExtensionFactories?: InlineExtension[];
 }
 
-export type ResourceSpawnRecord = Omit<SpawnRecord, "parentSessionId"> & {
+export type ResourceSpawnRecord = Omit<
+	SpawnRecord,
+	"parentSessionId" | "depth" | "rootSessionId"
+> & {
 	readonly resourceId: string;
 };
 export type ResourceChildBirth = Readonly<Omit<ResourceSpawnRecord, "sessionFile">>;

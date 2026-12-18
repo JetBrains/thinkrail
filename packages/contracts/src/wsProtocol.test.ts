@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	type BackgroundCommandSummary,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	isProjectsFolder,
@@ -12,6 +13,7 @@ import {
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
+	type SubagentResourceSummary,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
 import {
@@ -110,6 +112,7 @@ import {
 	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -1015,4 +1018,29 @@ test("subagent capabilities and the workspace ceiling are pinned to v149", () =>
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
 	expect(SUBAGENT_CAPABILITIES_PROTOCOL_VERSION).toBe(149);
 	expect(WS_METHODS.workspaceSetSubagentCeiling).toBe("workspace.setSubagentCeiling");
+});
+
+test("subagent nesting fields on Chat Resources summaries are pinned to v150", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(150);
+	expect(SUBAGENT_NESTING_PROTOCOL_VERSION).toBe(150);
+	const nested: SubagentResourceSummary = {
+		childSessionId: "grandchild",
+		parentSessionId: "chat",
+		task: "Dig.",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		spawnedBy: "child",
+		depth: 2,
+	};
+	const command: BackgroundCommandSummary = {
+		id: "cmd",
+		sessionId: "chat",
+		ownerSessionId: "child",
+		name: "dev",
+		command: "bun dev",
+		status: "running",
+		startedAt: 1,
+	};
+	expect(nested.parentSessionId).toBe("chat");
+	expect(command.sessionId).toBe("chat");
 });

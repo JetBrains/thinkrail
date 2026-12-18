@@ -1,4 +1,5 @@
 import type { AgentDefinition } from "./definitions";
+import type { TreeBudget } from "./ledger";
 
 export type Relation = "worker" | "fork";
 export type Access = "read-only" | "edit";
@@ -21,7 +22,14 @@ export interface Ceiling {
 	ask?: Ask;
 	turns?: number;
 	minutes?: number;
+	tree?: TreeBudget;
 }
+
+/** A child's frozen profile: its effective capabilities plus where it sits and which budget it spends. */
+export type NodeProfile = CapabilityProfile & {
+	readonly depth: number;
+	readonly ledgerId?: string;
+};
 
 export type AllowanceField =
 	| "relation"
@@ -200,10 +208,6 @@ export function childAllowance(
 	return allowanceFor(profile, ceiling, depth);
 }
 
-export function withoutNesting(ceiling: Ceiling): Ceiling {
-	return { ...ceiling, depth: Math.min(ceiling.depth, 1), backgroundCommands: false };
-}
-
 export function clampToAllowance(
 	preset: CapabilityProfile,
 	allowance: Allowance,
@@ -311,6 +315,11 @@ export function resolveProfile(
 	if (request.backgroundCommands !== undefined) {
 		if (request.backgroundCommands && !allowance.backgroundCommands)
 			return { refusal: refusal("background_commands", "true", "false", allowance) };
+		if (request.backgroundCommands && access !== "edit")
+			return {
+				refusal:
+					'Refused: background_commands true needs access "edit"; a read-only subagent cannot run background commands. Do not retry with both; drop background_commands or use access "edit".',
+			};
 		backgroundCommands = request.backgroundCommands;
 	}
 	let turns = base.budget.turns;
@@ -354,7 +363,16 @@ export function resolveProfile(
 	};
 }
 
-export function describeAllowance(allowance: Allowance): string {
+function describeTree(tree: TreeBudget | undefined): string {
+	const turns =
+		tree?.turns === undefined
+			? "no turn limit"
+			: `${tree.turns} turns${tree.turnsMax !== undefined && tree.turnsMax > tree.turns ? ` (tree_budget_turns up to ${tree.turnsMax})` : ""}`;
+	const cost = tree?.costUsd === undefined ? "" : `, $${tree.costUsd} cost cap`;
+	return `subagent budget per request ${turns}${cost}`;
+}
+
+export function describeAllowance(allowance: Allowance, tree?: TreeBudget | false): string {
 	return [
 		`access up to ${allowance.access}`,
 		`relation ${allowance.relations.join(" or ")}`,
@@ -363,7 +381,34 @@ export function describeAllowance(allowance: Allowance): string {
 		`background_commands ${allowance.backgroundCommands ? "allowed" : "off"}`,
 		`max_turns ${allowance.turns === undefined ? "no limit" : `up to ${allowance.turns}`}`,
 		`max_minutes ${allowance.minutes === undefined ? "no limit" : `up to ${allowance.minutes}`}`,
+		...(tree === false ? [] : [describeTree(tree)]),
 	].join("; ");
+}
+
+/** Why a child started under an earlier allowance may not run again under the current one. */
+export function resumeRefusal(
+	profile: CapabilityProfile,
+	allowance: Allowance,
+): string | undefined {
+	const above = (field: AllowanceField, value: string, allowed: string) => {
+		const setBy = allowance.setBy[field] === "parent" ? "your parent" : "the user's settings";
+		return `Refused: this subagent was started with ${field} ${value}, above this agent's allowance now (${allowed}, set by ${setBy}). Do not retry the resume; start a new subagent within the allowance or do the step yourself.`;
+	};
+	if (rank(ACCESS_LEVELS, profile.access) > rank(ACCESS_LEVELS, allowance.access))
+		return above("access", `"${profile.access}"`, allowance.access);
+	if (profile.spawn.depth > allowance.spawnDepth)
+		return above("spawn_depth", String(profile.spawn.depth), String(allowance.spawnDepth));
+	const agents = profile.spawn.agents;
+	const allowedAgents = allowance.agents;
+	if (
+		profile.spawn.depth > 0 &&
+		allowedAgents !== "all" &&
+		(agents === "all" || agents.some((name) => !allowedAgents.includes(name)))
+	)
+		return above("spawn_agents", describeAgents(agents), describeAgents(allowedAgents));
+	if (profile.backgroundCommands && !allowance.backgroundCommands)
+		return above("background_commands", "true", "false");
+	return undefined;
 }
 
 export interface DeriveToolsOptions {
@@ -402,6 +447,13 @@ export function deriveTools(
 	if (tools !== undefined)
 		tools = [...new Set([...tools.filter((name) => !withheld.includes(name)), ...granted])];
 	return { ...(tools !== undefined ? { tools } : {}), excludeTools: withheld };
+}
+
+export function isNodeProfile(value: unknown): value is NodeProfile {
+	if (!isCapabilityProfile(value)) return false;
+	const depth: unknown = Reflect.get(value, "depth");
+	const ledgerId: unknown = Reflect.get(value, "ledgerId");
+	return typeof depth === "number" && (ledgerId === undefined || typeof ledgerId === "string");
 }
 
 export function isCapabilityProfile(value: unknown): value is CapabilityProfile {

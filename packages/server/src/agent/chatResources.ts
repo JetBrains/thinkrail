@@ -27,7 +27,12 @@ import {
 } from "../resourceHistory";
 import { withSessionResources } from "./agentSessionManager";
 import { commandPortsFor } from "./commandPorts";
-import { delegationServiceFor, INTERRUPTED_ABORT_REASON, stopSessionChildren } from "./delegation";
+import {
+	childCommandServices,
+	delegationServiceFor,
+	INTERRUPTED_ABORT_REASON,
+	stopSessionChildren,
+} from "./delegation";
 import { mcpResourceSummaries } from "./mcpSessions";
 
 let publish: (payload: { workspaceId: string; sessionId: string }) => void = () => {};
@@ -51,21 +56,19 @@ function childFor(
 	if (
 		!child ||
 		child.record.scope !== workspaceId ||
-		child.record.parentSessionId !== parentSessionId
+		child.record.rootSessionId !== parentSessionId
 	)
 		throw unavailable();
 	return child;
 }
 
-function subagentSummary(
-	{ record, snapshot }: ChildHandle,
-	parentSessionId: string,
-): SubagentResourceSummary | undefined {
+function subagentSummary({ record, snapshot }: ChildHandle): SubagentResourceSummary | undefined {
 	if (!snapshot) return undefined;
 	const live = snapshot.status === "running" || snapshot.status === "queued";
 	return {
 		childSessionId: record.sessionId,
-		parentSessionId,
+		parentSessionId: record.rootSessionId,
+		...(record.depth > 1 ? { spawnedBy: record.parentSessionId, depth: record.depth } : {}),
 		...(record.info.roleName !== undefined ? { roleName: record.info.roleName.slice(0, 200) } : {}),
 		task: snapshot.task.slice(0, 2000),
 		status: snapshot.status,
@@ -82,29 +85,62 @@ function subagentSummary(
 	};
 }
 
-function ownedChildren(workspaceId: string, parentSessionId: string): ResourceRecord[] {
-	return delegationServiceFor(workspaceId)
-		.childrenOf(parentSessionId)
-		.flatMap((child): ResourceRecord[] => {
-			if (child.record.scope !== workspaceId || child.record.parentSessionId !== parentSessionId)
-				return [];
-			const summary = subagentSummary(child, parentSessionId);
-			return summary ? [{ kind: "subagent", summary }] : [];
-		});
+function treeOf(workspaceId: string, rootSessionId: string): ChildHandle[] {
+	const service = delegationServiceFor(workspaceId);
+	const tree: ChildHandle[] = [];
+	let level = [rootSessionId];
+	while (level.length > 0) {
+		const next: string[] = [];
+		for (const parent of level)
+			for (const child of service.childrenOf(parent)) {
+				if (child.record.scope !== workspaceId || child.record.rootSessionId !== rootSessionId)
+					continue;
+				tree.push(child);
+				next.push(child.sessionId);
+			}
+		level = next;
+	}
+	return tree;
 }
 
-function withoutAddresses(snapshot: BackgroundCommandSnapshot): BackgroundCommandSummary {
+function ownedChildren(workspaceId: string, parentSessionId: string): ResourceRecord[] {
+	return treeOf(workspaceId, parentSessionId).flatMap((child): ResourceRecord[] => {
+		const summary = subagentSummary(child);
+		return summary ? [{ kind: "subagent", summary }] : [];
+	});
+}
+
+function ownedSummary(
+	snapshot: BackgroundCommandSnapshot,
+	sessionId: string,
+	owner: string | undefined,
+): BackgroundCommandSummary {
 	const { addresses: _addresses, ...summary } = snapshot;
-	return summary;
+	return owner === undefined ? summary : { ...summary, sessionId, ownerSessionId: owner };
+}
+
+interface CommandOwner {
+	ownerSessionId?: string;
+	commands: BackgroundCommands;
+}
+
+function commandOwners(
+	workspaceId: string,
+	sessionId: string,
+	commands: BackgroundCommands,
+): CommandOwner[] {
+	return [{ commands }, ...childCommandServices(workspaceId, sessionId)];
 }
 
 function commandSummary(
 	workspaceId: string,
 	sessionId: string,
 	snapshot: BackgroundCommandSnapshot,
+	owner?: string,
 ): BackgroundCommandSummary {
-	const ports = commandPortsFor(workspaceId, sessionId, snapshot.id);
-	return ports ? { ...withoutAddresses(snapshot), ports } : withoutAddresses(snapshot);
+	const ports = commandPortsFor(workspaceId, owner ?? sessionId, snapshot.id);
+	const summary = ownedSummary(snapshot, sessionId, owner);
+	return ports ? { ...summary, ports } : summary;
 }
 
 function commandRecords(
@@ -112,12 +148,27 @@ function commandRecords(
 	sessionId: string,
 	commands: BackgroundCommands,
 ): ResourceRecord[] {
-	return commands.list().map(
-		(snapshot): ResourceRecord => ({
-			kind: "command",
-			summary: commandSummary(workspaceId, sessionId, snapshot),
-		}),
+	return commandOwners(workspaceId, sessionId, commands).flatMap(({ ownerSessionId, commands }) =>
+		commands.list().map(
+			(snapshot): ResourceRecord => ({
+				kind: "command",
+				summary: commandSummary(workspaceId, sessionId, snapshot, ownerSessionId),
+			}),
+		),
 	);
+}
+
+function findCommand(
+	workspaceId: string,
+	sessionId: string,
+	commands: BackgroundCommands,
+	commandId: string,
+) {
+	for (const owner of commandOwners(workspaceId, sessionId, commands)) {
+		const handle = owner.commands.find(commandId);
+		if (handle) return { handle, ownerSessionId: owner.ownerSessionId };
+	}
+	return undefined;
 }
 
 function historyOf(
@@ -168,7 +219,10 @@ export function interruptedSessionResources(
 		...subagentHistory(workspaceId, sessionId).finished,
 	].filter(
 		(record) =>
-			record.summary.interrupted && (record.kind === "command" || record.summary.detached === true),
+			record.summary.interrupted &&
+			(record.kind === "command"
+				? record.summary.ownerSessionId === undefined
+				: record.summary.detached === true && record.summary.spawnedBy === undefined),
 	);
 }
 
@@ -241,12 +295,17 @@ export function readBackgroundCommandOutput(
 	cwd: string,
 ): Promise<BackgroundCommandOutputResult> {
 	return withSessionResources(workspaceId, sessionId, cwd, (commands) => {
-		const handle = commands.find(commandId);
-		const output = handle?.output;
-		if (handle && output)
+		const found = findCommand(workspaceId, sessionId, commands, commandId);
+		const output = found?.handle.output;
+		if (found && output)
 			return {
 				available: true,
-				command: commandSummary(workspaceId, sessionId, handle.snapshot),
+				command: commandSummary(
+					workspaceId,
+					sessionId,
+					found.handle.snapshot,
+					found.ownerSessionId,
+				),
 				output,
 			};
 		const archived = commandHistory(workspaceId, sessionId, commands).finished.find(
@@ -264,7 +323,10 @@ export function archiveCommandHistory(
 	sessionId: string,
 	commands: BackgroundCommands,
 	closing: () => boolean,
+	ownerSessionId?: string,
 ): { finish: () => void } {
+	const withoutAddresses = (snapshot: BackgroundCommandSnapshot) =>
+		ownedSummary(snapshot, sessionId, ownerSessionId);
 	const scope = { workspaceId, sessionId };
 	const recorded = new Map<string, BackgroundCommandStatus>();
 	const requestedStops = new Set<string>();
@@ -324,13 +386,13 @@ export function archiveSubagentRun(
 		return;
 	const child = service.findChild(event.sessionId);
 	if (!child || child.record.scope !== workspaceId) return;
-	const summary = subagentSummary(child, event.parentSessionId);
+	const summary = subagentSummary(child);
 	if (!summary) return;
 	const terminal = event.type === "run-terminal";
 	const cutOff =
 		terminal && summary.status === "aborted" && summary.abortReason === INTERRUPTED_ABORT_REASON;
 	recordResource(
-		{ workspaceId, sessionId: event.parentSessionId },
+		{ workspaceId, sessionId: event.rootSessionId },
 		{
 			kind: "subagent",
 			summary: {
@@ -349,9 +411,9 @@ export function stopBackgroundCommand(
 	cwd: string,
 ): Promise<void> {
 	return withSessionResources(workspaceId, sessionId, cwd, (commands) => {
-		const handle = commands.find(commandId);
-		if (!handle) throw unavailable();
-		handle.stop();
+		const found = findCommand(workspaceId, sessionId, commands, commandId);
+		if (!found) throw unavailable();
+		found.handle.stop();
 	});
 }
 

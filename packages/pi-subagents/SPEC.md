@@ -37,9 +37,11 @@ choice was settled: the decision log below.
   `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
   `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
   reads `ctx.modelRegistry.getAvailable()`), and the capability options of Capabilities below:
-  `ceiling?()` (the user's live ceiling, read at every spawn and turn; absent = the pure-pi ceiling),
-  `readOnlyTools?` (the embedder's extra read-only tool names) and `readOnlyBashGuard?` (the injected
-  service's children load `createReadOnlyBashGuard`; absent or false, read-only subagents get no bash).
+  `ceiling?()` (the user's live ceiling, read at every spawn and turn, including its `tree` budget; absent =
+  the pure-pi ceiling), `readOnlyTools?` (the embedder's extra read-only tool names),
+  `readOnlyBashGuard?` (the injected service's children load `createReadOnlyBashGuard`; absent or false,
+  read-only subagents get no bash) and `node?` (`SubagentNode`: set only for the owner a child loads — its
+  session id, frozen profile, depth, ledger id and run signal; Nesting below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
   synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -50,6 +52,10 @@ choice was settled: the decision log below.
   delivery, clear pending claims and ignore future outcomes; rebinding cannot reopen it. Embedders must
   explicitly dispose the owner because Pi's `AgentSession.dispose()` emits no extension shutdown event.
   The foreground error-details stash remains runner-local.
+- `subagentsChildAttachment(options)` — `(ctx: ChildAttachmentContext) => ChildAttachment | undefined` for
+  [[module-pi-delegation]]'s `attachChild`: a child whose frozen profile has `spawn.depth > 0` gets a retained
+  owner bound as its `node`, delivering only while that child's run is live, disposed on `close`. The pure-pi
+  fallback service binds it too.
 - `isEnabled` controls tool availability and launch, independently of completion delivery. It defaults
   to enabled, removes both tools from the active set at `session_start` when false and is rechecked before
   child assembly and after asynchronous setup, immediately before `runQueued`. A late disable disposes
@@ -63,6 +69,8 @@ choice was settled: the decision log below.
   disabled.` before any provider work — a foreground call rejects with that message, a background run
   completes `aborted` with it as `abortReason`. Every refusal uses that message. Definition/model pins
   remain snapshotted; availability is live. Running children and completion delivery are unaffected.
+- `SUBAGENT_BUDGET_MESSAGE` (`subagent-budget`) — the top-level chat's budget-reached notice, its
+  `LedgerState` in details; `TreeBudget` is the ceiling's `tree` field.
 - `SUBAGENT_COMPLETION_MESSAGE` — the custom-message type the web's background result row keys on;
   `SubagentCompletionDetails` (the run's `DelegationRunDetails` plus `delivery: CompletionDelivery` —
   `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
@@ -70,9 +78,9 @@ choice was settled: the decision log below.
   `BUILTIN_AGENTS`.
 - Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS` (an
   alias of `SUBAGENT_TOOLS`, kept for embedders that read the old name).
-- Capabilities: the `CapabilityProfile` / `Ceiling` / `Allowance` types (with `Access`, `Ask`,
-  `Relation`, `AgentNames`), `definitionProfile`, `rootAllowance`, `childAllowance`, `resolveProfile`,
-  `deriveTools`, `READ_ONLY_TOOLS`, `SUBAGENT_TOOLS`; the read-only bash guard
+- Capabilities: the `CapabilityProfile` / `NodeProfile` / `Ceiling` / `Allowance` types (with `Access`,
+  `Ask`, `Relation`, `AgentNames`), `definitionProfile`, `rootAllowance`, `childAllowance`, `resolveProfile`,
+  `deriveTools`, `isNodeProfile`, `READ_ONLY_TOOLS`, `SUBAGENT_TOOLS`; the read-only bash guard
   `createReadOnlyBashGuard(findChild)` (a tool-less `tool_call` hook for the embedder's child base set)
   and its pure checker `readOnlyCommandViolation(command)`.
 
@@ -80,7 +88,7 @@ choice was settled: the decision log below.
 
 | Tool | Behavior |
 | --- | --- |
-| `Agent({ subagent_type, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; a call with none of them behaves as before, its preset clamped to the allowance. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
+| `Agent({ subagent_type?, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes?, resume?, tree_budget_turns? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; a call with none of them behaves as before, its preset clamped to the allowance. `subagent_type` is required unless `resume` sends one of the caller's own children back (Nesting below); `tree_budget_turns` raises the request's budget. The schema is the same at every depth, so it stays cache-stable. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
@@ -139,7 +147,7 @@ shadow a built-in or personal name (decision 6 below), and project definitions l
 reviewer — user-settled), not `.md` files, so they survive `bun build --compile` and get
 typechecked. Their profiles: scout read-only, ask none, no spawns; planner read-only, one level of
 scouts only; reviewer read-only, no spawns; worker edit, ask parent, one level of any agent, background
-commands (spawns and background clamped until nesting lands). The read-only roles keep `bash` for
+commands. The read-only roles keep `bash` for
 inspection and their prompts say it runs only read-only commands — the guard enforces it. The `worker`
 alone can mutate files, and its prompt forbids history/index git
 (`commit`/`add`/`stash`/`reset`/`push`): a child shares the parent's worktree and branch, so a
@@ -275,14 +283,49 @@ opaque `ChildInfo.profile`, which the core stores and never reads.
 - **Time limit** (`budget.minutes`): when the run leaves the queue a timer starts; at the limit the
   child is steered to wrap up and, 60 s later, aborted with reason `time-limit`. The timer is cleared
   when the run settles. `budget.turns` is the core's existing turn cap.
-- **Until nesting lands** the extension clamps every ceiling to depth 1 with background commands off
-  (`withoutNesting`), so children still cannot spawn or run background commands whatever the ceiling
-  says; the pure-pi default ceiling (`access: edit`, depth 1, background off) keeps vanilla behaviour.
+- **The ceiling takes effect as given**: a child spawns down to `depth` levels below the chat and gets
+  background commands when the ceiling allows them; refusals name whoever set the limit. A call asking a
+  read-only subagent for background commands is refused rather than silently dropped. The pure-pi default
+  ceiling (`access: edit`, depth 1, background off) keeps vanilla behaviour.
 - **The description** keeps a cache-stable order: the fixed text and one fixed paragraph about the
   capability fields and refusals, then the per-turn definition snapshot — each line `[model…; relation
   (fork only); access; spawns; background commands; tools]`, from the preset before clamping and
   filtered by the allowance's agent list — and last a single `Your allowance for a subagent: …` line,
-  the only part a ceiling change alters.
+  the only part a ceiling change alters; the top-level chat's line ends with the request budget (turns,
+  how far `tree_budget_turns` may raise them, the cost cap) — limits only, never spend, so it stays stable.
+
+## Nesting
+
+A child spawns through its own retained owner (`subagentsChildAttachment`): the allowance is
+`childAllowance(its frozen profile, the live ceiling, its depth)`, a spawned child's profile records
+`depth` and `ledgerId`, and `Agent` / `get_subagent_result` are lineage-checked against that child as
+parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-delegation]] Nesting).
+
+- **Join before settle.** A child's background subagents must not outlive its run. At
+  `agent_before_settle` the child's owner, while any of its background runs is live, awaits the first to
+  settle (or the run signal from the attachment — Pi's `ctx.signal` is unset there), delivers it, and
+  returns `continue` for a waking result; a non-waking one (user-stopped) keeps it waiting for the rest.
+  Pi awaits an async boundary handler, and a cancellation while waiting returns at once (verified on the
+  faux provider: the subtree is stopped with the same reason and the child settles `aborted`). The
+  top-level chat never joins: its results wake it as before. A child's owner delivers only while its run
+  is live, so a late result never starts a run in a finished child; the core's cancel-at-run-end is the
+  backstop.
+- **Tree ledger** (`ledger.ts`). The top-level chat owns one ledger per user-started request (a new one at
+  each user prompt, opened lazily at its first spawn); spawns and resumes from anywhere in that tree charge
+  it, and background children keep the ledger of the turn that started them. One lifecycle subscription per
+  service adds each node's run turns and cost. Limits are read live from `ceiling().tree`: `turns` (`null` /
+  absent = off), `turnsMax`, `costUsd`. At 100 % of either limit new spawns and resumes charged to it are
+  refused, every running node in it is steered to wrap up, and the top-level chat — the ledger's owner, not
+  the node that crossed it — gets one `subagent-budget` notice through its delivery path (never waking it;
+  it reads the notice at its next step or with the next result). At 125 % the ledger's live nodes are
+  stopped with reason `budget` (the subtree stop covers the rest).
+- **Raise and resume.** Only the top-level chat raises the turn budget, with `tree_budget_turns`, up to
+  `turnsMax` (the user's setting, never below a workspace's raised budget); a child asking is refused, and
+  the cost cap has no raise. `resume: <session id>` runs one of the caller's own finished or stopped
+  children again — the same session, its conversation kept — with the new task, charged to the current
+  ledger. Its frozen capabilities must still fit the caller's live allowance (else refused, naming the
+  source); `max_turns` / `max_minutes` may be raised within the allowance; capability, model and relation
+  parameters are refused on a resume. A running, foreign or registry-lost child is refused.
 
 ## Boundary
 
@@ -314,6 +357,10 @@ user reason.
 Unit suites in-package (`bun test`) pin the capability intersection, refusal versus clamp, legacy
 inference, fail-closed parsing and tool derivation (`profile.test.ts`), the read-only command
 allowlist and guard (`readOnlyBash.test.ts`), the time limit under fake timers (`timeLimit.test.ts`),
+nesting through public Pi sessions on the faux provider (`nesting.test.ts`: join before settle and a
+cancellation while joining, the ledger's wrap-up steer, chat notice and 125 % stop, the budget raise capped
+at its maximum, resuming only one's own child, refusals naming their source, no spawn tools at the depth
+limit),
 and through public Pi sessions the stable description with the allowance last, refusals before any
 child exists, the fork cut excluding the in-flight tool batch, and a blocked mutating bash in a
 read-only child; they also pin literal-ID/suffix precedence, informal-name tiers, the
@@ -395,3 +442,11 @@ commit/CI gate.
     read-only by prompt or by a tool denylist (unknown tools must fail closed), an approval card for a
     refused request (later), and `isolated` access now (it needs a workspace provider, merge-back and
     restart cleanup — its own step).
+11. **Nesting with a per-request budget** (2026-12, user-settled; sub-step 2). Children spawn down to the
+    ceiling's depth and run background commands, a child joins its background subagents before settling,
+    and one ledger per user request bounds the tree: wrap-up and a notice to the top-level chat at 100 %,
+    a stop at 125 %. The chat may raise the turn budget up to the Settings maximum and send a finished or
+    stopped child back (`resume`), so authority still never grows past the user's ceiling. Rejected:
+    charging each node's cost or budget to its direct parent (writes into hidden sessions, double
+    counting), a separate raise/resume tool (one more schema in every prompt), and auto-raising on resume
+    (the raise is the parent's explicit decision).

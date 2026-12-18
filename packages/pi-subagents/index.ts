@@ -11,11 +11,15 @@ export {
 	type CompletionDelivery,
 	createSubagents,
 	createSubagentsExtension,
+	SUBAGENT_BUDGET_MESSAGE,
 	SUBAGENT_COMPLETION_MESSAGE,
 	type SubagentCompletionDetails,
+	type SubagentNode,
 	type Subagents,
 	type SubagentsExtensionOptions,
+	subagentsChildAttachment,
 } from "./src/extension";
+export type { LedgerState, TreeBudget } from "./src/ledger";
 export {
 	buildChildSystemPrompt,
 	RECURSION_GUARD_TOOLS,
@@ -33,6 +37,8 @@ export {
 	childAllowance,
 	definitionProfile,
 	deriveTools,
+	isNodeProfile,
+	type NodeProfile,
 	READ_ONLY_TOOLS,
 	type Relation,
 	resolveProfile,
