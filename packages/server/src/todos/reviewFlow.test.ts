@@ -480,3 +480,48 @@ test("the path-list fallback drops the review verdict but preserves the spent au
 	expect(review?.state).toBe("unreviewed");
 	expect(review?.reviewing).toBeUndefined();
 });
+
+test.each(["restore", "remove", "edit", "extend"])(
+	"%s an owned path invalidates review without losing the other live path",
+	async (action) => {
+		const store = new TodoStore(repo, SESSION);
+		const paths = ["README.md", "new.ts"];
+		const artifacts = paths.map((path) => ({ kind: "change" as const, path }));
+		const { id } = store.add({ title: "step", artifacts });
+		writeFileSync(join(repo, "README.md"), "dirty");
+		writeFileSync(join(repo, "new.ts"), "new");
+		const commit = () => {
+			throw new Error("baseline dirt must never be committed");
+		};
+		const redo = async (edit: () => void, now: string[], expected = artifacts) => {
+			putReviewRecord(repo, SESSION, id, {
+				state: "changes_requested",
+				reviewedShas: [],
+				autoReReviewed: true,
+				at: new Date().toISOString(),
+			});
+			setAutoCycles(repo, SESSION, id, 1);
+			store.update(id, { status: "in_progress" });
+			await reconcileChangeArtifacts(store, repo, SESSION, async () => paths, commit);
+			edit();
+			store.update(id, { status: "done" });
+			await reconcileChangeArtifacts(store, repo, SESSION, async () => now, commit);
+			expect(readReviewRecords(repo, SESSION)[id]).toBeUndefined();
+			expect(readAutoCycles(repo, SESSION, id)).toBe(1);
+			expect(store.get(id)?.artifacts).toEqual(expected);
+		};
+		if (action === "extend")
+			await redo(
+				() => writeFileSync(join(repo, "another.ts"), "added"),
+				[...paths, "another.ts"],
+				[...artifacts, { kind: "change", path: "another.ts" }],
+			);
+		else if (action === "restore")
+			await redo(() => writeFileSync(join(repo, "README.md"), "# repo\n"), ["new.ts"]);
+		else if (action === "remove") await redo(() => rmSync(join(repo, "new.ts")), ["README.md"]);
+		else {
+			await redo(() => writeFileSync(join(repo, "README.md"), "edited"), paths);
+			await redo(() => writeFileSync(join(repo, "new.ts"), "also edited"), paths);
+		}
+	},
+);

@@ -37,13 +37,14 @@ import {
 	cancelTodoReview,
 	listStoredReviewStates,
 	listTodos,
+	readReviewMeta,
 	recordAgentChangesRequested,
 	renderFixPackage,
 	settleChangeArtifacts,
 	startTodoReview,
 	todoReviewAutoCycles,
 } from "../todos";
-import { recordWorkspaceActivity } from "../workspaces";
+import { getWorkspace, recordWorkspaceActivity } from "../workspaces";
 import { ackSend } from "./ackSend";
 import { resolveNewChatModel } from "./newChatModel";
 import {
@@ -66,6 +67,7 @@ import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
 	itemFindings,
+	itemFixActive,
 	itemFixFindings,
 	itemOpenFindings,
 	releaseItemFix,
@@ -90,6 +92,33 @@ type ReviewParams = {
 	id: string;
 	autoReReviewed?: boolean;
 };
+
+class SupersededReview extends Error {}
+
+function requirePendingReview({ workspaceId, sessionId, id }: ReviewParams): void {
+	if (!readReviewMeta(getWorkspace(workspaceId).worktreePath, sessionId).pending[id])
+		throw new SupersededReview();
+}
+
+function replaceSupersededReview(
+	{ workspaceId, sessionId, id }: ReviewParams,
+	runner: ReviewRunner,
+): void {
+	// The original request still needs a verdict, even before any fix round has been delivered.
+	onItemReviewReleased(sessionId, id, () => {
+		void settleChangeArtifacts(workspaceId)
+			.then(() => {
+				const item = listStoredReviewStates(workspaceId, sessionId).find((step) => step.id === id);
+				if (
+					item?.status === "done" &&
+					item.review?.state === "unreviewed" &&
+					!item.review.reviewing
+				)
+					startPlanReview(workspaceId, sessionId, id, runner, true);
+			})
+			.catch((err) => log.warn(`replacement review skipped (${sessionId}/${id})`, err));
+	});
+}
 
 /** Resolve an item's display title across every plan collection — stored todos, grouped todos, AND
  * wire-only `adoptedCommits` (a Review-All target the plan never stored) — so a result card or a
@@ -241,6 +270,7 @@ async function fileFindings(
 	raw: ReviewFixComment[],
 	capture: AdditionalAnalyticsCapture | null,
 ): Promise<{ filed: ReviewFixComment[]; comments: ReviewComment[] }> {
+	requirePendingReview(params);
 	const filed: ReviewFixComment[] = [];
 	const comments: ReviewComment[] = [];
 	try {
@@ -290,7 +320,7 @@ async function deliverFixToWorker(
 	reviewedSha: string,
 	raw: ReviewFixComment[],
 	round: number,
-	record: (autoCycles: number) => ReturnType<typeof recordAgentChangesRequested>,
+	record: (autoCycles: number) => Promise<ReturnType<typeof recordAgentChangesRequested>>,
 	capture: AdditionalAnalyticsCapture | null,
 	recordGuide: () => Promise<void>,
 ): Promise<VerdictOutcome> {
@@ -316,7 +346,7 @@ async function deliverFixToWorker(
 			filed = (await fileFindings(params, reviewedSha, raw, capture)).filed;
 			let item: Todo;
 			try {
-				({ item, terminateRound } = record(round));
+				({ item, terminateRound } = await record(round));
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -389,6 +419,8 @@ async function recordVerdict(
 	if (result.verdict === "approve") {
 		return withReviewLock(params.workspaceId, async () => {
 			const open = await itemOpenFindings(params);
+			await settleChangeArtifacts(params.workspaceId);
+			requirePendingReview(params);
 			if (open.length === 0) {
 				approveTodoReview(params, "agent");
 				await recordGuide();
@@ -412,12 +444,16 @@ async function recordVerdict(
 		reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds;
 	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
-	const record = (autoCycles: number) =>
-		recordAgentChangesRequested({
+	const record = async (autoCycles: number) => {
+		// Reconciliation can queue while we wait for the review lock or persist findings.
+		await settleChangeArtifacts(params.workspaceId);
+		requirePendingReview(params);
+		return recordAgentChangesRequested({
 			...params,
 			...(result.summary ? { note: result.summary } : {}),
 			autoCycles,
 		});
+	};
 	if (!canAutoFix) {
 		// Auto-fix off / rounds spent: file + record under the lock so a concurrent send can't mark one
 		// draft `sent` between two writes (defeating fileFindings' compensation), and a record-write failure
@@ -425,7 +461,7 @@ async function recordVerdict(
 		const findings = await withReviewLock(params.workspaceId, async () => {
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 			try {
-				record(AUTO_CYCLES_TERMINAL);
+				await record(AUTO_CYCLES_TERMINAL);
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -455,7 +491,7 @@ async function recordVerdict(
 				throw err;
 			}
 			try {
-				record(round);
+				await record(round);
 			} catch (err) {
 				await unfileFindings(params, filed, true);
 				throw err;
@@ -484,7 +520,7 @@ async function recordVerdict(
 	const findings = await withReviewLock(params.workspaceId, async () => {
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 		try {
-			record(AUTO_CYCLES_TERMINAL);
+			await record(AUTO_CYCLES_TERMINAL);
 		} catch (err) {
 			await unfileFindings(params, filed, false);
 			throw err;
@@ -516,6 +552,8 @@ async function runReview(
 		const prior = (await itemFindings(params, true)).map(toReviewFixComment);
 		pkg += `\n\nRE-REVIEW: Prior findings (historical evidence, including resolved or outdated comments):\n${JSON.stringify(prior)}`;
 	}
+	await settleChangeArtifacts(params.workspaceId);
+	requirePendingReview(params);
 	const run = await runSubagent(
 		params.workspaceId,
 		params.sessionId,
@@ -527,13 +565,23 @@ async function runReview(
 			thinkingLevel,
 		},
 		signal,
-	);
+	).finally(async () => {
+		await settleChangeArtifacts(params.workspaceId);
+		requirePendingReview(params);
+	});
 	if (run.status !== "completed") {
 		throw new Error(`The review subagent did not complete (${run.status}).`);
 	}
 	const parsed = parseVerdict(run.finalText, params.id, itemTitle);
 	if (!parsed) throw new Error("The review subagent did not return a valid verdict.");
 	return { ...parsed, ...(reviewedSha ? { reviewedSha } : {}) };
+}
+
+function pendingReviewReceipt() {
+	return {
+		result: { reviewStatus: "pending" as const },
+		text: "Review already queued or running for this step. Wait for it to finish; do not retry. This is not approval.",
+	};
 }
 
 async function handleRequestReview(
@@ -544,12 +592,7 @@ async function handleRequestReview(
 ): ReturnType<RequestReviewHandler> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
-	if (!claimItemReview(sessionId, itemId)) {
-		return {
-			result: { reviewStatus: "pending" },
-			text: "Review already queued or running for this step. Wait for it to finish; do not retry. This is not approval.",
-		};
-	}
+	if (!claimItemReview(sessionId, itemId)) return pendingReviewReceipt();
 	const params = { workspaceId, sessionId, id: itemId };
 	try {
 		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
@@ -572,6 +615,10 @@ async function handleRequestReview(
 			return { result: { ...result, findings, ...blocked }, text: composeText(result, outcome) };
 		});
 	} catch (err) {
+		if (err instanceof SupersededReview) {
+			replaceSupersededReview(params, runSubagent);
+			return pendingReviewReceipt();
+		}
 		cancelTodoReview(params);
 		throw err;
 	} finally {
@@ -599,6 +646,7 @@ export function startPlanReview(
 			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
 			await recordVerdict(params, result, reviewedSha, true);
 		} catch (err) {
+			if (err instanceof SupersededReview) return replaceSupersededReview(params, runSubagent);
 			cancelTodoReview(params);
 			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
 			reviewFailedPublisher({
@@ -625,21 +673,24 @@ export async function maybeAutoReReview(
 	workspaceId: string,
 	sessionId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
-	onlyItem?: string,
+	completed?: readonly string[],
 ): Promise<void> {
 	try {
 		await settleChangeArtifacts(workspaceId);
 		for (const item of listStoredReviewStates(workspaceId, sessionId)) {
-			if (onlyItem && item.id !== onlyItem) continue;
+			if (completed && !completed.includes(item.id)) continue;
 			const r = item.review;
 			if (r?.reviewing || item.status !== "done") continue;
 			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
-			if (!startPlanReview(workspaceId, sessionId, item.id, runSubagent, true)) {
+			if (
+				!startPlanReview(workspaceId, sessionId, item.id, runSubagent, true) &&
+				itemFixActive(sessionId, item.id)
+			) {
 				onItemReviewReleased(sessionId, item.id, () => {
-					void maybeAutoReReview(workspaceId, sessionId, runSubagent, item.id);
+					void maybeAutoReReview(workspaceId, sessionId, runSubagent, [item.id]);
 				});
 			}
 		}

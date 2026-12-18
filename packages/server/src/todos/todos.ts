@@ -508,7 +508,7 @@ export function todoReviewRecord(params: {
 }
 
 /** Auto fix→re-review cycles spent on an item, durable independent of the review record (survives
- * the path-list fallback's `dropReviewRecord` — see `todos/artifacts.ts`, `reviews.ts`). */
+ * the path-list fallback's `invalidateLiveReview` — see `todos/artifacts.ts`, `reviews.ts`). */
 export function todoReviewAutoCycles(params: {
 	workspaceId: string;
 	sessionId: string;

@@ -19,7 +19,7 @@ import {
 	readBaselines,
 	writeBaselines,
 } from "./baselines";
-import { dropReviewRecord } from "./reviews";
+import { invalidateLiveReview } from "./reviews";
 
 const log = logger("todos");
 
@@ -118,7 +118,10 @@ function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
 	writeBaselines(root, sessionId, baselines);
 }
 
-export function maybeAttachChangeArtifacts(workspaceId: string, sessionId: string): Promise<void> {
+export function maybeAttachChangeArtifacts(
+	workspaceId: string,
+	sessionId: string,
+): Promise<string[]> {
 	try {
 		captureNewWorkWindow(workspaceId, sessionId);
 	} catch {
@@ -137,7 +140,8 @@ export async function settleChangeArtifacts(workspaceId: string): Promise<void> 
 	}
 }
 
-async function runReconcile(workspaceId: string, sessionId: string): Promise<void> {
+async function runReconcile(workspaceId: string, sessionId: string): Promise<string[]> {
+	const completed: string[] = [];
 	try {
 		const root = getWorkspace(workspaceId).worktreePath;
 		const store = new TodoStore(root, sessionId);
@@ -151,10 +155,12 @@ async function runReconcile(workspaceId: string, sessionId: string): Promise<voi
 			() => gitHeadSha(workspaceId),
 			false,
 			(head) => listCommitsSince(workspaceId, head),
+			(id) => completed.push(id),
 		);
 	} catch {
 		log.warn(`todo change-artifacts skipped (${workspaceId}/${sessionId})`);
 	}
+	return completed;
 }
 
 function hasChangeSet(artifacts: TodoArtifact[] | undefined): boolean {
@@ -195,6 +201,7 @@ export async function reconcileChangeArtifacts(
 	getHead: () => string | null = () => null,
 	openMissingWorkWindow = true,
 	windowCommits?: WindowCommits,
+	onCompletion?: (id: string) => void,
 ): Promise<void> {
 	const plan = store.read();
 	let planFingerprint = JSON.stringify(plan);
@@ -263,32 +270,22 @@ export async function reconcileChangeArtifacts(
 		if (hasChangeSet(existing) && base === undefined) continue;
 		const now = await currentChanged();
 		if (!planUnchanged() || !baselinesUnchanged()) return;
-		const deltaPaths = base
-			? now.filter(
-					(p) =>
-						!base.paths.includes(p) ||
-						(base.liveVersions &&
-							Object.hasOwn(base.liveVersions, p) &&
-							base.liveVersions[p] !== fileVersion(root, p)),
-				)
-			: [];
+		const deltaPaths = base ? now.filter((path) => !base.paths.includes(path)) : [];
+		const liveChanged = Object.entries(base?.liveVersions ?? {}).some(
+			([path, version]) => !now.includes(path) || fileVersion(root, path) !== version,
+		);
 		const exclusive = base?.shared !== true && !otherChatWorking();
 		const soleWindow = [...windowIds].every((id) => id === todo.id);
-		const adopted: TodoArtifact[] = [];
+		const commits: TodoArtifact[] = [];
 		if (windowCommits && base?.head && exclusive && soleWindow) {
 			const ranged = await windowCommits(base.head);
 			if (!planUnchanged() || !baselinesUnchanged()) return;
 			for (const c of ranged) {
 				if (owned.has(c.sha)) continue;
 				owned.add(c.sha);
-				adopted.push({ kind: "commit", sha: c.sha, label: c.subject || todo.title });
+				commits.push({ kind: "commit", sha: c.sha, label: c.subject || todo.title });
 			}
 		}
-		if (deltaPaths.length === 0 && adopted.length === 0) {
-			if (!flushBaselines()) return;
-			continue;
-		}
-		const preserved = existing.filter((a) => a.kind !== "change");
 		const committed =
 			commit && deltaPaths.length > 0 && base?.paths.every((p) => !now.includes(p)) && exclusive
 				? commit({
@@ -299,26 +296,22 @@ export async function reconcileChangeArtifacts(
 		if (committed) {
 			owned.add(committed.sha);
 			changed = null;
-			store.update(todo.id, {
-				artifacts: [
-					...preserved,
-					...adopted,
-					{ kind: "commit", sha: committed.sha, label: todo.title },
-				],
-			});
-			acceptPlanWrite();
-			if (!flushBaselines()) return;
-			continue;
+			commits.push({ kind: "commit", sha: committed.sha, label: todo.title });
 		}
-		const changes = deltaPaths.map((path): TodoArtifact => ({ kind: "change", path }));
-		store.update(todo.id, { artifacts: [...preserved, ...adopted, ...changes] });
-		acceptPlanWrite();
-		// A path-list `change` delta can't be watermarked by sha, and `reviewInfo` only derives
-		// `unreviewedShas` from commits — so a change riding alongside adopted commits would be invisible
-		// to review state (a covered sha set could read fully reviewed while the path delta went unseen).
-		// Keep the record only when the fresh attachment is entirely SHA-backed (pure adoption); any live
-		// path-list delta drops it → review afresh. autoCycles is a separate durable map, untouched.
-		if (changes.length > 0) dropReviewRecord(root, sessionId, todo.id);
+		const changes = committed
+			? []
+			: deltaPaths.map((path): TodoArtifact => ({ kind: "change", path }));
+		if (commits.length || changes.length) {
+			const preserved = existing.filter(
+				(a) =>
+					a.kind !== "change" || (a.path && base?.paths.includes(a.path) && now.includes(a.path)),
+			);
+			store.update(todo.id, { artifacts: [...preserved, ...commits, ...changes] });
+			acceptPlanWrite();
+		}
+		if (liveChanged || changes.length) invalidateLiveReview(root, sessionId, todo.id);
+		// Closing a verification window can restore eligibility for a previously reconciled fix.
+		if (base) onCompletion?.(todo.id);
 		if (!flushBaselines()) return;
 	}
 }

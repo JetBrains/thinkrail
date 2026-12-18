@@ -59,7 +59,11 @@ corresponding write. Drift aborts that stale pass before it can open a too-late 
 reopened item, erase an externally captured/shared window, or overwrite newer artifacts; the
 agent tool's already-enqueued follow-up reconcile operates on the new plan. Each successfully reconciled
 item checkpoints its baseline add/drop before the loop can await Git for the next item, so later drift
-cannot roll back an earlier item's completed window.
+cannot roll back an earlier item's completed window. `maybeAttachChangeArtifacts` returns the ids of
+done items whose work windows it closed, including those completed before a later abort. Closing
+an unchanged verification window also signals completion: a previous delta may still await review.
+This does not invalidate a verdict or create a delta. Already-done items without an open window
+are not reported again on summary or unrelated tool ends.
 
 On `in_progress` it **opens the item's work window**: a baseline of the worktree's **uncommitted**
 changed-path set + the current `HEAD` sha, captured through the git module's deliberately synchronous
@@ -138,10 +142,12 @@ as a permanently open foreign window and force every sibling chat into the fallb
   carrying a change set with **no fresh baseline** is a steady-state no-op (idempotent); a re-opened,
   re-worked item (fresh baseline present) gets its new `commit` **appended** to the existing ones — the
   artifact list is the item's **revision history** (1 TODO = N commits is first-class; each fix cycle is
-  one more commit, and the review watermark below diffs against the list) — while old `change` path-lists
-  are replaced (a live delta has no history to keep). On reopen, the baseline also records file
+  one more commit, and the review watermark below diffs against the list) — while previously owned live paths
+  remain attached across partial fixes. On reopen, the baseline also records file
   version stamps for already-dirty paths owned by this item. A changed stamp at completion counts
-  as a live delta even without a new path or SHA; it never makes pre-existing dirt safe to commit.
+  as a live delta even without a new path or SHA, including restoration to HEAD or removal of an
+  untracked file. Only newly dirty paths enter commit attribution. A live delta invalidates both
+  the verdict and any pending snapshot, even when there is no prior verdict or new attachment.
   A redo whose fresh attachment includes **any**
   path-list `change` **drops the item's review record** (→ `unreviewed`): a live-path delta can't be
   watermarked by sha and `reviewInfo` derives `unreviewedShas` from commits only, so a `change` riding

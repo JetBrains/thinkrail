@@ -65,6 +65,7 @@ function planCompleteNudge(plan: TodoPlan): string | undefined {
 export function registerTodoUpdate(pi: ExtensionAPI): void {
 	pi.registerTool<typeof parameters, { todo: Todo; paused: Todo[] } | { error: string }>({
 		name: "todo_update",
+		executionMode: "sequential",
 		label: "Todo Update",
 		description:
 			"Update one item by id (status, title, or note) — the tool for progressing your plan: flip an item to in_progress when you start it and done when you finish. Marking done is how items complete — they STAY in the list as history (don't remove them). This is the safe way to edit the list: it touches only the one item.",

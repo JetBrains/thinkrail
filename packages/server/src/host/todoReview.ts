@@ -45,9 +45,13 @@ export function releaseItemFix(sessionId: string, todoId: string): void {
 	activeFixItems.delete(activeFixKey(sessionId, todoId));
 }
 
+export function itemFixActive(sessionId: string, id: string): boolean {
+	return activeFixItems.has(activeFixKey(sessionId, id));
+}
+
 /** See host/SPEC.md for the active-review contract. */
 export function isItemUnderActiveReview(sessionId: string, id: string): boolean {
-	return activeFixItems.has(activeFixKey(sessionId, id)) || itemReviewActive(sessionId, id);
+	return itemFixActive(sessionId, id) || itemReviewActive(sessionId, id);
 }
 
 function isFindingStale(workspaceId: string, comment: ReviewComment): boolean {

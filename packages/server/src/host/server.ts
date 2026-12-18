@@ -1227,9 +1227,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const observeCompletion = taskObservation.toolFinished(payload.sessionId, payload.event);
 			if (isChatWorkspaceId(workspaceId)) void observeCompletion();
 			else
-				void maybeAttachChangeArtifacts(workspaceId, payload.sessionId).then(async () => {
+				void maybeAttachChangeArtifacts(workspaceId, payload.sessionId).then(async (completed) => {
+					if (completed.length)
+						void maybeAutoReReview(workspaceId, payload.sessionId, undefined, completed);
 					await observeCompletion();
-					await maybeAutoReReview(workspaceId, payload.sessionId);
 				});
 		}
 	});

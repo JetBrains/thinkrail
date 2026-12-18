@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import {
+	createFauxCore,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import {
 	type ExtensionToolContext,
 	ModelRuntime,
@@ -690,39 +694,58 @@ test.each(["host", "tool"])("one follow-up after a tool fix, %s claims first", a
 	expect(runs).toBe(2);
 });
 
-test("a fix completed before delivery acknowledgement gets one follow-up after release", async () => {
-	const sessionId = await workerSession();
-	const id = committedItem(sessionId);
-	const gate = Promise.withResolvers<void>();
-	const sending = Promise.withResolvers<void>();
-	const spy = spyOn(acknowledgements, "ackSend").mockImplementation(async (run) => {
-		await run;
-		sending.resolve();
-		await gate.promise;
-	});
-	let runs = 0;
-	const followUp = verdictRunner(approve, () => runs++);
-	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
-		await sending.promise;
-		new TodoStore(worktree, sessionId).update(id, {
-			status: "done",
-			artifacts: [
-				{ kind: "commit", sha: "sha1", label: "a" },
-				{ kind: "commit", sha: "sha2", label: "fix" },
-			],
+test.each(["done", "reopened for verification"])(
+	"a fix before delivery acknowledgement gets one follow-up (%s)",
+	async (state) => {
+		const verify = state !== "done";
+		sh(worktree, "init", "-b", "main");
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const gate = Promise.withResolvers<void>();
+		const sending = Promise.withResolvers<void>();
+		const spy = spyOn(acknowledgements, "ackSend").mockImplementation(async (run) => {
+			await run;
+			sending.resolve();
+			await gate.promise;
 		});
-		await maybeAutoReReview(WS, sessionId, followUp);
-		await maybeAutoReReview(WS, sessionId, followUp);
-		expect(runs).toBe(0);
-	} finally {
-		gate.resolve();
-		spy.mockRestore();
-		await settle(sessionId, id);
-	}
-	expect(runs).toBe(1);
-	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("changes_requested");
-});
+		let runs = 0;
+		const followUp = verdictRunner(approve, () => runs++);
+		try {
+			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await sending.promise;
+			const store = new TodoStore(worktree, sessionId);
+			store.update(id, {
+				status: "done",
+				artifacts: [
+					{ kind: "commit", sha: "sha1", label: "a" },
+					{ kind: "commit", sha: "sha2", label: "fix" },
+				],
+			});
+			await maybeAutoReReview(WS, sessionId, followUp);
+			await maybeAutoReReview(WS, sessionId, followUp);
+			if (verify) {
+				store.update(id, { status: "in_progress" });
+				await todos.maybeAttachChangeArtifacts(WS, sessionId);
+			}
+			expect(runs).toBe(0);
+		} finally {
+			gate.resolve();
+			spy.mockRestore();
+			await settle(sessionId, id);
+		}
+		if (verify) {
+			expect(runs).toBe(0);
+			new TodoStore(worktree, sessionId).update(id, { status: "done" });
+			const ids = await todos.maybeAttachChangeArtifacts(WS, sessionId);
+			expect(ids).toEqual([id]);
+			await maybeAutoReReview(WS, sessionId, followUp, ids);
+			await settle(sessionId, id);
+			expect(await todos.maybeAttachChangeArtifacts(WS, sessionId)).toEqual([]);
+		}
+		expect(runs).toBe(1);
+		expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("changes_requested");
+	},
+);
 
 test("Clear preserves delivered findings for re-review without blocking approval", async () => {
 	const sessionId = await workerSession();
@@ -1624,5 +1647,192 @@ test("agent-delivered findings emit review_comment_sent on the button, tool and 
 	} finally {
 		await shutdownAnalytics();
 		resetAnalyticsForTests();
+	}
+});
+
+async function liveStep(initialReview = true) {
+	sh(worktree, "init", "-b", "main");
+	const sessionId = await workerSession();
+	const store = new TodoStore(worktree, sessionId);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "a.ts" }] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: WS, sessionId, id };
+	if (initialReview)
+		todos.recordAgentChangesRequested({ ...ref, autoCycles: 1, autoReReviewed: true });
+	const edit = async (text: string) => {
+		store.update(id, { status: "in_progress" });
+		await todos.maybeAttachChangeArtifacts(WS, sessionId);
+		writeFileSync(join(worktree, "a.ts"), text);
+	};
+	const done = async () => {
+		store.update(id, { status: "done" });
+		await todos.maybeAttachChangeArtifacts(WS, sessionId);
+	};
+	return { ref, edit, done };
+}
+
+test.each(["approve", "request_changes", "failure"])(
+	"a superseded path review discards %s and reviews the new revision once",
+	async (stale) => {
+		const { ref, edit, done } = await liveStep();
+		const { sessionId, id } = ref;
+		await edit("revision A");
+		await done();
+		expect(todoReviewRecord(ref)).toBeUndefined();
+		const gate = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		let runs = 0;
+		const runner: ReviewRunner = async (...args) => {
+			if (++runs === 1) {
+				started.resolve();
+				await gate.promise;
+				if (stale === "failure") throw new Error("superseded");
+				return verdictRunner(stale === "approve" ? approve : requestChanges)(...args);
+			}
+			expect(todoReviewRecord(ref)).toBeUndefined();
+			expect(todoReviewAutoCycles(ref)).toBe(1);
+			return verdictRunner(approve)(...args);
+		};
+		await maybeAutoReReview(WS, sessionId, runner);
+		try {
+			await started.promise;
+			await edit("revision B is newer");
+			const reconciling = done();
+			// The old child finishes before Git can invalidate its snapshot.
+			gate.resolve();
+			await reconciling;
+			await maybeAutoReReview(WS, sessionId, runner);
+		} finally {
+			gate.resolve();
+			await settle(sessionId, id);
+		}
+		expect(runs).toBe(2);
+		expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+		expect(todos.alreadyAutoReReviewed(ref)).toBe(true);
+		expect((await getReviewSnapshot(WS)).comments).toHaveLength(0);
+	},
+);
+
+test.each(["initial", "automatic"])(
+	"a queued %s path review superseded before dispatch starts only the replacement child",
+	async (kind) => {
+		const { ref, edit, done } = await liveStep(kind === "automatic");
+		const { sessionId, id } = ref;
+		await edit("revision A");
+		await done();
+		const blocker = committedItem(sessionId, "blocker");
+		const gate = Promise.withResolvers<void>();
+		startPlanReview(WS, sessionId, blocker, async (...args) => {
+			await gate.promise;
+			return verdictRunner(approve)(...args);
+		});
+		let runs = 0;
+		const runner = verdictRunner(approve, () => {
+			expect(todoReviewAutoCycles(ref)).toBe(kind === "automatic" ? 1 : undefined);
+			runs++;
+		});
+		installRequestReviewSeam(runner);
+		try {
+			if (kind === "initial") startPlanReview(WS, sessionId, id, runner);
+			else await maybeAutoReReview(WS, sessionId, runner);
+			expect(itemReviewActive(sessionId, id)).toBe(true);
+			await edit("revision B is newer");
+			const reconciliation = done();
+			expect((await requestAsWorker(sessionId, id)).details).toEqual({ reviewStatus: "pending" });
+			await reconciliation;
+			expect(todos.readReviewMeta(worktree, sessionId).pending[id]).toBeUndefined();
+			await maybeAutoReReview(WS, sessionId, runner);
+		} finally {
+			gate.resolve();
+			await settle(sessionId, blocker);
+			await settle(sessionId, id);
+		}
+		expect(runs).toBe(1);
+		expect((await requestAsWorker(sessionId, id)).details).toEqual({ reviewStatus: "completed" });
+		expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+	},
+);
+
+test("a tool claim waiting for reconciliation does not retry a failed review on release", async () => {
+	const { ref, edit, done } = await liveStep();
+	const { sessionId, id } = ref;
+	await edit("revision A");
+	const reconciliation = done();
+	let runs = 0;
+	const runner = verdictRunner("invalid", () => runs++);
+	installRequestReviewSeam(runner);
+	const automatic = maybeAutoReReview(WS, sessionId, runner);
+	const tool = requestAsWorker(sessionId, id);
+	expect(itemReviewActive(sessionId, id)).toBe(true);
+	expect(todoReviewRecord(ref)?.autoReReviewed).toBe(true);
+	await reconciliation;
+	await automatic;
+	await expect(tool).rejects.toThrow("valid verdict");
+	await settle(sessionId, id);
+	expect(runs).toBe(1);
+});
+
+test("pi orders same-response done before request_review reads automatic completion", async () => {
+	const { ref, edit } = await liveStep();
+	const { sessionId, id } = ref;
+	await edit("revision B");
+	let runs = 0;
+	installRequestReviewSeam(verdictRunner(approve, () => runs++));
+	setSessionPublisher(({ event }) => {
+		if (todos.isTodoToolEnd(event)) void todos.maybeAttachChangeArtifacts(WS, sessionId);
+	});
+	try {
+		faux.setResponses([
+			fauxAssistantMessage([
+				fauxToolCall("todo_update", { id, status: "done" }),
+				fauxToolCall("request_review", { itemId: id }),
+			]),
+			fauxAssistantMessage("finished"),
+		]);
+		await promptSession(sessionId, "finish and review");
+		await settle(sessionId, id);
+		expect(runs).toBe(1);
+		expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+	} finally {
+		setSessionPublisher(() => {});
+	}
+});
+
+test("pi plan summary does not retry a failed reviewer on an unchanged done revision", async () => {
+	const { ref, edit } = await liveStep();
+	const { sessionId, id } = ref;
+	await edit("revision B");
+	let runs = 0;
+	const runner = verdictRunner("invalid", () => runs++);
+	installRequestReviewSeam(runner);
+	const hooks: Promise<void>[] = [];
+	const revisions: string[][] = [];
+	setSessionPublisher(({ event }) => {
+		if (!todos.isTodoToolEnd(event)) return;
+		hooks.push(
+			todos.maybeAttachChangeArtifacts(WS, sessionId).then(async (ids) => {
+				revisions.push(ids);
+				await maybeAutoReReview(WS, sessionId, runner, ids);
+			}),
+		);
+	});
+	try {
+		faux.setResponses([
+			fauxAssistantMessage([
+				fauxToolCall("todo_update", { id, status: "done" }),
+				fauxToolCall("request_review", { itemId: id }),
+			]),
+			fauxAssistantMessage([fauxToolCall("todo_plan_summary", { summary: "Finished" })]),
+			fauxAssistantMessage("finished"),
+		]);
+		await promptSession(sessionId, "finish and review");
+		await Promise.all(hooks);
+		await settle(sessionId, id);
+		expect(revisions).toEqual([[id], []]);
+		expect(runs).toBe(1);
+		await expect(requestAsWorker(sessionId, id)).rejects.toThrow("valid verdict");
+		expect(runs).toBe(2);
+	} finally {
+		setSessionPublisher(() => {});
 	}
 });

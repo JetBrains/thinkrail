@@ -237,6 +237,14 @@ export function clearAutoCycles(root: string, sessionId: string, id: string): vo
 	writeFile(root, sessionId, file);
 }
 
+export function invalidateLiveReview(root: string, sessionId: string, id: string): void {
+	const file = readFile(root, sessionId);
+	if (!file.items[id] && !file.pending?.[id]) return;
+	delete file.items[id];
+	delete file.pending?.[id];
+	writeFile(root, sessionId, file);
+}
+
 export function dropReviewRecord(
 	root: string,
 	sessionId: string,

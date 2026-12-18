@@ -175,11 +175,19 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   request_review" instruction survives a disable. It gates only the tool: the Review button
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
 - **The host owns follow-up after automatic fixes.** Only a done, reconciled revision triggers
-  `maybeAutoReReview`. Eligibility and claim are synchronous after the artifact barrier: awaiting
+  `maybeAutoReReview`. The tool-end hook considers only ids whose work windows just closed as
+  done. Re-check an outstanding delta even when the final window only verified a fix (the worker
+  may have reopened it before delivery released the claim). A summary or unrelated edit never
+  retries an unchanged failed review. Eligibility and claim are synchronous after the artifact barrier: awaiting
   Git decoration between them could start a second review on an obsolete snapshot. A fix that arrives
   while delivery still owns the claim schedules one item-specific eligibility check after release,
-  not a retry after every verdict. The independent child gets prior findings for this session and
-  step, including delivered findings archived by Clear and resolved or outdated anchors, as
+  not a retry for a tool waiting on reconciliation. A live-path revision invalidates an in-flight
+  snapshot: drain artifact work and check pending immediately before spawning the child and again
+  when it settles (including failure). Recheck after the barrier under the review lock before recording
+  either verdict. Skip superseded children/results. On release the original request still authorizes
+  one detached replacement for a done, unreviewed revision, even before the first fix round.
+  This uses the same claim and completion marker, never fabricates a cycle or changes the fix cap.
+  The independent child gets prior findings for this session and step, including delivered findings archived by Clear and resolved or outdated anchors, as
   historical evidence, not as open blockers. It verifies the fixes and checks for regressions.
   A competing tool call returns a non-verdict `reviewStatus: pending`
   immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
@@ -199,8 +207,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `onItemReviewReleased` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
-  `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
-  `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
+  `notifyExtUi`), `todos`, `reviews`, `settings`, `workspaces` (sidecar root + activity),
+  and host siblings `ackSend` / `reviewLock` / `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
   automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so
   `planReviewQueue` — which has no imports at all — is where both sides read the in-flight state);

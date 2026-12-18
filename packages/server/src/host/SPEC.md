@@ -545,7 +545,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.
   **Auto re-review** (`maybeAutoReReview`, tee'd off the reconcile hook on `isTodoToolEnd`): after a fix
-  lands and the worker re-marks the step done, exactly the items with a delivered, not yet re-reviewed round
+  lands and the worker re-marks the step done, consider only the work windows closed as done by that reconcile,
+  not all previously eligible items on every tool end. Among those, items with a delivered, not yet re-reviewed round
   (`autoCycles > 0` — terminal is negative — not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
   fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
   the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
