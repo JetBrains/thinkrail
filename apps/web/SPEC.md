@@ -260,6 +260,11 @@ themselves.
   `bg-[var(--elevated)]`; and a tint is a token on the four-step alpha scale, not a `/40` modifier.
   `src/styles/COLOR.md` is the system; `src/styles/colorUsage.test.ts` is the adoption guard (Tailwind
   drops an unknown utility silently, so an unpublished token renders as nothing at all).
+- **An `animate-*` utility names a Tailwind built-in or an `index.css` `--animate-*` keyframe.** The shared
+  `working` breath (1.3s opacity/scale) is what live work wears — the Resources dots and status chip, the
+  island bubbles' live dot, the Resources menu icon; `src/styles/animationUsage.test.ts` guards the class
+  of bug where a keyframe is removed under its consumers (#630 dropped `working` with the old rail badge and
+  every "breathing" dot went still until restored, 2026-12).
 - **Ordinary radius and rhythm-spacing values come from their scales, never raw pixel lengths** — `rounded-md`
   and `p-8` / `gap-12`, not `rounded-[7px]` or `py-[3px]`. Radius is the project t-shirt family
   (`--radius-xs/sm/md/lg` — a small primitive geometry capped at 8px: `sm` (4px) is the default corner,
