@@ -231,10 +231,10 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   fresh xterm at a bare prompt turns every mouse move into an SGR report the shell echoes back as garbage;
   **never record the alt screen**, tracking it as a *stream* since a switch can split across PTY reads
   and both screens can appear in one. Combined private-mode lists must behave the same at any read
-  boundary. Compact long unfinished lists to the modes we observe and the first five significant digits
-  of the pending parameter (all observed modes have at most four). **Never record a mode sequence
-  itself** (replaying `?1049h` would flip
-  the fresh terminal to the alt screen); applied in one write on bind. **`restore()` parses what it is handed
+  boundary. Like xterm, only the first 32 parameters count, including duplicates and ignored modes.
+  Keep their positions and at most five significant digits each (observed modes have at most four).
+  Hold short ordinary CSI prefixes too, so trimming a line cannot strand a color suffix in replay.
+  **Never record a mode sequence itself** (replaying `?1049h` would flip the fresh terminal to the alt screen); applied in one write on bind. **`restore()` parses what it is handed
   instead of copying it** — the persisted string is a `snapshot()`, so a verbatim copy moves its mode preamble
   into the body, where it stops being a re-derivable summary and becomes literal bytes that every later
   snapshot replays and re-persists: one bad mode then outlives the run that observed it, across restarts.

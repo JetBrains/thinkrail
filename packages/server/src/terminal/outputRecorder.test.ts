@@ -59,6 +59,13 @@ describe("outputRecorder", () => {
 			expect(/^[0-9;]*m/.test(text)).toBe(false);
 		});
 
+		test("trimming an oversized line does not strand a split color suffix", () => {
+			const recorder = createOutputRecorder({ maxChars: 16 });
+			recorder.push(`${"x".repeat(16)}${ESC}[31`);
+			recorder.push("mvisible\r\n");
+			expect(recorder.snapshot()).toBe("");
+		});
+
 		test("drops everything rather than emitting a fragment when no line boundary survives", () => {
 			const recorder = createOutputRecorder({ maxChars: 4 });
 			recorder.push("no-newlines-at-all-anywhere");
@@ -115,11 +122,22 @@ describe("outputRecorder", () => {
 			}
 		});
 
-		test("long unfinished mode lists retain the switch and partial parameter", () => {
+		test("the 32nd private parameter survives a split, later ones are ignored", () => {
 			const recorder = createOutputRecorder();
-			recorder.push(`${ESC}[?1049;${"1000;".repeat(1000)}20`);
-			recorder.push(`04hhidden${ESC}[?1049lplain`);
+			recorder.push(`${ESC}[?1049;${"1000;".repeat(30)}20`);
+			recorder.push(`04;25hhidden${ESC}[?1049lplain`);
 			expect(recorder.snapshot()).toBe(`${ESC}[0m${ESC}[?2004hplain`);
+		});
+
+		test("a reset past xterm's parameter limit cannot expose alternate-screen output", () => {
+			const prefix = `${ESC}[?${"0;".repeat(32)}`;
+			const suffix = `1049lHIDDEN${ALT_OFF}plain`;
+			for (const chunks of [[prefix + suffix], [prefix, suffix], [...(prefix + suffix)]]) {
+				const recorder = createOutputRecorder();
+				recorder.push(ALT_ON);
+				for (const chunk of chunks) recorder.push(chunk);
+				expect(recorder.snapshot()).toBe(`${ESC}[0mplain`);
+			}
 		});
 
 		test("a long list of ignored modes ending at a separator never enters the body", () => {
