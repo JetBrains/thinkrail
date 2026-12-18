@@ -158,7 +158,12 @@ treatment.
   per browser) whose body lists the settled rows **slim** — single line, name only, a small **reason chip**
   (`merged` / `closed` / `idle 2w` / `by you`, long form in its tooltip), a hover **↩ Keep active** beside the kebab (also in the menu) — ten at
   a time with a *Show 25 more* row. Live rows gain a hover **✓ Settle** beside the kebab (also in the menu
-  and on right-click); it is disabled while the row's agent works or a result is unread, absent on Default.
+  and on right-click); on a v148+ host (`workspaceSettleAttentionSupported`) it is disabled only while the
+  row's agent is actively working or has an open dialog (`selectWorkspaceSettleBlocked`, never for unread results or paused
+  unanswered questions), falling back to legacy attention blocking on older hosts, absent on Default. Settled
+  rows render quiet (no attention dot or running badge, leaving any unanswered question intact for when
+  reopened), and collapsed projects whose session state would light a rollup lazily fetch their workspace list
+  on a v148+ host so manually-settled open questions stay quiet across reloads too.
   On a v86+ host the same menu section carries one read toggle from `selectWorkspaceReadAction`: **Mark as
   read** while any chat in the workspace has an unread result, else **Mark as unread** when a finished,
   non-cancelled result can be relit, else nothing (`markWorkspaceRead` / `markWorkspaceUnread` in
@@ -2183,11 +2188,12 @@ a project picker, the prompt hero, and the reused
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
-  mode comes from the **hydrated** runtime. A **prompt** is recorded before it is sent (`appendUserMessage`)
-  and not awaited — `session.prompt` resolves only when the run ends — so a rejection surfaces as an
-  `appendErrorTurn` in that chat and nothing is lost. A **steer** is not recorded (it arrives with the
-  delivered message), so it is awaited: a failed hydration or a rejected steer toasts and rethrows, and the
-  draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
+  mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
+  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
+  awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
+  draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not
+  edits made while waiting. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the

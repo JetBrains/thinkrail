@@ -5,6 +5,7 @@ import {
 	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
 	BROWSER_VIEW_PROTOCOL_VERSION,
+	blocksWorkspaceSettle,
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
@@ -43,9 +44,11 @@ import {
 	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	type WorkspaceArtifactsSnapshot,
+	type WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
@@ -478,6 +481,10 @@ export function supportsWorkspaceSettling(protocolVersion: number | null): boole
 	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION;
 }
 
+export function supportsWorkspaceSettlePastAttention(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION;
+}
+
 export function supportsSettledRemoval(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= SETTLED_REMOVAL_PROTOCOL_VERSION;
 }
@@ -530,6 +537,7 @@ export interface WorkspacePartition {
 
 interface PartitionState extends SessionStateProjection {
 	workspaceSettlingSupported: boolean;
+	workspaceSettleAttentionSupported?: boolean;
 	activeWorkspaceId: string | null;
 	activeWorkspaceLiveLatch: boolean;
 	settleIdleDays: number | null;
@@ -547,16 +555,19 @@ export function selectWorkspaceSettledReason(
 		isChatWorkspace(workspace)
 	)
 		return null;
-	if (
-		selectWorkspaceIsRunning(state, workspace.id) ||
-		selectWorkspaceNeedsAttention(state, workspace.id)
-	) {
+	if (selectWorkspaceSettleBlocked(state, workspace.id)) {
+		return null;
+	}
+	if (hasUnparkedAttention(state, workspace)) {
 		return null;
 	}
 	if (workspace.settledOverride === "settled") {
 		return workspace.settledAt === undefined
 			? { kind: "override" }
 			: { kind: "override", since: workspace.settledAt };
+	}
+	if (selectWorkspaceNeedsAttention(state, workspace.id)) {
+		return null;
 	}
 	if (workspace.settledOverride === "active") return null;
 	if (state.activeWorkspaceId === workspace.id && state.activeWorkspaceLiveLatch) return null;
@@ -630,20 +641,67 @@ export function settledSince(row: SettledRow, settleIdleDays: number | null): nu
 	}
 }
 
+function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId: string): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
+		(record) => record.state.needsInput !== null,
+	);
+}
+
+export function selectWorkspaceSettleObservations(
+	state: SessionStateProjection,
+	workspaceId: string,
+): WorkspaceSettleObservations {
+	const observed: WorkspaceSettleObservations = { observedUnread: {}, observedQuestions: {} };
+	for (const { sessionId, state: session } of Object.values(
+		state.sessionStateByWorkspace[workspaceId] ?? {},
+	)) {
+		if (session.completionUnread && session.completion) {
+			observed.observedUnread[sessionId] = session.completion.completionId;
+		}
+		if (session.needsInput?.kind === "tool-response") {
+			observed.observedQuestions[sessionId] = {
+				runId: session.runId,
+				interactionId: session.needsInput.interactionId,
+			};
+		}
+	}
+	return observed;
+}
+
+function hasUnparkedAttention(state: SessionStateProjection, workspace: Workspace): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspace.id] ?? {}).some(
+		({ sessionId, state: session }) => {
+			if (session.completionUnread) return true;
+			if (!session.needsInput) return false;
+			const parked = workspace.settledQuestions?.[sessionId];
+			return (
+				parked?.interactionId !== session.needsInput.interactionId || parked.runId !== session.runId
+			);
+		},
+	);
+}
+
 /** Settled rows across loaded projects that have stayed on the shelf for `settledRemovalDays`. */
 export function selectSettledRemovalCandidates(
 	state: PartitionState & {
 		workspaces: Record<string, Workspace[]>;
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
+		sessionStateSnapshotInstalled: boolean;
 	},
 	now: number,
 ): SettledRow[] {
 	const days = state.settledRemovalDays;
-	if (days === null || !supportsSettledRemoval(state.protocolVersion)) return [];
+	if (
+		days === null ||
+		!supportsSettledRemoval(state.protocolVersion) ||
+		!state.sessionStateSnapshotInstalled
+	)
+		return [];
 	const candidates: SettledRow[] = [];
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
+			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
 		}
@@ -719,31 +777,73 @@ export function selectWorkspaceIsRunning(
 	);
 }
 
+interface SettleBlockedState extends SessionStateProjection {
+	workspaceSettleAttentionSupported?: boolean;
+}
+
 export function selectWorkspaceSettleBlocked(
-	state: SessionStateProjection,
+	state: SettleBlockedState,
 	workspaceId: string,
 ): boolean {
-	return (
-		selectWorkspaceIsRunning(state, workspaceId) ||
-		selectWorkspaceNeedsAttention(state, workspaceId)
+	if (!state.workspaceSettleAttentionSupported) {
+		return (
+			selectWorkspaceIsRunning(state, workspaceId) ||
+			selectWorkspaceNeedsAttention(state, workspaceId)
+		);
+	}
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
+		blocksWorkspaceSettle(record.state),
 	);
 }
 
-export function selectProjectNeedsAttention(
-	state: SessionStateProjection,
+interface ProjectRollupState extends SettleBlockedState {
+	workspaces?: Record<string, Workspace[]>;
+	workspaceSettlingSupported?: boolean;
+}
+
+function settledQuietWorkspaceIds(
+	state: ProjectRollupState,
 	projectId: string,
-): boolean {
+): Set<string> | null {
+	if (!state.workspaceSettlingSupported || !state.workspaceSettleAttentionSupported) return null;
+	const rows = state.workspaces?.[projectId];
+	if (!rows) return null;
+	let quiet: Set<string> | null = null;
+	for (const workspace of rows) {
+		if (
+			workspace.settledOverride === "settled" &&
+			!isDefaultWorkspace(workspace) &&
+			!isChatWorkspace(workspace) &&
+			!selectWorkspaceSettleBlocked(state, workspace.id) &&
+			!hasUnparkedAttention(state, workspace)
+		) {
+			quiet ??= new Set();
+			quiet.add(workspace.id);
+		}
+	}
+	return quiet;
+}
+
+export function selectProjectNeedsAttention(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && sessionNeedsAttention(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				sessionNeedsAttention(record.state),
 		),
 	);
 }
 
-export function selectProjectIsRunning(state: SessionStateProjection, projectId: string): boolean {
+export function selectProjectIsRunning(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && isSessionWorking(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				isSessionWorking(record.state),
 		),
 	);
 }
@@ -753,6 +853,20 @@ interface CompletionAckState extends SessionStateProjection, MarkedUnreadState {
 	connectionGeneration: number;
 	sessions: Record<string, SessionRuntime>;
 	renderedCompletionBySession: Record<string, string>;
+}
+
+export function selectPromptMayQueue(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): boolean {
+	const runtime = state.sessions[sessionId];
+	return (
+		!!runtime &&
+		(runtime.isStreaming ||
+			runtime.hostState?.settleBusy === true ||
+			runtime.queue.steering.length > 0 ||
+			runtime.queue.followUp.length > 0)
+	);
 }
 
 export function selectReadyCompletionAck(

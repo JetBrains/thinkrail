@@ -30,6 +30,7 @@ interface ReviewsFile {
 	// the auto-cycle cap must survive that reset, else the dropped record silently regrants a spent cycle.
 	// Value = fix rounds delivered, or AUTO_CYCLES_TERMINAL. Version 1 used `2` as its terminal mark.
 	autoCycles?: Record<string, number>;
+	autoCycleRequests?: Record<string, string>;
 }
 
 // The session id was validated as a safe path segment by `TodoStore` before any record exists.
@@ -89,6 +90,13 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 		}
 		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
 		if (autoCycles) file.autoCycles = autoCycles;
+		if (autoCycles && typeof o.autoCycleRequests === "object" && o.autoCycleRequests) {
+			for (const [id, request] of Object.entries(o.autoCycleRequests)) {
+				if ((autoCycles[id] ?? 0) <= 0 || typeof request !== "string") continue;
+				file.autoCycleRequests ??= {};
+				file.autoCycleRequests[id] = request;
+			}
+		}
 		return file;
 	} catch {
 		return { version: 2, items: {} };
@@ -140,8 +148,16 @@ export function readAutoCycles(root: string, sessionId: string, id: string): num
 	return readFile(root, sessionId).autoCycles?.[id];
 }
 
-export function setAutoCycles(root: string, sessionId: string, id: string, value: number): void {
+export function setAutoCycles(
+	root: string,
+	sessionId: string,
+	id: string,
+	value: number,
+	expectedRequestId?: string,
+): void {
 	const file = readFile(root, sessionId);
+	if (expectedRequestId && file.autoCycleRequests?.[id] !== expectedRequestId) return;
+	delete file.autoCycleRequests?.[id];
 	file.autoCycles = { ...(file.autoCycles ?? {}), [id]: value };
 	writeFile(root, sessionId, file);
 }
@@ -174,7 +190,12 @@ export function commitReviewTransition(
 	root: string,
 	sessionId: string,
 	id: string,
-	opts: { record: TodoReviewRecord; autoCycles: number | "clear"; clearPending?: boolean },
+	opts: {
+		record: TodoReviewRecord;
+		autoCycles: number | "clear";
+		autoCycleRequest?: string;
+		clearPending?: boolean;
+	},
 ): void {
 	const file = readFile(root, sessionId);
 	file.items[id] = opts.record;
@@ -183,6 +204,10 @@ export function commitReviewTransition(
 	} else {
 		file.autoCycles = { ...(file.autoCycles ?? {}), [id]: opts.autoCycles };
 	}
+	if (opts.autoCycleRequest && opts.autoCycles !== "clear" && opts.autoCycles > 0) {
+		file.autoCycleRequests ??= {};
+		file.autoCycleRequests[id] = opts.autoCycleRequest;
+	} else delete file.autoCycleRequests?.[id];
 	if (opts.clearPending && file.pending?.[id]) delete file.pending[id];
 	writeFile(root, sessionId, file);
 }
@@ -206,6 +231,7 @@ export function clearAutoCycles(root: string, sessionId: string, id: string): vo
 	const file = readFile(root, sessionId);
 	if (!file.autoCycles?.[id]) return;
 	delete file.autoCycles[id];
+	delete file.autoCycleRequests?.[id];
 	writeFile(root, sessionId, file);
 }
 

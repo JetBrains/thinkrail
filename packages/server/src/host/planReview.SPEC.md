@@ -97,9 +97,10 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   verdict time). A terminal item stays terminal when the limit is later raised; a round already delivered
   still gets its re-review when the limit is lowered.
 - **`autoCycles` must match what actually happened.** The optimistic `spent + 1` stands only when the worker
-  really accepted the fix request; a rejected fix — the send OR any of its preparation steps
-  (snapshot/package/mark) failing — or a refused fix latch re-records `AUTO_CYCLES_TERMINAL`, always after
-  rolling the marked findings back to `draft`. `deliverFixToWorker` wraps prepare+send in one catch precisely
+  really accepted the fix request; a dropped fix (even after `ackSend`), a rejected send or any preparation step
+  (snapshot/package/mark) failing, or a refused fix latch records `AUTO_CYCLES_TERMINAL`, always after
+  rolling the marked findings back to `draft`. Late drops terminate only their own round, never a
+  subsequent review, and retain the verdict and original watermark. `deliverFixToWorker` wraps prepare+send in one catch precisely
   so a preparation failure cannot slip out as a throw and leave the optimistic round standing. Recording a
   round without a delivered request strands the item: the auto-re-review trigger waits for a delta that
   nothing will produce, and a later review reads the round as already spent. Pinned by the rejected-send and rejected-preparation tests in
@@ -187,7 +188,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
-  `todoReview` (the fix latch + finding scoping).
+  `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
+  automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so
   `planReviewQueue` — which has no imports at all — is where both sides read the in-flight state);
   reaching into `todos/reviews.ts` or `reviews/*` internals past their barrels.

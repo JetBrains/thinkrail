@@ -104,7 +104,7 @@ interval (`1–3600`, default 30), because those values govern host process cade
   rule ([[submodule-web-keybindings]]). On load, malformed chords are dropped, an entry left with none falls
   back to its defaults, and a stored `[]` stays unbound. Gated on `KEYBINDINGS_PROTOCOL_VERSION` (v123):
   an older host rejects the key, so the client sends it only above the gate (`supportsKeybindings`).
-- `subagentDefaults` ([[module-contracts]], v148) merges by field and role against the latest config,
+- `subagentDefaults` ([[module-contracts]], v149) merges by field and role against the latest config,
   retaining undiscovered names. Clearing the last field removes the role. A malformed patch (including
   unknown fields, empty, untrimmed or control-containing names, extra model metadata or invalid thinking levels) rejects the entire write.
   Settings uses persistence's shared `mergeSubagentDefaults` parser; availability is not checked here.

@@ -54,6 +54,13 @@ const pr = (state: BranchReviewState): OpenBranchReview => ({
 	state,
 });
 
+test("a merged PR disables only Settle while settleBlocked, keeping secondary actions available", () => {
+	const m = model({ review: pr("merged") }, { settleBlocked: true });
+	expect(m.review.primary).toMatchObject({ id: "settle", disabled: true });
+	expect(m.review.secondary.map((action) => action.id)).toContain("remove");
+	expect(m.review.secondary.every((action) => action.disabled !== true)).toBe(true);
+});
+
 test("Default on its base: status only, no PR to open", () => {
 	const m = model({ onBase: true, aheadOfBase: 0 });
 	expect(m.remote.value).toEqual({ kind: "inSync" });

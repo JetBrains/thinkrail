@@ -33,6 +33,7 @@ import {
 import { ackSend } from "./ackSend";
 import { startChatSession } from "./chatSession";
 import { assertChatOpen } from "./chats";
+import { runObservation } from "./runAnalytics";
 
 const log = logger("host");
 
@@ -201,25 +202,28 @@ async function admitContinuation(
 	emit(operation, { phase: "summarizing" });
 	try {
 		await ackSend(
-			sendHostMessageToSession(
-				sourceSessionId,
-				CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
-				requestText(project),
-				details,
-				{
-					onDropped: () => {
-						if (operation.state.phase !== "summarizing") return;
-						emit(operation, {
-							phase: "failed",
-							reason: "The request left the chat's queue before the agent answered it.",
-						});
+			runObservation.send(sourceSessionId, "internal", (stage) =>
+				sendHostMessageToSession(
+					sourceSessionId,
+					CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
+					requestText(project),
+					details,
+					{
+						stage,
+						onDropped: () => {
+							if (operation.state.phase !== "summarizing") return;
+							emit(operation, {
+								phase: "failed",
+								reason: "The request left the chat's queue before the agent answered it.",
+							});
+						},
 					},
-				},
+				),
 			),
 			REQUEST_ACK_MS,
 		);
 	} catch (error) {
-		fail(operation, error);
+		if (operation.state.phase === "summarizing") fail(operation, error);
 		throw error;
 	}
 	return { operationId: operation.state.operationId };
@@ -299,11 +303,14 @@ async function runContinuation(operation: Operation, summary: string): Promise<s
 	let firstMessage: "sent" | "failed" = "sent";
 	try {
 		await ackSend(
-			sendHostMessageToSession(
-				targetSessionId,
-				CHAT_HANDOFF_CUSTOM_TYPE,
-				handoffText(details),
-				details,
+			runObservation.send(targetSessionId, "internal", (stage) =>
+				sendHostMessageToSession(
+					targetSessionId,
+					CHAT_HANDOFF_CUSTOM_TYPE,
+					handoffText(details),
+					details,
+					{ stage },
+				),
 			),
 		);
 	} catch (error) {

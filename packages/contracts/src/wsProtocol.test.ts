@@ -126,6 +126,7 @@ import {
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
@@ -1006,9 +1007,9 @@ test("the Resources layout tool is pinned to v147", () => {
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
 });
 
-test("subagent defaults are pinned to v148 and inherit before any choices", () => {
-	expect(PROTOCOL_VERSION).toBe(148);
-	expect(SUBAGENT_DEFAULTS_PROTOCOL_VERSION).toBe(148);
+test("subagent defaults are pinned to v149 and inherit before any choices", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
+	expect(SUBAGENT_DEFAULTS_PROTOCOL_VERSION).toBe(149);
 	expect(DEFAULT_CONFIG.subagentDefaults).toEqual({
 		global: {},
 		roles: {},
@@ -1016,4 +1017,9 @@ test("subagent defaults are pinned to v148 and inherit before any choices", () =
 	});
 	expect(initialSubagentSource("worker")).toBe("parent");
 	expect(initialSubagentSource("custom")).toBe("global");
+});
+
+test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
+	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });
