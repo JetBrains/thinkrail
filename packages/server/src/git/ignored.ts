@@ -1,10 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { gitAsync } from "./gitExec";
+import { gitAsync, pathArgBatches } from "./gitExec";
 
 const TIMEOUT_MS = 10_000;
-const PATHS_PER_RUN = 512;
-const MAX_ARGS_CHARS = 24_000;
 const PARALLEL_RUNS = 4;
 const C_ESCAPES: Readonly<Record<string, number>> = {
 	a: 7,
@@ -70,27 +68,6 @@ function unquoteGitPath(line: string): string {
 	return decoder.decode(new Uint8Array(bytes));
 }
 
-function argBatches(paths: readonly string[]): string[][] {
-	const batches: string[][] = [];
-	let current: string[] = [];
-	let length = 0;
-	for (const path of paths) {
-		const arg = `./${path}`;
-		if (
-			current.length === PATHS_PER_RUN ||
-			(current.length > 0 && length + arg.length + 1 > MAX_ARGS_CHARS)
-		) {
-			batches.push(current);
-			current = [];
-			length = 0;
-		}
-		current.push(arg);
-		length += arg.length + 1;
-	}
-	if (current.length > 0) batches.push(current);
-	return batches;
-}
-
 async function ignoredByIndex(worktreePath: string, args: readonly string[]): Promise<string[]> {
 	const run = await gitAsync(
 		worktreePath,
@@ -114,7 +91,7 @@ export async function ignoredPaths(
 	const ignored = new Set<string>();
 	if (paths.length === 0) return ignored;
 	const matched = mayBeSparse(worktreePath) ? paths : await matchingAnyRule(worktreePath, paths);
-	const batches = argBatches(matched);
+	const batches = pathArgBatches(matched.map((path) => `./${path}`));
 	for (let at = 0; at < batches.length; at += PARALLEL_RUNS) {
 		const runs = batches
 			.slice(at, at + PARALLEL_RUNS)
