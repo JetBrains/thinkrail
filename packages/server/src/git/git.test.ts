@@ -278,6 +278,29 @@ test("git numstat preserves tabs and newlines in a literal path", async () => {
 	]);
 });
 
+test("a staged deletion with a replacement shows only the net worktree change", async () => {
+	seedWorkspace();
+	const file = join(repo, "README.md");
+	git(repo, "rm", "--cached", "README.md");
+	const index = readFileSync(join(repo, ".git/index"));
+	for (const kind of ["uncommitted", "branch"] as const) {
+		const changes = async () => (await gitStatus("w1", { kind })).changes;
+		writeFileSync(file, "# repo\n");
+		expect(await changes()).toEqual([]);
+		writeFileSync(file, "# repo\nnew\n");
+		expect(await changes()).toEqual([
+			{ path: "README.md", status: "modified", added: 1, removed: 0 },
+		]);
+		writeFileSync(file, "");
+		expect(await changes()).toEqual([
+			{ path: "README.md", status: "modified", added: 0, removed: 1 },
+		]);
+		writeFileSync(file, "\0binary");
+		expect(await changes()).toEqual([{ path: "README.md", status: "modified" }]);
+	}
+	expect(readFileSync(join(repo, ".git/index"))).toEqual(index);
+});
+
 test("gitStatus attaches per-file +/- counts, incl. untracked line counts", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "README.md"), "# repo\nline two\nline three\n");
