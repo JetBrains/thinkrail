@@ -226,6 +226,18 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
 
+## Subagent mentions (v148)
+
+`SUBAGENT_MENTIONS_PROTOCOL_VERSION` (148) gates `subagent.mentionCatalog({ sessionId })`. It returns
+`MentionAgent[]`: `name`, `system` (`SubagentSystem` = `thinkrail` | `pi`), `token` (what follows `@`),
+`summary` and `description`. The client checks the version and, on an older host, offers no agents.
+`session.prompt|steer|followUp` take an optional `mentions: SubagentMention[]` (`{ name, system }`), which
+the browser's single resolver sends. A host that cannot place a mention drops it, and the message still
+sends. The persisted record is the hidden custom message `SUBAGENT_MENTION_CUSTOM_TYPE`
+(`subagent-mention`, details `SubagentMentionDetails` = `{ text, mentions: { name, system, token }[] }`),
+recognised by `isSubagentMentionMessage`. `isMentionRecordFor(messageText, details)` is the one pairing
+rule for host and client. It matches by prefix, because pi may append image-resize hints to a sent text.
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the
