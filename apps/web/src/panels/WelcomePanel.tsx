@@ -12,11 +12,12 @@ import { PRODUCT_NAME } from "../constants/branding";
 import {
 	selectOnboardingEligible,
 	selectRepoProjects,
+	selectSkillScopePending,
 	selectSupportsOnboarding,
 	toast,
 	useAppStore,
 } from "../store";
-import { errorText, getTransport } from "../transport";
+import { errorText, getTransport, useSkillAvailable } from "../transport";
 import { AddProjectMenu } from "./AddProjectMenu";
 import { ConnectedLine, type ConnectedSummary } from "./ConnectedLine";
 import { connectedProviderName } from "./ConnectProviderOptions";
@@ -127,6 +128,8 @@ export function WelcomePanel() {
 		});
 	const noProjects = project == null;
 	const canStartChat = useAppStore(canStartProjectlessChat);
+	const setupAvailable = useSkillAvailable("setting-up-a-project", project?.id ?? null);
+	const setupPending = useAppStore((s) => selectSkillScopePending(s, project?.id ?? null));
 	const showWizard = wizard === "shown" && noProjects;
 
 	useEffect(() => {
@@ -249,12 +252,12 @@ export function WelcomePanel() {
 							</>
 						) : noProjects ? (
 							noProjectCards()
-						) : hasSpecs === null ? (
+						) : hasSpecs === null || (!hasSpecs && setupPending) ? (
 							<>
 								<CardSkeleton />
 								<CardSkeleton />
 							</>
-						) : hasSpecs ? (
+						) : hasSpecs || !setupAvailable ? (
 							<>
 								<Card
 									cta

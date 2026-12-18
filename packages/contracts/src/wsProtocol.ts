@@ -173,7 +173,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const SKILL_AVAILABILITY_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -1378,7 +1379,7 @@ export interface WsMethodMap {
 		result: { targets: TerminalPathTarget[] };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
-	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
+	"skill.list": { params: { projectId?: string; baseRef?: string }; result: SlashCommandInfo[] };
 	"skills.state": { params: { workspaceId: string }; result: SkillCatalogEntry[] };
 	"extension.list": { params: Record<string, never>; result: ExtensionCatalogEntry[] };
 	"extension.query": { params: ExtensionQueryParams; result: unknown };

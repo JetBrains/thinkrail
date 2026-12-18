@@ -56,7 +56,12 @@ import {
 	useAppStore,
 	workspaceName,
 } from "../store";
-import { errorText, supportsPullRequestReview, supportsTextSearch } from "../transport";
+import {
+	errorText,
+	supportsPullRequestReview,
+	supportsTextSearch,
+	useSkillAvailable,
+} from "../transport";
 import {
 	focusCenterGroup,
 	focusChatComposer,
@@ -143,6 +148,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
 	const contextProject = useAppStore(selectContextProject);
 	const contextRepoProject = useAppStore(selectContextRepoProject);
+	const reviewSkillAvailable = useSkillAvailable("reviewing-a-pr", contextRepoProject?.id ?? null);
 	const textSearchScoped = useAppStore(selectHasTextSearchScope);
 	const canStartChat = useAppStore(canStartProjectlessChat);
 	const historySessionId = useAppStore((s) => selectHistoryTarget(s)?.sessionId ?? null);
@@ -264,7 +270,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			t,
 			contextProjectId: contextRepoProject?.id ?? null,
 			canStartChat,
-			reviewAvailable: supportsPullRequestReview(protocolVersion),
+			reviewAvailable: supportsPullRequestReview(protocolVersion) && reviewSkillAvailable,
 			activeWorkspace,
 			editors,
 			historyAvailable: historySessionId !== null,
@@ -362,6 +368,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		historySessionId,
 		readAction,
 		protocolVersion,
+		reviewSkillAvailable,
 		settled,
 		settleBlocked,
 		settleAttentionSupported,

@@ -653,9 +653,9 @@ because a power user there may be adding a second provider.
 `~/thinkrail`, which is also every older host's default here), editable as a host path or picked with the native
 directory picker — previewed as the final path, then `project.create` (folder + `git init` + initial commit
 + open; there is no "skip git" choice because a non-repo cannot be a project). A **Draft the
-specs with the agent** switch (default **on**) makes the caller (`startProjectSetupChat`) enter the new
+specs with the agent** switch (default **on**, shown only while `useSkillAvailable("setting-up-a-project")` — the host-wide catalog, no project exists yet — lists that skill, never by extension state) makes the caller (`startProjectSetupChat`) enter the new
 project's **Default workspace** and open a fresh chat whose composer is pre-filled — not sent — with
-`/skill:setting-up-a-project`: a brand-new repo has nothing to isolate, so a second Create-workspace dialog would
+`/skill:setting-up-a-project` (`startProjectSetupChat` awaits the project's skill names and does nothing if the skill is absent; Welcome's setup card follows the same gate): a brand-new repo has nothing to isolate, so a second Create-workspace dialog would
 only add clicks before anything exists. The continuation is fenced on navigation: it proceeds only while the
 new project's home is still what the user is looking at (selected, no workspace active) and starts the chat only
 while that Default workspace is still the active one, so wandering off during `workspace.list` drops it; a
@@ -1890,7 +1890,7 @@ a project picker, the prompt hero, and the reused
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
   while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
-  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  map (a built-in with no mapped description shows its server `description` untranslated, until #1423) (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
   extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
   while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi

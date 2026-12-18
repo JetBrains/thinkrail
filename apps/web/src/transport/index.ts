@@ -20,6 +20,7 @@ export {
 	watchMcpWorkspace,
 } from "./mcp";
 export { RequestError, RequestTimeoutError, wsErrorCode } from "./requestError";
+export { ensureSkillNames, useSkillAvailable } from "./skillAvailability";
 export {
 	createSessionWithSkillBaseline,
 	getSessionMessagesWithSkillBaseline,

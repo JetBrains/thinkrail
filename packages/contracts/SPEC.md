@@ -1170,7 +1170,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   cross-agent skill aliases; `resources: true` also grants pi-level resource trust, see Project trust) /
   **`skill.list`** (a pre-session, skill-only `SlashCommandInfo[]` preview for a `projectId`, resolved from
   that project's current checkout — or, with v135's optional `baseRef`, its resources at that ref — with its
-  **project-scoped aliases gated by trust**; the eventual worktree session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
+  **project-scoped aliases gated by trust**; the eventual worktree session is authoritative. `projectId` is
+  optional since v149 (**`SKILL_AVAILABILITY_PROTOCOL_VERSION`**): omitted, it lists the host-wide catalog —
+  user, global and extension skills, no project-local ones, `baseRef` ignored — so the web can gate
+  skill-seeding entry points that have no project on a v149+ host) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
   names, for the presence-gated notice's count) / **`project.acknowledgeSkills`** (confirm skills that
   appeared after trust) / **`project.setSkillEnabled`** (project baseline) / **`project.setGroupEnabled`**
   (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`workspace.setSkillOverride`**

@@ -20,8 +20,8 @@ dials it over the network; a phone reaches the selected host over Tailscale.
 
 - **Engine host** (`packages/server` + `packages/shared`, launched by `apps/cli` or `apps/desktop`
   in local-host mode): owns `pi`, session state, persistence, and serves the wire endpoint. It bundles pi extensions
-  (`pi-spec-graph`, `pi-thinkrail-workflow`, `pi-todos`) and the ThinkRail extensions from its server
-  registry (`visualize`, `ask-user-question`, `web-access`) into every session, followed by the
+  (`pi-spec-graph`, `pi-todos`) and the ThinkRail extensions from its server
+  registry (`visualize`, `ask-user-question`, `web-access`, `workflow`) into every session, followed by the
   extensions the user installed (`<data dir>/extensions.json`); `session-insights` adds no session
   factories, only queries over pi's session files (reads, and writes only to the extension's own data
   folder or the workspace's Artifacts).
@@ -52,8 +52,9 @@ packages/pi-background-commands portable explicit session-owned background comma
                     (bundled into every ThinkRail parent session by packages/server)
 packages/pi-subagents          portable pure-pi extension: Agent + get_subagent_result tools over
                     pi-delegation (bundled into every ThinkRail parent session by packages/server)
-packages/pi-thinkrail-workflow pi extension: the workflow skill system + its always-on routing rule
-                    (bundled into every session; workspace-internal, not portable)
+packages/pi-thinkrail-workflow pi extension: the workflow skill system + its routing rule
+                    (composed by the `workflow` registry extension, on unless switched off in
+                    Settings → Extensions; workspace-internal, not portable)
 pi-extensions/*     portable pi packages published to npm as @thinkrail/pi-<name>; work in vanilla pi
                     (decided, Decision 20; the pi-* packages above move here per publish wave);
                     session-insights is a library plus a vanilla /insights command, publish-ready and

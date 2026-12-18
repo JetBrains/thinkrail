@@ -1277,6 +1277,44 @@ describe("registry extensions", () => {
 		}
 	});
 
+	it("loads the workflow router with its skills and drops both while the extension is off", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-workflow-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "pi-agent");
+		mkdirSync(project, { recursive: true });
+		mkdirSync(home, { recursive: true });
+		mkdirSync(agentDir, { recursive: true });
+		const restore = stubSkillEnv(home, agentDir);
+		let disabled = new Set<string>();
+		setDisabledExtensionsResolver(() => disabled);
+		try {
+			const settingsManager = SettingsManager.create(project, agentDir, { projectTrusted: true });
+			const loader = await buildResourceLoader(project, settingsManager, () => ctx(true));
+			const paths = () => loader.getExtensions().extensions.map((extension) => extension.path);
+			const skills = () => loader.getSkills().skills.map((skill) => skill.name);
+			expect(paths()).toContain("<inline:workflow>");
+			expect(skills()).toEqual(
+				expect.arrayContaining(["choosing-a-workflow", "reviewing-a-pr", "spec-graph"]),
+			);
+
+			disabled = new Set(["workflow"]);
+			await loader.reload();
+			expect(paths()).not.toContain("<inline:workflow>");
+			expect(skills()).not.toContain("choosing-a-workflow");
+			expect(skills()).not.toContain("reviewing-a-pr");
+			expect(skills()).toContain("spec-graph");
+
+			disabled = new Set();
+			await loader.reload();
+			expect(skills()).toContain("choosing-a-workflow");
+		} finally {
+			setDisabledExtensionsResolver(() => new Set());
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it("lets a personal skill of the same name through while the extension that shadows it is off", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-shadow-"));
 		const project = join(root, "project");
@@ -1677,7 +1715,8 @@ describe("skill argument completion", () => {
 	});
 
 	it("the bundled reviewing-a-pr skill declares a pull-request argument", () => {
-		const path = createRequire(import.meta.url).resolve(
+		const workflowEntry = createRequire(import.meta.url).resolve("@thinkrail/ext-workflow/server");
+		const path = createRequire(workflowEntry).resolve(
 			"pi-thinkrail-workflow/skills/reviewing-a-pr/SKILL.md",
 		);
 		expect(skillArgumentCompletion(path)).toBe("pull-request");

@@ -15,6 +15,7 @@ interface Manifest {
 interface ModuleRule {
 	root: string;
 	allowed: readonly string[];
+	piPackages?: readonly string[];
 }
 
 const MODULE_RULES: readonly ModuleRule[] = [
@@ -38,7 +39,6 @@ const MODULE_RULES: readonly ModuleRule[] = [
 			"packages/pi-delegation",
 			"packages/pi-background-commands",
 			"packages/pi-subagents",
-			"packages/pi-thinkrail-workflow",
 			"packages/pi-todos",
 			"packages/extension-api",
 		],
@@ -118,10 +118,10 @@ function workspacePackages(root: string): Map<string, string> {
 	return packages;
 }
 
-function moduleRules(packages: ReadonlyMap<string, string>): ModuleRule[] {
+function moduleRules(absoluteRoot: string, packages: ReadonlyMap<string, string>): ModuleRule[] {
 	const roots = [...packages.values()];
 	const extensions = roots.filter((root) => root.startsWith("thinkrail-extensions/"));
-	const rules = declaredRules(roots, extensions);
+	const rules = declaredRules(absoluteRoot, packages, roots, extensions);
 	const ruled = new Set(rules.map((rule) => rule.root));
 	const publicRoots = roots.filter((root) => root !== SDK_ROOT && !root.startsWith(EXAMPLES));
 	return [
@@ -130,7 +130,12 @@ function moduleRules(packages: ReadonlyMap<string, string>): ModuleRule[] {
 	];
 }
 
-function declaredRules(roots: readonly string[], extensions: readonly string[]): ModuleRule[] {
+function declaredRules(
+	absoluteRoot: string,
+	packages: ReadonlyMap<string, string>,
+	roots: readonly string[],
+	extensions: readonly string[],
+): ModuleRule[] {
 	return [
 		...MODULE_RULES.map((rule) =>
 			rule.root === "apps/web" || rule.root === "packages/server"
@@ -153,22 +158,41 @@ function declaredRules(roots: readonly string[], extensions: readonly string[]):
 		...roots
 			.filter((root) => root.startsWith("pi-extensions/"))
 			.map((root) => ({ root, allowed: [] })),
-		...extensions.map((root) => ({
-			root,
-			allowed: [
-				"packages/contracts",
-				"packages/locales",
-				"packages/ui",
-				"packages/extension-api",
-				"packages/resource-renderers",
-				piExtensionRoot(root),
-			],
-		})),
+		...extensions.map((root) => {
+			const piPackages = declaredPiPackages(absoluteRoot, packages, root);
+			return {
+				root,
+				piPackages,
+				allowed: [
+					"packages/contracts",
+					"packages/locales",
+					"packages/ui",
+					"packages/extension-api",
+					"packages/resource-renderers",
+					piExtensionRoot(root),
+					...piPackages,
+				],
+			};
+		}),
 		...roots.filter((root) => root === SDK_ROOT).map((root) => ({ root, allowed: SDK_SOURCES })),
 		...roots
 			.filter((root) => root.startsWith(EXAMPLES))
 			.map((root) => ({ root, allowed: [SDK_ROOT] })),
 	];
+}
+
+function declaredPiPackages(
+	absoluteRoot: string,
+	packages: ReadonlyMap<string, string>,
+	extensionRoot: string,
+): string[] {
+	const manifestPath = join(absoluteRoot, extensionRoot, "package.json");
+	if (!existsSync(manifestPath)) return [];
+	const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
+	return Object.keys(manifest.dependencies ?? {}).flatMap((name) => {
+		const root = packages.get(name);
+		return root?.startsWith("packages/pi-") ? [root] : [];
+	});
 }
 
 function piExtensionRoot(extensionRoot: string): string {
@@ -324,7 +348,10 @@ function sourceRule(rule: ModuleRule, subpath: string): ModuleRule {
 				],
 			};
 		case "server":
-			return { ...rule, allowed: ["packages/extension-api", piExtensionRoot(rule.root)] };
+			return {
+				...rule,
+				allowed: ["packages/extension-api", piExtensionRoot(rule.root), ...(rule.piPackages ?? [])],
+			};
 		default:
 			return rule;
 	}
@@ -419,7 +446,7 @@ export function moduleBoundaryViolations(root: string): string[] {
 					.exports ?? {},
 			)
 		: [];
-	for (const rule of moduleRules(packages)) {
+	for (const rule of moduleRules(absoluteRoot, packages)) {
 		const modulePath = join(absoluteRoot, rule.root);
 		const manifestPath = join(modulePath, "package.json");
 		if (!existsSync(manifestPath)) {
@@ -466,6 +493,6 @@ if (import.meta.main) {
 		process.exit(1);
 	}
 	console.log(
-		`check-module-boundaries: OK (${moduleRules(workspacePackages(root)).length} module boundaries enforced)`,
+		`check-module-boundaries: OK (${moduleRules(resolve(root), workspacePackages(resolve(root))).length} module boundaries enforced)`,
 	);
 }

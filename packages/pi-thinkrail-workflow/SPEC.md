@@ -79,9 +79,9 @@ dispatcher to load rather than relying on description-matching (see [[module-web
 
 ## thinkrail integration
 
-`packages/server/src/agent/extensions.ts` adds this package the same way as `pi-spec-graph`:
-`require.resolve("pi-thinkrail-workflow/index.ts")` on `additionalExtensionPaths`, its `skills/` dir on
-`additionalSkillPaths`.
+The package is composed by the `workflow` ThinkRail extension ([[module-ext-workflow]]): the registry
+flattens its factory into a named inline extension and resolves its `pi.skills` from the extension's own
+dependency graph, so Settings → Extensions switches the router rule and every skill off together.
 
 ## Testing
 

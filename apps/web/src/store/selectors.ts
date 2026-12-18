@@ -37,6 +37,7 @@ import {
 	type SessionResources,
 	type SessionState,
 	type SessionStateRecord,
+	SKILL_AVAILABILITY_PROTOCOL_VERSION,
 	type SpecGraphNode,
 	type SubagentResourceSummary,
 	sameModel,
@@ -1689,6 +1690,35 @@ export function supportsBrowserView(protocolVersion: number | null): boolean {
 
 export function supportsArtifactRoles(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= ARTIFACT_ROLES_PROTOCOL_VERSION;
+}
+
+export function supportsSkillAvailability(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= SKILL_AVAILABILITY_PROTOCOL_VERSION;
+}
+
+export function selectSkillScopePending(
+	state: {
+		protocolVersion: number | null;
+		skillNamesByScope: Record<string, readonly string[]>;
+	},
+	projectId?: string | null,
+): boolean {
+	return (
+		supportsSkillAvailability(state.protocolVersion) &&
+		state.skillNamesByScope[projectId ?? ""] === undefined
+	);
+}
+
+export function selectSkillAvailable(
+	state: {
+		protocolVersion: number | null;
+		skillNamesByScope: Record<string, readonly string[]>;
+	},
+	name: string,
+	projectId?: string | null,
+): boolean {
+	if (!supportsSkillAvailability(state.protocolVersion)) return true;
+	return state.skillNamesByScope[projectId ?? ""]?.includes(`skill:${name}`) ?? false;
 }
 
 const OUTPUTS_EXTENSION = "outputs";

@@ -75,6 +75,22 @@ first and disabled/replaced rows last. `selectMcpWorkspaceStarting` drives the b
 re-read while a server starts. The state vocabulary and the attention/active predicates live in `lib`
 (`mcpState`) because the props-only chat resources module shares them.
 
+## Skill availability
+
+**`skillNamesByScope`** holds the host's skill catalog names (`skill:<name>`) per scope: a project id
+(that project's admitted skills) or `""` (host-wide, no project-local skills). Absent means not loaded.
+`selectSkillAvailable(state, name, projectId?)` is the one gate for entry points that start a named skill:
+it fails **open** below `SKILL_AVAILABILITY_PROTOCOL_VERSION` (`supportsSkillAvailability`; an older host cannot
+disable a bundled skill) and otherwise hides until the scope is loaded, so a disabled extension and a
+user's own replacement skill of the same name are told apart by the catalog, never by extension names.
+Invalidation drops scopes: `applyConfig` when `disabledExtensions` or `otherAgentSkills` change, the welcome
+snapshot, and `applyProjectUpdated` for that project when its admission (trust, `piResourceTrust`, skill
+acknowledgements, disabled skills, enabled/disabled groups) or `closed` changes. Every drop advances
+**`skillNamesRevision`**, and `installSkillNames(scope, names, revision)` ignores a reply read under an older
+revision. A failed first fetch installs an empty list (fail closed until the next invalidation; a failed refresh of a loaded scope keeps its list), consumers revalidate a loaded scope on mount because package installs raise no push, and
+`selectSkillScopePending(state, projectId?)` (supported protocol and scope not loaded) lets the Welcome panel keep its skeleton.
+The fetch lives in `transport` ([[submodule-web-transport]]).
+
 ## Agent availability
 
 `disabledSubagents` mirrors `AppConfig.disabledSubagents` through the welcome/`applyConfig` fold (`[]` from

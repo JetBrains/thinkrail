@@ -165,6 +165,23 @@ import {
 	supportsWorkspaceSettling,
 } from "./selectors";
 
+function skillAdmissionChanged(before: Project | undefined, after: Project): boolean {
+	if (!before) return true;
+	return (
+		before.trusted !== after.trusted ||
+		before.piResourceTrust !== after.piResourceTrust ||
+		before.closed !== after.closed ||
+		!shallowEqualArrays(before.disabledGroups ?? [], after.disabledGroups ?? []) ||
+		!shallowEqualArrays(before.enabledGroups ?? [], after.enabledGroups ?? []) ||
+		!shallowEqualArrays(before.disabledSkills ?? [], after.disabledSkills ?? []) ||
+		!shallowEqualArrays(before.acknowledgedSkills ?? [], after.acknowledgedSkills ?? [])
+	);
+}
+
+function skillCatalogReset(state: { skillNamesRevision: number }) {
+	return { skillNamesByScope: {}, skillNamesRevision: state.skillNamesRevision + 1 };
+}
+
 export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
 export interface FileTab {
@@ -1213,6 +1230,9 @@ interface AppState {
 	clearChatResources: (scope: ChatResourceScope) => void;
 	mcpByWorkspace: Record<string, McpWorkspaceProjection>;
 	mcpRevision: number;
+	skillNamesByScope: Record<string, readonly string[]>;
+	skillNamesRevision: number;
+	installSkillNames: (scope: string, names: readonly string[], revision: number) => void;
 	installMcpList: (read: McpRead, result: McpListResult) => void;
 	applyMcpStatus: (snapshot: McpStatusSnapshot) => void;
 	status: ConnectionStatus;
@@ -2963,6 +2983,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	resourceRevision: 0,
 	mcpByWorkspace: {},
 	mcpRevision: 0,
+	skillNamesByScope: {},
+	skillNamesRevision: 0,
 	installMcpList: (read, result) =>
 		set((state) => {
 			if (
@@ -3155,6 +3177,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				hostAppVersion: hostAppVersion ?? null,
 				speech: speech ?? null,
 				...(config ? configPatch(config) : {}),
+				...skillCatalogReset(state),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
 				welcomeGeneration: state.welcomeGeneration + 1,
@@ -3181,9 +3204,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 				project.closed === true
 					? state.projects.filter((candidate) => candidate.id !== project.id)
 					: sortOpenProjects(upsertProject(state.projects, project));
+			const before =
+				state.projects.find((candidate) => candidate.id === project.id) ??
+				state.recentProjects.find((candidate) => candidate.id === project.id);
 			return {
 				projects,
 				recentProjects: sortRecentProjects(upsertProject(state.recentProjects, project)),
+				...(skillAdmissionChanged(before, project)
+					? {
+							skillNamesByScope: omitKey(state.skillNamesByScope, project.id),
+							skillNamesRevision: state.skillNamesRevision + 1,
+						}
+					: {}),
 				...reconcileProjectNavigation(state, projects),
 				...pruneExpandedProjects(state, projects),
 			};
@@ -5354,7 +5386,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setResourcesCardEdge: (resourcesCardEdge) =>
 		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
-	applyConfig: (config) => set(configPatch(config)),
+	applyConfig: (config) =>
+		set((state) => {
+			const patch = configPatch(config);
+			const skillsChanged =
+				!shallowEqualArrays(state.disabledExtensions, patch.disabledExtensions) ||
+				state.otherAgentSkills !== patch.otherAgentSkills;
+			return skillsChanged ? { ...patch, ...skillCatalogReset(state) } : patch;
+		}),
+	installSkillNames: (scope, names, revision) =>
+		set((state) =>
+			state.skillNamesRevision === revision
+				? { skillNamesByScope: { ...state.skillNamesByScope, [scope]: names } }
+				: state,
+		),
 	requestToolView: (workspaceId, tool, options) =>
 		set((state) =>
 			state.removedWorkspaceIds[workspaceId]
