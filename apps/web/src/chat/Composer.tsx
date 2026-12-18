@@ -1,7 +1,9 @@
 import {
 	RiArrowUpLine as ArrowUp,
 	RiArrowDownSLine as ChevronDown,
+	RiCollapseDiagonalLine as CollapseField,
 	RiCornerDownLeftLine as EnterKey,
+	RiExpandDiagonalLine as ExpandField,
 	RiFileLine as FileIcon,
 	RiFolderLine as FolderIcon,
 	RiHistoryLine as History,
@@ -606,6 +608,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const modelBubbleRef = useRef<HTMLSpanElement>(null);
 	const islandBubblesRef = useRef<HTMLDivElement>(null);
 	const controlsRef = useRef<HTMLDivElement>(null);
+	const viewRowRef = useRef<HTMLFieldSetElement>(null);
 	const [draftNeedsExpansion, setDraftNeedsExpansion] = useState(false);
 	const expanded = isStreaming || draftNeedsExpansion;
 
@@ -819,6 +822,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		!uploading &&
 		!dictating;
 	const top = placement === "header";
+	const [maximize, setMaximize] = useState(false);
 	const island = ISLAND[top ? "header" : "bottom"];
 	const [pickerHold, setPickerHold] = useState(false);
 	const holdForChips =
@@ -829,6 +833,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		focusInside,
 		empty,
 	});
+	const maximized = maximize && !collapsed && !top;
+	const menuEdge = maximized ? "top-40" : top ? "top-full mt-4" : "bottom-full mb-4";
 	const footer = useFooterFit(!collapsed, shellRef, footerBubblesRef, controlsRef);
 	const islandOwnRow = useIslandRow(
 		collapsed && background !== undefined,
@@ -880,6 +886,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				return;
 			}
 			setSubmitError(null);
+			setMaximize(false);
 			onChange(withoutSentDraft(readDraft(), sentDraft));
 			attachedImages.clearSent(sentChips);
 			recallIdxRef.current = null;
@@ -1413,6 +1420,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-collapsed={collapsed}
 			data-streaming={isStreaming}
 			data-view={view}
+			data-maximized={maximized}
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
 			onDrop={onDrop}
@@ -1448,6 +1456,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			}}
 			className={cn(
 				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
+				maximized && "min-h-0 flex-1",
 				top
 					? collapsed
 						? "col-start-1 row-start-1 self-center bg-transparent"
@@ -1464,8 +1473,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					firstChipRef={prChipRef}
 					onLeaveFilters={() => fieldRef.current?.focus()}
 					{...(pullRequestNotice ? { notice: pullRequestNotice } : {})}
-					anchor={shellRef}
-					side={top ? "bottom" : "top"}
+					anchor={maximized ? viewRowRef : shellRef}
+					side={maximized || top ? "bottom" : "top"}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
 			) : hashOpen && pullRequests ? (
@@ -1476,8 +1485,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					onHover={setHashActiveIndex}
 					firstChipRef={prChipRef}
 					onLeaveFilters={() => fieldRef.current?.focus()}
-					anchor={shellRef}
-					side={top ? "bottom" : "top"}
+					anchor={maximized ? viewRowRef : shellRef}
+					side={maximized || top ? "bottom" : "top"}
 					className="w-[min(36rem,var(--radix-popover-trigger-width))]"
 				/>
 			) : mentionOpen ? (
@@ -1486,7 +1495,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					data-testid="mention-menu"
 					className={cn(
 						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
-						top ? "top-full mt-4" : "bottom-full mb-4",
+						menuEdge,
 					)}
 				>
 					{mentionCandidates.map((candidate, index) => (
@@ -1512,7 +1521,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					commands={slashCompletion.matches}
 					activeIndex={slashCompletion.activeIndex}
 					onSelect={slashCompletion.pick}
-					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
+					className={cn("absolute left-12", menuEdge)}
 					footer={
 						templatesEmpty && onManageTemplates ? (
 							<button
@@ -1537,7 +1546,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					activeIndex={slotIdx}
 					count={slots.length}
 					onNext={() => stepSlot(1)}
-					className={cn("absolute left-12", top ? "top-full mt-4" : "bottom-full mb-4")}
+					className={cn("absolute left-12", menuEdge)}
 				/>
 			) : null}
 
@@ -1568,7 +1577,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] flex-wrap items-center justify-center gap-4",
 								top ? "px-8" : "p-chat-gutter",
 							)
-						: "p-chat-gutter",
+						: cn("p-chat-gutter", maximized && "flex min-h-0 flex-1 flex-col"),
 				)}
 			>
 				{collapsed ? (
@@ -1590,8 +1599,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				) : null}
 				{collapsed ? null : (
 					<fieldset
+						ref={viewRowRef}
 						aria-label={t("chat.composer.view.label")}
-						className="m-0 mb-4 flex justify-end gap-2 border-0 p-0"
+						className="m-0 mb-4 flex shrink-0 items-center justify-end gap-2 border-0 p-0"
 					>
 						{(["rich", "raw"] as const).map((option) => (
 							<ToggleSegment
@@ -1605,6 +1615,18 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								}}
 							/>
 						))}
+						{top ? null : (
+							<IconButton
+								icon={maximized ? CollapseField : ExpandField}
+								data-testid="composer-expand"
+								aria-pressed={maximized}
+								selected={maximized}
+								size="s"
+								label={t(maximized ? "chat.composer.restoreField" : "chat.composer.expandField")}
+								onMouseDown={(event) => event.preventDefault()}
+								onClick={() => setMaximize(!maximized)}
+							/>
+						)}
 					</fieldset>
 				)}
 				<div
@@ -1620,7 +1642,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										? "grid-rows-[minmax(0,1fr)_auto_auto]"
 										: "grid-rows-[minmax(0,1fr)_auto]",
 								),
-						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
+						!collapsed && expanded && !maximized && growthLimit === "half-chat" && "max-h-[50cqh]",
+						maximized && "min-h-0 flex-1",
 					)}
 				>
 					{islandStatus ? (
@@ -1681,7 +1704,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							"relative overflow-hidden rounded-sm tr-text-ui",
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
-								: "col-span-4 col-start-1 row-start-1 min-h-0",
+								: cn("col-span-4 col-start-1 row-start-1 min-h-0", maximized && "self-stretch"),
 						)}
 					>
 						<PromptArea
@@ -1705,7 +1728,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										)
 									: cn(
 											"[&_.prompt-area-editor]:min-h-[calc(1lh+var(--space-8)+var(--space-8))]! [&_.prompt-area-editor]:overflow-y-auto [&_.prompt-area-editor]:px-12 [&_.prompt-area-editor]:py-8",
-											COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
+											maximized
+												? "h-full [&>div]:h-full [&_.prompt-area-editor]:h-full"
+												: COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
 										),
 							)}
 						/>

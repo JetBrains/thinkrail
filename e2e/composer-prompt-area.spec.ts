@@ -375,6 +375,34 @@ test("without a GitHub project # stays text and Enter sends it", async ({ page }
 	await expect.poll(() => prompts).toEqual(["see #"]);
 });
 
+test("Expand field grows the composer to the chat's height and a send restores it", async ({
+	page,
+}) => {
+	const { input, prompts } = await openComposer(page);
+	const composer = page.getByTestId("chat-composer");
+	const expand = page.getByTestId("composer-expand");
+	await page.keyboard.type("a long plan");
+
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(expand).toHaveAttribute("aria-pressed", "true");
+	await expect(input).toBeFocused();
+	const chat = await page.getByTestId("chat-view").boundingBox();
+	const field = await input.boundingBox();
+	expect(field && chat ? field.height / chat.height : 0).toBeGreaterThan(0.6);
+	await page.keyboard.type(" more");
+	await expectComposerText(input, "a long plan more");
+
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	expect((await input.boundingBox())?.height ?? 999).toBeLessThan(80);
+
+	await expand.click();
+	await input.press("Enter");
+	await expect.poll(() => prompts).toEqual(["a long plan more"]);
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+});
+
 test("spaces typed into the idle one-line island stay ordinary spaces", async ({ page }) => {
 	const prompts = captureSentPrompts(page);
 	await openWorkspaceChat(page);

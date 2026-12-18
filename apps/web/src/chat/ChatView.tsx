@@ -1116,7 +1116,12 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+			<div
+				className={cn(
+					"relative shrink-0 has-[[data-maximized=true]]:flex has-[[data-maximized=true]]:min-h-0 has-[[data-maximized=true]]:flex-[999_1_0%] has-[[data-maximized=true]]:flex-col",
+					composerAtTop && !cardAtHeader && "pb-8",
+				)}
+			>
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
