@@ -4920,6 +4920,88 @@ test("the expanded editor is a modal dialog: nothing under it takes focus, even 
 	await expect(settings).toBeFocused();
 });
 
+const PICKER_STOPS = ["thinking-slider", "model-set-default", "model-refresh"];
+
+test("a popover the expanded editor opens over itself keeps its own Tab and Shift+Tab: the model picker's effort slider, default and refresh stay reachable as in the box", async ({
+	page,
+	browserName,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const picker = page.locator("[data-radix-popper-content-wrapper]");
+	await input.click();
+	await page.keyboard.type("Plan the release");
+	const pickerTabs = async () => {
+		await page.getByTestId("model-selector").click();
+		await expect(picker).toHaveCount(1);
+		const pressed: string[] = [];
+		if (browserName === "chromium")
+			for (const key of [...Array(5).fill("Tab"), ...Array(5).fill("Shift+Tab")]) {
+				await page.keyboard.press(key);
+				pressed.push(
+					await page.evaluate(() => {
+						const active = document.activeElement;
+						const inPicker = active?.closest("[data-radix-popper-content-wrapper]") !== null;
+						return `${inPicker ? "picker" : "outside"}:${active?.getAttribute("data-testid") ?? active?.tagName}`;
+					}),
+				);
+			}
+		await expect(picker).toHaveCount(1);
+		const dispatched: string[] = [];
+		for (const id of PICKER_STOPS)
+			for (const shiftKey of [false, true])
+				dispatched.push(
+					await page.getByTestId(id).evaluate((stop, backward) => {
+						stop.focus();
+						const tab = new KeyboardEvent("keydown", {
+							key: "Tab",
+							code: "Tab",
+							shiftKey: backward,
+							bubbles: true,
+							cancelable: true,
+						});
+						stop.dispatchEvent(tab);
+						const active = document.activeElement;
+						const inPicker = active?.closest("[data-radix-popper-content-wrapper]") !== null;
+						return `${backward ? "Shift+Tab" : "Tab"} ${stop.dataset.testid} → ${tab.defaultPrevented ? "prevented" : "native"} ${inPicker ? "picker" : "outside"}:${active?.getAttribute("data-testid") ?? active?.tagName}`;
+					}, shiftKey),
+				);
+		await expect(picker).toHaveCount(1);
+		await page.keyboard.press("Escape");
+		await expect(picker).toHaveCount(0);
+		return { pressed, dispatched };
+	};
+
+	const inBox = await pickerTabs();
+	expect(inBox.dispatched).toEqual([
+		"Tab thinking-slider → native picker:thinking-slider",
+		"Shift+Tab thinking-slider → native picker:thinking-slider",
+		"Tab model-set-default → native picker:model-set-default",
+		"Shift+Tab model-set-default → native picker:model-set-default",
+		"Tab model-refresh → prevented picker:INPUT",
+		"Shift+Tab model-refresh → native picker:model-refresh",
+	]);
+	if (browserName === "chromium") {
+		expect(inBox.pressed.filter((stop) => !stop.startsWith("picker:"))).toEqual([]);
+		for (const half of [inBox.pressed.slice(0, 5), inBox.pressed.slice(5)])
+			expect(half).toEqual(
+				expect.arrayContaining(["picker:thinking-slider", "picker:model-refresh"]),
+			);
+	}
+
+	await input.focus();
+	await page.getByTestId("composer-expand").click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	expect(await pickerTabs()).toEqual(inBox);
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await input.focus();
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	expect(await copy(input)).toBe("Plan the release");
+});
+
 async function ignoredByAccessibility(page: Page, testId: string): Promise<boolean> {
 	const session = await page.context().newCDPSession(page);
 	const { root } = await session.send("DOM.getDocument", { depth: 0 });

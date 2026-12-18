@@ -506,6 +506,7 @@ export interface ComposerHandle {
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: (open?: boolean) => void;
+	collapse: () => void;
 }
 
 function spansMultipleLines(field: HTMLElement): boolean {
@@ -970,6 +971,29 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const menuOpen = mentionOpen || slashOpen || prMenuOpen;
 	const slotsActive = slots !== null && !uploading;
 
+	const expandField = () => {
+		const active = document.activeElement;
+		fieldReturn.current = {
+			opened,
+			snapshot: snapshot(),
+			focus:
+				active instanceof HTMLElement && active !== document.body && !frame?.contains(active)
+					? active
+					: null,
+		};
+		setOpened(true);
+		setMaximized(true);
+		if (previewing) previewRef.current?.focus({ preventScroll: true });
+		else refocusEditor();
+	};
+	const collapseField = () => {
+		const before = fieldReturn.current;
+		fieldReturn.current = null;
+		const kept = before?.snapshot ? restore(before.snapshot) : false;
+		if (before && kept) setOpened(before.opened);
+		collapsedReturn.current = before && { ...before, kept };
+		setMaximized(false);
+	};
 	const openHistory = () => {
 		setMentionDismissed(true);
 		slashCompletion.dismiss();
@@ -1038,6 +1062,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			const slot = slots?.[slotIdx];
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
+		},
+		collapse: () => {
+			if (maximized) collapseField();
 		},
 	}));
 
@@ -1210,29 +1237,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (previewing) closePreview();
 		else setPreview(true);
 	};
-	const expandField = () => {
-		const active = document.activeElement;
-		fieldReturn.current = {
-			opened,
-			snapshot: snapshot(),
-			focus:
-				active instanceof HTMLElement && active !== document.body && !frame?.contains(active)
-					? active
-					: null,
-		};
-		setOpened(true);
-		setMaximized(true);
-		if (previewing) previewRef.current?.focus({ preventScroll: true });
-		else refocusEditor();
-	};
-	const collapseField = () => {
-		const before = fieldReturn.current;
-		fieldReturn.current = null;
-		const kept = before?.snapshot ? restore(before.snapshot) : false;
-		if (before && kept) setOpened(before.opened);
-		collapsedReturn.current = before && { ...before, kept };
-		setMaximized(false);
-	};
 	useLayoutEffect(() => {
 		const after = collapsedReturn.current;
 		if (maximized || !after) return;
@@ -1336,8 +1340,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			data-streaming={isStreaming}
 			aria-label={t("chat.composer.label")}
 			onKeyDown={(event) => {
-				if (!maximized || !(event.target instanceof Element)) return;
-				if (layerKey(event.nativeEvent, event.currentTarget, event.target)) event.preventDefault();
+				const { currentTarget, target } = event;
+				if (!maximized || !(target instanceof Element) || !currentTarget.contains(target)) return;
+				if (layerKey(event.nativeEvent, currentTarget, target)) event.preventDefault();
 			}}
 			onDragOver={onDragOver}
 			onDropCapture={(event) => {
@@ -2004,6 +2009,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			aria-modal="true"
 			aria-label={t("chat.composer.label")}
 			data-window-layer
+			data-dictation-fallback-layer
 			className="fixed inset-0 z-40 window-no-drag"
 		>
 			{composer}

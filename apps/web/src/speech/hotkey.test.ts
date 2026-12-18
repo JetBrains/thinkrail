@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { MODAL_LAYER_SELECTOR } from "@/lib";
 import { chordTarget, isDictationChord, stopsDictation } from "./hotkey";
 
 const chord = (over: Partial<KeyboardEvent>) => ({
@@ -73,40 +74,80 @@ test("an Esc while a dictation is already stopping is left to the shell, so it l
 	expect(stopsDictation(esc, field, inside, "idle")).toBe(false);
 });
 
+const FALLBACK = "[data-dictation-fallback]";
+const COMPOSER_LAYER = ['[aria-modal="true"]', "[data-dictation-fallback-layer]"];
+const DIALOG = ['[role="dialog"][data-state="open"]'];
+
 class FakeField {
-	tagName = "DIV";
 	isConnected = true;
 	readOnly = false;
 	disabled = false;
+	readonly tagName: string;
 	readonly isContentEditable: boolean;
 	readonly rendered: boolean;
-	constructor(editable: boolean, rendered = true) {
+	readonly marks: readonly string[];
+	readonly parent: FakeField | null;
+	readonly children: FakeField[] = [];
+	constructor(
+		editable: boolean,
+		rendered = true,
+		{
+			tagName = "DIV",
+			marks = [FALLBACK],
+			parent = null,
+		}: { tagName?: string; marks?: readonly string[]; parent?: FakeField | null } = {},
+	) {
 		this.isContentEditable = editable;
 		this.rendered = rendered;
+		this.tagName = tagName;
+		this.marks = marks;
+		this.parent = parent;
+		parent?.children.push(this);
 	}
 	getClientRects() {
 		return this.rendered ? [{}] : [];
 	}
-	closest(selector: string) {
-		if (selector === "[data-dictation-fallback]") return this;
-		if (selector.startsWith("[contenteditable]")) return this.isContentEditable ? this : null;
+	matches(selector: string): boolean {
+		if (selector.startsWith("[contenteditable]")) return this.isContentEditable;
+		return selector.split(",").some((part) => this.marks.includes(part.trim()));
+	}
+	closest(selector: string): FakeField | null {
+		for (let node: FakeField | null = this; node; node = node.parent)
+			if (node.matches(selector)) return node;
 		return null;
 	}
-	contains(node: unknown) {
-		return node === this;
+	contains(node: unknown): boolean {
+		for (let at = node instanceof FakeField ? node : null; at; at = at.parent)
+			if (at === this) return true;
+		return false;
+	}
+	querySelector(selector: string): FakeField | null {
+		for (const child of this.children) {
+			const found = child.matches(selector) ? child : child.querySelector(selector);
+			if (found) return found;
+		}
+		return null;
 	}
 }
 
-function withPage(active: FakeField | null, composers: FakeField[], run: () => void): void {
+const control = (parent: FakeField | null, tagName = "BUTTON") =>
+	new FakeField(false, true, { tagName, marks: [], parent });
+
+function withPage(
+	active: FakeField | null,
+	composers: FakeField[],
+	run: () => void,
+	modals: FakeField[] = [],
+): void {
 	const saved = ["document", "HTMLElement"].map(
 		(key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
 	);
+	const found = (selector: string) =>
+		selector === FALLBACK ? composers : selector === MODAL_LAYER_SELECTOR ? modals : [];
 	const page = {
 		activeElement: active,
-		querySelector: (selector: string) =>
-			selector === "[data-dictation-fallback]" ? (composers[0] ?? null) : null,
-		querySelectorAll: (selector: string) =>
-			selector === "[data-dictation-fallback]" ? composers : [],
+		querySelector: (selector: string) => found(selector)[0] ?? null,
+		querySelectorAll: found,
 	};
 	Object.defineProperty(globalThis, "document", { configurable: true, value: page });
 	Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeField });
@@ -160,4 +201,56 @@ test("the chord never falls back to a composer that is not rendered, such as one
 	withPage(null, [hidden], () => {
 		expect(chordTarget(null, null)).toBeNull();
 	});
+});
+
+test("in the expanded composer's own layer, the one open modal, the chord falls back to that composer from any of its controls", () => {
+	const layer = new FakeField(false, true, { marks: COMPOSER_LAYER });
+	const composer = new FakeField(true, true, { parent: layer });
+	const elsewhere = new FakeField(true);
+	const button = control(layer);
+	withPage(
+		button,
+		[elsewhere, composer],
+		() => {
+			expect(chordTarget(asElement(elsewhere), null)).toBe(asElement(composer));
+			expect(chordTarget(null, null)).toBe(asElement(composer));
+		},
+		[layer],
+	);
+});
+
+test("with a modal layer open the chord never falls back from the body, from outside the layer, from another dialog or past one nested over it", () => {
+	const layer = new FakeField(false, true, { marks: COMPOSER_LAYER });
+	const composer = new FakeField(true, true, { parent: layer });
+	const dialog = new FakeField(false, true, { marks: DIALOG });
+	new FakeField(true, true, { parent: dialog });
+	const cases: [FakeField, FakeField[]][] = [
+		[control(null, "BODY"), [layer]],
+		[control(null), [layer]],
+		[control(dialog), [dialog]],
+		[control(layer), [layer, dialog]],
+		[control(dialog), [layer, dialog]],
+	];
+	for (const [active, modals] of cases)
+		withPage(
+			active,
+			[composer],
+			() => {
+				expect(chordTarget(asElement(composer), null)).toBeNull();
+				expect(chordTarget(null, null)).toBeNull();
+			},
+			modals,
+		);
+});
+
+test("the layer's own composer is no fallback while hidden behind its agent-text preview or read-only", () => {
+	for (const [editable, rendered] of [
+		[true, false],
+		[false, true],
+	] as const) {
+		const layer = new FakeField(false, true, { marks: COMPOSER_LAYER });
+		const composer = new FakeField(editable, rendered, { parent: layer });
+		const preview = control(layer, "DIV");
+		withPage(preview, [composer], () => expect(chordTarget(null, null)).toBeNull(), [layer]);
+	}
 });

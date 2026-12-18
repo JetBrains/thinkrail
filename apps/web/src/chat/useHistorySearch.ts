@@ -87,6 +87,7 @@ export function useHistorySearch(
 	sessionId: string,
 	workspaceId: string,
 	projectId: string | undefined,
+	beforeOpenMessage?: () => void,
 ): {
 	state: HistorySearchState;
 	openOverlay: (seedQuery: string) => void;
@@ -228,10 +229,11 @@ export function useHistorySearch(
 				return;
 			}
 			close();
+			beforeOpenMessage?.();
 			store.setChatObscured(sessionId, false);
 			store.requestChatLocation(target);
 		},
-		[close, sessionId],
+		[close, sessionId, beforeOpenMessage],
 	);
 
 	const state = useMemo<HistorySearchState>(

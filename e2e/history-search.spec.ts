@@ -783,3 +783,65 @@ test("with the scope picker open a press closes only the picker, and a press on 
 	await page.keyboard.press("Escape");
 	await expect(overlay).toBeHidden();
 });
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`in ${order} order opening a message hit from the expanded editor collapses it first, so the conversation visibly reveals the flashed row and focus lands on it`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		const needle = "quartz-expanded-needle";
+		const input = await openSeededClosedChat(
+			page,
+			Array.from({ length: 30 }, (_, index) => [
+				{
+					role: "user" as const,
+					text: `expanded jump request ${index + 1}`,
+					timestamp: 1_700_160_000_000 + index * 2_000,
+				},
+				{
+					role: "assistant" as const,
+					text: index === 2 ? `${needle} marks the history target` : `expanded answer ${index + 1}`,
+					timestamp: 1_700_160_001_000 + index * 2_000,
+				},
+			]).flat(),
+		);
+		const composer = page.getByTestId("chat-composer");
+		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+		const tabCount = await chatTabs.count();
+		await input.click();
+		await page.keyboard.type("Keep this draft");
+		await page.getByTestId("composer-expand").click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await page.getByTestId("history-open").click();
+		const overlay = page.getByTestId("history-overlay");
+		const query = page.getByTestId("history-query");
+		await query.fill(needle);
+		await expect(page.getByTestId("history-expand-hint")).toBeVisible();
+		await query.press("Tab");
+		await expect(overlay).toHaveAttribute("data-stage", "zoomed");
+		await expect(
+			page.locator('[data-testid="history-item"][data-kind="message"]').filter({ hasText: needle }),
+		).toBeVisible();
+		await query.press("Enter");
+
+		await expect(overlay).toBeHidden();
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(page.getByRole("dialog", { name: "Message composer" })).toHaveCount(0);
+		const row = page.locator('[data-testid="chat-row"]').filter({ hasText: needle });
+		await expect(page.locator("[data-flash]")).toContainText(needle);
+		await expect(row).toBeFocused();
+		await expect(row).toBeInViewport();
+		expect(
+			await row.evaluate((element) => {
+				const box = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+				return hit !== null && element.contains(hit);
+			}),
+		).toBe(true);
+		await expect(chatTabs).toHaveCount(tabCount);
+		await expectComposerText(input, "Keep this draft");
+	});

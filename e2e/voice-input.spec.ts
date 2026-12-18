@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import type { SpeechServerMessage } from "@thinkrail/contracts";
 import {
 	closeSettings,
@@ -469,6 +469,68 @@ test("the chord passes through to the agent-text preview, never the composer hid
 	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`, { timeout: 15_000 });
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
+	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`);
+	await input.fill("");
+});
+
+async function chordPassesTo(page: Page, target: Locator): Promise<void> {
+	await target.evaluate((element) => {
+		element.addEventListener("keydown", (event) => {
+			if (!(event instanceof KeyboardEvent) || event.code !== "Space") return;
+			event.preventDefault();
+			if (element instanceof HTMLElement) element.dataset.chord = "received";
+		});
+	});
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(target).toHaveAttribute("data-chord", "received");
+	await expect(listeningMic(page)).toHaveCount(0);
+	await expect(page.getByTestId("chat-input")).toHaveAttribute("aria-readonly", "false");
+}
+
+test("in the expanded editor the chord dictates into it from its own buttons, and passes through from the page body, a popover over it and its agent-text preview", async ({
+	page,
+}) => {
+	await openChat(page);
+	const input = page.getByTestId("chat-input");
+	const composer = page.getByTestId("chat-composer");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
+	await input.fill("Draft");
+	await page.getByTestId("composer-expand").click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	await page.getByTestId("composer-insert").focus();
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
+	await expect(input).toBeFocused();
+	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`, { timeout: 15_000 });
+	await page.keyboard.press("ControlOrMeta+Shift+Space");
+	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+
+	await input.evaluate((field) => field.blur());
+	await expect(page.locator("body")).toBeFocused();
+	await chordPassesTo(page, page.locator("body"));
+
+	await input.focus();
+	await page.getByTestId("model-selector").click();
+	const popover = page.locator('[data-radix-popper-content-wrapper] [role="dialog"]');
+	await expect(popover).toHaveCount(1);
+	await popover.focus();
+	await chordPassesTo(page, popover);
+	await page.keyboard.press("Escape");
+	await expect(popover).toHaveCount(0);
+
+	await input.focus();
+	await page.getByTestId("composer-preview-toggle").click();
+	const preview = page.getByTestId("composer-preview");
+	await expect(preview).toBeFocused();
+	await chordPassesTo(page, preview);
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
 	await expectComposerText(input, `Draft ${FAKE_SPEECH_TEXT}`);
 	await input.fill("");
 });

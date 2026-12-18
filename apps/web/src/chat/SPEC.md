@@ -2293,9 +2293,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     labels, the mic) sit outside the app root and are untouched, and the file input is inside the box.
     Tab and Shift+Tab step through the layer's tab stops in document order (`nextLayerStop`, roving
     toolbars counted once) and wrap at its ends, the same in WebKit, whose own Tab skips buttons; the
-    composer's own Tab uses (slots, completion, list, cell and code keys) prevent first and win. A key
-    whose focus fell to the body (Chromium, between an inner menu's close and its deferred focus return)
-    or sits on what the layer leaves live in the app (`strayLayerKey`) gets the same Tab and Esc, so an
+    composer's own Tab uses (slots, completion, list, cell and code keys) prevent first and win. Keys
+    React bubbles up from the composer's body portals (the model picker, send options, the pull-request
+    author picker) are theirs, untouched by the layer: Radix menus keep Tab and popovers loop at their
+    edges, so every control in them stays reachable (review finding, 2026-12: the layer wrapped a Tab
+    from the picker's search onto the toolbar and closed it). A key whose focus fell to the body
+    (Chromium, between an inner menu's close and its deferred focus return) or sits on what the layer
+    leaves live in the app (`strayLayerKey`) gets the same Tab and Esc, so an
     immediate second Esc or a Tab is never lost. The keys that reach the covered chat stand down: Mod+↑
     into the transcript, PgUp/PgDn paging it and Shift+Tab to a waiting question. A press on an empty
     part of the layer keeps the editor's focus. Esc closes the innermost layer first — a menu, popover
@@ -2321,6 +2325,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     through the composer's `history(side)` slot, rests on the footer's top edge instead of the box's
     outer edge. Unexpanded, every placement is unchanged: the slot sits on the fieldset, whose edge is
     that of the `ChatView` row that used to hold the overlay, with focus events stopped so the overlay never counts as composer focus.
+    Opening a message from it collapses the layer first (`ComposerHandle.collapse`, which
+    `useHistorySearch` calls once the jump is allowed), so the transcript's reveal, flash and row focus
+    happen in sight rather than under the layer (review finding, 2026-12).
     *Why:* opening past the box's edge put them behind the top bar and tabs, or below the chat, where
     clicks missed them (independent review, 2026-12).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
@@ -2497,7 +2504,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
   serves it like any field. The composer adds two things.
   - Its editing host carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
-    keyboard, and the layer keeps its mic shown even without focus.
+    keyboard, and the layer keeps its mic shown even without focus. The expanded editor's layer carries
+    `data-dictation-fallback-layer`, so the chord still reaches the field from the layer's own controls
+    (Send, the toolbar), though the layer is a modal.
   - It listens for the field's `thinkrail:dictation` event and holds `canSubmit` while listening, so the
     send pill is inert as well as Enter.
 - **Composer click target** (`Composer`) — a primary-button press inside the input shell outside a control

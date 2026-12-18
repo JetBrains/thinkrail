@@ -296,6 +296,7 @@ export default function ChatView({
 		[workspaceId, sessionId],
 	);
 	const composerRef = useRef<ComposerHandle>(null);
+	const collapseComposer = useCallback(() => composerRef.current?.collapse(), []);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
 	const resourcesCard = useResourcesCard({
@@ -427,7 +428,7 @@ export default function ChatView({
 		toggleStage,
 		moveSelection,
 		openMessage,
-	} = useHistorySearch(sessionId, workspaceId, projectId);
+	} = useHistorySearch(sessionId, workspaceId, projectId, collapseComposer);
 	useEffect(() => {
 		useAppStore.getState().setChatObscured(sessionId, historyState.open);
 		return () => useAppStore.getState().setChatObscured(sessionId, false);

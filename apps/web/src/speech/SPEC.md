@@ -182,7 +182,12 @@ extension had to adopt and wire up. It was replaced so voice is a property of th
     is in no other text entry (Monaco, xterm, a password), it falls back to the focused or most recently
     focused `[data-dictation-fallback]` field, the chat composer, else the first eligible one on the page,
     and focuses it. A read-only composer (copying files) or one that is not rendered (hidden behind its
-    agent-text preview) is never the fallback. Otherwise the chord passes through untouched.
+    agent-text preview) is never the fallback. With a modal layer open, the fallback is only the
+    `[data-dictation-fallback]` field inside a `[data-dictation-fallback-layer]` (the expanded chat
+    composer's own layer), while focus is on that layer's own controls and it is the only open modal
+    layer: never from the body, from outside it, from another dialog or past one nested over it, and never
+    a remembered composer elsewhere (review finding, 2026-12: Tab to Send in the expanded editor turned the
+    chord off). Otherwise the chord passes through untouched.
     `startDictation` rechecks eligibility too, so a stale mic cannot start in a read-only field, and starts
     only once focus has landed in the field: a field that cannot take focus would take dictated text
     behind the user's back, with no visible stop and no blur to end it (review finding, 2026-12).
