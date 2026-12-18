@@ -1654,21 +1654,33 @@ export interface SubagentCatalogEntry {
 /** Which subagent system runs a tagged agent: ThinkRail's built-in `Agent` tool or the npm `pi-subagents` `subagent` tool. */
 export type SubagentSystem = "thinkrail" | "pi";
 
+/** A tag the client sends with a message: the agent it resolved to, and how the message spells it. */
 export interface SubagentMention {
 	name: string;
 	system: SubagentSystem;
+	spellings?: string[];
 }
 
-/** One taggable agent in a session: `token` is what follows `@` (`name`, or `pi/name` / `thinkrail/name` when two definitions share it). */
-export interface MentionAgent extends SubagentMention {
+/** One taggable agent in a session: `token` is its canonical spelling after `@` (contracts SPEC § Subagent mentions). */
+export interface MentionAgent {
+	name: string;
+	system: SubagentSystem;
 	token: string;
 	summary: string;
 	description: string;
 }
 
+export interface RecordedSubagentMention {
+	name: string;
+	system: SubagentSystem;
+	token: string;
+	spellings: string[];
+}
+
+/** A message's tags, bound to that user message by its timestamp. */
 export interface SubagentMentionDetails {
-	text: string;
-	mentions: (SubagentMention & { token: string })[];
+	messageTimestamp: number;
+	mentions: RecordedSubagentMention[];
 }
 
 export interface AppConfig extends ThemePreference {

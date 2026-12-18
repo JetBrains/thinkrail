@@ -805,20 +805,17 @@ export function isSubagentMentionMessage(message: unknown): message is SubagentM
 	if (m.role !== "custom" || m.customType !== SUBAGENT_MENTION_CUSTOM_TYPE) return false;
 	const details = m.details as Partial<SubagentMentionDetails> | undefined;
 	return (
-		typeof details?.text === "string" &&
+		typeof details?.messageTimestamp === "number" &&
 		Array.isArray(details.mentions) &&
 		details.mentions.every(
 			(mention) =>
 				typeof mention?.name === "string" &&
 				typeof mention.token === "string" &&
+				Array.isArray(mention.spellings) &&
+				mention.spellings.every((spelling) => typeof spelling === "string") &&
 				(mention.system === "thinkrail" || mention.system === "pi"),
 		)
 	);
-}
-
-/** Whether a user message is the one a `subagent-mention` record describes (contracts SPEC § Subagent mentions). */
-export function isMentionRecordFor(messageText: string, details: SubagentMentionDetails): boolean {
-	return messageText === details.text || messageText.startsWith(`${details.text}\n\n`);
 }
 
 export const TODO_REVIEW_FIX_CUSTOM_TYPE = "todo-review-fix";

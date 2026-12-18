@@ -1584,22 +1584,22 @@ const handlers: WsHandlers = {
 	},
 	"session.prompt": (p, ctx) => {
 		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
-				promptSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				promptSession(p.sessionId, p.text, p.images, { stage: tagged }),
 			),
 		);
 	},
 	"session.steer": (p, ctx) => {
 		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
-				steerSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				steerSession(p.sessionId, p.text, p.images, { stage: tagged }),
 			),
 		);
 	},
 	"session.followUp": (p, ctx) => {
 		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			sendWithSubagentMentions(p.sessionId, p.text, p.mentions, () =>
-				followUpSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				followUpSession(p.sessionId, p.text, p.images, { stage: tagged }),
 			),
 		);
 	},
