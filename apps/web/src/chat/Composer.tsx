@@ -183,15 +183,13 @@ function isComposerDeadZone(
 export function isComposerCollapsed({
 	collapsible,
 	holdOpen,
-	focusInside,
 	empty,
 }: {
 	collapsible: boolean;
 	holdOpen: boolean;
-	focusInside: boolean;
 	empty: boolean;
 }): boolean {
-	return collapsible && !holdOpen && (!focusInside || empty);
+	return collapsible && !holdOpen && empty;
 }
 
 export interface FooterFit {
@@ -830,7 +828,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const collapsed = isComposerCollapsed({
 		collapsible,
 		holdOpen: holdOpen || holdForChips || pickerHold,
-		focusInside,
 		empty,
 	});
 	const maximized = maximize && !collapsed && !top;
