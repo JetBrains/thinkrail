@@ -266,10 +266,6 @@ function references(
 	slug: string,
 ): unknown {
 	const query = fields.get("query") ?? "";
-	const words = (fields.get("q") ?? "")
-		.split(/\s+/)
-		.filter((term) => term && !term.includes(":"))
-		.map((word) => word.toLowerCase());
 	const rows = [
 		...scenario.prs.map((pr) => {
 			const row = shape(pr);
@@ -295,19 +291,27 @@ function references(
 	].sort(
 		(left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.number - left.number,
 	);
-	const size = Number(/first: (\d+)/.exec(query)?.[1] ?? "20");
-	const nodes = rows
-		.filter((row) => words.every((word) => row.title.toLowerCase().includes(word)))
-		.slice(0, size);
+	const data: Record<string, unknown> = { recent: { nodes: rows.slice(0, 100) } };
+	const matched = fields.get("matched");
+	if (matched !== undefined) {
+		const words = matched
+			.split(/\s+/)
+			.filter((term) => term && !term.includes(":"))
+			.map((word) => word.toLowerCase());
+		const titleWords = (title: string) => title.toLowerCase().split(/[^a-z0-9]+/);
+		data.matched = {
+			nodes: rows
+				.filter((row) => words.every((word) => titleWords(row.title).includes(word)))
+				.slice(0, 20),
+		};
+	}
 	const wanted = /issueOrPullRequest\(number: (\d+)\)/.exec(query)?.[1];
-	if (wanted === undefined) return { data: { search: { nodes } } };
+	if (wanted === undefined) return { data };
 	const exact = rows.find((row) => String(row.number) === wanted) ?? null;
-	const answer = { data: { repository: { issueOrPullRequest: exact }, search: { nodes } } };
-	if (exact) return answer;
+	data.repository = { issueOrPullRequest: exact };
+	if (exact) return { data };
 	const message = `Could not resolve to an issue or pull request with the number of ${wanted}.`;
-	process.stdout.write(
-		`${JSON.stringify({ ...answer, errors: [{ type: "NOT_FOUND", message }] })}\n`,
-	);
+	process.stdout.write(`${JSON.stringify({ data, errors: [{ type: "NOT_FOUND", message }] })}\n`);
 	return fail(`gh: ${message}`);
 }
 

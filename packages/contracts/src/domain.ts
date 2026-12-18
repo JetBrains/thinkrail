@@ -328,6 +328,19 @@ export interface IssueReference {
 	notPlanned?: true;
 }
 
+export const REFERENCE_LIMIT = 20;
+
+/** Whether a reference fits the text typed after `#`: digits a number prefix, words each inside the title. */
+export function referenceMatches(
+	reference: Pick<IssueReference, "number" | "title">,
+	query: string,
+): boolean {
+	const typed = query.trim().toLowerCase();
+	if (/^\d+$/.test(typed)) return String(reference.number).startsWith(typed);
+	const title = reference.title.toLowerCase();
+	return typed.split(/\s+/).every((word) => title.includes(word));
+}
+
 export interface ReferencePage {
 	/** Most recently updated first; an exact number match leads. Empty when `unavailable` is set. */
 	references: IssueReference[];

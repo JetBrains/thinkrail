@@ -64,16 +64,24 @@ one pull request by number in any state, as `PullRequestSummary` rows; and the c
   time, or the `THINKRAIL_GH_OFFLINE` seam,
   where the probe reports `null` by design) is `failed`, which the completion offers to retry.
   `pr.sizes` leaves out what it could not read, and `pr.authors` answers an empty page; `pr.get` degrades every failure to `null`.
-- **`pr.references` (v149) answers the composer's `#`** with issues and pull requests in any state — one
-  `gh api graphql` call: `search(type: ISSUE, first: 20)` over `repo:<slug> sort:updated-desc`, plus the
-  typed words with `in:title` (the same words-only sanitizer); a digits query adds
-  `repository.issueOrPullRequest(number:)` to the same call (its `$owner`/`$name` are declared only then —
-  GraphQL rejects unused variables), leads with that row and keeps the recent rows whose number starts with
-  the digits. An unknown number makes `gh` exit 1 while still printing the data with a `NOT_FOUND` error, so
-  an answer whose only errors are `NOT_FOUND` is used; any other error is a failure, named as a page's is. A
-  row is kept only when its URL is exactly `https://github.com/<slug>/(issues|pull)/<number>`; a draft PR
+- **`pr.references` (v149) answers the composer's `#`** with issues and pull requests in any state, at most
+  `REFERENCE_LIMIT` (20), from one `gh api graphql` call whose aliased fields are declared only when used
+  (GraphQL rejects unused variables):
+  - `recent` — `search(type: ISSUE, first: 100)` over `repo:<slug> sort:updated-desc`, the pool filtered by
+    contracts' `referenceMatches` (the client's interim filter too). GitHub's search matches whole title words
+    only — measured: `sett` and `compo` find nothing — so this pool is what keeps a half-typed word working;
+  - `matched` — with typed words (the same words-only sanitizer), the same search plus the words `in:title`,
+    reaching older items; both lists merge without duplicates, newest first;
+  - digits filter the pool by number prefix, and 1–9 digits above zero add
+    `repository.issueOrPullRequest(number:)`, whose row leads. An unknown number makes `gh` exit 1 while
+    still printing the data with a `NOT_FOUND` error, so an answer whose only errors are `NOT_FOUND` is used;
+    any other error is a failure, named as a page's is;
+  - typed text that leaves no word (`TODO:`, `AND`, a qualifier) answers an empty page without running `gh`,
+    rather than the unfiltered recent list.
+
+  A row is kept only when its URL is exactly `https://github.com/<slug>/(issues|pull)/<number>`; a draft PR
   carries `draft`, an issue closed as `NOT_PLANNED` carries `notPlanned`. Successes are kept 60 s per
-  (worktree, search, digits), like pages.
+  (worktree, repository, digits or words), like pages.
 
 ## Boundary
 
