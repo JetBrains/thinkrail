@@ -159,7 +159,7 @@ describe("formatting the selection", () => {
 		expect(text(plain)).toBe("hello");
 	});
 
-	test("Select All refuses across a table or a fence, and on a blank draft acts as a caret", () => {
+	test("Select All refuses inline formats across a table or a fence, and on a blank draft acts as a caret", () => {
 		for (const source of ["intro\n| a | b |\n|---|---|\n| c | d |", "intro\n```\ncode\n```"]) {
 			const view = viewOf(source, 0);
 			view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
@@ -169,7 +169,6 @@ describe("formatting the selection", () => {
 				"strike",
 				"link",
 				"code",
-				"codeBlock",
 			]);
 			expect(formatComposer(view.state, "strong")).toBeNull();
 		}
@@ -253,6 +252,45 @@ describe("the docked toolbar's state", () => {
 		const fence = viewOf("```\nconst a\n```", 6);
 		expect(composerFormatState(fence.state).disabled).toEqual([...INLINE, "codeBlock"]);
 		expect(formatComposer(fence.state, "strong")).toBeNull();
+	});
+
+	test("Select All offers Code block exactly where the wrap acts, lists, tables and fences included", () => {
+		const selectAll = (source: string) => {
+			const view = viewOf(source, 0);
+			view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+			return view;
+		};
+		for (const [source, inline, wrapped] of [
+			["Plan\n- a\n- b", INLINE, "```\nPlan\n- a\n- b\n```"],
+			["Plan\na\nb", [], "```\nPlan\na\nb\n```"],
+			["- [ ] a\n  - b", INLINE, "```\n- [ ] a\n  - b\n```"],
+			[
+				"intro\n| a | b |\n|---|---|\n| c | d |",
+				INLINE,
+				"```\nintro\n| a | b |\n|---|---|\n| c | d |\n```",
+			],
+			["intro\n```\ncode\n```", INLINE, "````\nintro\n```\ncode\n```\n````"],
+		] as const) {
+			const view = selectAll(source);
+			expect(composerFormatState(view.state).disabled).toEqual(inline);
+			expect(format(view, "codeBlock")).toBe(true);
+			expect(text(view)).toBe(wrapped);
+			expect(selected(view)).toBe(source);
+			undo(view.state, view.dispatch);
+			expect(text(view)).toBe(source);
+		}
+		for (const source of ["", "intro\n```\nopen\n"]) {
+			const view = selectAll(source);
+			expect(composerFormatState(view.state).disabled).toContain("codeBlock");
+			expect(formatComposer(view.state, "codeBlock")).toBeNull();
+		}
+		const source = selectAll("Plan\n- a\n- b");
+		source.dispatch(setLiveMarkdown(source.state.tr, false));
+		expect(composerFormatState(source.state).disabled).toEqual(INLINE);
+		const list = viewOf("Plan\n- a\n- b", 0, "Plan\n- a\n- b".length);
+		expect(composerFormatState(list.state).disabled).toEqual(INLINE);
+		const cell = viewOf("intro\n| a | b |\n|---|---|\n| c | d |", 0, 13);
+		expect(composerFormatState(cell.state).disabled).toContain("codeBlock");
 	});
 
 	test("a cell formats inline but never wraps a code block", () => {

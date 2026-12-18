@@ -2105,7 +2105,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     row of the open box, in both modes,
     pressed when the selection or caret is inside that construct (`composerFormatState`, which always
     answers) and disabled where `formatComposer` would refuse — a caret acts like a selection (an empty
-    pair), and Code block needs a non-empty range of text lines (never a cell or code). Upload, dictation
+    pair), and Code block needs a non-empty range of text lines (never a cell or code); under Select All
+    it asks the wrap itself (`canFenceCode`), so a draft with list items, a table or a fence keeps it
+    (final review, 2026-12: list items became their own blocks and Select All lost it). Upload, dictation
     and read-only disable every action; the agent preview replaces the row. A template slot session
     disables Code block (and the Insert menu's lists and table): its fence wrap swaps the draft without a
     recorded range, so a slot inside or across the wrap collapsed past the closing fence (an enclosed unfilled marker was sent literally) or
@@ -2316,11 +2318,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (`closesComposerLayer`), collapses the layer.
   - **Collapse returns what was there.** Expand records the box's open state, the field's selection and
     scroll (`ComposerSnapshot`) and the focused element outside the composer. Collapse (Esc or the
-    toggle) without an edit — the same document, or one typed back to the same text and chips
-    (`restoredSelection` then maps the selection by text offsets) — gives all of it back: an empty
-    island collapses again, the selection and scroll are the earlier ones and focus returns to that
-    element, else to the field. After an edit the latest text, selection and history stay and the caret
-    is scrolled into view. From the island it opens the empty box expanded and focused, and it holds the
+    toggle) of an untouched box (`untouchedSince`: the same document and selection, direction included,
+    or one typed back to the same text and chips with the selection at the same source offsets) gives
+    all of it back: an empty island collapses again, the selection and scroll are the earlier ones and
+    focus returns to that element, else to the field. After an edit, or a selection or caret placed
+    without one, the latest text, selection and history stay, the field keeps focus and the selection's
+    head is scrolled into view, so typing lands where the user left it (user-settled 2026-12, final
+    review: giving back the earlier selection sent the keys typed after a click in the expanded editor
+    to the old place). From the island it opens the empty box expanded and focused, and it holds the
     box open (never collapsing) until collapsed. An accepted send collapses it so the reply shows; a
     rejected one keeps it with the draft. Both toggles prevent mousedown, so the field keeps focus,
     selection and history.
@@ -2363,7 +2368,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     focused or not, and keeps its selection and scroll. *Opened* is set by an explicit act — a press on the
     field, the island's frame or a dead zone, the explicit focus request (`refocus(true)`, *Composer focus
     on arrival*), editing input in the focused field, recall, Expand — and cleared by the deferred blur, an
-    accepted send and `/model`; a Collapse without an edit gives back the value Expand found
+    accepted send and `/model`; a Collapse of an untouched box gives back the value Expand found
     (*Agent text preview and expanded field*). Automatic focus — chat landing, region landing, focus recovery, the return
     after Send, Stop or the history overlay, and Tab — only focuses the field, so an empty box stays an
     island (user-settled 2026-12, `TASK-composer-visible-markdown`). Off, nothing collapses.

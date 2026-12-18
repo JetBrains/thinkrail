@@ -1,9 +1,9 @@
 import { canFocus, TABBABLE_SELECTOR } from "@thinkrail/ui/focus";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { type EditorState, type Selection, TextSelection } from "@tiptap/pm/state";
+import type { EditorState, Selection } from "@tiptap/pm/state";
 import { sameDraft } from "./composerDraft";
-import { readComposerDoc, toDocPos, toTextOffset } from "./composerSource";
+import { readComposerDoc, toTextOffset } from "./composerSource";
 
 export interface ComposerSnapshot {
 	readonly doc: PMNode;
@@ -99,13 +99,13 @@ export function strayLayerKey(layer: Element, target: Element): boolean {
 	return target === layer.ownerDocument.body || appRoot(layer).contains(target);
 }
 
-export function restoredSelection(state: EditorState, saved: ComposerSnapshot): Selection | null {
-	if (state.doc === saved.doc) return saved.selection;
-	if (!sameDraft(readComposerDoc(state.doc), readComposerDoc(saved.doc))) return null;
-	const offset = (pos: number) => toDocPos(state.doc, toTextOffset(saved.doc, pos));
-	return TextSelection.create(
-		state.doc,
-		offset(saved.selection.anchor),
-		offset(saved.selection.head),
+export function untouchedSince(state: EditorState, saved: ComposerSnapshot): boolean {
+	const { doc, selection } = state;
+	if (doc === saved.doc) return selection.eq(saved.selection);
+	if (!sameDraft(readComposerDoc(doc), readComposerDoc(saved.doc))) return false;
+	const same = (now: number, then: number) =>
+		toTextOffset(doc, now) === toTextOffset(saved.doc, then);
+	return (
+		same(selection.anchor, saved.selection.anchor) && same(selection.head, saved.selection.head)
 	);
 }

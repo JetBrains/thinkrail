@@ -4665,7 +4665,7 @@ function fieldState(input: Locator) {
 }
 
 for (const order of MESSAGE_ORDERS)
-	test(`in ${order} order Collapse and Escape give the box back as it was under each growth limit — its size, scroll and selection when nothing changed — and keep the latest edit with its one undo step`, async ({
+	test(`in ${order} order Collapse and Escape give the box back as it was under each growth limit — its size, scroll and backward selection when nothing changed — and keep the latest edit with its one undo step`, async ({
 		page,
 	}) => {
 		await keepComposerFull(page);
@@ -4689,7 +4689,7 @@ for (const order of MESSAGE_ORDERS)
 				await input.fill(LINES(39));
 				await paste(input, "\nline 40");
 				expect(await copy(input)).toBe(draft);
-				await setComposerSelection(input, 7, 11);
+				await setComposerSelection(input, 11, 7);
 				const lines = limit === "compact" ? 6 : limit === "roomy" ? 10 : null;
 				if (lines !== null)
 					await expect
@@ -4710,19 +4710,22 @@ for (const order of MESSAGE_ORDERS)
 				const before = { shell: await layoutBox(shell), field: await fieldState(input) };
 				expect(before.field.scroll).toBe(37);
 
-				await expand.click();
-				await expect(composer).toHaveAttribute("data-maximized", "true");
-				expect((await fieldState(input)).height).toBeGreaterThan(before.field.height);
-				await input.evaluate((field) => {
-					field.scrollTop = field.scrollHeight;
-				});
-				await setComposerSelection(input, 2, 3);
-				await expand.click();
-				await expect(composer).toHaveAttribute("data-maximized", "false");
-				await expect(input).toBeFocused();
-				await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
-				expect(await fieldState(input)).toEqual(before.field);
-				expect(await layoutBox(shell)).toEqual(before.shell);
+				for (const close of ["Collapse", "Escape"]) {
+					await expand.click();
+					await expect(composer).toHaveAttribute("data-maximized", "true");
+					expect((await fieldState(input)).height).toBeGreaterThan(before.field.height);
+					await input.evaluate((field) => {
+						field.scrollTop = field.scrollHeight;
+					});
+					if (close === "Escape") await page.keyboard.press("Escape");
+					else await expand.click();
+					await expect(composer).toHaveAttribute("data-maximized", "false");
+					await expect(input).toBeFocused();
+					await expect.poll(() => composerSelection(input)).toEqual({ start: 7, end: 11 });
+					expect(await selectionBackward(input)).toBe(true);
+					expect(await fieldState(input)).toEqual(before.field);
+					expect(await layoutBox(shell)).toEqual(before.shell);
+				}
 
 				await expand.click();
 				await expect(composer).toHaveAttribute("data-maximized", "true");
@@ -4745,6 +4748,75 @@ for (const order of MESSAGE_ORDERS)
 			await page.getByTestId("composer-growth-half-chat").click();
 			await closeSettings(page);
 		}
+	});
+
+function selectionBackward(input: Locator): Promise<boolean> {
+	return input.evaluate(() => {
+		const selection = getSelection();
+		const { anchorNode, focusNode } = selection ?? {};
+		if (!selection || !anchorNode || !focusNode) return false;
+		if (anchorNode === focusNode) return selection.focusOffset < selection.anchorOffset;
+		return !!(anchorNode.compareDocumentPosition(focusNode) & Node.DOCUMENT_POSITION_PRECEDING);
+	});
+}
+
+async function inFieldView(input: Locator, text: string): Promise<boolean> {
+	const box = await textBox(input, text);
+	const field = await layoutBox(input);
+	return box.top >= field.y && box.bottom <= field.y + field.height;
+}
+
+for (const order of MESSAGE_ORDERS)
+	test(`in ${order} order a selection or caret placed in the expanded editor without an edit stays after Collapse or Escape, scrolled into view, and typing lands there`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		await useMessageOrder(page, order);
+		await openWorkspaceChat(page);
+		const composer = page.getByTestId("chat-composer");
+		const input = page.getByTestId("chat-input");
+		const expand = page.getByTestId("composer-expand");
+		const draft = LINES(40);
+		await input.fill(LINES(39));
+		await paste(input, "\nline 40");
+		expect(await copy(input)).toBe(draft);
+		await setComposerSelection(input, 11, 7);
+		await input.evaluate((field) => {
+			field.scrollTop = 37;
+		});
+		expect(await inFieldView(input, "line 38")).toBe(false);
+
+		const late = draft.indexOf("line 38") + "line ".length;
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await setComposerSelection(input, late + 2, late);
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(input).toBeFocused();
+		await expect.poll(() => composerSelection(input)).toEqual({ start: late, end: late + 2 });
+		expect(await selectionBackward(input)).toBe(true);
+		await expect.poll(() => inFieldView(input, "line 38")).toBe(true);
+		await page.keyboard.type("XL");
+		expect(await copy(input)).toBe(draft.replace("line 38", "line XL"));
+		await input.press("ControlOrMeta+z");
+		expect(await copy(input)).toBe(draft);
+
+		await input.evaluate((field) => {
+			field.scrollTop = field.scrollHeight;
+		});
+		expect(await inFieldView(input, "line 1")).toBe(false);
+		await expand.click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await setComposerSelection(input, 2);
+		await page.keyboard.press("Escape");
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(input).toBeFocused();
+		await expect.poll(() => composerSelection(input)).toEqual({ start: 2, end: 2 });
+		await expect.poll(() => inFieldView(input, "line 1")).toBe(true);
+		await page.keyboard.type("Y");
+		expect(await copy(input)).toBe(draft.replace("line 1", "liYne 1"));
+		await input.press("ControlOrMeta+z");
+		expect(await copy(input)).toBe(draft);
 	});
 
 async function dispatchEscape(input: Locator, composing: boolean): Promise<boolean> {

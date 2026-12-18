@@ -43,7 +43,7 @@ import {
 	composerInsertState,
 	insertComposer,
 } from "./composerInsert";
-import { type ComposerSnapshot, restoredSelection } from "./composerLayer";
+import { type ComposerSnapshot, untouchedSince } from "./composerLayer";
 import { markdownCodeAt, markdownSuppressed, suppressMarkdown } from "./composerMarkdown";
 import { setPropsWithNativeSelection } from "./composerNativeSelection";
 import { convertPaste, dismissPaste, type PasteConversion, pasteOfferOf } from "./composerPaste";
@@ -544,12 +544,9 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 			? { doc: view.state.doc, selection: view.state.selection, scroll: view.dom.scrollTop }
 			: null;
 	}, []);
-	const restore = useCallback((saved: ComposerSnapshot) => {
+	const untouched = useCallback((saved: ComposerSnapshot) => {
 		const view = instance.current?.view;
-		const selection = view && restoredSelection(view.state, saved);
-		if (!view || !selection) return false;
-		if (!selection.eq(view.state.selection)) view.dispatch(view.state.tr.setSelection(selection));
-		return true;
+		return !!view && untouchedSince(view.state, saved);
 	}, []);
 	const reveal = useCallback(() => {
 		const view = instance.current?.view;
@@ -585,7 +582,7 @@ export function useComposerEditor<M>(props: EditorProps<M>) {
 		refocus,
 		keepSelection,
 		snapshot,
-		restore,
+		untouched,
 		reveal,
 		scrollTo,
 	};

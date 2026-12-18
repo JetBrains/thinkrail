@@ -1,5 +1,5 @@
 import { AllSelection, type EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
-import { wrapComposerCode } from "./composerCode";
+import { canFenceCode, wrapComposerCode } from "./composerCode";
 import { CHIP_PLACEHOLDER } from "./composerFence";
 import { itemFormulas } from "./composerItems";
 import {
@@ -9,7 +9,7 @@ import {
 	markdownOverlapping,
 } from "./composerMarkdown";
 import { escaped } from "./composerMath";
-import { COMPOSER_CELL, COMPOSER_LINE, toTextOffset } from "./composerSource";
+import { COMPOSER_CELL, COMPOSER_LINE, readComposerDoc, toTextOffset } from "./composerSource";
 
 export const COMPOSER_FORMATS = ["strong", "em", "strike", "link", "code", "codeBlock"] as const;
 export type ComposerFormat = (typeof COMPOSER_FORMATS)[number];
@@ -123,11 +123,23 @@ function wrapInline(state: EditorState, { from, to, text }: Target, kind: Inline
 	return tr.setSelection(TextSelection.create(tr.doc, from + before.length, to + before.length));
 }
 
+function codeRange({ doc, selection }: EditorState): { from: number; to: number } {
+	return { from: toTextOffset(doc, selection.from), to: toTextOffset(doc, selection.to) };
+}
+
+function canWrapCode(state: EditorState): boolean {
+	const { doc, selection } = state;
+	if (selection instanceof AllSelection) {
+		const { from, to } = codeRange(state);
+		return from < to && canFenceCode(readComposerDoc(doc), from, to);
+	}
+	const line = (pos: number) => doc.resolve(pos).parent.type.name === COMPOSER_LINE;
+	return !selection.empty && line(selection.from) && line(selection.to);
+}
+
 export function formatComposer(state: EditorState, kind: ComposerFormat): Transaction | null {
 	if (kind === "codeBlock") {
-		const { doc, selection } = state;
-		const from = toTextOffset(doc, selection.from);
-		const to = toTextOffset(doc, selection.to);
+		const { from, to } = codeRange(state);
 		return from < to ? wrapComposerCode(state, from, to) : null;
 	}
 	const target = inlineTarget(state);
@@ -158,19 +170,13 @@ export function wrapComposerFormula(state: EditorState): Transaction | null {
 }
 
 export function composerFormatState(state: EditorState): ComposerFormatState {
-	const { doc } = state;
-	const range = selectedRange(state);
 	const target = inlineTarget(state);
 	const constructs = target ? around(state, target) : [];
 	const literal = target !== null && crossesLiteral(state, target);
 	const pressed = INLINE_FORMATS.filter((kind) => owning(constructs, kind) !== undefined);
-	const fences =
-		range !== null &&
-		range.from < range.to &&
-		doc.resolve(range.from).parent.type.name === COMPOSER_LINE &&
-		doc.resolve(range.to).parent.type.name === COMPOSER_LINE;
+	const code = canWrapCode(state);
 	const disabled = COMPOSER_FORMATS.filter((kind) =>
-		kind === "codeBlock" ? !fences : !target || (literal && !pressed.includes(kind)),
+		kind === "codeBlock" ? !code : !target || (literal && !pressed.includes(kind)),
 	);
 	return { pressed, disabled };
 }

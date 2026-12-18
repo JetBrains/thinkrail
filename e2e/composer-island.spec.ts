@@ -19,6 +19,7 @@ import {
 } from "./fixtures/app";
 import {
 	composerSelection,
+	copyComposerText as copy,
 	expectComposerText,
 	setComposerSelection,
 	settledComposer,
@@ -928,19 +929,27 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 	}
 });
 
-for (const [mode, outcome] of [
-	["Interrupt", "removed"],
-	["Interrupt", "delivered"],
-	["idle Send", "removed"],
-	["idle Send", "delivered"],
-	["idle Send", "rejected"],
+const HELD_LOG = "    trace\n".repeat(12);
+const HELD_IMAGE = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
+
+for (const [mode, outcome, rich] of [
+	["Interrupt", "removed", false],
+	["Interrupt", "delivered", false],
+	["Interrupt", "rejected", true],
+	["idle Send", "removed", false],
+	["idle Send", "delivered", false],
+	["idle Send", "rejected", false],
+	["idle Send", "rejected", true],
 ] as const) {
-	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy${rich ? ", its folded paste and image back in the draft" : ""}`, async ({
 		page,
 	}) => {
 		const socket = await interceptAppWire(page);
 		await openFixtureProject(page);
-		const title = `held ${mode} ${outcome}`;
+		const title = `held ${mode} ${outcome}${rich ? " with attachments" : ""}`;
 		const interrupt = mode === "Interrupt";
 		const prefix = interrupt ? [] : ["earlier steer", "another steer"];
 		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
@@ -1007,17 +1016,46 @@ for (const [mode, outcome] of [
 				await expect(bubble).toBeVisible();
 			}
 			const input = page.getByTestId("chat-input");
+			const chip = input.locator('[data-composer-chip="paste"]');
+			const image = page.getByTestId("composer-image");
 			await input.fill(text);
+			if (rich) {
+				await input.evaluate((field, log) => {
+					const data = new DataTransfer();
+					data.setData("text/plain", log);
+					field.dispatchEvent(
+						new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+					);
+				}, HELD_LOG);
+				await expect(chip).toHaveCount(1);
+				await page
+					.getByTestId("composer-attach-input")
+					.setInputFiles([{ name: "shot.png", mimeType: "image/png", buffer: HELD_IMAGE }]);
+				await expect(image).toContainText("shot.png");
+			}
 			await input.press(interrupt ? "ControlOrMeta+Shift+Enter" : "Enter");
+			const refused = outcome === "rejected";
 			await expect
 				.poll(() => requests)
-				.toEqual(interrupt ? ["session.abort", "session.prompt"] : ["session.prompt"]);
-			await expect(bubble).toBeVisible();
+				.toEqual(
+					interrupt
+						? refused
+							? ["session.abort"]
+							: ["session.abort", "session.prompt"]
+						: ["session.prompt"],
+				);
+			if (interrupt && refused) await expect(bubble).toBeHidden();
+			else await expect(bubble).toBeVisible();
 			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
 				hasText: text,
 			});
-			if (outcome === "rejected") {
-				await expect(input).toHaveValue(text);
+			if (refused) {
+				if (rich) {
+					await expect(chip).toHaveCount(1);
+					await expect(image).toHaveCount(1);
+					await expect(image).toContainText("shot.png");
+					expect(await copy(input)).toBe(`${text}${HELD_LOG}`);
+				} else await expectComposerText(input, text);
 				await expect(copies).toHaveCount(0);
 				return;
 			}

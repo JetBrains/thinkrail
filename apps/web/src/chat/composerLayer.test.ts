@@ -7,8 +7,8 @@ import {
 	closesComposerLayer,
 	inertOutside,
 	layerTabTarget,
-	restoredSelection,
 	strayLayerKey,
+	untouchedSince,
 } from "./composerLayer";
 import { composerContent, toDocPos, toTextOffset } from "./composerSource";
 
@@ -69,39 +69,70 @@ test("Tab and Shift+Tab step through the layer's stops in document order and wra
 	expect(layerTabTarget([], () => 0, true)).toBeNull();
 });
 
-test("collapsing without edits gives back the exact earlier selection, direction included, after selection-only steps", () => {
+const snapshotOf = (state: EditorState) => ({
+	doc: state.doc,
+	selection: state.selection,
+	scroll: 0,
+});
+const select = (state: EditorState, anchor: number, head = anchor) =>
+	state.apply(
+		state.tr.setSelection(
+			TextSelection.create(state.doc, toDocPos(state.doc, anchor), toDocPos(state.doc, head)),
+		),
+	);
+
+test("a collapse finds the box untouched only while the draft and the selection, direction included, are as Expand left them", () => {
 	const before = stateOf("Expand this draft\nsecond line", 11, 7);
-	const saved = { doc: before.doc, selection: before.selection, scroll: 0 };
-	const moved = before.apply(before.tr.setSelection(TextSelection.create(before.doc, 3)));
-	const restored = restoredSelection(moved, saved);
-	expect(restored?.eq(before.selection)).toBe(true);
-	expect(restored && ends(moved, restored)).toEqual({ anchor: 11, head: 7 });
+	const saved = snapshotOf(before);
+	expect(untouchedSince(before, saved)).toBe(true);
+	const moved = select(before, 3);
+	expect(untouchedSince(moved, saved)).toBe(false);
+	expect(untouchedSince(select(moved, 21, 25), saved)).toBe(false);
+	expect(untouchedSince(select(moved, 7, 11), saved)).toBe(false);
+	const back = select(moved, 11, 7);
+	expect(back.doc).toBe(before.doc);
+	expect(untouchedSince(back, saved)).toBe(true);
 });
 
-test("an edit typed and removed again still counts as no edit: the earlier selection maps by text offsets", () => {
+test("over a rebuilt document with the same text and chips the selection compares by source offsets", () => {
+	const text = "see @README.md\n| a | b |\n|---|---|\n| c | d |\nend words";
+	const doc = composerContent(schema, { text, chips: [{ kind: "file", from: 4, to: 14 }] });
+	const words = text.indexOf("words");
+	const before = EditorState.create({
+		doc,
+		plugins: composerPlugins(),
+		selection: TextSelection.create(doc, toDocPos(doc, words + 5), toDocPos(doc, words)),
+	});
+	const saved = snapshotOf(before);
+	expect(toDocPos(doc, words)).not.toBe(words);
+	const atEnd = select(before, text.length);
+	const typed = atEnd.apply(atEnd.tr.insertText("x"));
+	const end = toDocPos(typed.doc, text.length);
+	const rebuilt = typed.apply(typed.tr.delete(end, end + 1));
+	expect(rebuilt.doc).not.toBe(before.doc);
+	expect(ends(rebuilt)).toEqual({ anchor: text.length, head: text.length });
+	expect(untouchedSince(rebuilt, saved)).toBe(false);
+	const reselected = select(rebuilt, words + 5, words);
+	expect(untouchedSince(reselected, saved)).toBe(true);
+	expect(untouchedSince(select(rebuilt, words, words + 5), saved)).toBe(false);
+});
+
+test("after a real edit the box is never untouched, even with the earlier selection", () => {
 	const before = stateOf("Expand this draft", 11, 7);
-	const saved = { doc: before.doc, selection: before.selection, scroll: 0 };
-	const typed = before.apply(before.tr.insertText("x", toDocPos(before.doc, 17)));
-	const back = typed.apply(typed.tr.delete(toDocPos(typed.doc, 17), toDocPos(typed.doc, 18)));
-	expect(back.doc).not.toBe(before.doc);
-	const restored = restoredSelection(back, saved);
-	expect(restored && ends(back, restored)).toEqual({ anchor: 11, head: 7 });
+	const saved = snapshotOf(before);
+	const edited = before.apply(before.tr.insertText("that ", toDocPos(before.doc, 17)));
+	expect(untouchedSince(select(edited, 11, 7), saved)).toBe(false);
 });
 
-test("after a real edit nothing is restored, so the latest selection stays", () => {
-	const before = stateOf("Expand this draft", 11, 7);
-	const saved = { doc: before.doc, selection: before.selection, scroll: 0 };
-	const edited = before.apply(before.tr.insertText("that ", toDocPos(before.doc, 7)));
-	expect(restoredSelection(edited, saved)).toBeNull();
-});
-
-test("a block selection comes back exactly over an unchanged document", () => {
+test("a block selection is untouched exactly over the unchanged document", () => {
 	const before = stateOf("first\n\nsecond", 0);
 	const node = NodeSelection.create(before.doc, 0);
 	const selected = before.apply(before.tr.setSelection(node));
-	const saved = { doc: selected.doc, selection: selected.selection, scroll: 0 };
+	const saved = snapshotOf(selected);
+	expect(untouchedSince(selected, saved)).toBe(true);
 	const moved = selected.apply(selected.tr.setSelection(TextSelection.create(selected.doc, 1)));
-	expect(restoredSelection(moved, saved)?.eq(node)).toBe(true);
+	expect(untouchedSince(moved, saved)).toBe(false);
+	expect(untouchedSince(moved.apply(moved.tr.setSelection(node)), saved)).toBe(true);
 });
 
 function windowPage() {

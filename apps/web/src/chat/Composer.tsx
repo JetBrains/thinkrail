@@ -729,7 +729,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		refocus: refocusEditor,
 		keepSelection,
 		snapshot,
-		restore,
+		untouched,
 		reveal,
 		scrollTo,
 	} = useComposerEditor({
@@ -989,7 +989,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const collapseField = () => {
 		const before = fieldReturn.current;
 		fieldReturn.current = null;
-		const kept = before?.snapshot ? restore(before.snapshot) : false;
+		const kept = before?.snapshot ? untouched(before.snapshot) : false;
 		if (before && kept) setOpened(before.opened);
 		collapsedReturn.current = before && { ...before, kept };
 		setMaximized(false);
