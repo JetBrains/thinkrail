@@ -15,7 +15,17 @@ const ESC = "\u001b";
 
 const PRIVATE_MODE_RE = new RegExp(`${ESC}\\[\\?([0-9;]+)([hl])`, "g");
 
-const PARTIAL_MODE_RE = new RegExp(`${ESC}(?:\\[\\??[0-9;]{0,16})?$`);
+const PARTIAL_MODE_RE = new RegExp(`${ESC}(?:\\[(?:\\?[0-9;]*|[0-9;]{0,16}))?$`);
+const MAX_CSI_PARAMS = 32;
+
+function modeCarry(partial: string): string {
+	if (partial.length <= 64) return partial;
+	const params = partial.slice(3).split(";", MAX_CSI_PARAMS + 1);
+	const kept = params
+		.slice(0, MAX_CSI_PARAMS)
+		.map((raw) => raw.replace(/^0+/, "").slice(0, 5) || "0");
+	return `${ESC}[?${kept.join(";")}${params.length > MAX_CSI_PARAMS ? ";" : ""}`;
+}
 
 export interface OutputRecorder {
 	push(chunk: string): void;
@@ -42,7 +52,7 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 	let carry = "";
 
 	const applyModes = (params: string, enabled: boolean): void => {
-		for (const raw of params.split(";")) {
+		for (const raw of params.split(";", MAX_CSI_PARAMS)) {
 			const mode = Number.parseInt(raw, 10);
 			if (Number.isNaN(mode)) continue;
 			if (ALT_BUFFER_MODES.has(mode)) inAltBuffer = enabled;
@@ -78,13 +88,9 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 			const text = carry + chunk;
 			carry = "";
 			const partial = PARTIAL_MODE_RE.exec(text);
-			if (partial && partial.index > 0) {
-				carry = text.slice(partial.index);
-				consume(text.slice(0, partial.index));
-				return;
-			}
-			if (partial && partial.index === 0) {
-				carry = text;
+			if (partial) {
+				carry = modeCarry(partial[0]);
+				if (partial.index > 0) consume(text.slice(0, partial.index));
 				return;
 			}
 			consume(text);
