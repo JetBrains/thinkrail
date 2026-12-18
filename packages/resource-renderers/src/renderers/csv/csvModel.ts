@@ -40,24 +40,78 @@ export type AlignedCsvRow =
 
 const SNIFFED_DELIMITERS: readonly CsvDelimiter[] = [",", ";", "\t", "|"];
 
-function unquotedCount(line: string, delimiter: CsvDelimiter): number {
+function unquotedCount(record: string, delimiter: CsvDelimiter): number {
 	let count = 0;
 	let inQuotes = false;
-	for (const char of line) {
-		if (char === '"') inQuotes = !inQuotes;
-		else if (char === delimiter && !inQuotes) count += 1;
+	let atFieldStart = true;
+	for (let index = 0; index < record.length; index += 1) {
+		const char = record[index] ?? "";
+		if (inQuotes) {
+			if (char !== '"') continue;
+			// A doubled quote inside a quoted field is an escaped quote, not
+			// the end of the field.
+			if (record[index + 1] === '"') index += 1;
+			else inQuotes = false;
+			continue;
+		}
+		// Like the parser below, a quote only opens a quoted field at the
+		// start of a field.
+		if (char === '"' && atFieldStart) {
+			inQuotes = true;
+			atFieldStart = false;
+		} else if (char === delimiter) {
+			count += 1;
+			atFieldStart = true;
+		} else if (char !== "\r" && char !== "\n") {
+			atFieldStart = false;
+		}
 	}
 	return count;
 }
 
 const SNIFF_RECORDS = 20;
 
+// Sample whole records, not physical lines: a quoted field may span lines,
+// and its continuation lines usually contain no delimiter, which would make
+// the real delimiter look inconsistent across the sample. The delimiter is
+// not known yet, so a quote after any candidate delimiter may open a field.
 function sampleRecords(text: string): string[] {
-	return text
-		.replace(/^\uFEFF/, "")
-		.split(/\r?\n/)
-		.filter((line) => line.trim() !== "")
-		.slice(0, SNIFF_RECORDS);
+	const source = text.replace(/^\uFEFF/, "");
+	const records: string[] = [];
+	let record = "";
+	let inQuotes = false;
+	let atFieldStart = true;
+	const finishRecord = () => {
+		if (record.trim() !== "") records.push(record);
+		record = "";
+		atFieldStart = true;
+	};
+	for (let index = 0; index < source.length && records.length < SNIFF_RECORDS; index += 1) {
+		const char = source[index] ?? "";
+		if (inQuotes) {
+			record += char;
+			if (char !== '"') continue;
+			if (source[index + 1] === '"') {
+				record += '"';
+				index += 1;
+			} else inQuotes = false;
+			continue;
+		}
+		if (char === "\r" || char === "\n") {
+			if (char === "\r" && source[index + 1] === "\n") index += 1;
+			finishRecord();
+			continue;
+		}
+		record += char;
+		if (char === '"' && atFieldStart) {
+			inQuotes = true;
+			atFieldStart = false;
+		} else {
+			atFieldStart = char === "," || char === ";" || char === "\t" || char === "|";
+		}
+	}
+	if (records.length < SNIFF_RECORDS) finishRecord();
+	return records;
 }
 
 function consistentFieldCount(records: readonly string[], delimiter: CsvDelimiter): number | null {
