@@ -542,7 +542,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   exists to prevent. The same module holds the per-item claim both entry points check, so a step already
   under review refuses another button start; a redundant tool call returns a neutral wait receipt instead of failing or delivering the verdict twice.
   `todo.reviewAll` skips reopened steps awaiting replacement without consuming their demand or
-  blocking other targets, including adopted commits. It reports `{ total }` — the count it actually started — and `alreadyRunning`
+  blocking other targets, including adopted commits. The batch checks `isDeferredReplacement` against the
+  listed status: an open step can finish during `listTodos` Git decoration before reconciliation attaches
+  its new commit. Conversely, a listed done step can reopen during decoration, so the batch also skips
+  `DeferredReplacementError` from each synchronous start. Other start errors propagate. It reports `{ total }` — the count it actually started — and `alreadyRunning`
   only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.

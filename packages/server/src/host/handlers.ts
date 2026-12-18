@@ -256,6 +256,7 @@ import {
 	addTodo,
 	approveTodoReview,
 	countOpenTodos,
+	DeferredReplacementError,
 	generateTodoSummary,
 	isDeferredReplacement,
 	listTodos,
@@ -1331,6 +1332,7 @@ const handlers: WsHandlers = {
 			...plan.groups.flatMap((g) => g.todos),
 			...(plan.adoptedCommits ?? []),
 		];
+		// A listed open step can finish during Git decoration, before its new commit attaches.
 		const meta = readReviewMeta(ws.worktreePath, p.sessionId);
 		const targets = items.filter((it) => {
 			const r = it.review;
@@ -1341,7 +1343,15 @@ const handlers: WsHandlers = {
 				!isDeferredReplacement(it, meta)
 			);
 		});
-		const started = targets.filter((it) => startPlanReview(p.workspaceId, p.sessionId, it.id));
+		const started = targets.filter((it) => {
+			try {
+				return startPlanReview(p.workspaceId, p.sessionId, it.id);
+			} catch (err) {
+				// Conversely, a listed done step may have reopened since the snapshot.
+				if (err instanceof DeferredReplacementError) return false;
+				throw err;
+			}
+		});
 		if (started.length === 0 && planReviewRunning(p.workspaceId, p.sessionId))
 			return { ok: true, total: 0, alreadyRunning: true };
 		return { ok: true, total: started.length };

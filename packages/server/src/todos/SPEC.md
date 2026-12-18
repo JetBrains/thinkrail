@@ -379,6 +379,8 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `listStoredReviewStates(workspaceId, sessionId)` (synchronous follow-up eligibility for stored steps,
   shared with `startTodoReview` so the host and tool classify a revision identically without Git reads),
   `isDeferredReplacement(item, meta)` (shared batch exclusion and single-start guard),
+  `DeferredReplacementError` (`startTodoReview` synchronously checks the stored status and replacement
+  demand before marking pending; only Review All treats this error as a skip),
   `pendingReviewCurrent(...)` (validate or supersede the snapshot),
   `alreadyAutoReReviewed(...)` (same done revision), `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the

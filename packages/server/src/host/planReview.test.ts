@@ -37,6 +37,7 @@ import {
 	setAdditionalAnalyticsEnabled,
 	shutdownAnalytics,
 } from "../analytics";
+import * as git from "../git";
 import { saveWorkspaces } from "../persistence";
 import * as reviews from "../reviews";
 import { getReviewSnapshot } from "../reviews";
@@ -1758,34 +1759,92 @@ test.each(["initial", "automatic"])(
 	},
 );
 
-test("Review All skips a deferred replacement and reviews the next completed step", async () => {
-	const { ref, edit, done } = await liveStep(false);
-	const { sessionId, id } = ref;
-	const completed = committedItem(sessionId, "completed");
-	new TodoStore(worktree, sessionId).update(completed, { status: "done" });
-	startPlanReview(WS, sessionId, id, async (...args) => {
-		await edit("revision B");
-		return verdictRunner(approve)(...args);
-	});
+test.each(["before listing", "during Git decoration"])(
+	"Review All skips a deferred replacement reopened %s and reviews the next completed step",
+	async (timing) => {
+		const { ref, edit, done } = await liveStep(false);
+		const { sessionId, id } = ref;
+		const completed = committedItem(sessionId, "completed");
+		new TodoStore(worktree, sessionId).update(completed, { status: "done" });
+		startPlanReview(WS, sessionId, id, async (...args) => {
+			await edit("revision B");
+			return verdictRunner(approve)(...args);
+		});
+		await settle(sessionId, id);
+		expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
+		expect(() => todos.startTodoReview(ref)).toThrow("Finish the reopened step first");
+
+		const store = new TodoStore(worktree, sessionId);
+		const duringGit = timing === "during Git decoration";
+		if (duringGit) store.update(id, { status: "done" });
+		const realStatus = git.gitStatus;
+		const status = spyOn(git, "gitStatus").mockImplementation(async (workspaceId, scope) => {
+			const result = await realStatus(workspaceId, scope);
+			if (duringGit && scope?.kind === "uncommitted") store.update(id, { status: "in_progress" });
+			return result;
+		});
+		faux.setResponses([fauxAssistantMessage(approve)]);
+		const batch = await handleRequest(
+			"todo.reviewAll",
+			{ workspaceId: WS, sessionId },
+			{ clientKey: "test" },
+		).finally(() => status.mockRestore());
+		await settle(sessionId, completed);
+		expect(batch).toEqual({ ok: true, total: 1 });
+		expect(todoReviewRecord({ ...ref, id: completed })?.state).toBe("reviewed");
+		expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
+
+		await done();
+		await maybeAutoReReview(WS, sessionId, verdictRunner(approve), [id]);
+		await settle(sessionId, id);
+		expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+		expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([]);
+	},
+);
+
+test("Review All preserves a listed replacement that finishes before its new commit attaches", async () => {
+	sh(worktree, "init", "-b", "main");
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	const store = new TodoStore(worktree, sessionId);
+	todos.recordAgentChangesRequested({ ...ref, autoCycles: 1 });
+	const finish = (...shas: string[]) =>
+		store.update(id, {
+			status: "done",
+			artifacts: shas.map((sha) => ({ kind: "commit", sha, label: sha })),
+		});
+	finish("sha1", "sha2");
+	await maybeAutoReReview(
+		WS,
+		sessionId,
+		verdictRunner(approve, () => {
+			store.update(id, { status: "in_progress" });
+		}),
+	);
 	await settle(sessionId, id);
 	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
-	expect(() => todos.startTodoReview(ref)).toThrow("Finish the reopened step first");
 
-	faux.setResponses([fauxAssistantMessage(approve)]);
+	const realStatus = git.gitStatus;
+	const status = spyOn(git, "gitStatus").mockImplementation(async (workspaceId, scope) => {
+		const result = await realStatus(workspaceId, scope);
+		if (scope?.kind === "uncommitted") store.update(id, { status: "done" });
+		return result;
+	});
 	const batch = await handleRequest(
 		"todo.reviewAll",
 		{ workspaceId: WS, sessionId },
 		{ clientKey: "test" },
-	);
-	await settle(sessionId, completed);
-	expect(batch).toEqual({ ok: true, total: 1 });
-	expect(todoReviewRecord({ ...ref, id: completed })?.state).toBe("reviewed");
+	).finally(() => status.mockRestore());
+	await settle(sessionId, id);
+	expect(store.get(id)?.status).toBe("done");
+	expect(batch).toEqual({ ok: true, total: 0 });
 	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([id]);
 
-	await done();
+	finish("sha1", "sha2", "sha3");
 	await maybeAutoReReview(WS, sessionId, verdictRunner(approve), [id]);
 	await settle(sessionId, id);
-	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+	expect(todoReviewRecord(ref)?.reviewedShas).toEqual(["sha1", "sha2", "sha3"]);
 	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([]);
 });
 

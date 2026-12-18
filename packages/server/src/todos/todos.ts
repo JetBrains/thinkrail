@@ -470,6 +470,8 @@ export function isDeferredReplacement(
 	return item.status !== "done" && meta.replacements.includes(item.id);
 }
 
+export class DeferredReplacementError extends Error {}
+
 export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
 	pkg: string;
 	followUp: boolean;
@@ -480,7 +482,9 @@ export function startTodoReview(params: { workspaceId: string; sessionId: string
 	const shas = commitShas(item);
 	const meta = readReviewMeta(root, params.sessionId);
 	if (isDeferredReplacement(item, meta))
-		throw new Error("Finish the reopened step first. The host will re-review it when done.");
+		throw new DeferredReplacementError(
+			"Finish the reopened step first. The host will re-review it when done.",
+		);
 	const followUp = needsFollowUp(item, record, meta);
 	markReviewPending(root, params.sessionId, params.id, shas);
 	return {
