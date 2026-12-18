@@ -79,12 +79,7 @@ export function StepDetailsProvider({
 
 export function useDetailFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
 	const detail = useContext(StepDetailsContext);
-	const previousDetail = useRef(detail);
-	const changed = previousDetail.current === detail ? undefined : detail;
-	useLayoutEffect(() => {
-		previousDetail.current = detail;
-	}, [detail]);
-	return useFold(id, detail.expanded || fallback, changed);
+	return useFold(id, detail.expanded || fallback, detail);
 }
 
 export function useFoldGeometry(): PrepareFoldChange {

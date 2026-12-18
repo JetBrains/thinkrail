@@ -434,8 +434,11 @@ re-opened transcripts provider-valid.
   - **Normalized session state** is one host projection over orthogonal facts, never a second agent runtime.
     Live derivation reads Pi execution/queue state, the question phase registry's exact expected/waiting id,
     the extension-dialog registry, final settlement, and explicit-Stop intent. Needs-input outranks working
-    for presentation while the underlying execution may remain running. Only `agent_settled` creates a
-    normal completion; one terminal classifier distinguishes success, error, length, abort, and missing work.
+    for presentation while the underlying execution may remain running. A tool response `blocksTurn` only
+    when its mailbox is actually waiting and Pi reports exactly that one pending tool. Entering the wait
+    republishes state because the tool may emit no further events until answered. Live execution spans
+    `agent_start` through the host's `agent_settled`, even when Pi clears `isStreaming` before awaiting
+    settlement hooks. Only `agent_settled` creates a normal completion; one terminal classifier distinguishes success, error, length, abort, and missing work.
     Explicit Stop records its current run id as cancelled before abort and stays quiet; an unfinished run
     found after restart becomes interrupted.
 
@@ -502,17 +505,86 @@ re-opened transcripts provider-valid.
     the workspace's most recently active session (latest branch-entry timestamp) that
     `canMarkCompletionUnread` admits — idle, unblocked, background-free, a non-cancelled read result —
     and `markWorkspaceRead` receipts every unread completion in the workspace; both cover disk-only sessions
-    and publish each changed record. The shared collector awaits disk discovery *first* and then assembles
+    and publish each changed record. For Settle, the optional read guard checks activity and the observed
+    completion and question identities after discovery, even with no unread results. `null` means vetoed
+    before any write, distinct from `[]` (nothing to read).
+    On an id mismatch, republish the unobserved records even if unchanged: a client may never have seen
+    a question or disk-only completion and must be able to retry without reconnecting.
+    The shared collector awaits disk discovery *first* and then assembles
     live and disk sources in one synchronous pass (live wins by id), so a chat that attaches mid-scan is
     counted once instead of slipping between the two lists — the same holds for `listSessionStates`; `nudgeSession` atomically skips needs-input,
-    queues while running, or prompts while idle. `SessionSummary.state` and `session.state` use the same
+    queues while Pi is streaming or an idle nudge has reserved the next prompt, and otherwise prompts.
+    During asynchronous `agent_settled` hooks the host still reports a running turn for receipt safety,
+    but Pi no longer drains its queues. Hold input submitted in that window as cancellable admissions,
+    not Pi deferred prompts (invisible to Stop). Project them after Pi's matching lane and restore their
+    text and images on drain. After subscriber settlement, wait for each admission, not its entire turn:
+    remaining sends enter Pi's steering or follow-up lane during the first run, including a custom
+    turn Pi already started before the delivery microtask. A streaming receiver is not a reason to
+    wait for another settlement: it may pause on a question. Each send holds its own
+    reservation through preflight, even if removal or Stop withdraws its content mid-hook. A staged
+    preparation (including early dialog input) scopes a same-session withdrawal flag independently of
+    observation. Explicit withdrawal prevents forwarding by either extension send API, including Pi's
+    deferred actions and user prompts still awaiting admission. Each forwarded send detaches its own
+    scope at claim: withdrawing the parent later cannot suppress the child run's extension events.
+    A hook returning `handled` is not withdrawal. Until its forwards claim admission or finish,
+    keep the parent cancellable without replaying its hook. A prepared or transformed parent waits
+    for all its forwards to claim admission or finish, even when no other work blocks the queue.
+    Check deletion and replacement priority at dispatch and at claim. Resume held forwards in order
+    on rollback or after replacement admission; disposal discards them. A user forward paused after
+    transformation resumes with its prepared
+    text and images, inheriting the parent lane only when no lane was specified. A child still inside
+    preparation holds its own reload reservation even if the parent is withdrawn. A recognized
+    slash command leaves the queue immediately before handler dispatch, never after side effects have
+    begun; its reservation lasts until the handler returns. For other sends Pi claims the run or lane
+    only if the send is still first eligible. An overtaken send keeps its prepared input behind Interrupt.
+    An optional host `StageInput` callback on prompt, steer, follow-up, nudge and review fixes returns opaque scope,
+    claim and finish hooks. Scope surrounds Pi preparation (including early dialog preparation) and
+    submission; claim distinguishes command dispatch from message admission. Before the first observed
+    preparation install a session-level wrapper for Pi's fire-and-forget
+    extension sends. It retains no send-specific state: a nested send can outlive the command handler.
+    Pi's per-send queue callback attaches the opaque staging factory to the actual admitted item, even
+    after asynchronous transforms. Carry it across native requeues and staged fallback by item identity,
+    never by text. Extension user messages use the same queue callback. Streaming custom messages
+    bypass the editable lanes. Mirror each extension admission by its Pi message object until
+    core drains the lane. Retire the entire consumed batch (including user and host messages)
+    synchronously before turn preparation: an edit or Stop during a hook must neither replay nor
+    roll back a consumed message. Internal drains merge the full payload and original intent by lane and admission
+    order alongside user and host keepers. A leading extension keeper can start the fallback turn.
+    Stop and explicit queue clearing cancel extension keepers without exposing them to the composer.
+    Host-authored messages use a per-send callback instead, never entering both mirrors.
+    Only the host interprets these hooks; no analytics or consent data enters the agent API.
+    Mirror images only at Pi's synchronous queue admission, after extension transforms, so a snapshot or
+    a different turn starting cannot erase attachments still in asynchronous input handlers.
+    Compaction pauses delivery without removing content. A rejected preflight leaves the send recoverable
+    in its lane, with no live reservation or automatic replay. A sender that owns recovery (review
+    batches) supplies `onPreflightFailure` instead: on failure or withdrawal before claim, notify the
+    owner and discard the package. Neither row editing nor a queue drain restores generated content
+    to the composer alongside its original drafts. Errors after acceptance never duplicate it.
+    An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
+    Neither removing the last item nor draining the composer for `/compact` releases priority:
+    a steer, follow-up or nudge can still arrive before the replacement. Once it starts, earlier staged
+    sends awaiting admission keep priority in their lanes. Later prompts and steers join the steering
+    tail; nudges, user and host follow-ups share
+    the follow-up tail, including during ordinary settlement. A host message also waits for earlier
+    steering admissions: otherwise it can start the idle turn before the user's input. Rejected entries
+    never hold the lane.
+    An uncontested idle replacement retains direct prompt error handling. Resume on abort failure or after two seconds without a replacement after the ack: a disconnected
+    client or a locally rejected frame must not strand accepted sends. Stop instead restores both lanes
+    and records cancellation through the subscriber settlement,
+    never retroactively on an idle run.
+    A dialog awaited by the hook is the exception to delayed admission: use Pi's live queue disposition
+    before dismissing it, then carry the accepted message across settlement. A handled send leaves it open.
+    Internal requeues, including idle fallback after a queue edit, never prepare against or dismiss a
+    dialog: keeping a message is not a new response. Preserve its native lane and use the admitted
+    content directly instead of applying input transforms again when the hook returns.
+    Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 
     New-session and pre-session entrypoints capture the current generation; operations on a live session use
     that session's retained runtime. `abort` remains available as the cancellation control path.
     `prompt`/`steer`/`followUp` (with images) /
-    — `promptSession`'s optional `onPreflight` fires with pi's `preflightResult` (model and auth validated,
-    the run started, queued or handled), which lets a caller stop waiting before the agent's turn ends
+    — the optional `onPreflight` fires at Pi admission (started, queued or handled), not when the
+    host stages the send. It lets a caller record acceptance before the agent's turn ends
     — **both `promptSession` and `followUpSession` resolve the delivery mode against the session's
     LIVE `isStreaming`, never the caller's belief about it**: `prompt()` throws mid-turn (so it falls
     back to `steer`), and pi's `followUp()` only *enqueues* into a queue that a run already in flight
@@ -531,11 +603,16 @@ re-opened transcripts provider-valid.
     **`removeQueuedSession(sessionId, kind, index)`** — per-item queue removal, which Pi's
     API lacks (queues are bare string arrays, `clearQueue` is all-or-nothing): drain via the complete-content
     path, drop `lane[index]` (out-of-range → `removed: null`, everything re-queued), and re-queue each keeper
-    with its images in order (`steer()`/`followUp()` per lane — each re-queue emits its own `queue_update`, so
-    clients converge by events alone). **No-loss guarantee:** if the run settled during the operation the
+    with its images in order. Keepers already passed Pi's input hooks. Submit prepared content with its
+    original streaming lane; ordinary `steer()`/`followUp()` could transform it again or swallow it. Each
+    native admission emits `queue_update`. **No-loss guarantee:** if the run settled during the operation the
     re-queued keepers would park forever (Pi's queues only drain inside a run), so the idle case drains them
-    through the same idle-delivery fallback as `followUpSession` — the first becomes a `prompt`, the rest
-    steer into the run it starts; delivery timing may degrade across that race window, content is never lost
+    through the same idle-delivery fallback as `followUpSession`. Both removal drains are native-only:
+    never resubmit a rejected or pending staged send as a keeper. When native admission is blocked or idle,
+    stage the native keepers as one ordered batch, after Interrupt replacements but before ordinary staged
+    sends. This preserves each lane's displayed native prefix and lets Stop claim all undelivered content. Delivery is by queued message
+    identity, not text: identical prompts can have different lanes and attachments. An edit waits for admission, not turn
+    completion; delivery timing may degrade across that race window, content is never lost
     (pinned by the idle-fallback unit test) —
     `setModel` / `setThinkingLevel` / **manual `compact` guarded per session** (a second overlapping request
     is rejected before Pi can overwrite its one compaction controller; an active Pi compaction also blocks
@@ -621,6 +698,8 @@ re-opened transcripts provider-valid.
     recoverable chat deletion, workspace archive, polite shutdown and emergency disposal. Pi's
     `abort()` only signals the current core run and waits for session idle; post-run handling can continue
     queued input with a fresh abort controller, so abort alone can restart work and strand disposal.
+    While Stop waits for an accepted answer, stage new arrivals until the second drain. Otherwise
+    Pi can consume steering between persistence and resumption of Stop, losing restorable content.
     Removal/archive/deletion reuse Stop's entry-based drain and bounded accepted-answer grace, draining
     again immediately before abort to discard input queued during that grace. Public commands retain their
     deletion guard; captured-entry teardown bypasses it so archive still settles tombstoned parents.
@@ -643,7 +722,17 @@ re-opened transcripts provider-valid.
     registration); **`hasBusySession(workspaceId)`** (true while a session
     there is preparing, compacting, holding an admitted prompt's pre-flight or held reservation, working,
     waiting for input, or holding queued messages — the host's
-    long-settled removal guard); `removeSession`/`disposeAllSessions`;
+    long-settled removal guard); **`hasActivelyWorkingSession(workspaceId)`** (the narrower settle guard:
+    pending session creation before a record exists, then contracts' `blocksWorkspaceSettle`. Live records
+    publish `settleBusy` across compaction and preflight reservations, including release without a Pi event.
+    Native steers and follow-ups (including nudges) hold independent reservations until Pi returns or
+    rejects: a waiting question can otherwise look safe to park during another input hook.
+    This keeps clients aligned with the host without treating admission as a new turn. The guard rejects active
+    execution or background work while allowing an otherwise idle paused question);
+    **`hasPendingInputSession(workspace)`** (strict live + disk-only check for any `needsInput !== null`
+    session; rejects on discovery errors so `workspace.removeSettled` cannot mistake an unreadable
+    transcript for the absence of a question);
+    **`isSessionStateInitialized()`** (whether the host's receipt baseline is ready); `removeSession`/`disposeAllSessions`;
     **`removeWorkspaceSessions(workspaceId, cwd?)`** (the **archive teardown**: close session admission for
     the workspace before its first await, capture every registered parent, synchronously close its resource
     owners, and start parent abort/removal while concurrently draining preparations from the retired
@@ -670,7 +759,10 @@ re-opened transcripts provider-valid.
     use the same strict disk lookup above, move the exact matching-cwd transcript to the OS trash via
     `trashFile`, then dispose the live entry and publish `SessionDeletedPayload` for client convergence;
     a newly created empty live chat whose reserved JSONL path has not materialized has nothing recoverable to
-    trash and is disposed directly. Any lookup or trash failure throws, rolls back the tombstone it installed,
+    trash and is disposed directly. Staged admissions check the tombstone both before dispatch and after
+    asynchronous preflight. The deletion abort drains only native messages: disposal discards staged
+    input on success, while rollback resumes it without repeating preparation.
+    Any lookup or trash failure throws, rolls back the tombstone it installed,
     restores command access to the same
     transcript/live entry, and publishes nothing; there is deliberately no permanent-unlink fallback behind
     a recoverable UI action);
@@ -849,7 +941,9 @@ re-opened transcripts provider-valid.
     already in `response-accepted-uncommitted` is never superseded (the response wins and the steering
     delivers after it). Scope is deliberately narrow: only the user's own composer send supersedes — the
     follow-up lane (Cmd+Enter), steering queued *before* the card appeared, `removeQueuedSession`'s internal
-    re-queue, and nudges (which already stop at `needsInput`) all leave the card open.
+    re-queue, and nudges (which already stop at `needsInput`) all leave the card open. When an earlier
+    admission delays the composer steer, capture the live call at submission and supersede only if that
+    call is still pending at Pi's `queued` disposition.
 
     A process restart deliberately changes only the continuation mechanism: attach-time repair writes the
     pending marker (`details {kind:"ack"}`, the host's `TOOL_RESPONSE_PENDING_TEXT`) for an eligible
@@ -1755,15 +1849,31 @@ binding, which also keeps delegation children out. `clampHandoffSummary` bounds 
 `CHAT_HANDOFF_SUMMARY_MAX_LENGTH`. `sendHostMessageToSession(sessionId, customType, content, details)` is
 the one way the host authors a message the agent answers: a `display: true` custom message delivered as a
 follow-up with `triggerTurn`, queued behind a running turn and never a steer — the review-fix request
-rides it too. Until pi delivers it (its `message_start`, matched by the `details` object pi carries through)
+rides it too. Until Pi takes it (queue drain by object identity, or `message_start` by `details` for direct delivery)
 the entry keeps it as pending, and `isHostMessagePending(sessionId, details)` says so. Pi's `clearQueue()`
 also drops a queued custom message, which no text lane shows, so a queue edit (`removeQueuedSession`) or
 a drain into the composer (`clearQueueSession`) queues every pending one again while the run lasts — a
 host message draws its position from the counter the text messages use, so an edit re-queues it in its
-place among the kept follow-ups — and any other clear (Stop, disposal, shutdown), or one the run did not
-outlast, drops it and calls the sender's `onDropped`. Like a text keeper, a host message pi already took
-for a turn still preparing (a pre-turn compaction) is queued once more by an edit in that window; a
-second continuation call joins the first, so the repeat costs one turn, nothing else.
+place among the kept follow-ups. When delivery is blocked, a composer drain (including `/compact`)
+keeps host messages staged with their original handoff and observation. Claiming during settlement
+would put them in Pi's deferred actions beyond Stop's reach. During an Interrupt handoff the replacement is the receiving run:
+merge host and user follow-ups by their original ids before staging. New host follow-ups during the
+handoff join the tail rather than overtaking staged user input, even without an edit. Unlike already
+admitted edit keepers, they retain their original delivery promise for `ackSend`: Stop rejects it, and
+if no replacement arrives Pi may start the turn as for any fresh idle send. Before any ordinary idle
+fallback (user or host), restore the older native backlog ahead of staged sends. Only a replacement
+prompt has priority over that prefix. Keep host arrivals behind the active admission
+until it finishes, including the gap after claim. A parked delivery that rejects before Pi takes it
+notifies `onDropped` as well as rejecting the promise: the caller's acknowledgement window can expire
+before the Interrupt grace period. Review-fix callers pass their compensation callback through
+`sendReviewFixToSession` and also handle early `ackSend` rejection. On consumption, remove the
+pending entry before invoking `onDelivered` once, independent of the acknowledgement timer. Host
+entries stay out of composer lanes and counts. Edits preserve only messages Pi has yet to drain.
+Even during pre-turn compaction, a consumed message belongs to the turn and cannot be requeued.
+A native-only edit must not collect staged host messages for delivery again. Stop, disposal, shutdown
+and idle edits with no receiving turn drop pending messages and call `onDropped`. Unwind each batch
+of dropped review fixes in reverse submission order, independent of requeue ids: each request can
+restore the verdict written by its predecessor. Other drop callbacks keep their queue order.
 
 ## Session titles
 
@@ -2083,7 +2193,8 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
   `respondToTool`, `sendReviewFixToSession`, `compactSession`) refuses with "reloading", and completion
   delivery waits in its owners through `canDeliverCompletion` and flushes afterwards; the gate opens only
   when pi is `isIdle`, no admitted prompt is still in preflight (the host reserves the window from
-  admission to `agent_start` — pi ≤ 1.1 reported idle throughout it and pi 1.2 still does until
+  admission to that send's own Pi preflight result or rejection, never another prompt's `agent_start` —
+  pi ≤ 1.1 reported idle throughout it and pi 1.2 still does until
   `before_agent_start`, through `input` handlers and expansion; a prompt handled as a slash command never
   starts a run), no queued-message removal is putting the kept messages back (`removeQueuedSession` holds a
   reservation `agent_start` does not release from its drain to its last requeue, so a run that settles

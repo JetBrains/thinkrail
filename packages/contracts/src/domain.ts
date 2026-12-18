@@ -163,6 +163,7 @@ export interface Workspace {
 	/** Newest real activity (chat/agent turn, terminal input, HEAD move) in ms; viewing never counts. */
 	lastActiveAt?: number;
 	settledOverride?: SettledOverride;
+	settledQuestions?: Record<string, { runId: string | null; interactionId: string }>;
 	settledAt?: number;
 	/** The host's last-known review for the branch; refreshed host-side so every client sees one state. */
 	review?: OpenBranchReview;
@@ -1710,7 +1711,7 @@ export interface AppConfig extends ThemePreference {
 	otherAgentSkills: boolean;
 	/** v141: offer to save a prompt the user keeps repeating as a skill, template or rule. */
 	repeatHints: boolean;
-	/** v148: render thinking steps and tool output expanded unless the user collapsed that node. */
+	/** v149: render thinking steps and tool output expanded unless the user collapsed that node. */
 	showStepDetails: boolean;
 	/** pi package identities (`PiPackageSummary.identity`) switched off host-wide; pi has no such setting. */
 	disabledPackages: string[];

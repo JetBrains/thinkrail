@@ -16,6 +16,7 @@ import {
 	createRenameController,
 	moveProject,
 	removeSettledWorkspaces,
+	settleWorkspace,
 	workspaceRenameValue,
 } from "./workspaceActions";
 
@@ -184,6 +185,68 @@ function stubSettledRemoval(replies: Record<string, () => Promise<unknown>>) {
 
 const toastLines = () =>
 	useAppStore.getState().toasts.map(({ variant, message }) => [variant, message]);
+
+test("Settle snapshots unread results and questions at click time and preserves legacy requests", () => {
+	const before = useAppStore.getState();
+	const requests = stubSettledRemoval({ w1: () => Promise.resolve(managed) });
+	try {
+		useAppStore.setState({ workspaceSettleAttentionSupported: true, sessionStateByWorkspace: {} });
+		const publish = (completionId: string, completionUnread: boolean) =>
+			before.applySessionState({
+				projectId: "p1",
+				workspaceId: "w1",
+				sessionId: "s1",
+				state: {
+					execution: "idle",
+					runId: "r1",
+					needsInput: null,
+					completion: { completionId, outcome: "succeeded" },
+					completionUnread,
+					queuedCount: 0,
+					backgroundWork: false,
+				},
+			});
+		publish("A", true);
+		settleWorkspace("w1");
+		publish("B", false);
+		before.applySessionState({
+			projectId: "p1",
+			workspaceId: "w1",
+			sessionId: "s2",
+			state: {
+				execution: "idle",
+				runId: "r2",
+				needsInput: { kind: "tool-response", interactionId: "tool:q", toolCallId: "q" },
+				completion: null,
+				completionUnread: false,
+				queuedCount: 0,
+				backgroundWork: false,
+			},
+		});
+		settleWorkspace("w1");
+		useAppStore.setState({ workspaceSettleAttentionSupported: false });
+		settleWorkspace("w1");
+		expect(requests).toEqual([
+			[
+				"workspace.settle",
+				{ id: "w1", observedUnread: { s1: "A" }, observedQuestions: {} },
+				undefined,
+			],
+			[
+				"workspace.settle",
+				{
+					id: "w1",
+					observedUnread: {},
+					observedQuestions: { s2: { runId: "r2", interactionId: "tool:q" } },
+				},
+				undefined,
+			],
+			["workspace.settle", { id: "w1" }, undefined],
+		]);
+	} finally {
+		useAppStore.setState(before, true);
+	}
+});
 
 test("each settled removal waits out the host's checks and three slow git steps", async () => {
 	expect(SETTLED_REMOVAL_TIMEOUT_MS).toBeGreaterThan(3 * SLOW_GIT_TIMEOUT_MS);

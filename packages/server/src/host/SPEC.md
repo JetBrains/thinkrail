@@ -283,7 +283,30 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   Run timing starts at canonical `agent_start`, with local send intent recorded before calling pi (not
   after `ackSend`); unproven provenance stays unknown and retries remain one cycle until `agent_settled`.
   Accepted queued origins survive send resolution until canonical cycle observation; rejected sends do not
-  contribute. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
+  contribute. Manual and automatic review fixes, continuation requests and destination handoffs
+  are internal sends. Staged sends held through Interrupt or settlement detach from the ending cycle immediately. Drop or rejection discards their intent. The host binds the original
+  grant and origin only at Pi claim, never by reading consent anew at delivery. A native keeper can
+  start a later cycle after an Interrupt timeout or handled replacement. Restaging uses that message's
+  original grant, not the edit's. An edit discards only withdrawn intents: empty composer lanes say
+  nothing about hidden custom messages. Even clearing the composer queue can retain host messages;
+  only Stop clears all queued origins. If a custom turn is still
+  in `before_agent_start`, a claimed queued send must keep its marker past prompt resolution until the
+  receiving `agent_start` or queue removal. Input hooks can launch a turn and return `handled` before
+  claim. Scope preparation independently of admission, including early dialog preparation. Idle
+  prompts and native streaming inputs borrow the scope without detaching the original submission:
+  a slash command can start a run and queue a second send that outlives it. Only actual extension
+  sends inherit the intent. When Pi handles an idle or streaming input without admitting the parent,
+  detach that parent. Otherwise a timer wake or a run whose forwarded input was removed can still
+  inherit the parent's origin. Each extension send inherits only from its live
+  same-session parent, including nested commands and input hooks. Each child has its own intent. If
+  admission queues it before another turn's canonical start, transfer that intent to the receiving
+  cycle until start or withdrawal; promise completion alone says nothing about delivery. Close the dispatch scope at handler
+  return; each in-flight send keeps its own scope until first same-session start, settlement or send completion, including handled or rejected
+  admission. A timeout cannot distinguish slow admission from a later timer wake. A command joining an
+  active cycle retains its scoped intent until handler return: it can wait for that cycle to finish and
+  start a separate one. If Pi defers an extension submission inside the settling hook, bind its own
+  copy of the intent to the deferred action before the immediate submission returns. Only executing
+  that action restores its scope. Unclaimed sends and unrelated background wakes inherit nothing. Consent clearing preserves pre-grant cycle markers, while settlement, queue clearing,
   session deletion and full host reset release their corresponding transient intent state.
   Task observation reads reduced group state synchronously through the existing pi-free `TodoStore` /
   `groupStatus` boundary before a completion-capable mutation, then reads artifacts after reconciliation;
@@ -449,7 +472,11 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   approve. Package rendering happens before those findings are marked sent; every preparation failure
   identity-checks and rolls back exactly the `changes_requested` record this request wrote, plus any
   marks, so it neither strands a failed request nor overwrites a newer decision. The same identity-safe
-  compensation runs on detached pre-turn rejection;
+  compensation runs on detached pre-turn rejection or a queue drop after acknowledgement. Both fix
+  senders share a once-only failure handler: `ackSend` bounds the RPC wait, not the lifetime of the
+  queued fix. After acknowledgement another request can replace a still-queued one. Stop unwinds
+  their identity-checked rollbacks newest first so neither cancelled request survives, while a newer
+  approval stays intact. A rollback failure is logged without interrupting queue teardown.
   A manual or automatic fix claims one in-memory per-item latch (`claimItemFix`) before its first
   await and holds it through package preparation and fix-send acceptance/failure, so overlapping
   manual sends are rejected. `isItemUnderActiveReview(sessionId, id)` surfaces both that latch and
@@ -504,7 +531,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   origin-scoped draft findings (`itemFixFindings` — this item, this worker session, non-stale; an
   unscoped sweep would carry other steps' findings into this worker and strand them as falsely-sent) are
   rendered with `renderFixPackage` + `buildSendPackage` and sent as the structured `todo-review-fix`
-  message under `ackSend`, with `rollbackSend` returning them to `draft` on a pre-turn rejection. The
+  message under `ackSend`, with `rollbackSend` returning them to `draft` on rejection or drop. The
   tool path never sends — the worker already has the verdict in its tool result, and a second copy as a
   message would double the instruction. With the budget spent or auto-fix off, both paths leave the
   findings in the Review tab for the user and say so (`composeText`).
@@ -1022,8 +1049,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   source run that settles without the call after the request reached the agent (`observeContinuation` on
   `agent_settled`, while `isHostMessagePending` no longer holds the request) fails the operation
   ("…without a summary"); a settlement before that — the previous run's, which pi finishes before it
-  starts a deferred request's — waits for the request's own run. A request Stop drops from the queue
-  (`onDropped`) fails the operation at once; a queue edit keeps it ([[submodule-server-agent]]). A host restart loses every binding, so the tool refuses;
+  starts a deferred request's — waits for the request's own run. Stop or failed delivery of a parked
+  request (`onDropped`) fails the operation once, even after `ackSend` returns; a queue edit keeps it
+  ([[submodule-server-agent]]). A host restart loses every binding, so the tool refuses;
   `chat.continuationStatus` answers a linked operation `started` from its `continuedTo` link and any other
   `CONTINUATION_UNKNOWN` (the client renders the card as `lost` and offers Retry); a restart while the
   workspace was being created also leaves that creation row interrupted, and its Retry builds a plain
@@ -1109,8 +1137,9 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Settled-lifecycle wiring (`settledLifecycle.ts`).** The host is where the three activity sources meet the
   `workspaces` writers: the normalized session-state publisher stamps `recordWorkspaceActivity(record.workspaceId)`
-  whenever a record reports `execution: "running"` (a user prompt flips it, so both user and agent turns
-  count — and the writer's one-per-minute coalescing makes a streaming agent cheap), an accepted
+  whenever a record reports `isSessionActivelyWorking(record.state)` (a user prompt flips it, so both user
+  and agent turns count while a settled paused question's metadata updates such as chat renames never
+  reactivate it — and the writer's one-per-minute coalescing makes a streaming agent cheap), an accepted
   `terminal.write` stamps the owning workspace only when the accepted chunk contains input other than
   complete terminal focus reports (`ESC[I` / `ESC[O`); an empty chunk or a displaced/no-op write does not.
   `stampTerminalActivity` leaves all bytes for the PTY and skips the activity writer entirely for pure
@@ -1119,16 +1148,30 @@ enabled/confirmed choice before entering analytics attribution.
   parser or buffering that could swallow an Escape key. The repo-metadata
   callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
-  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` /
-  `workspace.unsettle` are thin handlers over the module; settling never touches disk.
+  files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` rejects active
+  work via `hasActivelyWorkingSession(id)` before queuing on `withChangeLock(id)`: a running turn may
+  finish in the queue without another activity stamp, leaving a new unread result. It captures the
+  activity high-water mark before queuing, validates the workspace under the lock, rechecks active work
+  there and after session discovery, and skips settling without touching receipts if newer activity
+  arrived while waiting on the lock or during `markWorkspaceRead`'s async session scan. The scan also
+  compares all unread results and pending questions against `observedUnread` and `observedQuestions`
+  from the click, so a reconnect or incomplete snapshot cannot hide unseen work. Otherwise it
+  calls `markWorkspaceRead` when session state is initialized (failing the request before saving an override
+  if receipting fails, so a hidden `"settled"` override can never sit behind an unread result) and then
+  persists the manual override with only the questions present at successful host discovery, never extra
+  client observations. `completionUnread: false` lands before `settledOverride: "settled"`;
+  `workspace.unsettle` pins active under `withChangeLock`; `workspace.markUnread` acquires `withChangeLock`
+  up front before reading the workspace, changing the receipt, and calling `clearWorkspaceSettledOverride` in
+  the same locked turn so no delayed reply can reapply a stale unread state; settling never touches disk.
   **`workspace.removeSettled { id, lastActiveAt }`** is the guarded form of the same teardown, for the
   long-settled review (#1264): under `withChangeLock(id)` it keeps the row (`{ removed: false, reason }`)
   when the user pinned it or worked in it since the client looked (`changed`: the first read against the
   client's `lastActiveAt`, every later read against the larger of that and `observedWorkspaceActivity`
   taken synchronously on entry, because the review write below flushes a coalesced stamp the client could
   never have seen, and a stamp on a settled row is never coalesced, so new work still reaches the first
-  read), a session there is busy
-  (`hasBusySession`, `running`), a fresh review lookup is open (`changed`) or unreliable, or
+  read), a session there is busy or awaiting input
+  (`hasBusySession` or disk-only `hasPendingInputSession`, `running`), strict session discovery fails
+  (`unsafe`, before staging the checkout), a fresh review lookup is open (`changed`) or unreliable, or
   `checkWorkspaceRemoval` reports any uncommitted file, unpushed commit, a checkout git cannot move, or an
   unknown answer (`unsafe`). **`workspace.removalCheck { ids }`** (`checkSettledRemoval`) reports those
   same facts, so the review never offers a row the removal will keep: `checkWorkspaceRemoval`'s, plus

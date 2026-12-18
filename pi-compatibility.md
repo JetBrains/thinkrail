@@ -195,6 +195,54 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
 
 ## Other pi-sensitive host seams
 
+- **Live settlement window** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi 1.10.0
+  `AgentSession._emitAgentSettled` clears `isStreaming` before awaiting extension hooks and notifying
+  subscribers. Keep normalized execution running from `agent_start` until that notification to avoid
+  receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`
+  beyond `abort`/`clearQueue` and cannot dismiss a dialog holding the hook open. `steer` and `followUp`
+  admit immediately but have no remaining drain. Stage cancellable sends until the subscriber event,
+  using immediate Pi admission for dialogs only. `patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch`
+  exposes `prepareQueuedInput` and `prompt`'s `preparedInput` option so the host can dismiss the dialog
+  on acceptance without rerunning input handlers, expanding templates twice, or executing transformed
+  slash text as a command. `claimInput` lets Stop withdraw a staged send before Pi commits to its run,
+  queue or recognized extension command. Pi 1.10.0 handles commands before ordinary prompt preflight:
+  claim at handler dispatch, not at `preflightResult`, which follows the handler's side effects.
+  `bindCore` starts `sendCustomMessage` and `sendUserMessage` without returning their promises to
+  commands or input hooks. `bindExtensionSend` captures a submission at dispatch and again when Pi
+  defers its prompt or custom turn: the immediate promise resolves before the deferred callback runs.
+  Reopen scope only for that callback, never an arbitrary later timer wake. Drop this hunk when Pi
+  exposes send admission and completion through settlement deferral for both commands and input hooks;
+  verify direct, deferred, timer and slow-input cases in `host/runQueueAnalytics.test.ts`.
+  The binder guards withdrawal, deletion and replacement priority at dispatch. `sendUserMessage`
+  can await hooks and auth, so `claimExtensionInput` rechecks at command, queue or run claim and
+  supplies a resumable action. Prepared forwards skip repeated transforms; a claim can supply the
+  parent lane when an idle forward now joins a streaming replacement without an explicit lane.
+  Custom turns claim before `_startRun` so later parent cancellation cannot suppress an admitted run.
+  Remove when Pi supports cancellable, resumable forwarded admission; verify withdrawal and child
+  independence in `agentSessionManager.test.ts` and held Trash / Interrupt cases in `reloadGate.test.ts`.
+  `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
+  messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
+  The callback carries the admitted object and lane; its per-send override separates host sends and
+  requeues from new extension submissions. The companion `@earendil-works/pi-agent-core@1.10.0`
+  patch reports each nonempty `PendingMessageQueue.drain()` batch synchronously. Only core knows
+  the exact objects taken before `prepareNextTurn` or `turn_start` can yield. AgentSession retires
+  the visible lane and notifies `onCustomMessageStart` for custom items at drain, retaining the
+  `message_start` signal for direct sends. A public subscriber is too late to prevent replay on edit
+  or rollback on Stop. Remove both hooks when Pi exposes equivalent admission identity before
+  `agent_start` and synchronous consumption before preparation; verify forwarding, withdrawal,
+  consent and held `turn_start` / `message_start` in the same suite.
+  Queue edits reuse `preparedInput` for already-admitted keepers: Pi's public `steer` and `followUp`
+  reapply handlers and expansion. `onQueueInput` supplies the admitted lane content (see Queued-message
+  images). Its per-send override on prompt, steer and follow-up retains the original observation across
+  requeues, even for equal text or overlapping hooks. Remove that override when Pi exposes the admitted
+  item identity to its sender; run the native-edit fallback tests in `host/runQueueAnalytics.test.ts`. Normal
+  prompts are unchanged. Protect each user send separately: the shared
+  `waitForIdle()` retained for Pi-deferred custom messages can resolve on compaction or the first nested
+  turn. **Removal gate:** remove the patch and both dependency entries when Pi supports cancellable,
+  single-pass input during settlement, including dialog dismissal, and its public run
+  state covers the hooks, and delivery starts another turn without the fallback or an idle gap that
+  allows a reload. Verify with the held-hook tests in `agentSessionManager.test.ts` and `reloadGate.test.ts`.
+
 **Registry-tool reconcile at attach and reload** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi ≥ 1.3
 restores a resumed chat's recorded tool loadout and keeps recorded removals inactive, so a tool withheld
 while its registry extension was disabled would stay off after re-enabling. Pi's own `reload()` activates
@@ -353,8 +401,14 @@ restart and toggle-reload regressions on upgrades.
   user-extension tests in `piRuntime.test.ts`, `runtimeGenerations.test.ts` and `auth/jbcentral.test.ts`.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
-  so the host keeps a transient per-lane copy of browser-queued message content (images included) while
-  pi reports the matching text pending, and projects only a `hasImages` aggregate. Pi 1.5.1 fixed the
+  so the live settlement patch reports the actual lane, text and images via `onQueueInput` immediately
+  before the queue update, never before asynchronous admission. Pi 1.10.0 removes by text on any user
+  `message_start`, so even the starting prompt can consume a same-text queued image. The patch associates
+  each queued message object with its FIFO lane (the same identity Pi uses to normalize queued images).
+  A clear replaces the lane arrays, so a stale delivery cannot shift a new queue. Drop this hunk when Pi
+  distinguishes delivered queue objects from equal-text prompts; run both mixed-lane idle Stop cases.
+  The host keeps a transient copy only
+  while Pi reports the matching text pending, and projects only a `hasImages` aggregate. Pi 1.5.1 fixed the
   related delivery defect (#8612: an image-only delivery now leaves the queue), so the host's
   `stuckEmptyDeliveries` override is gone; the copy stays. **Removal gate:** pi's queue API returning the
   full queued message content (or a per-message handle), so a restore can rebuild images from pi. Run the
