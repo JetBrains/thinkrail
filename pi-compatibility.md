@@ -675,15 +675,18 @@ restart and toggle-reload regressions on upgrades.
   an exported discovery). Re-check the file path and signature whenever it updates.
 - **Subagent mention delivery** — [[submodule-server-agent]], `subagentMentions.ts`. Pi delivers queued
   steers and follow-ups one per boundary by default, offers no way to attach hidden content to one queued
-  user message, and the host's queue edits drain and re-send messages by text. So the must-delegate
-  instruction is never a queued message. A `context_with_system` handler inserts it after each tagged user
-  message on every model call and strips the persisted `subagent-mention` records from the request.
+  user message, and the host's queue edits and settlement staging drain and re-queue the kept messages. So
+  the must-delegate instruction is never a queued message. A `context_with_system` handler inserts it after
+  each tagged user message on every model call and strips the persisted `subagent-mention` records from the
+  request.
   - It must not be a plain `context` handler. When one of those returns a changed list, pi rebuilds the
     request around only the *current* system message and drops the transcript's mid-conversation system
     messages. That changes the prefix that prompt caches and session-reusing providers see.
-  - `subagentMentions.test.ts` pins this with a loadout change between turns. A record is
-  written only when its message lands: from `before_agent_start` for a prompt's run, or on the user
-  message's `message_start` (`sendCustomMessage`, `triggerTurn: false`) for a steer or follow-up.
+    `subagentMentions.test.ts` pins this with a loadout change between turns.
+  - A record is written only when its message lands: from `before_agent_start` for a prompt's run, or on
+    the user message's `message_start` (`sendCustomMessage`, `triggerTurn: false`) for a steer, a
+    follow-up or a send staged behind settlement. Until then the tags wait as pending, matched by text.
+
   **Removal gate:** a pi way to attach hidden content to a queued user message.
 - **Detached result hold** — [[module-pi-subagents]] (Result delivery) and
   [[module-pi-background-commands]], applied by [[submodule-server-agent]]'s `turn_end` and
