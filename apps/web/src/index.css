@@ -81,6 +81,13 @@
 		}
 	}
 
+	--animate-caret-blink: caret-blink 1.1s steps(2, start) infinite;
+	@keyframes caret-blink {
+		to {
+			visibility: hidden;
+		}
+	}
+
 	/* The loading placeholder stays invisible through a short grace so fast reads never flash it. */
 	--animate-loading-in: loading-in 150ms ease-out 300ms both;
 	@keyframes loading-in {
@@ -302,6 +309,13 @@
 		animation: none;
 	}
 }
+[data-region]:has([data-window-layer]) {
+	z-index: 40;
+}
+[data-region]:has([data-window-layer])::after,
+[data-region]:has([data-window-layer])::before {
+	content: none;
+}
 
 /* Hint mode (thinkrail-extensions/hint-mode SPEC): hover-only controls show while its labels do. */
 html[data-hint-mode] [data-hint-reveal] {
@@ -356,6 +370,60 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	--diffs-bg-hover-override: var(--control-bg-hovered);
 	--diffs-bg-selection-override: var(--editor-selection-bg);
 	--diffs-decoration-bar-color: var(--text-subtle);
+}
+[data-code-token="comment"] {
+	color: var(--code-comment);
+}
+[data-code-token="comment-doc"] {
+	color: var(--code-comment-doc);
+}
+[data-code-token="keyword"] {
+	color: var(--code-keyword);
+}
+[data-code-token="operator"] {
+	color: var(--code-operator);
+}
+[data-code-token="string"] {
+	color: var(--code-string);
+}
+[data-code-token="regexp"] {
+	color: var(--code-regexp);
+}
+[data-code-token="number"] {
+	color: var(--code-number);
+}
+[data-code-token="constant"] {
+	color: var(--code-constant);
+}
+[data-code-token="attribute-name"] {
+	color: var(--code-attribute-name);
+}
+[data-code-token="annotation"] {
+	color: var(--code-annotation);
+}
+[data-code-token="tag"] {
+	color: var(--code-tag);
+}
+[data-code-token="property"] {
+	color: var(--code-property);
+}
+[data-code-token="variable"] {
+	color: var(--code-variable);
+}
+[data-code-token="function"] {
+	color: var(--code-function);
+}
+[data-code-token="type"] {
+	color: var(--code-type);
+}
+[data-code-token="punctuation"] {
+	color: var(--code-punctuation);
+}
+[data-code-token="inserted"] {
+	color: var(--code-inserted);
+}
+[data-code-token="deleted"] {
+	color: var(--code-deleted);
 }
 .pierre-diff-surface {
 	--diffs-background: var(--container-content-bg);
@@ -427,7 +495,7 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	pointer-events: none;
 	z-index: 10;
 }
-/* The composer wears the CHAT INPUT's skin (see chat/Composer.tsx's textarea): same input surface,
+/* The composer wears the CHAT INPUT's skin (see chat/Composer.tsx's editor): same input surface,
    border, radius and focus treatment — only the buttons differ. No accent chrome of its own. */
 .media-backdrop {
 	background-color: var(--container-content-bg);

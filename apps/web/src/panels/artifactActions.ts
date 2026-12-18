@@ -18,7 +18,8 @@ export function mentionArtifact(workspaceId: string, path: string): void {
 	const store = useAppStore.getState();
 	const sessionId = selectArtifactMentionTarget(store, workspaceId);
 	if (!sessionId) return;
-	store.pasteIntoComposer(sessionId, mentionText(path));
+	const text = mentionText(path);
+	store.pasteIntoComposer(sessionId, text, { kind: "file", from: 0, to: text.length - 1 });
 	store.requestComposerFocus(workspaceId, sessionId, { dismissHistory: true });
 }
 

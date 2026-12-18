@@ -549,7 +549,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   `Review send failed: …` that `host/handlers` publishes after a rolled-back send renders as that banner
   too. That is deliberate — a send that silently rolled back is exactly what a user must not scroll past.
   `setEditorText` / `pasteToEditor` never write `draft` themselves: they leave the addressed runtime one
-  pending **`composerEdit`** (`{ id, kind: "replace" | "paste", text }`) for that chat's composer to apply
+  pending **`composerEdit`** (`{ id, kind: "replace" | "paste", text, chips? }`) for that chat's composer to apply
   through its own edit path, so a replacement also ends the composer's template-slot session and a paste
   lands at its caret. Pending edits fold: a replacement supersedes everything before it and a paste
   appends to the pending text, which is what applying them one by one would produce.
@@ -643,7 +643,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from
   (`density`, `doubleShiftSearch`, `markdownOutlineSide`, `terminalCopyOnSelect`, `composerCollapse`,
-  `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
+  `composerLiveMarkdown`, `composerToolbar`, `resourcesCardPinned`, `resourcesCardEdge`) are one constant,
   **`CLIENT_PREFERENCE_DEFAULTS`**, which Settings' Reset reads too. The optional Update key is navigation only. Native
   updater snapshots/actions remain in `updates`' shell-local hook state; the optional **`hostUpdate`** lifecycle
   snapshot is host domain state, installed atomically from `server.welcome` or replaced by the one
@@ -665,7 +665,12 @@ roster's catalog reads ([[submodule-web-panels]]).
   the clipboard it writes belongs to the viewing device, so it is never host config.
   **`composerCollapse`** (default on) + **`setComposerCollapse()`** are the same kind of switch for the chat's
   idle island ([[submodule-web-chat]]), persisted by `shell`'s `composerCollapsePreference`: how much room the
-  message box takes is a presentation choice of the viewing client. **`resourcesCardPinned`** (default
+  message box takes is a presentation choice of the viewing client. **`composerLiveMarkdown`** (default on) +
+  **`setComposerLiveMarkdown()`** are the same kind of switch for the composer's live Markdown presentation,
+  persisted by `shell`'s `composerLiveMarkdownPreference`; it changes how the draft is shown and edited,
+  never the draft. **`composerToolbar`** (default on) + **`setComposerToolbar()`** are the composer's Aa, the
+  docked formatting row's visibility, persisted by `shell`'s `composerToolbarPreference`; like the Pin it has
+  no Settings row (Aa is its control), but Reset knows it. **`resourcesCardPinned`** (default
   off) + **`setResourcesCardPinned()`** are the Resources card's Pin, one value for every chat (user-settled),
   persisted by `shell`'s `resourcesCardPinPreference`; it has no Settings row (the card's Pin is its
   control), but Reset knows it like the other client keys. **`resourcesCardEdge: "header" | "bottom"`**
@@ -966,8 +971,12 @@ choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`**
 `outputs` extension, `OUTPUTS_EXTENSION`, not in `disabledExtensions` — else Smart when
 **`supportsArtifactRoles`** holds, else List), and **`selectArtifactsRoundFilter`** maps it to what the
 chat divider's artifacts chip lists (`published`, `results` or `all`).
-**`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an
-extension's `pasteToEditor` request does, so both paste at the caret the same way.
+**`pasteIntoComposer(sessionId, text, chip)`** (Artifacts' Mention in chat) uses the same caret semantics as
+`pasteToEditor` but carries an explicit file range. Pending edits preserve and offset these ranges when
+concatenating; a replacement discards preceding edits. The runtime stores `draft` and `draftChips` together
+through `setChatDraft`: half-open UTF-16 ranges into plain text, never editor state. A plain replacement
+clears them even if the text matches. This keeps presentation across tab switches without guessing a
+file or folded paste from arbitrary input or duplicating a pasted log.
 **`selectActiveFilePath`** is the path of the active file or diff tab, else `null`.
 **`diffScopeByWorkspace`** + **`setDiffScope(workspaceId, scope)`** hold *what* each workspace's Changes
 panel is diffing (read through **`selectDiffScope`**, which defaults to the shared, referentially stable

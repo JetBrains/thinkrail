@@ -13,7 +13,7 @@ tags: [testing, playwright, e2e]
 
 The real-browser system gate for ThinkRail's host/UI integration: build the shipped web client, boot an
 isolated host, seed real git and persistence fixtures, drive Chromium (and WebKit for the questionnaire
-specs) through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
+and composer-authoring specs) through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
 explicit, authenticated, on-demand runs.
 
 ## Execution model
@@ -39,8 +39,9 @@ while Monaco, reading the user agent, picks Ctrl. A test written against Ctrl/Al
 labels calls `useLinuxKeyboard(page)` (`fixtures/app.ts`), which gives its pages the Linux platform CI
 reports. A test that presses Playwright's host-based `ControlOrMeta` instead asserts its labels with
 `keysPattern`, and native text editing uses the host's gesture (`Meta+ArrowDown` on macOS,
-`Control+End` elsewhere). Apple chords and labels are covered by the unit tests, which pass a platform
-explicitly.
+`Control+End` elsewhere), chosen by `process.platform`, never by the project: the WebKit project's
+Desktop Safari user agent says Macintosh on Linux too, where WebKit has no `Meta+Arrow` bindings.
+Apple chords and labels are covered by the unit tests, which pass a platform explicitly.
 
 `bun run e2e` is the complete no-agent gate. It builds the web bundle once and runs machine-adaptive,
 process-level Playwright shards. A shard owns one host and one Playwright worker; serial execution inside
@@ -701,8 +702,10 @@ later scenario's topbar. The host's 60-second review lookup cache (per worktree 
 workspaces reuse) outlives the reset, so a scenario asserting a new workspace's Pull request segment first
 revalidates with a window focus. The reset also leaves `gh` signed out (no fake-gh scenario), and a signed-out
 lookup is unreliable, so it never clears a review a new workspace record already took from that cache: a
-scenario that needs a definite "no PR" writes an empty scenario (`writeGhScenario({ prs: [] })`) before it
-revalidates.
+GitHub scenario that needs a definite "no PR" writes an empty scenario (`writeGhScenario({ prs: [] })`)
+before it revalidates. Signed-out compare-page scenarios instead revalidate **before adding `origin`** and
+wait for `No PR`: no remote is a reliable negative for both forges, whereas an unavailable `gh` or `glab`
+can leave even a previous scenario's GitHub PR on a GitLab workspace.
 
 The app reset leaves host settings alone (theme, system theme pair, message order, extension switches), and
 the lane shares one host. A test that changes one restores it before it ends; otherwise later scenarios, or
@@ -835,6 +838,28 @@ last in each lane, those replies passed 5 s often enough to be the suite's most 
 nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rail control reads pressed,
 because the app may reveal a tool itself between the read and the click (Review once the active diff gains
 its first comment, 250 ms after the last click), and the stale click would then hide it again.
+
+Playwright checks a click's hit target only on its first event, so a layout shift between pointerdown and
+pointerup sends the click to a common ancestor and loses it without a retry. In a workspace, Settings →
+Extensions renders its rows from the cached catalog, and the `packages.list` reply then inserts the
+untrusted-project notice above them, moving every row down. A scenario clicks a switch there only after
+the list's loading rows (`skeleton-rows`) are gone. A composer token publication changes decorations, so
+ProseMirror writes its selection to the DOM; the publication first carries over a caret the browser moved
+since the editor last rendered ([[submodule-web-chat]]), so a scripted caret (`setComposerSelection`) needs
+no wait for a fence's `data-code-token` decorations, though the bare-paragraph scenario keeps one. A
+composer-authoring scenario forces that order: an init script holds the highlighter worker's token replies
+and delivers them inside a native arrow key's `selectionchange`, from a listener registered before
+ProseMirror's. A second releases one reply while the field is blurred, so its redraw moves the DOM caret,
+and the other as the field regains focus, which must keep ProseMirror's caret. The deferred Markdown parse
+is forced the same way: while armed, an init script holds the page's zero-delay timers (the parse is one)
+from a folded line's reveal until the arrow key's `selectionchange`. The field's line measurement, which
+swaps the placeholder attribute and so redraws, is held the same way: `ResizeObserver` callbacks after a
+paste wait for the next caret move's `selectionchange`, scripted or a native extension. The composer text
+and selection helpers (`e2e/fixtures/composer.ts`) count the implicit line feed between adjacent text
+blocks (a list item line is a block of its own), leave a drawn formula's MathML out of the text, and put a
+scripted caret that meets hidden syntax on its visible side: Chromium ignores a selection set inside
+`display: none` text or before a leading anchor, so a line start before hidden syntax is reached by Home,
+not scripted.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,
@@ -1098,7 +1123,9 @@ reachability walk), `panel-sections.spec.ts` (Tab reaches the Projects panel's s
 `keyboard-toolbars.spec.ts` (the header toolbars' one Tab stop) also
 run in a **`webkit` Playwright project**: the macOS desktop
 is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
-exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
+exists for). `composer-authoring.spec.ts` joins it because the same WKWebView hosts the composer's
+in-editor table cells, whose editing, copy, undo and sent text must match Chromium's; its CDP IME cases
+and the desktop title-bar case (app-region, HTML caption buttons) stay Chromium-only. CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,
 so the card's markup guard (every control an explicit tab stop) is the platform-independent net. A development
 host without WebKit's system libraries runs the lane in the matching

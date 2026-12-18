@@ -200,7 +200,7 @@ change. `dist/` therefore has no profiler timers (`actualStartTime` is absent fr
 - `fonts` → `contracts`, `constants` (the first-paint hint key), `clientPreferences` (native-stable hint storage and the desktop signal); `transport` hydrates the store's custom-font snapshot, `shell`'s fonts effect applies the settings and installs the faces, `main.tsx` applies the hint before React, and `panels` (the Appearance font groups) reads its bundled faces, probes and weight preview
 - `i18n` → `store`, `contracts` (types), `@thinkrail/locales`; `transport` hydrates the store's local-language snapshot, `main.tsx`'s `App` mounts `useLocaleSync` once and `panels` renders the Language page from its pure derivations
 - **Any module may → `@thinkrail/locales/react`** (`useT`, `<T>`, `currentLocale`) for its UI text — the one cross-cutting edge besides `lib`; user-facing text is never a literal ([[architecture]] Decision 23)
-- `speech` → `transport` (`openSpeechSocket`, `speech.*` requests), `store` (the host's `speech` status), `contracts`, `ui`, `lib` (platform chord, modal and text-entry checks), React, Remix Icon; `main.tsx` mounts its `DictationLayer` once, which serves every text field on the page; `chat`'s composer imports only `DICTATION_EVENT`, and `panels` (Settings → Voice input) its labels
+- `speech` → `transport` (`openSpeechSocket`, `speech.*` requests), `store` (the host's `speech` status), `contracts`, `ui`, `lib` (platform chord, modal and text-entry checks), React, Remix Icon; `main.tsx` mounts its `DictationLayer` once, which serves every text field on the page; `chat`'s composer uses `DICTATION_EVENT` and `registerDictationEditor` for document-aware updates, and `panels` (Settings → Voice input) its labels
 - leaves (`clientPreferences`, `constants`, `utils`, `styles`) → none internal
 
 Rules: a panel never imports another panel sideways; nothing imports `shell` (it's the composition root).
@@ -208,7 +208,9 @@ Rules: a panel never imports another panel sideways; nothing imports `shell` (it
 The renderer engines (`@pierre/diffs`, `jsondiffpatch`, `pdfjs-dist`, `monaco-editor`) are
 [[module-resource-renderers]]' dependencies; the app keeps `react-virtuoso` for its own panes
 (catalog-pinned, shared with the package). The chunking contract still holds for the app build. `diffsStub.ts` is a Vite plugin, for the app and its workers, that answers `@pierre/diffs`' `shiki`, `@pierre/highlights/themes*` and `@pierre/theming/themes` imports with a stub that throws if called. Those theme catalogs are read only for a theme name nobody registered, and `PierreProvider` registers `thinkrail` before the pool starts. Pierre runs as the only highlighter, so those imports never execute, but `worker.js` and other modules import them dynamically, so a bundler emits every Shiki grammar and theme: about 13.5 MB and 335 files nobody downloads. The stub beats a `patches/` entry because those imports sit in several modules, including chunks with hashed names. A new name in a static import fails the build at once (`MISSING_EXPORT`); names read from a dynamic import are listed too, and one a diffs upgrade adds would still throw when called rather than color. A new specifier outside the list is bundled as before, so a diffs upgrade re-checks the build size. It only matches imports from `@pierre/diffs`, so app code cannot reach it. A diffs upgrade must keep `preferredHighlighter` in use. Upstream tracks a build-time way to leave Shiki out in pierrecomputer/pierre#1253, which also covers `@pierre/theming/themes`; when a diffs release ships it, use it and delete the plugin. `@pierre/highlights/themes/loader` sits on the highlights path, so a Shiki opt-out alone keeps it, and its stub stays until diffs can skip it too. `pdfjs-dist` and its `pdf.worker.min.mjs` worker URL are reached only from
-the lazy PDF renderer chunks; neither belongs in the entry graph. Pierre and its worker entry, plus Monaco and its Pierre token provider, remain behind
+the lazy PDF renderer chunks; neither belongs in the entry graph. KaTeX is reached only through dynamic
+imports — mermaid's and the composer's formulas ([[submodule-web-chat]]) — so one shared chunk loads on
+the first formula. Pierre and its worker entry, plus Monaco and its Pierre token provider, remain behind
 resource-loader dynamic imports. Only lazy Pierre renderer modules mount the provider, and every mounted
 surface acquires Pierre's module-singleton worker pool; an ordinary workspace therefore neither loads Pierre
 nor initializes its pool. Renderer metadata and loaders are the only eager edge. A production build must
@@ -220,7 +222,18 @@ and online, and Files rows warm it on focus and after a 150 ms hover. Only rende
 Phone-class viewports and `saveData` connections never preload.
 Vite emits every worker as an ES module (`worker.format: "es"`), so worker `import()` calls split into
 on-demand chunks instead of inlining; every target webview (Chromium, WebKit/Safari 17+, WebView2) runs
-module workers. Safari/WebKit 17 is the browser floor: the shipped webviews (macOS 12+ system WebKit,
+module workers. Workers get the page's `browser` conditions, and one package's browser entry needs a DOM:
+`decode-named-character-reference` (reached by micromark and `mdast-util-to-markdown` in the composer's
+paste worker) creates an element on load, and a worker has no `document`. `vite.config.ts` maps that one
+specifier to the package's DOM-free default entry, its own entity table, pinned as an exact app dependency
+so the path resolves: through a worker-only plugin in production, so the shipped page keeps the browser
+entry, and through a `resolve.alias` while serving, because dependency pre-bundling shares chunks between
+page and workers and ignores `worker.plugins` (the dev page uses the table too). Every importer in the
+worker and the dev graph gets that pin, so an upgrade keeps it inside the range micromark and
+`mdast-util-to-markdown` declare. Never a global `worker` condition, which would change every other
+dependency's entry. The dev optimizer also scans that worker (`optimizeDeps.entries`): no page module
+imports `parse5` or `mdast-util-to-markdown` directly, so with a cold cache the first paste would otherwise
+re-optimize and reload the page. Safari/WebKit 17 is the browser floor: the shipped webviews (macOS 12+ system WebKit,
 Ubuntu 24.04 WebKitGTK, WebView2) all meet it, so web code may use baseline-17 APIs such as
 `URL.canParse`.
 

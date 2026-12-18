@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 test("the agent ends a finished turn with suggest_next_steps and the chips send its suggestion", {
 	tag: "@agent",
@@ -27,5 +28,5 @@ test("the agent ends a finished turn with suggest_next_steps and the chips send 
 	await expect(page.getByTestId("composer-suggestions")).toHaveCount(0);
 	await expect(userTurns).toHaveCount(2);
 	await expect(userTurns.last()).toContainText(first);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 });

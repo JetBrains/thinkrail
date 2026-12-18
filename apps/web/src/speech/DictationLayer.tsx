@@ -284,10 +284,7 @@ function ActiveDictationLayer() {
 						stopDictation();
 						return false;
 					}
-					if (current.kind === "ready" || current.kind === "blocked") {
-						startDictation(target);
-						return true;
-					}
+					if (current.kind === "ready" || current.kind === "blocked") return startDictation(target);
 					setFocused(target);
 					if (current.kind === "offer") setOfferFor(target);
 					if (current.kind === "installing") cancelInstall();

@@ -356,14 +356,6 @@ function ShellLayout() {
 					data-testid="window-chrome-inset-right"
 					className="w-window-chrome-inset-right shrink-0"
 				/>
-				{windowControls ? (
-					<NativeWindowControls
-						state={windowControls.state}
-						onMinimize={windowControls.minimize}
-						onToggleMaximize={windowControls.toggleMaximize}
-						onClose={windowControls.close}
-					/>
-				) : null}
 				<SettingsDialog
 					layoutSettings={<LayoutSettings />}
 					keyboardSettings={<KeyboardSettings />}
@@ -392,6 +384,14 @@ function ShellLayout() {
 					/>
 				) : null}
 			</header>
+			{windowControls ? (
+				<NativeWindowControls
+					state={windowControls.state}
+					onMinimize={windowControls.minimize}
+					onToggleMaximize={windowControls.toggleMaximize}
+					onClose={windowControls.close}
+				/>
+			) : null}
 			{hasActiveWorkspace && activeWorkspaceId ? (
 				<div data-testid="workspace-shell-layout" className="h-full min-h-0 min-w-0">
 					<WorkspaceWorkbench workspaceId={activeWorkspaceId} />

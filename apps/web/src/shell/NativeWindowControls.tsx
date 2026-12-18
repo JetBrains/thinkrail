@@ -30,7 +30,8 @@ export function NativeWindowControls({
 	return (
 		<div
 			data-testid="window-controls"
-			className="window-no-drag absolute top-0 right-0 flex h-topbar-row"
+			data-window-controls
+			className="window-no-drag fixed top-0 right-0 z-50 flex h-topbar-row"
 		>
 			<button
 				type="button"

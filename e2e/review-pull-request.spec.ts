@@ -2,10 +2,12 @@ import { realpathSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
+	keepComposerFull,
 	loadPersistedWorkspaces,
 	openFixtureProject,
 	pressPlatformShortcut,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { gitAs } from "./fixtures/git";
 import { type FakePr, githubOrigin, writeGhScenario } from "./fixtures/github";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
@@ -345,13 +347,61 @@ test("the palette seeds the command, and the chat composer offers the same list 
 		await expect(completion(page).locator('[data-pr="42"]')).toBeVisible();
 		await page.keyboard.press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(input).toHaveValue(`${COMMAND}${PR_URL(42)} `);
+		await expectComposerText(input, `${COMMAND}${PR_URL(42)} `);
 		await expect(completion(page)).toBeHidden();
-		await expect(page.getByTestId("prompt-tint")).toBeVisible();
+		await expect(input.locator('[data-tint="command"]')).toHaveJSProperty(
+			"textContent",
+			COMMAND.trimEnd(),
+		);
+		await expect(input.locator('[data-tint="argument"]')).toHaveJSProperty(
+			"textContent",
+			PR_URL(42),
+		);
 	} finally {
 		origin.dispose();
 	}
 });
+
+for (const order of ["oldest first", "newest first"] as const)
+	test(`in ${order} order the expanded chat field opens the pull-request list inside the window it covers, where an option takes a click`, async ({
+		page,
+	}) => {
+		await keepComposerFull(page);
+		if (order === "newest first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await openFixtureProject(page);
+		const origin = githubProject();
+		try {
+			writeGhScenario(SCENARIO);
+			await enterDefaultWorkspace(page);
+			await page.getByTestId("new-chat").first().click();
+			const input = page.getByTestId("chat-input");
+			await input.focus();
+			await page.getByTestId("composer-expand").click();
+			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-maximized", "true");
+			await input.fill(COMMAND);
+			const option = completion(page).locator('[data-pr="42"]');
+			await expect(option).toBeVisible();
+			const frame = await page.getByTestId("chat-composer").boundingBox();
+			const viewport = page.viewportSize();
+			expect(frame).toEqual({ x: 0, y: 0, width: viewport?.width, height: viewport?.height });
+			const menu = await page.getByTestId("argument-menu").boundingBox();
+			expect(menu?.y ?? -1).toBeGreaterThanOrEqual(0);
+			expect((menu?.y ?? 0) + (menu?.height ?? 0)).toBeLessThanOrEqual(viewport?.height ?? 0);
+			const hit = await option.evaluate((element) => {
+				const rect = element.getBoundingClientRect();
+				const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+				return top !== null && element.contains(top);
+			});
+			expect(hit).toBe(true);
+			await option.click();
+			await expectComposerText(input, `${COMMAND}${PR_URL(42)} `);
+		} finally {
+			origin.dispose();
+		}
+	});
 
 test("a signed-out gh offers Retry, and an empty listing says there are no open pull requests", async ({
 	page,

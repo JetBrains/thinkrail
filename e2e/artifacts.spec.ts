@@ -19,6 +19,7 @@ import {
 	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { copyComposerText, expectComposerText } from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -479,8 +480,41 @@ test("Mention in chat from the keyboard puts the path into the open chat's compo
 	await page.keyboard.press("Shift+F10");
 	await page.getByTestId("artifact-mention").press("Enter");
 	await expect(page.getByTestId("history-overlay")).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toBeFocused();
-	await expect(page.getByTestId("chat-input")).toHaveValue(`@${CONTEXT}/plan.md `);
+	const input = page.getByTestId("chat-input");
+	await expect(input).toBeFocused();
+	const chip = input.locator('[contenteditable="false"]');
+	await expect(chip).toHaveCount(1);
+	await expect(chip).toHaveAttribute("data-composer-chip", "file");
+	await expect(chip).toHaveText("plan.md");
+	await expectComposerText(input, "plan.md ");
+	expect(await copyComposerText(input)).toBe(`@${CONTEXT}/plan.md `);
+});
+
+test("Mention in chat at the gap below a final table starts a paragraph instead of joining its last row", async ({
+	page,
+}) => {
+	const workspace = await openWorkspaceChat(page);
+	writeArtifact(workspace.worktreePath, "plan.md", "plan\n");
+	await showArtifacts(page);
+	const input = page.getByTestId("chat-input");
+	const table = "| k | v |\n|---|---|\n| x | y |";
+	await input.focus();
+	await input.evaluate((el, text) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", text);
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	}, table);
+	await expect(input.locator("[data-composer-gap]")).toBeVisible();
+	await artifact(page, "plan.md").getByTestId("artifact-open").focus();
+	await page.keyboard.press("Shift+F10");
+	await page.getByTestId("artifact-mention").press("Enter");
+	await expect(input).toBeFocused();
+	await expect(input.locator('[data-composer-chip="file"]')).toHaveText("plan.md");
+	expect(await copyComposerText(input)).toBe(`${table}\n\n@${CONTEXT}/plan.md `);
+	await input.press("ControlOrMeta+z");
+	expect(await copyComposerText(input)).toBe(table);
 });
 
 test("a workspace without agent runs shows no ignored outputs, and its remove dialog counts its artifacts", async ({

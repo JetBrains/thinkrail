@@ -85,9 +85,12 @@ test("newest first puts the island in the chat header and opens the message box 
 
 	const input = page.getByTestId("chat-input");
 	const element = await input.elementHandle();
+	await input.focus();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Escape");
 	await shell.click();
 	await expect(input).toBeFocused();
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await page.keyboard.type("/");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	expect(await input.evaluate((node, initial) => node === initial, element)).toBe(true);

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { DICTATION_WAV, REAL_SPEECH_E2E_ENV } from "./fixtures/speech";
 import { E2eWire } from "./fixtures/wire";
 
@@ -41,8 +42,8 @@ test("the real engine installs from NVIDIA's pinned sources and transcribes a re
 	await input.fill("");
 	await mic.click();
 	await expect(mic).toHaveAttribute("data-mic-state", "listening", { timeout: 120_000 });
-	await expect(input).toHaveValue(/selector/i, { timeout: 120_000 });
+	await expectComposerText(input, /selector/i, { timeout: 120_000 });
 	await mic.click();
 	await expect(mic).toHaveAttribute("data-mic-state", "ready", { timeout: 30_000 });
-	await expect(input).toHaveValue(/composer/i);
+	await expectComposerText(input, /composer/i);
 });

@@ -120,6 +120,14 @@ not this module; the theme-aware highlighter remains app-local.
   append. Each tokenizer owns a WASM instance, so at most 8 live, oldest dropped first, and each is freed when
   idle for 30 s or when its block unmounts (`releaseHighlight`); a dropped one rebuilds on the next request.
   The release also drops the block's queued request and ignores line updates still on their way, so the worker keeps no state for a dead key.
+  The composer's code blocks ask the same worker for token ranges instead of HTML: `highlightTokens(code, lang, key)`
+  posts a `tokens` request, and the worker's `codeTokens` turns Pierre's `codeToTokens` (the CSS-variable theme;
+  lines of 2,000 units or more stay unstyled) into `[from, to, token]` ranges in UTF-16 input offsets, where the
+  token is the `--code-*` role the theme's color names. Foreground and unknown colors are left out, and more than
+  8,000 ranges answer `null`. The client keeps the per-key rule above (one in flight, a newer call replaces the
+  waiting one, which resolves `null`), answers `null` without posting for a plain or empty name and for code over
+  20,000 units, and answers `null` for a reply whose ranges are not ordered, in bounds and lowercase role names.
+  There is no token cache, and `releaseHighlight(key)` also drops a key's waiting token request.
   `highlightHtml.ts` holds the Pierre-free helpers the client and the DOM share: `assembleHighlight` joins the
   lines and marks the unfinished one, and `applyHighlightHtml` parses only the added part into the shown block: `stable` is the shown HTML that later updates keep, and `added` is the unfinished line plus the lines finished since. A block without its tail marker is replaced whole rather than patched.
   It is the one place outside `highlightCode` that reads the markup. `chat/HighlightedHtml` mounts it. These files stay out of the barrel and are imported per-file (`@/lib/codeLanguages`,

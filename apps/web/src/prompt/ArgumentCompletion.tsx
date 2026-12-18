@@ -161,12 +161,14 @@ export function useArgumentCompletion<T extends SlashCommandItem>({
 export function ArgumentCompletionMenu({
 	anchor,
 	container = null,
+	boundary = null,
 	side = "top",
 	children,
 	className,
 }: {
 	anchor: RefObject<HTMLElement | null>;
 	container?: HTMLElement | null;
+	boundary?: Element | null;
 	side?: "top" | "bottom";
 	children: ReactNode;
 	className?: string;
@@ -179,6 +181,7 @@ export function ArgumentCompletionMenu({
 				align="start"
 				sideOffset={4}
 				collisionPadding={8}
+				collisionBoundary={boundary}
 				avoidCollisions={false}
 				container={container}
 				data-testid="argument-menu"

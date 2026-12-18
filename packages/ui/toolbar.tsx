@@ -134,7 +134,8 @@ export function Toolbar({
 		if (!element || !roving) return;
 		let remembered: HTMLElement | undefined;
 		const sync = (picked: EventTarget | null = null) => {
-			remembered = syncToolbarTabStop(element, remembered, picked);
+			const stop = syncToolbarTabStop(element, remembered, picked);
+			if (picked) remembered = stop;
 		};
 		const onPick = (event: Event) => sync(event.target);
 		const onChange = () => sync();

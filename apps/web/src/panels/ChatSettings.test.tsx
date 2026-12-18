@@ -121,8 +121,32 @@ test("the island switch sits after message order and resets on its own", () => {
 		"composer-size",
 		"question-panel-height",
 	]);
-	expect(markup).toContain("Collapse message box when idle");
+	expect(markup).toContain("Collapse the empty message box");
 	expect(markup).toContain('data-testid="settings-reset-composer-collapse"');
+});
+
+test("the live Markdown switch follows the island switch and resets on its own", () => {
+	const markup = page({
+		collapse: { enabled: true, onChange: () => {}, reset: { changed: false, onReset: () => {} } },
+		liveMarkdown: {
+			enabled: false,
+			onChange: () => {},
+			reset: { changed: true, onReset: () => {} },
+		},
+	});
+	expect(rowIds(markup)).toEqual([
+		"message-order",
+		"composer-collapse",
+		"composer-live-markdown",
+		"resources-card-edge",
+		"composer-size",
+		"question-panel-height",
+	]);
+	expect(markup).toContain("Live Markdown");
+	expect(markup).toMatch(
+		/data-testid="composer-live-markdown-toggle"[^>]*aria-checked="false"|aria-checked="false"[^>]*data-testid="composer-live-markdown-toggle"/,
+	);
+	expect(markup).toContain('data-testid="settings-reset-composer-live-markdown"');
 });
 
 test("the card placement row is a cheap two-value choice that names newest first", () => {

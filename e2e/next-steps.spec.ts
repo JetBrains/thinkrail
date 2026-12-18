@@ -11,6 +11,7 @@ import {
 	revealWorkbenchTool,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { copyComposerText, expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -149,6 +150,8 @@ async function openSeededChat(
 async function setNextSteps(page: Page, enabled: boolean): Promise<void> {
 	await openSettingsSection(page, "extensions");
 	const toggle = page.getByTestId("extension-toggle-next-steps");
+	await expect(toggle).toBeVisible();
+	await expect(page.getByTestId("settings-extensions").getByTestId("skeleton-rows")).toHaveCount(0);
 	if ((await toggle.getAttribute("aria-checked")) !== String(enabled)) await toggle.click();
 	await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
 	await closeSettings(page);
@@ -181,7 +184,7 @@ test("a finished turn's suggestions show above the composer, survive a reload an
 	await input.fill("half-written draft");
 	await chips.filter({ hasText: "Open a PR" }).click();
 	await expect.poll(() => promptTexts(frames)).toEqual(["Open a PR"]);
-	await expect(input).toHaveValue("half-written draft");
+	await expectComposerText(input, "half-written draft");
 	await expect(page.getByTestId("composer-suggestions")).toHaveCount(0);
 	await expect(input).toBeFocused();
 });
@@ -210,7 +213,7 @@ test("Alt+N sends chip N from the input", async ({ page }) => {
 	await input.focus();
 	await page.keyboard.press("Alt+Digit2");
 	await expect.poll(() => promptTexts(frames)).toEqual(["Open a PR"]);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 });
 
 test("Alt+N does nothing inside a dialog, then sends from the Files tree, where focus stays", async ({
@@ -238,7 +241,7 @@ test("Alt+N does nothing inside a dialog, then sends from the Files tree, where 
 	await expect.poll(() => promptTexts(frames)).toEqual(["Open a PR"]);
 	await expect(chips).toHaveCount(0);
 	await expect(focused).toBeFocused();
-	await expect(page.getByTestId("chat-input")).toHaveValue("");
+	await expectComposerText(page.getByTestId("chat-input"), "");
 });
 
 test("Shift+Alt+N from a workbench tab puts chip N in the input; the terminal keeps Alt+N", async ({
@@ -258,7 +261,7 @@ test("Shift+Alt+N from a workbench tab puts chip N in the input; the terminal ke
 		.getByRole("tab");
 	await chatTab.focus();
 	await page.keyboard.press("Alt+Shift+Digit2");
-	await expect(input).toHaveValue("Open a PR");
+	await expectComposerText(input, "Open a PR");
 	await expect(input).toBeFocused();
 	await input.fill("");
 
@@ -345,14 +348,33 @@ test("Shift+click and Shift+Alt+N put a suggestion in the input instead of sendi
 		.click({
 			modifiers: ["Shift"],
 		});
-	await expect(input).toHaveValue("half-written draft Open a PR");
+	await expectComposerText(input, "half-written draft Open a PR");
 	await expect(input).toBeFocused();
 
 	await input.fill("");
 	await page.keyboard.press("Alt+Shift+Digit1");
-	await expect(input).toHaveValue("Run the e2e suite");
+	await expectComposerText(input, "Run the e2e suite");
 	await expect(page.getByTestId("composer-suggestion")).toHaveCount(2);
 	expect(promptTexts(frames)).toEqual([]);
+});
+
+test("a suggestion put in the input at the gap below a final table starts a paragraph instead of joining its last row", async ({
+	page,
+}) => {
+	await openSeededChat(page, "Table next steps", 80_000);
+	const input = page.getByTestId("chat-input");
+	const table = "| k | v |\n|---|---|\n| x | y |";
+	await input.focus();
+	await input.evaluate((el, text) => {
+		const data = new DataTransfer();
+		data.setData("text/plain", text);
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	}, table);
+	await expect(input.locator("[data-composer-gap]")).toBeVisible();
+	await page.keyboard.press("Alt+Shift+Digit1");
+	await expect.poll(() => copyComposerText(input)).toBe(`${table}\n\nRun the e2e suite`);
 });
 
 test("switching the extension off hides the chips while the transcript row stays", async ({

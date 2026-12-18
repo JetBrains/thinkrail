@@ -15,6 +15,7 @@ import {
 	readChatScrollGeometry,
 	readChatViewportIntersection,
 } from "./fixtures/chatScroll";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
@@ -96,7 +97,7 @@ test("the native name command renames a chat durably without sending an agent tu
 	await input.fill("/name Command renamed chat");
 	await input.press("Enter");
 	await expect(chatTab).toContainText("Command renamed chat");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect(page.getByText("/name Command renamed chat", { exact: true })).toHaveCount(0);
 
 	await page.reload();

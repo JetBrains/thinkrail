@@ -7,6 +7,7 @@ import {
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
 import { shot } from "./fixtures/screenshots";
 import { E2eWire } from "./fixtures/wire";
@@ -228,7 +229,7 @@ test("/model opens the picker with the typed search instead of sending a message
 	await input.fill("/model synthetic");
 	await input.press("Enter");
 	await expect(page.locator("[cmdk-input]")).toHaveValue("synthetic");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	const composer = page.getByTestId("chat-composer");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	const trigger = await page.getByTestId("model-selector").boundingBox();
