@@ -527,9 +527,11 @@ re-opened transcripts provider-valid.
     deferred actions and user prompts still awaiting admission. Each forwarded send detaches its own
     scope at claim: withdrawing the parent later cannot suppress the child run's extension events.
     A hook returning `handled` is not withdrawal. Until its forwards claim admission or finish,
-    keep the parent cancellable without replaying its hook. Check deletion and replacement priority
-    at dispatch and at claim. Resume held forwards in order on rollback or after replacement admission;
-    disposal discards them. A user forward paused after transformation resumes with its prepared
+    keep the parent cancellable without replaying its hook. A prepared or transformed parent waits
+    for all its forwards to claim admission or finish, even when no other work blocks the queue.
+    Check deletion and replacement priority at dispatch and at claim. Resume held forwards in order
+    on rollback or after replacement admission; disposal discards them. A user forward paused after
+    transformation resumes with its prepared
     text and images, inheriting the parent lane only when no lane was specified. A child still inside
     preparation holds its own reload reservation even if the parent is withdrawn. A recognized
     slash command leaves the queue immediately before handler dispatch, never after side effects have
