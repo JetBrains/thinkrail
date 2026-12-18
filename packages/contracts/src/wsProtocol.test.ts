@@ -1008,7 +1008,7 @@ test("the Resources layout tool is pinned to v147", () => {
 });
 
 test("subagent defaults are pinned to v149 and inherit before any choices", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
+	expect(PROTOCOL_VERSION).toBe(149);
 	expect(SUBAGENT_DEFAULTS_PROTOCOL_VERSION).toBe(149);
 	expect(DEFAULT_CONFIG.subagentDefaults).toEqual({
 		global: {},
