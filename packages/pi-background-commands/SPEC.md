@@ -113,11 +113,20 @@ adds no sweep of its own: it would copy process control Pi owns, and Pi's own `b
 gap, which no embedder can close. The removal gate is upstream (earendil-works/pi#9129) and is tracked
 in [[pi-compatibility]]. WSL launchers and PowerShell keep their old transport and are not affected.
 
+**Local addresses.** While a command runs, the decoded output is also read line by line (ANSI escapes
+stripped, a partial line held up to 4 KiB) for local URLs — `http(s)://` + `localhost`, `127.0.0.1`,
+`0.0.0.0`, `[::]` or `[::1]` + a port. The snapshot's `addresses` lists them in order found, one per port, at
+most four, with `0.0.0.0` / `[::]` written as `localhost` (the printed loopback host is kept: a server bound
+to one family fails the other); a new one is a change event, and a settled snapshot has none. This is output
+parsing only — no PID, process or network access, which stay out of this package — so an embedder that
+wants to know whether a port still answers probes it itself. The tool's status lines name them
+(`…: running, serving http://localhost:5173/`), so the agent can report the address it started.
+
 `list()` returns snapshot copies; `find(id)` returns this service's handle or undefined. `stop()` is
 synchronous and returns the post-request snapshot; it does not await or manufacture settlement.
 `output` is a non-consuming `{ text, truncated }` snapshot, or undefined after eviction.
-`onChange(listener)` returns an unsubscribe and reports admission, stopping and terminal/eviction
-changes, never byte updates. Observer errors cannot interrupt command cleanup.
+`onChange(listener)` returns an unsubscribe and reports admission, stopping, a newly found local address
+and terminal/eviction changes, never byte updates. Observer errors cannot interrupt command cleanup.
 `dispose({ timeoutMs? })` closes admission immediately and shares one promise across concurrent
 callers. Its default wait budget is 5 seconds; a host can select a shorter nonnegative budget. Expiry
 ends waiting, not execution authority: unsettled commands remain `stopping`, and any eventual executor
@@ -178,7 +187,8 @@ lifecycle changes, not every byte of output; output is read separately while ins
 
 ## Verification obligations
 
-Exercise admission and eviction, bounded multibyte output, natural/nonzero/null exits, launch errors,
+Exercise admission and eviction, bounded multibyte output, local-address detection across chunk
+splits and ANSI styling (dedupe, cap, normalization, one change event, none once settled), natural/nonzero/null exits, launch errors,
 per-job stop isolation, parent-abort independence, duplicate stop, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read

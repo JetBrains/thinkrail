@@ -17,7 +17,7 @@ import {
 	tallyResources,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import type { BackgroundCommands } from "pi-background-commands";
+import type { BackgroundCommandSnapshot, BackgroundCommands } from "pi-background-commands";
 import type { ChildHandle, DelegationService, LifecycleEvent } from "pi-delegation";
 import {
 	archivedCommandOutput,
@@ -26,6 +26,7 @@ import {
 	recordResource,
 } from "../resourceHistory";
 import { withSessionResources } from "./agentSessionManager";
+import { commandPortsFor } from "./commandPorts";
 import { delegationServiceFor, INTERRUPTED_ABORT_REASON, stopSessionChildren } from "./delegation";
 import { mcpResourceSummaries } from "./mcpSessions";
 
@@ -92,8 +93,31 @@ function ownedChildren(workspaceId: string, parentSessionId: string): ResourceRe
 		});
 }
 
-function commandRecords(commands: BackgroundCommands): ResourceRecord[] {
-	return commands.list().map((summary): ResourceRecord => ({ kind: "command", summary }));
+function withoutAddresses(snapshot: BackgroundCommandSnapshot): BackgroundCommandSummary {
+	const { addresses: _addresses, ...summary } = snapshot;
+	return summary;
+}
+
+function commandSummary(
+	workspaceId: string,
+	sessionId: string,
+	snapshot: BackgroundCommandSnapshot,
+): BackgroundCommandSummary {
+	const ports = commandPortsFor(workspaceId, sessionId, snapshot.id);
+	return ports ? { ...withoutAddresses(snapshot), ports } : withoutAddresses(snapshot);
+}
+
+function commandRecords(
+	workspaceId: string,
+	sessionId: string,
+	commands: BackgroundCommands,
+): ResourceRecord[] {
+	return commands.list().map(
+		(snapshot): ResourceRecord => ({
+			kind: "command",
+			summary: commandSummary(workspaceId, sessionId, snapshot),
+		}),
+	);
 }
 
 function historyOf(
@@ -123,7 +147,11 @@ function commandHistory(
 	sessionId: string,
 	commands: BackgroundCommands,
 ): ReturnType<typeof historyOf> {
-	return historyOf({ workspaceId, sessionId }, "command", commandRecords(commands));
+	return historyOf(
+		{ workspaceId, sessionId },
+		"command",
+		commandRecords(workspaceId, sessionId, commands),
+	);
 }
 
 function subagentHistory(workspaceId: string, sessionId: string): ReturnType<typeof historyOf> {
@@ -215,7 +243,12 @@ export function readBackgroundCommandOutput(
 	return withSessionResources(workspaceId, sessionId, cwd, (commands) => {
 		const handle = commands.find(commandId);
 		const output = handle?.output;
-		if (handle && output) return { available: true, command: handle.snapshot, output };
+		if (handle && output)
+			return {
+				available: true,
+				command: commandSummary(workspaceId, sessionId, handle.snapshot),
+				output,
+			};
 		const archived = commandHistory(workspaceId, sessionId, commands).finished.find(
 			(record) => resourceRecordId(record) === commandId,
 		);
@@ -247,7 +280,9 @@ export function archiveCommandHistory(
 			const cutOff = snapshot.status === "stopped" && closing() && !requestedStops.has(snapshot.id);
 			const record: ResourceRecord = {
 				kind: "command",
-				summary: cutOff ? { ...snapshot, interrupted: true } : snapshot,
+				summary: cutOff
+					? { ...withoutAddresses(snapshot), interrupted: true }
+					: withoutAddresses(snapshot),
 			};
 			recordResource(
 				scope,
@@ -272,7 +307,7 @@ export function archiveCommandHistory(
 				if (!isLiveResource({ kind: "command", summary: snapshot })) continue;
 				recordResource(
 					scope,
-					{ kind: "command", summary: { ...snapshot, interrupted: true } },
+					{ kind: "command", summary: { ...withoutAddresses(snapshot), interrupted: true } },
 					commands.find(snapshot.id)?.output,
 				);
 			}

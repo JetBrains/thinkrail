@@ -100,6 +100,7 @@ import {
 	interruptedSessionResources,
 	publishSessionResourcesChanged,
 } from "./chatResources";
+import { trackCommandPorts } from "./commandPorts";
 import { contextBreakdownOf } from "./contextBreakdown";
 import {
 	disposeSessionChildren,
@@ -258,6 +259,7 @@ interface Entry {
 	commands: BackgroundCommands;
 	unsubscribeCommands: () => void;
 	commandHistory: ReturnType<typeof archiveCommandHistory>;
+	commandPorts: ReturnType<typeof trackCommandPorts>;
 	resourceCascade?: Promise<void>;
 	shutdown?: { runner: AgentSession["extensionRunner"]; settled: Promise<void> };
 	resourcesClosing: boolean;
@@ -1456,6 +1458,7 @@ async function prepareSessionEntry(
 		resourcesClosing: false,
 		unsubscribeCommands: () => {},
 		commandHistory: { finish: () => {} },
+		commandPorts: { finish: () => {} },
 		session,
 		generation,
 		unsubscribe: () => {},
@@ -1498,6 +1501,10 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
+	entry.commandPorts = trackCommandPorts(workspaceId, sessionId, commands, () => {
+		if (canUseSessionResources(sessionId, workspaceId))
+			publishSessionResourcesChanged(workspaceId, sessionId);
+	});
 	session.bindExtensionSend = (send) => bindStagedForward(entry, send);
 	session.claimExtensionInput = (resume) => {
 		const scope = preparingInput.getStore();
@@ -4038,7 +4045,10 @@ function closeSessionResources(entry: Entry, timeoutMs?: number): Promise<void> 
 	entry.subagents.dispose();
 	const closing = entry.commands
 		.dispose(timeoutMs === undefined ? undefined : { timeoutMs })
-		.finally(() => entry.commandHistory.finish());
+		.finally(() => {
+			entry.commandHistory.finish();
+			entry.commandPorts.finish();
+		});
 	const children = disposeSessionChildren(entry.workspaceId, entry.session.sessionId);
 	const shutdown = emitSessionShutdown(entry, timeoutMs);
 	entry.resourceCascade = trackCascade(

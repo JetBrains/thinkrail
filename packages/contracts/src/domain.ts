@@ -669,6 +669,14 @@ export interface BackgroundCommandSummary {
 	errorMessage?: string;
 	/** The host or the chat's teardown ended this run; `status` is then terminal (see `interruptedResource`). */
 	interrupted?: true;
+	/** Local addresses a running command printed, with the host's latest TCP answer; absent once it settles. */
+	ports?: CommandPort[];
+}
+
+export interface CommandPort {
+	port: number;
+	url: string;
+	listening: boolean;
 }
 
 export interface BackgroundCommandCompletionDetails

@@ -531,7 +531,7 @@ test("the command archive marks only teardown's own cuts interrupted, keeps thei
 		commands,
 		() => closing,
 	);
-	report("cut", {});
+	report("cut", { addresses: ["http://localhost:3000/"] });
 	report("hung", {});
 	report("user", { status: "stopping" });
 	closing = true;
@@ -552,6 +552,7 @@ test("the command archive marks only teardown's own cuts interrupted, keeps thei
 	expect(archived.get("user")?.interrupted).toBeUndefined();
 	expect(archived.get("cut")).toMatchObject({ status: "stopped", interrupted: true });
 	expect(archived.get("hung")).toMatchObject({ status: "stopped", interrupted: true });
+	expect(archived.get("cut")).not.toHaveProperty("addresses");
 	expect(archivedCommandOutput(scope, "cut")).toEqual({ text: "log of cut", truncated: false });
 	expect(archivedCommandOutput(scope, "hung")).toEqual({ text: "log of hung", truncated: false });
 });

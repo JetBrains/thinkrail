@@ -93,7 +93,8 @@ function summary(snapshot: BackgroundCommandSnapshot) {
 }
 
 function statusText(snapshot: BackgroundCommandSnapshot): string {
-	return `${snapshot.id} (${snapshot.name}): ${snapshot.status}`;
+	const serving = snapshot.addresses?.length ? `, serving ${snapshot.addresses.join(" ")}` : "";
+	return `${snapshot.id} (${snapshot.name}): ${snapshot.status}${serving}`;
 }
 
 function terminalText(snapshot: BackgroundCommandSnapshot): string {

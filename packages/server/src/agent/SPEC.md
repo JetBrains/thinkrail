@@ -1949,6 +1949,16 @@ transcripts are never disposed for the window. Task and role summaries are cappe
 characters. One lifecycle subscription per workspace service and each command service's change subscription
 publish scoped invalidations through a host-injected publisher; no per-token/output broadcast is added.
 
+**Command ports** (`commandPorts.ts`). A running command's owner snapshot may list `addresses` its output
+printed; the summary never carries them raw (nor does the archive) — it carries `ports` from a host-wide
+tracker that each chat's command service feeds through its change subscription and that ends with the
+service's disposal, like the archive. Each new port is probed at once and every 5 s while its command runs
+(a TCP connect to 127.0.0.1, then ::1, 400 ms, closed immediately; the interval timer exists only while some
+command has a port and never holds the process); a changed answer publishes the chat's invalidation through
+the same gate as command changes. Settled commands drop out. *Rejected:* parsing output on read (the host
+gets no byte events, so it would poll every live tail), probing inside the portable package, and socket or
+process-tree scanning (pi exposes no PID).
+
 The same subscriptions feed the archive synchronously: command admission, stop request and terminal edges
 (with the retained log tail), subagent queued/started/terminal edges (with the terminal time). A command's
 archive subscription outlives the manager's own and closes only once the command service's disposal settles

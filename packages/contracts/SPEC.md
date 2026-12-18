@@ -1399,7 +1399,10 @@ without importing that package. Subagents retain their Pi child session ids and 
   `detached: true` for a background run (from the child's `info`; absent for a foreground run and from
   an older host) and — once terminal — the run duration [[module-pi-delegation]] measured
   (`durationMs`) and, from a v96 host, the finish time (`finishedAt`); not usage or reports.
-  Subagent role/task summaries are capped at 200/2,000 characters. Finished records outlive the host
+  Subagent role/task summaries are capped at 200/2,000 characters. A running command may carry
+  `ports: CommandPort[]` (`port`, `url`, `listening`) — the local addresses its output printed (the owner's
+  `addresses`) with the host's latest TCP answer; settled and archived commands carry none. It is additive and
+  optional, so an older host simply sends none and needs no protocol bump. Finished records outlive the host
   ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
   historical tool acknowledgements nor persisted PIDs make anything stoppable after a restart.
 - **History (v96, `RESOURCE_HISTORY_PROTOCOL_VERSION`).** The snapshot adds `history`: per kind, a
