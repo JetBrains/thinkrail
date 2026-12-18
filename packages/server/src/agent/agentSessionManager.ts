@@ -205,10 +205,18 @@ type SendOptions = PreflightCallbacks & { stage?: StageInput | undefined };
 
 interface InputPreparation {
 	sessionId: string;
+	lane: QueueLane;
 	withdrawn: boolean;
+	pending: number;
+	held: Array<() => Promise<void>>;
 }
 
-const preparingInput = new AsyncLocalStorage<{ input?: InputPreparation }>();
+interface InputScope {
+	input?: InputPreparation;
+	finish?: () => void;
+}
+
+const preparingInput = new AsyncLocalStorage<InputScope>();
 
 interface SettlementInput extends PreflightCallbacks {
 	preparation?: InputPreparation;
@@ -216,7 +224,7 @@ interface SettlementInput extends PreflightCallbacks {
 	stageInput?: StageInput | undefined;
 	interrupt?: true;
 	observation?: ReturnType<StageInput>;
-	stage: "raw" | "preparing" | "prepared" | "rejected";
+	stage: "raw" | "preparing" | "prepared" | "forwarded" | "rejected";
 	kind: QueueLane;
 	content: QueuedMessageContent;
 	release: () => void;
@@ -1490,18 +1498,18 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
-	session.bindExtensionSend = (send) => {
-		const bound = entry.bindExtensionSend?.(send) ?? send;
-		const input = preparingInput.getStore()?.input;
-		if (input?.sessionId !== sessionId) return bound;
-		return () => (input.withdrawn ? Promise.resolve() : preparingInput.run({ input }, bound));
-	};
-	session.claimExtensionInput = () => {
+	session.bindExtensionSend = (send) => bindStagedForward(entry, send);
+	session.claimExtensionInput = (resume) => {
 		const scope = preparingInput.getStore();
-		if (scope?.input?.sessionId !== sessionId) return true;
-		if (scope.input.withdrawn) return false;
-		delete scope.input;
-		return true;
+		if (!scope?.finish || scope.input?.sessionId !== sessionId) return true;
+		if (scope.input.withdrawn || entry.disposed || entry.resourcesClosing) return false;
+		if (forwardBlocked(entry, scope.input)) {
+			scope.input.held.push(bindStagedForward(entry, resume));
+			return false;
+		}
+		const lane = scope.input.lane;
+		scope.finish();
+		return lane === "steering" ? "steer" : "followUp";
 	};
 	session.onQueueInput = trackQueueInput(entry);
 	session.onQueueCustom = (lane, message) => {
@@ -2754,7 +2762,10 @@ function publishQueue(entry: Entry): void {
 }
 
 function cancelStagedInput(input: SettlementInput): QueuedMessageContent | null {
-	if (input.preparation) input.preparation.withdrawn = true;
+	if (input.preparation) {
+		input.preparation.withdrawn = true;
+		input.preparation.held.length = 0;
+	}
 	if (!input.onPreflightFailure) return input.content;
 	input.onPreflightFailure(new Error("The message left the queue before delivery"));
 	return null;
@@ -2779,12 +2790,62 @@ function runInputScope<T>(
 	return observation.run(submit);
 }
 
+function forwardBlocked(entry: Entry, input: InputPreparation): boolean {
+	const parent = entry.settlementInputs.find(
+		(item) => "preparation" in item && item.preparation === input,
+	);
+	return (
+		!!parent &&
+		(settlementInputBlocked(entry) || entry.settlementInputs.find(eligibleForDelivery) !== parent)
+	);
+}
+
+function bindStagedForward(entry: Entry, send: () => Promise<void>): () => Promise<void> {
+	const bound = entry.bindExtensionSend?.(send) ?? send;
+	const input = preparingInput.getStore()?.input;
+	if (input?.sessionId !== entry.session.sessionId) return bound;
+	return async function dispatch() {
+		if (input.withdrawn || entry.disposed || entry.resourcesClosing) return;
+		if (forwardBlocked(entry, input)) {
+			input.held.push(dispatch);
+			return;
+		}
+		const release = admitPreflight(entry, true);
+		input.pending++;
+		const scope: InputScope = { input, finish };
+		function finish() {
+			if (!scope.input) return;
+			scope.input.pending--;
+			delete scope.input;
+			delete scope.finish;
+			release();
+			scheduleSettlementInputs(entry);
+		}
+		try {
+			await preparingInput.run(scope, bound);
+		} finally {
+			finish();
+		}
+	};
+}
+
+function finishHandledInput(entry: Entry, input: SettlementInput): void {
+	if (input.preparation?.pending || input.preparation?.held.length) input.stage = "forwarded";
+	else withdrawSettlementInput(entry, input);
+}
+
 function prepareStagedInput<T>(
 	entry: Entry,
 	input: SettlementInput,
 	submit: () => Promise<T>,
 ): Promise<T> {
-	input.preparation ??= { sessionId: entry.session.sessionId, withdrawn: false };
+	input.preparation ??= {
+		sessionId: entry.session.sessionId,
+		lane: input.kind,
+		withdrawn: false,
+		pending: 0,
+		held: [],
+	};
 	return preparingInput.run({ input: input.preparation }, () =>
 		runInputScope(entry, input.observation, submit),
 	);
@@ -2833,7 +2894,7 @@ async function deferSettlementInput(
 		);
 		if (!entry.settlementInputs.includes(input)) return;
 		if (!prepared) {
-			withdrawSettlementInput(entry, input);
+			finishHandledInput(entry, input);
 			onPreflight?.();
 			return;
 		}
@@ -2896,6 +2957,16 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 				continue;
 			}
 			if (next.stage === "preparing") break;
+			if (next.preparation?.pending) break;
+			const resume = next.preparation?.held.shift();
+			if (resume) {
+				void resume().catch((error: unknown) => log.warn("forwarded input failed", error));
+				continue;
+			}
+			if (next.stage === "forwarded") {
+				withdrawSettlementInput(entry, next);
+				continue;
+			}
 			const { content, kind, release, stage } = next;
 			next.stage = "preparing";
 			const admitted = Promise.withResolvers<void>();
@@ -2906,7 +2977,7 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 			const finish = () => {
 				if (admittedDone) return;
 				admittedDone = true;
-				if (!paused) release();
+				if (!paused && next.stage !== "forwarded") release();
 				admitted.resolve();
 			};
 			const submit = () =>
@@ -2924,6 +2995,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 							return false;
 						}
 						entry.settlementInputs.splice(position, 1);
+						const scope = preparingInput.getStore();
+						if (scope && scope.input === next.preparation) delete scope.input;
 						claimed = true;
 						next.observation?.claim(command === true);
 						if (command || !entry.session.isStreaming) publishQueue(entry);
@@ -2940,7 +3013,8 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 						)
 							publishEntryState(entry);
 						if (claimed || entry.settlementInputs.includes(next)) next.onPreflight?.();
-						if (disposition === "handled") withdrawSettlementInput(entry, next);
+						if (disposition === "handled" && !claimed && entry.settlementInputs.includes(next))
+							finishHandledInput(entry, next);
 						finish();
 					},
 					preparedInput: stage === "prepared",

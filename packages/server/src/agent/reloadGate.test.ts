@@ -92,6 +92,22 @@ beforeAll(async () => {
 			`    await held(${JSON.stringify(startHold)});`,
 			"  });",
 			'  pi.on("input", async (event) => {',
+			'    if (event.text === "ignore") return { action: "handled" };',
+			'    if (event.text.startsWith("forward:")) {',
+			'      appendFileSync(marker, JSON.stringify({ kind: "parent" }) + "\\n");',
+			'      if (event.text !== "forward:admission") await held(inputHold);',
+			'      if (event.text === "forward:custom") pi.sendMessage({customType:"note",content:"FORWARDED",display:true},{triggerTurn:true,deliverAs:"steer"});',
+			'      else if (event.text === "forward:implicit") pi.sendUserMessage("FORWARDED");',
+			'      else pi.sendUserMessage("FORWARDED", {deliverAs:"steer"});',
+			'      if (event.text === "forward:transform") return { action: "transform", text: "TRANSFORMED" };',
+			'      appendFileSync(marker, JSON.stringify({ kind: "dispatched" }) + "\\n");',
+			'      return { action: "handled" };',
+			"    }",
+			'    if (event.text === "FORWARDED") {',
+			'      appendFileSync(marker, JSON.stringify({ kind: "child" }) + "\\n");',
+			"      await held(inputHold);",
+			'      appendFileSync(marker, JSON.stringify({ kind: "ready" }) + "\\n");',
+			"    }",
 			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "next" }) + "\\n");',
 			'    if (event.text.startsWith("slow:")) await held(inputHold);',
 			'    if (event.text === "slow:next") appendFileSync(marker, JSON.stringify({ kind: "prepared" }) + "\\n");',
@@ -390,6 +406,111 @@ test.each(["delete", "rollback", "rollback in preflight"])(
 			setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 		}
 	},
+);
+
+test.each([
+	["user", "rollback"],
+	["custom", "rollback"],
+	["admission", "rollback"],
+	["admission", "remove"],
+	["admission", "delete"],
+	["user", "delete"],
+	["custom", "delete"],
+	["user", "Interrupt"],
+	["custom", "Interrupt"],
+	["admission", "Interrupt"],
+	["implicit", "Interrupt"],
+	["transform", "Interrupt"],
+	["user", "Stop"],
+	["custom", "Stop"],
+] as const)(
+	"staged %s forwarding respects %s before admission",
+	async (kind, action) => {
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		const trash = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		setTrashImplementationForTests(async () => {
+			trash.resolve();
+			await finish.promise;
+			if (action === "rollback") throw new Error("trash failed");
+		});
+		const start = events().length;
+		const count = (kind: string) =>
+			events()
+				.slice(start)
+				.filter((event) => event.kind === kind).length;
+		let deletion: Promise<void> | undefined;
+		try {
+			const p = await parent();
+			const calls = faux.state.callCount;
+			faux.setResponses([
+				fauxAssistantMessage("first"),
+				fauxAssistantMessage("second"),
+				fauxAssistantMessage("third"),
+			]);
+			await promptSession(p.sessionId, "Start");
+			writeFileSync(inputHold, "");
+			await abortSession(p.sessionId);
+			await steerSession(p.sessionId, `forward:${kind}`);
+			await promptSession(p.sessionId, "ignore");
+			await waitFor(() => count(kind === "admission" ? "child" : "parent") === 1);
+			if (action === "remove") {
+				expect((await removeQueuedSession(p.sessionId, "steering", 0)).removed?.text).toBe(
+					"forward:admission",
+				);
+				expect(getSessionState(p.sessionId).settleBusy).toBe(true);
+				rmSync(inputHold);
+				await waitFor(() => count("ready") === 1 && !getSessionState(p.sessionId).settleBusy);
+				expect(faux.state.callCount).toBe(calls + 1);
+				return;
+			}
+			if (action === "Interrupt" || action === "Stop") {
+				await abortSession(p.sessionId);
+				if (action === "Interrupt") await promptSession(p.sessionId, "REPLACEMENT");
+			} else {
+				deletion = deleteSession(p.sessionId, p.workspaceId, p.cwd);
+				await trash.promise;
+			}
+			rmSync(inputHold);
+			if (kind !== "transform")
+				await waitFor(() => count(kind === "admission" ? "ready" : "dispatched") === 1);
+			if (action === "Stop") {
+				expect((await abortSession(p.sessionId, true))?.steering).toEqual([
+					{ text: `forward:${kind}` },
+				]);
+				expect(faux.state.callCount).toBe(calls + 1);
+				return;
+			}
+			if (deletion) {
+				await Bun.sleep(40);
+				expect(faux.state.callCount).toBe(calls + 1);
+				finish.resolve();
+				if (action === "delete") {
+					await deletion;
+					expect(hasSession(p.sessionId)).toBe(false);
+					expect(faux.state.callCount).toBe(calls + 1);
+					return;
+				}
+				await expect(deletion).rejects.toThrow("trash failed");
+			}
+			await waitFor(
+				() => faux.state.callCount >= calls + 2 && !hasActivelyWorkingSession(p.workspaceId),
+			);
+			const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+			if (kind === "transform") expect(userTexts(messages)).toContain("TRANSFORMED");
+			const order = JSON.stringify(messages).match(/FORWARDED|REPLACEMENT/g);
+			expect(order).toEqual(action === "Interrupt" ? ["REPLACEMENT", "FORWARDED"] : ["FORWARDED"]);
+			expect(count("parent")).toBe(1);
+			expect(count("child")).toBe(kind === "custom" ? 0 : 1);
+		} finally {
+			finish.resolve();
+			rmSync(inputHold, { force: true });
+			await deletion?.catch(() => {});
+			setTrashImplementationForTests(undefined);
+			setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
+		}
+	},
+	12000,
 );
 
 test.each(["remove", "Stop", "command", "Interrupt"])(

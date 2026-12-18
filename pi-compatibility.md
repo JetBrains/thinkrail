@@ -213,11 +213,13 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   Reopen scope only for that callback, never an arbitrary later timer wake. Drop this hunk when Pi
   exposes send admission and completion through settlement deferral for both commands and input hooks;
   verify direct, deferred, timer and slow-input cases in `host/runQueueAnalytics.test.ts`.
-  The binder also guards withdrawn input at dispatch. `sendUserMessage` can await hooks and auth
-  after dispatch, so `claimExtensionInput` rechecks its parent at Pi's command, queue or run claim.
-  A custom turn also claims before `_startRun` to detach the admitted run from later parent cancellation.
-  Remove this hook when Pi propagates withdrawal through forwarding; verify Stop, removal and early
-  dialog preparation in `agentSessionManager.test.ts`.
+  The binder guards withdrawal, deletion and replacement priority at dispatch. `sendUserMessage`
+  can await hooks and auth, so `claimExtensionInput` rechecks at command, queue or run claim and
+  supplies a resumable action. Prepared forwards skip repeated transforms; a claim can supply the
+  parent lane when an idle forward now joins a streaming replacement without an explicit lane.
+  Custom turns claim before `_startRun` so later parent cancellation cannot suppress an admitted run.
+  Remove when Pi supports cancellable, resumable forwarded admission; verify withdrawal and child
+  independence in `agentSessionManager.test.ts` and held Trash / Interrupt cases in `reloadGate.test.ts`.
   `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
   messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
   The callback carries the admitted object and lane; its per-send override separates host sends and
