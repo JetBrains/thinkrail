@@ -671,9 +671,9 @@ restart and toggle-reload regressions on upgrades.
     request around only the *current* system message and drops the transcript's mid-conversation system
     messages. That changes the prefix that prompt caches and session-reusing providers see.
     `subagentMentions.test.ts` pins this with a loadout change between turns.
-  - A record is written only when its message lands: from `before_agent_start` for a prompt's run, or on
-    the user message's `message_start` (`sendCustomMessage`, `triggerTurn: false`) for a steer, a
-    follow-up or a send staged behind settlement. Until then the tags wait as pending, matched by text.
+  - A record is written only when its message lands: on the user message's `message_start`
+    (`sendCustomMessage`, `triggerTurn: false`), named by the message's timestamp. Until then the claimed
+    tags reach the hook directly ([[submodule-server-agent]], `subagentMentions` › Binding).
 
   **Removal gate:** a pi way to attach hidden content to a queued user message.
 - **Detached result hold** — [[module-pi-subagents]] (Result delivery) and
