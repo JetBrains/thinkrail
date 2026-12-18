@@ -100,6 +100,14 @@ export function replaceEditorRange(
 	return mergeAdjacentTextSegments(out);
 }
 
+export function shownText(segments: readonly Segment[]): string {
+	return segments
+		.map((segment) =>
+			segment.type === "text" ? segment.text : CHIP_PLACEHOLDER.repeat(shownLength(segment)),
+		)
+		.join("");
+}
+
 const BOLD = "**";
 
 export function toggleBold(
@@ -107,11 +115,7 @@ export function toggleBold(
 	start: number,
 	end: number,
 ): { segments: Segment[]; start: number; end: number } {
-	const shown = segments
-		.map((segment) =>
-			segment.type === "text" ? segment.text : CHIP_PLACEHOLDER.repeat(shownLength(segment)),
-		)
-		.join("");
+	const shown = shownText(segments);
 	const marker: Segment[] = [{ type: "text", text: BOLD }];
 	if (
 		shown.slice(start - BOLD.length, start) === BOLD &&
@@ -158,15 +162,14 @@ export interface TypedTrigger {
 }
 
 export function typedTrigger(segments: readonly Segment[], caret: number): TypedTrigger | null {
-	const text = segments
-		.map((segment) =>
-			segment.type === "text" ? segment.text : CHIP_PLACEHOLDER.repeat(shownLength(segment)),
-		)
-		.join("");
+	const text = shownText(segments);
 	const active = detectActiveTrigger(text, caret, MENU_TRIGGERS);
 	if (!active) return null;
 	const { char } = active.config;
-	if (char === PR_TRIGGER && !/^[^\s#]/.test(active.query)) return null;
+	if (char === PR_TRIGGER) {
+		const lineStart = active.startOffset === 0 || text[active.startOffset - 1] === "\n";
+		if (active.query === "" ? lineStart : !/^[^\s#]/.test(active.query)) return null;
+	}
 	return {
 		char,
 		query: active.query,
@@ -246,4 +249,51 @@ export function pullRequestChip(pr: { number: number; title: string; url: string
 
 export function pasteChip(text: string, label: string): ChipSegment {
 	return { type: "chip", trigger: PASTE_TRIGGER, value: text, displayText: ` ${label}` };
+}
+
+export interface MarkdownSpan {
+	kind: "code" | "link";
+	start: number;
+	end: number;
+	url?: string;
+}
+
+const FENCE_LINE = /^[ \t]*```/;
+const INLINE_CODE = /`[^`\n]+`/g;
+const MARKDOWN_LINK = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+
+export function markdownSpans(text: string): MarkdownSpan[] {
+	const spans: MarkdownSpan[] = [];
+	let lineStart = 0;
+	let fenceStart: number | null = null;
+	for (const line of text.split("\n")) {
+		const lineEnd = lineStart + line.length;
+		if (FENCE_LINE.test(line)) {
+			if (fenceStart === null) fenceStart = lineStart;
+			else {
+				spans.push({ kind: "code", start: fenceStart, end: lineEnd });
+				fenceStart = null;
+			}
+		}
+		lineStart = lineEnd + 1;
+	}
+	if (fenceStart !== null) spans.push({ kind: "code", start: fenceStart, end: text.length });
+	const inCode = (at: number) =>
+		spans.some((span) => span.kind === "code" && at >= span.start && at < span.end);
+	for (const match of text.matchAll(INLINE_CODE)) {
+		if (!inCode(match.index)) {
+			spans.push({ kind: "code", start: match.index, end: match.index + match[0].length });
+		}
+	}
+	for (const match of text.matchAll(MARKDOWN_LINK)) {
+		if (inCode(match.index)) continue;
+		const label = match[1] ?? "";
+		spans.push({
+			kind: "link",
+			start: match.index + 1,
+			end: match.index + 1 + label.length,
+			url: match[2] ?? "",
+		});
+	}
+	return spans;
 }

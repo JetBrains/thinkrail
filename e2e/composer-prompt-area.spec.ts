@@ -269,6 +269,32 @@ test("⇧⌘B wraps the selection in bold and unwraps it again", async ({ page }
 	await expectComposerText(input, "make this loud");
 });
 
+test("Rich tints code spans and Markdown link text, and ⌘/Ctrl+click opens the link", async ({
+	page,
+}) => {
+	const { input } = await openComposer(page);
+	await page.keyboard.type("run `bun test` and read [the docs](https://example.com/guide) ");
+	await expect
+		.poll(() => composerHighlights(page))
+		.toEqual({ "composer-code": ["`bun test`"], "composer-link": ["the docs"] });
+
+	const point = await input.evaluate(() => {
+		const highlight = CSS.highlights.get("composer-link");
+		const range = highlight ? [...highlight][0] : undefined;
+		if (!(range instanceof Range)) throw new Error("link highlight missing");
+		const rect = range.getBoundingClientRect();
+		return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+	});
+	const popup = page.waitForEvent("popup");
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.click(point.x, point.y);
+	await page.keyboard.up("ControlOrMeta");
+	expect((await popup).url()).toContain("example.com/guide");
+
+	await switchView(page, "raw");
+	await expect.poll(() => composerHighlights(page)).toEqual({});
+});
+
 test("⌘/Ctrl+click on a link opens it", async ({ page }) => {
 	const { input } = await openComposer(page);
 	await page.keyboard.type("See https://example.com/docs ");
@@ -307,7 +333,10 @@ test("# lists the project's pull requests and sends the picked one as its link",
 		await page.getByTestId("new-chat").first().click();
 		const input = page.getByTestId("chat-input");
 		await input.click();
-		await page.keyboard.type("Compare with #Make");
+		await page.keyboard.type("Compare with #");
+		await expect(page.locator('[data-pr="41"]')).toBeVisible();
+		await page.keyboard.type("Make");
+		await expect(page.locator('[data-pr="41"]')).toHaveCount(0);
 		await expect(page.locator('[data-pr="42"]')).toBeVisible();
 		await page.keyboard.press("Enter");
 		await expect(input.locator('[data-chip-trigger="#"]')).toHaveText(
@@ -335,6 +364,15 @@ test("template slots are highlighted on the real text with the Highlight API", a
 		});
 	await page.keyboard.press("Escape");
 	await expect.poll(() => composerHighlights(page)).toEqual({});
+});
+
+test("without a GitHub project # stays text and Enter sends it", async ({ page }) => {
+	const { input, prompts } = await openComposer(page);
+	await page.keyboard.type("see #");
+	await expect(page.getByTestId("pull-request-completion")).toHaveCount(0);
+	await expectComposerText(input, "see #");
+	await input.press("Enter");
+	await expect.poll(() => prompts).toEqual(["see #"]);
 });
 
 test("spaces typed into the idle one-line island stay ordinary spaces", async ({ page }) => {

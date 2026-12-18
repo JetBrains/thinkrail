@@ -314,3 +314,11 @@ body {
 ::highlight(composer-command) {
 	background-color: var(--primary-subtle);
 }
+::highlight(composer-code) {
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+}
+::highlight(composer-link) {
+	color: var(--text-link);
+	text-decoration: underline;
+}

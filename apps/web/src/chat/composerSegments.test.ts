@@ -8,6 +8,7 @@ import {
 	editorOffset,
 	fileChip,
 	isLongPaste,
+	markdownSpans,
 	mentionChipText,
 	pasteChip,
 	pasteLineCount,
@@ -155,10 +156,40 @@ describe("typedTrigger", () => {
 		expect(typedTrigger([fileChip("a.md")], editorLength([fileChip("a.md")]))).toBeNull();
 	});
 
-	test("opens # only on a pull request query, not a heading", () => {
+	test("opens # on a bare # inside a line, but needs a character at a line start", () => {
 		expect(typedTrigger([text("fixes #4")], 8)?.query).toBe("4");
+		expect(typedTrigger([text("fixes #")], 7)?.query).toBe("");
 		expect(typedTrigger([text("#")], 1)).toBeNull();
+		expect(typedTrigger([text("one\n#")], 5)).toBeNull();
+		expect(typedTrigger([text("#4")], 2)?.query).toBe("4");
 		expect(typedTrigger([text("##")], 2)).toBeNull();
+	});
+});
+
+describe("markdownSpans", () => {
+	test("marks inline code and fenced blocks, including their backticks", () => {
+		const draft = "run `bun test` now\n```ts\nconst a = `x`;\n```\nafter";
+		const spans = markdownSpans(draft).map(({ kind, start, end }) => [
+			kind,
+			draft.slice(start, end),
+		]);
+		expect(spans).toEqual([
+			["code", "```ts\nconst a = `x`;\n```"],
+			["code", "`bun test`"],
+		]);
+	});
+
+	test("an unclosed fence runs to the end of the draft", () => {
+		const draft = "intro\n```\nstill code";
+		expect(markdownSpans(draft)).toEqual([{ kind: "code", start: 6, end: draft.length }]);
+	});
+
+	test("marks a Markdown link's text with its url, but not inside code", () => {
+		const draft = "see [the docs](https://x.dev/a) and `[no](link)`";
+		const [code, link] = markdownSpans(draft);
+		expect(code?.kind).toBe("code");
+		expect(link).toEqual({ kind: "link", start: 5, end: 13, url: "https://x.dev/a" });
+		expect(draft.slice(5, 13)).toBe("the docs");
 	});
 });
 

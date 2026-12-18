@@ -74,6 +74,7 @@ import {
 } from "./composerGeometry";
 import {
 	clearComposerHighlights,
+	editorOffsetAt,
 	type HighlightSpan,
 	setComposerHighlights,
 } from "./composerHighlights";
@@ -86,7 +87,9 @@ import {
 	FILE_TRIGGER,
 	fileChip,
 	isLongPaste,
+	type MarkdownSpan,
 	type MentionCandidate,
+	markdownSpans,
 	PASTE_TRIGGER,
 	PR_TRIGGER,
 	pasteChip,
@@ -96,6 +99,7 @@ import {
 	replaceEditorRange,
 	SEGMENTS_CLIPBOARD_TYPE,
 	segmentsSource,
+	shownText,
 	sourceOffset,
 	toggleBold,
 	typedTrigger,
@@ -283,6 +287,14 @@ function insertPlainText(editor: HTMLElement, text: string): void {
 	selection.removeAllRanges();
 	selection.addRange(range);
 	editor.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function pointOffset(editor: HTMLElement, x: number, y: number): number | null {
+	const page = editor.ownerDocument;
+	const position = page.caretPositionFromPoint?.(x, y);
+	if (position) return editorOffsetAt(editor, position.offsetNode, position.offset);
+	const range = page.caretRangeFromPoint?.(x, y);
+	return range ? editorOffsetAt(editor, range.startContainer, range.startOffset) : null;
 }
 
 function nativeLineBreakText(event: InputEvent): string | null {
@@ -579,6 +591,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
 	const [hashActiveIndex, setHashActiveIndex] = useState(0);
 	const chipPress = useRef<{ modified: boolean; ordinal: number } | null>(null);
+	const linkSpans = useRef<MarkdownSpan[]>([]);
 	const [pendingSelection, setPendingSelection] = useState<{ start: number; end: number } | null>(
 		null,
 	);
@@ -676,13 +689,26 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			if (!pointing) fieldRef.current?.setSelection(caretRef.current, caretRef.current);
 			pointing = false;
 		};
+		const openLink = (event: globalThis.MouseEvent) => {
+			if (!(event.metaKey || event.ctrlKey)) return;
+			const at = pointOffset(editor, event.clientX, event.clientY);
+			const link = linkSpans.current.find(
+				(span) => at !== null && at >= span.start && at < span.end,
+			);
+			if (!link?.url) return;
+			event.preventDefault();
+			event.stopPropagation();
+			window.open(link.url, "_blank", "noopener,noreferrer");
+		};
 		document.addEventListener("selectionchange", track);
+		editor.addEventListener("click", openLink, true);
 		editor.addEventListener("pointerdown", point);
 		editor.addEventListener("pointerup", point);
 		editor.addEventListener("focus", restoreCaret);
 		editor.addEventListener("blur", track);
 		return () => {
 			document.removeEventListener("selectionchange", track);
+			editor.removeEventListener("click", openLink, true);
 			editor.removeEventListener("pointerdown", point);
 			editor.removeEventListener("pointerup", point);
 			editor.removeEventListener("focus", restoreCaret);
@@ -1015,6 +1041,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					add(`composer-${run.tone}`, run.start, run.start + run.text.length);
 			}
 		}
+		const markdown = rich ? markdownSpans(shownText(segments)) : [];
+		linkSpans.current = markdown.filter((span) => span.kind === "link");
+		for (const span of markdown) spans.push({ name: `composer-${span.kind}`, ...span });
 		setComposerHighlights(boxRef, editor, spans);
 	});
 	useEffect(() => () => clearComposerHighlights(boxRef), []);
@@ -1030,7 +1059,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		hashQuery !== null &&
 		mentionDismissed !== menuKey &&
 		prCompletion.argument === null &&
-		pullRequests !== null;
+		pullRequests !== null &&
+		pullRequests.listing.kind !== "unavailable";
 	const menuOpen = mentionOpen || hashOpen || slashOpen || prMenuOpen;
 	const slotsActive = slots !== null && !uploading;
 	useEffect(() => {

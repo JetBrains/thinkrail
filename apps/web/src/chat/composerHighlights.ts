@@ -4,6 +4,8 @@ export const COMPOSER_HIGHLIGHTS = [
 	"composer-slot-filled",
 	"composer-command",
 	"composer-argument",
+	"composer-code",
+	"composer-link",
 ] as const;
 
 export type ComposerHighlight = (typeof COMPOSER_HIGHLIGHTS)[number];
@@ -33,6 +35,33 @@ function chipLength(chip: Element): number {
 		(chip.getAttribute("data-chip-trigger") ?? "").length +
 		(chip.getAttribute("data-chip-display") ?? "").length
 	);
+}
+
+function nodeLength(node: Node): number {
+	if (node instanceof Text) return node.length;
+	if (!(node instanceof Element)) return 0;
+	if (node.hasAttribute("data-chip-trigger")) return chipLength(node);
+	if (node.tagName === "BR") return node.hasAttribute("data-sentinel") ? 0 : 1;
+	let length = 0;
+	for (const child of node.childNodes) length += nodeLength(child);
+	return length;
+}
+
+export function editorOffsetAt(editor: Node, node: Node, offset: number): number | null {
+	if (!editor.contains(node)) return null;
+	let total = 0;
+	let current: Node = node;
+	if (current instanceof Text) total += offset;
+	else for (const child of [...current.childNodes].slice(0, offset)) total += nodeLength(child);
+	while (current !== editor && current.parentNode) {
+		const parent: Node = current.parentNode;
+		for (const sibling of parent.childNodes) {
+			if (sibling === current) break;
+			total += nodeLength(sibling);
+		}
+		current = parent;
+	}
+	return total;
 }
 
 function domPoint(editor: Node, offset: number): [Node, number] {
