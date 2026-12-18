@@ -84,7 +84,7 @@ excess starts fail explicitly rather than queue. Active/stopping work is never e
 names are bounded to 200 characters and commands to 64 KiB. Each output record retains only the
 latest 2,000 lines or 50 KiB, whichever is reached first, with UTF-8-safe trimming and an explicit
 truncation indication. Reads are non-consuming, and output snapshots REPLACE earlier snapshots.
-Line counting includes an empty final line after a trailing newline. Incremental UTF-8 decoding
+A trailing newline terminates the last line and does not add an extra empty line. Incremental UTF-8 decoding
 preserves characters split between executor chunks; invalid/incomplete terminal bytes use normal
 UTF-8 replacement decoding. This intentionally provides recent logs, not an archive: there are no
 uncapped temporary files or second durable command index. Eviction releases the output even when a
