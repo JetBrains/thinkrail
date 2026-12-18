@@ -61,6 +61,40 @@ Body.`,
 	expect(parsed?.tools).toEqual(["read", "grep"]);
 });
 
+test("YAML block lists for tools and skills register instead of falling back to defaults", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reviewer
+description: Reviews code
+tools:
+  - read
+  - grep
+skills:
+  - alpha
+---
+Review the code and report problems.`,
+		"personal",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha"]);
+
+	// Unindented items, quoted items, and a following scalar key ending the list.
+	const variants = parseAgentDefinition(
+		definitionFile(
+			"variants",
+			'tools:\n- read\n- "grep"\nmodel: some-model\nskills:\n  - \'alpha\'\n',
+		),
+		"personal",
+	);
+	expect(variants?.tools).toEqual(["read", "grep"]);
+	expect(variants?.model).toBe("some-model");
+	expect(variants?.skills).toEqual(["alpha"]);
+
+	// A bare tools key with no items stays absent, like a blank model.
+	const blank = parseAgentDefinition(definitionFile("blank-tools", "tools:\n"), "personal");
+	expect(blank).not.toHaveProperty("tools");
+});
+
 test("a blank model field leaves the definition unpinned", () => {
 	for (const extra of ["model:\n", 'model: ""\n', "model: '  '\n"]) {
 		const parsed = parseAgentDefinition(definitionFile("blank", extra), "personal");
