@@ -561,9 +561,10 @@ re-opened transcripts provider-valid.
     owner and discard the package. Neither row editing nor a queue drain restores generated content
     to the composer alongside its original drafts. Errors after acceptance never duplicate it.
     An ordinary Interrupt abort reserves the next prompt across the RPC gap even with no staged sends.
-    Removing the last item does not release priority: a steer, follow-up or nudge can still arrive before
-    the replacement. Once it starts, an earlier staged send still awaiting admission keeps priority in
-    its lane. Later prompts and steers join the steering tail; nudges, user and host follow-ups share
+    Neither removing the last item nor draining the composer for `/compact` releases priority:
+    a steer, follow-up or nudge can still arrive before the replacement. Once it starts, earlier staged
+    sends awaiting admission keep priority in their lanes. Later prompts and steers join the steering
+    tail; nudges, user and host follow-ups share
     the follow-up tail, including during ordinary settlement. A host message also waits for earlier
     steering admissions: otherwise it can start the idle turn before the user's input. Rejected entries
     never hold the lane.

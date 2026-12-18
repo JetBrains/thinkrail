@@ -827,7 +827,7 @@ test.each(["follow-up", "preparing steer"])(
 		}),
 );
 
-test.each(["before", "after", "initially empty", "last removed"])(
+test.each(["before", "after", "initially empty", "last removed", "composer drained"])(
 	"Interrupt takes priority over both staged lanes (%s)",
 	(timing) =>
 		withFreshDataDir(async () => {
@@ -854,13 +854,15 @@ test.each(["before", "after", "initially empty", "last removed"])(
 			try {
 				await waitForPath(gate.startedPath);
 				if (timing === "last removed") await steerSession(sessionId, "discard");
-				if (timing === "last removed" || timing === "initially empty") {
+				const abortBeforeQueueing = timing !== "before" && timing !== "after";
+				if (abortBeforeQueueing) {
 					await abortSession(sessionId);
+					if (timing === "composer drained") clearQueueSession(sessionId, true);
 					if (timing === "last removed") await removeQueuedSession(sessionId, "steering", 0);
 				}
 				await steerSession(sessionId, "earlier");
 				await followUpSession(sessionId, "later");
-				if (timing === "before" || timing === "after") await abortSession(sessionId);
+				if (!abortBeforeQueueing) await abortSession(sessionId);
 				if (timing !== "before") {
 					gate.release();
 					await turn;

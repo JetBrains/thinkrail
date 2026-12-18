@@ -3335,6 +3335,7 @@ export function clearQueueSession(sessionId: string, requireTextOnly = false): S
 }
 
 function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent {
+	if (includeHeld) clearInterrupt(entry);
 	const drained = drainEntryQueue(entry, false, includeHeld);
 	dropHostMessages(entry, drained.hostMessages);
 	return drained.content;
@@ -3383,7 +3384,6 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	const hostMessages = entry.hostMessages.filter((message) => message.queued);
 	const extensions = entry.queuedExtensions.splice(0);
 	if (includeHeld) {
-		clearInterrupt(entry);
 		for (const pending of entry.settlementInputs.splice(0)) {
 			if (pending.kind === "host") {
 				hostMessages.push(pending.host);
