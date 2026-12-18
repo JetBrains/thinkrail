@@ -2467,7 +2467,9 @@ test("typed or pasted, a construct stays rendered with the caret right after its
 	await page.keyboard.type(" end");
 	const typed = "**Bold** and `code` end";
 	await expect.poll(() => copy(input)).toBe(typed);
-	await page.keyboard.press(browserName === "webkit" ? "Meta+ArrowLeft" : "Home");
+	await page.keyboard.press(
+		browserName === "webkit" && process.platform === "darwin" ? "Meta+ArrowLeft" : "Home",
+	);
 	await expect.poll(() => composerSelection(input)).toEqual({ start: 0, end: 0 });
 	await expectMarks(input, "strong", "hidden");
 	await page.keyboard.type("> ");
@@ -4939,6 +4941,9 @@ test("the expanded editor holds the keyboard and pointer like a dialog: Tab cycl
 	await clearDraft(page, input);
 	await page.keyboard.type("/rena");
 	await expect(page.getByTestId("slash-menu")).toBeVisible();
+	await expect(
+		page.locator('[data-testid="slash-command"][data-source="prompt"]').first(),
+	).toContainText("/rename");
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("slash-menu")).toHaveCount(0);
 	await expect(composer).toHaveAttribute("data-maximized", "true");
@@ -5102,12 +5107,23 @@ test("the expanded editor is a modal dialog: nothing under it takes focus, even 
 	expect((await focusedInLayer(page)).inside).toBe(true);
 
 	await input.focus();
-	await page.getByTestId("model-selector").click();
-	await expect(page.locator("[data-radix-popper-content-wrapper]").last()).toBeVisible();
+	const trigger = page.getByTestId("model-selector");
+	await trigger.click();
+	const picker = page.locator("[data-radix-popper-content-wrapper]").last();
+	await expect(picker).toBeVisible();
+	const handedBack = await trigger.evaluateHandle((button) => {
+		const state = { focused: false };
+		button.addEventListener("focus", () => {
+			state.focused = true;
+		});
+		return state;
+	});
 	await page.keyboard.press("Escape");
 	await page.keyboard.press("Escape");
 	await expect(composer).toHaveAttribute("data-maximized", "false");
 	await expect(dialog).toHaveCount(0);
+	await expect(picker).toHaveCount(0);
+	await expect.poll(() => handedBack.evaluate((state) => state.focused)).toBe(true);
 	expect(await composer.evaluate((root) => root.contains(document.activeElement))).toBe(true);
 	expect(await copy(input)).toBe(draft);
 	const settings = page.getByTestId("open-settings");

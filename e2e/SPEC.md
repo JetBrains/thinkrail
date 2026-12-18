@@ -39,8 +39,9 @@ while Monaco, reading the user agent, picks Ctrl. A test written against Ctrl/Al
 labels calls `useLinuxKeyboard(page)` (`fixtures/app.ts`), which gives its pages the Linux platform CI
 reports. A test that presses Playwright's host-based `ControlOrMeta` instead asserts its labels with
 `keysPattern`, and native text editing uses the host's gesture (`Meta+ArrowDown` on macOS,
-`Control+End` elsewhere). Apple chords and labels are covered by the unit tests, which pass a platform
-explicitly.
+`Control+End` elsewhere), chosen by `process.platform`, never by the project: the WebKit project's
+Desktop Safari user agent says Macintosh on Linux too, where WebKit has no `Meta+Arrow` bindings.
+Apple chords and labels are covered by the unit tests, which pass a platform explicitly.
 
 `bun run e2e` is the complete no-agent gate. It builds the web bundle once and runs machine-adaptive,
 process-level Playwright shards. A shard owns one host and one Playwright worker; serial execution inside
