@@ -102,6 +102,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
+  **`formatMentionToken`** + **`mentionSpans`** + `unquoteMentionToken` + `MentionSpan` from `mentionTokens`
+  (§ Subagent mentions);
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
   bounded subsequence of at least three characters > `content` for a body or message match, every term
@@ -233,14 +235,23 @@ optional `model` and `thinking`, disabled entries included, never a prompt body 
 ## Subagent mentions (v149)
 
 `SUBAGENT_MENTIONS_PROTOCOL_VERSION` (149) gates `subagent.mentionCatalog({ sessionId })`. It returns
-`MentionAgent[]`: `name`, `system` (`SubagentSystem` = `thinkrail` | `pi`), `token` (what follows `@`),
-`summary` and `description`. The client checks the version and, on an older host, offers no agents.
-`session.prompt|steer|followUp` take an optional `mentions: SubagentMention[]` (`{ name, system }`), which
-the browser's single resolver sends. A host that cannot place a mention drops it, and the message still
-sends. The persisted record is the hidden custom message `SUBAGENT_MENTION_CUSTOM_TYPE`
-(`subagent-mention`, details `SubagentMentionDetails` = `{ text, mentions: { name, system, token }[] }`),
-recognised by `isSubagentMentionMessage`. `isMentionRecordFor(messageText, details)` is the one pairing
-rule for host and client. It matches by prefix, because pi may append image-resize hints to a sent text.
+`MentionAgent[]`: `name`, `system` (`SubagentSystem` = `thinkrail` | `pi`), `token` (its canonical spelling
+after `@`), `summary` and `description`. The client checks the version and, on an older host, offers no
+agents.
+
+- **Spelling (`mentionTokens.ts`, the one grammar for host and client).**
+  - `formatMentionToken` writes a name bare when it is one token (letters, digits, `_+-`, joined by `.` or
+    `/`), quoted (`"scout dev"`) otherwise, and refuses a name it cannot write; the catalog leaves those out.
+  - `mentionSpans` reads a tag only on a complete boundary: after the start, whitespace or `(`; before
+    whitespace, the end, `,;:!?)`, or a `.` that ends the sentence. So `@worker/.env` is never `@worker`.
+- **Sending.** `session.prompt|steer|followUp` take an optional `mentions: SubagentMention[]`
+  (`{ name, system, spellings? }`, the spellings the message used), which the browser's single resolver
+  sends. A host that cannot place a mention drops it, and the message still sends.
+- **Record.** The hidden custom message `SUBAGENT_MENTION_CUSTOM_TYPE` (`subagent-mention`), recognised by
+  `isSubagentMentionMessage`. Details: `SubagentMentionDetails` =
+  `{ messageTimestamp, mentions: RecordedSubagentMention[] }` (`{ name, system, token, spellings }`). A
+  record names its user message by that message's timestamp, never by its text: two messages may read
+  alike, and pi expands skills and templates before a message lands.
 
 ## Chat attachments (v129)
 
