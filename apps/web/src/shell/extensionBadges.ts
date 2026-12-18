@@ -3,7 +3,7 @@ import type { PanelBadgeValue } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { extensionPanels, type RegisteredPanel } from "../extensions";
-import { type ActionBadge, type ChatAction, tupleKey } from "../lib";
+import { type ActionBadge, type ChatAction, isRecord, tupleKey } from "../lib";
 import {
 	isChatWorkspace,
 	selectContextRepoProject,
@@ -24,10 +24,6 @@ type BadgeRead = PanelBadgeValue | null;
 
 function badgeKey({ panel, projectId }: BadgeTarget): string {
 	return tupleKey("badge", panel.extension, panel.panel, projectId);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
 }
 
 export function parseBadgeValue(value: unknown): BadgeRead {
