@@ -7,6 +7,7 @@ import {
 	isControlMessage,
 	isRetriedAttempt,
 	isSubagentCompletionMessage,
+	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
 	readToolResponseMessage,
 } from "@thinkrail/contracts";
@@ -89,6 +90,14 @@ export function messagesToRuntime(
 				id: turnId,
 				details: message.details,
 				text: customMessageText(message.content),
+				timestamp: message.timestamp,
+			});
+		} else if (isSubagentUserRunMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "userAgentRun",
+				id: turnId,
+				details: message.details,
 				timestamp: message.timestamp,
 			});
 		} else if (isTodoReviewFixMessage(message)) {

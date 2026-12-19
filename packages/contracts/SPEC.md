@@ -225,7 +225,8 @@ optional `model` and `thinking`, from v149 (`SUBAGENT_CAPABILITIES_PROTOCOL_VERS
 capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`, or `"auto"` from
 v151), `access`, `spawnDepth`, `backgroundCommands` — and from v151 (`SUBAGENT_PRESETS_PROTOCOL_VERSION`)
 the optional preset policy `modelTier` (`"fast" | "strongest"`), `modelVendor` (`"other"`),
-`maxPerRequest` and `relations` (the relations a call may choose) — disabled entries included, never a prompt body or path; it takes no cwd
+`maxPerRequest` and `relations` (the relations a call may choose), and from v152 `modelInvocable: false` for a
+user-only agent — disabled entries included, never a prompt body or path; it takes no cwd
 ([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
@@ -900,6 +901,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   narrows through it too — plus **`customMessageText`** — the one text extraction over
   `WireCustomMessage.content` (string | blocks), shared by the web's event reducer and hydration so the
   background result row's report text derives once.
+  **User runs (v152, `SUBAGENT_USER_RUN_PROTOCOL_VERSION`).** `subagent.start({workspaceId, sessionId,
+  agent, task}) → {childSessionId}` starts a detached child of the chat for the user with no turn by the
+  chat's model ([[module-pi-subagents]] User runs); it fails with `SUBAGENT_REFUSED` (the refusal text as
+  the error message), `SUBAGENT_NOT_READY` or the usual `RESOURCE_UNAVAILABLE`. At launch the chat records a
+  **`SUBAGENT_USER_RUN_CUSTOM_TYPE`** (`subagent-user-run`) message whose **`SubagentUserRunDetails`**
+  (`childSessionId`, `roleName`, `task`) validate through **`isSubagentUserRunMessage`**; it never opens a
+  chat round (`opensChatRound`). The run's summary and completion carry the optional `startedBy: "user"`
+  (`SubagentResourceSummary`, `SubagentCompletionDetails`), and a catalog entry carries `modelInvocable:
+  false` for an agent only the user may start (absent = the chat's agent may too). An older host lacks all
+  of it, so the client checks the version before offering `@agent`.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text

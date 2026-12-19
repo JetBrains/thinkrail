@@ -21,6 +21,7 @@ import {
 import { CodedError } from "@thinkrail/shared/codedError";
 import type { BackgroundCommandSnapshot, BackgroundCommands } from "pi-background-commands";
 import type { ChildHandle, DelegationService, LifecycleEvent } from "pi-delegation";
+import { USER_RUN_CREATED_BY } from "pi-subagents";
 import {
 	archivedCommandOutput,
 	finishedResources,
@@ -71,6 +72,7 @@ function subagentSummary({ record, snapshot }: ChildHandle): SubagentResourceSum
 		childSessionId: record.sessionId,
 		parentSessionId: record.rootSessionId,
 		...(record.depth > 1 ? { spawnedBy: record.parentSessionId, depth: record.depth } : {}),
+		...(record.info.createdBy === USER_RUN_CREATED_BY ? { startedBy: "user" as const } : {}),
 		...(record.info.roleName !== undefined ? { roleName: record.info.roleName.slice(0, 200) } : {}),
 		task: snapshot.task.slice(0, 2000),
 		status: snapshot.status,

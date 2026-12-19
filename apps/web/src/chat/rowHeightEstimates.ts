@@ -188,6 +188,10 @@ export function estimateChatRowHeight(
 		case "backgroundCommandCompletion":
 		case "subagentCompletion":
 			return Math.max(activityRow, RESULT_OPEN_BUTTON_HEIGHT) + ROW_PADDING;
+		case "userAgentRun":
+			return clampHeight(
+				64 + Math.min(wrappedLines(row.details.task), 6) * PROSE_LINE_HEIGHT + activityRow,
+			);
 		case "reviewFix":
 			return clampHeight(
 				40 +

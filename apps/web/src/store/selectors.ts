@@ -40,6 +40,7 @@ import {
 	type SessionState,
 	type SessionStateRecord,
 	type SpecGraphNode,
+	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	type SubagentResourceSummary,
 	sameModel,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
@@ -55,6 +56,7 @@ import {
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
+import { lastRoundTurn } from "../chat/roundCloser";
 import {
 	chatDisplayName,
 	compactAge,
@@ -263,6 +265,20 @@ export function selectInstalledWebHalves(
 
 export function selectSupportsMcp(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= MCP_PROTOCOL_VERSION;
+}
+
+export function selectSupportsAgentInvocation(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_USER_RUN_PROTOCOL_VERSION
+	);
+}
+
+export function selectSubagentsEnabledFor(
+	state: ActiveWorkspaceState & { subagentsEnabled: boolean },
+	workspaceId: string,
+): boolean {
+	const override = selectWorkspaceById(state, workspaceId)?.subagentsOverride;
+	return override === undefined ? state.subagentsEnabled : override === "on";
 }
 
 export function selectSupportsServerFallbackRepair(state: ProtocolState): boolean {
@@ -1683,7 +1699,7 @@ export function selectCompactionBlocker(
 ): "missing" | "compacting" | "working" | null {
 	const runtime = state.sessions[sessionId];
 	if (!runtime) return "missing";
-	const last = runtime.turns.at(-1);
+	const last = lastRoundTurn(runtime.turns);
 	if (last?.kind === "compaction" && last.status === "running") return "compacting";
 	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
 		return "working";

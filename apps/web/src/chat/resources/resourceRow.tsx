@@ -460,7 +460,14 @@ export function ResourceRow({
 	const activity = resourceActivity(resource);
 	const elapsed = elapsedLabel(t, resource, now);
 	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
-	const rowLabel = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
+	const byYou = resource.kind === "subagent" && resource.summary.startedBy === "user";
+	const rowLabel = accessibleName(
+		t,
+		byYou ? t("resources.row.byYouName", { name }) : name,
+		activity,
+		stateLabel(t, state, resource.kind),
+		elapsed,
+	);
 	const label = shownPill ? `${rowLabel}, ${pillLabel(t, shownPill, resource.kind)}` : rowLabel;
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
 	const option = role === "treeitem";
@@ -509,6 +516,15 @@ export function ResourceRow({
 				>
 					{cardError ?? activity}
 				</span>
+				{byYou ? (
+					<span
+						aria-hidden
+						data-testid="resource-by-you"
+						className="shrink-0 rounded-full border border-border-default px-4 text-text-subtle tr-text-metadata"
+					>
+						{t("resources.row.byYou")}
+					</span>
+				) : null}
 				{shownPill ? <PillBadge pill={shownPill} /> : null}
 			</span>
 			<span

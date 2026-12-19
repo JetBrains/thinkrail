@@ -27,7 +27,7 @@ subagent reads the same in the chat as in the roster's history.
 ## Boundary
 
 - **Owns:** props-driven `ResourcesCard`, `ResourcesRoster`, `ResourceDetailHeader`,
-  `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
+  `CommandLogView`, `ResultRow` and `SubagentRunLine`, exported through `index.ts`, plus the private row/state vocabulary
   they share, the pure delegation tree (`delegationTree.ts`: nesting, order, visible rows, node choices,
   tree keys, ancestors) with its private twisty (`TreeTwisty.tsx`) and subtree Stop label
   (`treeLabels.ts`), the private MCP rows and detail header (`mcpRow.tsx`), the roster's private MCP bar and
@@ -44,7 +44,7 @@ subagent reads the same in the chat as in the roster's history.
   `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
   `NodeChoices`, `rosterNodeDefaults`, `pruneNodeChoices`, `resourceAncestors`,
   `ResourceDetailHeader`, `ResourceDetailSubject`, `ResourceLineage`,
-  `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
+  `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `SubagentRunLine`, `ResourceTarget`,
   `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
   `ResourcePreviewDetail`, `ResourcePreviewCall`.
 - **Allowed external deps:** contracts, React, Remix icons, shared UI primitives and theme utilities,
@@ -354,7 +354,8 @@ pulled) for the transcript: chevron · kind glyph with status dot · an optional
 received" / "Agent replies after your next message") · `Background` / `Subagent` · name · state · run time (the same coarse
 `formatElapsed` a finished roster row shows) · exit badge (commands) · optional parent-supplied `metaLead`
 node (the subagent's model label) and `meta` text ·
-a one-line teaser · an optional open action ("Open log" / "Transcript", an `InlineButton`). The command teaser is the
+a one-line teaser · optional parent `actions` (a user run's Hand to chat) · an optional open action ("Open
+log" / "Transcript", an `InlineButton`). The command teaser is the
 excerpt's last non-empty line with ANSI CSI sequences removed; a subagent teaser comes from the parent,
 which owns the report text. The teaser hides while expanded, gives way first at narrow widths, and keeps
 the code face for command output. The row is **controlled**: `expanded`, `onToggle` and `toggleRef` come
@@ -362,6 +363,14 @@ from the parent's transcript fold state, and without `onToggle` there is nothing
 carries `data-chat-item-toggle`, the marker the transcript's keyboard model clicks to expand a row. It never
 claims current authority — whether the open action exists is the parent's call from its own snapshot.
 Its status-dot ring is drawn against the transcript canvas, not the elevated card surface.
+
+**Run line.** `SubagentRunLine` is the result row's head for a run still in the transcript: the kind glyph
+with its status dot, the state in glyph + colour + word and the elapsed time (live: since creation; settled:
+`durationMs`), from a `SubagentResourceSummary` or, before the snapshot holds the run, Queued. The parent's
+user-run card ([[submodule-web-chat]] `userAgentRun`) draws it on the user bubble.
+
+**By you.** A subagent the user started (`startedBy: "user"`, v152) shows a subtle `by you` chip after its
+activity, in the card and the roster, and its accessible name reads `<role> (started by you)`.
 
 Command output is plain monospaced text, not an interactive terminal or interpreted markup; the one
 exception is a local URL (`http(s)://` `localhost` · `127.0.0.1` · `0.0.0.0` · `[::]` · `[::1]` with a

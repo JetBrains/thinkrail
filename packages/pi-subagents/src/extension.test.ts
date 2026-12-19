@@ -1173,7 +1173,12 @@ test("retained completion waits behind a closed gate, then repeated flush accept
 		isEnabled: () => enabled,
 		isAgentEnabled: () => roleEnabled,
 	});
-	expect(Object.keys(owner).sort()).toEqual(["dispose", "extension", "flushCompletions"]);
+	expect(Object.keys(owner).sort()).toEqual([
+		"dispose",
+		"extension",
+		"flushCompletions",
+		"startForUser",
+	]);
 	const session = await makeSession(undefined, service, owner.extension);
 	let starts = 0;
 	session.subscribe((event) => {

@@ -1905,7 +1905,7 @@ export async function withSessionResources<T>(
 	workspaceId: string,
 	sessionId: string,
 	cwd: string,
-	operation: (commands: BackgroundCommands) => T | Promise<T>,
+	operation: (commands: BackgroundCommands, subagents: Subagents) => T | Promise<T>,
 ): Promise<T> {
 	if (!sessions.has(sessionId) && !hasDeletionTombstone(sessionId)) {
 		try {
@@ -1921,7 +1921,7 @@ export async function withSessionResources<T>(
 		entry.session.sessionManager.getCwd() !== cwd
 	)
 		throw new CodedError("RESOURCE_UNAVAILABLE", "Session resources unavailable");
-	return operation(entry.commands);
+	return operation(entry.commands, entry.subagents);
 }
 
 function summaryOf(sessionId: string, entry: Entry): SessionSummary {

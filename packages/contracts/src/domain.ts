@@ -716,6 +716,15 @@ export type CompletionDelivery = "wake" | "run" | "appended";
 
 export interface SubagentCompletionDetails extends DelegationRunDetails {
 	delivery?: CompletionDelivery;
+	/** v152: the user started this run from the composer; absent = the chat's agent did. */
+	startedBy?: "user";
+}
+
+/** v152: what the chat records when the user starts a subagent from the composer. */
+export interface SubagentUserRunDetails {
+	childSessionId: string;
+	roleName: string;
+	task: string;
 }
 
 export type BackgroundCommandStatus = "running" | "stopping" | "completed" | "error" | "stopped";
@@ -771,6 +780,8 @@ export interface SubagentResourceSummary {
 	spawnedBy?: string;
 	/** v150: levels below the chat, present from 2; absent = a direct child. */
 	depth?: number;
+	/** v152: the user started it from the composer; absent = an agent did. */
+	startedBy?: "user";
 }
 
 export type ResourceRecord =
@@ -1790,6 +1801,8 @@ export interface SubagentCatalogEntry {
 	maxPerRequest?: number;
 	/** v151: the relations a call may choose; absent = both. */
 	relations?: SubagentRelation[];
+	/** v152: false = only the user can start it (`@name`); absent = the chat's agent may too. */
+	modelInvocable?: boolean;
 }
 
 export interface AppConfig extends ThemePreference {

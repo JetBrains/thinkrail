@@ -20,8 +20,10 @@ workspace and passes its worktree and `admissionContextFor(...).piResourceTruste
 `listSubagentCatalog`, so without a workspace or pi-resource trust only built-in and personal definitions
 are read. Each read rediscovers files; there is no catalog state or push. `subagent.setEnabled` delegates
 to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host injects
-`getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. Wire shape and
-gate: [[module-contracts]].
+`getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. `subagent.start`
+(v152) validates the chat's ids like the resource controls, requires a non-empty agent name and a string
+task, and delegates to agent's `startUserSubagent` with the workspace's worktree; it is one of the
+`CHAT_RESOURCE_DOORS`. Wire shape and gate: [[module-contracts]].
 
 ## Chat attachments
 
@@ -985,8 +987,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the pending record visible with Retry. While a delete runs (`CHAT_DELETING`) or after one that did not
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
-  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops — they attach a persisted
-  parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops and
+  `subagent.start` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,

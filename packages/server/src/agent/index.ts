@@ -169,6 +169,7 @@ export {
 	type TitleToolHost,
 } from "./titleTool";
 export * from "./toolResponses";
+export { startUserSubagent } from "./userSubagent";
 export * from "./webUiContext";
 export {
 	START_WORKSPACE_TOOL_NAME,

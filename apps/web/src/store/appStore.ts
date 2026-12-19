@@ -83,6 +83,7 @@ import {
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
 	isSubagentTreeTurnsMax,
+	isSubagentUserRunMessage,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
 	isWorktreeDirectory,
@@ -91,6 +92,7 @@ import {
 	normalizeThemePreference,
 	type PullRequestFilter,
 	readToolResponseMessage,
+	type SubagentUserRunDetails,
 	sameModel,
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
@@ -968,6 +970,15 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					],
 				};
 			}
+			if (isSubagentUserRunMessage(event.message)) {
+				const turns = withUserAgentRun(rt.turns, {
+					kind: "userAgentRun",
+					id: randomUuid(),
+					details: event.message.details,
+					timestamp: event.message.timestamp,
+				});
+				return turns === rt.turns ? rt : { ...rt, turns };
+			}
 			if (isTodoReviewFixMessage(event.message)) {
 				return {
 					...rt,
@@ -1721,6 +1732,7 @@ interface AppState {
 	) => boolean;
 	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => void;
 	appendErrorTurn: (sessionId: string, text: string) => void;
+	addUserAgentRun: (sessionId: string, details: SubagentUserRunDetails) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -2751,6 +2763,27 @@ function renameChat(s: AppState, sessionId: string, title: string): Partial<AppS
 		break;
 	}
 	return found ? patch : null;
+}
+
+type UserAgentRunTurn = Extract<ChatTurn, { kind: "userAgentRun" }>;
+
+function withUserAgentRun(turns: ChatTurn[], turn: UserAgentRunTurn): ChatTurn[] {
+	const at = turns.findIndex(
+		(candidate) =>
+			candidate.kind === "userAgentRun" &&
+			candidate.details.childSessionId === turn.details.childSessionId,
+	);
+	if (at < 0) return [...turns, turn];
+	const held = turns[at];
+	if (turn.pending || held?.kind !== "userAgentRun" || !held.pending) return turns;
+	return turns.map((candidate, index) => (index === at ? { ...turn, id: held.id } : candidate));
+}
+
+function keepPendingUserRuns(previous: readonly ChatTurn[], hydrated: ChatTurn[]): ChatTurn[] {
+	let turns = hydrated;
+	for (const turn of previous)
+		if (turn.kind === "userAgentRun" && turn.pending) turns = withUserAgentRun(turns, turn);
+	return turns;
 }
 
 function withRuntime(
@@ -5076,7 +5109,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
-			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
+			const turns = keepPendingUserRuns(
+				current.turns,
+				reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming),
+			);
 			const runtime: SessionRuntime = {
 				...preserved,
 				turns,
@@ -5141,6 +5177,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...rt,
 				turns: [...rt.turns, { kind: "error", id: randomUuid(), text }],
 			})),
+		),
+	addUserAgentRun: (sessionId, details) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => {
+				const turns = withUserAgentRun(rt.turns, {
+					kind: "userAgentRun",
+					id: randomUuid(),
+					details,
+					timestamp: Date.now(),
+					pending: true,
+				});
+				return turns === rt.turns ? rt : { ...rt, turns };
+			}),
 		),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
 		set((s) =>

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { footerFit, isComposerCollapsed, islandNeedsOwnRow } from "./Composer";
+import { footerFit, isComposerCollapsed, islandNeedsOwnRow, mentionMenu } from "./Composer";
 import { FOOTER_LINE, ISLAND, PICKER_BUBBLE, PICKER_BUBBLE_WIDTH } from "./composerGeometry";
 
 const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true };
@@ -60,4 +60,45 @@ test("each island's model bubble matches the island's height and Send squares it
 		expect(px(island.model, "size-")).toBe(String(island.modelSize));
 		expect(px(island.send, "w-")).toBe(px(island.editor, "h-"));
 	}
+});
+
+test("an @ at the start of the draft lists matching agents above the files; elsewhere it stays a file mention", () => {
+	const agents = {
+		enabled: true,
+		agents: [
+			{ name: "reviewer", description: "Review" },
+			{ name: "scout", description: "Recon" },
+		],
+	};
+	const files = [
+		{ path: "reviewer", name: "reviewer", kind: "file" as const },
+		{ path: "src", name: "src", kind: "dir" as const },
+	];
+	const atStart = mentionMenu({ query: "rev", atStart: true, agents, files });
+	expect(atStart.items.map((item) => item.kind)).toEqual(["agent", "file", "file"]);
+	expect(atStart.agents.map((choice) => choice.name)).toEqual(["reviewer"]);
+	expect(atStart.agentsOff).toBe(false);
+	const later = mentionMenu({ query: "rev", atStart: false, agents, files });
+	expect(later.items.map((item) => item.kind)).toEqual(["file", "file"]);
+	expect(later.agents).toEqual([]);
+	const path = mentionMenu({ query: "./rev", atStart: true, agents, files });
+	expect(path.items.map((item) => item.kind)).toEqual(["file", "file"]);
+	const none = mentionMenu({ query: "zzz", atStart: true, agents, files: [] });
+	expect(none).toEqual({ agents: [], agentsOff: false, items: [] });
+	expect(mentionMenu({ query: null, atStart: true, agents, files }).items).toEqual([]);
+});
+
+test("with subagents off a matching @ shows only the inert row, and an older host shows files only", () => {
+	const off = { enabled: false, agents: [{ name: "reviewer", description: "Review" }] };
+	const readme = { path: "readme.md", name: "readme.md", kind: "file" as const };
+	const files = [readme];
+	expect(mentionMenu({ query: "re", atStart: true, agents: off, files })).toEqual({
+		agents: [],
+		agentsOff: true,
+		items: [{ kind: "file", candidate: readme }],
+	});
+	expect(mentionMenu({ query: "zz", atStart: true, agents: off, files: [] }).agentsOff).toBe(false);
+	expect(mentionMenu({ query: "re", atStart: true, agents: null, files }).items).toEqual([
+		{ kind: "file", candidate: readme },
+	]);
 });

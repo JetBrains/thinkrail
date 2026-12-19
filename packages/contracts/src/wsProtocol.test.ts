@@ -64,6 +64,7 @@ import {
 	isCustomEndpointId,
 	isModelContextWindow,
 	isSharedModelContextTarget,
+	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
 	isToolResponsePending,
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
@@ -80,6 +81,7 @@ import {
 	normalizeSessionTitle,
 	ONBOARDING_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
+	opensChatRound,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
@@ -116,6 +118,8 @@ import {
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+	SUBAGENT_USER_RUN_CUSTOM_TYPE,
+	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
@@ -1077,4 +1081,46 @@ test("subagent presets are pinned to v151: verify, model tiers, check commands a
 	]);
 	const params: WsMethodMap["project.setCheckCommands"]["params"] = { id: "p", commands: null };
 	expect(params.commands).toBeNull();
+});
+
+test("a user-started subagent is pinned to v152: start method, launch message and the by-you fields", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(152);
+	expect(SUBAGENT_USER_RUN_PROTOCOL_VERSION).toBe(152);
+	expect(WS_METHODS.subagentStart).toBe("subagent.start");
+	const params: WsMethodMap["subagent.start"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		agent: "reviewer",
+		task: "Review the diff",
+	};
+	const result: WsMethodMap["subagent.start"]["result"] = { childSessionId: "c" };
+	expect([params.agent, result.childSessionId]).toEqual(["reviewer", "c"]);
+	const codes: WsErrorCode[] = ["SUBAGENT_REFUSED", "SUBAGENT_NOT_READY"];
+	expect(codes).toHaveLength(2);
+	const launch = {
+		role: "custom",
+		customType: SUBAGENT_USER_RUN_CUSTOM_TYPE,
+		content: "The user started reviewer.",
+		display: true,
+		details: { childSessionId: "c", roleName: "reviewer", task: "Review the diff" },
+		timestamp: 1,
+	};
+	expect(isSubagentUserRunMessage(launch)).toBe(true);
+	expect(isSubagentUserRunMessage({ ...launch, details: { childSessionId: "c" } })).toBe(false);
+	expect(opensChatRound(launch)).toBe(false);
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "Review the diff",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		startedBy: "user",
+	};
+	const userOnly: SubagentCatalogEntry = {
+		name: "auditor",
+		description: "Only the user starts it.",
+		source: "personal",
+		modelInvocable: false,
+	};
+	expect([summary.startedBy, userOnly.modelInvocable]).toEqual(["user", false]);
 });

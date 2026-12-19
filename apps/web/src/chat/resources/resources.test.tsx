@@ -435,6 +435,18 @@ test("the roster renders a tree of one-line items whose accessible names carry t
 	expect(html).not.toContain("<b>");
 });
 
+test("a run the user started carries a by-you chip, also in its accessible name, in the roster and the card", () => {
+	const mine = { ...child, childSessionId: "mine", startedBy: "user" as const };
+	const roster = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} subagents={[mine, child]} />,
+	);
+	expect(rowHtml(roster, "mine")).toContain('data-testid="resource-by-you"');
+	expect(rowHtml(roster, "mine")).toContain("scout (started by you): ");
+	expect(rowHtml(roster, child.childSessionId)).not.toContain("resource-by-you");
+	const card = renderCard({ subagents: [mine] });
+	expect(rowHtml(card, "mine")).toContain(">by you<");
+});
+
 test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {
 	const chip = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) => {
 		const html = renderRoster(

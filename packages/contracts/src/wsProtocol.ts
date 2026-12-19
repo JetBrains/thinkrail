@@ -91,6 +91,7 @@ import type {
 	SubagentCeilingPatch,
 	SubagentCompletionDetails,
 	SubagentOverride,
+	SubagentUserRunDetails,
 	SurveyInvitationResponse,
 	SurveySubmitParams,
 	Template,
@@ -174,7 +175,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 151;
+export const PROTOCOL_VERSION = 152;
+export const SUBAGENT_USER_RUN_PROTOCOL_VERSION = 152;
 export const SUBAGENT_PRESETS_PROTOCOL_VERSION = 151;
 export const SUBAGENT_NESTING_PROTOCOL_VERSION = 150;
 export const SUBAGENT_CAPABILITIES_PROTOCOL_VERSION = 149;
@@ -624,6 +626,7 @@ export const WS_METHODS = {
 	backgroundCommandStop: "backgroundCommand.stop",
 	subagentStop: "subagent.stop",
 	subagentStopAll: "subagent.stopAll",
+	subagentStart: "subagent.start",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
 	modelDefault: "model.default",
@@ -791,6 +794,25 @@ export function isSubagentCompletionMessage(
 	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
 	if (m.role !== "custom" || m.customType !== SUBAGENT_COMPLETION_CUSTOM_TYPE) return false;
 	return isDelegationRunDetails(m.details);
+}
+
+export const SUBAGENT_USER_RUN_CUSTOM_TYPE = "subagent-user-run";
+
+export interface SubagentUserRunMessage extends WireCustomMessage<SubagentUserRunDetails> {
+	customType: typeof SUBAGENT_USER_RUN_CUSTOM_TYPE;
+	details: SubagentUserRunDetails;
+}
+
+export function isSubagentUserRunMessage(message: unknown): message is SubagentUserRunMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== SUBAGENT_USER_RUN_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<SubagentUserRunDetails> | undefined;
+	return (
+		typeof details?.childSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.task === "string"
+	);
 }
 
 export const TODO_REVIEW_FIX_CUSTOM_TYPE = "todo-review-fix";
@@ -1539,6 +1561,10 @@ export interface WsMethodMap {
 		params: { workspaceId: string; parentSessionId: string };
 		result: Ack & { targeted: number };
 	};
+	"subagent.start": {
+		params: { workspaceId: string; sessionId: string; agent: string; task: string };
+		result: { childSessionId: string };
+	};
 	"subagent.setEnabled": {
 		params: { name: string; enabled: boolean };
 		result: Ack;
@@ -1806,6 +1832,8 @@ export type WsErrorCode =
 	| "PROJECT_CLONE_FAILED"
 	| "PROJECT_CLONE_CLEANUP_FAILED"
 	| "SUBAGENT_TRANSCRIPT_NOT_FOUND"
+	| "SUBAGENT_REFUSED"
+	| "SUBAGENT_NOT_READY"
 	| "RESOURCE_UNAVAILABLE"
 	| "STALE_VIEW"
 	| "SCOPE_IMMUTABLE"

@@ -315,7 +315,21 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   always (its transcript needs only ids); a command it does not hold has no action. A row whose
   details carry a `delivery` marker leads with whether the agent received it ("Agent received") or will
   react with the user's next message (`appended`). The rows never infer current resource authority.
-  Never folded into activity groups.
+  A run the user started (`startedBy: "user"`) adds **Hand to chat**, which puts "Act on the <agent> report
+  above: " into the composer at its caret (`ChatActions.prefillComposer`). Never folded into activity groups.
+- `userAgentRun` — a `subagent-user-run` custom message: the user started an agent from the composer
+  (*Composer & chrome*, design A). It renders in the **user lane** as `UserAgentRun.tsx`'s card — "You →
+  @agent", the task, and a compact AgentCard body: the run line (resources' `SubagentRunLine`: state glyph and
+  word, elapsed) with the run's model, **Open transcript** and, while live, **Stop** — fed by the chat's
+  resource snapshot through `UserAgentRunsContext` (`ChatView` provides it; a copy without the provider, such
+  as a fork's transcript, shows only the header, task and Open transcript). The turn appears
+  **optimistically** from the `subagent.start` result (`store.addUserAgentRun`, `pending`), because pi holds a
+  streaming chat's custom message until its turn ends; the host's message replaces it in place, keeping its
+  id, and a second one for the same `childSessionId` is dropped. It is an **aside** for rounds: it neither
+  opens nor ends a round (`opensRound` false; a divider's next-round lookup skips it), so a run launched
+  mid-round leaves that round whole, and one launched when idle sits after the last divider. Whatever reads
+  "the chat's trailing turn" — the composer's live phase, the compaction blocker — reads the last turn that
+  is not an aside (`roundCloser`'s `lastRoundTurn`).
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
   delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn). Rendered as
   a compact `ReviewFixCard` (`turns.tsx`, `data-testid="review-fix-card"`) — a one-line summary
@@ -852,7 +866,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `toolInteraction.ts` binds it per call, so the SDK's `mayClaimFocus()` stays argument-free; and
   `landingChord`, the resolved `region.next` label the shell
   passes `ChatView`. Plus `openSubagentTranscript(childSessionId)` — the subagent
-  cards' transcript link (no provider → the cards hide the action).
+  cards' transcript link (no provider → the cards hide the action) — and the optional
+  `prefillComposer(text)`, a user run's result row's Hand to chat (absent → no action).
   Plus `openWorkspace({ workspaceId, projectId, sessionId? }, gone?)` (`openWorkspace.ts`), the one way
   a card opens another workspace's chat: the `start_workspace` card, Continue in workspace's Open and
   follow, and the handoff's source. A workspace the store holds is activated under its own project while
@@ -954,7 +969,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `custom` messages: a tool response (`readToolResponseMessage`: `tool-response`, or the retired
   `ask-user-answers`) indexes into `toolResponses` (never a turn — the interactive tool's card is its
   rendering); `subagent-completion` **becomes its own `subagentCompletion` turn** (the result
-  row is transcript-positioned, so it maps its message index too); `todo-review-fix` **becomes its own
+  row is transcript-positioned, so it maps its message index too); `subagent-user-run` its own
+  `userAgentRun` turn (same positioning); `todo-review-fix` **becomes its own
   `reviewFix` turn** (same positioning); unknown customTypes are ignored. No
   store/transport/highlighter.
 - **Composer focus on arrival** (`composerFocusRequest`, see `store/SPEC.md`): `ChatView` subscribes to
@@ -1324,6 +1340,21 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
+- **`@agent` in the composer** (design A, v152; `agentInvocation.ts` pure, `useAgentInvocation.ts` the
+  integration seam). An `@` that **starts the draft** (offset 0) lists the workspace's enabled agents
+  (`subagent.list`, re-read when such a draft begins; per-name disabled ones left out) in an **Agents** section
+  above **Files** — a prefix match, an exact name first; anywhere else, or as `@./…`, `@` stays a file mention
+  (a file picked at offset 0 whose name is an agent's is inserted as `@./name`). A pick inserts `@reviewer `,
+  tinted like a slash command; Enter, Mod+Enter and the button — which reads **Start reviewer** and drops the
+  steer/queue menu — call `subagent.start` instead of sending, also while the chat streams. An exact known
+  name at offset 0 wins over a same-named file; `/agent <name> <task>` is routed the same way and the
+  `agent` extension command is hidden from the slash menu (`mergeNativeChatCommands`' `routesAgentCommand`;
+  `agent` is a native name, so no template takes it). Edge states: subagents off for the workspace → an inert
+  row with a **Settings** link (Settings › Subagents) instead of agents; no match → files only; an empty task
+  disables Start; attachments → the error chip, nothing sent; a refusal → the chip with the host's text, draft
+  kept; an unknown `@name` → an ordinary prompt. While the start is pending the composer refuses another
+  submit (no upload hold, so no "Uploading" chip). The accepted result arms the transcript's follow
+  (`armImmediateTurn`) and adds the optimistic `userAgentRun` turn.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
@@ -2620,6 +2651,7 @@ Unknown custom messages retain their existing behavior.
   its `requestContinuation`), plus the hooks and dialogs
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
+  **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
   **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
   Resources card's state and placement), **`useLiveActivity.ts`** (the
   island's live status and outcome flash), **`McpServerDetail.tsx`** /
@@ -2699,7 +2731,8 @@ ahead of it, so live and reloaded rows agree. A successful overflow `compaction_
 indexed by `toolCallId` in `toolResults`; tool-response custom messages index into `toolResponses`
 (never the turn list — the interactive tool's card is their rendering); `subagent-completion` custom messages
 append a `subagentCompletion` turn with the message `timestamp` (the shared contracts guard narrows both,
-on the live and read paths). The view re-derives rows each render
+on the live and read paths); `subagent-user-run` replaces its optimistic `userAgentRun` turn in place or
+appends one, and `reconcileSession` keeps an optimistic one the transcript does not hold yet. The view re-derives rows each render
 (`deriveRows` is pure; `ChatTranscript` memoizes it, then reuses unchanged row objects via `stabilizeRows`
 kept in state) — stable row/step ids keep fold state across snapshots.
 

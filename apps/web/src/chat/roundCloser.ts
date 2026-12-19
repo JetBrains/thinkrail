@@ -11,6 +11,14 @@ function isUnansweredResult(turn: ChatTurn | undefined): boolean {
 		: turn.details.abortReason === "user";
 }
 
+export function isAsideTurn(turn: ChatTurn): boolean {
+	return turn.kind === "userAgentRun";
+}
+
+export function lastRoundTurn(turns: readonly ChatTurn[]): ChatTurn | undefined {
+	return turns.findLast((turn) => !isAsideTurn(turn));
+}
+
 export function insertRoundCloser(turns: readonly ChatTurn[], closer: ChatTurn): ChatTurn[] {
 	let at = turns.length;
 	while (at > 0 && isUnansweredResult(turns[at - 1])) at--;

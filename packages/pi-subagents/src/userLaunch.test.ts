@@ -1,0 +1,446 @@
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import {
+	createFauxCore,
+	type FauxResponseFactory,
+	fauxAssistantMessage,
+	fauxText,
+	fauxThinking,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
+import {
+	type AgentSession,
+	createAgentSession,
+	DefaultResourceLoader,
+	type ExtensionFactory,
+	getAgentDir,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { createDelegationService, type DelegationService, type RunOutcome } from "pi-delegation";
+import {
+	type Ceiling,
+	createSubagents,
+	createSubagentsExtension,
+	SUBAGENT_COMPLETION_MESSAGE,
+	SUBAGENT_USER_RUN_MESSAGE,
+	SubagentStartError,
+	type Subagents,
+	USER_RUN_CREATED_BY,
+} from "../index";
+
+function fauxCore(provider: string, id: string) {
+	return createFauxCore({
+		provider,
+		api: provider,
+		models: [
+			{
+				id,
+				name: id,
+				reasoning: false,
+				input: ["text"],
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				contextWindow: 100_000,
+				maxTokens: 4096,
+			},
+		],
+		tokensPerSecond: 4000,
+	});
+}
+
+const parentFaux = fauxCore("userp", "claude-userp");
+const childFaux = fauxCore("userc", "userc");
+
+const tmpDirs: string[] = [];
+function tmpDir(prefix: string): string {
+	const dir = mkdtempSync(join(tmpdir(), prefix));
+	tmpDirs.push(dir);
+	return dir;
+}
+
+let priorAgentDir: string | undefined;
+let priorOffline: string | undefined;
+let runtime: ModelRuntime;
+let cwd: string;
+let service: DelegationService;
+let ceiling: Ceiling;
+const liveParents = new Map<string, AgentSession>();
+const sessions: AgentSession[] = [];
+const owners: Subagents[] = [];
+const outcomes = new Map<string, RunOutcome>();
+
+const DEFAULT_CEILING: Ceiling = { access: "edit", depth: 1, backgroundCommands: false };
+
+beforeAll(async () => {
+	priorAgentDir = process.env.PI_CODING_AGENT_DIR;
+	const agentDir = tmpDir("pi-subagents-user-agentdir-");
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	priorOffline = process.env.PI_OFFLINE;
+	process.env.PI_OFFLINE = "1";
+	mkdirSync(join(agentDir, "agents"), { recursive: true });
+	const define = (name: string, keys: string) =>
+		writeFileSync(
+			join(agentDir, "agents", `${name}.md`),
+			`---\nname: ${name}\ndescription: The ${name} agent\nmodel: userc\ntools: ls\n${keys}---\n\nDo the ${name} work.\n`,
+		);
+	define("helper", "access: edit\nmax_turns: 30\n");
+	define("auditor", "access: read-only\nmodel_invocable: false\n");
+	define("forker", "access: read-only\nrelation: auto\n");
+	runtime = await ModelRuntime.create({
+		credentials: new InMemoryCredentialStore(),
+		modelsPath: null,
+		allowModelNetwork: false,
+	});
+	for (const core of [parentFaux, childFaux])
+		runtime.registerProvider(core.provider, {
+			api: core.api,
+			baseUrl: "http://faux.local",
+			apiKey: "faux",
+			streamSimple: core.streamSimple,
+			models: core.models,
+		});
+	cwd = tmpDir("pi-subagents-user-cwd-");
+	service = createDelegationService({
+		resolveParent: (id) => {
+			const live = liveParents.get(id);
+			return live ? { cwd, model: live.model, thinkingLevel: live.thinkingLevel } : undefined;
+		},
+		delegationRoot: tmpDir("pi-subagents-user-root-"),
+		scope: "ws-user",
+		modelRuntime: runtime,
+	});
+	service.onLifecycle((event) => {
+		if (event.type === "run-terminal") outcomes.set(event.sessionId, event.outcome);
+	});
+});
+
+beforeEach(() => {
+	ceiling = DEFAULT_CEILING;
+	outcomes.clear();
+	for (const core of [parentFaux, childFaux]) core.setResponses([]);
+});
+
+afterAll(async () => {
+	for (const owner of owners) owner.dispose();
+	for (const session of sessions) {
+		await service.disposeChildrenOf(session.sessionId);
+		session.dispose();
+	}
+	if (priorAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+	else process.env.PI_CODING_AGENT_DIR = priorAgentDir;
+	if (priorOffline === undefined) delete process.env.PI_OFFLINE;
+	else process.env.PI_OFFLINE = priorOffline;
+	for (const dir of tmpDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+async function chatSession(extension: ExtensionFactory): Promise<AgentSession> {
+	const settingsManager = SettingsManager.inMemory({});
+	const resourceLoader = new DefaultResourceLoader({
+		cwd,
+		agentDir: getAgentDir(),
+		settingsManager,
+		extensionFactories: [extension],
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+	});
+	await resourceLoader.reload();
+	const model = runtime.getModel("userp", "claude-userp");
+	if (!model) throw new Error("claude-userp not registered");
+	const { session } = await createAgentSession({
+		cwd,
+		modelRuntime: runtime,
+		sessionManager: SessionManager.inMemory(cwd),
+		settingsManager,
+		resourceLoader,
+		model,
+	});
+	liveParents.set(session.sessionId, session);
+	sessions.push(session);
+	await session.bindExtensions({ mode: "print" });
+	return session;
+}
+
+async function ownedChat(): Promise<{ chat: AgentSession; owner: Subagents }> {
+	const owner = createSubagents({ service, ceiling: () => ceiling });
+	owners.push(owner);
+	return { chat: await chatSession(owner.extension), owner };
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (!predicate()) {
+		if (Date.now() > deadline) throw new Error("timed out");
+		await Bun.sleep(5);
+	}
+}
+
+function gate() {
+	let open = () => {};
+	const opened = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { open, opened };
+}
+
+function textOf(context: Parameters<FauxResponseFactory>[0]): string {
+	return JSON.stringify(context.messages);
+}
+
+function customMessages(session: AgentSession, customType: string) {
+	return session.messages.flatMap((message) =>
+		message.role === "custom" && message.customType === customType ? [message] : [],
+	);
+}
+
+function child(childSessionId: string) {
+	const found = service.findChild(childSessionId);
+	if (!found) throw new Error(`no child ${childSessionId}`);
+	return found;
+}
+
+test("an idle chat: the run starts with no turn of the chat, clamped to the ceiling, and its report wakes the chat", async () => {
+	ceiling = { access: "read-only", depth: 1, backgroundCommands: false, turns: 5 };
+	const { chat, owner } = await ownedChat();
+	const base = parentFaux.state.callCount;
+	const finish = gate();
+	let chatSawReport = false;
+	childFaux.setResponses([
+		async () => {
+			await finish.opened;
+			return fauxAssistantMessage("HELPER_REPORT");
+		},
+	]);
+	parentFaux.setResponses([
+		(context) => {
+			chatSawReport = textOf(context).includes("HELPER_REPORT");
+			return fauxAssistantMessage("CHAT_ACTED");
+		},
+	]);
+	const { childSessionId } = await owner.startForUser({ agent: "helper", task: "Check the tree." });
+	await waitFor(() => child(childSessionId).snapshot?.status === "running");
+	expect(parentFaux.state.callCount).toBe(base);
+	expect(child(childSessionId).record.info).toMatchObject({
+		createdBy: USER_RUN_CREATED_BY,
+		roleName: "helper",
+		detached: true,
+		profile: { access: "read-only", budget: { turns: 5 }, depth: 1 },
+	});
+	expect(customMessages(chat, SUBAGENT_USER_RUN_MESSAGE)).toMatchObject([
+		{
+			display: true,
+			details: { childSessionId, roleName: "helper", task: "Check the tree." },
+		},
+	]);
+	finish.open();
+	await waitFor(() => customMessages(chat, SUBAGENT_COMPLETION_MESSAGE).length === 1);
+	await waitFor(() => !chat.isStreaming && parentFaux.state.callCount === base + 1);
+	expect(chatSawReport).toBe(true);
+	expect(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)[0]?.details).toMatchObject({
+		childSessionId,
+		startedBy: "user",
+		delivery: "wake",
+	});
+});
+
+test("a working chat: the run starts at once, and its report is held until the chat's turn ends", async () => {
+	const { chat, owner } = await ownedChat();
+	const firstTurn = gate();
+	const requests: string[] = [];
+	let agentStarts = 0;
+	chat.subscribe((event) => {
+		if (event.type === "agent_start") agentStarts++;
+	});
+	childFaux.setResponses([fauxAssistantMessage("HELPER_REPORT")]);
+	parentFaux.setResponses([
+		async (context) => {
+			requests.push(textOf(context));
+			await firstTurn.opened;
+			return fauxAssistantMessage("FIRST_TURN_DONE");
+		},
+		(context) => {
+			requests.push(textOf(context));
+			return fauxAssistantMessage("ACTED_ON_REPORT");
+		},
+	]);
+	const prompt = chat.prompt("Keep working.");
+	await waitFor(() => requests.length === 1);
+	const { childSessionId } = await owner.startForUser({ agent: "helper", task: "Look around." });
+	await waitFor(() => outcomes.get(childSessionId)?.finalText === "HELPER_REPORT");
+	await Bun.sleep(20);
+	expect(requests).toHaveLength(1);
+	expect(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)).toHaveLength(0);
+	firstTurn.open();
+	await prompt;
+	await waitFor(() => !chat.isStreaming);
+	expect(agentStarts).toBe(1);
+	expect(requests[0]).not.toContain("HELPER_REPORT");
+	expect(requests[1]).toContain("HELPER_REPORT");
+	expect(requests[1]).toContain('The user started the \\"helper\\" subagent');
+	expect(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)[0]?.details).toMatchObject({
+		startedBy: "user",
+		delivery: "run",
+	});
+});
+
+test("each user run spends its own ledger, so an exhausted request budget does not refuse it", async () => {
+	ceiling = { ...DEFAULT_CEILING, tree: { turns: 2, turnsMax: 2 } };
+	const { chat, owner } = await ownedChat();
+	parentFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "helper", task: "Spend." })),
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "helper", task: "Again." })),
+		fauxAssistantMessage("CHAT_DONE"),
+	]);
+	childFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("ls", {})),
+		fauxAssistantMessage(fauxToolCall("ls", {})),
+		fauxAssistantMessage("SPENT"),
+	]);
+	await chat.prompt("Delegate.");
+	const results = chat.messages.flatMap((message) =>
+		message.role === "toolResult" ? [JSON.stringify(message.content)] : [],
+	);
+	expect(results[1]).toContain("subagent budget is used up");
+	const modelChild = service.childrenOf(chat.sessionId)[0];
+	childFaux.setResponses([fauxAssistantMessage("FIRST_USER_RUN"), fauxAssistantMessage("SECOND")]);
+	const base = parentFaux.state.callCount;
+	parentFaux.setResponses([fauxAssistantMessage("WOKEN"), fauxAssistantMessage("WOKEN_AGAIN")]);
+	const first = await owner.startForUser({ agent: "helper", task: "Mine." });
+	await waitFor(() => outcomes.has(first.childSessionId));
+	await waitFor(() => !chat.isStreaming && parentFaux.state.callCount === base + 1);
+	const second = await owner.startForUser({ agent: "helper", task: "Mine too." });
+	await waitFor(() => outcomes.has(second.childSessionId));
+	const ledgerOf = (id: string | undefined) =>
+		Reflect.get(Object(id === undefined ? undefined : child(id).record.info.profile), "ledgerId");
+	const ledgers = [modelChild?.sessionId, first.childSessionId, second.childSessionId].map(
+		ledgerOf,
+	);
+	expect(new Set(ledgers).size).toBe(3);
+	expect(outcomes.get(first.childSessionId)?.status).toBe("completed");
+	expect(outcomes.get(second.childSessionId)?.status).toBe("completed");
+});
+
+test("model_invocable: false hides an agent from Agent and refuses it there, while the user may start it", async () => {
+	const { chat, owner } = await ownedChat();
+	let description = "";
+	parentFaux.setResponses([
+		(context) => {
+			description = textOf(context);
+			return fauxAssistantMessage(
+				fauxToolCall("Agent", { subagent_type: "auditor", task: "Audit." }),
+			);
+		},
+		fauxAssistantMessage("CHAT_DONE"),
+	]);
+	await chat.prompt("Audit it.");
+	expect(description).toContain('\\"helper\\" (personal)');
+	expect(description).not.toContain('\\"auditor\\" (personal)');
+	const refusal = chat.messages.findLast((message) => message.role === "toolResult");
+	expect(JSON.stringify(refusal?.content)).toContain(
+		'Refused: \\"auditor\\" can only be started by the user',
+	);
+	expect(service.childrenOf(chat.sessionId)).toHaveLength(0);
+	childFaux.setResponses([fauxAssistantMessage("AUDITED")]);
+	let woke = false;
+	parentFaux.setResponses([
+		() => {
+			woke = true;
+			return fauxAssistantMessage("THANKS");
+		},
+	]);
+	const { childSessionId } = await owner.startForUser({ agent: "auditor", task: "Audit." });
+	await waitFor(() => outcomes.get(childSessionId)?.finalText === "AUDITED");
+	await waitFor(() => woke && !chat.isStreaming);
+	parentFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { resume: childSessionId, task: "Again." })),
+		fauxAssistantMessage("CHAT_DONE"),
+	]);
+	await chat.prompt("Send it back.");
+	const resumed = chat.messages.findLast((message) => message.role === "toolResult");
+	expect(JSON.stringify(resumed?.content)).toContain("can only be started by the user");
+});
+
+test("unknown, disabled and empty requests are refused before any child exists; a closed owner is not ready", async () => {
+	const { chat, owner } = await ownedChat();
+	const refusal = (agent: string, task = "Go.") =>
+		owner.startForUser({ agent, task }).then(
+			() => "started",
+			(error: unknown) =>
+				error instanceof SubagentStartError ? `${error.code}: ${error.message}` : "other",
+		);
+	expect(await refusal("nobody")).toBe('refused: Unknown subagent type "nobody".');
+	expect(await refusal("helper", "  ")).toBe(
+		"refused: Write the task for the subagent after its name.",
+	);
+	expect(service.childrenOf(chat.sessionId)).toHaveLength(0);
+	const closedOwner = createSubagents({ service });
+	closedOwner.dispose();
+	await expect(closedOwner.startForUser({ agent: "helper", task: "Go." })).rejects.toMatchObject({
+		code: "not-ready",
+	});
+});
+
+test("a fork starts at the last settled leaf: no in-flight turn and no signed thinking", async () => {
+	const { chat, owner } = await ownedChat();
+	parentFaux.setResponses([
+		fauxAssistantMessage([
+			{ ...fauxThinking("SIGNED_THOUGHT"), thinkingSignature: "sig-1" },
+			fauxText("FIRST_ANSWER"),
+		]),
+	]);
+	await chat.prompt("FIRST_PROMPT");
+	expect(JSON.stringify(chat.messages)).toContain("SIGNED_THOUGHT");
+	const secondTurn = gate();
+	let forkContext = "";
+	parentFaux.setResponses([
+		async () => {
+			await secondTurn.opened;
+			return fauxAssistantMessage("SECOND_ANSWER");
+		},
+		fauxAssistantMessage("AFTER_REPORT"),
+	]);
+	childFaux.setResponses([
+		(context) => {
+			forkContext = textOf(context);
+			return fauxAssistantMessage("FORK_REPORT");
+		},
+	]);
+	const base = parentFaux.state.callCount;
+	const prompt = chat.prompt("IN_FLIGHT_PROMPT");
+	await waitFor(() => parentFaux.state.callCount === base + 1);
+	const { childSessionId } = await owner.startForUser({ agent: "forker", task: "Weigh in." });
+	await waitFor(() => outcomes.get(childSessionId)?.finalText === "FORK_REPORT");
+	secondTurn.open();
+	await prompt;
+	expect(child(childSessionId).record.info.profile).toMatchObject({ relation: "fork" });
+	expect(forkContext).toContain("FIRST_PROMPT");
+	expect(forkContext).toContain("FIRST_ANSWER");
+	expect(forkContext).toContain("Weigh in.");
+	expect(forkContext).not.toContain("IN_FLIGHT_PROMPT");
+	expect(forkContext).not.toContain("SIGNED_THOUGHT");
+});
+
+test("pure pi: /agent <name> <task> starts the same detached run through the command", async () => {
+	const chat = await chatSession(createSubagentsExtension());
+	const base = parentFaux.state.callCount;
+	childFaux.setResponses([fauxAssistantMessage("PURE_REPORT")]);
+	parentFaux.setResponses([fauxAssistantMessage("PURE_ACK")]);
+	await chat.prompt("/agent helper Do the pure thing.");
+	expect(parentFaux.state.callCount).toBe(base);
+	expect(customMessages(chat, SUBAGENT_USER_RUN_MESSAGE)).toMatchObject([
+		{ details: { roleName: "helper", task: "Do the pure thing." } },
+	]);
+	await waitFor(() => customMessages(chat, SUBAGENT_COMPLETION_MESSAGE).length === 1);
+	await waitFor(() => !chat.isStreaming && parentFaux.state.callCount === base + 1);
+	expect(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)[0]?.details).toMatchObject({
+		startedBy: "user",
+	});
+	expect(JSON.stringify(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)[0]?.content)).toContain(
+		"PURE_REPORT",
+	);
+	await chat.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+});

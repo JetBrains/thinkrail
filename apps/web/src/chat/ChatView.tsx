@@ -102,6 +102,8 @@ import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
+import { type UserAgentRuns, UserAgentRunsContext } from "./UserAgentRun";
+import { useAgentInvocation } from "./useAgentInvocation";
 import { useChatResources } from "./useChatResources";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
@@ -291,7 +293,14 @@ export default function ChatView({
 	);
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
+	const armAgentRun = useCallback(() => transcriptRef.current?.armImmediateTurn(), []);
+	const prefillComposer = useCallback(
+		(text: string) => composerRef.current?.insertAtCaret(text),
+		[],
+	);
 	const resources = useChatResources(workspaceId, sessionId);
+	const agents = useAgentInvocation(workspaceId, sessionId, draft, armAgentRun);
+	const routesAgentCommand = agents.start !== undefined;
 	const resourcesCard = useResourcesCard({
 		workspaceId,
 		sessionId,
@@ -324,6 +333,26 @@ export default function ChatView({
 	const resultOpener = useMemo(
 		() => resultOpenerFor(workspaceId, sessionId, resources.visible ? resources.groups : null),
 		[resources.visible, resources.groups, workspaceId, sessionId],
+	);
+	const { groups: resourceGroups, actions: resourceActions, stopSubagent } = resources;
+	const subagentRuns = useMemo(
+		() =>
+			new Map(
+				[...resourceGroups.subagents, ...resourceGroups.finishedSubagents].map((run) => [
+					run.childSessionId,
+					run,
+				]),
+			),
+		[resourceGroups],
+	);
+	const userAgentRuns = useMemo<UserAgentRuns>(
+		() => ({
+			runOf: (childSessionId) => subagentRuns.get(childSessionId),
+			stopping: (childSessionId) => resourceActions[`subagent:${childSessionId}`]?.pending === true,
+			stop: (childSessionId) => void stopSubagent(childSessionId),
+			now,
+		}),
+		[subagentRuns, resourceActions, stopSubagent, now],
 	);
 
 	const stillRunning =
@@ -445,8 +474,9 @@ export default function ChatView({
 					...templates.map(templateToSlashCommand),
 				],
 				canRenameChat,
+				routesAgentCommand,
 			),
-		[canRenameChat, commands, t, templates],
+		[canRenameChat, commands, t, templates, routesAgentCommand],
 	);
 
 	useEffect(() => {
@@ -905,6 +935,9 @@ export default function ChatView({
 			commands={mergedCommands}
 			templatePending={templatePending}
 			mentionCandidates={mentionCandidates}
+			agents={agents.menu}
+			onStartAgent={agents.start}
+			onOpenAgentSettings={agents.openSettings}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -1073,29 +1106,32 @@ export default function ChatView({
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
-				<ChatTranscript
-					ref={transcriptRef}
-					sessionId={sessionId}
-					workspaceId={workspaceId}
-					onOpenFile={onOpenFile}
-					workspaceRoot={workspaceRoot}
-					focusComposer={focusComposer}
-					waitingQuestion={waitingQuestion}
-					mayClaimFocus={mayClaimFocus}
-					landingChord={landingChord}
-					openSubagentTranscript={openSubagentTranscript}
-					resultOpener={resultOpener}
-					onTryAgain={onTryAgain}
-					historyOpen={historyState.open}
-					latestEdgeCovered={resourcesCard.coversLatest}
-					stillRunning={stillRunning}
-					readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-					openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-					openProviderSettings={openProviderSettings}
-					disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-					findModel={findModel}
-					dockTarget={dockTarget}
-				/>
+				<UserAgentRunsContext.Provider value={agents.start ? userAgentRuns : null}>
+					<ChatTranscript
+						ref={transcriptRef}
+						sessionId={sessionId}
+						workspaceId={workspaceId}
+						onOpenFile={onOpenFile}
+						workspaceRoot={workspaceRoot}
+						focusComposer={focusComposer}
+						waitingQuestion={waitingQuestion}
+						mayClaimFocus={mayClaimFocus}
+						landingChord={landingChord}
+						openSubagentTranscript={openSubagentTranscript}
+						resultOpener={resultOpener}
+						prefillComposer={prefillComposer}
+						onTryAgain={onTryAgain}
+						historyOpen={historyState.open}
+						latestEdgeCovered={resourcesCard.coversLatest}
+						stillRunning={stillRunning}
+						readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+						openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+						openProviderSettings={openProviderSettings}
+						disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+						findModel={findModel}
+						dockTarget={dockTarget}
+					/>
+				</UserAgentRunsContext.Provider>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}

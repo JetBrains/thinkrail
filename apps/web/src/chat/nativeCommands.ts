@@ -1,6 +1,7 @@
 import type { SlashCommandInfo } from "@thinkrail/contracts";
 import { type Translator, t as translate } from "@thinkrail/locales/react";
 import type { SlashCommandItem } from "@/prompt";
+import { AGENT_COMMAND } from "./agentInvocation";
 import { type PreparedChatTitle, prepareChatTitle } from "./chatTitle";
 
 const COMPACT_NAME = "compact";
@@ -55,7 +56,9 @@ export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] =
 
 /** A slash name ThinkRail handles itself, so a template of that name never runs when typed. */
 export function isNativeCommandName(name: string): boolean {
-	return name === COMPACT_NAME || name === NAME_NAME || name === MODEL_NAME;
+	return (
+		name === COMPACT_NAME || name === NAME_NAME || name === MODEL_NAME || name === AGENT_COMMAND
+	);
 }
 
 export function isModelCommand(command: Pick<SlashCommandItem, "name" | "source">): boolean {
@@ -109,9 +112,13 @@ export function mergeNativeChatCommands(
 	t: Translator,
 	commands: readonly SlashCommandInfo[],
 	supportsSessionRename = false,
+	routesAgentCommand = false,
 ): SlashCommandItem[] {
 	const all = nativeChatCommands(t);
 	const native = supportsSessionRename ? all : all.filter((command) => command.name !== NAME_NAME);
-	const reserved = new Set(native.map((command) => command.name));
+	const reserved = new Set([
+		...native.map((command) => command.name),
+		...(routesAgentCommand ? [AGENT_COMMAND] : []),
+	]);
 	return [...native, ...commands.filter((command) => !reserved.has(command.name))];
 }

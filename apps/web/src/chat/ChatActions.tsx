@@ -31,6 +31,7 @@ export interface ChatActions {
 	mayClaimFocus: (toolCallId: string) => boolean;
 	landingChord: string;
 	openSubagentTranscript: (childSessionId: string, roleName?: string) => void;
+	prefillComposer?: ((text: string) => void) | undefined;
 	respondToTool: (toolCallId: string, response: unknown) => Promise<void>;
 	resultOpener: (target: ResultTarget) => (() => void) | undefined;
 	revealChatElement: (element: HTMLElement, options: ChatRevealOptions) => void;

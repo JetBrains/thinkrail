@@ -380,6 +380,11 @@ roster's catalog reads ([[submodule-web-panels]]).
   `clearWorkspaceState` drop it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
   `setCurrentModel` / `setThinkingLevel` / `setChatDraft` / `consumeComposerEdit` / `setChatReadingAnchor` / `clearPendingExtUi`)
   take a `sessionId`.
+  **`addUserAgentRun(sessionId, details)`** adds the optimistic `userAgentRun` turn (`pending: true`) for a
+  started `subagent.start`; the host's `subagent-user-run` `message_end` replaces it in place (same id) or
+  appends one, a second turn for the same `childSessionId` is never added in either order, and
+  `reconcileSession` re-appends a pending one the reconciled transcript does not hold yet (chat SPEC
+  `userAgentRun`).
   **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
   (`session.prompt`/`steer`/`followUp`/`create`) — e.g. `prompt()` throwing "no API key" / a bad model —
   so a failed send lands in the chat instead of being swallowed; it carries no recovery action because Pi
@@ -1088,7 +1093,9 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   and the resource helper `orderMcpResources`; `selectSupportsProjectTrust` (the
   `PROJECT_TRUST_PROTOCOL_VERSION` gate for the trust summary and the pi-level resource grant);
   `selectSupportsServerFallbackRepair` (the `SERVER_FALLBACK_PROTOCOL_VERSION` gate for the chat's
-  rejected-fallbacks repair);
+  rejected-fallbacks repair); `selectSupportsAgentInvocation` (the `SUBAGENT_USER_RUN_PROTOCOL_VERSION`
+  gate for `@agent`) and `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's
+  `subagentsOverride`, else the global `subagentsEnabled`);
   `toast` (the fire-from-anywhere helper),
   `Toast` (type), the prompt-image draft model `newPromptImagesState` + `PromptImagesState` /
   `PromptImage` / `PromptImageError` (`chat`'s `usePromptImages` shares it for dialog-local drafts), web-local frame/workspace-view/attention selectors and atomic actions, resource render-state types

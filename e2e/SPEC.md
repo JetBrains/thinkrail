@@ -253,6 +253,15 @@ all's copy, and a grandchild's tab — its breadcrumb's parts and the scout card
 opening it. Fixture rows are wire data, not execution authority. `subagent-nesting.live` (`@agent`) adds the
 real tree: the scout row under the worker in the Resources tool, and the scout card in the worker's transcript
 opening the scout's tab.
+`agent-invoke.spec.ts` (no agent) proves `@agent` in the composer against the real catalog while answering
+`subagent.start`, `session.resources`, `subagent.stop` and `session.prompt` at the wire seam: an `@` at the
+start lists agents above files and elsewhere stays a file mention, a pick inserts the tinted `@reviewer ` and
+arms **Start reviewer**, Start (and `/agent`) sends `subagent.start` with no prompt and shows the optimistic
+card with its live line and Stop, one card after the host's echo, and Resources' `by you`; then the empty
+task, attachment chip, a refusal's chip, an unknown `@name` as an ordinary prompt and the subagents-off row
+with its Settings link. The answered start is wire data, not execution authority. `agent-invoke.live`
+(`@agent`) runs real `@scout` launches: in an idle chat no chat run starts until the report wakes it, and
+while the chat runs a bash sleep the report stays out of the transcript until that turn ends.
 
 **MCP servers** coverage (`mcp-settings.spec.ts`) runs the server package's stdio fixture through the
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server

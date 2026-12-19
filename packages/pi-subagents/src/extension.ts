@@ -45,6 +45,7 @@ import {
 	describeAllowance,
 	isNodeProfile,
 	type NodeProfile,
+	type ProfileRequest,
 	PURE_PI_CEILING,
 	resolveProfile,
 	resumeRefusal,
@@ -62,9 +63,41 @@ export const SUBAGENT_COMPLETION_MESSAGE = "subagent-completion";
 
 export const SUBAGENT_BUDGET_MESSAGE = "subagent-budget";
 
+export const SUBAGENT_USER_RUN_MESSAGE = "subagent-user-run";
+
+export const USER_RUN_CREATED_BY = "user";
+
 export type CompletionDelivery = "wake" | "run" | "appended";
 
-export type SubagentCompletionDetails = DelegationRunDetails & { delivery?: CompletionDelivery };
+export type SubagentCompletionDetails = DelegationRunDetails & {
+	delivery?: CompletionDelivery;
+	startedBy?: "user";
+};
+
+export interface SubagentUserRunDetails {
+	childSessionId: string;
+	roleName: string;
+	task: string;
+}
+
+export interface UserRunRequest {
+	agent: string;
+	task: string;
+}
+
+export type SubagentStartErrorCode = "refused" | "not-ready";
+
+export class SubagentStartError extends Error {
+	readonly code: SubagentStartErrorCode;
+
+	constructor(code: SubagentStartErrorCode, message: string) {
+		super(message);
+		this.name = "SubagentStartError";
+		this.code = code;
+	}
+}
+
+const NOT_READY = "This chat cannot start a subagent right now; try again once it has loaded.";
 
 const MAX_RESULT_CHARS = 50_000;
 
@@ -97,6 +130,7 @@ export interface SubagentNode {
 export interface Subagents {
 	extension: ExtensionFactory;
 	flushCompletions(options?: { atTurnEnd?: boolean }): void;
+	startForUser(request: UserRunRequest): Promise<{ childSessionId: string }>;
 	dispose(): void;
 }
 
@@ -159,6 +193,14 @@ function agentLine(d: AgentDefinition, derive: DeriveToolsOptions): string {
 
 function agentListLines(definitions: AgentDefinition[], derive: DeriveToolsOptions): string {
 	return definitions.map((d) => agentLine(d, derive)).join("\n");
+}
+
+function userOnlyRefusal(name: string): string {
+	return `Refused: "${name}" can only be started by the user; it is not available to the Agent tool. Do not retry; do the step yourself or ask the user to start it.`;
+}
+
+function userRunText(details: SubagentUserRunDetails): string {
+	return `The user started the "${details.roleName}" subagent (${details.childSessionId}) in the background with this task:\n\n${details.task}\n\nIts report is delivered to you when it finishes; get_subagent_result reads its status before that.`;
 }
 
 function spawnRefusal(name: string, allowance: Allowance): string | undefined {
@@ -231,6 +273,40 @@ interface HeldCompletion {
 	roleName: string;
 	child: ChildHandle;
 	stopped: boolean;
+	startedBy: "user" | undefined;
+}
+
+interface Notice {
+	customType: string;
+	content: string;
+	details: unknown;
+}
+
+type RunUpdate = (result: {
+	content: { type: "text"; text: string }[];
+	details: DelegationRunDetails;
+}) => void;
+
+type SpawnOrigin =
+	| {
+			kind: "tool";
+			toolCallId: string;
+			signal: AbortSignal | undefined;
+			onUpdate: RunUpdate | undefined;
+	  }
+	| { kind: "user"; leaf: string | null };
+
+interface SpawnInput {
+	ctx: ExtensionContext;
+	definition: AgentDefinition;
+	task: string;
+	thoroughness?: Thoroughness | undefined;
+	request: ProfileRequest;
+	model?: string | undefined;
+	ledgerId: string | undefined;
+	allowance: Allowance;
+	background: boolean;
+	origin: SpawnOrigin;
 }
 
 type DeliveryMode = { idle: true } | { idle: false; runContinues: boolean };
@@ -259,10 +335,13 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
-	const notices: LedgerState[] = [];
+	const notices: Notice[] = [];
 	const liveBackground = new Set<Promise<void>>();
 	let ledger: { book: LedgerBook; id: string } | undefined;
 	let ledgerStale = true;
+	let userLauncher:
+		| { launch(request: UserRunRequest): Promise<{ childSessionId: string }> }
+		| undefined;
 
 	function closeLedger(): void {
 		if (ledger && !options.node) ledger.book.close(ledger.id);
@@ -272,6 +351,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	function dispose(): void {
 		closed = true;
 		sender = undefined;
+		userLauncher = undefined;
 		pending.clear();
 		notices.length = 0;
 		closeLedger();
@@ -293,15 +373,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				const notice = notices[0];
 				if (!notice) break;
 				try {
-					sender.send(
-						{
-							customType: SUBAGENT_BUDGET_MESSAGE,
-							content: budgetNotice(notice),
-							display: true,
-							details: notice,
-						},
-						{ triggerTurn: false },
-					);
+					sender.send({ ...notice, display: true }, { triggerTurn: false });
 				} catch {
 					break;
 				}
@@ -318,7 +390,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			for (const [index, completion] of ordered.entries()) {
 				if (closed || !sender) break;
 				const delivery = deliveryOf(mode, batchWakes, index);
-				const { outcome, roleName, child } = completion;
+				const { outcome, roleName, child, startedBy } = completion;
 				pending.delete(completion);
 				try {
 					sender.send(
@@ -326,7 +398,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 							customType: SUBAGENT_COMPLETION_MESSAGE,
 							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}`,
 							display: true,
-							details: { ...outcome.details, delivery } satisfies SubagentCompletionDetails,
+							details: {
+								...outcome.details,
+								delivery,
+								...(startedBy ? { startedBy } : {}),
+							} satisfies SubagentCompletionDetails,
 						},
 						{ triggerTurn: completion === carrier },
 					);
@@ -429,7 +505,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (wake) return { continue: true };
 			return node && (await joinBackground(node.runSignal?.())) ? { continue: true } : undefined;
 		});
-		pi.on("agent_settled", (event) => {
+		pi.on("agent_settled", (event, ctx) => {
+			rememberLeaf(ctx);
 			turnEnd = undefined;
 			owedWake = false;
 			if (event.aborted) for (const completion of pending) completion.stopped = true;
@@ -440,6 +517,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		pi.on("session_tree", () => scheduleFlush());
 		pi.on("session_shutdown", async (event, ctx) => {
 			if (sender === binding) sender = undefined;
+			if (userLauncher === launcher) userLauncher = undefined;
+			liveCtx = undefined;
 			if (!retained || event.reason !== "reload") dispose();
 			erroredRunDetails.clear();
 			const service = fallbackService;
@@ -449,6 +528,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		});
 
 		let latestCtx: ExtensionContext | undefined;
+		let liveCtx: ExtensionContext | undefined;
+		let settledLeaf: string | null = null;
 		let fallbackService: DelegationService | undefined;
 		function serviceFor(ctx: ExtensionContext): DelegationService {
 			if (closed || parentSessionId !== ctx.sessionManager.getSessionId())
@@ -487,18 +568,18 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (ledger && !ledgerStale && ledger.book === book) return ledger.id;
 			closeLedger();
 			ledgerStale = false;
-			ledger = {
-				book,
-				id: book.open(
-					() => ceilingNow().tree ?? {},
-					(state) => {
-						if (closed) return;
-						notices.push(state);
-						flushCompletions();
-					},
-				),
-			};
+			ledger = { book, id: book.open(() => ceilingNow().tree ?? {}, budgetReached) };
 			return ledger.id;
+		}
+
+		function budgetReached(state: LedgerState): void {
+			if (closed) return;
+			notices.push({
+				customType: SUBAGENT_BUDGET_MESSAGE,
+				content: budgetNotice(state),
+				details: state,
+			});
+			flushCompletions();
 		}
 
 		function budgetRefusal(service: DelegationService, ledgerId: string | undefined) {
@@ -530,116 +611,329 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			ledgerBookFor(service).raise(state.id, turns);
 		}
 
+		function launch(
+			child: ChildHandle,
+			roleName: string,
+			task: string,
+			budget: CapabilityProfile["budget"],
+			background: boolean,
+			signal: AbortSignal | undefined,
+			onUpdate: RunUpdate | undefined,
+			startedBy?: "user",
+		): Promise<RunOutcome> {
+			let dequeued = false;
+			let disarmTimeLimit: (() => void) | undefined;
+			const run = child.runQueued(task, {
+				...(budget.turns !== undefined ? { maxTurns: budget.turns } : {}),
+				...(!background && signal !== undefined ? { signal } : {}),
+				onUpdate: (details) => {
+					if (!dequeued) {
+						dequeued = true;
+						if (!isAgentEnabled(roleName))
+							void child.abort(agentDisabled(roleName)).catch(() => {});
+						else if (budget.minutes !== undefined)
+							disarmTimeLimit = armTimeLimit(child, budget.minutes);
+					}
+					onUpdate?.({ content: [{ type: "text", text: details.status }], details });
+				},
+			});
+			const settleTimeLimit = () => disarmTimeLimit?.();
+			void run.then(settleTimeLimit, settleTimeLimit);
+			if (background) {
+				const tracked: Promise<void> = run
+					.then((outcome) => {
+						if (closed) return;
+						pending.add({ outcome, roleName, child, stopped: false, startedBy });
+						flushCompletions();
+					})
+					.catch(() => {})
+					.finally(() => liveBackground.delete(tracked));
+				liveBackground.add(tracked);
+			}
+			return run;
+		}
+
+		async function finish(
+			run: Promise<RunOutcome>,
+			child: ChildHandle,
+			roleName: string,
+			background: boolean,
+			toolCallId: string,
+			verb: string,
+			note?: string,
+		) {
+			const noted = (text: string) => (note === undefined ? text : `${text}\n\nNote: ${note}`);
+			if (background) {
+				const details = child.snapshot?.details;
+				if (details === undefined) {
+					throw new Error("pi-delegation invariant violated: no run snapshot after runQueued");
+				}
+				return {
+					content: [
+						{
+							type: "text" as const,
+							text: noted(`${verb} "${roleName}" in the background: ${child.sessionId}`),
+						},
+					],
+					details,
+				};
+			}
+			const outcome = await run;
+			if (outcome.details.abortReason === agentDisabled(roleName)) {
+				throw new Error(agentDisabled(roleName));
+			}
+			if (outcome.status === "error") {
+				erroredRunDetails.set(toolCallId, outcome.details);
+				throw new Error(
+					`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
+				);
+			}
+			return {
+				content: [{ type: "text" as const, text: noted(boundedText(outcome)) }],
+				details: outcome.details,
+			};
+		}
+
+		function claimRun(
+			service: DelegationService,
+			ledgerId: string | undefined,
+			definition: AgentDefinition | undefined,
+		): () => void {
+			const max = definition?.maxPerRequest;
+			if (!definition || max === undefined || ledgerId === undefined) return () => {};
+			const book = ledgerBookFor(service);
+			if (!book.claimRun(ledgerId, definition.name, max))
+				throw new Error(
+					`Refused: "${definition.name}" may run at most ${max} time${max === 1 ? "" : "s"} per user request, and this request has used ${max === 1 ? "it" : "them all"}. Do not retry; continue without it or do the step yourself.`,
+				);
+			return () => book.releaseRun(ledgerId, definition.name);
+		}
+
+		async function spawnNode(
+			input: SpawnInput,
+		): Promise<{ child: ChildHandle; run: Promise<RunOutcome>; note: string | undefined }> {
+			const { ctx, definition, ledgerId, origin } = input;
+			const service = serviceFor(ctx);
+			const resolved = resolveProfile(
+				scaleBudget(definitionProfile(definition, node?.depth ?? 0), input.thoroughness),
+				input.request,
+				input.allowance,
+				{
+					name: definition.name,
+					...(definition.relations !== undefined ? { relations: definition.relations } : {}),
+				},
+			);
+			if ("refusal" in resolved) throw new Error(resolved.refusal);
+			const exhausted = budgetRefusal(service, ledgerId);
+			if (exhausted) throw new Error(exhausted);
+			const checks =
+				resolved.effective.access === "verify"
+					? Object.freeze([...(options.checks?.(ctx) ?? [])])
+					: undefined;
+			const profile: NodeProfile = Object.freeze({
+				...resolved.effective,
+				depth: (node?.depth ?? 0) + 1,
+				...(ledgerId !== undefined ? { ledgerId } : {}),
+				...(checks !== undefined ? { checks } : {}),
+			});
+			const available = options.availableModels
+				? options.availableModels(ctx)
+				: ctx.modelRegistry.getAvailable();
+			const tierRequest: TierRequest | undefined =
+				definition.modelTier !== undefined || definition.modelVendor !== undefined
+					? {
+							agent: definition.name,
+							...(definition.modelTier !== undefined ? { tier: definition.modelTier } : {}),
+							...(definition.modelVendor !== undefined ? { vendor: definition.modelVendor } : {}),
+							...(ctx.model ? { parent: { provider: ctx.model.provider, id: ctx.model.id } } : {}),
+						}
+					: undefined;
+			let note: string | undefined;
+			const mapping = toSpawnMapping(definition, {
+				cwd: ctx.cwd,
+				availableModels: available,
+				...(input.model !== undefined ? { model: input.model } : {}),
+				profile,
+				...derive,
+				...(checks !== undefined ? { checks } : {}),
+				...(tierRequest
+					? {
+							tierModel: () => {
+								const choice = options.modelTier
+									? options.modelTier(ctx, tierRequest)
+									: pickTierModel(tierRequest, available);
+								note = choice?.note;
+								return choice?.model;
+							},
+						}
+					: {}),
+			});
+			const release = claimRun(service, ledgerId, definition);
+			const parentSessionId = ctx.sessionManager.getSessionId();
+			let child: ChildHandle;
+			try {
+				const history =
+					profile.relation === "fork"
+						? await service.captureHistory({
+								kind: "session",
+								sessionId: parentSessionId,
+								sessionManager: ctx.sessionManager,
+								cut:
+									origin.kind === "tool"
+										? { kind: "before-tool-call", toolCallId: origin.toolCallId }
+										: { kind: "at-entry", entryId: origin.leaf },
+							})
+						: undefined;
+				child = await service.createChild({
+					parent: parentSessionId,
+					visibility: "hidden",
+					...(history ? { origin: { kind: "fork-captured", history } } : {}),
+					info: {
+						createdBy: origin.kind === "tool" ? "tool:Agent" : USER_RUN_CREATED_BY,
+						roleName: definition.name,
+						roleSource: definition.source,
+						...(input.background ? { detached: true } : {}),
+						profile,
+					},
+					session: mapping.session,
+				});
+			} catch (error) {
+				release();
+				throw error;
+			}
+			if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
+
+			const enabled = isEnabled();
+			if (!enabled || !isAgentEnabled(definition.name)) {
+				release();
+				await child.dispose();
+				throw new Error(
+					enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
+				);
+			}
+
+			const run = launch(
+				child,
+				definition.name,
+				withThoroughness(input.task, input.thoroughness),
+				{
+					...(mapping.maxTurns !== undefined ? { turns: mapping.maxTurns } : {}),
+					...(profile.budget.minutes !== undefined ? { minutes: profile.budget.minutes } : {}),
+				},
+				input.background,
+				origin.kind === "tool" ? origin.signal : undefined,
+				origin.kind === "tool" ? origin.onUpdate : undefined,
+				origin.kind === "user" ? "user" : undefined,
+			);
+			return { child, run, note };
+		}
+
+		function rememberLeaf(ctx: ExtensionContext): void {
+			try {
+				settledLeaf = ctx.sessionManager.getLeafId();
+			} catch {}
+		}
+
+		function settledLeafNow(ctx: ExtensionContext): string | null {
+			return ctx.isIdle() ? ctx.sessionManager.getLeafId() : settledLeaf;
+		}
+
+		async function launchForUser(
+			{ agent, task }: UserRunRequest,
+			ctx: ExtensionContext | undefined,
+		): Promise<{ childSessionId: string }> {
+			let service: DelegationService;
+			let leaf: string | null;
+			try {
+				if (!ctx) throw new Error(NOT_READY);
+				service = serviceFor(ctx);
+				leaf = settledLeafNow(ctx);
+			} catch {
+				throw new SubagentStartError("not-ready", NOT_READY);
+			}
+			try {
+				const work = task.trim();
+				if (!work) throw new Error("Write the task for the subagent after its name.");
+				if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
+				if (!isAgentEnabled(agent)) throw new Error(agentDisabled(agent));
+				const definition = discoverFor(ctx).find((d) => d.name === agent);
+				if (!definition) throw new Error(`Unknown subagent type "${agent}".`);
+				const book = ledgerBookFor(service);
+				const ledgerId = book.open(() => ceilingNow().tree ?? {}, budgetReached);
+				const closeLedger = () => book.close(ledgerId);
+				let spawned: Awaited<ReturnType<typeof spawnNode>>;
+				try {
+					spawned = await spawnNode({
+						ctx,
+						definition,
+						task: work,
+						request: {},
+						ledgerId,
+						allowance: rootAllowance(ceilingNow()),
+						background: true,
+						origin: { kind: "user", leaf },
+					});
+				} catch (error) {
+					closeLedger();
+					throw error;
+				}
+				void spawned.run.then(closeLedger, closeLedger);
+				const details: SubagentUserRunDetails = {
+					childSessionId: spawned.child.sessionId,
+					roleName: definition.name,
+					task: work,
+				};
+				notices.push({
+					customType: SUBAGENT_USER_RUN_MESSAGE,
+					content: userRunText(details),
+					details,
+				});
+				flushCompletions();
+				return { childSessionId: spawned.child.sessionId };
+			} catch (error) {
+				if (error instanceof SubagentStartError) throw error;
+				throw new SubagentStartError(
+					"refused",
+					error instanceof Error ? error.message : String(error),
+				);
+			}
+		}
+
+		const launcher = { launch: (request: UserRunRequest) => launchForUser(request, liveCtx) };
+
+		if (!node)
+			pi.registerCommand("agent", {
+				description: "Start a subagent in the background yourself: /agent <name> <task>",
+				handler: async (args, ctx) => {
+					const match = /^(\S+)\s+(\S[\s\S]*)$/.exec(args.trim());
+					if (!match?.[1] || !match[2]) {
+						ctx.ui.notify("Usage: /agent <name> <task>", "warning");
+						return;
+					}
+					try {
+						const { childSessionId } = await launchForUser(
+							{ agent: match[1], task: match[2] },
+							ctx,
+						);
+						ctx.ui.notify(`Started "${match[1]}" in the background: ${childSessionId}`, "info");
+					} catch (error) {
+						ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+					}
+				},
+			});
+
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
 			const advertised = allowanceNow();
-			const definitions = discoverFor(sessionCtx).filter(
+			const discovered = discoverFor(sessionCtx).filter(
 				(d) =>
 					isAgentEnabled(d.name) &&
 					(advertised.agents === "all" || advertised.agents.includes(d.name)),
 			);
+			const definitions = discovered.filter((d) => d.modelInvocable !== false);
+			const userOnly = new Set(
+				discovered.filter((d) => d.modelInvocable === false).map((d) => d.name),
+			);
 			const known = agentListLines(definitions, derive);
-
-			function launch(
-				child: ChildHandle,
-				roleName: string,
-				task: string,
-				budget: CapabilityProfile["budget"],
-				background: boolean,
-				signal: AbortSignal | undefined,
-				onUpdate:
-					| ((result: {
-							content: { type: "text"; text: string }[];
-							details: DelegationRunDetails;
-					  }) => void)
-					| undefined,
-			): Promise<RunOutcome> {
-				let dequeued = false;
-				let disarmTimeLimit: (() => void) | undefined;
-				const run = child.runQueued(task, {
-					...(budget.turns !== undefined ? { maxTurns: budget.turns } : {}),
-					...(!background && signal !== undefined ? { signal } : {}),
-					onUpdate: (details) => {
-						if (!dequeued) {
-							dequeued = true;
-							if (!isAgentEnabled(roleName))
-								void child.abort(agentDisabled(roleName)).catch(() => {});
-							else if (budget.minutes !== undefined)
-								disarmTimeLimit = armTimeLimit(child, budget.minutes);
-						}
-						onUpdate?.({ content: [{ type: "text", text: details.status }], details });
-					},
-				});
-				const settleTimeLimit = () => disarmTimeLimit?.();
-				void run.then(settleTimeLimit, settleTimeLimit);
-				if (background) {
-					const tracked: Promise<void> = run
-						.then((outcome) => {
-							if (closed) return;
-							pending.add({ outcome, roleName, child, stopped: false });
-							flushCompletions();
-						})
-						.catch(() => {})
-						.finally(() => liveBackground.delete(tracked));
-					liveBackground.add(tracked);
-				}
-				return run;
-			}
-
-			async function finish(
-				run: Promise<RunOutcome>,
-				child: ChildHandle,
-				roleName: string,
-				background: boolean,
-				toolCallId: string,
-				verb: string,
-				note?: string,
-			) {
-				const noted = (text: string) => (note === undefined ? text : `${text}\n\nNote: ${note}`);
-				if (background) {
-					const details = child.snapshot?.details;
-					if (details === undefined) {
-						throw new Error("pi-delegation invariant violated: no run snapshot after runQueued");
-					}
-					return {
-						content: [
-							{
-								type: "text" as const,
-								text: noted(`${verb} "${roleName}" in the background: ${child.sessionId}`),
-							},
-						],
-						details,
-					};
-				}
-				const outcome = await run;
-				if (outcome.details.abortReason === agentDisabled(roleName)) {
-					throw new Error(agentDisabled(roleName));
-				}
-				if (outcome.status === "error") {
-					erroredRunDetails.set(toolCallId, outcome.details);
-					throw new Error(
-						`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
-					);
-				}
-				return {
-					content: [{ type: "text" as const, text: noted(boundedText(outcome)) }],
-					details: outcome.details,
-				};
-			}
-
-			function claimRun(
-				service: DelegationService,
-				ledgerId: string | undefined,
-				definition: AgentDefinition | undefined,
-			): () => void {
-				const max = definition?.maxPerRequest;
-				if (!definition || max === undefined || ledgerId === undefined) return () => {};
-				const book = ledgerBookFor(service);
-				if (!book.claimRun(ledgerId, definition.name, max))
-					throw new Error(
-						`Refused: "${definition.name}" may run at most ${max} time${max === 1 ? "" : "s"} per user request, and this request has used ${max === 1 ? "it" : "them all"}. Do not retry; continue without it or do the step yourself.`,
-					);
-				return () => book.releaseRun(ledgerId, definition.name);
-			}
 
 			pi.registerTool({
 				name: "Agent",
@@ -811,6 +1105,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 								`Subagent ${child.sessionId} is a "${roleName}", not "${params.subagent_type}"; leave subagent_type out to resume it.`,
 							);
 						if (!isAgentEnabled(roleName)) throw new Error(agentDisabled(roleName));
+						if (userOnly.has(roleName)) throw new Error(userOnlyRefusal(roleName));
 						const allowance = allowanceNow();
 						const above = resumeRefusal(profile, allowance);
 						if (above) throw new Error(above);
@@ -851,15 +1146,19 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 					const allowance = allowanceNow();
 					const outsideSpawnList = spawnRefusal(subagentType, allowance);
 					if (outsideSpawnList) throw new Error(outsideSpawnList);
+					if (userOnly.has(subagentType)) throw new Error(userOnlyRefusal(subagentType));
 					const definition = definitions.find((d) => d.name === subagentType);
 					if (!definition) {
 						throw new Error(
 							`Unknown subagent type "${subagentType}". Available:\n${agentListLines(definitions, derive)}`,
 						);
 					}
-					const resolved = resolveProfile(
-						scaleBudget(definitionProfile(definition, node?.depth ?? 0), params.thoroughness),
-						{
+					const { child, run, note } = await spawnNode({
+						ctx,
+						definition,
+						task: params.task,
+						thoroughness: params.thoroughness,
+						request: {
 							...(params.relation !== undefined ? { relation: params.relation } : {}),
 							...(params.access !== undefined ? { access: params.access } : {}),
 							...(params.spawn_depth !== undefined ? { spawnDepth: params.spawn_depth } : {}),
@@ -870,115 +1169,13 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							...(params.max_turns !== undefined ? { maxTurns: params.max_turns } : {}),
 							...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
 						},
+						model: params.model,
+						ledgerId,
 						allowance,
-						{
-							name: definition.name,
-							...(definition.relations !== undefined ? { relations: definition.relations } : {}),
-						},
-					);
-					if ("refusal" in resolved) throw new Error(resolved.refusal);
-					const exhausted = budgetRefusal(service, ledgerId);
-					if (exhausted) throw new Error(exhausted);
-					const checks =
-						resolved.effective.access === "verify"
-							? Object.freeze([...(options.checks?.(ctx) ?? [])])
-							: undefined;
-					const profile: NodeProfile = Object.freeze({
-						...resolved.effective,
-						depth: (node?.depth ?? 0) + 1,
-						...(ledgerId !== undefined ? { ledgerId } : {}),
-						...(checks !== undefined ? { checks } : {}),
-					});
-					const available = options.availableModels
-						? options.availableModels(ctx)
-						: ctx.modelRegistry.getAvailable();
-					const tierRequest: TierRequest | undefined =
-						definition.modelTier !== undefined || definition.modelVendor !== undefined
-							? {
-									agent: definition.name,
-									...(definition.modelTier !== undefined ? { tier: definition.modelTier } : {}),
-									...(definition.modelVendor !== undefined
-										? { vendor: definition.modelVendor }
-										: {}),
-									...(ctx.model
-										? { parent: { provider: ctx.model.provider, id: ctx.model.id } }
-										: {}),
-								}
-							: undefined;
-					let tierNote: string | undefined;
-					const mapping = toSpawnMapping(definition, {
-						cwd: ctx.cwd,
-						availableModels: available,
-						...(params.model !== undefined ? { model: params.model } : {}),
-						profile,
-						...derive,
-						...(checks !== undefined ? { checks } : {}),
-						...(tierRequest
-							? {
-									tierModel: () => {
-										const choice = options.modelTier
-											? options.modelTier(ctx, tierRequest)
-											: pickTierModel(tierRequest, available);
-										tierNote = choice?.note;
-										return choice?.model;
-									},
-								}
-							: {}),
-					});
-					const release = claimRun(service, ledgerId, definition);
-					const parentSessionId = ctx.sessionManager.getSessionId();
-					let child: ChildHandle;
-					try {
-						const history =
-							profile.relation === "fork"
-								? await service.captureHistory({
-										kind: "session",
-										sessionId: parentSessionId,
-										sessionManager: ctx.sessionManager,
-										cut: { kind: "before-tool-call", toolCallId },
-									})
-								: undefined;
-						child = await service.createChild({
-							parent: parentSessionId,
-							visibility: "hidden",
-							...(history ? { origin: { kind: "fork-captured", history } } : {}),
-							info: {
-								createdBy: "tool:Agent",
-								roleName: definition.name,
-								roleSource: definition.source,
-								...(background ? { detached: true } : {}),
-								profile,
-							},
-							session: mapping.session,
-						});
-					} catch (error) {
-						release();
-						throw error;
-					}
-					if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
-
-					const enabled = isEnabled();
-					if (!enabled || !isAgentEnabled(definition.name)) {
-						release();
-						await child.dispose();
-						throw new Error(
-							enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
-						);
-					}
-
-					const run = launch(
-						child,
-						definition.name,
-						withThoroughness(params.task, params.thoroughness),
-						{
-							...(mapping.maxTurns !== undefined ? { turns: mapping.maxTurns } : {}),
-							...(profile.budget.minutes !== undefined ? { minutes: profile.budget.minutes } : {}),
-						},
 						background,
-						signal,
-						onUpdate,
-					);
-					return finish(run, child, definition.name, background, toolCallId, "Started", tierNote);
+						origin: { kind: "tool", toolCallId, signal, onUpdate },
+					});
+					return finish(run, child, definition.name, background, toolCallId, "Started", note);
 				},
 			});
 		}
@@ -988,6 +1185,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 				for (const completion of pending) completion.stopped = false;
 				if (!node) ledgerStale = true;
 			}
+			rememberLeaf(ctx);
 			registerAgentTool(ctx);
 		});
 
@@ -998,6 +1196,9 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			parentSessionId ??= sessionId;
 			binding.isIdle = () => sessionCtx.isIdle();
 			if (!closed) sender = binding;
+			liveCtx = sessionCtx;
+			rememberLeaf(sessionCtx);
+			if (!closed && !node) userLauncher = launcher;
 			registerAgentTool(sessionCtx);
 			pi.registerTool({
 				name: "get_subagent_result",
@@ -1063,5 +1264,11 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			flushCompletions();
 		});
 	};
-	return { extension, flushCompletions, dispose };
+	async function startForUser(request: UserRunRequest): Promise<{ childSessionId: string }> {
+		const bound = userLauncher;
+		if (closed || !bound) throw new SubagentStartError("not-ready", NOT_READY);
+		return bound.launch(request);
+	}
+
+	return { extension, flushCompletions, startForUser, dispose };
 }

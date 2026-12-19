@@ -64,6 +64,7 @@ import { ToolCard } from "./ToolCard";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { getToolChrome, getToolSummary, getToolWidth, useToolRegistry } from "./toolRegistry";
 import type { CompactionState } from "./types";
+import { UserAgentRunTurn } from "./UserAgentRun";
 
 function ChatTurnViewImpl({
 	row,
@@ -159,6 +160,8 @@ function ChatTurnViewImpl({
 			return <BackgroundCommandResult id={row.id} details={row.details} />;
 		case "subagentCompletion":
 			return <SubagentResult id={row.id} details={row.details} text={row.text} />;
+		case "userAgentRun":
+			return <UserAgentRunTurn details={row.details} />;
 		case "reviewFix":
 			return <ReviewFixCard id={row.id} details={row.details} />;
 		case "continuationRequest":

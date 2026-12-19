@@ -2923,6 +2923,21 @@ test("resource handlers scope every read/control to a registered workspace and a
 		await expect(
 			handleRequest("subagent.stop", { ...children, childSessionId: "missing" }, CTX),
 		).rejects.toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+		await expect(
+			handleRequest("subagent.start", { ...scope, agent: "nobody", task: "Go." }, CTX),
+		).rejects.toMatchObject({
+			code: "SUBAGENT_REFUSED",
+			message: 'Unknown subagent type "nobody".',
+		});
+		for (const params of [
+			{ ...scope, agent: "", task: "Go." },
+			{ ...scope, agent: "scout" },
+			{ ...scope, agent: "scout", task: "Go.", path: "/tmp" },
+			{ ...scope, sessionId: "../secret", agent: "scout", task: "Go." },
+		])
+			await expect(handleRequest("subagent.start", params, CTX)).rejects.toThrow(
+				/Invalid (?:subagent request|resource ids)/,
+			);
 		for (const workspaceId of [other.id, "missing-workspace"]) {
 			const calls = [
 				["session.resources", { ...scope, workspaceId }],
@@ -2931,6 +2946,7 @@ test("resource handlers scope every read/control to a registered workspace and a
 				["backgroundCommand.stop", { ...scope, workspaceId, commandId: "missing" }],
 				["subagent.stop", { ...children, workspaceId, childSessionId: "missing" }],
 				["subagent.stopAll", { ...children, workspaceId }],
+				["subagent.start", { ...scope, workspaceId, agent: "scout", task: "Go." }],
 			] as const;
 			for (const [method, params] of calls)
 				await expect(handleRequest(method, params, CTX)).rejects.toMatchObject({
@@ -3002,6 +3018,7 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 	define(join(repo, ".agents", "agents"), "other-project-role");
 	define(join(repo, ".pi", "agents"), "scout");
 	define(join(repo, ".pi", "agents"), "personal-role");
+	define(join(dataDir, "pi", "agents"), "user-only-role", "model_invocable: false\n");
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
@@ -3058,6 +3075,7 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 					"modelVendor",
 					"maxPerRequest",
 					"relations",
+					"modelInvocable",
 				].includes(key),
 			),
 		).toBe(true);
@@ -3070,6 +3088,8 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 		maxPerRequest: 3,
 	});
 	expect(trusted.find((entry) => entry.name === "planner")?.relation).toBe("auto");
+	expect(trusted.find((entry) => entry.name === "user-only-role")?.modelInvocable).toBe(false);
+	expect(trusted.find((entry) => entry.name === "scout")).not.toHaveProperty("modelInvocable");
 	expect(trusted.find((entry) => entry.name === "reviewer")).toMatchObject({
 		access: "verify",
 		relations: ["worker"],

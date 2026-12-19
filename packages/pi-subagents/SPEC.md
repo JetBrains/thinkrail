@@ -47,8 +47,8 @@ choice was settled: the decision log below.
   read-only subagents get no bash) and `node?` (`SubagentNode`: set only for the owner a child loads — its
   session id, frozen profile, depth, ledger id and run signal; Nesting below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
-  retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
-  synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
+  `startForUser({ agent, task })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -77,7 +77,11 @@ choice was settled: the decision log below.
   `LedgerState` in details; `TreeBudget` is the ceiling's `tree` field.
 - `SUBAGENT_COMPLETION_MESSAGE` — the custom-message type the web's background result row keys on;
   `SubagentCompletionDetails` (the run's `DelegationRunDetails` plus `delivery: CompletionDelivery` —
-  `wake` | `run` | `appended`, see Result delivery), mirrored into `@thinkrail/contracts`.
+  `wake` | `run` | `appended`, see Result delivery — and `startedBy: "user"` for a user run), mirrored into
+  `@thinkrail/contracts`.
+- User runs: `SUBAGENT_USER_RUN_MESSAGE` (`subagent-user-run`) with `SubagentUserRunDetails`
+  (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `SubagentStartError` (`code`: `refused` |
+  `not-ready`, the refusal text as its message) and `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
   `BUILTIN_AGENTS`.
 - Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS` (an
@@ -99,6 +103,7 @@ choice was settled: the decision log below.
 | --- | --- |
 | `Agent({ subagent_type?, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes?, thoroughness?, resume?, tree_budget_turns? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; `thoroughness` under Presets; a call with none of them behaves as before, its preset clamped to the allowance. `subagent_type` is required unless `resume` sends one of the caller's own children back (Nesting below); `tree_budget_turns` raises the request's budget. The schema is the same at every depth, so it stays cache-stable. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → the definition's tier (Model tiers) → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `write_plan({ content })`, `clone_repo({ url })` | Child-only tools a definition opts into by listing them (Plan file and Clone under Presets). |
+| `/agent <name> <task>` (command) | The pure-pi door to a user run (User runs below): starts the named agent detached and notifies its id or the refusal. Registered by a top-level owner only. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
@@ -166,8 +171,9 @@ committing, git-read stays open. User-authored definitions keep the community `.
 `skills`, `extensions`; body = system prompt), plus the flat capability keys `relation` (`worker`,
 `fork` or `auto`), `relations` (the list a call may choose from), `access` (`read-only`, `verify`,
 `edit`), `ask`, `spawn_depth`, `spawn_agents` (a list or `all`), `background_commands` and `max_minutes`
-(`max_turns` is `budget.turns`), and the model keys `model_tier` (`fast` | `strongest`), `model_vendor`
-(`other`) and `max_per_request`. An invalid capability value takes the most restrictive setting
+(`max_turns` is `budget.turns`), the model keys `model_tier` (`fast` | `strongest`), `model_vendor`
+(`other`) and `max_per_request`, and `model_invocable` (`false` makes an agent user-only: User runs
+below; any other value leaves it model-invocable). An invalid capability value takes the most restrictive setting
 (`worker`, `read-only`, `none`, depth 0, background off, `relations: [worker]`; the reserved
 `peer`/`isolated` count as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
 are ignored, like `max_turns`. A definition without
@@ -409,6 +415,32 @@ parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-
   source); `max_turns` / `max_minutes` may be raised within the allowance; capability, model and relation
   parameters are refused on a resume. A running, foreign or registry-lost child is refused.
 
+## User runs
+
+The user starts an agent directly (ThinkRail's `@name task` in the composer, pure pi's `/agent name task`):
+`startForUser({ agent, task })` on the retained owner, or the command, runs the same `spawnNode` path as
+the `Agent` tool with origin `user`, and never asks the chat's model for a turn (user-settled 2026-12,
+design A).
+
+- **Profile.** The preset ∩ `rootAllowance(ceiling)` with no call values, so every limit is clamped
+  silently; refusals (unknown or disabled agent, subagents off, an empty task, a spawn failure) reject
+  with `SubagentStartError("refused", text)` before any child exists; an owner that is disposed or has no
+  live session context rejects `not-ready`. The child is recorded with `info.createdBy: "user"`
+  (`USER_RUN_CREATED_BY`), depth 1, always detached.
+- **Own ledger.** Each launch opens its own tree ledger (closed when its run settles), so neither the
+  chat's request budget nor its per-request caps refuse it; a budget notice still goes to the chat.
+- **Fork at the last settled leaf.** A fork (or `auto` at depth 0) captures the chat with an `at-entry` cut:
+  the live leaf while the chat is idle, otherwise the leaf remembered at the current run's
+  `before_agent_start` (or the last `agent_settled` / `session_start`), so a half-finished turn is never
+  copied; the core's fork-captured path drops Anthropic-signed thinking as for every fork.
+- **Messages.** At launch the chat gets one `subagent-user-run` message (`display`, never a turn) through the
+  notice queue the budget notice uses, so it lands immediately when idle and at the next step boundary when
+  busy; it names the child id, so the chat may `get_subagent_result` or `resume` it. The completion follows
+  Result delivery unchanged with `startedBy: "user"`: held to the chat's next step while it works, waking
+  it when idle (Answers 2026-12-18 superseded "appended, never waking").
+- **`model_invocable: false`** hides the agent from `Agent`'s list and refuses it there by name and on
+  `resume` (`Refused: "<name>" can only be started by the user …`); only user runs start it.
+
 ## Boundary
 
 - **Allowed deps:** `pi-delegation` (through its barrel only); the pi SDK + `typebox` as
@@ -445,7 +477,11 @@ file (`planArtifact.test.ts`), the clone URL guard and argv (`cloneRepo.test.ts`
 faux provider (`presets.test.ts`: a fourth advisor refused and the next prompt starting over, a reviewer
 fork refused, the planner forking from the chat and starting as a worker below it with one plan file,
 thoroughness in the task and the turn cap, the tiers and the vendor note, a verify reviewer running a
-check while a write is blocked), the time limit under fake timers (`timeLimit.test.ts`),
+check while a write is blocked), user runs on the faux provider (`userLaunch.test.ts`: started idle and
+while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
+agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
+without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
+and `/agent` in pure pi), the time limit under fake timers (`timeLimit.test.ts`),
 nesting through public Pi sessions on the faux provider (`nesting.test.ts`: join before settle and a
 cancellation while joining, the ledger's wrap-up steer, chat notice and 125 % stop, the budget raise capped
 at its maximum, resuming only one's own child, refusals naming their source, no spawn tools at the depth
@@ -549,3 +585,10 @@ commit/CI gate.
     `git clone` inside bash (options and transports are hard to fence in a shell line), cloning over ssh
     or with credentials, specialists (debugger, security auditor, docs writer, test runner) as built-ins
     (they are agent-editor templates), and an Orchestrator preset (the chat already orchestrates).
+13. **The user starts agents directly** (2026-12, user-settled; design A plus its answers). `@name task` in
+    ThinkRail and `/agent` in pure pi run the `Agent` path with a user origin and no turn by the chat's model,
+    under the Settings ceiling only (silently clamped), on a ledger of their own, always detached; the report
+    follows the standard delivery rule, and `model_invocable: false` keeps an agent for the user alone.
+    Rejected: asking the chat's model to call `Agent` (a turn the user did not ask for, and the model may
+    reword the task), charging the chat's request budget (one user run could starve the chat), and never
+    waking the chat with the report (superseded by the answers: the chat acts on it like any result).

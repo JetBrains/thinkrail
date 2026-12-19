@@ -90,6 +90,7 @@ import {
 	setModelContextWindow,
 	setSessionModel,
 	setSessionThinkingLevel,
+	startUserSubagent,
 	steerSession,
 	stopAllSubagents,
 	stopBackgroundCommand,
@@ -818,6 +819,16 @@ function resourceHistoryParams(params: unknown): WsParams<"session.resourceHisto
 	)
 		throw new Error("Invalid resource history cursor");
 	return { ...request, before: { at, id } };
+}
+
+function userSubagentParams(params: unknown): WsParams<"subagent.start"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid subagent request");
+	const { agent, task, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (typeof agent !== "string" || agent.trim() === "" || typeof task !== "string")
+		throw new Error("Invalid subagent request");
+	return { workspaceId, sessionId, agent, task };
 }
 
 async function deliverToolResponse(
@@ -1759,6 +1770,10 @@ const handlers: WsHandlers = {
 		);
 		return { ok: true, targeted } as const;
 	},
+	"subagent.start": (params) => {
+		const { workspaceId, sessionId, agent, task } = userSubagentParams(params);
+		return startUserSubagent(workspaceId, sessionId, { agent, task }, resourceCwd(workspaceId));
+	},
 	"subagent.getTranscript": async (p) => {
 		const workspace = getWorkspace(p.workspaceId);
 		await ensureSessionAttached(p.parentSessionId, p.workspaceId, workspace.worktreePath).catch(
@@ -2134,6 +2149,7 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"backgroundCommand.stop",
 	"subagent.stop",
 	"subagent.stopAll",
+	"subagent.start",
 	"terminal.reserve",
 	"terminal.attach",
 ]);

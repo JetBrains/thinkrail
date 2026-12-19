@@ -184,6 +184,19 @@ test("preset keys parse: relation auto, relations, verify, model tier and vendor
 	).toEqual(["worker"]);
 });
 
+test("model_invocable: false marks a user-only agent; any other value leaves it model-invocable", () => {
+	const userOnly = parseAgentDefinition(
+		definitionFile("auditor", "model_invocable: false\n"),
+		"personal",
+	);
+	expect(userOnly?.modelInvocable).toBe(false);
+	for (const value of ["true", "no", "0"])
+		expect(
+			parseAgentDefinition(definitionFile("auditor", `model_invocable: ${value}\n`), "personal")
+				?.modelInvocable,
+		).toBeUndefined();
+});
+
 test("discovery precedence: builtins > personal > project, first-name-wins (trust posture)", () => {
 	const root = mkdtempSync(join(tmpdir(), "pi-subagents-defs-"));
 	try {

@@ -7,6 +7,7 @@ import type {
 	ImageContent,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
+	SubagentUserRunDetails,
 	WireUserMessage,
 } from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
@@ -48,6 +49,13 @@ export type ChatTurn =
 			details: SubagentCompletionDetails;
 			text: string;
 			timestamp: number;
+	  }
+	| {
+			kind: "userAgentRun";
+			id: string;
+			details: SubagentUserRunDetails;
+			timestamp: number;
+			pending?: true;
 	  }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string; timestamp: number }
 	| {

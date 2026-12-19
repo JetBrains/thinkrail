@@ -215,6 +215,7 @@ const ChatTranscript = forwardRef<
 		landingChord: string;
 		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
+		prefillComposer?: ChatActions["prefillComposer"];
 		onTryAgain: () => void;
 		historyOpen: boolean;
 		latestEdgeCovered: boolean;
@@ -238,6 +239,7 @@ const ChatTranscript = forwardRef<
 		landingChord,
 		openSubagentTranscript,
 		resultOpener,
+		prefillComposer,
 		onTryAgain,
 		historyOpen,
 		latestEdgeCovered,
@@ -741,6 +743,7 @@ const ChatTranscript = forwardRef<
 			mayClaimFocus,
 			landingChord,
 			openSubagentTranscript,
+			prefillComposer,
 			respondToTool: (toolCallId: string, response: unknown) =>
 				respondToTool(sessionId, toolCallId, response),
 			resultOpener,
@@ -784,6 +787,7 @@ const ChatTranscript = forwardRef<
 			openMcpSettings,
 			openProviderSettings,
 			openSubagentTranscript,
+			prefillComposer,
 			readMcpOutput,
 			resultOpener,
 			revealElement,

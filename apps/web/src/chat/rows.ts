@@ -8,6 +8,7 @@ import {
 	type GitFileChange,
 	type ReviewFixDetails,
 	type SubagentCompletionDetails,
+	type SubagentUserRunDetails,
 	type ThinkingLevel,
 	type TurnChangeSet,
 	type WireUserMessage,
@@ -21,6 +22,7 @@ import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
 import { pulledResult, resultKey } from "./pulledResults";
+import { isAsideTurn } from "./roundCloser";
 import { currentToolRegistry, resolveProminence, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, CompactionState, FailureRecovery, ToolResultState } from "./types";
 
@@ -70,6 +72,7 @@ export type ChatRow =
 	| { kind: "markdown"; id: string; text: string }
 	| { kind: "backgroundCommandCompletion"; id: string; details: BackgroundCommandCompletionDetails }
 	| { kind: "subagentCompletion"; id: string; details: SubagentCompletionDetails; text: string }
+	| { kind: "userAgentRun"; id: string; details: SubagentUserRunDetails }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
 	| { kind: "continuationRequest"; id: string; details: ContinueInWorkspaceRequestDetails }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails }
@@ -154,6 +157,14 @@ export function opensRound(turn: ChatTurn): boolean {
 		default:
 			return false;
 	}
+}
+
+function nextRoundTurn(turns: readonly ChatTurn[], index: number): ChatTurn | undefined {
+	for (let i = index + 1; i < turns.length; i++) {
+		const turn = turns[i];
+		if (turn && !isAsideTurn(turn)) return turn;
+	}
+	return undefined;
 }
 
 function roundStartMs(turn: ChatTurn): number | null {
@@ -392,6 +403,9 @@ export function deriveRows(
 						text: turn.text,
 					});
 					break;
+				case "userAgentRun":
+					rows.push({ kind: "userAgentRun", id: turn.id, details: turn.details });
+					break;
 				case "reviewFix":
 					rows.push({ kind: "reviewFix", id: turn.id, details: turn.details, text: turn.text });
 					break;
@@ -403,8 +417,9 @@ export function deriveRows(
 					break;
 			}
 		}
-		const next = turns[i + 1];
-		const roundEnded = !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
+		const next = nextRoundTurn(turns, i);
+		const roundEnded =
+			!isAsideTurn(turn) && !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
 		if (roundEnded) {
 			flushRun();
 			const data = turnDivider(
@@ -518,7 +533,7 @@ export function turnDivider(
 			: null;
 	const windowMs = openerless ? hostRunBoundary(turns, run.from) : openerMs;
 
-	const next = turns[endIndex + 1];
+	const next = nextRoundTurn(turns, endIndex);
 	const nextStartMs = next && opensRound(next) ? roundStartMs(next) : null;
 	const receipt = matchTurnReceipt(agentTurns, windowMs, nextStartMs);
 	const specs: string[] = [];

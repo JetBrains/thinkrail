@@ -35,6 +35,7 @@ export interface AgentDefinition {
 	modelTier?: ModelTier;
 	modelVendor?: ModelVendorPreference;
 	maxPerRequest?: number;
+	modelInvocable?: boolean;
 	inheritProjectContext?: boolean;
 	skills?: string[];
 	extensions?: boolean;
@@ -85,6 +86,7 @@ function modelFields(fields: Map<string, string>): Partial<AgentDefinition> {
 		...(modelTier !== undefined ? { modelTier } : {}),
 		...(vendor === "other" ? { modelVendor: "other" } : {}),
 		...(maxPerRequest !== undefined ? { maxPerRequest } : {}),
+		...(fields.get("model_invocable") === "false" ? { modelInvocable: false } : {}),
 	};
 }
 

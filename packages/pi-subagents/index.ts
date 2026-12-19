@@ -18,11 +18,17 @@ export {
 	createSubagentsExtension,
 	SUBAGENT_BUDGET_MESSAGE,
 	SUBAGENT_COMPLETION_MESSAGE,
+	SUBAGENT_USER_RUN_MESSAGE,
 	type SubagentCompletionDetails,
 	type SubagentNode,
+	SubagentStartError,
+	type SubagentStartErrorCode,
 	type Subagents,
 	type SubagentsExtensionOptions,
+	type SubagentUserRunDetails,
 	subagentsChildAttachment,
+	USER_RUN_CREATED_BY,
+	type UserRunRequest,
 } from "./src/extension";
 export type { LedgerState, TreeBudget } from "./src/ledger";
 export {

@@ -1218,8 +1218,9 @@ re-opened transcripts provider-valid.
     `setSubagentEnabledResolver` injects the host's live per-name availability into every retained owner
     (`isAgentEnabled`), without importing settings. `listSubagentCatalog(cwd?, includeProject?)` projects
     portable discovery onto `SubagentCatalogEntry`, with each definition's capability defaults from
-    `definitionProfile` (relation — `auto` kept as such —, access, spawn depth, background commands) and its
-    preset policy (model tier and vendor, per-request cap, allowed relations); without a cwd it never loads project definitions
+    `definitionProfile` (relation — `auto` kept as such —, access, spawn depth, background commands), its
+    preset policy (model tier and vendor, per-request cap, allowed relations) and `modelInvocable: false` for a
+    user-only agent; without a cwd it never loads project definitions
     ([[submodule-server-host]] supplies the trusted worktree).
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +
@@ -2125,8 +2126,18 @@ removes that exact entry through the normal teardown path, rather than leaving a
 advertised as live.
 A restarted host has no control handles or retained command output to reconstruct from history.
 
+**User runs** (`userSubagent.ts`, design A). `startUserSubagent(workspaceId, sessionId, { agent, task },
+cwd)` serves `subagent.start`: the same membership gate as the resource controls (`withSessionResources`,
+which hands its operation the chat's command service and its retained `Subagents` owner) and then the
+owner's `startForUser`, so the child is started by [[module-pi-subagents]] User runs — no chat turn, the
+workspace ceiling, its own ledger, detached — and its completion rides the chat's ordinary delivery gate.
+`SubagentStartError` maps to `SUBAGENT_REFUSED` (its text kept as the message for the composer's chip) or
+`SUBAGENT_NOT_READY`. A summary whose child was created with `info.createdBy: "user"` carries `startedBy:
+"user"`, also in the archive.
+
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
-`stopAllSubagents` and `setSessionResourcesPublisher` are public only through this module's barrel.
+`stopAllSubagents`, `startUserSubagent` and `setSessionResourcesPublisher` are public only through this
+module's barrel.
 `stopBackgroundCommand` acknowledges before settlement, so a test that stops a command waits for `stopped`
 before it ends, and a test publisher (process-global) ignores other chats' notices and keeps any read it
 starts handled: a late `stopped` notice once reached the next test's publisher, whose rejected read became

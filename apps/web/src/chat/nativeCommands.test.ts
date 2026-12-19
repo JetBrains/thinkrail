@@ -4,6 +4,7 @@ import { currentTranslator } from "@thinkrail/locales/react";
 import {
 	compactSubmissionError,
 	isModelCommand,
+	isNativeCommandName,
 	mergeNativeChatCommands,
 	nativeChatCommands,
 	parseModelCommand,
@@ -120,6 +121,17 @@ describe("native chat command catalog", () => {
 				({ name }) => name,
 			),
 		).toEqual(["compact", "model", "name"]);
+	});
+
+	it("hides pi-subagents' /agent from the menu only where ThinkRail routes it like @", () => {
+		const commands = [command("agent"), command("review")];
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false, true).map(({ name }) => name),
+		).toEqual(["compact", "model", "review"]);
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false).map(({ name }) => name),
+		).toEqual(["compact", "model", "agent", "review"]);
+		expect(isNativeCommandName("agent")).toBe(true);
 	});
 
 	it("recognizes only the built-in /model and hands its search text to the picker", () => {
