@@ -53,6 +53,7 @@ import {
 	isChatWorkspace,
 } from "./chats";
 import { creationBranchReserved, creationRecords, repointCreationBases } from "./creationRecords";
+import { isUnderIsolatedRoot } from "./subagentWorktrees";
 import { gitWorktreeEntries, samePath } from "./worktreeRegistry";
 
 const log = logger("workspaces");
@@ -200,7 +201,7 @@ export async function listExistingWorktrees(
 	return entries.flatMap((entry): ExistingWorktreeCandidate[] => {
 		const path = canonicalPath(entry.path);
 		if (entry.prunable || path === projectPath || representedPaths.has(path)) return [];
-		if (landsInChatsRoot(entry.path)) return [];
+		if (landsInChatsRoot(entry.path) || isUnderIsolatedRoot(entry.path)) return [];
 		return entry.branch
 			? [{ path: entry.path, branch: entry.branch, status: "available" }]
 			: [{ path: entry.path, status: "detached" }];
@@ -214,6 +215,8 @@ export async function openExistingWorktree(
 	const project = openProjectById(projectId);
 	if (!requestedPath) throw new Error("An existing worktree path is required");
 	assertOutsideChatsRoot(requestedPath, "attached as a workspace");
+	if (isUnderIsolatedRoot(requestedPath))
+		throw new Error("This worktree belongs to an isolated subagent");
 	const wantedPath = canonicalPath(requestedPath);
 	const projectPath = canonicalPath(project.path);
 	if (wantedPath === projectPath) return ensureDefaultWorkspace(project);

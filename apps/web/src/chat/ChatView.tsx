@@ -107,6 +107,7 @@ import { useToolRegistry } from "./toolRegistry";
 import { type UserAgentRuns, UserAgentRunsContext } from "./UserAgentRun";
 import { useAgentInvocation } from "./useAgentInvocation";
 import { useChatResources } from "./useChatResources";
+import { IsolatedChangesContext, useIsolatedChanges } from "./useIsolatedChanges";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
@@ -322,6 +323,7 @@ export default function ChatView({
 		onOpenFile,
 	});
 	const reviewLoops = useReviewLoops(workspaceId);
+	const isolatedChanges = useIsolatedChanges(workspaceId, sessionId);
 	const routesAgentCommand = agents.start !== undefined;
 	const resourcesCard = useResourcesCard({
 		workspaceId,
@@ -1134,30 +1136,32 @@ export default function ChatView({
 				<UserAgentRunsContext.Provider value={agents.start ? userAgentRuns : null}>
 					<PlanCardsContext.Provider value={planCards}>
 						<ReviewLoopsContext.Provider value={reviewLoops}>
-							<ChatTranscript
-								ref={transcriptRef}
-								sessionId={sessionId}
-								workspaceId={workspaceId}
-								onOpenFile={onOpenFile}
-								workspaceRoot={workspaceRoot}
-								focusComposer={focusComposer}
-								waitingQuestion={waitingQuestion}
-								mayClaimFocus={mayClaimFocus}
-								landingChord={landingChord}
-								openSubagentTranscript={openSubagentTranscript}
-								resultOpener={resultOpener}
-								prefillComposer={prefillComposer}
-								onTryAgain={onTryAgain}
-								historyOpen={historyState.open}
-								latestEdgeCovered={resourcesCard.coversLatest}
-								stillRunning={stillRunning}
-								readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-								openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-								openProviderSettings={openProviderSettings}
-								disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-								findModel={findModel}
-								dockTarget={dockTarget}
-							/>
+							<IsolatedChangesContext.Provider value={isolatedChanges}>
+								<ChatTranscript
+									ref={transcriptRef}
+									sessionId={sessionId}
+									workspaceId={workspaceId}
+									onOpenFile={onOpenFile}
+									workspaceRoot={workspaceRoot}
+									focusComposer={focusComposer}
+									waitingQuestion={waitingQuestion}
+									mayClaimFocus={mayClaimFocus}
+									landingChord={landingChord}
+									openSubagentTranscript={openSubagentTranscript}
+									resultOpener={resultOpener}
+									prefillComposer={prefillComposer}
+									onTryAgain={onTryAgain}
+									historyOpen={historyState.open}
+									latestEdgeCovered={resourcesCard.coversLatest}
+									stillRunning={stillRunning}
+									readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+									openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+									openProviderSettings={openProviderSettings}
+									disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+									findModel={findModel}
+									dockTarget={dockTarget}
+								/>
+							</IsolatedChangesContext.Provider>
 						</ReviewLoopsContext.Provider>
 					</PlanCardsContext.Provider>
 				</UserAgentRunsContext.Provider>

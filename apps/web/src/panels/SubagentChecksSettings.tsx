@@ -3,7 +3,7 @@ import { CHECK_COMMANDS, type Project } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Textarea } from "@thinkrail/ui/textarea";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { SettingsGroup, SettingsRow } from "@/settingsKit";
 import { SETTING, settingProps } from "./settingsCatalog";
 
@@ -17,9 +17,12 @@ function lines(text: string): string[] {
 export function SubagentChecksGroup({
 	project,
 	onChange,
+	children,
 }: {
 	project: Pick<Project, "id" | "name" | "checkCommands">;
 	onChange: (commands: string[] | null) => void;
+	/** v158: the project's isolated-worktree rows. */
+	children?: ReactNode;
 }) {
 	const t = useT();
 	const saved = project.checkCommands ?? [];
@@ -102,6 +105,7 @@ export function SubagentChecksGroup({
 					</div>
 				}
 			/>
+			{children}
 		</SettingsGroup>
 	);
 }

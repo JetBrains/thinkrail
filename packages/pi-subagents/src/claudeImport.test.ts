@@ -73,7 +73,7 @@ test("models: haiku is the fast tier, opus the strongest, sonnet and inherit the
 	expect(model("claude-sonnet-4-5").draft?.model).toBe("claude-sonnet-4-5");
 });
 
-test("Task becomes spawning; hooks, memory, background, isolation, MCP servers and other modes are dropped", () => {
+test("Task becomes spawning; worktree isolation runs isolated; hooks, memory, background, MCP servers and other modes are dropped", () => {
 	const imported = translateClaudeAgent(`---
 name: lead
 description: >
@@ -95,18 +95,29 @@ Lead.`);
 		name: "lead",
 		description: "Leads the work and delegates.",
 		tools: ["read"],
+		access: "isolated",
 		spawnDepth: 1,
 		spawnAgents: "all",
 	});
 	expect(imported.dropped.map((field) => field.key.split(":")[0])).toEqual([
 		"permissionMode",
 		"background",
-		"isolation",
 		"memory",
 		"mcpServers",
 		"hooks",
 		"effort",
 	]);
+});
+
+test("isolation under plan mode, or other than worktree, is dropped", () => {
+	const plan = translateClaudeAgent(
+		"---\nname: p\ndescription: d\npermissionMode: plan\nisolation: worktree\n---\nPlan.",
+	);
+	expect(plan.draft?.access).toBe("read-only");
+	expect(plan.dropped.map((field) => field.key)).toEqual(["isolation: worktree"]);
+	const other = translateClaudeAgent("---\nname: o\ndescription: d\nisolation: none\n---\nGo.");
+	expect(other.draft).not.toHaveProperty("access");
+	expect(other.dropped.map((field) => field.key)).toEqual(["isolation: none"]);
 });
 
 test("a file without a name takes its file name; missing pieces are problems", () => {

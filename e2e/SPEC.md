@@ -306,6 +306,18 @@ the worker's transcript, and a `PLAN_DECIDED` refusal shows on the card. Its PNG
 `e2e/screenshots/plan-card/` are review evidence. `plan-approve.live.spec.ts` (`@agent`) runs a real
 `@planner`: its plan card waits while the chat stays idle, and Implement here makes the chat call
 `todo_write`, after which the TODO plan shows the steps.
+`resources-isolated.spec.ts` (no agent) seeds a chat with an isolated worker's `Agent` result and answers
+`session.resources` (three isolated runs: ready, ready-then-conflicting, applied by the agent),
+`subagent.applyChanges` / `subagent.discardChanges` (pushing `session.resourcesChanged`) and `git.status`
+under the `isolated` scope at the wire seam: the roster rows carry the worktree mark, size and state (also in
+the accessible name), the expanded `Agent` card's block reviews (the Changes panel reads the `isolated` scope,
+labelled Agent worktree), applies and undoes; a resource tab's header Apply on the conflicting run opens the
+conflict dialog with its two files, Apply with conflict markers sends `markers`, and Discard asks before it
+sends. Its PNGs under `e2e/screenshots/resources-isolated/` are review evidence.
+`subagent-isolated.live.spec.ts` (`@agent`) asks a real chat for a worker with `access: "isolated"`: the
+worker's edit stays out of the workspace (the file is unchanged after the run) and the Resources snapshot
+reports one changed file; the card's Apply brings the change; a second isolated edit of a line the user then
+changes in the workspace opens the conflict dialog on Apply, writes nothing, and Discard drops the run.
 `review-loop.spec.ts` (no agent) seeds a chat whose transcript holds a reviewer's `Agent` result (round 1)
 and a background result (round 2) with `reviewLoop` details, writes the workspace's review with their loop
 findings (fixed, dismissed with a reason, escalated with a question, open) into the lane's data dir, and

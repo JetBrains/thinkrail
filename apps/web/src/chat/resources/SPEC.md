@@ -39,7 +39,8 @@ subagent reads the same in the chat as in the roster's history.
   A row asks to open with a `ResourceOpenTarget` (`command` | `subagent` | `mcp`, the id and name the
   parent's resource tab needs) and a `ResourceOpenIntent` (`preview` | `keep`). `mcpResourceId` names an MCP server's roster id
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
-- **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
+- **Public surface:** `IsolatedChanges`, `IsolatedChangesProps`, `IsolatedApplyMode`, `IsolatedPending`,
+  `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
   `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
   `NodeChoices`, `rosterNodeDefaults`, `pruneNodeChoices`, `resourceAncestors`,
@@ -383,6 +384,22 @@ with its status dot, the state in glyph + colour + word and the elapsed time (li
 `durationMs`), from a `SubagentResourceSummary` or, before the snapshot holds the run, Queued. The parent's
 user-run card ([[submodule-web-chat]] `userAgentRun`) draws it on the user bubble.
 
+**Isolated runs** (step 8, v158). A subagent whose summary carries `isolated` (it works in its own git
+worktree) adds, after its activity in the card and the roster, a subtle mark (`isolated.tsx`'s
+`IsolatedRowBadge`): the worktree glyph, the change's size (`+120 −30 · 5 files`, once the run recorded one)
+and its state — *Preparing its worktree*, *Working in its worktree* (any live run), *Ready to apply*, *No
+changes*, *Conflicts in N files* (the one warning colour), *Applied* / *Applied by agent*, *Interrupted ·
+changes kept*, *Worktree lost* — also in the row's accessible name (`…, own worktree, +120 −30 · 5 files,
+Ready to apply`). List-row grey, like the other marks; no green or red. `ResourceDetailHeader` closes with the
+parent's `renderSubagentIsolated(summary)` slot, and the parent fills it (and the Agent card's footer) with
+`IsolatedChanges` — a props-driven block: the label, a `DiffStatBadge`, the state, then **Review changes**,
+**Apply** (ready or interrupted with changes), **Resolve…** (conflict), **Undo** (applied) and **Discard**
+(any settled, unapplied state; confirmed by a dialog naming the file count), a "no dependencies installed"
+line and the parent's error. An Apply that answers `conflict` opens the **conflict dialog**: the files, then
+**Apply with conflict markers**, **Discard changes** or **Decide later**. A pending action disables the rest;
+nothing is offered while the run is live. *Decided here:* the dialog opens only from the user's own Apply or
+Resolve…, never on a push, so an agent's conflicting apply never pops a dialog.
+
 **By you.** A subagent the user started (`startedBy: "user"`, v152) shows a subtle `by you` chip after its
 activity, in the card and the roster, and its accessible name reads `<role> (started by you)`.
 
@@ -448,7 +465,9 @@ node choice pruned on its default's change, the `+N` pill and its worst hidden d
 failed > live > interrupted > stopped), the needs-you row (warning question glyph, live order, the question
 as activity, "Asking parent" for a parent's question), pinned rows
 under a collapsed ancestor, the subtree Stop label, child commands only under their owner, folds holding
-whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb; the Peers section (rows with role, title, state and last report's first line, Stop only
+whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb; the
+isolated mark and `IsolatedChanges` (each state's words and actions, Apply / Review / Undo reaching the
+parent, a pending action disabling the rest, the row's accessible name; `chat/IsolatedChanges.test.tsx`); the Peers section (rows with role, title, state and last report's first line, Stop only
 while not idle, no Stop all, absent without peers).
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,

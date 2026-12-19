@@ -1,6 +1,6 @@
 import { type ExtensionFactory, isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import type { ChildHandle } from "pi-delegation";
-import { isCapabilityProfile, isNodeProfile } from "./profile";
+import { isCapabilityProfile, isNodeProfile, writes } from "./profile";
 
 interface Word {
 	text: string;
@@ -380,7 +380,7 @@ export function createProfileBashGuard(
 		pi.on("tool_call", (event, ctx) => {
 			if (!isToolCallEventType("bash", event)) return undefined;
 			const profile = profileOf(ctx.sessionManager.getSessionId());
-			if (!isCapabilityProfile(profile) || profile.access === "edit") return undefined;
+			if (!isCapabilityProfile(profile) || writes(profile.access)) return undefined;
 			const checks =
 				profile.access === "verify"
 					? ((isNodeProfile(profile) ? profile.checks : undefined) ?? [])

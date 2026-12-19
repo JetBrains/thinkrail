@@ -5,6 +5,12 @@ export {
 	resourceAncestors,
 	rosterNodeDefaults,
 } from "./delegationTree";
+export {
+	type IsolatedApplyMode,
+	IsolatedChanges,
+	type IsolatedChangesProps,
+	type IsolatedPending,
+} from "./isolated";
 export { type McpUsage, mcpResourceId } from "./mcpRow";
 export {
 	ResourceDetailHeader,

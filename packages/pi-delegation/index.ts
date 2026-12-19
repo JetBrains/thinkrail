@@ -14,6 +14,7 @@ export {
 	type ChildHandle,
 	type ChildInfo,
 	type ChildView,
+	type ChildWorkspace,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,
@@ -38,5 +39,4 @@ export {
 	type RunStatus,
 	type SessionOptions,
 	type SpawnRecord,
-	type WorkspaceProvider,
 } from "./src/types";

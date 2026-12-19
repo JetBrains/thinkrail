@@ -140,7 +140,12 @@ dependency. This keeps test process drivers outside both launchers and the serve
    git from walking up out of its folder, deleting it trashes the conversation and the folder as a
    whole, and **Continue in workspace** hands it over — the chat's own agent writes a summary, the host
    creates a workspace chat whose first message is that summary, and the chat keeps the link (see
-   [[submodule-server-workspaces]], [[submodule-server-host]]). The shell is built first,
+   [[submodule-server-workspaces]], [[submodule-server-host]]). **A fourth kind is ThinkRail-owned and
+   hidden:** an isolated subagent's worktree (`access: "isolated"`) — a detached checkout of a snapshot of its
+   spawner's workspace under `~/.thinkrail/isolated/<workspace>/<id>`, kept by a `refs/thinkrail/isolated/*`
+   ref, never a workspace, never listed or attachable, its changes three-way merged into the workspace's
+   working tree (never the index) only when the user (or, by setting, the chat) applies them, and removed
+   on apply, discard, chat deletion or workspace archive. The shell is built first,
    `pi` connected last. **Open PR** is a deterministic, host-side push + open/update of the branch's
    GitHub PR through the user's own `gh` CLI (no stored tokens, no provider REST API), body rendered from
    the verified plan, with a compare-URL fallback when `gh`/GitHub isn't available (see
@@ -342,7 +347,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
     tool by `ask`, delivery on the results' held-item path, forwarding by each holder's own `ask`, a foreground
     call yielding to the parent) and peer chats (a chat or a peer chat asking the embedder's `PeerHost` for a
     visible chat whose frozen rights are capped like a child's, each peer hop one level of the depth ceiling,
-    its reports delivered on the same held-item path) — lives in
+    its reports delivered on the same held-item path) and isolated access (`read-only` < `verify` < `isolated`
+    < `edit`: the child works in a workspace the embedder's `IsolationProvider` prepares, placed by the core's
+    `workspace: { cwd }`, its edits fenced to it, each run settled into a note) — lives in
     `pi-subagents` so vanilla pi enforces it too; the core owns only lineage and lifetime (depth and root on
     records, subtree stop and teardown). ThinkRail only supplies data: the ceiling and the tier models from
     its settings, the project's check commands, the plan folder whose writes it credits to the chat, and a
@@ -350,7 +357,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
     child's question in its root chat, and the peer host: a peer is an ordinary workspace chat created through
     the normal chat path and linked to its spawner by a `thinkrail/peer-link` entry in its own transcript, its
     rights re-applied at every attach and reload, its outcomes reported by a host-side Notify policy, never a
-    delegation child (so Stop all and teardown never reach it). The same core supports independent resource owners with explicit execution
+    delegation child (so Stop all and teardown never reach it), and the isolation provider: `workspaces`'
+    hidden git worktrees composed by `host` (no `agent` → `workspaces` edge), reviewed in Changes and applied
+    by a three-way `merge-tree` into the working tree. The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].

@@ -218,6 +218,8 @@ import {
 	renameProject,
 	setProjectCheckCommands,
 	setProjectGroupEnabled,
+	setProjectIsolatedCopyPaths,
+	setProjectSetupCommand,
 	setProjectSkillEnabled,
 	setProjectTrust,
 	startProjectClone,
@@ -418,6 +420,12 @@ import {
 	subagentDraftParam,
 	subagentStarters,
 } from "./subagentEditor";
+import {
+	applyIsolatedChanges,
+	discardIsolatedChanges,
+	removeIsolatedWorktrees,
+	withIsolatedUnapplied,
+} from "./subagentIsolation";
 import { taskObservation } from "./taskAnalytics";
 import { resolveTerminalPaths } from "./terminalPaths";
 import {
@@ -459,6 +467,7 @@ type WsHandlers = { [M in WsMethodName]: WsHandler<M> };
 async function archiveTeardown(ws: Workspace, reclaim: boolean): Promise<void> {
 	try {
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
+		await removeIsolatedWorktrees({ workspaceId: ws.id });
 		await settleChangeArtifacts(ws.id);
 		if (reclaim) await reclaimWorktree(ws);
 	} catch {
@@ -509,7 +518,12 @@ function removeSettledWorkspace(
 		if (open) return { removed: false, reason: "changed" };
 		await settleChangeArtifacts(id);
 		const [check] = await checkWorkspaceRemoval([id]);
-		if (check?.dirty !== 0 || check.unpushed !== 0 || check.movable !== true) {
+		if (
+			check?.dirty !== 0 ||
+			check.unpushed !== 0 ||
+			check.movable !== true ||
+			withIsolatedUnapplied(check).isolatedUnapplied
+		) {
 			return { removed: false, reason: "unsafe" };
 		}
 		const latest = current();
@@ -876,7 +890,7 @@ function peerNotifyParams(params: unknown): WsParams<"session.setPeerNotify"> {
 	return { workspaceId, sessionId, notify };
 }
 
-const RESERVED_PLAN_DECISIONS = new Set(["isolated", "best-of"]);
+const RESERVED_PLAN_DECISIONS = new Set(["best-of"]);
 
 function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 	if (!params || typeof params !== "object" || Array.isArray(params))
@@ -893,7 +907,10 @@ function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 		typeof planPath !== "string" ||
 		planPath === "" ||
 		!isPlanDecision(decision) ||
-		(model !== undefined && (typeof model !== "string" || decision !== "worker" || model === ""))
+		(model !== undefined &&
+			(typeof model !== "string" ||
+				(decision !== "worker" && decision !== "isolated") ||
+				model === ""))
 	)
 		throw new Error("Invalid plan decision");
 	return {
@@ -1658,6 +1675,17 @@ const handlers: WsHandlers = {
 		repositoryProject(p.id);
 		return setProjectCheckCommands(p.id, p.commands);
 	},
+	"project.setIsolatedCopyPaths": (p) => {
+		repositoryProject(p.id);
+		if (p.paths !== null && !Array.isArray(p.paths)) throw new Error("Invalid copied paths");
+		return setProjectIsolatedCopyPaths(p.id, p.paths);
+	},
+	"project.setSetupCommand": (p) => {
+		repositoryProject(p.id);
+		if (p.command !== null && typeof p.command !== "string")
+			throw new Error("Invalid setup command");
+		return setProjectSetupCommand(p.id, p.command);
+	},
 	"project.skills": (params) => {
 		const { projectId } = params;
 		const project = listProjects().find((p) => p.id === projectId);
@@ -1740,6 +1768,7 @@ const handlers: WsHandlers = {
 		assertSessionDeletable(p.workspaceId);
 		await deleteSession(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
 		await removeSessionTodoWindows(p);
+		await removeIsolatedWorktrees({ workspaceId: p.workspaceId, rootSessionId: p.sessionId });
 		return { ok: true } as const;
 	},
 	"session.rename": async (p) => {
@@ -1895,6 +1924,24 @@ const handlers: WsHandlers = {
 		return {
 			peerOf: await setPeerNotify(workspaceId, resourceCwd(workspaceId), sessionId, notify),
 		};
+	},
+	"subagent.applyChanges": (params) => {
+		const { mode, ...ids } = (params ?? {}) as Record<string, unknown>;
+		if (mode !== undefined && mode !== "apply" && mode !== "markers" && mode !== "undo")
+			throw new Error("Invalid apply mode");
+		const p = resourceParams(ids, ["workspaceId", "parentSessionId", "childSessionId"]);
+		assertWorkspaceAcceptsInput(p.workspaceId);
+		return applyIsolatedChanges(
+			p.workspaceId,
+			p.parentSessionId,
+			p.childSessionId,
+			mode ?? "apply",
+		);
+	},
+	"subagent.discardChanges": async (params) => {
+		const p = resourceParams(params, ["workspaceId", "parentSessionId", "childSessionId"]);
+		await discardIsolatedChanges(p.workspaceId, p.parentSessionId, p.childSessionId);
+		return { ok: true } as const;
 	},
 	"subagent.decidePlan": (params) => {
 		const { workspaceId, sessionId, ...request } = planDecisionParams(params);
@@ -2245,6 +2292,8 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"workspace.turns",
 	"workspace.diffStats",
 	"workspace.setDiffBase",
+	"subagent.applyChanges",
+	"subagent.discardChanges",
 	"change.revert",
 	"change.undo",
 	"pr.preview",

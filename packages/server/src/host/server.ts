@@ -100,6 +100,7 @@ import {
 	setSubagentConcurrencyResolver,
 	setSubagentEnabledResolver,
 	setSubagentHostMaxConcurrent,
+	setSubagentIsolation,
 	setSubagentModelSettingsResolver,
 	setSubagentOutcomeHook,
 	setSubagentsEnabledResolver,
@@ -279,6 +280,7 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
+import { subagentIsolation, sweepIsolatedWorktrees } from "./subagentIsolation";
 import {
 	resolveSubagentCeiling,
 	resolveSubagentMaxConcurrent,
@@ -985,6 +987,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 	setPlanWriteObserver(creditArtifactWrite);
 	setPeerHost(peerChatHost);
+	setSubagentIsolation(subagentIsolation);
+	void sweepIsolatedWorktrees().catch((err) => log.warn("sweeping isolated worktrees failed", err));
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1161,7 +1165,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			appliedUpdate.subagentAccess !== undefined ||
 			appliedUpdate.subagentMaxDepth !== undefined ||
 			appliedUpdate.subagentBackgroundCommands !== undefined ||
-			appliedUpdate.subagentPeers !== undefined
+			appliedUpdate.subagentPeers !== undefined ||
+			appliedUpdate.subagentIsolatedAgentApply !== undefined
 		)
 			refreshSubagentTools();
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
@@ -1447,6 +1452,7 @@ function restoreSeamDefaults(): void {
 	setSubagentChecksResolver(null);
 	setPlanWriteObserver(null);
 	setPeerHost(null);
+	setSubagentIsolation(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);

@@ -14,12 +14,15 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import {
 	CHECK_COMMANDS,
 	compareProjectRank,
+	ISOLATED_COPY_PATHS,
 	type McpProjectOverride,
 	type McpToolGrant,
 	normalizeCheckCommands,
+	normalizeIsolatedCopyPaths,
 	type Project,
 	type ProjectPathStatus,
 	projectRank,
+	SETUP_COMMAND_MAX_LENGTH,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { canonicalPath, git, gitAsync, INDEX_WRITE_TIMEOUT_MS, throwOnTimeout } from "../git";
@@ -378,15 +381,29 @@ export function detectCheckCommands(path: string): string[] {
 	);
 }
 
+export function detectSetupCommand(path: string): string {
+	let manifest: unknown;
+	try {
+		manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+	} catch {
+		return "";
+	}
+	if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return "";
+	return `${packageRunner(path, manifest as Record<string, unknown>)} install`;
+}
+
 function seedCheckCommands(project: Project): boolean {
-	if (
-		project.checkCommands !== undefined ||
-		project.piResourceTrust !== "granted" ||
-		isChatsContainer(project)
-	)
-		return false;
-	project.checkCommands = detectCheckCommands(project.path);
-	return true;
+	if (project.piResourceTrust !== "granted" || isChatsContainer(project)) return false;
+	let seeded = false;
+	if (project.checkCommands === undefined) {
+		project.checkCommands = detectCheckCommands(project.path);
+		seeded = true;
+	}
+	if (project.setupCommand === undefined) {
+		project.setupCommand = detectSetupCommand(project.path);
+		seeded = true;
+	}
+	return seeded;
 }
 
 export function projectCheckCommands(id: string): string[] {
@@ -413,6 +430,53 @@ export function setProjectCheckCommands(id: string, commands: readonly string[] 
 		delete project.checkCommands;
 		seedCheckCommands(project);
 	} else project.checkCommands = normalized;
+	saveProjects(projects);
+	emit(project);
+	return project;
+}
+
+export function projectSetupCommand(id: string): string {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (project?.piResourceTrust !== "granted") return "";
+	if (seedCheckCommands(project)) {
+		saveProjects(projects);
+		emit(project);
+	}
+	return project.setupCommand ?? "";
+}
+
+export function setProjectSetupCommand(id: string, command: string | null): Project {
+	const trimmed = command?.trim() ?? null;
+	if (trimmed !== null && (trimmed.length > SETUP_COMMAND_MAX_LENGTH || /[\r\n]/.test(trimmed)))
+		throw new Error(
+			`The setup command must be one line of at most ${SETUP_COMMAND_MAX_LENGTH} characters`,
+		);
+	return updateProject(id, (project) => {
+		if (trimmed === null) {
+			delete project.setupCommand;
+			seedCheckCommands(project);
+		} else project.setupCommand = trimmed;
+	});
+}
+
+export function setProjectIsolatedCopyPaths(id: string, paths: readonly string[] | null): Project {
+	const normalized = paths === null ? null : normalizeIsolatedCopyPaths(paths);
+	if (paths !== null && normalized === null)
+		throw new Error(
+			`Copied paths must be up to ${ISOLATED_COPY_PATHS.maxCount} relative paths inside the project, of at most ${ISOLATED_COPY_PATHS.maxLength} characters`,
+		);
+	return updateProject(id, (project) => {
+		if (normalized === null) delete project.isolatedCopyPaths;
+		else project.isolatedCopyPaths = normalized;
+	});
+}
+
+function updateProject(id: string, mutate: (project: Project) => void): Project {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) throw new Error(`Unknown project: ${id}`);
+	mutate(project);
 	saveProjects(projects);
 	emit(project);
 	return project;

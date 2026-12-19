@@ -52,5 +52,15 @@ export {
 } from "./gitExec";
 export { headBranchAt } from "./head";
 export { ignoredPaths } from "./ignored";
+export {
+	applyTreeDiff,
+	GitTooOldError,
+	mergeCommits,
+	type SnapshotCommit,
+	snapshotCommit,
+	supportsTreeMerge,
+	treeDiffStats,
+	updateRef,
+} from "./mergeTrees";
 export { assertSafeRef, isSafeRef, remoteNameOf, remoteTrackingRef } from "./refs";
 export { snapshotWorktree } from "./snapshot";

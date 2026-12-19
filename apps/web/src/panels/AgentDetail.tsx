@@ -20,7 +20,7 @@ import { Button } from "@thinkrail/ui/button";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { type ReactNode, useEffect, useState } from "react";
 import { SettingsLine, SettingsNotice, SettingsPage } from "@/settingsKit";
-import { SettingsSection, toast, useAppStore } from "@/store";
+import { SettingsSection, selectSupportsIsolated, toast, useAppStore } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
 import { AgentEditor, type AgentScopeField } from "./AgentEditor";
 import {
@@ -86,6 +86,7 @@ function blocking(problems: readonly SubagentProblem[]): boolean {
 
 export function AgentEditorPage(props: AgentEditorPageProps) {
 	const t = useT();
+	const isolatedSupported = useAppStore(selectSupportsIsolated);
 	const { draft, editable, inspection, failure } = props;
 	const problems = inspection?.problems ?? [];
 	const missingModel = draft.model !== undefined && !draft.model.trim();
@@ -206,6 +207,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
 				nameIssue={props.nameIssue}
 				problems={problems}
 				agentNames={props.agentNames}
+				isolated={isolatedSupported}
 			/>
 			{problems.some(
 				(problem) => problem.key === undefined && problem.code !== "missing-prompt",

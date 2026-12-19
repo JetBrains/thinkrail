@@ -97,6 +97,8 @@ function scopeSuffix(t: Translator, scope: GitDiffScope): string {
 			return scope.sha.slice(0, 7);
 		case "turn":
 			return t("changes.scope.turnSuffix", { time: turnTimeLabel(t, scope.startedAt) });
+		case "isolated":
+			return t("changes.scope.isolatedSuffix");
 	}
 }
 

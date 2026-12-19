@@ -15,6 +15,7 @@ import {
 	resourceRecordId,
 	resourceRuns,
 	type SessionResources,
+	type SubagentIsolatedSummary,
 	type SubagentResourceSummary,
 	tallyResources,
 } from "@thinkrail/contracts";
@@ -34,6 +35,7 @@ import {
 	childCommandServices,
 	delegationServiceFor,
 	INTERRUPTED_ABORT_REASON,
+	isolatedSummaries,
 	stopSessionChildren,
 } from "./delegation";
 import { mcpResourceSummaries } from "./mcpSessions";
@@ -241,8 +243,15 @@ function commandSummaries(records: readonly ResourceRecord[]): BackgroundCommand
 	return records.flatMap((record) => (record.kind === "command" ? [record.summary] : []));
 }
 
-function subagentSummaries(records: readonly ResourceRecord[]): SubagentResourceSummary[] {
-	return records.flatMap((record) => (record.kind === "subagent" ? [record.summary] : []));
+function subagentSummaries(
+	records: readonly ResourceRecord[],
+	isolated: ReadonlyMap<string, SubagentIsolatedSummary>,
+): SubagentResourceSummary[] {
+	return records.flatMap((record) => {
+		if (record.kind !== "subagent") return [];
+		const own = isolated.get(record.summary.childSessionId);
+		return [own ? { ...record.summary, isolated: own } : record.summary];
+	});
 }
 
 function isOwnCommand(record: ResourceRecord): boolean {
@@ -314,7 +323,7 @@ export function getSessionResources(
 				...ownFinished.slice(0, RESOURCE_HISTORY_PAGE_LIMIT),
 				...held,
 			]),
-			subagents: subagentSummaries(held),
+			subagents: subagentSummaries(held, isolatedSummaries(workspaceId, sessionId)),
 			mcpServers: mcpResourceSummaries(sessionId),
 			history: {
 				commands: tallyResources(ownFinished),
@@ -349,7 +358,7 @@ export function getResourceHistoryPage(
 		const records = page.runs.flatMap((run) => run.records);
 		return {
 			kind: "subagent",
-			items: subagentSummaries(records),
+			items: subagentSummaries(records, isolatedSummaries(workspaceId, sessionId)),
 			commands: commandSummaries(records),
 			hasMore: page.hasMore,
 		};

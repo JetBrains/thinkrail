@@ -24,6 +24,7 @@ import {
 	isSubagentAdvisorModel,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
 	isSubagentTierModel,
 	isSubagentTreeCostUsd,
@@ -91,6 +92,8 @@ const ACCEPTED_UPDATE_KEYS = {
 	subagentTreeTurnsMax: true,
 	subagentTreeCostUsd: true,
 	subagentHostMaxConcurrent: true,
+	subagentIsolatedMax: true,
+	subagentIsolatedAgentApply: true,
 	subagentStrongestModel: true,
 	subagentFastModel: true,
 	subagentAdvisorModel: true,
@@ -124,7 +127,7 @@ const ACCEPTED_UPDATE_KEYS = {
 const SUBAGENT_CEILING_RULES: {
 	[K in keyof AppConfigUpdate]?: [check: (value: unknown) => boolean, message: string];
 } = {
-	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only, verify or edit"],
+	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only, verify, isolated or edit"],
 	subagentMaxDepth: [isSubagentDepth, "subagentMaxDepth must be a whole number from 1 to 4"],
 	subagentBackgroundCommands: [
 		(value) => typeof value === "boolean",
@@ -146,6 +149,14 @@ const SUBAGENT_CEILING_RULES: {
 	subagentHostMaxConcurrent: [
 		isSubagentHostMaxConcurrent,
 		"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+	],
+	subagentIsolatedMax: [
+		isSubagentIsolatedMax,
+		"subagentIsolatedMax must be a whole number from 1 to 32",
+	],
+	subagentIsolatedAgentApply: [
+		(value) => typeof value === "boolean",
+		"subagentIsolatedAgentApply must be a boolean",
 	],
 	subagentStrongestModel: [isSubagentTierModel, 'subagentStrongestModel must be "auto" or a model'],
 	subagentFastModel: [isSubagentTierModel, 'subagentFastModel must be "auto" or a model'],

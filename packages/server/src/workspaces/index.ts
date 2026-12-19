@@ -45,6 +45,22 @@ export {
 	type WorkspacePathOwner,
 } from "./resolvePath";
 export {
+	abandonSubagentWorktree,
+	applySubagentWorktree,
+	bindSubagentWorktree,
+	discardSubagentWorktree,
+	type IsolatedApplyMode,
+	prepareSubagentWorktree,
+	removeSubagentWorktrees,
+	resumeSubagentWorktree,
+	settleSubagentWorktree,
+	subagentWorktreeNote,
+	subagentWorktreeOf,
+	subagentWorktreeRecords,
+	subagentWorktreeSummary,
+	sweepSubagentWorktrees,
+} from "./subagentWorktrees";
+export {
 	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	branchMoveOwed,

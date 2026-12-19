@@ -193,7 +193,7 @@ describe("config defaults", () => {
 			subagentHostMaxConcurrent: 16,
 		});
 		expect(isSubagentAccess("read-only")).toBe(true);
-		expect(isSubagentAccess("isolated")).toBe(false);
+		expect(isSubagentAccess("sandbox")).toBe(false);
 		for (const valid of [1, 4]) expect(isSubagentDepth(valid)).toBe(true);
 		for (const invalid of [0, 5, 1.5, "2"]) expect(isSubagentDepth(invalid)).toBe(false);
 		for (const valid of [null, 1, 10_000]) expect(isSubagentTreeTurns(valid)).toBe(true);
@@ -208,7 +208,7 @@ describe("config defaults", () => {
 	});
 
 	test("subagent presets: verify between read-only and edit, auto model tiers, check commands", () => {
-		expect(SUBAGENT_ACCESS_LEVELS).toEqual(["read-only", "verify", "edit"]);
+		expect(SUBAGENT_ACCESS_LEVELS).toEqual(["read-only", "verify", "isolated", "edit"]);
 		expect(isSubagentAccess("verify")).toBe(true);
 		expect(DEFAULT_CONFIG).toMatchObject({
 			subagentStrongestModel: "auto",

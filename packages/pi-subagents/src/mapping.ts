@@ -189,6 +189,12 @@ const BRIDGES: Readonly<Record<Ask, string>> = {
 	user: askingBridge(ASK_TOOLS.user, "the user"),
 };
 
+const ISOLATED_SECTION = `## Your worktree
+
+You work in your own git worktree (the working directory below), a copy of your parent's workspace.
+Change files only there, and leave your changes uncommitted: they reach your parent's workspace only
+when they are applied after your run, and your report says what you changed.`;
+
 const FORK_BRIDGE = `The conversation before your task is your parent's, copied up to the moment it delegated to
 you. Use it as context only: act on the delegated task, not on earlier requests.`;
 
@@ -233,6 +239,7 @@ export function buildChildSystemPrompt(
 	checks: readonly string[] = [],
 	findings?: string,
 	ask: Ask = "none",
+	isolated = false,
 ): string {
 	const branch = gitBranch(cwd);
 	const env = [
@@ -242,7 +249,7 @@ export function buildChildSystemPrompt(
 		`- Platform: ${process.platform}`,
 	].join("\n");
 	const bridge = forked ? `${BRIDGES[ask]}\n\n${FORK_BRIDGE}` : BRIDGES[ask];
-	const checkText = checks.length > 0 ? `${checksSection(checks)}\n\n` : "";
+	const checkText = `${isolated ? `${ISOLATED_SECTION}\n\n` : ""}${checks.length > 0 ? `${checksSection(checks)}\n\n` : ""}`;
 	const report = definition.report === "findings" && findings ? `\n\n${findings.trim()}` : "";
 	return `${definition.systemPrompt.trim()}${report}\n\n${bridge}\n\n${checkText}${env}`;
 }
@@ -330,6 +337,7 @@ export function toSpawnMapping(
 				profile.access === "verify" ? (options.checks ?? []) : [],
 				options.findings,
 				profile.ask,
+				profile.access === "isolated",
 			),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

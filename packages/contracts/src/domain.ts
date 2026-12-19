@@ -94,7 +94,40 @@ export interface Project {
 	 * scripts once the project is trusted, then the user's list. Absent = not seeded yet.
 	 */
 	checkCommands?: string[];
+	/**
+	 * v158: the git-ignored paths an isolated subagent's worktree gets as copy-on-write copies (dependencies,
+	 * `.env` files); seeded with the ignored `node_modules` folders down to 3 levels and `.env*` files at an
+	 * isolated subagent's first start, then the user's list. Absent = not seeded yet.
+	 */
+	isolatedCopyPaths?: string[];
+	/**
+	 * v158: what installs an isolated worktree's dependencies where copy-on-write is unavailable (e.g.
+	 * `bun install`); seeded from the lockfile once the project is trusted, `""` = none. Absent = not seeded yet.
+	 */
+	setupCommand?: string;
 }
+
+/** Limits on `Project.isolatedCopyPaths`: how many, and how long each may be. */
+export const ISOLATED_COPY_PATHS = { maxCount: 50, maxLength: 300 } as const;
+
+/** Relative, `..`-free, deduplicated paths within `ISOLATED_COPY_PATHS`; null when `value` is not such a list. */
+export function normalizeIsolatedCopyPaths(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const paths: string[] = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || /[\r\n\0]/.test(entry)) return null;
+		const path = entry.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+		if (path.length > ISOLATED_COPY_PATHS.maxLength) return null;
+		if (!path) continue;
+		if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").includes(".."))
+			return null;
+		if (!paths.includes(path)) paths.push(path);
+	}
+	return paths.length <= ISOLATED_COPY_PATHS.maxCount ? paths : null;
+}
+
+/** The longest setup command a project may keep. */
+export const SETUP_COMMAND_MAX_LENGTH = 500;
 
 /** Limits on `Project.checkCommands`: how many, and how long each may be. */
 export const CHECK_COMMANDS = { maxCount: 20, maxLength: 200 } as const;
@@ -159,8 +192,11 @@ export interface DiffStats {
 
 export type SubagentOverride = "on" | "off";
 
-/** The most a subagent may do to files: `read-only` < `verify` (also runs the project's checks) < `edit`. */
-export type SubagentAccess = "read-only" | "verify" | "edit";
+/**
+ * The most a subagent may do to files: `read-only` < `verify` (also runs the project's checks) <
+ * `isolated` (v158: edits in its own worktree, applied after review) < `edit`.
+ */
+export type SubagentAccess = "read-only" | "verify" | "isolated" | "edit";
 
 export type SubagentRelation = "worker" | "fork";
 
@@ -769,9 +805,12 @@ export function readSubagentPlan(details: unknown): SubagentPlan | undefined {
 		: undefined;
 }
 
-export const PLAN_DECISIONS = ["here", "worker", "aside"] as const;
+export const PLAN_DECISIONS = ["here", "worker", "isolated", "aside"] as const;
 
-/** v153: implement the plan in the chat, hand it to a worker subagent, or set it aside. */
+/**
+ * v153: implement the plan in the chat, hand it to a worker subagent, or set it aside; v158 `isolated`
+ * hands it to a worker in its own worktree.
+ */
 export type PlanDecision = (typeof PLAN_DECISIONS)[number];
 
 export function isPlanDecision(value: unknown): value is PlanDecision {
@@ -784,9 +823,9 @@ export interface PlanDecisionDetails {
 	planPath: string;
 	writtenAt: number;
 	decision: PlanDecision;
-	/** `worker` only: the worker run started with the plan. */
+	/** `worker` / `isolated` only: the worker run started with the plan. */
 	workerSessionId?: string;
-	/** `worker` only: the model the user chose for it; absent = the worker's default. */
+	/** `worker` / `isolated` only: the model the user chose for it; absent = the worker's default. */
 	model?: string;
 }
 
@@ -854,6 +893,51 @@ export interface SubagentResourceSummary {
 	startedBy?: "user";
 	/** v155: the questions this run asked, oldest first; absent = none. */
 	questions?: SubagentQuestionSummary[];
+	/** v158: the run works in its own worktree; absent = it works in the chat's workspace. */
+	isolated?: SubagentIsolatedSummary;
+}
+
+/**
+ * v158: an isolated run's changes. `preparing` → `working` → `ready` | `conflict` → `applied` |
+ * `discarded`; `interrupted` = the host stopped mid-run (its last state stays applicable); `lost` = the
+ * worktree vanished before a head was recorded.
+ */
+export type SubagentIsolatedState =
+	| "preparing"
+	| "working"
+	| "ready"
+	| "conflict"
+	| "applied"
+	| "discarded"
+	| "interrupted"
+	| "lost";
+
+export interface SubagentIsolatedSummary {
+	state: SubagentIsolatedState;
+	/** The snapshot the run started from and its latest one; a review is `GitDiffScope` `isolated`. */
+	baseTree?: string;
+	headTree?: string;
+	files?: number;
+	added?: number;
+	removed?: number;
+	/** `conflict` only: the files that would not merge into the chat's workspace. */
+	conflicts?: string[];
+	/** `applied` only: who applied it; `agent` = the chat itself, by the user's setting. */
+	appliedBy?: "user" | "agent";
+	/** The worktree is gone (applied, or an undone apply); the run cannot be resumed. */
+	worktreeRemoved?: true;
+	/** Dependencies could not be copied or installed into the worktree. */
+	dependencies?: "missing";
+}
+
+/** Whether an isolated run still holds changes the user has not applied or discarded. */
+export function isUnappliedIsolated(summary: SubagentIsolatedSummary | undefined): boolean {
+	return (
+		summary !== undefined &&
+		summary.state !== "applied" &&
+		summary.state !== "discarded" &&
+		summary.state !== "lost"
+	);
 }
 
 export type SubagentQuestionRoute = "parent" | "user";
@@ -1486,7 +1570,9 @@ export type GitDiffScope =
 	| { kind: "uncommitted" }
 	| { kind: "commit"; sha: string }
 	| { kind: "pinned"; baseRef: string }
-	| { kind: "turn"; id: string; baseTree: string; headTree: string; startedAt: number };
+	| { kind: "turn"; id: string; baseTree: string; headTree: string; startedAt: number }
+	/** v158: an isolated subagent's changes, its base snapshot ↔ its latest one. */
+	| { kind: "isolated"; childSessionId: string; baseTree: string; headTree: string };
 
 export interface TurnChangeSet {
 	id: string;
@@ -2156,6 +2242,10 @@ export interface AppConfig extends ThemePreference {
 	subagentTreeCostUsd: number | null;
 	/** Subagents running at once across the whole host; deeper spawns fail instead of queueing. */
 	subagentHostMaxConcurrent: number;
+	/** v158: isolated worktrees with unapplied changes kept per workspace; a spawn beyond it is refused. */
+	subagentIsolatedMax: number;
+	/** v158: whether a chat may apply its isolated subagents' clean changes itself; conflicts stay the user's. */
+	subagentIsolatedAgentApply: boolean;
 	/** v151: the model subagents on the strongest tier (reviewer) run on. */
 	subagentStrongestModel: SubagentTierModel;
 	/** v151: the model subagents on the fast tier (scout, researcher) run on. */
@@ -2463,6 +2553,8 @@ export interface WorkspaceRemovalCheck {
 	unpushed: number | null;
 	reviewOpen: boolean | null;
 	movable: boolean | null;
+	/** v158: isolated subagents' changes nobody applied or discarded; removal discards them. */
+	isolatedUnapplied?: number;
 }
 
 /** Why the host kept a settled workspace the user asked to remove. */
@@ -2669,6 +2761,7 @@ export function isSubagentMaxConcurrent(value: unknown): value is number {
 export const SUBAGENT_ACCESS_LEVELS = [
 	"read-only",
 	"verify",
+	"isolated",
 	"edit",
 ] as const satisfies readonly SubagentAccess[];
 
@@ -2749,6 +2842,12 @@ export function isSubagentHostMaxConcurrent(value: unknown): value is number {
 	return isWholeIn(value, SUBAGENT_HOST_MAX_CONCURRENT);
 }
 
+export const SUBAGENT_ISOLATED_MAX = { min: 1, max: 32, default: 6 } as const;
+
+export function isSubagentIsolatedMax(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_ISOLATED_MAX);
+}
+
 const SUBAGENT_CEILING_FIELDS = {
 	access: isSubagentAccess,
 	maxDepth: isSubagentDepth,
@@ -2817,6 +2916,8 @@ export const DEFAULT_CONFIG: AppConfig = {
 	subagentTreeTurnsMax: SUBAGENT_TREE_TURNS.maxDefault,
 	subagentTreeCostUsd: null,
 	subagentHostMaxConcurrent: SUBAGENT_HOST_MAX_CONCURRENT.default,
+	subagentIsolatedMax: SUBAGENT_ISOLATED_MAX.default,
+	subagentIsolatedAgentApply: false,
 	subagentStrongestModel: "auto",
 	subagentFastModel: "auto",
 	subagentAdvisorModel: "strongest-other-provider",

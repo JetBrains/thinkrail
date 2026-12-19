@@ -1,4 +1,5 @@
 import {
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	type SubagentAccess,
 	type SubagentCeilingPatch,
@@ -19,6 +20,7 @@ import {
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { SubagentChecksGroup } from "./SubagentChecksSettings";
+import { SubagentIsolatedProjectRows, SubagentIsolatedRows } from "./SubagentIsolatedSettings";
 import { SubagentLimitRows, SubagentWorkspaceLimitRows } from "./SubagentLimitSettings";
 import { SubagentModelGroup } from "./SubagentModelSettings";
 import { SubagentSettings } from "./SubagentSettings";
@@ -31,6 +33,12 @@ export function SubagentsSettings() {
 	const subagentsEnabled = useAppStore((state) => state.subagentsEnabled);
 	const subagentMaxConcurrent = useAppStore((state) => state.subagentMaxConcurrent);
 	const subagentAccess = useAppStore((state) => state.subagentAccess);
+	const isolatedMax = useAppStore((state) => state.subagentIsolatedMax);
+	const isolatedAgentApply = useAppStore((state) => state.subagentIsolatedAgentApply);
+	const isolatedResets = {
+		max: useConfigReset("subagentIsolatedMax", "settings.subagents.limitsFailed"),
+		agentApply: useConfigReset("subagentIsolatedAgentApply", "settings.subagents.limitsFailed"),
+	};
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
 	const activeProject = useAppStore(selectActiveRepoProject);
 	const container = useSettingsDialogContainer();
@@ -133,6 +141,25 @@ export function SubagentsSettings() {
 			.catch((err: unknown) => toast.error(errorText(err), t("settings.subagents.checksFailed")));
 	};
 
+	const setCopyPaths = (paths: string[] | null) => {
+		if (!activeProject) return;
+		getTransport()
+			.request("project.setIsolatedCopyPaths", { id: activeProject.id, paths })
+			.catch((err: unknown) =>
+				toast.error(errorText(err), t("settings.subagents.copyPathsFailed")),
+			);
+	};
+
+	const setSetupCommand = (command: string | null) => {
+		if (!activeProject) return;
+		getTransport()
+			.request("project.setSetupCommand", { id: activeProject.id, command })
+			.catch((err: unknown) =>
+				toast.error(errorText(err), t("settings.subagents.setupCommandFailed")),
+			);
+	};
+
+	const isolated = (protocolVersion ?? 0) >= SUBAGENT_ISOLATED_PROTOCOL_VERSION;
 	const enabledOverride = activeWorkspace?.subagentsOverride;
 	const workspaceEnabled =
 		enabledOverride === undefined ? subagentsEnabled : enabledOverride === "on";
@@ -166,6 +193,14 @@ export function SubagentsSettings() {
 					onChange={(patch) => saveSettings(patch, t("settings.subagents.limitsFailed"))}
 				/>
 			}
+			isolatedRows={
+				<SubagentIsolatedRows
+					max={isolatedMax}
+					agentApply={isolatedAgentApply}
+					resets={isolatedResets}
+					onChange={(patch) => saveSettings(patch, t("settings.subagents.limitsFailed"))}
+				/>
+			}
 			workspaceLimitRows={
 				activeWorkspace ? (
 					<SubagentWorkspaceLimitRows
@@ -188,7 +223,15 @@ export function SubagentsSettings() {
 			}
 			project={
 				activeProject ? (
-					<SubagentChecksGroup project={activeProject} onChange={setCheckCommands} />
+					<SubagentChecksGroup project={activeProject} onChange={setCheckCommands}>
+						{isolated ? (
+							<SubagentIsolatedProjectRows
+								project={activeProject}
+								onCopyPathsChange={setCopyPaths}
+								onSetupCommandChange={setSetupCommand}
+							/>
+						) : null}
+					</SubagentChecksGroup>
 				) : null
 			}
 			onManageAgents={() => useAppStore.getState().openSettings(SettingsSection.Agents)}

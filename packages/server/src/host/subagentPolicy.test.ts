@@ -80,7 +80,7 @@ test("valid workspace override fields win over global, may raise it, and false t
 		treeTurnsMax: 600,
 		treeCostUsd: 12,
 	});
-	const invalid = JSON.parse('{"access":"isolated","maxDepth":0,"treeTurns":null}');
+	const invalid = JSON.parse('{"access":"sandbox","maxDepth":0,"treeTurns":null}');
 	expect(resolveSubagentCeiling(global, { subagentCeilingOverride: invalid })).toMatchObject({
 		access: "read-only",
 		maxDepth: 1,

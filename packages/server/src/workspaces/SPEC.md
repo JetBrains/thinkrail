@@ -46,6 +46,70 @@ unsettle, `setWorkspaceDiffBase`, `forgetWorkspace` / `removeWorkspace` (delete 
 registered under the chats root is neither offered by `listExistingWorktrees` nor admitted by
 `openExistingWorktree` (the projects barrel's reserved-root check, before any Git read).
 
+A fourth kind of worktree is **ThinkRail-owned and hidden**: an **isolated subagent's worktree**
+(`subagentWorktrees.ts`, below) — a detached checkout under `<dataDir>/isolated/<workspaceId>/<id>` that is
+no workspace, never listed, never attachable, and removed when its changes are applied or discarded, its
+chat deleted or its workspace archived.
+
+## Isolated worktrees
+
+`access: "isolated"` ([[module-pi-subagents]] Isolation) runs a subagent in its own git worktree whose
+changes the user (or, by setting, the chat) applies afterwards (user-settled 2026-12-18, step 8 of the
+editor design with its answers). This module owns the worktree, its records and every git step;
+`host/subagentIsolation.ts` composes it with `agent`'s seam, so `agent` never imports this module.
+Records live in `subagent-worktrees.json` (`persistence`' `SubagentWorktreeRecord`: ids, the chat at the
+top of the tree (`rootSessionId`), the spawner, the child once bound, the role, the target worktree and its
+common git dir, the worktree path, base and head commits and trees, the stats, conflicts, state,
+`appliedBy`, `worktreeRemoved`, `dependencies`).
+
+- **Prepare** (`prepareSubagentWorktree`). Refused on git older than 2.40 (`GitTooOldError`) and when the
+  workspace already keeps `limit` unapplied worktrees (`Refused: … Ask the user to apply or discard them; do
+  not retry.`). The **base** is a snapshot of the target worktree — HEAD plus tracked edits and untracked,
+  non-ignored files, the index untouched — committed on HEAD (`git`'s `snapshotCommit`); prepares that share
+  a `baseKey` (one tool batch) share one base (the latest 64 keys). `git worktree add --detach` runs from the
+  common git dir with hooks pointed at the empty hooks dir, so no `post-checkout` runs; the ref
+  `refs/thinkrail/isolated/<id>` keeps the commits from gc and no branch is created. The worktree's
+  `.thinkrail/context` is seeded self-ignoring, so an artifact the child writes there never rides an apply.
+  Submodules are not checked out (as `worktree add` does), so a child's submodule changes are not captured;
+  LFS files check out through the user's filters.
+- **Dependencies.** The project's `isolatedCopyPaths` — seeded at the first prepare with the git-ignored
+  `node_modules` folders down to 3 levels and the ignored `.env*` files of the target (walking past `.git`,
+  `node_modules` and `.thinkrail`) — are copied **copy-on-write** (`cp -c -R` on macOS's APFS, `cp -R
+  --reflink=always` on Linux), never symlinked, and never over something the checkout already has. When a
+  copy fails (no copy-on-write, a file it cannot read) its partial copies are removed and the project's setup
+  command runs in the worktree (the user's shell, 15 minutes, 5 of silence; trusted projects only, the host
+  passes `""` otherwise); without one, or when it fails, the record says `dependencies: "missing"`. Measured
+  on this repository (1.2 GB, 75k files in the root `node_modules` plus 30 nested ones): see the step-8
+  report.
+- **Settle** (`settleSubagentWorktree`, at the end of each run): the worktree's snapshot committed on the
+  base becomes the head (the ref moves to it), with `files` / `added` / `removed` against the base; state
+  `ready`. `subagentWorktreeNote` is the spawner's note: `Changes are in its own worktree (5 files, +120
+  −30), not in your workspace yet.`, `It changed no files in its own worktree.`, or that it is gone.
+- **Apply** (`applySubagentWorktree(id, mode, by)`, serialized per target and per record): a fresh snapshot
+  commit of the target, then `merge-tree` with the base as merge base. `apply` writes nothing on a conflict —
+  state `conflict` with the files — and otherwise writes the merged tree's difference from the snapshot into
+  the target's working tree (`applyTreeDiff`: the index untouched). Right before writing the target is
+  snapshotted again; a change since means one more merge, a second one `ISOLATED_TARGET_CHANGED`. `markers`
+  writes a conflicting merge with its conflict markers. After an apply the worktree is removed
+  (`worktreeRemoved`), the ref and record stay (state `applied`, `appliedBy` `user` | `agent`) until the
+  chat is deleted, so **`undo`** can merge the reverse (head as base, the base as theirs) — a conflict there
+  is refused — and the run is `ready` again (re-appliable from its commits, no longer resumable).
+- **Discard** (`discardSubagentWorktree`) removes the worktree, the ref and the record; refused while the run
+  works and for an applied run. `abandonSubagentWorktree` does the same for a child never created.
+  `removeSubagentWorktrees({ workspaceId, rootSessionId? })` removes every state — the host calls it for a
+  deleted chat and an archived workspace.
+- **Restart** (`sweepSubagentWorktrees`, at boot): a run still `working` gets a head and becomes
+  `interrupted` (still applicable); one still `preparing` is abandoned; a worktree that vanished without a
+  head is `lost`, with a head it is `worktreeRemoved`; records of removed workspaces are removed; folders
+  under the isolated root without a record are deleted; then every known repository runs `git worktree
+  prune`.
+- **Hidden.** `listExistingWorktrees` never offers a path under the isolated root and `openExistingWorktree`
+  refuses one. Worktree and ref commands run against the common git dir, so a removed target worktree does
+  not strand them.
+- **States:** `preparing` → `working` → `ready` | `conflict` → `applied` | (record gone on discard);
+  `interrupted`, `lost`. A resume marks the record `working` again (`resumeSubagentWorktree`) while its
+  worktree exists.
+
 ## Boundary
 
 - **Owns:** **`previewRefPaths(project, ref, roots)`** — what a worktree cut from `ref` would hold at `roots`,
@@ -499,7 +563,11 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   Creations publish the same way through `setWorkspaceCreationPublisher` (`WorkspaceCreationEvent`:
   `changed` with the `WorkspaceCreation` view, `removed` with `WorkspaceCreationRemoved`); the host owns the
   handoff that turns a finished creation into a terminal and a chat, so this module never reaches `agent`.
-- **Public surface (barrel):** `createWorkspace`, `createWorkspaceWithChat`, `HandedOff`,
+- **Public surface (barrel):** `prepareSubagentWorktree`, `bindSubagentWorktree`,
+  `settleSubagentWorktree`, `resumeSubagentWorktree`, `abandonSubagentWorktree`, `applySubagentWorktree`,
+  `IsolatedApplyMode`, `discardSubagentWorktree`, `removeSubagentWorktrees`, `sweepSubagentWorktrees`,
+  `subagentWorktreeOf`, `subagentWorktreeRecords`, `subagentWorktreeSummary`, `subagentWorktreeNote`,
+  `createWorkspace`, `createWorkspaceWithChat`, `HandedOff`,
   `WorkspaceCreationStopped`, `startWorkspaceCreation`, `awaitWorkspaceCreation`,
   `listWorkspaceCreations`, `retryWorkspaceCreation`, `dismissWorkspaceCreation`,
   `interruptWorkspaceCreations`, `replayPendingHandoffs`, `stopWorkspaceCreations`,
@@ -524,6 +592,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `createChatRecord`, `chatWorkspaces`, `getChatWorkspace`, `markChatDeletionPending`,
   `recordChatContinuation`, `dropChatRecord`, `setChatPublishers`, `assertNotChatsContainer`,
   `assertNotChatWorkspace`.
-- **Allowed deps:** `projects` (repo lookup), `git` (the runner), `persistence`, `log`; `contracts`;
+- **Allowed deps:** `projects` (repo lookup), `git` (the runner), `persistence`, `log`, `subprocess` (the
+  isolated worktrees' copy-on-write copy and setup command); `contracts`;
   `@thinkrail/shared/artifactsDir` (the scratch-dir seeding), `@thinkrail/shared/codedError`; Node.
 - **Forbidden:** `host`; reaching into another feature's internals (use its barrel).

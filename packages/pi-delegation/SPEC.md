@@ -325,11 +325,13 @@ lineage section above.
    `{sessionId, parentSessionId, rootSessionId}` (a `child-created` record also its `depth`) so engines
    build their own step graphs without the core storing a DAG.
 
-Plus the **workspace seam** (`WorkspaceProvider`): child isolation (git worktree, tmpdir,
-container) as a pluggable strategy. ThinkRail's natural provider already exists — the
-projects/workspaces feature owns `git worktree` creation; merge-back semantics live in the
-provider's `dispose` (`resultAddendum` tells the parent where work landed), never in the core.
-(Pattern validated by gotgenes' ADR-0002 seam + companion worktrees package.)
+Plus the **workspace seam** (`CreateChildSpec.workspace?: ChildWorkspace` = `{ cwd }`): the core only
+*places* a child. The cwd must be absolute and an existing directory (else `invalid-combination`); the
+child's session, settings, tools and env block use it instead of the parent's, and its own children
+inherit it through the owned-child projection. Preparing the directory (a git worktree, a tmpdir) and any
+merge-back are the consumer's and the embedder's ([[module-pi-subagents]] Isolation), never the core's:
+there is no dispose hook and no result addendum. Resource children refuse it (`not-implemented`) — they
+work in their resource's cwd.
 
 ## Portability & embedding (user-settled, 2026-08)
 
@@ -359,7 +361,7 @@ renderer's job). Verified on demand by `bun run smoke:subagents` (described in
 future patterns are out of scope, their UX unpinned —
 but the core must be ready: the **contract carries the full axis space; the implementation stays
 minimal**. Unexercised combinations (`listed`, live-source `fork`, `seeded`, `interactive: true`, `runNow`,
-`session` absent, a `workspace` provider) **reject loudly** with typed errors — the seam is real,
+`session` absent) **reject loudly** with typed errors — the seam is real,
 the dead code is not. A future pattern's first consumer must only *fill in* its combination, never
 reshape the contract.
 
@@ -368,9 +370,8 @@ The contract was checked on paper against each future pattern (2026-08, post-imp
 interactive child reject (`invalid-combination`). *Branch* — `{origin: fork(entryId), listed,
 interactive}` with no `session` options is expressible; pi's `forkFrom` accepts the custom
 `sessionDir` (verified). *Workflows* — all three styles map onto the three extension points with
-only `runQueued` + `signal` + the dispose cascade. One caveat stands: `WorkspaceProvider`'s call
-sequencing (`prepare` names the child id, which exists only after creation) is pinned by its first
-consumer, the ThinkRail worktree provider. Report-back from a subsession to its parent (when
+only `runQueued` + `signal` + the dispose cascade. The workspace seam's first consumer (isolated
+subagents) settled its shape as a plain cwd (decision #35). Report-back from a subsession to its parent (when
 subsessions land) is pi-native (`sendMessage`/`followUp`) — no core provision needed beyond
 lineage.
 
@@ -609,3 +610,10 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
     every listing would need a new index, and a parent's subtree stop and teardown would end a chat the user
     is talking to), and a `parentSession` header on the chat (usage reconciliation would read it as a fork and
     skip its spend).
+35. **A child workspace is a cwd, not a provider** (2026-12-18, sub-step 8 of the subagent-capabilities
+    task). The unused `WorkspaceProvider` (prepare naming a child id that exists only after creation, a
+    dispose hook returning a result addendum) is replaced by `workspace: { cwd }`: the consumer prepares the
+    directory before `createChild`, binds the child once it exists and settles its changes at each run's
+    end, so the core keeps no merge-back policy and no per-run hook. Rejected: settling in the core's
+    teardown (a child is reused across runs and resumes, and the report must carry each run's changes) and
+    a relative or missing cwd (pi would resolve it against the host's process cwd).

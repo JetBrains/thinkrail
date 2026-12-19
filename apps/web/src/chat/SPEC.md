@@ -341,12 +341,22 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   worker's budget from the catalog and the chat's model, starred and recent models to run it on — **Edit**
   (opens the plan file in an editor tab) and **Set aside**; a refusal shows on the card. A plan the user
   started waits for them ("Waiting for your decision"; the host did not wake the chat); a plan the chat's
-  model asked for offers the same actions without the line. In a worktree and Best of N stay hidden until
-  isolated access and B3 exist. The compact card (user-run card) shows the state without actions, so one
+  model asked for offers the same actions without the line. **In a worktree** (v158, a chat with a
+  project; `PlanWorker.isolated`) decides `isolated`: the worker, on the model chosen in the split button's
+  menu, implements the plan in its own worktree. Best of N stays hidden until B3 exists. The compact card (user-run card) shows the state without actions, so one
   plan never carries two sets of buttons. It is presentational: `PlanCardsContext` (`PlanCards`:
   `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
   supplied by `ChatView` through **`usePlanCards.ts`**; without the context (a subagent transcript) the card
   shows the plan read-only.
+- **Isolated changes** (step 8, v158) — a run whose Resources summary carries `isolated` shows `resources`'
+  `IsolatedChanges` under the `Agent` card's body (`variant="card"`) and in its resource tab's header (the
+  header's `renderSubagentIsolated` slot): its size and state, Review changes (sets the Changes panel's
+  `isolated` scope and reveals Changes), Apply with the conflict dialog, Undo and Discard. The card is
+  presentational: `IsolatedChangesContext` (`summaryOf`, `controlsFor`) is supplied by `ChatView` through
+  **`useIsolatedChanges.ts`**, which reads the chat's Resources snapshot (and its paged history), sends
+  `subagent.applyChanges` / `subagent.discardChanges`, keeps each run's pending action and localized error
+  (`ISOLATED_TARGET_CHANGED` worded), and offers nothing on an older host or without a fresh snapshot; the
+  resource tab calls the same hook. Without the context (a subagent transcript) the card shows no block.
 - **Review loop strip** (`ReviewLoopStrip.tsx`, design B2) — any run whose details carry `reviewLoop`
   ([[module-contracts]] Review loops) shows one under its card: in the `Agent` card's body (its collapsed
   summary adds "review round 1 of 3") and under the background result row. One line: "Round 1 of 3 · 5
@@ -2726,6 +2736,7 @@ Unknown custom messages retain their existing behavior.
   the spawner's title, `session.setPeerNotify` and Open parent),
   **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
   snapshot, and Open in Review),
+  **`useIsolatedChanges.ts`** (isolated runs' Apply / Discard / Review and their pending state),
   **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,
   `subagent.decidePlan` with its localized refusals and the optimistic `notePlanDecision`, and the worker
   menu's budget and models),

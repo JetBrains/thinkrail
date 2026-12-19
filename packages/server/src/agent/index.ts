@@ -11,6 +11,7 @@ export { readCacheWarmingSetting, writeCacheWarmingMode } from "./cacheWarming";
 export {
 	getResourceHistoryPage,
 	getSessionResources,
+	publishSessionResourcesChanged,
 	readBackgroundCommandOutput,
 	setSessionResourcesPublisher,
 	stopAllSubagents,
@@ -36,6 +37,7 @@ export {
 	readChildTranscript,
 	refreshSubagentConcurrency,
 	runReviewSubagent,
+	type SubagentIsolation,
 	type SubagentOutcomeHook,
 	setPeerHost,
 	setPlanWriteObserver,
@@ -43,6 +45,7 @@ export {
 	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentHostMaxConcurrent,
+	setSubagentIsolation,
 	setSubagentModelSettingsResolver,
 	setSubagentOutcomeHook,
 	trashWorkspaceDelegation,

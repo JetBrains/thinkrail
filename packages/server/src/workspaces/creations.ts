@@ -345,7 +345,7 @@ function stallText(): string {
 		: `${Math.round(stallMs / 1000)} seconds`;
 }
 
-function noHooksDir(): string {
+export function noHooksDir(): string {
 	const dir = join(dataDir(), "no-hooks");
 	mkdirSync(dir, { recursive: true });
 	return dir;

@@ -34,6 +34,7 @@ import {
 	isSubagentAdvisorModel,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
 	isSubagentTierModel,
 	isSubagentTreeCostUsd,
@@ -47,6 +48,7 @@ import {
 	type Project,
 	type PullRequestFilter,
 	type SessionCompletion,
+	type SubagentIsolatedState,
 	type TurnChangeSet,
 	type WireModel,
 	type Workspace,
@@ -630,6 +632,60 @@ export function saveWorkspaceCreations(creations: WorkspaceCreationRecord[]): vo
 	writeJsonAtomic("workspace-creations.json", creations);
 }
 
+/** An isolated subagent's worktree and the changes it holds (`workspaces`' isolated worktrees). */
+export interface SubagentWorktreeRecord {
+	id: string;
+	workspaceId: string;
+	/** The chat at the top of the subagent's tree; its Resources show the run. */
+	rootSessionId: string;
+	spawnerSessionId: string;
+	childSessionId?: string;
+	roleName: string;
+	/** The worktree the changes apply to (the spawner's cwd). */
+	targetPath: string;
+	/** The repository's common git dir: worktree, ref and merge commands run there. */
+	gitDir: string;
+	worktreePath: string;
+	baseCommit: string;
+	baseTree: string;
+	headCommit?: string;
+	headTree?: string;
+	files?: number;
+	added?: number;
+	removed?: number;
+	conflicts?: string[];
+	state: SubagentIsolatedState;
+	appliedBy?: "user" | "agent";
+	worktreeRemoved?: true;
+	dependencies?: "missing";
+	createdAt: number;
+	updatedAt: number;
+}
+
+function isSubagentWorktreeRecord(value: unknown): value is SubagentWorktreeRecord {
+	if (!isRecord(value)) return false;
+	const record = value as Record<string, unknown>;
+	return [
+		"id",
+		"workspaceId",
+		"rootSessionId",
+		"targetPath",
+		"gitDir",
+		"worktreePath",
+		"baseCommit",
+	].every((key) => typeof record[key] === "string");
+}
+
+export function loadSubagentWorktrees(): SubagentWorktreeRecord[] {
+	return readJson<unknown[]>("subagent-worktrees.json", [], Array.isArray).filter(
+		isSubagentWorktreeRecord,
+	);
+}
+
+export function saveSubagentWorktrees(records: SubagentWorktreeRecord[]): void {
+	writeJsonAtomic("subagent-worktrees.json", records);
+}
+
 export interface PersistedMutedRepeat {
 	fingerprint: string;
 	shingles: number[];
@@ -826,6 +882,13 @@ export function loadConfig(): AppConfig {
 		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(value.subagentHostMaxConcurrent)
 			? value.subagentHostMaxConcurrent
 			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentIsolatedMax: isSubagentIsolatedMax(value.subagentIsolatedMax)
+			? value.subagentIsolatedMax
+			: DEFAULT_CONFIG.subagentIsolatedMax,
+		subagentIsolatedAgentApply:
+			typeof value.subagentIsolatedAgentApply === "boolean"
+				? value.subagentIsolatedAgentApply
+				: DEFAULT_CONFIG.subagentIsolatedAgentApply,
 		subagentStrongestModel: isSubagentTierModel(value.subagentStrongestModel)
 			? value.subagentStrongestModel
 			: DEFAULT_CONFIG.subagentStrongestModel,

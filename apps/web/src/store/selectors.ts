@@ -43,6 +43,7 @@ import {
 	type SessionState,
 	type SessionStateRecord,
 	type SpecGraphNode,
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	type SubagentResourceSummary,
 	sameModel,
@@ -278,6 +279,12 @@ export function selectSupportsAgentInvocation(state: ProtocolState): boolean {
 
 export function selectSupportsPlanDecisions(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= PLAN_DECISION_PROTOCOL_VERSION;
+}
+
+export function selectSupportsIsolated(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_ISOLATED_PROTOCOL_VERSION
+	);
 }
 
 export function selectSubagentsEnabledFor(

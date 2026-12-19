@@ -73,6 +73,7 @@ import {
 import type { ParentContext } from "pi-delegation";
 import {
 	ANSWER_SUBAGENT_TOOL,
+	APPLY_CHANGES_TOOL,
 	armTimeLimit,
 	createProfileBashGuard,
 	type NodeProfile,
@@ -117,6 +118,7 @@ import { contextBreakdownOf } from "./contextBreakdown";
 import {
 	disposeSessionChildren,
 	hasLiveSessionChildren,
+	isolatedAgentApply,
 	reconcileSessionSubagentUsage,
 	removeWorkspaceDelegation,
 	stopSessionChildren,
@@ -1020,10 +1022,15 @@ function isSubagentTool(name: string): boolean {
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
-		.filter((name) => !isSubagentTool(name));
+		.filter((name) => !isSubagentTool(name) && name !== APPLY_CHANGES_TOOL);
+	const enabled = subagentsEnabled(entry.workspaceId);
+	const applies =
+		enabled &&
+		isolatedAgentApply(entry.workspaceId) &&
+		entry.session.getToolDefinition(APPLY_CHANGES_TOOL) !== undefined;
 	entry.session.setActiveToolsByName(
-		subagentsEnabled(entry.workspaceId)
-			? [...withoutSubagents, ...PARENT_SUBAGENT_TOOLS]
+		enabled
+			? [...withoutSubagents, ...PARENT_SUBAGENT_TOOLS, ...(applies ? [APPLY_CHANGES_TOOL] : [])]
 			: withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;

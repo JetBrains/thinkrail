@@ -142,7 +142,9 @@ treatment.
   `workspace.openIn`, while terminal-kind Vim activates the workspace and runs through `addTerminal`'s
   one-shot `initialCommand`. Copy writes `worktreePath`; Reveal calls `workspace.reveal`. These requests,
   `editor.list`, the project workspace-list load, the remove confirm (`RemoveWorkspaceDialog`, which for a
-  workspace ThinkRail made also says how many artifacts go with it, from the loaded artifacts snapshot), and the
+  workspace ThinkRail made also says how many artifacts go with it, from the loaded artifacts snapshot, and —
+  from v158, read once on open through `workspace.removalCheck` — how many isolated subagents' unapplied
+  changes are discarded with it), and the
   inline-rename controller below (`createRenameController` / `useInlineRename`, shared with project rename) live once in
   `workspaceActions.ts` so the shell's topbar workspace menu ([[submodule-web-shell-location-bar]]) offers
   the same actions — including the capability-aware pending rename — without a second implementation. The
@@ -1528,6 +1530,14 @@ a project picker, the prompt hero, and the reused
   lines differ (never while a line exceeds `CHECK_COMMANDS`), and **Detect from package.json**, which sends
   `project.setCheckCommands({ commands: null })`; an empty list says how to add or detect them. It converges
   on `project.updated`, toasting a rejection.
+  From `SUBAGENT_ISOLATED_PROTOCOL_VERSION` (v158, `SubagentIsolatedSettings.tsx`) Access offers **Own
+  worktree only** (`isolated`) between Read and run checks and Edit, globally and per workspace; the Global
+  group ends with **Isolated worktrees kept per workspace** (`subagentIsolatedMax`, 1–32, Reset to 6) and
+  **Chat applies clean changes** (`subagentIsolatedAgentApply`, a switch, off by default); and the Project
+  group adds **Copied into isolated worktrees** (the project's `isolatedCopyPaths`, one path per line, saved
+  on blur or **Save paths** while `normalizeIsolatedCopyPaths` accepts them, **Detect again** sending `null`;
+  an absent list says the first isolated subagent seeds it) and **Setup command** (one line, committed on blur
+  or Enter, `project.setSetupCommand`). The Agents editor's Access offers the same level.
   From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with a **Manage agents** link row
   (`subagents-manage-agents`, `SubagentSettings`' `onManageAgents`) that opens the Agents section, where the
   roster moved (user, 2026-12-18, step 6 of the agent editor design): Subagents keeps the limits.
@@ -3210,7 +3220,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   relative settle time). Choosing one sets the `turn` scope `{ id, baseTree, headTree, startedAt }`; the
   review tab and per-file tabs read both sides from the snapshots (`/blob` serves tree-qualified paths),
   so the scope stays frozen while the worktree moves on, and because its modified side is historical it
-  offers no revert or keep controls. A pruned snapshot is rejected like a rewritten commit. The menu's other
+  offers no revert or keep controls. A pruned snapshot is rejected like a rewritten commit. The
+  `isolated` scope (v158) — an isolated subagent's base and latest snapshot trees, set by the chat's
+  **Review changes** (`setDiffScope` + `revealChanges`) — reads the same way and is labelled *Agent
+  worktree*; the menu lists no such row, so leaving it is choosing another scope. The menu's other
   contents load
   **lazily on each open**, never on panel mount: `git.listCommits` for the commit rows (subject +
   `shortSha · author · relative time`) and a `git.status` probe under the uncommitted scope, which is what

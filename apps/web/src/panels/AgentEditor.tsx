@@ -275,6 +275,8 @@ export interface AgentEditorProps {
 	nameIssue: NameIssue | null;
 	problems: readonly SubagentProblem[];
 	agentNames: readonly string[];
+	/** v158: offer `isolated` access (own worktree only). */
+	isolated?: boolean | undefined;
 }
 
 export function AgentEditor({
@@ -284,6 +286,7 @@ export function AgentEditor({
 	nameIssue,
 	problems,
 	agentNames,
+	isolated = false,
 }: AgentEditorProps) {
 	const t = useT();
 	const readOnly = onChange === undefined;
@@ -454,7 +457,10 @@ export function AgentEditor({
 							value={access}
 							options={[
 								{ id: "inferred" as const, label: t("settings.agents.accessInferred") },
-								...(["read-only", "verify", "edit"] as const).map((id) => ({
+								...(isolated
+									? (["read-only", "verify", "isolated", "edit"] as const)
+									: (["read-only", "verify", "edit"] as const)
+								).map((id) => ({
 									id,
 									label: t(ACCESS_LABEL[id]),
 								})),

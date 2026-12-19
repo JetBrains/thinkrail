@@ -9,12 +9,15 @@ import {
 import { readSubagentReviewLoop } from "@thinkrail/contracts";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
+import { useContext } from "react";
 import { useChatActions } from "../../ChatActions";
 import { useFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
 import { PlanCard, planRunOf } from "../../PlanCard";
 import { ReviewLoopStrip } from "../../ReviewLoopStrip";
+import { IsolatedChanges } from "../../resources";
+import { IsolatedChangesContext } from "../../useIsolatedChanges";
 import { Collapsible, countLines } from "../Collapsible";
 import { isTerminalRunStatus, readRunDetails, runCounters } from "./runDetails";
 
@@ -45,6 +48,11 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 	const output = resultText(result);
 	const peer = startedPeer(result);
 	const [reportOpen, toggleReport, reportToggleRef] = useFold(`${toolCallId}:report`, false);
+	const isolatedChanges = useContext(IsolatedChangesContext);
+	const runSummary = details?.childSessionId
+		? isolatedChanges?.summaryOf(details.childSessionId)
+		: undefined;
+	const isolated = runSummary ? isolatedChanges?.controlsFor(runSummary) : undefined;
 
 	return (
 		<div data-testid="tool-agent" data-chat-fold-root className="flex flex-col gap-4">
@@ -122,6 +130,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 					) : null}
 				</div>
 			) : null}
+			{isolated ? <IsolatedChanges variant="card" {...isolated} /> : null}
 			{planRun ? <PlanCard run={planRun} /> : null}
 			{reviewLoop ? <ReviewLoopStrip loop={reviewLoop} /> : null}
 			{peer && actions?.openChat ? (

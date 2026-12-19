@@ -2185,7 +2185,7 @@ test("workspace.setSubagentCeiling merges a patch, null clears a field, and inva
 	await expect(
 		handleRequest(
 			"workspace.setSubagentCeiling",
-			{ id: created.id, patch: { access: "isolated" } },
+			{ id: created.id, patch: { access: "sandbox" } },
 			CTX,
 		),
 	).rejects.toThrow("Invalid subagent ceiling value for access");
@@ -2962,10 +2962,34 @@ test("resource handlers scope every read/control to a registered workspace and a
 		await expect(
 			handleRequest("subagent.decidePlan", { ...plan, decision: "aside" }, CTX),
 		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
-		for (const decision of ["isolated", "best-of"])
-			await expect(
-				handleRequest("subagent.decidePlan", { ...plan, decision }, CTX),
-			).rejects.toThrow(`The plan decision "${decision}" is not available in this version`);
+		await expect(
+			handleRequest("subagent.decidePlan", { ...plan, decision: "best-of" }, CTX),
+		).rejects.toThrow('The plan decision "best-of" is not available in this version');
+		await expect(
+			handleRequest(
+				"subagent.decidePlan",
+				{ ...plan, decision: "isolated", model: "anthropic/claude" },
+				CTX,
+			),
+		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
+		const isolated = {
+			workspaceId: workspace.id,
+			parentSessionId: parent.sessionId,
+			childSessionId: "planner-child",
+		};
+		for (const params of [
+			{ ...isolated, mode: "rebase" },
+			{ ...isolated, extra: true },
+		])
+			await expect(handleRequest("subagent.applyChanges", params, CTX)).rejects.toThrow(
+				/Invalid (?:apply mode|resource ids)/,
+			);
+		await expect(handleRequest("subagent.applyChanges", isolated, CTX)).rejects.toMatchObject({
+			code: "ISOLATED_UNAVAILABLE",
+		});
+		await expect(handleRequest("subagent.discardChanges", isolated, CTX)).rejects.toMatchObject({
+			code: "ISOLATED_UNAVAILABLE",
+		});
 		for (const params of [
 			{ ...plan, decision: "later" },
 			{ ...plan, decision: "here", model: "anthropic/claude" },
@@ -3401,7 +3425,7 @@ test("subagent.generate drafts through one completion and returns it unsaved wit
 	setOneShotRunner(async (req) => {
 		prompts.push(req.prompt);
 		return {
-			text: "---\nname: scout\ndescription: Finds flaky tests\naccess: isolated\n---\nYou find flaky tests.",
+			text: "---\nname: scout\ndescription: Finds flaky tests\naccess: sandbox\n---\nYou find flaky tests.",
 			model: { provider: "p", id: "m" },
 		};
 	});
@@ -3413,7 +3437,7 @@ test("subagent.generate drafts through one completion and returns it unsaved wit
 		)) as { draft?: { name: string; access?: string }; problems: { code: string }[] };
 		expect(generated.draft).toMatchObject({ name: "scout", access: "read-only" });
 		expect(generated.problems.map((problem) => problem.code)).toEqual([
-			"reserved-value",
+			"invalid-value",
 			"name-taken",
 		]);
 		expect(prompts).toHaveLength(1);

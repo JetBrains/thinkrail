@@ -25,6 +25,12 @@ import { Type } from "typebox";
 import { createCloneRepoTool } from "./cloneRepo";
 import { type AgentDefinition, discoverAgentDefinitions, MAX_MINUTES_LIMIT } from "./definitions";
 import {
+	APPLY_CHANGES_TOOL,
+	createIsolationGuard,
+	type IsolatedWorkspace,
+	type IsolationProvider,
+} from "./isolation";
+import {
 	budgetNotice,
 	describeSpend,
 	type LedgerBook,
@@ -61,6 +67,7 @@ import {
 	describeAgents,
 	describeAllowance,
 	isNodeProfile,
+	isolationUnavailable,
 	type NodeProfile,
 	type ProfileRequest,
 	PURE_PI_CEILING,
@@ -71,6 +78,7 @@ import {
 	scaleBudget,
 	THOROUGHNESS_LEVELS,
 	type Thoroughness,
+	writes,
 } from "./profile";
 import {
 	MAX_QUESTION_OPTIONS,
@@ -138,6 +146,8 @@ export interface UserRunRequest {
 	agent: string;
 	task: string;
 	model?: string;
+	/** A call value for the run's access, checked against the user's ceiling like a model's call. */
+	access?: "isolated";
 }
 
 export type SubagentStartErrorCode = "refused" | "not-ready";
@@ -177,6 +187,8 @@ export interface SubagentsExtensionOptions {
 	peerHost?: PeerHost;
 	/** Set for the owner of a peer chat: its rights cap what it starts. */
 	peer?: PeerNode;
+	/** The embedder's isolated workspaces; absent = `access: "isolated"` is refused. */
+	isolation?: IsolationProvider;
 }
 
 export interface SubagentNode {
@@ -241,7 +253,7 @@ function agentLine(d: AgentDefinition, derive: DeriveToolsOptions): string {
 			: "bash (read-only commands)";
 	const toolText =
 		tools
-			?.map((tool) => (tool === "bash" && profile.access !== "edit" ? bashText : tool))
+			?.map((tool) => (tool === "bash" && !writes(profile.access) ? bashText : tool))
 			.join(", ") ?? "pi defaults: read, bash, edit, write";
 	const { depth, agents } = profile.spawn;
 	const spawns =
@@ -273,6 +285,8 @@ const PEER_UNAVAILABLE =
 	'Refused: relation "peer" is not available in this host. Do not retry with it; use relation "worker" or "fork".';
 const PEER_FROM_SUBAGENT =
 	'Refused: a subagent cannot start a peer chat; only a chat can. Do not retry with relation "peer"; use "worker" or do the step yourself.';
+const PEER_ISOLATED =
+	'Refused: a peer chat works in the user\'s workspace, so access "isolated" is not available for it. Do not retry with it; start a subagent for isolated work or use another access.';
 const PEERS_OFF =
 	'Refused: relation "peer" exceeds this agent\'s allowance (peer chats are off, set by the user\'s settings). Do not retry with it; use relation "worker" or "fork".';
 
@@ -337,7 +351,7 @@ export function boundedText(run: {
 }
 
 interface RunReport {
-	loop: SubagentReviewLoop;
+	loop?: SubagentReviewLoop;
 	note?: string;
 }
 
@@ -349,7 +363,7 @@ function withExtras<T extends DelegationRunDetails>(
 	return {
 		...details,
 		...(plan ? { plan } : {}),
-		...(report ? { reviewLoop: report.loop } : {}),
+		...(report?.loop ? { reviewLoop: report.loop } : {}),
 	};
 }
 
@@ -520,6 +534,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let joinWake: (() => void) | undefined;
 	let ledger: { book: LedgerBook; id: string } | undefined;
 	let ledgerStale = true;
+	let turnIndex = 0;
+	const isolated = new Map<string, IsolatedWorkspace>();
 	let questions: QuestionBook | undefined;
 	let detachHolder: (() => void) | undefined;
 	let dialogCtx: ExtensionContext | undefined;
@@ -560,6 +576,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		pending.clear();
 		heldMessages.clear();
 		runReports.clear();
+		isolated.clear();
 		notices.length = 0;
 		closeLedger();
 	}
@@ -747,7 +764,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 									delivery,
 									...(startedBy ? { startedBy } : {}),
 									...(plan ? { plan } : {}),
-									...(report ? { reviewLoop: report.loop } : {}),
+									...(report?.loop ? { reviewLoop: report.loop } : {}),
 								} satisfies SubagentCompletionDetails,
 							},
 							{ triggerTurn: item === carrier },
@@ -842,6 +859,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		pi.on("turn_end", (event, ctx) => {
 			erroredRunDetails.clear();
 			registerAgentTool(ctx);
+			syncApplyTool();
 			const runContinues =
 				event.message.role === "assistant" && event.message.stopReason === "toolUse";
 			turnEnd = eligibleTurn(event, ctx) ? { runContinues } : undefined;
@@ -849,6 +867,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			return undefined;
 		});
 		pi.on("turn_start", () => {
+			turnIndex++;
 			turnEnd = undefined;
 			owedWake = false;
 			wakeDeferred = false;
@@ -904,6 +923,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				scope,
 				childBaseExtensionFactories: [
 					createReadOnlyBashGuard((sessionId) => fallbackService?.findChild(sessionId)),
+					createIsolationGuard((sessionId) => fallbackService?.findChild(sessionId)),
 					createPlanTool({ planDir: options.planDir ?? (() => join(getAgentDir(), "plans")) }),
 					createCloneRepoTool(),
 				],
@@ -978,7 +998,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			review: Review | undefined,
 			run: Promise<RunOutcome>,
 		): Promise<RunReport | undefined> {
-			if (!review) {
+			const workspace = isolated.get(child.sessionId);
+			if (!review && !workspace) {
 				runReports.delete(child.sessionId);
 				return Promise.resolve(undefined);
 			}
@@ -990,21 +1011,32 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				} catch {
 					return undefined;
 				}
-				const loop = review.loops.settle(review.round, outcome.details.usage.cost);
-				let note: string | undefined;
+				const notes: string[] = [];
 				try {
-					note = await review.contract.onReport({
-						spawnerSessionId,
-						topLevel: !node,
-						childSessionId: child.sessionId,
-						roleName,
-						status: outcome.status,
-						finalText: outcome.finalText,
-						loop,
-						...(startedBy ? { startedBy } : {}),
-					});
+					const settled = await workspace?.settle(outcome);
+					if (settled) notes.push(settled);
 				} catch {}
-				return note ? { loop, note } : { loop };
+				let loop: SubagentReviewLoop | undefined;
+				if (review) {
+					loop = review.loops.settle(review.round, outcome.details.usage.cost);
+					try {
+						const note = await review.contract.onReport({
+							spawnerSessionId,
+							topLevel: !node,
+							childSessionId: child.sessionId,
+							roleName,
+							status: outcome.status,
+							finalText: outcome.finalText,
+							loop,
+							...(startedBy ? { startedBy } : {}),
+						});
+						if (note) notes.push(note);
+					} catch {}
+				}
+				return {
+					...(loop ? { loop } : {}),
+					...(notes.length > 0 ? { note: notes.join("\n\n") } : {}),
+				};
 			})();
 			runReports.set(child.sessionId, report);
 			return report;
@@ -1187,6 +1219,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			profile: NodeProfile,
 			model: string | undefined,
 			checks: readonly string[] | undefined,
+			cwd = ctx.cwd,
 		): { mapping: ReturnType<typeof toSpawnMapping>; note: string | undefined } {
 			const available = options.availableModels
 				? options.availableModels(ctx)
@@ -1204,7 +1237,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			const findings =
 				definition.report === "findings" ? options.findingsContract?.()?.instruction : undefined;
 			const mapping = toSpawnMapping(definition, {
-				cwd: ctx.cwd,
+				cwd,
 				availableModels: available,
 				...(model !== undefined ? { model } : {}),
 				profile,
@@ -1253,18 +1286,23 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (peer && peer.profile.spawn.depth <= 0)
 				throw new Error(peerDepthRefusal(depth, "your parent"));
 			if (depth > ceiling.depth) throw new Error(peerDepthRefusal(depth, "the user's settings"));
+			if (request.access === "isolated") throw new Error(PEER_ISOLATED);
 			const resolved = resolveProfile(
 				scaleBudget(definitionProfile(definition, baseDepth), params.thoroughness),
 				request,
 				allowance,
 			);
 			if ("refusal" in resolved) throw new Error(resolved.refusal);
+			const effective: CapabilityProfile =
+				resolved.effective.access === "isolated"
+					? { ...resolved.effective, access: "verify", backgroundCommands: false }
+					: resolved.effective;
 			const checks =
-				resolved.effective.access === "verify"
+				effective.access === "verify"
 					? Object.freeze([...(options.checks?.(ctx) ?? [])])
 					: undefined;
 			const profile: NodeProfile = Object.freeze({
-				...resolved.effective,
+				...effective,
 				relation: "worker" as const,
 				depth,
 				...(checks !== undefined ? { checks } : {}),
@@ -1389,7 +1427,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				...(ledgerId !== undefined ? { ledgerId } : {}),
 				...(checks !== undefined ? { checks } : {}),
 			});
-			const { mapping, note } = mapDefinition(ctx, definition, profile, input.model, checks);
+			let { mapping, note } = mapDefinition(ctx, definition, profile, input.model, checks);
 			const review = claimReview(service, definition, ledgerId ?? randomUUID());
 			let releaseRun: () => void;
 			try {
@@ -1403,8 +1441,32 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				if (review) review.loops.release(review.round);
 			};
 			const parentSessionId = ctx.sessionManager.getSessionId();
+			const ownWorkspace = profile.access === "isolated" && node?.profile.access !== "isolated";
+			if (ownWorkspace && !options.isolation) {
+				release();
+				throw new Error(isolationUnavailable(input.allowance));
+			}
+			let workspace: IsolatedWorkspace | undefined;
 			let child: ChildHandle;
 			try {
+				workspace = ownWorkspace
+					? await options.isolation?.prepare({
+							parentSessionId,
+							parentCwd: ctx.cwd,
+							roleName: definition.name,
+							...(origin.kind === "tool" && origin.signal ? { signal: origin.signal } : {}),
+							...(origin.kind === "tool" ? { baseKey: `${parentSessionId}:${turnIndex}` } : {}),
+						})
+					: undefined;
+				if (workspace)
+					({ mapping, note } = mapDefinition(
+						ctx,
+						definition,
+						profile,
+						input.model,
+						checks,
+						workspace.cwd,
+					));
 				const history =
 					profile.relation === "fork"
 						? await service.captureHistory({
@@ -1428,11 +1490,17 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						...(input.background ? { detached: true } : {}),
 						profile,
 					},
+					...(workspace ? { workspace: { cwd: workspace.cwd } } : {}),
 					session: mapping.session,
 				});
 			} catch (error) {
 				release();
+				await workspace?.abandon().catch(() => {});
 				throw error;
+			}
+			if (workspace) {
+				workspace.bind(child.sessionId);
+				isolated.set(child.sessionId, workspace);
 			}
 			if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 			if (review) review.loops.join(child.sessionId, review.round.loopId);
@@ -1440,7 +1508,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			const enabled = isEnabled();
 			if (!enabled || !isAgentEnabled(definition.name)) {
 				release();
+				isolated.delete(child.sessionId);
 				await child.dispose();
+				await workspace?.abandon().catch(() => {});
 				throw new Error(
 					enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
 				);
@@ -1474,7 +1544,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		}
 
 		async function launchForUser(
-			{ agent, task, model }: UserRunRequest,
+			{ agent, task, model, access }: UserRunRequest,
 			ctx: ExtensionContext | undefined,
 		): Promise<{ childSessionId: string }> {
 			let service: DelegationService;
@@ -1502,7 +1572,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						ctx,
 						definition,
 						task: work,
-						request: {},
+						request: access !== undefined ? { access } : {},
 						model,
 						ledgerId,
 						allowance: allowanceNow(),
@@ -1596,8 +1666,8 @@ Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): c
 subagent needs in the task.
 Each type below lists its default capabilities. A call may override them: relation ("worker" starts
 fresh; "fork" starts from a copy of this conversation up to this call, so the task needs only the new
-instruction), access ("read-only", "verify" = read-only plus the project's check commands, or
-"edit"), spawn_depth and spawn_agents (whether and which subagents it may start),
+instruction), access ("read-only", "verify" = read-only plus the project's check commands,
+"isolated" = edits in its own git worktree, applied to your workspace only after review, or "edit"), spawn_depth and spawn_agents (whether and which subagents it may start),
 background_commands, max_turns, and max_minutes (told to wrap up at the limit, stopped a minute
 later). thoroughness ("quick", "medium", "very thorough") halves or doubles a type's default turn and
 time budget and tells the subagent how deep to go. A call may grant more than a type's default but
@@ -1658,7 +1728,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						Type.Enum(["read-only", "verify", "edit", "isolated"], {
 							type: "string",
 							description:
-								'"read-only" cannot change files; "verify" is read-only but may run the project\'s check commands; "edit" can change files. "isolated" is not available yet.',
+								'"read-only" cannot change files; "verify" is read-only but may run the project\'s check commands; "isolated" changes files in its own git worktree, which reach your workspace only when applied; "edit" changes files in your workspace.',
 						}),
 					),
 					spawn_depth: Type.Optional(
@@ -1778,11 +1848,18 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							definition,
 							reviewLoopsFor(service).loopOf(child.sessionId) ?? ledgerId ?? randomUUID(),
 						);
+						let releaseResumeRun: () => void;
 						try {
-							claimRun(service, ledgerId, definition);
+							releaseResumeRun = claimRun(service, ledgerId, definition);
 						} catch (error) {
 							if (review) review.loops.release(review.round);
 							throw error;
+						}
+						const settledAway = isolated.get(child.sessionId)?.resume?.();
+						if (settledAway) {
+							if (review) review.loops.release(review.round);
+							releaseResumeRun();
+							throw new Error(settledAway);
 						}
 						if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 						if (review) review.loops.join(child.sessionId, review.round.loopId);
@@ -1871,6 +1948,52 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			registerAgentTool(ctx);
 		});
 
+		const agentApply = node ? undefined : options.isolation;
+
+		function syncApplyTool(): void {
+			if (!agentApply?.applyForAgent || !agentApply.agentMayApply) return;
+			const on = isEnabled() && agentApply.agentMayApply();
+			const active = pi.getActiveTools();
+			const has = active.includes(APPLY_CHANGES_TOOL);
+			if (on && !has) pi.setActiveTools([...active, APPLY_CHANGES_TOOL]);
+			else if (!on && has) pi.setActiveTools(active.filter((name) => name !== APPLY_CHANGES_TOOL));
+		}
+
+		function registerApplyTool(): void {
+			const provider = agentApply;
+			if (!provider?.applyForAgent || !provider.agentMayApply) return;
+			pi.registerTool({
+				name: APPLY_CHANGES_TOOL,
+				label: "Apply subagent changes",
+				description:
+					'Apply the changes one of your isolated subagents (access "isolated") made in its own worktree to your workspace. Only changes that merge cleanly are applied; when they conflict with your workspace, nothing is written and the user resolves the conflict: tell the user instead of retrying.',
+				parameters: Type.Object({
+					session_id: Type.String({
+						description: "The session id of your isolated subagent whose run has finished",
+					}),
+				}),
+				async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+					const spawnerSessionId = ctx.sessionManager.getSessionId();
+					const found = serviceFor(ctx).findChild(params.session_id);
+					const status = found?.snapshot?.status;
+					const own = found?.record.parentSessionId === spawnerSessionId;
+					if (own && (status === "queued" || status === "running"))
+						throw new Error(
+							`Subagent ${params.session_id} is still ${status}; apply its changes once its report has arrived.`,
+						);
+					if (!provider.agentMayApply?.())
+						throw new Error(
+							"Refused: the user applies isolated subagents' changes (their settings). Tell the user the changes are ready to review; do not retry.",
+						);
+					const text = await provider.applyForAgent?.({
+						spawnerSessionId,
+						childSessionId: params.session_id,
+					});
+					return { content: [{ type: "text", text: text ?? "" }], details: {} };
+				},
+			});
+		}
+
 		pi.on("session_start", (_event, sessionCtx) => {
 			const sessionId = sessionCtx.sessionManager.getSessionId();
 			if (parentSessionId !== undefined && parentSessionId !== sessionId)
@@ -1888,6 +2011,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			attachPeerReports(sessionId);
 			registerAgentTool(sessionCtx);
 			registerQuestionTools();
+			registerApplyTool();
 			pi.registerTool({
 				name: "get_subagent_result",
 				label: "Get subagent result",
@@ -1973,6 +2097,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						),
 				);
 			}
+			syncApplyTool();
 			flushCompletions();
 		});
 

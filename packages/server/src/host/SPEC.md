@@ -24,8 +24,8 @@ to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host inje
 (v152) validates the chat's ids like the resource controls, requires a non-empty agent name and a string
 task, and delegates to agent's `startUserSubagent` with the workspace's worktree; it is one of the
 `CHAT_RESOURCE_DOORS`. `subagent.decidePlan` (v153) validates the chat and planner ids the same way, a
-non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker`; it refuses the reserved
-`isolated` and `best-of` by name ("not available in this version"), refuses input while the workspace is
+non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker` or `isolated` (v158); it
+refuses the reserved `best-of` by name ("not available in this version"), refuses input while the workspace is
 being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
 decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
 `subagent.respond` (v155) validates the chat's ids the same way, a `q_<uuid>` question id, a present
@@ -84,6 +84,42 @@ Peer chats); this file creates chats, sends tasks and decides what reaches the s
 guarded bash, an edit peer capped by a lowered ceiling, the three policies, a report reattaching an unloaded
 spawner, the frozen turn budget on a spawner's run but not on the user's, orphaning, and the link and
 constraints read back after a restart and a reload.
+
+## Isolated subagents
+
+`subagentIsolation.ts` composes `workspaces`' isolated worktrees ([[submodule-server-workspaces]] Isolated
+worktrees) with agent's `setSubagentIsolation` seam (installed at boot, reset on stop), so `agent` never
+imports `workspaces` (step 8 of the editor design, v158).
+
+- **`prepare`** refuses a chat without a project (`Refused: access "isolated" needs a project…`), then
+  prepares a worktree of the spawner's cwd with the Settings limit (`subagentIsolatedMax`) and the project's
+  setup command (`projects.projectSetupCommand`: none while untrusted). The handle binds the child, settles a
+  run into `workspaces`' note — plus `Check its report, then apply them with apply_subagent_changes, or leave
+  them for the user.` when the chat may apply (`subagentIsolatedAgentApply`, a top-level spawner, changed
+  files) — abandons a never-created child, and refuses a resume once the changes were applied or the
+  worktree is gone (else marks it in use). Every state change publishes the root chat's
+  `session.resourcesChanged`.
+- **`applyForAgent`** answers only for the spawner's own isolated child and only while the setting is on; a
+  conflict comes back as text for the model (`Nothing was written: … The user resolves conflicts`), never a
+  dialog, and the record shows `appliedBy: "agent"` when it applied.
+- **Handlers.** `subagent.applyChanges` (`mode` `apply` | `markers` | `undo`, refused while the workspace is
+  being removed) and `subagent.discardChanges` find the record by child id and require its workspace and
+  root chat (`ISOLATED_UNAVAILABLE` otherwise); `project.setIsolatedCopyPaths` / `project.setSetupCommand`
+  take repository projects only. `subagent.decidePlan` accepts `isolated` (with an optional `model`, like
+  `worker`); `best-of` stays refused by name.
+- **Cleanup.** `session.delete` removes the chat's isolated worktrees after the session; the archive
+  teardown removes the workspace's before reclaiming its worktree; `workspace.removalCheck` reports
+  `isolatedUnapplied`, and `removeSettledWorkspace` keeps a workspace that still holds unapplied changes
+  (`unsafe`). Boot runs `sweepIsolatedWorktrees` after installing the seam.
+- **Not a sandbox.** The guard fences edit and write; bash can still reach any path the host user can, and
+  background commands' ports are not remapped. Isolation keeps an agent's work reviewable, it does not
+  contain a hostile one.
+
+`subagentIsolation.test.ts` runs a real chat on the faux provider with the seam installed: a worker with
+`access: "isolated"` edits only its worktree (a write into the workspace is blocked), its report carries the
+note, the Resources snapshot carries the stats, the chat applies with `apply_subagent_changes` once the
+setting is on (`appliedBy: "agent"`), Undo restores the file, and switching the setting off removes the tool;
+an isolated planner's `write_plan` lands in the chat's workspace, not in its worktree.
 
 ## Review loops
 
@@ -1090,7 +1126,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   ThinkRail's own `.thinkrail/context/.gitignore` scaffolding is not counted (an empty chat holds no
   files). Every repository door refuses a chat or the container at
   the handler (`REPOSITORY_ONLY_METHODS` — git, changes, reviews, pull requests, turns, diff stats and
-  base, the loop findings' `review.commentOverride`, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
+  base, an isolated subagent's apply and discard, the loop findings' `review.commentOverride`, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
   would reach a git-backed review snapshot — plus project close/rename/trust/skills,
   `workspace.create`/`listExisting`, `git.listBranches`/`prefetch`, `pr.list`/`pr.get`/`pr.sizes`/`pr.authors`); **the capability matrix of a chat
   is files, terminal and Plan, never git, review or specs**: `fs.readDir` lists a chat's folder without

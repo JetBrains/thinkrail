@@ -60,6 +60,15 @@ export {
 	USER_RUN_CREATED_BY,
 	type UserRunRequest,
 } from "./src/extension";
+export {
+	type AgentApplyRequest,
+	APPLY_CHANGES_TOOL,
+	createIsolationGuard,
+	type IsolatedWorkspace,
+	type IsolationProvider,
+	type IsolationRequest,
+	writesInside,
+} from "./src/isolation";
 export type { LedgerState, TreeBudget } from "./src/ledger";
 export {
 	buildChildSystemPrompt,
@@ -108,6 +117,7 @@ export {
 	type SubagentPreview,
 } from "./src/preview";
 export {
+	ACCESS_LEVELS,
 	type Access,
 	type AgentNames,
 	type Allowance,
@@ -127,6 +137,7 @@ export {
 	resolveProfile,
 	rootAllowance,
 	SUBAGENT_TOOLS,
+	writes,
 } from "./src/profile";
 export {
 	MAX_QUESTION_OPTIONS,

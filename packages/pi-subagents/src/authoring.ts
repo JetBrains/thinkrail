@@ -193,7 +193,7 @@ Keys:
 - name (required): 1 to 64 lowercase letters, digits and hyphens.
 - description (required, one line): when the chat should use this agent and what it returns.
 - tools: the tools it may use, e.g. read, grep, find, ls, bash, edit, write, web_search, fetch_content, spec_search, spec_grep, spec_get, spec_graph, write_plan, clone_repo. Absent = the default tools.
-- access: read-only | verify (read-only plus the project's check commands) | edit. Absent = inferred from tools.
+- access: read-only | verify (read-only plus the project's check commands) | isolated (edits in its own git worktree, applied after review) | edit. Absent = inferred from tools.
 - relation: worker (fresh context) | fork (starts from the parent's conversation) | auto (fork from a chat, worker below). Default worker.
 - relations: the relations a call may choose, e.g. worker.
 - ask: none | parent | user (who it may ask when unsure). Default none.

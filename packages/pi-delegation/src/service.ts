@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
@@ -26,6 +28,7 @@ import {
 	type ChildAttachment,
 	type ChildHandle,
 	type ChildView,
+	type ChildWorkspace,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,
@@ -95,7 +98,6 @@ interface ChildEntry {
 	readonly attachments?: readonly ChildAttachment[];
 	readonly listeners: Set<(e: LifecycleEvent) => void>;
 	handle?: ChildHandle;
-	workspaceDispose?: (outcome: { status: RunStatus }) => { resultAddendum?: string } | undefined;
 	snapshot?: RunSnapshot;
 	activeRun?: ActiveRun;
 	teardown?: Promise<void>;
@@ -202,9 +204,27 @@ function snapshotChildSpec(spec: Omit<CreateChildSpec, "parent">): Omit<CreateCh
 		info: { ...spec.info },
 		...(origin ? { origin } : {}),
 		...(spec.interactive !== undefined ? { interactive: spec.interactive } : {}),
-		...(spec.workspace ? { workspace: spec.workspace } : {}),
+		...(spec.workspace ? { workspace: { cwd: spec.workspace.cwd } } : {}),
 		...(spec.session ? { session: snapshotSessionOptions(spec.session) } : {}),
 	};
+}
+
+function assertWorkspace(workspace: ChildWorkspace): void {
+	const cwd = workspace.cwd;
+	if (typeof cwd !== "string" || !isAbsolute(cwd))
+		throw new DelegationError(
+			"invalid-combination",
+			"A child workspace cwd must be an absolute path",
+		);
+	let directory = false;
+	try {
+		directory = statSync(cwd).isDirectory();
+	} catch {}
+	if (!directory)
+		throw new DelegationError(
+			"invalid-combination",
+			`A child workspace cwd must be an existing directory: ${cwd}`,
+		);
 }
 
 function assertV1Combination(spec: Omit<CreateChildSpec, "parent">): SessionOptions {
@@ -239,12 +259,7 @@ function assertV1Combination(spec: Omit<CreateChildSpec, "parent">): SessionOpti
 			"parent-like session options (absent `session`) have no V1 consumer — pass explicit SessionOptions",
 		);
 	}
-	if (spec.workspace) {
-		throw new DelegationError(
-			"not-implemented",
-			"WorkspaceProvider has no V1 consumer — children share the parent cwd",
-		);
-	}
+	if (spec.workspace) assertWorkspace(spec.workspace);
 	return spec.session;
 }
 
@@ -774,16 +789,6 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		}
 		if (entry.session.isStreaming) await entry.session.abort().catch(() => {});
 		if (!entry.resource) await disposeChildrenOf(entry.record.sessionId).catch(() => {});
-		const lastStatus = entry.snapshot?.status;
-		const terminal: RunStatus =
-			lastStatus === "completed" || lastStatus === "error" ? lastStatus : "aborted";
-		const teardown = entry.workspaceDispose?.({ status: terminal });
-		if (teardown?.resultAddendum && entry.snapshot) {
-			const finalText = [entry.snapshot.finalText, teardown.resultAddendum]
-				.filter((part): part is string => part !== undefined)
-				.join("\n\n");
-			entry.snapshot = { ...entry.snapshot, finalText };
-		}
 		try {
 			await closeAttachments(entry.attachments);
 			if (entry.resource)
@@ -1045,9 +1050,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				"model-unavailable",
 				`Model ${model.provider}/${model.id} is not available`,
 			);
+		const cwd = spec.workspace?.cwd ?? parent.cwd;
 		const manager = newManager(
 			spec,
-			parent.cwd,
+			cwd,
 			delegationSessionDir(delegationRoot, scope, parentSessionId),
 		);
 		const providerPaths = model
@@ -1069,7 +1075,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		try {
 			session = await assemble(
 				options,
-				parent.cwd,
+				cwd,
 				trustOf(parent),
 				runtime,
 				model,
@@ -1280,6 +1286,11 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const spec = snapshotChildSpec(input);
 		const options = assertV1Combination(spec);
 		validateSessionOptions(options);
+		if (spec.workspace)
+			throw new DelegationError(
+				"not-implemented",
+				"A resource child works in its resource's cwd; workspace is for parent-owned children",
+			);
 		if (
 			!spec.info ||
 			typeof spec.info.createdBy !== "string" ||

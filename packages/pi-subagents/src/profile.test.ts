@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { BUILTIN_AGENTS } from "./builtins";
 import { type AgentDefinition, parseAgentDefinition } from "./definitions";
 import {
+	ACCESS_LEVELS,
 	type CapabilityProfile,
 	type Ceiling,
 	childAllowance,
@@ -10,11 +11,13 @@ import {
 	deriveTools,
 	inferAccess,
 	isCapabilityProfile,
+	isolationUnavailable,
 	PURE_PI_CEILING,
 	READ_ONLY_TOOLS,
 	resolveProfile,
 	rootAllowance,
 	scaleBudget,
+	writes,
 } from "./profile";
 
 const CEILING: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
@@ -233,8 +236,38 @@ test("reserved values are refused as unavailable in this version", () => {
 	expect(refusal(resolveProfile(preset, { relation: "peer" }, allowance))).toBe(
 		'Refused: relation "peer" is not available in this version. Do not retry with it; use worker or fork.',
 	);
-	expect(refusal(resolveProfile(preset, { access: "isolated" }, allowance))).toContain(
-		'access "isolated" is not available in this version',
+});
+
+test("isolated sits between verify and edit: an isolated ceiling lowers edit presets and refuses edit calls", () => {
+	expect(ACCESS_LEVELS).toEqual(["read-only", "verify", "isolated", "edit"]);
+	expect(writes("isolated")).toBe(true);
+	expect(writes("verify")).toBe(false);
+	const worker = definitionProfile(builtin("worker"));
+	const open = rootAllowance(CEILING);
+	const requested = effective(resolveProfile(worker, { access: "isolated" }, open));
+	expect(requested.access).toBe("isolated");
+	expect(requested.backgroundCommands).toBe(true);
+	const ceiling = rootAllowance({ ...CEILING, access: "isolated" });
+	expect(effective(resolveProfile(worker, {}, ceiling)).access).toBe("isolated");
+	expect(refusal(resolveProfile(worker, { access: "edit" }, ceiling))).toBe(
+		"Refused: access \"edit\" exceeds this agent's allowance (isolated, set by the user's settings). Do not retry with a higher value; use isolated or do the step yourself.",
+	);
+	const verify = rootAllowance({ ...CEILING, access: "verify" });
+	expect(effective(resolveProfile({ ...worker, access: "isolated" }, {}, verify)).access).toBe(
+		"verify",
+	);
+	expect(refusal(resolveProfile(worker, { access: "isolated" }, verify))).toContain(
+		'access "isolated" exceeds',
+	);
+	const child = childAllowance({ ...worker, access: "isolated" }, CEILING, 1);
+	expect(child.access).toBe("isolated");
+	expect(child.setBy.access).toBe("parent");
+	const tools = deriveTools(requested, ["read", "grep"]);
+	expect(tools.tools).toEqual(
+		expect.arrayContaining(["read", "edit", "write", "bash", "background_command"]),
+	);
+	expect(isolationUnavailable(open)).toBe(
+		'Refused: access "isolated" is not available in this host. Do not retry with it; use "read-only", "verify" or "edit".',
 	);
 });
 
@@ -451,6 +484,7 @@ test("a child asks through exactly the tool its ask names; ask none gets neither
 test("the opaque child record is validated before it is trusted", () => {
 	expect(isCapabilityProfile(definitionProfile(builtin("scout")))).toBe(true);
 	expect(isCapabilityProfile(undefined)).toBe(false);
-	expect(isCapabilityProfile({ ...profile(), access: "isolated" })).toBe(false);
+	expect(isCapabilityProfile({ ...profile(), access: "isolated" })).toBe(true);
+	expect(isCapabilityProfile({ ...profile(), access: "sandbox" })).toBe(false);
 	expect(isCapabilityProfile({ ...profile(), spawn: { depth: "1", agents: "all" } })).toBe(false);
 });

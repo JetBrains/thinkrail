@@ -30,7 +30,7 @@ export interface PeerLinkRecord {
 	orphaned?: true;
 }
 
-const ACCESS: readonly NodeProfile["access"][] = ["read-only", "verify", "edit"];
+const ACCESS: readonly NodeProfile["access"][] = ["read-only", "verify", "isolated", "edit"];
 const ASK: readonly NodeProfile["ask"][] = ["none", "parent", "user"];
 
 function lower<T>(levels: readonly T[], a: T, b: T): T {
@@ -76,7 +76,8 @@ export function readPeerLink(entries: readonly SessionEntry[]): PeerLinkRecord |
 }
 
 export function peerCeiling(profile: NodeProfile, ceiling: Ceiling): NodeProfile {
-	const access = lower(ACCESS, profile.access, ceiling.access);
+	const capped = lower(ACCESS, profile.access, ceiling.access);
+	const access = capped === "isolated" ? "verify" : capped;
 	return Object.freeze({
 		...profile,
 		access,

@@ -461,17 +461,21 @@ test("the subagent ceiling settings default, round-trip, and fall back when stor
 	writeFileSync(
 		join(dataDir, "config.json"),
 		JSON.stringify({
-			subagentAccess: "isolated",
+			subagentAccess: "sandbox",
 			subagentMaxDepth: 9,
 			subagentBackgroundCommands: "yes",
 			subagentTreeTurns: 0,
 			subagentTreeTurnsMax: null,
 			subagentTreeCostUsd: -1,
 			subagentHostMaxConcurrent: 99,
+			subagentIsolatedMax: 0,
+			subagentIsolatedAgentApply: "yes",
 		}),
 	);
 	resetConfigCache();
 	expect(getConfig()).toMatchObject({
+		subagentIsolatedMax: 6,
+		subagentIsolatedAgentApply: false,
 		subagentAccess: "edit",
 		subagentMaxDepth: 2,
 		subagentBackgroundCommands: true,
@@ -488,6 +492,8 @@ test("the subagent ceiling settings default, round-trip, and fall back when stor
 		subagentTreeTurnsMax: 900,
 		subagentTreeCostUsd: 2.5,
 		subagentHostMaxConcurrent: 32,
+		subagentIsolatedMax: 3,
+		subagentIsolatedAgentApply: true,
 	} as const;
 	expect(updateConfig(update)).toMatchObject(update);
 	resetConfigCache();
@@ -538,7 +544,9 @@ test("subagent models default to auto, round-trip a chosen model and fall back w
 test("invalid subagent ceiling updates are rejected before persistence", () => {
 	const before = getConfig();
 	for (const [key, value, message] of [
-		["subagentAccess", "isolated", "subagentAccess must be read-only, verify or edit"],
+		["subagentAccess", "sandbox", "subagentAccess must be read-only, verify, isolated or edit"],
+		["subagentIsolatedMax", 33, "subagentIsolatedMax must be a whole number from 1 to 32"],
+		["subagentIsolatedAgentApply", "yes", "subagentIsolatedAgentApply must be a boolean"],
 		["subagentMaxDepth", 5, "subagentMaxDepth must be a whole number from 1 to 4"],
 		["subagentBackgroundCommands", "yes", "subagentBackgroundCommands must be a boolean"],
 		["subagentTreeTurns", 0, "subagentTreeTurns must be a whole number from 1 to 10000, or null"],

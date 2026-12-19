@@ -194,8 +194,7 @@ function accessLevel(reader: FieldReader): Access | undefined {
 	if (value === undefined) return undefined;
 	const match = ACCESS_LEVELS.find((level) => level === value);
 	if (match) return match;
-	if (value === "isolated") reader.reserved("access", value, "it runs read-only");
-	else reader.invalid("access", value, "use read-only, verify or edit; it runs read-only");
+	reader.invalid("access", value, "use read-only, verify, isolated or edit; it runs read-only");
 	return "read-only";
 }
 

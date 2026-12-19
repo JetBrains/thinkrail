@@ -116,7 +116,12 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   submodule's `.git/modules/<sub>/index.lock`): counting that would make the client's
   `git.status`/branch re-read produce the next nudge, a self-sustaining refresh loop (#1102). A real update
   still surfaces a non-lock path — git renames the lock onto its target or appends to a reflog. A wildcard
-  event (null filename) nudges it too. Three sources feed the one nudge:
+  event (null filename) nudges it too. Two more prefixes are dropped for the same reason: `.git/worktrees/`
+  (other worktrees' admin dirs — every managed workspace and every isolated subagent worktree that `git
+  worktree add` / `remove` creates and deletes there, each watched by its own watcher when it is a workspace)
+  and `.git/refs/thinkrail/` (ThinkRail's own refs, which an isolated run moves at every settle); on Linux the
+  latter is skipped like any other unwatched git folder. Pinned by `watch.test.ts`. Three sources feed the one
+  nudge:
   - `.git`-prefixed events seen by the **worktree** watcher — covers a **repo root** workspace, whose
     `.git` directory lives inside the watched tree;
   - **non-recursive** watchers on the worktree's git dir and its `logs/` **when that dir lies outside the

@@ -3,15 +3,20 @@ import {
 	type BackgroundCommandSummary,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	type GitDiffScope,
 	isPeerNotify,
 	isProjectsFolder,
 	isReviewOverrideAction,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
 	isSubagentName,
+	isUnappliedIsolated,
 	isWorktreeDirectory,
+	normalizeIsolatedCopyPaths,
 	type PeerResourceSummary,
+	PLAN_DECISIONS,
 	type PlanDecisionDetails,
 	RECENT_MODELS_LIMIT,
 	type ReviewComment,
@@ -20,9 +25,11 @@ import {
 	readSubagentReviewLoop,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
+	SUBAGENT_ISOLATED_MAX,
 	SUBAGENT_MAX_CONCURRENT,
 	type SubagentCatalogEntry,
 	type SubagentDefinitionEntry,
+	type SubagentIsolatedSummary,
 	type SubagentPreview,
 	type SubagentQuestionSummary,
 	type SubagentResourceSummary,
@@ -138,6 +145,7 @@ import {
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_EDITOR_PROTOCOL_VERSION,
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_QUESTION_CUSTOM_TYPE,
@@ -1180,7 +1188,7 @@ test("plan decisions are pinned to v153: the decide method, the decision message
 		timestamp: 2,
 	};
 	expect(isPlanDecisionMessage(message)).toBe(true);
-	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "isolated" } })).toBe(
+	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "best-of" } })).toBe(
 		false,
 	);
 	expect(opensChatRound(message)).toBe(false);
@@ -1414,4 +1422,62 @@ test("the agent editor is pinned to v157: its methods, errors, entries and previ
 	expect(preview.lowered[0]?.field).toBe("access");
 	expect(["debugger", "a", "test-runner-2"].every(isSubagentName)).toBe(true);
 	expect(["", "-x", "Upper", "a.md", "x".repeat(65)].some(isSubagentName)).toBe(false);
+});
+
+test("isolated access is pinned to v158: its methods, errors, scope, summary and settings", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(158);
+	expect(SUBAGENT_ISOLATED_PROTOCOL_VERSION).toBe(158);
+	expect([
+		WS_METHODS.subagentApplyChanges,
+		WS_METHODS.subagentDiscardChanges,
+		WS_METHODS.projectSetIsolatedCopyPaths,
+		WS_METHODS.projectSetSetupCommand,
+	]).toEqual([
+		"subagent.applyChanges",
+		"subagent.discardChanges",
+		"project.setIsolatedCopyPaths",
+		"project.setSetupCommand",
+	]);
+	const codes: WsErrorCode[] = [
+		"ISOLATED_UNAVAILABLE",
+		"ISOLATED_TARGET_CHANGED",
+		"ISOLATED_GIT_TOO_OLD",
+	];
+	expect(codes).toHaveLength(3);
+	const apply: WsMethodMap["subagent.applyChanges"]["params"] = {
+		workspaceId: "w",
+		parentSessionId: "s",
+		childSessionId: "c",
+		mode: "markers",
+	};
+	expect(apply.mode).toBe("markers");
+	const scope: GitDiffScope = {
+		kind: "isolated",
+		childSessionId: "c",
+		baseTree: "a",
+		headTree: "b",
+	};
+	expect(scope.kind).toBe("isolated");
+	const summary: SubagentIsolatedSummary = {
+		state: "conflict",
+		baseTree: "a",
+		headTree: "b",
+		files: 5,
+		added: 120,
+		removed: 30,
+		conflicts: ["src/a.ts"],
+	};
+	expect(isUnappliedIsolated(summary)).toBe(true);
+	expect(isUnappliedIsolated({ state: "applied", appliedBy: "agent" })).toBe(false);
+	expect(isUnappliedIsolated(undefined)).toBe(false);
+	expect(PLAN_DECISIONS).toContain("isolated");
+	expect(DEFAULT_CONFIG.subagentIsolatedMax).toBe(SUBAGENT_ISOLATED_MAX.default);
+	expect(DEFAULT_CONFIG.subagentIsolatedAgentApply).toBe(false);
+	expect([0, 33].some(isSubagentIsolatedMax)).toBe(false);
+	expect(normalizeIsolatedCopyPaths([" node_modules/ ", ".env", ".env", ""])).toEqual([
+		"node_modules",
+		".env",
+	]);
+	for (const bad of [["../x"], ["/abs"], ["a\nb"], "x"])
+		expect(normalizeIsolatedCopyPaths(bad)).toBeNull();
 });

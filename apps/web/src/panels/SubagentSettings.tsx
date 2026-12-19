@@ -5,6 +5,7 @@ import {
 	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_MAX_CONCURRENT,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
@@ -38,12 +39,14 @@ type WorkspaceAccessChoice = "global" | SubagentAccess;
 export const ACCESS_LABEL: Record<SubagentAccess, MessageKey> = {
 	"read-only": "settings.subagents.accessReadOnly",
 	verify: "settings.subagents.accessVerify",
+	isolated: "settings.subagents.accessIsolated",
 	edit: "settings.subagents.accessEdit",
 };
 
 const ACCESS_DESCRIPTION: Record<SubagentAccess, MessageKey> = {
 	"read-only": "settings.subagents.accessReadOnlyDescription",
 	verify: "settings.subagents.accessVerifyDescription",
+	isolated: "settings.subagents.accessIsolatedDescription",
 	edit: "settings.subagents.accessEditDescription",
 };
 
@@ -91,6 +94,7 @@ export function SubagentSettings({
 	onGlobalAccessChange,
 	onWorkspaceAccessChange,
 	limitRows,
+	isolatedRows,
 	workspaceLimitRows,
 	models,
 	project,
@@ -112,6 +116,8 @@ export function SubagentSettings({
 	onWorkspaceAccessChange: (access: SubagentAccess | null) => void;
 	/** v150 rows closing the Global group: depth, background commands, budgets, host cap. */
 	limitRows?: ReactNode;
+	/** v158 rows after them: isolated worktrees kept and agent apply. */
+	isolatedRows?: ReactNode;
 	/** v150 rows closing the workspace group: its overrides of depth, background commands and budgets. */
 	workspaceLimitRows?: ReactNode;
 	/** v151 group after Global: the strongest, fast and advisor models. */
@@ -129,10 +135,15 @@ export function SubagentSettings({
 	const accessSupported = protocolVersion >= SUBAGENT_CAPABILITIES_PROTOCOL_VERSION;
 	const nestingSupported = protocolVersion >= SUBAGENT_NESTING_PROTOCOL_VERSION;
 	const presetsSupported = protocolVersion >= SUBAGENT_PRESETS_PROTOCOL_VERSION;
+	const isolatedSupported = protocolVersion >= SUBAGENT_ISOLATED_PROTOCOL_VERSION;
 	const rawAccessOverride = workspace?.subagentCeilingOverride?.access;
 	const accessOverride = isSubagentAccess(rawAccessOverride) ? rawAccessOverride : undefined;
 	const accessOptions = (
-		presetsSupported ? (["read-only", "verify", "edit"] as const) : (["read-only", "edit"] as const)
+		isolatedSupported
+			? (["read-only", "verify", "isolated", "edit"] as const)
+			: presetsSupported
+				? (["read-only", "verify", "edit"] as const)
+				: (["read-only", "edit"] as const)
 	).map((id) => ({ id, label: t(ACCESS_LABEL[id]) }));
 	const enabledOverride = workspace?.subagentsOverride;
 	const workspaceEnabled = enabledOverride === undefined ? globalEnabled : enabledOverride === "on";
@@ -206,6 +217,7 @@ export function SubagentSettings({
 					/>
 				) : null}
 				{nestingSupported ? limitRows : null}
+				{isolatedSupported ? isolatedRows : null}
 				{workspace ? null : (
 					<p
 						data-testid="subagents-workspace-hint"

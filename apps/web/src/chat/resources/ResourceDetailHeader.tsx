@@ -46,6 +46,8 @@ export interface ResourceDetailHeaderProps {
 	onStopCommand?: ((commandId: string) => void) | undefined;
 	onStopSubagent?: ((childSessionId: string) => void) | undefined;
 	renderSubagentModel?: ((summary: SubagentResourceSummary) => ReactNode) | undefined;
+	/** The parent's Review / Apply / Discard block for an isolated run (`summary.isolated`). */
+	renderSubagentIsolated?: ((summary: SubagentResourceSummary) => ReactNode) | undefined;
 	onMcpSetEnabled?: ((name: string, enabled: boolean) => void) | undefined;
 	onMcpReconnect?: ((name: string) => void) | undefined;
 	onOpenMcpSettings?: (() => void) | undefined;
@@ -103,6 +105,7 @@ function WorkDetailHeader({
 	actions,
 	onStop,
 	renderSubagentModel,
+	renderSubagentIsolated,
 }: {
 	resource: Resource;
 	lineage: ResourceLineage | undefined;
@@ -111,6 +114,7 @@ function WorkDetailHeader({
 	actions: ResourceActions;
 	onStop: () => void;
 	renderSubagentModel: ResourceDetailHeaderProps["renderSubagentModel"];
+	renderSubagentIsolated: ResourceDetailHeaderProps["renderSubagentIsolated"];
 }) {
 	const t = useT();
 	const state = resourceState(resource);
@@ -220,6 +224,9 @@ function WorkDetailHeader({
 					</div>
 				) : null}
 			</dl>
+			{resource.kind === "subagent" && resource.summary.isolated
+				? renderSubagentIsolated?.(resource.summary)
+				: null}
 			{action?.error ? (
 				<p role="alert" className="break-words text-feedback-error tr-text-metadata">
 					{action.error}
@@ -254,6 +261,7 @@ export function ResourceDetailHeader({ subject, ...props }: ResourceDetailHeader
 					: props.onStopSubagent?.(subject.summary.childSessionId)
 			}
 			renderSubagentModel={props.renderSubagentModel}
+			renderSubagentIsolated={props.renderSubagentIsolated}
 		/>
 	);
 }

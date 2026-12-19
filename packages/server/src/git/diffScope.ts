@@ -101,7 +101,7 @@ export async function resolveDiffRange(
 			resolvedOriginalOid: resolved.out,
 		};
 	}
-	if (scope.kind === "turn") {
+	if (scope.kind === "turn" || scope.kind === "isolated") {
 		if (!OID.test(scope.baseTree) || !OID.test(scope.headTree))
 			throw new Error(`Not a tree id: ${scope.baseTree}..${scope.headTree}`);
 		for (const tree of [scope.baseTree, scope.headTree]) {
@@ -115,7 +115,9 @@ export async function resolveDiffRange(
 			if (!resolved.ok || !resolved.out)
 				throw new CodedError(
 					"UNKNOWN_COMMIT",
-					"That turn's snapshot is no longer in this repository",
+					scope.kind === "turn"
+						? "That turn's snapshot is no longer in this repository"
+						: "Those isolated changes are no longer in this repository",
 				);
 		}
 		return {

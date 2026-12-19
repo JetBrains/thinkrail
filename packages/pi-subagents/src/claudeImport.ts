@@ -34,7 +34,6 @@ const DROPPED_KEYS: Readonly<Record<string, string>> = {
 	memory: "persistent memory is not supported",
 	background: "a chat decides per call whether an agent runs in the background",
 	color: "agents have no color",
-	isolation: "agents cannot run in their own worktree yet",
 };
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
@@ -172,6 +171,16 @@ export function translateClaudeAgent(markdown: string, fileName?: string): Claud
 			key: `permissionMode: ${permission}`,
 			reason: "agents never ask for permission; access sets what they may do",
 		});
+	const isolation = text(fields.get("isolation"));
+	const isolated = isolation === "worktree" && permission !== "plan";
+	if (isolation !== undefined && !isolated)
+		dropped.push({
+			key: `isolation: ${isolation}`,
+			reason:
+				permission === "plan"
+					? "a plan-mode agent runs read-only"
+					: "only worktree isolation exists",
+		});
 	const maxTurns = Number(text(fields.get("maxTurns")));
 	const skills = names(fields.get("skills"));
 	for (const [key, value] of fields) {
@@ -185,6 +194,7 @@ export function translateClaudeAgent(markdown: string, fileName?: string): Claud
 				"disallowedTools",
 				"model",
 				"permissionMode",
+				"isolation",
 				"maxTurns",
 				"skills",
 			].includes(key)
@@ -219,6 +229,7 @@ export function translateClaudeAgent(markdown: string, fileName?: string): Claud
 			...(tools !== undefined ? { tools } : {}),
 			...modelFields(text(fields.get("model")), dropped),
 			...(permission === "plan" ? { access: "read-only" as const } : {}),
+			...(isolated ? { access: "isolated" as const } : {}),
 			...(mapped?.spawns ? { spawnDepth: 1, spawnAgents: "all" as const } : {}),
 			...(Number.isSafeInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
 			...(skills !== undefined && skills.length > 0 ? { skills } : {}),

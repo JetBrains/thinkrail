@@ -1200,7 +1200,9 @@ re-opened transcripts provider-valid.
     (`PI_DEFAULT_MODEL_PER_PROVIDER`) or the newest `CHEAP_MODELS` match, the spawner's provider first,
     then pi-subagents' price heuristic; `other` skips the spawner's vendor (`modelVendor`, so Bedrock's
     Claude is Anthropic) and falls back to it with the note. The child base set adds pi-subagents'
-    `write_plan` with the plan folder `<worktree>/.thinkrail/context/plans` (`PLAN_DIR`) — each write
+    `write_plan` with the plan folder `<worktree>/.thinkrail/context/plans` (`PLAN_DIR`) of the **root chat's**
+    cwd (`liveParentContext(root)`, so an isolated child's plan lands in the workspace, not its own
+    worktree, where it would vanish with it) — each write
     tells the host-injected `setPlanWriteObserver` the root chat's id synchronously, and the host credits the
     file to that chat in Artifacts — and `clone_repo`; both are withheld from every child whose definition
     does not list them. **Nesting** binds the core's `attachChild`: each
@@ -1208,7 +1210,15 @@ re-opened transcripts provider-valid.
     `availableModels`, enablement and delivery gate) and, when its frozen profile has edit access and
     background commands, its own [[module-pi-background-commands]] service — `getContext` from the
     attachment's `view()`, the `headless` extension, completion gated on its run being live and the root chat
-    usable. That service's running commands are stopped at the child's `run-terminal` (stopped, not
+    usable; an `isolated` profile writes too, so it gets one as well (`writes(access)`), running in its
+    worktree with ports not remapped. **Isolation** (step 8): the host injects **`setSubagentIsolation`**
+    (`SubagentIsolation`: `prepare`, `agentMayApply`, `applyForAgent`, `summaries`); while set, every owner gets
+    pi-subagents' `isolation` provider for its workspace (the root chat resolved from the spawner's record) and
+    the base set adds `createIsolationGuard`, so an isolated child's edit and write stay in its cwd. The
+    Resources snapshot and history pages overlay each subagent summary with `isolated` from `summaries`
+    (read live, so an apply after the run shows at once). `applySubagentTools` also activates pi-subagents'
+    `apply_subagent_changes` while subagents are on and `isolatedAgentApply(workspaceId)` answers true, so
+    `refreshSubagentTools` switches it with the setting at once. That service's running commands are stopped at the child's `run-terminal` (stopped, not
     interrupted: a command lives as long as the run that started it) and the service is disposed on the
     attachment's `close`; it is archived under the root chat with `ownerSessionId` and feeds the port tracker
     under the child's id while publishing the root chat. Every lifecycle event is keyed by its
@@ -1747,7 +1757,9 @@ re-opened transcripts provider-valid.
   the project's checks, read at every spawn), **`setPlanWriteObserver`** (a subagent's plan write, for
   Artifacts attribution) and **`setSubagentOutcomeHook`** + `SubagentOutcomeHook` / `FindingsReport` (the
   host's review-loop filing: workspace id → the `FindingsContract` of [[module-pi-subagents]] Review loops,
-  or none; unset or none, a reviewer's report stays prose), **`setPeerHost`** (the host's `PeerHost`, handed
+  or none; unset or none, a reviewer's report stays prose), **`setSubagentIsolation`** + `SubagentIsolation`
+  (the host's isolated worktrees, read when an owner is created; unset, `access: "isolated"` is refused and
+  no summary carries `isolated`), **`setPeerHost`** (the host's `PeerHost`, handed
   to every chat owner created after it is set; unset, `relation: "peer"` is refused) with the peer surface of
   Peer chats below (`livePeerChat`, `peerRunOutcome`, `peerLastText`, `setPeerNotify`, `peerSummaries`,
   `peerStateOf`, `reportsOutcome`, `recordPeerReport`, `PeerLinkRecord`, and the pi-subagents `PeerHost`
@@ -1758,7 +1770,7 @@ re-opened transcripts provider-valid.
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer, no outcome hook and no peer host, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer, no outcome hook, no isolation and no peer host, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
@@ -2196,7 +2208,9 @@ planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behin
   streams), telling the chat to write the plan into its TODO plan with `todo_write` and work the steps, so
   PlanPane, per-step commits and Check it apply unchanged; `deliver` lets the handler ack it like a send.
 - **`worker`** starts the `worker` preset through `startForUserCoded` (a user run: `Implement this approved
-  plan.` plus the plan, on `model` when given) and then appends a non-waking decision naming the worker.
+  plan.` plus the plan, on `model` when given) and then appends a non-waking decision naming the worker;
+  **`isolated`** (v158) does the same with the run's `access: "isolated"`, so the worker implements the plan in
+  its own worktree and the decision says the user applies its changes.
 - **`aside`** appends a non-waking decision. Non-waking notices go through `appendHostNoticeToSession`:
   pi holds them while a turn streams, and the host refuses one while the chat reloads its resources or
   waits on a recoverable question (a notice there would break the tail-only restart repair).
@@ -2216,7 +2230,8 @@ and its link.
   spawner's resources.
 - **Rights, re-applied on every attach and reload, fail closed.** `peerCeiling(profile, ceiling)` lowers the
   frozen profile to the workspace's live ceiling (access, ask, background commands, spawn depth by the
-  peer's depth). `applyPeerTools` ends every tool-activation path — `applySubagentTools`, the review, spec,
+  peer's depth); an `isolated` ceiling holds a peer to `verify`, since a peer chat writes in the shared
+  workspace (`peerChats.test.ts`). `applyPeerTools` ends every tool-activation path — `applySubagentTools`, the review, spec,
   registry and extension appliers, so the post-reload chain and registration both finish with it — and keeps
   only what `peerAllowsTool` grants: the spawn tools and `answer_subagent` with spawn depth, `ask_parent`
   with `ask: parent`, the interactive tools (`ask_user_question`) only with `ask: user`, `background_command`

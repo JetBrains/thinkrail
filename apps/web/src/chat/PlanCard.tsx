@@ -9,6 +9,7 @@ import {
 	RiFileList3Line as ScrollText,
 	RiInboxArchiveLine as SetAside,
 	RiRobot2Line as Worker,
+	RiGitBranchLine as Worktree,
 } from "@remixicon/react";
 import {
 	type DelegationRunDetails,
@@ -50,6 +51,8 @@ export interface PlanWorker {
 	minutes?: number | undefined;
 	chatModel: WireModel | null;
 	models: readonly WireModel[];
+	/** v158: the worker may run in its own worktree (a chat with a project). */
+	isolated?: boolean | undefined;
 }
 
 export interface PlanCards {
@@ -97,6 +100,8 @@ function decisionText(t: Translator, decision: PlanDecisionDetails): string {
 			return t("chat.planCard.decided.here");
 		case "worker":
 			return t("chat.planCard.decided.worker");
+		case "isolated":
+			return t("chat.planCard.decided.isolated");
 		case "aside":
 			return t("chat.planCard.decided.aside");
 	}
@@ -146,8 +151,8 @@ function WorkerAction({
 }: {
 	worker: PlanWorker;
 	disabled: boolean;
-	pending: boolean;
-	onStart: (model: WireModel | null) => void;
+	pending: PlanDecision | null;
+	onStart: (model: WireModel | null, isolated: boolean) => void;
 }) {
 	const t = useT();
 	const [chosen, setChosen] = useState<WireModel | null>(null);
@@ -162,11 +167,11 @@ function WorkerAction({
 				variant="outline"
 				size="m"
 				iconLeft={Worker}
-				loading={pending}
+				loading={pending === "worker"}
 				disabled={disabled}
 				data-testid="plan-card-worker"
 				data-model={chosen ? modelRef(chosen) : undefined}
-				onClick={() => onStart(chosen)}
+				onClick={() => onStart(chosen, false)}
 			>
 				{shown
 					? t("chat.planCard.withWorkerOn", { model: shown.name })
@@ -205,6 +210,20 @@ function WorkerAction({
 					))}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{worker.isolated ? (
+				<Button
+					variant="outline"
+					size="m"
+					iconLeft={Worktree}
+					loading={pending === "isolated"}
+					disabled={disabled}
+					data-testid="plan-card-isolated"
+					data-model={chosen ? modelRef(chosen) : undefined}
+					onClick={() => onStart(chosen, true)}
+				>
+					{t("chat.planCard.isolated")}
+				</Button>
+			) : null}
 		</span>
 	);
 }
@@ -316,8 +335,8 @@ export function PlanCard({ run, compact = false }: { run: PlanRun; compact?: boo
 								<WorkerAction
 									worker={cards.worker}
 									disabled={busy}
-									pending={pending === "worker"}
-									onStart={(model) => choose("worker", model)}
+									pending={pending}
+									onStart={(model, isolated) => choose(isolated ? "isolated" : "worker", model)}
 								/>
 							) : null}
 						</>
@@ -363,6 +382,8 @@ function decisionTurnText(t: Translator, decision: PlanDecisionDetails): string 
 			return t("chat.turn.planDecision.here");
 		case "worker":
 			return t("chat.turn.planDecision.worker");
+		case "isolated":
+			return t("chat.turn.planDecision.isolated");
 		case "aside":
 			return t("chat.turn.planDecision.aside");
 	}

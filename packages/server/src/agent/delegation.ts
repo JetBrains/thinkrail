@@ -14,6 +14,7 @@ import {
 	SUBAGENT_DEPTH,
 	SUBAGENT_TREE_TURNS,
 	type SubagentCeiling,
+	type SubagentIsolatedSummary,
 	type ThinkingLevel,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
@@ -37,13 +38,18 @@ import {
 	type RunStatus,
 } from "pi-delegation";
 import {
+	type AgentApplyRequest,
 	type Ceiling,
 	createCloneRepoTool,
+	createIsolationGuard,
 	createPlanTool,
 	createReadOnlyBashGuard,
 	createSubagents,
 	type FindingsContract,
 	type FindingsReport,
+	type IsolatedWorkspace,
+	type IsolationProvider,
+	type IsolationRequest,
 	isNodeProfile,
 	type PeerHost,
 	type PeerNode,
@@ -52,6 +58,7 @@ import {
 	type Subagents,
 	type SubagentsExtensionOptions,
 	subagentsChildAttachment,
+	writes,
 } from "pi-subagents";
 import { projectImages } from "../images";
 import { dataDir } from "../persistence";
@@ -164,6 +171,68 @@ let peerHost: PeerHost | null = null;
 /** The host's peer chats; absent, `relation: "peer"` is refused as unavailable. */
 export function setPeerHost(host: PeerHost | null): void {
 	peerHost = host;
+}
+
+/** The host's isolated worktrees (`access: "isolated"`); absent, isolated subagents are refused. */
+export interface SubagentIsolation {
+	prepare(
+		request: IsolationRequest & { workspaceId: string; rootSessionId: string },
+	): Promise<IsolatedWorkspace>;
+	agentMayApply(workspaceId: string): boolean;
+	applyForAgent(workspaceId: string, request: AgentApplyRequest): Promise<string>;
+	/** The isolated state of a chat's subagents, by child session id. */
+	summaries(
+		workspaceId: string,
+		rootSessionId: string,
+	): ReadonlyMap<string, SubagentIsolatedSummary>;
+}
+
+let isolation: SubagentIsolation | null = null;
+
+export function setSubagentIsolation(impl: SubagentIsolation | null): void {
+	isolation = impl;
+}
+
+export function isolatedSummaries(
+	workspaceId: string,
+	rootSessionId: string,
+): ReadonlyMap<string, SubagentIsolatedSummary> {
+	return isolation?.summaries(workspaceId, rootSessionId) ?? new Map();
+}
+
+export function isolatedAgentApply(workspaceId: string): boolean {
+	try {
+		return isolation?.agentMayApply(workspaceId) ?? false;
+	} catch {
+		return false;
+	}
+}
+
+function isolationProvider(workspaceId: string): IsolationProvider | undefined {
+	const impl = isolation;
+	if (!impl) return undefined;
+	return {
+		prepare: (request) => {
+			const spawner = services.get(workspaceId)?.findChild(request.parentSessionId);
+			return impl.prepare({
+				...request,
+				workspaceId,
+				rootSessionId: spawner?.record.rootSessionId ?? request.parentSessionId,
+			});
+		},
+		agentMayApply: () => impl.agentMayApply(workspaceId),
+		applyForAgent: (request) => impl.applyForAgent(workspaceId, request),
+	};
+}
+
+function isolationOption(workspaceId: string): { isolation?: IsolationProvider } {
+	const provider = isolationProvider(workspaceId);
+	return provider ? { isolation: provider } : {};
+}
+
+function rootCwd(service: DelegationService, ctx: ExtensionContext): string {
+	const root = service.findChild(ctx.sessionManager.getSessionId())?.record.rootSessionId;
+	return (root ? liveParentContext(root)?.cwd : undefined) ?? ctx.cwd;
 }
 
 export function subagentCeilingFor(workspaceId: string | undefined): Ceiling {
@@ -302,6 +371,7 @@ function ownerOptions(
 		modelTier: (ctx, request) =>
 			resolveSubagentModel(request, availableModels(rootSessionIdOf(ctx), ctx), modelSettings()),
 		findingsContract: () => outcomeHook?.(workspaceId),
+		...isolationOption(workspaceId),
 	};
 }
 
@@ -325,7 +395,7 @@ function attachChildResources(
 	})(ctx);
 	const profile = ctx.info.profile;
 	const commands =
-		isNodeProfile(profile) && profile.backgroundCommands && profile.access === "edit"
+		isNodeProfile(profile) && profile.backgroundCommands && writes(profile.access)
 			? childCommandsAttachment(workspaceId, ctx)
 			: undefined;
 	return [subagents, commands].filter((attachment) => attachment !== undefined);
@@ -403,8 +473,9 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			childBaseExtensionFactories: [
 				...childBaseExtensionFactories(),
 				createReadOnlyBashGuard((sessionId) => created.findChild(sessionId)),
+				createIsolationGuard((sessionId) => created.findChild(sessionId)),
 				createPlanTool({
-					planDir: (ctx) => join(ctx.cwd, PLAN_DIR),
+					planDir: (ctx) => join(rootCwd(created, ctx), PLAN_DIR),
 					onWritten: (write) => creditPlan(workspaceId, created, write),
 				}),
 				createCloneRepoTool(),

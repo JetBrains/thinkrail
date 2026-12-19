@@ -26,6 +26,7 @@ import {
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import { IsolatedRowBadge, isolatedAccessible } from "./isolated";
 import { PortChip } from "./ports";
 
 export type ResourceAction = { pending: boolean; error: string | null };
@@ -484,13 +485,15 @@ export function ResourceRow({
 	const elapsed = elapsedLabel(t, resource, now);
 	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
 	const byYou = resource.kind === "subagent" && resource.summary.startedBy === "user";
-	const rowLabel = accessibleName(
+	const isolated = resource.kind === "subagent" ? resource.summary.isolated : undefined;
+	const baseLabel = accessibleName(
 		t,
 		byYou ? t("resources.row.byYouName", { name }) : name,
 		activity,
 		stateLabel(t, state, resource.kind),
 		elapsed,
 	);
+	const rowLabel = isolated ? `${baseLabel}, ${isolatedAccessible(t, isolated, live)}` : baseLabel;
 	const label = shownPill ? `${rowLabel}, ${pillLabel(t, shownPill, resource.kind)}` : rowLabel;
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
 	const option = role === "treeitem";
@@ -548,6 +551,7 @@ export function ResourceRow({
 						{t("resources.row.byYou")}
 					</span>
 				) : null}
+				{isolated ? <IsolatedRowBadge summary={isolated} live={live} /> : null}
 				{shownPill ? <PillBadge pill={shownPill} /> : null}
 			</span>
 			<span

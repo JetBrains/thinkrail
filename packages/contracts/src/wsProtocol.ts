@@ -101,6 +101,7 @@ import type {
 	SubagentDraft,
 	SubagentFileScope,
 	SubagentInspection,
+	SubagentIsolatedSummary,
 	SubagentOverride,
 	SubagentProblem,
 	SubagentStarters,
@@ -188,7 +189,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 157;
+export const PROTOCOL_VERSION = 158;
+export const SUBAGENT_ISOLATED_PROTOCOL_VERSION = 158;
 export const SUBAGENT_EDITOR_PROTOCOL_VERSION = 157;
 export const PEER_CHATS_PROTOCOL_VERSION = 156;
 export const SUBAGENT_QUESTIONS_PROTOCOL_VERSION = 155;
@@ -497,6 +499,8 @@ export const WS_METHODS = {
 	projectSetGroupEnabled: "project.setGroupEnabled",
 	projectSkills: "project.skills",
 	projectSetCheckCommands: "project.setCheckCommands",
+	projectSetIsolatedCopyPaths: "project.setIsolatedCopyPaths",
+	projectSetSetupCommand: "project.setSetupCommand",
 	workspaceCreate: "workspace.create",
 	workspaceStartCreate: "workspace.startCreate",
 	workspaceListCreations: "workspace.listCreations",
@@ -654,6 +658,8 @@ export const WS_METHODS = {
 	subagentStopAll: "subagent.stopAll",
 	subagentStart: "subagent.start",
 	subagentDecidePlan: "subagent.decidePlan",
+	subagentApplyChanges: "subagent.applyChanges",
+	subagentDiscardChanges: "subagent.discardChanges",
 	subagentRespond: "subagent.respond",
 	sessionSetPeerNotify: "session.setPeerNotify",
 	modelList: "model.list",
@@ -1259,6 +1265,16 @@ export interface WsMethodMap {
 		params: { id: string; commands: string[] | null };
 		result: Project;
 	};
+	/** v158: `null` re-seeds the list at the next isolated subagent's start. */
+	"project.setIsolatedCopyPaths": {
+		params: { id: string; paths: string[] | null };
+		result: Project;
+	};
+	/** v158: `null` re-seeds the command from the lockfile (once trusted); `""` = none. */
+	"project.setSetupCommand": {
+		params: { id: string; command: string | null };
+		result: Project;
+	};
 	"workspace.create": {
 		params: { projectId: string; name?: string; baseRef?: string };
 		result: Workspace;
@@ -1718,6 +1734,25 @@ export interface WsMethodMap {
 		};
 		result: PlanDecisionDetails;
 	};
+	/**
+	 * v158: bring an isolated subagent's changes into the chat's workspace. `apply` (default) writes only
+	 * a clean merge and otherwise answers `conflict` with the files; `markers` writes the merge with
+	 * conflict markers; `undo` reverses an earlier apply.
+	 */
+	"subagent.applyChanges": {
+		params: {
+			workspaceId: string;
+			parentSessionId: string;
+			childSessionId: string;
+			mode?: "apply" | "markers" | "undo";
+		};
+		result: SubagentIsolatedSummary;
+	};
+	/** v158: drop an isolated subagent's worktree and its changes. */
+	"subagent.discardChanges": {
+		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
+		result: Ack;
+	};
 	"subagent.setEnabled": {
 		params: { name: string; enabled: boolean };
 		result: Ack;
@@ -2047,6 +2082,9 @@ export type WsErrorCode =
 	| "AGENT_PATH_UNSAFE"
 	| "PLAN_DECIDED"
 	| "PLAN_NOT_FOUND"
+	| "ISOLATED_UNAVAILABLE"
+	| "ISOLATED_TARGET_CHANGED"
+	| "ISOLATED_GIT_TOO_OLD"
 	| "RESOURCE_UNAVAILABLE"
 	| "STALE_VIEW"
 	| "SCOPE_IMMUTABLE"

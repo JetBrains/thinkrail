@@ -48,11 +48,13 @@ choice was settled: the decision log below.
   findings` agents, read at each spawn and resume; Review loops below; absent = none), `node?`
   (`SubagentNode`: set only for the owner a child loads — its session id, frozen profile, depth, ledger id
   and run signal; Nesting below), `peerHost?` (`PeerHost`, the embedder's peer chats; absent =
-  `relation: "peer"` is refused as unavailable; Peers below) and `peer?` (`PeerNode`: set only for the owner
-  of a peer chat — its spawner, role and frozen profile, which cap what it starts).
+  `relation: "peer"` is refused as unavailable; Peers below), `peer?` (`PeerNode`: set only for the owner
+  of a peer chat — its spawner, role and frozen profile, which cap what it starts) and `isolation?`
+  (`IsolationProvider`, the embedder's isolated workspaces; absent = `access: "isolated"` is refused;
+  Isolation below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
-  `startForUser({ agent, task, model? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  `startForUser({ agent, task, model?, access? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -125,6 +127,11 @@ choice was settled: the decision log below.
   `QuestionAsk` / `QuestionRoute` / `QuestionState` / `QuestionAnswerer`, `SubagentQuestionError` (`code`:
   `closed` | `unknown`), `SUBAGENT_QUESTION_MESSAGE` (`subagent-question`), `NO_ANSWER_TEXT`,
   `MAX_QUESTION_OPTIONS`, and from Capabilities `ASK_TOOLS` and `ANSWER_SUBAGENT_TOOL`.
+- Isolation (Isolation below): `IsolationProvider` (`prepare`, `agentMayApply?`, `applyForAgent?`),
+  `IsolationRequest`, `IsolatedWorkspace` (`cwd`, `bind`, `settle`, `abandon`, `resume?`),
+  `AgentApplyRequest`, `APPLY_CHANGES_TOOL`, `createIsolationGuard(findChild)` (a tool-less `tool_call` hook
+  for the embedder's child base set) and its pure check `writesInside(path, cwd)`; from Capabilities
+  `ACCESS_LEVELS` and `writes(access)`.
 - Model tiers: `modelVendor(model)`, `pickTierModel(request, available)` and the `ModelTier` /
   `ModelVendorPreference` / `TierRequest` / `TierChoice` / `TierCandidate` types.
 
@@ -136,6 +143,7 @@ choice was settled: the decision log below.
 | `write_plan({ content })`, `clone_repo({ url })` | Child-only tools a definition opts into by listing them (Plan file and Clone under Presets). |
 | `ask_parent` / `ask_user({ question, options?, context?, approval? })` | The one question tool of a child whose `ask` is `parent` / `user` (none for `ask: none`); at most 4 options. Fixed text and schema, registered once per child, so it is cache-stable. Waits inside the call for the answer (Questions below). |
 | `answer_subagent({ question_id, answer? \| forward? \| decline? })` | A parent's reply to a question it holds; exactly one of the three. Granted with the spawn tools (`spawn.depth > 0`) and registered by every owner. Lineage-checked: only the holder answers. |
+| `apply_subagent_changes({ session_id })` | A top-level chat's way to apply its isolated child's clean changes itself, active only while the provider's `agentMayApply()` answers true (re-read at `session_start` and each `turn_end`; an embedder may switch it at once — Isolation below). |
 | `/agent <name> <task>` (command) | The pure-pi door to a user run (User runs below): starts the named agent detached and notifies its id or the refusal. Registered by a top-level owner only. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
@@ -203,16 +211,16 @@ committing, git-read stays open. User-authored definitions keep the community `.
 (`name`, `description`, `tools`, `model`, `thinking`, `max_turns`, `inherit_project_context`,
 `skills`, `extensions`; body = system prompt), plus the flat capability keys `relation` (`worker`,
 `fork` or `auto`), `relations` (the list a call may choose from), `access` (`read-only`, `verify`,
-`edit`), `ask`, `spawn_depth`, `spawn_agents` (a list or `all`), `background_commands` and `max_minutes`
+`isolated`, `edit`), `ask`, `spawn_depth`, `spawn_agents` (a list or `all`), `background_commands` and `max_minutes`
 (`max_turns` is `budget.turns`), the model keys `model_tier` (`fast` | `strongest`), `model_vendor`
 (`other`) and `max_per_request`, `model_invocable` (`false` makes an agent user-only: User runs
 below; any other value leaves it model-invocable) and `report: findings` (the embedder files the agent's
 findings: Review loops below; any other value is ignored). `inspectAgentDefinition` reports each such value
-as a problem (`invalid-value`, or `reserved-value` for `peer` / `isolated`) saying what happens instead, and
+as a problem (`invalid-value`, or `reserved-value` for `peer`) saying what happens instead, and
 `no-frontmatter` / `missing-name` / `missing-description` / `missing-prompt` for a file that cannot load. A
 file over 256 KiB (`MAX_AGENT_FILE_BYTES`) is skipped like a malformed one. An invalid capability value takes the most restrictive setting
 (`worker`, `read-only`, `none`, depth 0, background off, `relations: [worker]`; the reserved
-`peer`/`isolated` count as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
+`peer` counts as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
 are ignored, like `max_turns`. A definition without
 `access` keeps its tool list exactly while its effective access is the one inferred from it
 (read-only when it lists none of edit, write, bash, powershell; no list infers edit); spawns default
@@ -258,8 +266,9 @@ the editor design). One parser and one writer, so what the editor saves is what 
   listed tools, or from all of them when none are listed), `model` (haiku → fast tier, opus → strongest,
   inherit → the parent's, sonnet → the parent's with a note, anything else pinned), `permissionMode: plan` →
   read-only, `maxTurns`, `skills`. Dropped with a reason: `mcp__*` tools, other tools, `mcpServers`,
-  `hooks`, `memory`, `background`, `color`, `isolation` (until isolated access exists), other permission
-  modes and any unknown key. It reads the subset of YAML those files use (quoted and block scalars, flow and
+  `hooks`, `memory`, `background`, `color`, other permission modes and any unknown key; `isolation:
+  worktree` → `access: isolated` (dropped under `permissionMode: plan`, which stays read-only, and for any
+  other value). It reads the subset of YAML those files use (quoted and block scalars, flow and
   block lists).
 - **Preview.** `previewSubagent(definition, { ceiling, availableModels, parent?, tierModel?,
   readOnlyTools?, guardedBash? })` is what a chat starting the agent would get: the preset at depth 0
@@ -337,7 +346,7 @@ to the core's curated-set opt-in (core decision #25) — which extensions that s
 ## Capabilities
 
 Each spawn composes a `CapabilityProfile` (`profile.ts`) — `relation` (`worker` | `fork`), `access`
-(`read-only` < `verify` < `edit`), `ask` (`none` < `parent` < `user`; Questions below),
+(`read-only` < `verify` < `isolated` < `edit`; `writes(access)` for the two that change files), `ask` (`none` < `parent` < `user`; Questions below),
 `spawn` (`depth` = levels it may start below itself, `agents` = names or `all`), `backgroundCommands`
 and `budget` (`turns`, `minutes`); model and thinking stay with The mapping. Authority never grows down
 the tree: the **allowance** for a spawn is the spawner's own profile intersected with the live user
@@ -352,17 +361,17 @@ opaque `ChildInfo.profile`, which the core stores and never reads.
   the user's settings). Do not retry with a higher value; use <limit> or do the step yourself.` before
   any child exists; silently clamping a call would let the model believe it holds access it lacks. The
   preset's own defaults were not asked for, so they are lowered silently. A call may grant more than the
-  preset, up to the allowance. The reserved `access: "isolated"` is in the schema and refused as not
-  available in this version; `relation: "peer"` is a peer chat (Peers below), refused as not available in
+  preset, up to the allowance. `access: "isolated"` needs the embedder's provider (Isolation below);
+  `relation: "peer"` is a peer chat (Peers below), refused as not available in
   this host without a `PeerHost`; `ask` is not a call parameter, so a child asks as its preset allows within
   the allowance.
 - **Tools derive from the profile** (`deriveTools`), failing closed. `read-only` and `verify` keep only
   the definition's tools that are in `READ_ONLY_TOOLS` (read, grep, find, ls, the spec read tools, the web
   read tools) or the embedder's `readOnlyTools`, plus `bash` when the read-only bash guard is bound;
   unknown and mutating tools, `+`/`-` modifiers and patterns are dropped, and a definition without a
-  tool list gets exactly that allowlist. `edit` adds read, edit, write and bash to a listed set, or
-  keeps pi's defaults when none is listed. `Agent` + `get_subagent_result` are added only when
-  `spawn.depth > 0`, `background_command` only for an `edit` profile with background commands, and
+  tool list gets exactly that allowlist. `edit` and `isolated` add read, edit, write and bash to a listed
+  set, or keep pi's defaults when none is listed. `Agent` + `get_subagent_result` are added only when
+  `spawn.depth > 0`, `background_command` only for an `edit` or `isolated` profile with background commands, and
   `write_plan` / `clone_repo` at any access only when the definition lists them, `answer_subagent` with the
   spawn tools, and `ask_parent` or `ask_user` by `ask`; whatever is not granted
   goes to `excludeTools`. A read-only or verify profile never has background commands (they would run
@@ -602,7 +611,8 @@ host…`.
   start a peer chat; only a chat can…`), and only while the ceiling's `peers` is on (`peer chats are off, set
   by the user's settings`; the allowance line ends `relation peer allowed | off` for an owner with a host).
   The request takes the `Agent` path's checks (`subagent_type`, enabled, the allowance's agent list,
-  model-invocable) and is always detached, so `run_in_background` is ignored.
+  model-invocable) and is always detached, so `run_in_background` is ignored. A peer works in the user's
+  workspace, so `access: "isolated"` is refused for it and an isolated preset or ceiling lowers it to `verify`.
 - **Rights ≤ the spawner, depth bounded.** The peer's profile is the preset ∩ the spawner's allowance and the
   call's capability fields, exactly as for a child (refused above, clamped from the preset), with relation
   `worker` (a peer starts fresh; a definition's `relations` does not apply) and `depth` = the spawner's depth +
@@ -633,6 +643,42 @@ host…`.
   waiting for the user or idle, the policy and the last message — and drops that peer's held reports.
 - **Not subagents.** Peers are no ledger's spend, no per-request cap's count, no review loop's round and no
   child of the delegation core: subtree and Stop all never reach them, and they outlive the spawner's run.
+
+## Isolation
+
+`access: "isolated"` runs a child in its own workspace — in ThinkRail a git worktree of the spawner's
+workspace whose changes the user (or, by setting, the chat) applies after the run (user-settled 2026-12-18,
+step 8 of the editor design with its answers). The package owns the spawn path; the embedder's
+`IsolationProvider` owns the workspace and every merge-back.
+
+- **Prepare, bind, settle.** For a profile whose effective access is `isolated`, `spawnNode` calls
+  `prepare({ parentSessionId, parentCwd, roleName, signal?, baseKey? })` after the claims and before
+  `createChild` (a refusal or failure releases them), creates the child with the core's
+  `workspace: { cwd }`, then `bind(childSessionId)`. A failed creation calls `abandon()`. `baseKey` is the
+  spawner's session and turn, so the calls of one tool batch (best-of-N) share one base. At each run's
+  end `settle(outcome)` runs before the result is delivered, and its note is appended to every form of the
+  report — the foreground result, the completion and a pull — through the review-loop report path, ahead
+  of a findings note.
+- **The system prompt** of an isolated child carries a `## Your worktree` section (before the checks and
+  the environment block, whose working directory is the workspace): change files only there and leave them
+  uncommitted.
+- **Guard.** `createIsolationGuard(findChild)` blocks an isolated child's `edit` and `write` whose path,
+  resolved like pi's tools (`~`, `@`, relative to the cwd) and with links followed, lands outside its cwd.
+  `bash` is not fenced: isolation is coordination, not a sandbox.
+- **Nesting.** A child whose own access is `isolated` prepares no workspace for its children: its allowance
+  caps them at `isolated`, so they run in its workspace (the core's owned-child projection hands them its
+  cwd) under the same guard. A spawner with `edit` that starts an isolated child gets a fresh workspace.
+- **Resume** calls the handle's `resume()` after the resume's claims: a refusal releases them (ThinkRail
+  refuses once the changes were applied or the worktree is gone), else the workspace is in use again. **User runs** take `access: "isolated"` as a call value (ThinkRail's plan card "In a
+  worktree"), checked against the ceiling like a model's call.
+- **Agent apply.** A provider with `applyForAgent` and `agentMayApply` gives a top-level chat
+  `apply_subagent_changes`; the owner activates it at `session_start` and each `turn_end` while
+  `agentMayApply()` answers true (a change in `before_agent_start` would reach only the run's second
+  request, since pi has composed the first one's tools by then) and refuses a still-running child; the
+  provider checks lineage and applies only clean changes.
+- **Without a provider** (pure pi) an effective `isolated` profile is refused before any child exists:
+  `Refused: access "isolated" is not available in this host. Do not retry with it; use "read-only",
+  "verify" or "edit".`
 
 ## Review loops
 
@@ -710,7 +756,12 @@ top-level), user runs on the faux provider (`userLaunch.test.ts`: started idle a
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
 agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
 without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
-and `/agent` in pure pi), the time limit under fake timers (`timeLimit.test.ts`),
+and `/agent` in pure pi), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
+(`isolation.test.ts`: two isolated workers of one batch in their own workspaces with one base key, the
+worktree section and cwd in their prompt and the settle note on each report; the guard refusing a write
+outside; a failed creation abandoning the workspace and the refusal without a provider; a nested child
+working in its parent's workspace and a settled-away child not resumed; the apply tool following
+`agentMayApply` at start and after a turn), the access order and the isolated ceiling (`profile.test.ts`),
 questions through public Pi sessions on the faux provider (`questions.test.ts`: a background child's
 question waking its idle parent and the answer reaching it at once, a foreground child's `Agent` call
 yielding while the child finishes in the background, a parent Stop after a yield keeping the child and
@@ -809,8 +860,8 @@ commit/CI gate.
     only supplies the ceiling. Rejected: call values that may only narrow (the product chose override up
     to the allowance), silently clamping call values (the model would think it has access it lacks),
     read-only by prompt or by a tool denylist (unknown tools must fail closed), an approval card for a
-    refused request (later), and `isolated` access now (it needs a workspace provider, merge-back and
-    restart cleanup — its own step).
+    refused request (later), and `isolated` access then (it needed a workspace provider, merge-back and
+    restart cleanup — decision 19).
 11. **Nesting with a per-request budget** (2026-12, user-settled; sub-step 2). Children spawn down to the
     ceiling's depth and run background commands, a child joins its background subagents before settling,
     and one ledger per user request bounds the tree: wrap-up and a notice to the top-level chat at 100 %,
@@ -876,3 +927,13 @@ commit/CI gate.
     parser in the editor (the two would drift), rewriting the whole file (it loses other tools' keys and
     comments), shadowing a built-in with a same-named file (the "repo ships `Explore.md`" attack), and
     syncing `.claude/agents` continuously (two sources of one agent).
+19. **Isolated access is a child in the embedder's workspace** (2026-12-18, user-settled; step 8 of the
+    editor design with its answers). `isolated` sits between `verify` and `edit` — it writes, but only in its
+    own workspace — so a ceiling of `isolated` turns every editing preset into an isolated one. The package
+    prepares, binds and settles through an `IsolationProvider` and guards edit and write; the embedder owns
+    the workspace, the review and the merge-back, and decides whether the chat may apply clean changes itself.
+    Rejected: merge-back in this package or the core (it needs the host's git and its review surface),
+    nested worktrees for an isolated child's children (one review per isolated run), settling in the core's
+    teardown (a child runs again and every run's report must say what changed), fencing bash (a shell cannot
+    be fenced by path; this is coordination, not a sandbox) and running an isolated agent in the shared
+    workspace when no provider exists (it would write where the user asked it not to).

@@ -341,13 +341,6 @@ test("absent session options reject: not-implemented (no parent-like consumer)",
 	);
 });
 
-test("a workspace provider rejects: not-implemented (no V1 consumer)", async () => {
-	const workspace = {
-		prepare: () => Promise.reject(new Error("never called")),
-	};
-	expect(await codeOf(service.createChild(subagentSpec({ workspace })))).toBe("not-implemented");
-});
-
 test("an unknown parent rejects: unknown-parent", async () => {
 	expect(await codeOf(service.createChild(subagentSpec({ parent: "nope" })))).toBe(
 		"unknown-parent",

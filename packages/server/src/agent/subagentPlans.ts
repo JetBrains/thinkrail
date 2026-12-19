@@ -90,7 +90,11 @@ function workerTask(plan: string): string {
 }
 
 function handedText(details: PlanDecisionDetails): string {
-	return `The user handed the plan from the planner (${details.childSessionId}) to a worker subagent (${details.workerSessionId}) that implements it in the background; its report arrives on its own. Do not implement the plan yourself.`;
+	const where =
+		details.decision === "isolated"
+			? " in its own worktree; its changes reach this workspace only when the user applies them"
+			: " in the background";
+	return `The user handed the plan from the planner (${details.childSessionId}) to a worker subagent (${details.workerSessionId}) that implements it${where}; its report arrives on its own. Do not implement the plan yourself.`;
 }
 
 function asideText(details: PlanDecisionDetails): string {
@@ -153,6 +157,7 @@ export function decidePlan(
 				agent: WORKER_AGENT,
 				task: workerTask(text),
 				...(model ? { model } : {}),
+				...(request.decision === "isolated" ? { access: "isolated" as const } : {}),
 			});
 			started = true;
 			const handed: PlanDecisionDetails = {

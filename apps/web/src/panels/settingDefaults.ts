@@ -45,6 +45,8 @@ export type ValueConfigKey = Extract<
 	| "subagentTreeTurnsMax"
 	| "subagentTreeCostUsd"
 	| "subagentHostMaxConcurrent"
+	| "subagentIsolatedMax"
+	| "subagentIsolatedAgentApply"
 	| "subagentStrongestModel"
 	| "subagentFastModel"
 	| "subagentAdvisorModel"

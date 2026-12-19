@@ -81,6 +81,7 @@ import {
 	isSubagentCompletionMessage,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
 	isSubagentTierModel,
 	isSubagentTreeCostUsd,
@@ -1430,6 +1431,8 @@ interface AppState {
 	subagentTreeTurnsMax: number;
 	subagentTreeCostUsd: number | null;
 	subagentHostMaxConcurrent: number;
+	subagentIsolatedMax: number;
+	subagentIsolatedAgentApply: boolean;
 	subagentStrongestModel: SubagentTierModel;
 	subagentFastModel: SubagentTierModel;
 	subagentAdvisorModel: SubagentAdvisorModel;
@@ -1957,6 +1960,13 @@ function configPatch(config: AppConfig) {
 		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent)
 			? config.subagentHostMaxConcurrent
 			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentIsolatedMax: isSubagentIsolatedMax(config.subagentIsolatedMax)
+			? config.subagentIsolatedMax
+			: DEFAULT_CONFIG.subagentIsolatedMax,
+		subagentIsolatedAgentApply:
+			typeof config.subagentIsolatedAgentApply === "boolean"
+				? config.subagentIsolatedAgentApply
+				: DEFAULT_CONFIG.subagentIsolatedAgentApply,
 		subagentStrongestModel: isSubagentTierModel(config.subagentStrongestModel)
 			? config.subagentStrongestModel
 			: DEFAULT_CONFIG.subagentStrongestModel,
@@ -3062,6 +3072,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
 	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,
 	subagentHostMaxConcurrent: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+	subagentIsolatedMax: DEFAULT_CONFIG.subagentIsolatedMax,
+	subagentIsolatedAgentApply: DEFAULT_CONFIG.subagentIsolatedAgentApply,
 	subagentStrongestModel: DEFAULT_CONFIG.subagentStrongestModel,
 	subagentFastModel: DEFAULT_CONFIG.subagentFastModel,
 	subagentAdvisorModel: DEFAULT_CONFIG.subagentAdvisorModel,

@@ -342,6 +342,13 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 					typeof scope.headTree === "string" &&
 					typeof scope.startedAt === "number"
 				);
+			case "isolated":
+				return (
+					hasOnlyKeys(scope, ["kind", "childSessionId", "baseTree", "headTree"]) &&
+					typeof scope.childSessionId === "string" &&
+					typeof scope.baseTree === "string" &&
+					typeof scope.headTree === "string"
+				);
 			default:
 				return false;
 		}

@@ -32,16 +32,9 @@ export interface SessionOptions {
 	extensions?: boolean;
 }
 
-export interface WorkspaceProvider {
-	prepare(ctx: {
-		sessionId: string;
-		parentSessionId: string;
-		baseCwd: string;
-		roleName?: string;
-	}): Promise<{
-		cwd: string;
-		dispose(outcome: { status: RunStatus }): { resultAddendum?: string } | undefined;
-	}>;
+/** Where a child works instead of its parent's cwd: an absolute, existing directory the embedder prepared. */
+export interface ChildWorkspace {
+	cwd: string;
 }
 
 export interface CreateChildSpec {
@@ -54,7 +47,7 @@ export interface CreateChildSpec {
 		| { kind: "seeded"; digest: string };
 	visibility: "hidden" | "listed";
 	interactive?: boolean;
-	workspace?: WorkspaceProvider;
+	workspace?: ChildWorkspace;
 	session?: SessionOptions;
 }
 

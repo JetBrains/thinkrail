@@ -270,6 +270,35 @@ host's English `message`) is a value a definition cannot load with or ignores; t
   `dropped` with a reason, and problems).
 - `subagent.reveal({path?}) → Ack` — the personal folder or one of its files; project files open in a tab.
 
+## Isolated subagents (v158)
+
+`SUBAGENT_ISOLATED_PROTOCOL_VERSION` (158) gates `access: "isolated"` — a subagent in its own git worktree
+whose changes reach the chat's workspace only when applied ([[module-pi-subagents]] Isolation,
+[[submodule-server-workspaces]] Isolated worktrees). `SubagentAccess` gains `isolated` between `verify` and
+`edit` (`SUBAGENT_ACCESS_LEVELS`), so a ceiling or workspace override may be `isolated` ("own worktree
+only").
+
+- **`SubagentResourceSummary.isolated?: SubagentIsolatedSummary`** — `state` (**`SubagentIsolatedState`**:
+  `preparing` → `working` → `ready` | `conflict` → `applied` | `discarded`; `interrupted` after a host
+  restart, still applicable; `lost` when the worktree vanished), the `baseTree` / `headTree` snapshots, the
+  change's `files` / `added` / `removed`, `conflicts` (the files, in `conflict`), `appliedBy` (`user` |
+  `agent`), `worktreeRemoved` (no resume) and `dependencies: "missing"`. **`isUnappliedIsolated`** is the
+  one test for "changes nobody applied or discarded".
+- **`subagent.applyChanges({ workspaceId, parentSessionId, childSessionId, mode? }) → SubagentIsolatedSummary`**
+  — `apply` (default) writes a clean three-way merge into the chat's worktree (the index untouched) and
+  otherwise answers `state: "conflict"` with the files and writes nothing; `markers` writes the merge with
+  conflict markers; `undo` reverses an applied change. **`subagent.discardChanges`** (same ids) → `Ack`
+  removes the worktree and the changes. Errors: **`ISOLATED_UNAVAILABLE`** (no such isolated run of that
+  chat, or a state that cannot take the action), **`ISOLATED_TARGET_CHANGED`** (the workspace kept
+  changing while the merge was written) and **`ISOLATED_GIT_TOO_OLD`** (the host's git predates 2.40's
+  `merge-tree --merge-base`).
+- **`GitDiffScope` `isolated`** reviews the run in Changes; **`WorkspaceRemovalCheck.isolatedUnapplied`**
+  counts what removing a workspace would discard.
+- **Settings:** `AppConfig.subagentIsolatedMax` (`SUBAGENT_ISOLATED_MAX` 1–32, default 6: unapplied isolated
+  worktrees kept per workspace; a spawn beyond it is refused) and `subagentIsolatedAgentApply` (default
+  `false`: only the user applies; `true` lets the chat apply clean merges itself, shown as applied by the
+  agent). `PlanDecision` gains `isolated` (Plan decisions above).
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the
@@ -682,8 +711,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   panel is diffing: `branch` → the workspace's work since diverging from its diff base (the range starts at
   their merge-base, never the base's tip) / `uncommitted` → worktree vs `HEAD` /
   `commit` → one commit, `sha^` vs `sha` / `turn` → the two worktree **tree snapshots** the host took
-  around one agent run (`{ id, baseTree, headTree, startedAt }`, both sides immutable, v80); omitted on
-  the wire = `branch`, so an older client is unchanged), **`TurnChangeSet`** (one recorded agent run:
+  around one agent run (`{ id, baseTree, headTree, startedAt }`, both sides immutable, v80) / `isolated`
+  → an isolated subagent's base and latest snapshot trees (`{ childSessionId, baseTree, headTree }`,
+  v158); omitted on the wire = `branch`, so an older client is unchanged), **`TurnChangeSet`** (one recorded agent run:
   `{ id, workspaceId, sessionId, startedAt, settledAt, baseTree, headTree, changes }` — what the run
   actually left behind, served by **`workspace.turns`** and pushed on **`turn.changed`**,
   `TURN_CHANGES_PROTOCOL_VERSION` = v80),
@@ -827,7 +857,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
   default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
   `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16, global only — runs across the
-  whole host). The whole shape landed at v149 with only access in effect; from
+  whole host), and from v158 `subagentIsolatedMax` / `subagentIsolatedAgentApply` (Isolated subagents). The whole shape landed at v149 with only access in effect; from
   **`SUBAGENT_NESTING_PROTOCOL_VERSION`** = v150 every field does ([[module-pi-subagents]] Capabilities and
   Nesting): children spawn down to the depth, run background commands, share the per-request budgets, and the
   host cap holds. A workspace's raised `treeTurns` lifts the effective maximum with it; the cost cap has no
@@ -957,9 +987,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `SubagentCompletionDetails` and in its `Agent` / `get_subagent_result` result details; **`readSubagentPlan`**
   is the one defensive reader. `subagent.decidePlan({workspaceId, sessionId, childSessionId, planPath,
   decision, model?}) → PlanDecisionDetails` records the user's one decision on a plan of that chat:
-  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `aside`, checked by
-  **`isPlanDecision`**; `isolated` and `best-of` are reserved for later steps and refused by the host, not
-  in the type), `model` (a `provider/id`) only with `worker`. It fails with **`PLAN_DECIDED`** (a decision
+  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `isolated` (v158) | `aside`,
+  checked by **`isPlanDecision`**; `best-of` is reserved for a later step and refused by the host, not in
+  the type), `model` (a `provider/id`) only with `worker` / `isolated`. It fails with **`PLAN_DECIDED`** (a decision
   for that plan exists or is in flight), **`PLAN_NOT_FOUND`** (no such plan in the chat, or its file is
   gone) or the `subagent.start` codes for a worker. The chat records a **`PLAN_DECISION_CUSTOM_TYPE`**
   (`plan-decision`) message whose **`PlanDecisionDetails`** (`childSessionId`, `planPath`, `writtenAt`,
@@ -1645,6 +1675,13 @@ the pi-level resource grant. A client talking to an older host sends neither.
 - `Project.checkCommands` (v151) is the list a `verify` subagent may run besides read-only commands. Absent
   means not seeded yet: the host seeds it from `package.json` only once the project's pi resources are
   trusted (running a check runs repository code), then it is the user's list (`project.setCheckCommands`).
+- `Project.isolatedCopyPaths` and `Project.setupCommand` (v158) are an isolated subagent's dependencies:
+  the git-ignored paths its worktree gets as copy-on-write copies (seeded at the first isolated start with
+  the ignored `node_modules` folders down to 3 levels and `.env*` files; `normalizeIsolatedCopyPaths` keeps
+  them relative, `..`-free and within `ISOLATED_COPY_PATHS`) and the command that installs them where
+  copy-on-write is unavailable (seeded from the lockfile like the checks once trusted, `""` = none, at most
+  `SETUP_COMMAND_MAX_LENGTH`). `project.setIsolatedCopyPaths({ id, paths })` and
+  `project.setSetupCommand({ id, command })` set them; `null` re-seeds.
 
 ## MCP servers
 

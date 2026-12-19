@@ -9,7 +9,12 @@ import {
 import { t } from "@thinkrail/locales/react";
 import { useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { selectSupportsPlanDecisions, useAppStore } from "@/store";
+import {
+	selectSupportsIsolated,
+	selectSupportsPlanDecisions,
+	selectWorkspaceById,
+	useAppStore,
+} from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
 import { projectRelativePath } from "../lib";
 import type { AgentMenu } from "./agentInvocation";
@@ -57,6 +62,9 @@ export function usePlanCards({
 	onOpenFile: ((path: string) => void) | undefined;
 }): PlanCards {
 	const supported = useAppStore(selectSupportsPlanDecisions);
+	const isolated = useAppStore(
+		(s) => selectSupportsIsolated(s) && selectWorkspaceById(s, workspaceId)?.kind !== "chat",
+	);
 	const decisions = useAppStore((s) => s.sessions[sessionId]?.planDecisions ?? NO_DECISIONS);
 	const files = useAppStore(useShallow((s) => planFiles(s.artifactsByWorkspace[workspaceId])));
 	const workerEntry =
@@ -94,6 +102,7 @@ export function usePlanCards({
 							minutes: workerEntry.maxMinutes,
 							chatModel,
 							models,
+							...(isolated ? { isolated: true } : {}),
 						},
 					}
 				: {}),
@@ -108,6 +117,7 @@ export function usePlanCards({
 			workerEntry,
 			chatModel,
 			models,
+			isolated,
 		],
 	);
 }

@@ -14,8 +14,11 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
   CLI), and **Custom servers** (any OpenAI-compatible server such as LiteLLM, Ollama, LM Studio,
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
 - **Settings › Subagents** — the limits every subagent runs under: on/off globally and per
-  workspace, concurrency, access, depth, background commands, peer chats, the per-request budget,
-  the fast/strongest/advisor models and the project's checks.
+  workspace, concurrency, access (including **Own worktree only**: subagents edit in their own git
+  worktree and the user reviews and applies their changes), depth, background commands, peer chats, the
+  per-request budget, the isolated worktrees kept per workspace and whether the chat may apply their clean
+  changes, the fast/strongest/advisor models, and the project's checks, the paths copied into isolated
+  worktrees and their setup command.
 - **Settings › Agents** — the agents subagents run as, grouped Built in / Personal / This project,
   each with an on/off switch and a status (shadowed, can't load, project not trusted); **New agent**
   creates one blank, from a template (debugger, security-auditor, docs-writer, test-runner), generated

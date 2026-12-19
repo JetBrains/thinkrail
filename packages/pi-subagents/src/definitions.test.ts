@@ -136,7 +136,7 @@ test("invalid capability values fall to the most restrictive setting and never s
 	const parsed = parseAgentDefinition(
 		definitionFile(
 			"odd",
-			"relation: peer\naccess: isolated\nask: always\nspawn_depth: lots\nbackground_commands: yes\nmax_minutes: soon\n",
+			"relation: peer\naccess: sideways\nask: always\nspawn_depth: lots\nbackground_commands: yes\nmax_minutes: soon\n",
 		),
 		"project",
 	);
@@ -253,7 +253,7 @@ test("inspection names every rejected or ignored value and what happens instead"
 	const { definition, problems } = inspectAgentDefinition(
 		definitionFile(
 			"odd",
-			"relation: peer\nrelations: [fork, sideways]\naccess: isolated\nask: always\nspawn_depth: lots\nbackground_commands: yes\nmax_turns: 0\nmax_minutes: soon\nthinking: turbo\nmodel_tier: huge\nmodel_vendor: same\nmax_per_request: -1\nmodel_invocable: no\nreport: prose\ninherit_project_context: maybe\nextensions: 1\ncolor: blue\n",
+			"relation: peer\nrelations: [fork, sideways]\naccess: sandbox\nask: always\nspawn_depth: lots\nbackground_commands: yes\nmax_turns: 0\nmax_minutes: soon\nthinking: turbo\nmodel_tier: huge\nmodel_vendor: same\nmax_per_request: -1\nmodel_invocable: no\nreport: prose\ninherit_project_context: maybe\nextensions: 1\ncolor: blue\n",
 		),
 		"project",
 	);
@@ -268,7 +268,7 @@ test("inspection names every rejected or ignored value and what happens instead"
 		["invalid-value", "max_turns"],
 		["reserved-value", "relation"],
 		["invalid-value", "relations"],
-		["reserved-value", "access"],
+		["invalid-value", "access"],
 		["invalid-value", "ask"],
 		["invalid-value", "spawn_depth"],
 		["invalid-value", "background_commands"],
@@ -277,7 +277,7 @@ test("inspection names every rejected or ignored value and what happens instead"
 		["invalid-value", "max_per_request"],
 	]);
 	expect(problems.find((problem) => problem.key === "access")?.message).toBe(
-		'access: "isolated" is not available in this version; it runs read-only.',
+		'access: "sandbox" is not a valid value; use read-only, verify, isolated or edit; it runs read-only.',
 	);
 	expect(inspectAgentDefinition(definitionFile("clean")).problems).toEqual([]);
 	expect(inspectAgentDefinition("body only").problems.map((p) => p.code)).toEqual([

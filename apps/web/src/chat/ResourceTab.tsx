@@ -12,6 +12,7 @@ import { McpServerDetail } from "./McpServerDetail";
 import { RunModelLabel } from "./ModelEffortLabel";
 import {
 	CommandLogView,
+	IsolatedChanges,
 	ResourceDetailHeader,
 	type ResourceDetailSubject,
 	type ResourceLineage,
@@ -27,6 +28,7 @@ import {
 import { SubagentQuestionStrip } from "./SubagentQuestionStrip";
 import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { useChatResources, useCommandLog } from "./useChatResources";
+import { useIsolatedChanges } from "./useIsolatedChanges";
 import "./tools/register";
 
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
@@ -110,6 +112,11 @@ export default function ResourceTabBody({
 }) {
 	const t = useT();
 	const resources = useChatResources(workspaceId, tab.sessionId);
+	const isolatedChanges = useIsolatedChanges(workspaceId, tab.sessionId);
+	const renderSubagentIsolated = (summary: SubagentResourceSummary) => {
+		const controls = isolatedChanges.controlsFor(summary);
+		return controls ? <IsolatedChanges variant="header" {...controls} /> : null;
+	};
 	const preview = useAppStore((state) => selectLayoutTabPreview(state, workspaceId, tab.id));
 	const chatTitle = useAppStore((state) => selectChatTitle(t, state, workspaceId, tab.sessionId));
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
@@ -153,6 +160,7 @@ export default function ResourceTabBody({
 			onStopCommand={resources.stopCommand}
 			onStopSubagent={resources.stopSubagent}
 			renderSubagentModel={renderSubagentModel}
+			renderSubagentIsolated={renderSubagentIsolated}
 			onMcpSetEnabled={resources.setMcpEnabled}
 			onMcpReconnect={resources.reconnectMcp}
 			onOpenMcpSettings={openMcpSettings}

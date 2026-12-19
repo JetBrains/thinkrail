@@ -3,7 +3,7 @@ import type { TreeBudget } from "./ledger";
 
 export type Relation = "worker" | "fork";
 export type RelationSetting = Relation | "auto";
-export type Access = "read-only" | "verify" | "edit";
+export type Access = "read-only" | "verify" | "isolated" | "edit";
 export type Ask = "none" | "parent" | "user";
 export type AgentNames = "all" | readonly string[];
 
@@ -70,10 +70,9 @@ export interface ProfileRequest {
 }
 
 export const RELATIONS: readonly Relation[] = ["worker", "fork"];
-export const ACCESS_LEVELS: readonly Access[] = ["read-only", "verify", "edit"];
+export const ACCESS_LEVELS: readonly Access[] = ["read-only", "verify", "isolated", "edit"];
 export const ASK_LEVELS: readonly Ask[] = ["none", "parent", "user"];
 const RESERVED_RELATIONS = ["peer"];
-const RESERVED_ACCESS = ["isolated"];
 
 export const PURE_PI_CEILING: Readonly<Ceiling> = Object.freeze({
 	access: "edit",
@@ -108,6 +107,11 @@ export const CLONE_TOOL = "clone_repo";
 const LISTED_ONLY_TOOLS = [PLAN_TOOL, CLONE_TOOL];
 const EDIT_TOOLS = ["read", "edit", "write", "bash"];
 const MUTATING_TOOLS = ["edit", "write", "bash", "powershell"];
+
+/** Whether an access level changes files: `edit` in the shared workspace, `isolated` in its own one. */
+export function writes(access: Access): boolean {
+	return access === "edit" || access === "isolated";
+}
 
 function rank<T>(levels: readonly T[], value: T): number {
 	return levels.indexOf(value);
@@ -187,7 +191,7 @@ export function definitionProfile(
 		access,
 		ask: definition.ask ?? "none",
 		spawn: { depth: definition.spawnDepth ?? 0, agents: definition.spawnAgents ?? "all" },
-		backgroundCommands: definition.backgroundCommands === true && access === "edit",
+		backgroundCommands: definition.backgroundCommands === true && writes(access),
 		budget: {
 			...(definition.maxTurns !== undefined ? { turns: definition.maxTurns } : {}),
 			...(definition.maxMinutes !== undefined ? { minutes: definition.maxMinutes } : {}),
@@ -269,8 +273,7 @@ export function clampToAllowance(
 			depth: Math.min(preset.spawn.depth, allowance.spawnDepth),
 			agents: intersectNames(preset.spawn.agents, allowance.agents),
 		},
-		backgroundCommands:
-			preset.backgroundCommands && allowance.backgroundCommands && access === "edit",
+		backgroundCommands: preset.backgroundCommands && allowance.backgroundCommands && writes(access),
 		budget: {
 			...(turns !== undefined ? { turns } : {}),
 			...(minutes !== undefined ? { minutes } : {}),
@@ -312,12 +315,17 @@ function relationRefusal(value: string, name: string, allowed: readonly Relation
 }
 
 function accessChoices(allowance: Allowance): string {
-	const levels = ACCESS_LEVELS.slice(0, rank(ACCESS_LEVELS, allowance.access) + 1).map(
-		(level) => `"${level}"`,
-	);
+	const levels = ACCESS_LEVELS.slice(0, rank(ACCESS_LEVELS, allowance.access) + 1)
+		.filter((level) => level !== "isolated")
+		.map((level) => `"${level}"`);
 	return levels.length === 1
 		? (levels[0] ?? "")
 		: `${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}`;
+}
+
+/** The refusal for an `isolated` profile in a host that offers no isolation provider. */
+export function isolationUnavailable(allowance: Allowance): string {
+	return `Refused: access "isolated" is not available in this host. Do not retry with it; use ${accessChoices(allowance)}.`;
 }
 
 export interface DefinitionLimits {
@@ -347,9 +355,6 @@ export function resolveProfile(
 	}
 	let access = base.access;
 	if (request.access !== undefined) {
-		const allowed = accessChoices(allowance);
-		if (RESERVED_ACCESS.includes(request.access))
-			return { refusal: unavailable("access", request.access, allowed) };
 		const match = ACCESS_LEVELS.find((candidate) => candidate === request.access);
 		if (!match || rank(ACCESS_LEVELS, match) > rank(ACCESS_LEVELS, allowance.access))
 			return { refusal: refusal("access", `"${request.access}"`, allowance.access, allowance) };
@@ -385,10 +390,10 @@ export function resolveProfile(
 	if (request.backgroundCommands !== undefined) {
 		if (request.backgroundCommands && !allowance.backgroundCommands)
 			return { refusal: refusal("background_commands", "true", "false", allowance) };
-		if (request.backgroundCommands && access !== "edit")
+		if (request.backgroundCommands && !writes(access))
 			return {
 				refusal:
-					'Refused: background_commands true needs access "edit"; a read-only subagent cannot run background commands. Do not retry with both; drop background_commands or use access "edit".',
+					'Refused: background_commands true needs access "edit" or "isolated"; a read-only subagent cannot run background commands. Do not retry with both; drop background_commands or use access "edit".',
 			};
 		backgroundCommands = request.backgroundCommands;
 	}
@@ -424,7 +429,7 @@ export function resolveProfile(
 			access,
 			ask: base.ask,
 			spawn: { depth, agents },
-			backgroundCommands: backgroundCommands && access === "edit",
+			backgroundCommands: backgroundCommands && writes(access),
 			budget: {
 				...(turns !== undefined ? { turns } : {}),
 				...(minutes !== undefined ? { minutes } : {}),
@@ -499,7 +504,7 @@ export function deriveTools(
 ): DerivedTools {
 	const granted: string[] = [
 		...(profile.spawn.depth > 0 ? [...SUBAGENT_TOOLS, ANSWER_SUBAGENT_TOOL] : []),
-		...(profile.backgroundCommands && profile.access === "edit" ? [BACKGROUND_COMMAND_TOOL] : []),
+		...(profile.backgroundCommands && writes(profile.access) ? [BACKGROUND_COMMAND_TOOL] : []),
 		...(profile.ask === "none" ? [] : [ASK_TOOLS[profile.ask]]),
 		...LISTED_ONLY_TOOLS.filter((name) => base?.includes(name)),
 	];
@@ -512,7 +517,7 @@ export function deriveTools(
 	].filter((name) => !granted.includes(name));
 	let tools: string[] | undefined;
 	if (options.keepBase) tools = base === undefined ? undefined : [...base];
-	else if (profile.access !== "edit") {
+	else if (!writes(profile.access)) {
 		const allowed = [
 			...READ_ONLY_TOOLS,
 			...(options.readOnlyTools ?? []),
