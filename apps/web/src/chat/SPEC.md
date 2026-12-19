@@ -443,7 +443,7 @@ re-derivation and virtualization: **every fold surface (outer activity groups, n
 rows, `ToolCard`, the divider's artifact chips) records manual toggles in the shared `foldState` cache**
 (`foldState.ts`, keyed by row/step id. Three hooks over that module: **`useFold`** for independent booleans,
 **`useDetailFold`** for the detail surfaces — activity groups and steps, `ToolCard`, `Collapsible`,
-MCP structured output, background and subagent results — seeded by `AppConfig.showStepDetails` through
+MCP structured output, background and subagent results, `request_review` findings — seeded by `AppConfig.showStepDetails` through
 `StepDetailsProvider` (also supplied at `SubagentTranscriptPane`'s boundary, which renders outside the
 chat's provider), and **`useSelection`** for a
 single-choice group — the divider's chips, which store the *selected key* under
