@@ -684,7 +684,10 @@ export function useChatScroll(
 			const survivorRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
 			const fallbackItem =
 				survivorRow || provenance !== "detailDefault" ? null : centeredTranscriptItem(scroller);
-			const fallbackRow = survivorRow || fallbackItem ? null : centeredVisibleRow(scroller);
+			const fallbackRow =
+				survivorRow || fallbackItem || provenance !== "detailDefault"
+					? null
+					: centeredVisibleRow(scroller);
 			const visibleRowId =
 				survivorRow?.dataset.chatRowId ?? fallbackItem?.rowId ?? fallbackRow?.id ?? undefined;
 			const visibleItemId = fallbackItem?.itemId;

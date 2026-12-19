@@ -20,6 +20,15 @@ export function foldOverride(id: string): boolean | undefined {
 	return foldState.get(id);
 }
 
+/** Resolves the expansion a detail surface renders: a manual override, else the setting or its own fallback. */
+export function effectiveDetailExpanded(
+	id: string,
+	detailDefaultExpanded: boolean,
+	fallback = false,
+): boolean {
+	return foldOverride(id) ?? (detailDefaultExpanded || fallback);
+}
+
 /** Opens these folds, mounted or not, as a reveal does before it lands inside them. */
 export function expandFolds(ids: readonly string[]): void {
 	for (const id of ids) {
@@ -58,8 +67,7 @@ const STEP_DETAILS_OFF: StepDetails = { expanded: false };
 const StepDetailsContext = createContext<StepDetails>(STEP_DETAILS_OFF);
 const anchoredDetailDefaults = new WeakSet<object>();
 
-/** Claims the one anchor correction a shared detail-default change may run. */
-export function claimDetailAnchor(detail: object): boolean {
+function claimDetailAnchor(detail: object): boolean {
 	if (anchoredDetailDefaults.has(detail)) return false;
 	anchoredDetailDefaults.add(detail);
 	return true;
@@ -116,20 +124,23 @@ export function useFold(
 ): [boolean, FoldToggle, FoldAnchorRef] {
 	const prepareChange = useFoldGeometry();
 	const completeChange = useRef<FoldChangeCompletion>(noop);
+	const previousDetail = useRef(detailBatch);
 	const [resolveAnchor, anchorRef] = useFoldAnchor(id);
 	const [override, setOverride] = useState<boolean | undefined>(() => foldState.get(id));
 	const [fallbackExpanded, setFallbackExpanded] = useState(fallback);
 	const expanded = override ?? fallbackExpanded;
 	useLayoutEffect(() => {
+		const detailChanged = detailBatch !== previousDetail.current;
+		previousDetail.current = detailBatch;
 		if (fallback === fallbackExpanded) return;
 		if (
 			override === undefined &&
 			resolveAnchor() &&
-			(!detailBatch || claimDetailAnchor(detailBatch))
+			(!detailChanged || (detailBatch !== undefined && claimDetailAnchor(detailBatch)))
 		) {
 			completeChange.current = prepareChange(
 				resolveAnchor,
-				detailBatch ? "detailDefault" : undefined,
+				detailChanged ? "detailDefault" : undefined,
 			);
 		}
 		setFallbackExpanded(fallback);

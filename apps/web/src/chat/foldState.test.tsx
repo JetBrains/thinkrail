@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { parseHTML } from "linkedom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import {
-	claimDetailAnchor,
+	effectiveDetailExpanded,
 	expandFolds,
+	type FoldChangeProvenance,
+	FoldGeometryProvider,
 	StepDetailsProvider,
 	useDetailFold,
 	useFold,
@@ -96,9 +99,66 @@ test("detail folds follow the step-details default while keeping their own fallb
 	await act(async () => root.unmount());
 });
 
-test("a shared detail-default change claims one anchor correction", () => {
-	const batch = {};
-	expect(claimDetailAnchor(batch)).toBe(true);
-	expect(claimDetailAnchor(batch)).toBe(false);
-	expect(claimDetailAnchor({})).toBe(true);
+test("the effective detail state trusts a manual collapse over the default", async () => {
+	expect(effectiveDetailExpanded("fold-test:effective-off", false)).toBe(false);
+	expect(effectiveDetailExpanded("fold-test:effective-on", true)).toBe(true);
+	expect(effectiveDetailExpanded("fold-test:effective-fallback", false, true)).toBe(true);
+	let toggle: (() => void) | undefined;
+	function Fold() {
+		const [, toggleFold] = useDetailFold("fold-test:effective-manual");
+		toggle = () => toggleFold();
+		return null;
+	}
+	const root = headlessRoot();
+	await act(async () =>
+		root.render(
+			<StepDetailsProvider defaultExpanded>
+				<Fold />
+			</StepDetailsProvider>,
+		),
+	);
+	expect(effectiveDetailExpanded("fold-test:effective-manual", true)).toBe(true);
+	await act(async () => toggle?.());
+	expect(effectiveDetailExpanded("fold-test:effective-manual", true)).toBe(false);
+	await act(async () => root.unmount());
+});
+
+test("status-driven fallback changes still anchor after a detail-default batch", async () => {
+	type ReactGlobals = { window?: unknown; document?: unknown };
+	const globals = globalThis as ReactGlobals;
+	const savedDom = { window: globals.window, document: globals.document };
+	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	globals.window = dom.window;
+	globals.document = dom.document;
+	const container = dom.document.createElement("div");
+	dom.document.body.appendChild(container);
+	const root = createRoot(container);
+	const seen: FoldChangeProvenance[] = [];
+	function Fold({ id, fallback }: { id: string; fallback?: boolean }) {
+		const [, , anchorRef] = useDetailFold(id, fallback);
+		return <div ref={anchorRef} />;
+	}
+	const view = (defaultExpanded: boolean, fallback: boolean) => (
+		<FoldGeometryProvider
+			onBeforeChange={(_resolve, provenance) => {
+				seen.push(provenance ?? "automatic");
+				return () => {};
+			}}
+		>
+			<StepDetailsProvider defaultExpanded={defaultExpanded}>
+				<Fold id="fold-test:batch-a" />
+				<Fold id="fold-test:batch-b" fallback={fallback} />
+			</StepDetailsProvider>
+		</FoldGeometryProvider>
+	);
+
+	await act(async () => root.render(view(false, false)));
+	expect(seen).toEqual([]);
+	await act(async () => root.render(view(true, false)));
+	expect(seen).toEqual(["detailDefault"]);
+	await act(async () => root.render(view(true, true)));
+	expect(seen).toEqual(["detailDefault", "automatic"]);
+	await act(async () => root.unmount());
+	globals.window = savedDom.window;
+	globals.document = savedDom.document;
 });

@@ -998,19 +998,17 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 test("the context breakdown is pinned to v146", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTEXT_BREAKDOWN_PROTOCOL_VERSION);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
 
 test("the Resources layout tool is pinned to v147", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(RESOURCES_TOOL_PROTOCOL_VERSION);
 });
 
 test("expanded step details are a v149 setting", () => {
 	expect(STEP_DETAILS_PROTOCOL_VERSION).toBe(149);
-	expect(PROTOCOL_VERSION).toBe(STEP_DETAILS_PROTOCOL_VERSION);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(STEP_DETAILS_PROTOCOL_VERSION);
 });
 
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {

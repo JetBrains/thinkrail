@@ -12,7 +12,7 @@ import { useEffect, useInsertionEffect, useState } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { copyText, resolveTreeMove } from "@/lib";
 import { activityBreadcrumbHeight } from "./activityBreadcrumbs";
-import { foldOverride } from "./foldState";
+import { effectiveDetailExpanded } from "./foldState";
 import { type ChatRow, rowIdForToolCall } from "./rows";
 import type { TranscriptMenu, TranscriptMenuAction, TranscriptNavigation } from "./TranscriptItem";
 import {
@@ -148,7 +148,9 @@ export function createTranscriptNavigation(): TranscriptNavigationController {
 	const items = () => {
 		const current = options;
 		return current
-			? transcriptItems(current.rows, (id) => foldOverride(id) ?? current.detailDefaultExpanded)
+			? transcriptItems(current.rows, (id) =>
+					effectiveDetailExpanded(id, current.detailDefaultExpanded),
+				)
 			: [];
 	};
 	const latestRowIds = () => (options ? [options.newestRowId, options.latestRowId] : []);
