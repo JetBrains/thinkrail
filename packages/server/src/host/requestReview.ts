@@ -670,7 +670,7 @@ async function handleRequestReview(
 			replaceSupersededReview(params, runSubagent);
 			return pendingReviewReceipt(true);
 		}
-		if (started) cancelTodoReview(params);
+		if (started) cancelTodoReview(params, true);
 		signal?.throwIfAborted();
 		throw err;
 	} finally {
@@ -719,7 +719,7 @@ export function startPlanReview(
 			const result = await runReview(params, pkg, reviewedSha, itemTitle, runSubagent);
 			await recordVerdict(params, result, reviewedSha, true);
 		} catch (err) {
-			if (params.signal?.aborted) return cancelTodoReview(params);
+			if (params.signal?.aborted) return cancelTodoReview(params, true);
 			if (err instanceof SupersededReview) {
 				if (!batch?.replacement) return replaceSupersededReview(params, runSubagent);
 				return publishReviewFailure(
@@ -732,8 +732,11 @@ export function startPlanReview(
 					),
 				);
 			}
-			cancelTodoReview(params);
-			publishReviewFailure(params, itemTitle, err);
+			try {
+				cancelTodoReview(params, true);
+			} finally {
+				publishReviewFailure(params, itemTitle, err);
+			}
 			throw err;
 		} finally {
 			await publishReview(workspaceId).catch(() => {});
@@ -755,7 +758,7 @@ export async function maybeAutoReReview(
 ): Promise<void> {
 	await settleChangeArtifacts(workspaceId);
 	if (replacement?.signal?.aborted) {
-		if (!itemReviewActive(sessionId, replacement.id)) cancelTodoReview(replacement);
+		if (!itemReviewActive(sessionId, replacement.id)) cancelTodoReview(replacement, true);
 		return;
 	}
 	for (const item of listStoredReviewStates(

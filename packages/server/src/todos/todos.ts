@@ -17,8 +17,18 @@ import {
 import { suggestPlanSummary } from "../assist";
 import { gitStatus, listCommits, readCommitSubject, resolveListedCommit } from "../git";
 import { getWorkspace, isChatWorkspace } from "../workspaces";
-import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from "./artifacts";
-import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
+import {
+	enqueueTodoMutation,
+	runReconcile,
+	settleChangeArtifacts,
+	unattributedChanges,
+} from "./artifacts";
+import {
+	dropItemBaseline,
+	readBaselines,
+	removeSessionBaselines,
+	writeBaselines,
+} from "./baselines";
 import { liveFingerprint, snapshotFingerprint } from "./liveFingerprint";
 import {
 	AUTO_CYCLES_TERMINAL,
@@ -27,6 +37,7 @@ import {
 	dropReviewRecord,
 	expiresOnReopen,
 	markReviewPending,
+	observeReviewStatuses,
 	putReviewRecord,
 	readAutoCycles,
 	readReviewMeta,
@@ -36,7 +47,7 @@ import {
 	removeSessionReviews,
 	restoreReviewRecord,
 	setAutoCycles,
-	supersedeReviews,
+	supersedeReview,
 	type TodoReviewMeta,
 	type TodoReviewRecord,
 } from "./reviews";
@@ -300,23 +311,53 @@ async function draftTodoSummary(
 	});
 }
 
-export function updateTodo(params: {
-	workspaceId: string;
-	sessionId: string;
-	id: string;
-	status?: TodoStatus;
-	title?: string;
-	note?: string;
-}): Promise<TodoItem> {
-	return enqueueTodoMutation(params.workspaceId, () => {
+export async function updateTodo(
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+		status?: TodoStatus;
+		title?: string;
+		note?: string;
+	},
+	onCompletion?: (ids: string[]) => Promise<void> | void,
+): Promise<TodoItem> {
+	const { workspaceId, sessionId } = params;
+	const { todo, completed } = await enqueueTodoMutation(workspaceId, async () => {
 		const patch: { status?: TodoStatus; title?: string; note?: string } = {};
 		if (params.status !== undefined) patch.status = params.status;
 		if (params.title !== undefined) patch.title = params.title;
 		if (params.note !== undefined) patch.note = params.note;
-		const result = storeFor(params.workspaceId, params.sessionId).update(params.id, patch);
+		const root = getWorkspace(workspaceId).worktreePath;
+		const store = new TodoStore(root, sessionId);
+		const baselines = params.status === undefined ? undefined : readBaselines(root, sessionId);
+		const result = store.update(params.id, patch, ({ todo, paused }) => {
+			if (!baselines) return;
+			// Fail closed: a retry after a persisted demotion would no longer see the paused item.
+			const interrupted = [todo, ...paused].filter(
+				(item) => item.status === "pending" && baselines[item.id],
+			);
+			if (!interrupted.length) return;
+			for (const item of interrupted) delete baselines[item.id];
+			writeBaselines(root, sessionId, baselines);
+		});
 		if (!result) throw new Error(`No TODO with id "${params.id}".`);
-		return result.todo;
+		if (!baselines) return { todo: result.todo, completed: [] };
+		const changed = [result.todo, ...result.paused];
+		const completed = observeReviewStatuses(
+			root,
+			sessionId,
+			changed,
+			baselines[params.id] ? params.id : undefined,
+		);
+		if (completed.length && baselines[params.id]) {
+			const closed = await runReconcile(workspaceId, sessionId, params.id);
+			return { todo: store.get(params.id) ?? result.todo, completed: closed };
+		}
+		return { todo: result.todo, completed };
 	});
+	if (completed.length) await onCompletion?.(completed);
+	return todo;
 }
 
 const ADOPTED_COMMIT_ID = /^commit:([0-9a-f]{4,64})$/;
@@ -356,6 +397,10 @@ function reviewableItem(params: { workspaceId: string; sessionId: string; id: st
 		store.get(params.id) ?? adoptedStoredItem(params.workspaceId, params.id, store.read());
 	if (!item) throw new Error(`No TODO with id "${params.id}".`);
 	if (!isReviewable(item)) throw new Error(`TODO "${params.id}" has no change set to review.`);
+	if (item.status === "done" && readBaselines(root, params.sessionId)[item.id])
+		throw new DeferredReplacementError(
+			"Wait for the step’s changes to finish reconciling before review.",
+		);
 	return { root, item };
 }
 
@@ -459,20 +504,27 @@ export function listStoredReviewStates(
 	verified?: VerifiedFix,
 ) {
 	const root = getWorkspace(workspaceId).worktreePath;
-	const { records, meta } = readReviewState(root, sessionId);
-	return flatItems(new TodoStore(root, sessionId).read())
-		.filter((item) => !completed || completed.includes(item.id))
-		.map((item) => ({
-			id: item.id,
-			title: item.title,
-			needsFollowUp: needsFollowUp(
+	const items = flatItems(new TodoStore(root, sessionId).read()).filter(
+		(item) => !completed || completed.includes(item.id),
+	);
+	const paused = completed
+		? items.filter((item) => item.status !== "done").map((item) => item.id)
+		: [];
+	const { records, meta } = readReviewState(root, sessionId, paused);
+	const windows = readBaselines(root, sessionId);
+	return items.map((item) => ({
+		id: item.id,
+		title: item.title,
+		needsFollowUp:
+			!windows[item.id] &&
+			needsFollowUp(
 				item,
 				records[item.id],
 				meta,
 				(meta.autoCycles[item.id] ?? 0) > 0 ? liveFingerprint(root, item) : undefined,
 				verified,
 			),
-		}));
+	}));
 }
 
 /** All live snapshots expire on reopen. Only automatic reviews must also settle the latest
@@ -487,13 +539,16 @@ export function pendingReviewCurrent(params: {
 	const pending = readReviewMeta(root, sessionId).pending[id];
 	if (!pending) return false;
 	const item = new TodoStore(root, sessionId).get(id);
+	if (item && item.status !== "done" && expiresOnReopen(pending)) {
+		observeReviewStatuses(root, sessionId, [item]);
+		return false;
+	}
 	if (
 		item &&
-		((item.status !== "done" && expiresOnReopen(pending)) ||
-			pending.liveFingerprint !== liveFingerprint(root, item) ||
+		(pending.liveFingerprint !== liveFingerprint(root, item) ||
 			(pending.automatic && commitShas(item).some((sha) => !pending.shas?.includes(sha))))
 	) {
-		supersedeReviews(root, sessionId, [id], "stale");
+		supersedeReview(root, sessionId, id);
 		return false;
 	}
 	return true;
@@ -586,12 +641,20 @@ export function reviewedShaSuperseded(
 	return shas.length > 0 && shas.at(-1) !== reviewedSha;
 }
 
-export function cancelTodoReview(params: {
-	workspaceId: string;
-	sessionId: string;
-	id: string;
-}): void {
-	clearReviewPending(getWorkspace(params.workspaceId).worktreePath, params.sessionId, params.id);
+export function cancelTodoReview(
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+	},
+	deferOnFailure = false,
+): void {
+	clearReviewPending(
+		getWorkspace(params.workspaceId).worktreePath,
+		params.sessionId,
+		params.id,
+		deferOnFailure,
+	);
 }
 
 export function dropTodoReviewVerdict(params: {

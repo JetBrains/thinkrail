@@ -153,7 +153,9 @@ increment that makes matching rename-proof.
 
 **Linearity invariants** (held structurally): `update` setting `in_progress` auto-demotes every other
 `in_progress` item back to `pending` in the same write and returns them (`TodoUpdateResult.paused`) so
-the change stays visible; `replaceAll` re-establishes it over its **merged** result (fresh plan + the kept
+the change stays visible. The optional synchronous `update` hook `beforeWrite(result)` receives that
+same result before persistence, so a host can discard interrupted work windows without predicting
+demotions. Throwing aborts the plan write. `replaceAll` re-establishes linearity over its **merged** result (fresh plan + the kept
 user/done items), in display order — normalizing only the fresh half would leave a kept user item that is
 `in_progress` beside a fresh `in_progress` step, i.e. two at once. `add`
 takes `after` (an existing item id) to insert right after that item, **inheriting its lane** — the

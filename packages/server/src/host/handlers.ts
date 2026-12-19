@@ -387,7 +387,7 @@ import {
 	reloadAfterSave,
 	reportRepeatHint,
 } from "./repeatHint";
-import { startPlanReview } from "./requestReview";
+import { scheduleAutoReReview, startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
@@ -1300,7 +1300,15 @@ const handlers: WsHandlers = {
 	},
 	"todo.update": async (p) => {
 		const observeCompletion = taskObservation.begin(p.workspaceId, p.sessionId);
-		const result = await updateTodo(p);
+		const result = await updateTodo(p, async (ids) => {
+			try {
+				const { worktreePath } = getWorkspace(p.workspaceId);
+				if (await ensureSessionAttached(p.sessionId, p.workspaceId, worktreePath))
+					scheduleAutoReReview(p.workspaceId, p.sessionId, undefined, ids);
+			} catch (err) {
+				log.warn(`could not attach chat for auto re-review (${p.sessionId})`, err);
+			}
+		});
 		if (p.status === "done") await observeCompletion();
 		return result;
 	},

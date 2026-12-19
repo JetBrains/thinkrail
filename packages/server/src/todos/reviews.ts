@@ -1,9 +1,12 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
 import type { Todo } from "pi-todos/core";
+import { logger } from "../log";
 import { liveFingerprint } from "./liveFingerprint";
+import { readSidecar } from "./sidecar";
 
+const log = logger("todos");
 const REVIEWS_SUFFIX = ".reviews.json";
 
 interface ReviewWatermark {
@@ -44,6 +47,7 @@ interface ReviewsFile {
 	items: Record<string, TodoReviewRecord>;
 	pending?: TodoReviewMeta["pending"];
 	replacements?: string[];
+	awaitingDone?: string[];
 	// Auto fix→re-review cycles spent per item, kept OUTSIDE `items` on purpose: a redo that can't be
 	// committed (shared window / foreign dirt) drops the item's `items` entry entirely so the item reads
 	// `unreviewed` again (no sha to watermark a path-list delta against — see `todos/artifacts.ts`), but
@@ -106,18 +110,11 @@ function parseAutoCycles(raw: unknown, legacy: boolean): Record<string, number> 
 	return Object.keys(autoCycles).length > 0 ? autoCycles : undefined;
 }
 
-function readSidecar(path: string): string {
+function readDiskFile(path: string): ReviewsFile {
+	const text = readSidecar(path);
+	if (text === undefined) return { version: 2, items: {} };
 	try {
-		return readFileSync(path, "utf8");
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code === "ENOENT") throw err;
-		return readFileSync(path, "utf8");
-	}
-}
-
-function readFile(root: string, sessionId: string): ReviewsFile {
-	try {
-		const parsed: unknown = JSON.parse(readSidecar(reviewsPath(root, sessionId)));
+		const parsed: unknown = JSON.parse(text);
 		if (typeof parsed !== "object" || parsed === null) return { version: 2, items: {} };
 		const o = parsed as Record<string, unknown>;
 		const items: Record<string, TodoReviewRecord> = {};
@@ -151,6 +148,12 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 		if (Array.isArray(o.replacements))
 			file.replacements = o.replacements.filter((id) => typeof id === "string");
 		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
+		if (Array.isArray(o.awaitingDone))
+			file.awaitingDone = o.awaitingDone.filter(
+				(id) =>
+					typeof id === "string" &&
+					(file.replacements?.includes(id) || (autoCycles?.[id] ?? 0) > 0),
+			);
 		if (autoCycles) file.autoCycles = autoCycles;
 		if (autoCycles && typeof o.droppedWatermarks === "object" && o.droppedWatermarks) {
 			for (const [id, watermark] of Object.entries(o.droppedWatermarks)) {
@@ -172,6 +175,29 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 	}
 }
 
+// Replay missed transitions, never an old sidecar snapshot. Every writer reads synchronously first.
+type Transition = "open" | "done" | "defer" | "cancel";
+const unwritten = new Map<string, Map<string, Transition>>();
+
+function rememberTransition(path: string, id: string, transition: Transition): void {
+	const missed = unwritten.get(path) ?? new Map<string, Transition>();
+	missed.set(id, transition);
+	unwritten.set(path, missed);
+}
+
+function readFile(root: string, sessionId: string): ReviewsFile {
+	const path = reviewsPath(root, sessionId);
+	const file = readDiskFile(path);
+	const missed = unwritten.get(path);
+	if (missed) {
+		for (const [id, transition] of missed) {
+			if (!applyTransition(file, id, transition)) missed.delete(id);
+		}
+		if (!missed.size) unwritten.delete(path);
+	}
+	return file;
+}
+
 function writeFile(root: string, sessionId: string, file: ReviewsFile): void {
 	const path = reviewsPath(root, sessionId);
 	const empty =
@@ -181,12 +207,13 @@ function writeFile(root: string, sessionId: string, file: ReviewsFile): void {
 		Object.keys(file.autoCycles ?? {}).length === 0;
 	if (empty) {
 		rmSync(path, { force: true });
-		return;
+	} else {
+		mkdirSync(dirname(path), { recursive: true });
+		const tmp = `${path}.tmp`;
+		writeFileSync(tmp, `${JSON.stringify(file, null, "\t")}\n`, "utf8");
+		renameSync(tmp, path);
 	}
-	mkdirSync(dirname(path), { recursive: true });
-	const tmp = `${path}.tmp`;
-	writeFileSync(tmp, `${JSON.stringify(file, null, "\t")}\n`, "utf8");
-	renameSync(tmp, path);
+	unwritten.delete(path);
 }
 
 // Retry only window maintenance, synchronously, with the same round and completion time.
@@ -198,14 +225,29 @@ function writeMaintenance(root: string, sessionId: string, file: ReviewsFile): v
 	}
 }
 
-export function readReviewState(root: string, sessionId: string) {
+function persistTransitions(root: string, sessionId: string, file: ReviewsFile): void {
+	if (!unwritten.has(reviewsPath(root, sessionId))) return;
+	try {
+		writeMaintenance(root, sessionId, file);
+	} catch (err) {
+		log.warn(`todo review maintenance failed (${sessionId})`, err);
+	}
+}
+
+export function readReviewState(root: string, sessionId: string, pausedCompletions: string[] = []) {
+	const file = readFile(root, sessionId);
+	for (const id of pausedCompletions) {
+		if (applyTransition(file, id, "defer"))
+			rememberTransition(reviewsPath(root, sessionId), id, "defer");
+	}
+	persistTransitions(root, sessionId, file);
 	const {
 		items: records,
 		pending = {},
 		replacements = [],
 		autoCycles = {},
 		droppedWatermarks,
-	} = readFile(root, sessionId);
+	} = file;
 	const meta: TodoReviewMeta = {
 		pending,
 		replacements,
@@ -219,7 +261,14 @@ export function readReviewMeta(root: string, sessionId: string): TodoReviewMeta 
 	return readReviewState(root, sessionId).meta;
 }
 
+function clearAwaitingDone(file: ReviewsFile, id: string): void {
+	if (!file.awaitingDone?.includes(id)) return;
+	file.awaitingDone = file.awaitingDone.filter((key) => key !== id);
+	if (!file.awaitingDone.length) delete file.awaitingDone;
+}
+
 function clearReplacement(file: ReviewsFile, id: string): void {
+	clearAwaitingDone(file, id);
 	if (!file.replacements?.includes(id)) return;
 	file.replacements = file.replacements.filter((key) => key !== id);
 	if (!file.replacements.length) delete file.replacements;
@@ -247,12 +296,20 @@ export function markReviewPending(
 	writeFile(root, sessionId, file);
 }
 
-export function clearReviewPending(root: string, sessionId: string, id: string): void {
-	const file = readFile(root, sessionId);
-	if (!file.pending?.[id] && !file.replacements?.includes(id)) return;
-	clearReplacement(file, id);
-	delete file.pending?.[id];
-	writeFile(root, sessionId, file);
+export function clearReviewPending(
+	root: string,
+	sessionId: string,
+	id: string,
+	deferOnFailure = false,
+): void {
+	try {
+		const file = readFile(root, sessionId);
+		if (applyTransition(file, id, "cancel")) writeFile(root, sessionId, file);
+	} catch (err) {
+		if (!deferOnFailure) throw err;
+		rememberTransition(reviewsPath(root, sessionId), id, "cancel");
+		log.warn(`todo review cleanup deferred (${sessionId}/${id})`, err);
+	}
 }
 
 export function readAutoCycles(root: string, sessionId: string, id: string): number | undefined {
@@ -370,9 +427,14 @@ export function finishReviewWindow(root: string, sessionId: string, item: Todo):
 	const record = file.items[id];
 	const pending = file.pending?.[id];
 	const fix = (record ?? file.droppedWatermarks?.[id])?.fix;
-	if (!record && !pending && !fix) return;
+	// The synchronous classification read may have failed before this queued closure.
+	let changed = file.awaitingDone?.includes(id) ?? false;
+	if (changed) {
+		clearAwaitingDone(file, id);
+		rememberTransition(reviewsPath(root, sessionId), id, "done");
+	}
+	if (!changed && !record && !pending && !fix) return;
 	const fingerprint = liveFingerprint(root, item);
-	let changed = false;
 	if (fix && (file.autoCycles?.[id] ?? 0) > 0) {
 		fix.completedAt = Date.now();
 		changed = true;
@@ -400,22 +462,79 @@ export function expiresOnReopen(pending: PendingReview): boolean {
 	return pending.liveFingerprint !== undefined || pending.automatic === true;
 }
 
-export function supersedeReviews(
+function applyTransition(file: ReviewsFile, id: string, transition: Transition): boolean {
+	const pending = file.pending?.[id];
+	if (transition === "cancel") {
+		if (!pending && !file.replacements?.includes(id) && !file.awaitingDone?.includes(id))
+			return false;
+		delete file.pending?.[id];
+		clearReplacement(file, id);
+		return true;
+	}
+	const superseded = transition !== "defer" && pending && expiresOnReopen(pending);
+	if (superseded) replacePending(file, id);
+	if (transition === "defer" && (pending || (file.autoCycles?.[id] ?? 0) <= 0)) return false;
+	if (transition === "open" && !file.replacements?.includes(id)) {
+		const fix = (file.items[id] ?? file.droppedWatermarks?.[id])?.fix;
+		if (pending || (file.autoCycles?.[id] ?? 0) <= 0 || !fix?.findingIds.length) return false;
+	}
+	const open = transition !== "done";
+	if (open === !!file.awaitingDone?.includes(id)) return !!superseded;
+	if (open) {
+		file.awaitingDone ??= [];
+		file.awaitingDone.push(id);
+	} else clearAwaitingDone(file, id);
+	return true;
+}
+
+export function observeReviewStatuses(
 	root: string,
 	sessionId: string,
-	ids: string[],
-	reason: "reopen" | "stale",
-): void {
-	if (!ids.length) return;
-	const file = readFile(root, sessionId);
-	let changed = false;
-	for (const id of ids) {
-		const pending = file.pending?.[id];
-		if (!pending || (reason === "reopen" && !expiresOnReopen(pending))) continue;
-		replacePending(file, id);
-		changed = true;
+	items: Todo[],
+	closingWindowId?: string,
+): string[] {
+	const path = reviewsPath(root, sessionId);
+	let file: ReviewsFile;
+	try {
+		try {
+			file = readFile(root, sessionId);
+		} catch (err) {
+			if (!items.some((item) => item.status === "done")) throw err;
+			file = readFile(root, sessionId);
+		}
+	} catch (err) {
+		for (const item of items) {
+			const prior = unwritten.get(path)?.get(item.id);
+			if (item.status !== "done" && prior !== "cancel" && prior !== "defer")
+				rememberTransition(path, item.id, "open");
+		}
+		log.warn(`todo review status read failed (${sessionId})`, err);
+		return [];
 	}
-	if (changed) writeMaintenance(root, sessionId, file);
+	const completed: string[] = [];
+	for (const { id, status } of items) {
+		if (status !== "done") {
+			if (applyTransition(file, id, "open")) rememberTransition(path, id, "open");
+		} else if (file.awaitingDone?.includes(id)) {
+			clearAwaitingDone(file, id);
+			rememberTransition(path, id, "done");
+			completed.push(id);
+		} else if (
+			id === closingWindowId &&
+			(file.replacements?.includes(id) || (file.autoCycles?.[id] ?? 0) > 0)
+		) {
+			completed.push(id);
+		}
+	}
+	persistTransitions(root, sessionId, file);
+	return completed;
+}
+
+export function supersedeReview(root: string, sessionId: string, id: string): void {
+	const file = readFile(root, sessionId);
+	if (!file.pending?.[id]) return;
+	replacePending(file, id);
+	writeMaintenance(root, sessionId, file);
 }
 
 export function dropReviewRecord(
@@ -432,8 +551,10 @@ export function dropReviewRecord(
 }
 
 export function removeSessionReviews(root: string, sessionId: string): void {
+	const path = reviewsPath(root, sessionId);
+	unwritten.delete(path);
 	try {
-		rmSync(reviewsPath(root, sessionId), { force: true });
+		rmSync(path, { force: true });
 	} catch {}
 }
 
@@ -448,12 +569,16 @@ export function clearAllPendingReviews(root: string): { sessionId: string; itemI
 	const cleared: { sessionId: string; itemIds: string[] }[] = [];
 	for (const name of names) {
 		const sessionId = name.slice(0, -REVIEWS_SUFFIX.length);
-		const file = readFile(root, sessionId);
-		const itemIds = Object.keys(file.pending ?? {});
-		if (itemIds.length === 0) continue;
-		file.pending = {};
-		writeFile(root, sessionId, file);
-		cleared.push({ sessionId, itemIds });
+		try {
+			const file = readFile(root, sessionId);
+			const itemIds = Object.keys(file.pending ?? {});
+			if (itemIds.length === 0) continue;
+			file.pending = {};
+			writeFile(root, sessionId, file);
+			cleared.push({ sessionId, itemIds });
+		} catch (err) {
+			log.warn(`todo review boot cleanup failed (${sessionId})`, err);
+		}
 	}
 	return cleared;
 }

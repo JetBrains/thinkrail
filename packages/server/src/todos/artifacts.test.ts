@@ -228,28 +228,23 @@ test("later plan drift cannot retain an earlier completed item's baseline", asyn
 			[first.id]: { paths: [], head: null },
 			[second.id]: { paths: [], head: null },
 		});
-		const firstRead = deferred<string[]>();
-		const secondRead = deferred<string[]>();
-		let reads = 0;
-		const stale = reconcileChangeArtifacts(
+		await reconcileChangeArtifacts(
 			store,
 			root,
 			SESSION,
-			() => (++reads === 1 ? firstRead.promise : secondRead.promise),
-			() => ({ sha: "committed-first" }),
+			async () => ["first.ts"],
+			undefined,
+			undefined,
+			true,
+			undefined,
+			() => store.update(second.id, { status: "in_progress" }),
 		);
-		firstRead.resolve(["first.ts"]);
-		while (reads < 2) await Promise.resolve();
-		store.update(second.id, { status: "in_progress" });
-		secondRead.resolve(["second.ts"]);
-		await stale;
 
 		const baselines = readBaselines(root, SESSION);
 		expect(baselines[first.id]).toBeUndefined();
 		expect(baselines[second.id]).toBeDefined();
-		expect(store.get(first.id)?.artifacts).toEqual([
-			{ kind: "commit", sha: "committed-first", label: "first" },
-		]);
+		expect(store.get(first.id)?.artifacts).toEqual([{ kind: "change", path: "first.ts" }]);
+		expect(store.get(second.id)?.artifacts).toBeUndefined();
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -538,7 +533,7 @@ test("commit gate: a window that overlapped another chat is never committed, eve
 	}
 });
 
-test("two committable items in one pass: the second's delta is re-read, never the first's committed paths", async () => {
+test("overlapping done windows cannot commit, even after the first window closes in the pass", async () => {
 	const { store, root } = tempStore();
 	try {
 		const first = store.add({ title: "first" });
@@ -550,20 +545,19 @@ test("two committable items in one pass: the second's delta is re-read, never th
 			[second.id]: { paths: [], head: null },
 		});
 
-		let reads = 0;
-		const committed: string[][] = [];
 		await reconcileChangeArtifacts(
 			store,
 			root,
 			SESSION,
-			async () => (++reads === 1 ? ["a.ts", "b.ts"] : ["b.ts"]),
-			({ paths }) => {
-				committed.push(paths);
-				return { sha: `sha-${committed.length}` };
+			async () => ["a.ts", "b.ts"],
+			() => {
+				throw new Error("ambiguous delta must not be committed");
 			},
 		);
-		expect(reads).toBe(2);
-		expect(committed).toEqual([["a.ts", "b.ts"], ["b.ts"]]);
+		expect(readBaselines(root, SESSION)).toEqual({});
+		for (const { id } of [first, second]) {
+			expect(store.get(id)?.artifacts?.map((a) => a.kind)).toEqual(["change", "change"]);
+		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { gitCommitPaths, gitHeadSha } from "../git";
-import { maybeAttachChangeArtifacts, reconcileChangeArtifacts } from "./artifacts";
+import {
+	enqueueTodoMutation,
+	maybeAttachChangeArtifacts,
+	reconcileChangeArtifacts,
+} from "./artifacts";
 import { readBaselines } from "./baselines";
 import {
 	clearAllPendingReviews,
@@ -19,6 +23,7 @@ import {
 import {
 	alreadyAutoReReviewed,
 	approveTodoReview,
+	cancelTodoReview,
 	listStoredReviewStates,
 	listTodos,
 	pendingReviewCurrent,
@@ -30,6 +35,7 @@ import {
 	rollbackTodoFix,
 	startTodoReview,
 	todoReviewAutoCycles,
+	updateTodo,
 } from "./todos";
 
 // --- The TODO review workflow: the review sidecar, the listTodos review decoration, approve /
@@ -135,6 +141,46 @@ test("review sidecar: put/read round-trip, rollback restore, corrupt file reads 
 	expect(readReviewRecords(repo, SESSION)).toEqual({});
 	writeFileSync(join(repo, ".thinkrail/context/todos", `${SESSION}.reviews.json`), "{nope");
 	expect(readReviewRecords(repo, SESSION)).toEqual({});
+});
+
+test("an exhausted sidecar read fails closed without overwriting or deleting state; boot skips only that session", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = committedItem(store, "step", "impl.ts");
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	recordAgentChangesRequested({ ...ref, autoCycles: 1 });
+	startTodoReview(ref);
+	const other = "zzz-healthy";
+	const sibling = committedItem(new TodoStore(repo, other), "sibling", "other.ts");
+	startTodoReview({ ...ref, sessionId: other, id: sibling.id });
+	const path = join(repo, ".thinkrail/context/todos", `${SESSION}.reviews.json`);
+	const read = fs.readFileSync;
+	const before = read(path, "utf8");
+	let attempts = 0;
+	const fail = (...args: Parameters<typeof read>) => {
+		if (String(args[0]) === path) {
+			attempts++;
+			throw Object.assign(new Error("sidecar unavailable"), { code: "EIO" });
+		}
+		return read(...args);
+	};
+	const spy = spyOn(fs, "readFileSync").mockImplementation(fail as typeof read);
+	try {
+		expect(() => pendingReviewCurrent(ref)).toThrow("sidecar unavailable");
+		expect(attempts).toBe(2);
+		expect(() => listStoredReviewStates("w1", SESSION)).toThrow("sidecar unavailable");
+		expect(() => startTodoReview(ref)).toThrow("sidecar unavailable");
+		expect(() => setAutoCycles(repo, SESSION, id, 2)).toThrow("sidecar unavailable");
+		expect(() => cancelTodoReview(ref)).toThrow("sidecar unavailable");
+		expect(clearAllPendingReviews(repo)).toEqual([{ sessionId: other, itemIds: [sibling.id] }]);
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		expect(readBaselines(repo, SESSION)[id]).toBeDefined();
+	} finally {
+		spy.mockRestore();
+	}
+	expect(read(path, "utf8")).toBe(before);
+	expect(pendingReviewCurrent(ref)).toBe(true);
+	expect(todoReviewAutoCycles(ref)).toBe(1);
 });
 
 test("listTodos decorates reviewable items (unreviewed, revision) and leaves diff-less items alone", async () => {
@@ -621,7 +667,9 @@ test.each(["same step", "other step", "persistent failure"])(
 			store.update(id, { status: "done", verification: "new check" });
 		}
 		if (active !== id) store.update(active, { status: "done" });
-		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([active]);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual(
+			kind === "other step" ? [active, id] : [active],
+		);
 		expect(readReviewMeta(repo, SESSION)).toMatchObject({ pending: {}, replacements: [id] });
 		expect(pendingReviewCurrent(ref)).toBe(false);
 		const sha = gitHeadSha("w1");
@@ -629,6 +677,308 @@ test.each(["same step", "other step", "persistent failure"])(
 		expect(store.get(active)?.artifacts).toMatchObject([{ kind: "commit", sha }]);
 	},
 );
+
+test.each(["automatic commit", "live", "cancel", "failed read"])(
+	"a missed reopen survives unchanged done until superseded or cancelled (%s)",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id } = store.add({
+			title: "step",
+			artifacts:
+				kind === "automatic commit"
+					? [{ kind: "commit", sha: "sha1" }]
+					: [{ kind: "change", path: "README.md" }],
+		});
+		store.update(id, { status: "done" });
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		startTodoReview({ ...ref, autoReReviewed: kind === "automatic commit" });
+		const rename = fs.renameSync;
+		const read = fs.readFileSync;
+		let attempts = 0;
+		const check = (path: unknown) => {
+			if (String(path).endsWith(".reviews.json")) {
+				attempts++;
+				throw new Error("sidecar unavailable");
+			}
+		};
+		const failRead = (...args: Parameters<typeof read>) => {
+			check(args[0]);
+			return read(...args);
+		};
+		const spy =
+			kind === "failed read"
+				? spyOn(fs, "readFileSync").mockImplementation(failRead as typeof read)
+				: spyOn(fs, "renameSync").mockImplementation((from, to) => {
+						check(to);
+						rename(from, to);
+					});
+		try {
+			store.update(id, { status: "pending" });
+			await maybeAttachChangeArtifacts("w1", SESSION);
+			expect(attempts).toBe(2);
+			store.update(id, { status: "done", verification: "changed claim" });
+			if (kind === "live") expect(pendingReviewCurrent(ref)).toBe(false);
+		} finally {
+			spy.mockRestore();
+		}
+		if (kind === "cancel") cancelTodoReview(ref);
+		expect(pendingReviewCurrent(ref)).toBe(false);
+		expect(readReviewMeta(repo, SESSION).replacements).toEqual(kind === "cancel" ? [] : [id]);
+		startTodoReview({ ...ref, autoReReviewed: true });
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+		expect(pendingReviewCurrent(ref)).toBe(true);
+	},
+);
+
+test("queued tool ends cannot commit the next active step's work under the previous step", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const first = store.add({ title: "first" });
+	const second = store.add({ title: "second" });
+	const head = gitHeadSha("w1");
+	store.update(first.id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	writeFileSync(join(repo, "first.ts"), "first");
+	const gate = Promise.withResolvers<void>();
+	const blocker = enqueueTodoMutation("w1", () => gate.promise);
+	store.update(first.id, { status: "done" });
+	const closing = maybeAttachChangeArtifacts("w1", SESSION);
+	store.update(second.id, { status: "in_progress" });
+	const opening = maybeAttachChangeArtifacts("w1", SESSION);
+	writeFileSync(join(repo, "second.ts"), "second");
+	gate.resolve();
+	await blocker;
+	expect((await Promise.all([closing, opening])).flat()).toEqual([first.id]);
+	expect(gitHeadSha("w1")).toBe(head);
+	expect(readBaselines(repo, SESSION)[second.id]?.paths).toEqual(["first.ts"]);
+});
+
+function failBaselineReads(sessionId: string, count = Infinity) {
+	const read = fs.readFileSync;
+	const fail = (...args: Parameters<typeof read>) => {
+		if (String(args[0]).endsWith(`${sessionId}.baselines.json`) && count-- > 0)
+			throw Object.assign(new Error("baseline unavailable"), { code: "EIO" });
+		return read(...args);
+	};
+	return spyOn(fs, "readFileSync").mockImplementation(fail as typeof read);
+}
+
+test("a failed capture keeps an older window shared even if both steps finish before the queue drains", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const first = store.add({ title: "first" });
+	const second = store.add({ title: "second" });
+	const head = gitHeadSha("w1");
+	store.update(first.id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	writeFileSync(join(repo, "first.ts"), "first");
+	const gate = Promise.withResolvers<void>();
+	const blocker = enqueueTodoMutation("w1", () => gate.promise);
+	store.update(first.id, { status: "done" });
+	const closing = maybeAttachChangeArtifacts("w1", SESSION);
+	store.update(second.id, { status: "in_progress" });
+	const spy = failBaselineReads(SESSION, 2);
+	const queued = [closing];
+	try {
+		queued.push(maybeAttachChangeArtifacts("w1", SESSION));
+		writeFileSync(join(repo, "second.ts"), "second");
+		store.update(second.id, { status: "done" });
+		queued.push(maybeAttachChangeArtifacts("w1", SESSION));
+	} finally {
+		spy.mockRestore();
+		gate.resolve();
+	}
+	await blocker;
+	expect((await Promise.all(queued)).flat()).toEqual([first.id]);
+	expect(gitHeadSha("w1")).toBe(head);
+});
+
+test("an unreadable sibling stays shared even if it recovers only after the newer window closes", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const sibling = new TodoStore(repo, "sibling");
+	const first = store.add({ title: "first" });
+	const second = sibling.add({ title: "second" });
+	const head = gitHeadSha("w1");
+	store.update(first.id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	const spy = failBaselineReads(SESSION);
+	try {
+		sibling.update(second.id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", "sibling");
+		expect(readBaselines(repo, "sibling")[second.id]?.shared).toBe(true);
+		writeFileSync(join(repo, "second.ts"), "second");
+		sibling.update(second.id, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", "sibling")).toEqual([second.id]);
+	} finally {
+		spy.mockRestore();
+	}
+	expect(readBaselines(repo, SESSION)[first.id]).toMatchObject({ head, shared: true });
+	store.update(first.id, { status: "done" });
+	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([first.id]);
+	expect(gitHeadSha("w1")).toBe(head);
+});
+
+test.each(["pause", "demotion"])(
+	"wire %s discards an interrupted tool window before another step's edits",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const first = committedItem(store, "tool step", "first.ts");
+		const second = store.add({ title: "wire step" });
+		const ref = { workspaceId: "w1", sessionId: SESSION, id: first.id };
+		startTodoReview({ ...ref, autoReReviewed: true });
+		store.update(first.id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		expect(readBaselines(repo, SESSION)[first.id]).toBeDefined();
+		const interrupt = () =>
+			kind === "pause"
+				? updateTodo({ ...ref, status: "pending" })
+				: updateTodo({ ...ref, id: second.id, status: "in_progress" });
+		const remove = fs.rmSync;
+		const spy = spyOn(fs, "rmSync").mockImplementation((path, options) => {
+			if (String(path).endsWith(".baselines.json")) throw new Error("cannot discard window");
+			remove(path, options);
+		});
+		try {
+			await expect(interrupt()).rejects.toThrow("cannot discard window");
+		} finally {
+			spy.mockRestore();
+		}
+		expect(store.get(first.id)?.status).toBe("in_progress");
+		expect(store.get(second.id)?.status).toBe("pending");
+		await interrupt();
+		if (kind === "pause") await updateTodo({ ...ref, id: second.id, status: "in_progress" });
+		expect(store.get(first.id)?.status).toBe("pending");
+		expect(readBaselines(repo, SESSION)).toEqual({});
+		writeFileSync(join(repo, "unrelated.ts"), "second step only");
+		await updateTodo({ ...ref, id: second.id, status: "done" });
+		const completed: string[][] = [];
+		await updateTodo({ ...ref, status: "done" }, (ids) => {
+			completed.push(ids);
+		});
+		expect(completed).toEqual([[first.id]]);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+		expect(gitHeadSha("w1")).toBe(first.sha);
+		expect(store.get(first.id)?.artifacts).toEqual([
+			{ kind: "commit", sha: first.sha, label: "tool step" },
+		]);
+		expect(store.get(second.id)?.artifacts).toBeUndefined();
+	},
+);
+
+test.each(["preflight", "reconcile"])(
+	"wire done defers a replacement on exhausted baseline reads during %s",
+	async (stage) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "first.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		startTodoReview({ ...ref, autoReReviewed: true });
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		writeFileSync(join(repo, "fix.ts"), "fixed");
+		const read = fs.readFileSync;
+		let attempts = 0;
+		const fail = (...args: Parameters<typeof read>) => {
+			if (
+				String(args[0]).endsWith(".baselines.json") &&
+				++attempts > (stage === "preflight" ? 0 : 1)
+			)
+				throw Object.assign(new Error("baseline unavailable"), { code: "EIO" });
+			return read(...args);
+		};
+		const completed: string[][] = [];
+		const done = () =>
+			updateTodo({ ...ref, status: "done" }, (ids) => {
+				completed.push(ids);
+			});
+		const spy = spyOn(fs, "readFileSync").mockImplementation(fail as typeof read);
+		try {
+			if (stage === "preflight") await expect(done()).rejects.toThrow("baseline unavailable");
+			else await done();
+		} finally {
+			spy.mockRestore();
+		}
+		expect(store.get(id)?.status).toBe(stage === "preflight" ? "in_progress" : "done");
+		expect(completed).toEqual([]);
+		expect(gitHeadSha("w1")).toBe(sha);
+		expect(readBaselines(repo, SESSION)[id]?.head).toBe(sha);
+		expect(readReviewMeta(repo, SESSION).replacements).toEqual([id]);
+		expect(listStoredReviewStates("w1", SESSION, [id])).toMatchObject([
+			{ id, needsFollowUp: false },
+		]);
+		expect(() => startTodoReview(ref)).toThrow();
+		await done();
+		expect(completed).toEqual([[id]]);
+		expect(gitHeadSha("w1")).not.toBe(sha);
+		expect(startTodoReview(ref).reviewedSha).toBe(gitHeadSha("w1") ?? "");
+	},
+);
+
+test.each(["pending", "in_progress"] as const)(
+	"exhausted baseline classification preserves a single completion after %s",
+	async (status) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id } = committedItem(store, "step", "impl.ts");
+		startTodoReview({ workspaceId: "w1", sessionId: SESSION, id, autoReReviewed: true });
+		store.update(id, { status });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		store.update(id, { status: "done" });
+		const spy = failBaselineReads(SESSION, 2);
+		try {
+			// A real window can still close in the queued pass if reads recover then.
+			expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual(
+				status === "pending" ? [] : [id],
+			);
+		} finally {
+			spy.mockRestore();
+		}
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual(
+			status === "pending" ? [id] : [],
+		);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+	},
+);
+
+test("a queued window closure and the replacement edge report one completion between them", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = committedItem(store, "step", "impl.ts");
+	startTodoReview({ workspaceId: "w1", sessionId: SESSION, id, autoReReviewed: true });
+	const gate = Promise.withResolvers<void>();
+	const blocker = enqueueTodoMutation("w1", () => gate.promise);
+	store.update(id, { status: "in_progress" });
+	const opening = maybeAttachChangeArtifacts("w1", SESSION);
+	store.update(id, { status: "done" });
+	const closing = maybeAttachChangeArtifacts("w1", SESSION);
+	gate.resolve();
+	await blocker;
+	expect((await Promise.all([opening, closing])).flat()).toEqual([id]);
+	expect(readReviewMeta(repo, SESSION).replacements).toEqual([id]);
+});
+
+test("a replacement completion without a baseline is once-only even after a failed rename, not worker verification", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "README.md" }] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	const fix = { reviewId: "review", findingIds: ["rc_1"] };
+	recordAgentChangesRequested({ ...ref, autoCycles: 1, fix });
+	startTodoReview(ref);
+	store.update(id, { status: "pending" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	store.update(id, { status: "done" });
+	const rename = fs.renameSync;
+	const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+		if (String(to).endsWith(".reviews.json")) throw new Error("unavailable");
+		rename(from, to);
+	});
+	try {
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+	} finally {
+		spy.mockRestore();
+	}
+	store.update(id, { summary: "summary only" });
+	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+	expect(readReviewRecords(repo, SESSION)[id]?.fix).toEqual(fix);
+	expect(readReviewMeta(repo, SESSION).replacements).toEqual([id]);
+	expect(readBaselines(repo, SESSION)).toEqual({});
+});
 
 test("a failed review sidecar update cannot reopen a committed window to unrelated edits", async () => {
 	const store = new TodoStore(repo, SESSION);

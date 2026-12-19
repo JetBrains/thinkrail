@@ -563,9 +563,14 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   findings were resolved by the worker by completion and no non-stale agent findings remain open
   (the same blocker predicate as approval).
   A superseded pending review separately authorizes one replacement, even without a delivered round.
-  Check it on claim release and on completion; if reopened, retain the demand until the next done
-  snapshot starts. Both tool and detached starts share this eligibility and completion deduplication
-  (see `planReview.SPEC.md`).
+  Check it on claim release and on the reopened item's next transition to done, including a direct
+  `pending` → `done` with no Git window. A delivered fix paused before completion also retains one
+  eligibility check, not verification. The tool-end hook and `todo.update` schedule only those targets.
+  Wire edits drop interrupted windows and reconcile only a review target's existing window on `done`;
+  ordinary edits and analytics never initiate Git writes. Reattach a closed chat before scheduling wire-triggered reviews; failed
+  attachment leaves the edit intact and consumes no replacement or fix evidence. Retain
+  demand until the next done snapshot starts. Tool and detached starts share this eligibility and
+  deduplication (see `planReview.SPEC.md`).
   An eligible item is **enqueued onto the plan's serial chain even when another review is already running**
   (a fix landing while Review All reviews a different step), and the per-item claim dedupes — it must not be
   dropped when the chain is busy, or a step fixed mid-review would stay `changes_requested` at
@@ -693,8 +698,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the per-item latches are in-memory; `pending` marks are a disk sidecar. `createServer` calls
   **`reconcilePendingReviewsOnBoot`** once, before the server accepts connections: it walks every project's
   every workspace and calls `todos`' `clearAllPendingReviews(worktreePath)`, which sweeps every session's
-  sidecar and drops every `pending` entry unconditionally — safe because nothing has been enqueued in this
-  fresh process yet, so every mark found necessarily predates it. Without this, a review in flight at the
+  sidecar and drops every `pending` entry, logging and skipping any failing session. No work has been
+  enqueued yet, so every mark predates this process. Without this, a review in flight at the
   last shutdown would spin `Reviewing…` forever and Review All would skip the item forever (its own
   `reviewing !== true` filter);
   `ackSend.ts` (the send-ack policy — see "Get right"); `titleTool.ts` (the **`set_title` host**, installed through agent's `setTitleToolHost` — the

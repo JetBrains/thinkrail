@@ -13,11 +13,12 @@ import { getWorkspace } from "../workspaces";
 import {
 	type Baseline,
 	markOtherSessionWindowsShared,
+	markSessionWindowsSharedOnRecovery,
 	otherSessionWindows,
 	readBaselines,
 	writeBaselines,
 } from "./baselines";
-import { finishReviewWindow, supersedeReviews } from "./reviews";
+import { finishReviewWindow, observeReviewStatuses } from "./reviews";
 
 const log = logger("todos");
 
@@ -73,40 +74,67 @@ export function enqueueTodoMutation<T>(workspaceId: string, fn: () => T | Promis
 	return next;
 }
 
-function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
-	const root = getWorkspace(workspaceId).worktreePath;
-	const store = new TodoStore(root, sessionId);
-	const items = flatten(store.read());
-	const reopened = items.filter((item) => item.status !== "done").map((item) => item.id);
-	try {
-		supersedeReviews(root, sessionId, reopened, "reopen");
-	} catch (err) {
-		log.warn(`todo review invalidation failed (${workspaceId}/${sessionId})`, err);
-	}
+function captureNewWorkWindow(
+	workspaceId: string,
+	root: string,
+	sessionId: string,
+	items: TodoPlan["todos"],
+	baselines: Record<string, Baseline>,
+): void {
 	const active = items.find((item) => item.status === "in_progress");
-	if (!active) return;
-	const baselines = readBaselines(root, sessionId);
-	if (baselines[active.id]) return;
-	const shared = otherSessionWindows(root, sessionId);
-	baselines[active.id] = {
-		paths: gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
-		head: gitHeadSha(workspaceId),
-		...(shared && { shared }),
-	};
-	if (shared) markOtherSessionWindowsShared(root, sessionId);
-	writeBaselines(root, sessionId, baselines);
+	if (!active || baselines[active.id]) return;
+	const shared = markOtherSessionWindowsShared(root, sessionId);
+	// A later targeted reconciliation might close the new window before the older ones.
+	const older = Object.values(baselines);
+	for (const baseline of older) baseline.shared = true;
+	try {
+		baselines[active.id] = {
+			paths: gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
+			head: gitHeadSha(workspaceId),
+			...(shared && { shared }),
+		};
+		writeBaselines(root, sessionId, baselines);
+	} catch (err) {
+		if (older.length) markSessionWindowsSharedOnRecovery(root, sessionId);
+		throw err;
+	}
 }
 
 export function maybeAttachChangeArtifacts(
 	workspaceId: string,
 	sessionId: string,
 ): Promise<string[]> {
+	let windowless: string[] = [];
 	try {
-		captureNewWorkWindow(workspaceId, sessionId);
+		const root = getWorkspace(workspaceId).worktreePath;
+		const items = flatten(new TodoStore(root, sessionId).read());
+		// Classify before consuming a done edge: a queued pass can close the window before ours.
+		let windows: Record<string, Baseline>;
+		try {
+			windows = readBaselines(root, sessionId);
+		} catch (err) {
+			// An uncaptured step may finish before older windows in this same queue close.
+			if (items.some((item) => item.status === "in_progress")) {
+				markSessionWindowsSharedOnRecovery(root, sessionId);
+				markOtherSessionWindowsShared(root, sessionId);
+			}
+			observeReviewStatuses(
+				root,
+				sessionId,
+				items.filter((item) => item.status !== "done"),
+			);
+			throw err;
+		}
+		const targets = observeReviewStatuses(root, sessionId, items);
+		windowless = targets.filter((id) => !windows[id]);
+		captureNewWorkWindow(workspaceId, root, sessionId, items, windows);
 	} catch {
 		log.warn(`todo work-window capture skipped (${workspaceId}/${sessionId})`);
 	}
-	return enqueueTodoMutation(workspaceId, () => runReconcile(workspaceId, sessionId));
+	return enqueueTodoMutation(workspaceId, async () => {
+		const completed = await runReconcile(workspaceId, sessionId);
+		return [...new Set([...completed, ...windowless])];
+	});
 }
 
 export async function settleChangeArtifacts(workspaceId: string): Promise<void> {
@@ -119,7 +147,11 @@ export async function settleChangeArtifacts(workspaceId: string): Promise<void> 
 	}
 }
 
-async function runReconcile(workspaceId: string, sessionId: string): Promise<string[]> {
+export async function runReconcile(
+	workspaceId: string,
+	sessionId: string,
+	onlyId?: string,
+): Promise<string[]> {
 	const completed: string[] = [];
 	try {
 		const root = getWorkspace(workspaceId).worktreePath;
@@ -135,6 +167,7 @@ async function runReconcile(workspaceId: string, sessionId: string): Promise<str
 			false,
 			(head) => listCommitsSince(workspaceId, head),
 			(id) => completed.push(id),
+			onlyId,
 		);
 	} catch {
 		log.warn(`todo change-artifacts skipped (${workspaceId}/${sessionId})`);
@@ -181,6 +214,7 @@ export async function reconcileChangeArtifacts(
 	openMissingWorkWindow = true,
 	windowCommits?: WindowCommits,
 	onCompletion?: (id: string) => void,
+	onlyId?: string,
 ): Promise<void> {
 	const plan = store.read();
 	let planFingerprint = JSON.stringify(plan);
@@ -210,8 +244,6 @@ export async function reconcileChangeArtifacts(
 	let changed: string[] | null = null;
 	const currentChanged = async (): Promise<string[]> =>
 		(changed ??= (await getChangedPaths()).filter((p) => !isAppStatePath(p)));
-	let othersOpen: boolean | null = null;
-	const otherChatWorking = (): boolean => (othersOpen ??= otherSessionWindows(root, sessionId));
 
 	const items = flatten(plan);
 	const owned = new Set(
@@ -224,15 +256,18 @@ export async function reconcileChangeArtifacts(
 		if (!liveIds.has(id)) dropBaseline(id);
 	}
 	if (!flushBaselines()) return;
-	const windowIds = new Set(Object.keys(baselines));
+	// A done window can outlive its status until the queue drains. Keep conflicts for the
+	// whole pass, including an active step whose capture failed or was skipped on the wire.
+	const soleWindow =
+		Object.keys(baselines).length === 1 && !items.some((item) => item.status === "in_progress");
 	for (const todo of items) {
+		if (onlyId !== undefined && todo.id !== onlyId) continue;
 		if (todo.status === "in_progress") {
 			if (!baselines[todo.id] && openMissingWorkWindow) {
 				const paths = await currentChanged();
 				if (!planUnchanged() || !baselinesUnchanged()) return;
-				const shared = otherChatWorking();
+				const shared = markOtherSessionWindowsShared(root, sessionId);
 				baselines[todo.id] = { paths, head: getHead(), ...(shared && { shared }) };
-				if (shared) markOtherSessionWindowsShared(root, sessionId);
 				baselinesDirty = true;
 			}
 			if (!flushBaselines()) return;
@@ -250,10 +285,9 @@ export async function reconcileChangeArtifacts(
 		const now = await currentChanged();
 		if (!planUnchanged() || !baselinesUnchanged()) return;
 		const deltaPaths = base ? now.filter((path) => !base.paths.includes(path)) : [];
-		const exclusive = base?.shared !== true && !otherChatWorking();
-		const soleWindow = [...windowIds].every((id) => id === todo.id);
+		const exclusive = soleWindow && base && !base.shared && !otherSessionWindows(root, sessionId);
 		const commits: TodoArtifact[] = [];
-		if (windowCommits && base?.head && exclusive && soleWindow) {
+		if (windowCommits && base?.head && exclusive) {
 			const ranged = await windowCommits(base.head);
 			if (!planUnchanged() || !baselinesUnchanged()) return;
 			for (const c of ranged) {
