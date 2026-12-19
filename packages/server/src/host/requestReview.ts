@@ -537,8 +537,6 @@ type ReviewOutcomeMessage = { result: PlanReviewResult; text: string };
 
 interface InFlightOutcome {
 	readonly promise: Promise<ReviewOutcomeMessage>;
-	/** True when the run queues its fix to the worker chat itself (the detached path). */
-	readonly deliverFix: boolean;
 	/** The run's start-time change-set snapshot; unset until the run stamps its pending mark. */
 	shas: readonly string[] | undefined;
 	resolve: (outcome: ReviewOutcomeMessage) => void;
@@ -566,7 +564,7 @@ function composeOutcome(
 }
 
 /** Track the run under the item's claim so a second `request_review` joins it instead of failing. */
-function publishInFlightOutcome(key: string, deliverFix: boolean): InFlightOutcome {
+function publishInFlightOutcome(key: string): InFlightOutcome {
 	let resolve!: InFlightOutcome["resolve"];
 	let reject!: InFlightOutcome["reject"];
 	const promise = new Promise<ReviewOutcomeMessage>((res, rej) => {
@@ -574,7 +572,7 @@ function publishInFlightOutcome(key: string, deliverFix: boolean): InFlightOutco
 		reject = rej;
 	});
 	promise.catch(() => {});
-	const entry: InFlightOutcome = { promise, deliverFix, shas: undefined, resolve, reject };
+	const entry: InFlightOutcome = { promise, shas: undefined, resolve, reject };
 	inFlightOutcomes.set(key, entry);
 	return entry;
 }
@@ -641,7 +639,7 @@ async function handleRequestReview(
 			}
 			return awaitInFlight(active.promise, signal);
 		}
-		const entry = publishInFlightOutcome(key, false);
+		const entry = publishInFlightOutcome(key);
 		let value: ReviewOutcomeMessage | undefined;
 		let failure: unknown;
 		let failed = false;
@@ -684,7 +682,7 @@ export function startPlanReview(
 	const params = { workspaceId, sessionId, id: itemId };
 	const { pkg, reviewedSha, shas } = startTodoReview(params);
 	const key = outcomeKey(sessionId, itemId);
-	const entry = publishInFlightOutcome(key, true);
+	const entry = publishInFlightOutcome(key);
 	entry.shas = shas;
 	let value: ReviewOutcomeMessage | undefined;
 	let failure: unknown;
