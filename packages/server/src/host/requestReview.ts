@@ -519,34 +519,98 @@ async function runReview(
 	return { ...parsed, ...(reviewedSha ? { reviewedSha } : {}) };
 }
 
+type ReviewOutcomeMessage = { result: PlanReviewResult; text: string };
+
+const inFlightOutcomes = new Map<string, Promise<ReviewOutcomeMessage>>();
+const outcomeKey = (sessionId: string, itemId: string): string =>
+	JSON.stringify([sessionId, itemId]);
+
+function composeOutcome(result: PlanReviewResult, outcome: VerdictOutcome): ReviewOutcomeMessage {
+	const blocked =
+		outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
+	const findings =
+		outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
+	return { result: { ...result, findings, ...blocked }, text: composeText(result, outcome) };
+}
+
+interface InFlightOutcome {
+	readonly promise: Promise<ReviewOutcomeMessage>;
+	resolve: (outcome: ReviewOutcomeMessage) => void;
+	reject: (error: unknown) => void;
+}
+
+/** Track the run under the item's claim so a second `request_review` joins it instead of failing. */
+function publishInFlightOutcome(key: string): InFlightOutcome {
+	let resolve!: InFlightOutcome["resolve"];
+	let reject!: InFlightOutcome["reject"];
+	const promise = new Promise<ReviewOutcomeMessage>((res, rej) => {
+		resolve = res;
+		reject = rej;
+	});
+	promise.catch(() => {});
+	inFlightOutcomes.set(key, promise);
+	return { promise, resolve, reject };
+}
+
+function awaitInFlight(
+	promise: Promise<ReviewOutcomeMessage>,
+	signal: AbortSignal | undefined,
+): Promise<ReviewOutcomeMessage> {
+	if (!signal) return promise;
+	if (signal.aborted)
+		return Promise.reject(signal.reason ?? new Error("The review was cancelled."));
+	return new Promise<ReviewOutcomeMessage>((resolve, reject) => {
+		const abort = () => reject(signal.reason ?? new Error("The review was cancelled."));
+		signal.addEventListener("abort", abort, { once: true });
+		promise.then(
+			(value) => {
+				signal.removeEventListener("abort", abort);
+				resolve(value);
+			},
+			(error) => {
+				signal.removeEventListener("abort", abort);
+				reject(error);
+			},
+		);
+	});
+}
+
 async function handleRequestReview(
 	sessionId: string,
 	itemId: string,
 	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
-): Promise<{ result: PlanReviewResult; text: string }> {
+): Promise<ReviewOutcomeMessage> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
-	if (!claimItemReview(sessionId, itemId)) throw new Error("This step is already being reviewed.");
+	const key = outcomeKey(sessionId, itemId);
+	if (!claimItemReview(sessionId, itemId)) {
+		// The auto re-review claims the item as soon as the worker re-marks the step done; join it and
+		// hand back its verdict instead of failing the worker's instructed request_review call.
+		const active = inFlightOutcomes.get(key);
+		if (!active) throw new Error("This step is already being reviewed.");
+		return awaitInFlight(active, signal);
+	}
 	const params = { workspaceId, sessionId, id: itemId };
+	const deferred = publishInFlightOutcome(key);
 	try {
 		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
 		await settleChangeArtifacts(workspaceId);
 		const { pkg, reviewedSha } = startTodoReview(params);
-		return await onPlanChain(workspaceId, sessionId, async () => {
+		const composed = await onPlanChain(workspaceId, sessionId, async () => {
 			const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
 			const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
 			const outcome = await recordVerdict(params, result, reviewedSha, false);
-			const blocked =
-				outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
-			const findings =
-				outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
-			return { result: { ...result, findings, ...blocked }, text: composeText(result, outcome) };
+			return composeOutcome(result, outcome);
 		});
+		deferred.resolve(composed);
+		return composed;
 	} catch (err) {
 		cancelTodoReview(params);
+		deferred.reject(err);
 		throw err;
 	} finally {
+		inFlightOutcomes.delete(key);
 		releaseItemReview(sessionId, itemId);
 		await publishReview(workspaceId).catch(() => {});
 	}
@@ -563,14 +627,18 @@ export function startPlanReview(
 	if (itemReviewActive(sessionId, itemId)) return false;
 	const params = { workspaceId, sessionId, id: itemId };
 	const { pkg, reviewedSha } = startTodoReview(params);
+	const key = outcomeKey(sessionId, itemId);
+	const deferred = publishInFlightOutcome(key);
 	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async () => {
 		let itemTitle = itemId;
 		try {
 			itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
 			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
-			await recordVerdict(params, result, reviewedSha, true);
+			const outcome = await recordVerdict(params, result, reviewedSha, true);
+			deferred.resolve(composeOutcome(result, outcome));
 		} catch (err) {
 			cancelTodoReview(params);
+			deferred.reject(err);
 			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
 			reviewFailedPublisher({
 				workspaceId,
@@ -581,10 +649,15 @@ export function startPlanReview(
 			});
 			throw err;
 		} finally {
+			inFlightOutcomes.delete(key);
 			await publishReview(workspaceId).catch(() => {});
 		}
 	});
-	if (started) recordWorkspaceActivity(workspaceId);
+	if (!started) {
+		inFlightOutcomes.delete(key);
+		return false;
+	}
+	recordWorkspaceActivity(workspaceId);
 	return started;
 }
 

@@ -540,7 +540,11 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   it for the tool path — so Review All starts N steps but runs them serially and a tool request queues
   behind an in-flight button review of a different step. N concurrent provider streams is what the chain
   exists to prevent. The same module holds the per-item claim both entry points check, so a step already
-  under review is refused rather than reviewed twice with two verdicts racing onto one record. `todo.reviewAll` reports `{ total }` — the count it actually started — and `alreadyRunning`
+  under review is refused rather than reviewed twice with two verdicts racing onto one record. A
+  `request_review` tool call that finds its own step claimed — the usual case being the automatic
+  re-review started when the worker re-marked the step done — joins that in-flight run instead and
+  returns its composed verdict, so the worker's instructed follow-up call never fails with "already
+  being reviewed"; a failed joined run rejects the call and leaves the step retryable. `todo.reviewAll` reports `{ total }` — the count it actually started — and `alreadyRunning`
   only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.

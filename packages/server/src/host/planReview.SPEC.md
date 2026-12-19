@@ -178,7 +178,10 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
   request racing a button review of a different step — from opening two provider streams at once; the
-  per-item claim keeps two verdicts from racing onto one record.
+  per-item claim keeps two verdicts from racing onto one record. A `request_review` tool call that
+  finds its own step claimed (typically the automatic re-review `maybeAutoReReview` started as the
+  worker re-marked it done) joins that run and returns its composed verdict rather than throwing
+  "already being reviewed"; only a claim with no tracked run is refused.
 
 ## Boundary
 

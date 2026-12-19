@@ -1300,6 +1300,106 @@ test("a request_review that fails before the review starts releases its claim, s
 	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })?.state).toBe("reviewed");
 });
 
+test("a request_review that lands during the automatic re-review joins it and returns its verdict", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	await settle(sessionId, id);
+	expect(todoReviewAutoCycles(ref)).toBe(1);
+
+	// The worker resolves the finding, fixes, and re-marks the step done: the reconcile hook starts the
+	// automatic re-review.
+	const finding = (await getReviewSnapshot(WS)).comments.find((c) => c.origin?.todoId === id);
+	await reviews.resolveCommentFromAgent(sessionId, finding?.id ?? "");
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	const gate = Promise.withResolvers<void>();
+	let reviewsRun = 0;
+	const gatedApprove: ReviewRunner = async () => {
+		reviewsRun += 1;
+		await gate.promise;
+		return { childSessionId: "child", status: "completed" as const, finalText: approve };
+	};
+	await maybeAutoReReview(WS, sessionId, gatedApprove);
+	expect(itemReviewActive(sessionId, id)).toBe(true);
+
+	// The worker's instructed request_review must not fail with "already being reviewed".
+	installRequestReviewSeam(async () => {
+		throw new Error("a second review must not start");
+	});
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	const pending = createRequestReviewTool().execute(
+		"tc",
+		{ itemId: id } as never,
+		undefined,
+		undefined,
+		ctx,
+	);
+
+	gate.resolve();
+	const out = await pending;
+	expect(out.details).toMatchObject({ verdict: "approve", itemId: id });
+	expect(out.content[0]).toMatchObject({
+		text: expect.stringContaining("Review verdict: APPROVE"),
+	});
+	expect(reviewsRun).toBe(1);
+	await settle(sessionId, id);
+	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+});
+
+test("a request_review that joined a failed in-flight review rejects and leaves the step retryable", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	await settle(sessionId, id);
+
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	const gate = Promise.withResolvers<void>();
+	await maybeAutoReReview(WS, sessionId, async () => {
+		await gate.promise;
+		throw new Error("The review subagent did not complete (aborted).");
+	});
+	expect(itemReviewActive(sessionId, id)).toBe(true);
+
+	let retried = false;
+	installRequestReviewSeam(verdictRunner(approve, () => (retried = true)));
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	const joined = createRequestReviewTool().execute(
+		"tc",
+		{ itemId: id } as never,
+		undefined,
+		undefined,
+		ctx,
+	);
+	gate.resolve();
+	await expect(joined).rejects.toThrow(/did not complete/);
+	await settle(sessionId, id);
+	expect(itemReviewActive(sessionId, id)).toBe(false);
+
+	await expect(
+		createRequestReviewTool().execute("tc", { itemId: id } as never, undefined, undefined, ctx),
+	).resolves.toBeDefined();
+	expect(retried).toBe(true);
+});
+
 test("itemTitleOf labels a Review-All adopted commit with its subject, not the commit:<sha> id", async () => {
 	// A commit no plan item owns is surfaced only as a wire-only adoptedCommits entry; the review result
 	// card / detached-failure toast must name its subject, so itemTitleOf has to look there too.
