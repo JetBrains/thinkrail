@@ -1,6 +1,7 @@
 import type { KeybindingOverrides } from "./keybindingChord";
 import type { MatchTier } from "./match";
 import type { SessionState, ThinkingLevel, WireModel } from "./piProtocol";
+import type { WsResponse } from "./wsProtocol";
 
 export interface SessionStateRecord {
 	sessionId: string;
@@ -2689,10 +2690,10 @@ export interface ReviewChangedPayload extends ReviewSnapshot {
 	workspaceId: string;
 }
 
-/** A plan review that failed after `todo.startReview` acknowledged — the detached button/auto path has no
+/** A detached plan review failure, including a batch snapshot refusal. The button/auto path has no
  * chat of its own, so the owning plan session raises the failure as a toast. `sessionId` routes it to that
  * plan only; duplicate views of one session dedupe on the toast body. See apps/web/src/panels/SPEC.md. */
-export interface ReviewFailedPayload {
+export interface ReviewFailedPayload extends Pick<WsResponse, "errorCode" | "errorDetail"> {
 	workspaceId: string;
 	sessionId: string;
 	itemId: string;

@@ -545,7 +545,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   blocking other targets, including adopted commits. The batch checks `isDeferredReplacement` against the
   listed status: an open step can finish during `listTodos` Git decoration before reconciliation attaches
   its new commit. Conversely, a listed done step can reopen during decoration, so the batch also skips
-  `DeferredReplacementError` from each synchronous start. Other start errors propagate. It reports `{ total }` — the count it actually started — and `alreadyRunning`
+  `DeferredReplacementError` from each synchronous start. Both batch paths publish `review.failed`
+  per refused live snapshot and continue to the next item. Other start errors propagate. It reports `{ total }` — the count it actually started — and `alreadyRunning`
   only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.
@@ -556,6 +557,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
   the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
   a surviving spent cycle is itself the "a fix landed" signal, there being no sha to watermark against.
+  Without a file delta, a newly completed work window also qualifies once if this round's delivered
+  findings were resolved by the worker by completion and no non-stale agent findings remain open
+  (the same blocker predicate as approval).
   A superseded pending review separately authorizes one replacement, even without a delivered round.
   Check it on claim release and on completion; if reopened, retain the demand until the next done
   snapshot starts. Both tool and detached starts share this eligibility and completion deduplication
@@ -1412,7 +1416,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 A finding is anchored to `side:"worktree"` (the live file — it follows the code inline). When a *later*
 plan step overwrites the reviewed lines, `reanchor` degrades it to `outdated` (`reviews.ts` reanchor),
-but `maybeAutoReReview` triggers on SHA-watermark growth, or (the path-list fallback's equivalent, no
+but file-based `maybeAutoReReview` triggers on SHA-watermark growth, or (the path-list fallback's equivalent, no
 sha to watermark) the record reading `unreviewed` while a spent auto cycle still stands on record — see
 `todos/SPEC.md`'s auto-cycle durability. The **derived `stale`** condition guards
 this — `anchorState === "outdated"` AND the finding's origin sha superseded on its step

@@ -1345,7 +1345,7 @@ const handlers: WsHandlers = {
 		});
 		const started = targets.filter((it) => {
 			try {
-				return startPlanReview(p.workspaceId, p.sessionId, it.id);
+				return startPlanReview(p.workspaceId, p.sessionId, it.id, undefined, false, it);
 			} catch (err) {
 				// Conversely, a listed done step may have reopened since the snapshot.
 				if (err instanceof DeferredReplacementError) return false;

@@ -4,8 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
-import { gitCommitPaths } from "../git";
-import { reconcileChangeArtifacts } from "./artifacts";
+import { gitCommitPaths, gitHeadSha } from "../git";
+import { maybeAttachChangeArtifacts, reconcileChangeArtifacts } from "./artifacts";
+import { readBaselines } from "./baselines";
 import {
 	clearAllPendingReviews,
 	dropReviewRecord,
@@ -15,6 +16,7 @@ import {
 	setAutoCycles,
 } from "./reviews";
 import {
+	alreadyAutoReReviewed,
 	approveTodoReview,
 	listTodos,
 	removeTodo,
@@ -525,3 +527,133 @@ test.each(["restore", "remove", "edit", "extend"])(
 		}
 	},
 );
+
+test("live review identity distinguishes bytes, Git mode, symlink target, type and missing entries", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "entry" }] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	const file = join(repo, "entry");
+	const approve = () => approveTodoReview({ ...ref, autoReReviewed: true }, "agent");
+	const current = () => alreadyAutoReReviewed(ref);
+	approve();
+	expect(current()).toBe(true);
+	writeFileSync(file, "README.md", { mode: 0o644 });
+	expect(current()).toBe(false);
+	approve();
+	fs.chmodSync(file, 0o600);
+	expect(current()).toBe(true);
+	fs.chmodSync(file, 0o755);
+	expect(current()).toBe(false);
+	approve();
+	rmSync(file);
+	fs.symlinkSync("README.md", file);
+	expect(current()).toBe(false);
+	approve();
+	writeFileSync(join(repo, "README.md"), "changed referent");
+	expect(current()).toBe(true);
+	rmSync(file);
+	fs.symlinkSync("other", file);
+	expect(current()).toBe(false);
+	approve();
+	rmSync(file);
+	expect(current()).toBe(false);
+	approve();
+	writeFileSync(file, Buffer.from([0xff]));
+	approve();
+	writeFileSync(file, Buffer.from([0xfe]));
+	expect(current()).toBe(false);
+	expect((await listTodos(ref)).todos[0]?.review?.state).toBe("unreviewed");
+});
+
+test("an oversized live path is never read into a review or mistaken for a missing file", () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "large" }] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	approveTodoReview({ ...ref, autoReReviewed: true }, "agent");
+	const path = join(repo, "large");
+	writeFileSync(path, "");
+	fs.truncateSync(path, 64 * 1024 * 1024);
+	expect(alreadyAutoReReviewed(ref)).toBe(false);
+	expect(() => startTodoReview(ref)).toThrow("Cannot snapshot");
+});
+
+test("a failed review sidecar update cannot reopen a committed window to unrelated edits", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "removed" }] });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	approveTodoReview(ref);
+	setAutoCycles(repo, SESSION, id, 1);
+	store.update(id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	writeFileSync(join(repo, "step.ts"), "work");
+	store.update(id, { status: "done" });
+	const rename = fs.renameSync;
+	let failed = false;
+	const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+		if (String(to).endsWith(".reviews.json")) {
+			failed = true;
+			throw new Error("failed review write");
+		}
+		rename(from, to);
+	});
+	await maybeAttachChangeArtifacts("w1", SESSION).finally(() => spy.mockRestore());
+	expect(failed).toBe(true);
+	const sha = gitHeadSha("w1");
+	expect(store.get(id)?.artifacts).toMatchObject([{ kind: "commit", sha }]);
+	writeFileSync(join(repo, "unrelated.ts"), "do not commit");
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	const plan = await listTodos(ref);
+	expect(gitHeadSha("w1")).toBe(sha);
+	expect(plan.unattributed?.map((c) => c.path)).toContain("unrelated.ts");
+	expect(readBaselines(repo, SESSION)).toEqual({});
+});
+
+test("a regular file replacing a directory leaves its deleted descendants reviewable as missing", () => {
+	const store = new TodoStore(repo, SESSION);
+	const nested = { kind: "change" as const, path: "src/lib/old.ts" };
+	const { id } = store.add({ title: "step", artifacts: [nested] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id, autoReReviewed: true };
+	const parent = join(repo, "src");
+	approveTodoReview(ref, "agent");
+	writeFileSync(parent, "one");
+	expect(alreadyAutoReReviewed(ref)).toBe(true);
+	store.update(id, { artifacts: [nested, { kind: "change", path: "src" }] });
+	startTodoReview(ref);
+	approveTodoReview(ref, "agent");
+	expect(alreadyAutoReReviewed(ref)).toBe(true);
+	writeFileSync(parent, "two");
+	expect(alreadyAutoReReviewed(ref)).toBe(false);
+	rmSync(parent);
+	fs.symlinkSync("README.md", parent);
+	expect(() => startTodoReview(ref)).toThrow("Cannot snapshot");
+});
+
+test("a tracked file replaced by a directory is missing, with nested changes fingerprinted separately", () => {
+	const store = new TodoStore(repo, SESSION);
+	const path = "README.md";
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path }] });
+	store.update(id, { status: "done" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id, autoReReviewed: true };
+	const dir = join(repo, path);
+	rmSync(dir);
+	approveTodoReview(ref, "agent");
+	mkdirSync(dir);
+	writeFileSync(join(dir, "nested"), "one");
+	expect(alreadyAutoReReviewed(ref)).toBe(true);
+	store.update(id, {
+		artifacts: [
+			{ kind: "change", path },
+			{ kind: "change", path: `${path}/nested` },
+		],
+	});
+	startTodoReview(ref);
+	approveTodoReview(ref, "agent");
+	expect(alreadyAutoReReviewed(ref)).toBe(true);
+	writeFileSync(join(dir, "nested"), "two");
+	expect(alreadyAutoReReviewed(ref)).toBe(false);
+	writeFileSync(join(dir, ".git"), "gitdir: ../.git/modules/readme\n");
+	expect(() => startTodoReview(ref)).toThrow("Cannot snapshot");
+});

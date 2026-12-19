@@ -28,6 +28,7 @@ export type RequestReviewHandler = (
 	sessionId: string,
 	itemId: string,
 	signal: AbortSignal | undefined,
+	responseId?: string,
 ) => Promise<RequestReviewOutcome>;
 
 const unavailableHandler: RequestReviewHandler = () => {
@@ -50,9 +51,19 @@ export function createRequestReviewTool(): ToolDefinition<
 		description: DESCRIPTION,
 		promptGuidelines: PROMPT_GUIDELINES,
 		parameters: RequestReviewSchema,
-		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+		async execute(toolCallId, params, signal, _onUpdate, ctx) {
 			const { itemId } = params;
-			const { result, text } = await handler(ctx.sessionManager.getSessionId(), itemId, signal);
+			const manager = ctx.sessionManager;
+			let entry = manager.getLeafEntry();
+			while (entry && !(entry.type === "message" && entry.message.role === "assistant")) {
+				entry = entry.parentId ? manager.getEntry(entry.parentId) : undefined;
+			}
+			const responseId =
+				entry?.message.role === "assistant" &&
+				entry.message.content.some((part) => part.type === "toolCall" && part.id === toolCallId)
+					? entry.id
+					: undefined;
+			const { result, text } = await handler(manager.getSessionId(), itemId, signal, responseId);
 			return { content: [{ type: "text", text }], details: result };
 		},
 	};

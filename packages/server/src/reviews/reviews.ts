@@ -178,6 +178,38 @@ export function* archivedReviewComments(workspaceId: string) {
 	for (const { snapshot } of archivedReviews(workspaceId)) yield* snapshot.comments;
 }
 
+export function agentVerifiedFindings(
+	workspaceId: string,
+	sessionId: string,
+	todoId: string,
+	reviewId: string,
+	findingIds: string[],
+	completedAt: number,
+	blocksApproval: (comment: ReviewComment) => boolean,
+): boolean {
+	const active = openSnapshot(workspaceId);
+	if (active?.comments.some(blocksApproval)) return false;
+	const review =
+		active?.review.id === reviewId
+			? active
+			: readSnapshot(archiveReviewFile(workspaceId, reviewId));
+	if (!review || !findingIds.length) return false;
+	const remaining = new Set(findingIds);
+	for (const c of review.comments) {
+		if (
+			c.status === "resolved" &&
+			c.resolvedBy === "agent" &&
+			c.sessionId === sessionId &&
+			c.origin?.sessionId === sessionId &&
+			c.origin.todoId === todoId &&
+			c.resolvedAt !== undefined &&
+			c.resolvedAt <= completedAt
+		)
+			remaining.delete(c.id);
+	}
+	return !remaining.size;
+}
+
 function persistAndPublish(workspaceId: string, snapshot: ReviewSnapshot): void {
 	save(workspaceId, snapshot);
 	publish({ workspaceId, ...snapshot });

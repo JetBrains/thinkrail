@@ -6,7 +6,6 @@ const BASELINE_SUFFIX = ".baselines.json";
 
 export interface Baseline {
 	paths: string[];
-	liveVersions?: Record<string, string>;
 	head: string | null;
 	shared?: boolean;
 }
@@ -26,10 +25,6 @@ function isBaseline(raw: unknown): raw is Baseline {
 	return (
 		Array.isArray(o.paths) &&
 		o.paths.every((p) => typeof p === "string") &&
-		(o.liveVersions === undefined ||
-			(typeof o.liveVersions === "object" &&
-				o.liveVersions !== null &&
-				Object.values(o.liveVersions).every((v) => typeof v === "string"))) &&
 		(o.head === null || typeof o.head === "string") &&
 		(o.shared === undefined || typeof o.shared === "boolean")
 	);

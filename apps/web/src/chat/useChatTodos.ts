@@ -20,6 +20,7 @@ import {
 	errorText,
 	getSessionMessagesWithSkillBaseline,
 	getTransport,
+	RequestError,
 	supportsPlanSummaryGeneration,
 } from "../transport";
 import { messagesToRuntime } from "./hydrate";
@@ -208,7 +209,9 @@ export function useChatTodos(workspaceId: string, sessionId: string): ChatTodos 
 				const failure = payload as ReviewFailedPayload;
 				if (failure.workspaceId !== workspaceId || failure.sessionId !== sessionId) return;
 				toast.error(
-					failure.message,
+					failure.errorCode
+						? errorText(new RequestError(failure.errorCode, failure.message, failure.errorDetail))
+						: failure.message,
 					translate("chat.todo.reviewFailed", { item: failure.itemTitle }),
 				);
 			},

@@ -59,10 +59,12 @@ corresponding write. Drift aborts that stale pass before it can open a too-late 
 reopened item, erase an externally captured/shared window, or overwrite newer artifacts; the
 agent tool's already-enqueued follow-up reconcile operates on the new plan. Each successfully reconciled
 item checkpoints its baseline add/drop before the loop can await Git for the next item, so later drift
-cannot roll back an earlier item's completed window. `maybeAttachChangeArtifacts` returns the ids of
+cannot roll back an earlier item's completed window. Flush closure after attaching artifacts but before
+any review-sidecar maintenance: a review write failure must never leave a window open to later edits. `maybeAttachChangeArtifacts` returns the ids of
 done items whose work windows it closed, including those completed before a later abort. Closing
 an unchanged verification window also signals completion: a previous delta may still await review.
-This does not invalidate a verdict or create a delta. Already-done items without an open window
+This does not create a file delta. It records completion against the current delivered finding ids so
+the host can check for a verification-only fix. Already-done items without an open window
 are not reported again on summary or unrelated tool ends.
 
 On `in_progress` it **opens the item's work window**: a baseline of the worktree's **uncommitted**
@@ -143,13 +145,10 @@ as a permanently open foreign window and force every sibling chat into the fallb
   re-worked item (fresh baseline present) gets its new `commit` **appended** to the existing ones — the
   artifact list is the item's **revision history** (1 TODO = N commits is first-class; each fix cycle is
   one more commit, and the review watermark below diffs against the list) — while previously owned live paths
-  remain attached across partial fixes. On reopen, the baseline also records file
-  version stamps for already-dirty paths owned by this item. A changed stamp at completion counts
-  as a live delta even without a new path or SHA, including restoration to HEAD or removal of an
-  untracked file. Only newly dirty paths enter commit attribution. A live delta invalidates both
-  the verdict and any pending snapshot, even when there is no prior verdict or new attachment.
-  A redo whose fresh attachment includes **any**
-  path-list `change` **drops the item's review record** (→ `unreviewed`): a live-path delta can't be
+  remain attached across partial fixes. The work window is only for attribution; live review identity belongs
+  to the review sidecar, not the baseline. Only newly dirty paths enter commit attribution.
+  A redo that changes the live identity **drops the item's review record** (→ `unreviewed`) even after
+  an intervening pause discarded a window: a live-path delta can't be
   watermarked by sha and `reviewInfo` derives `unreviewedShas` from commits only, so a `change` riding
   alongside adopted commits would be invisible to review state (a covered sha set could read fully
   reviewed while the path delta went unseen) — so "review only the new delta" honestly degrades to
@@ -263,13 +262,28 @@ as the baselines: `session.delete` removes the file; orphan records are inert) �
 never flip a review decision. A record is `reviewed` or `changes_requested` plus **`reviewedShas`, the
 watermark**: the sha set the reviewer actually acted on. For a HUMAN action that is the item's commit
 shas at that moment; for the AGENT flow the pending mark carries the truth — **`startTodoReview` stamps
-the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas }`, durable in the
+the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas, liveFingerprint? }`, durable in the
 sidecar), and `approveTodoReview` / `recordAgentChangesRequested` prefer those over the current shas, so
 a commit the worker lands WHILE the reviewer's turn is streaming stays an unreviewed delta instead of
 being silently watermarked as read. `unreviewed` is the absence of a record. An optional `autoReReviewed` marker on an accepted
 record scopes tool deduplication to the same completed revision after an automatic follow-up,
 regardless of whether the host or tool won the claim. A fresh commit escapes the watermark and a
-path-only attachment drops the marker with the record.
+path-only attachment drops the marker with the record. Accepted tool verdicts also carry the pi
+assistant entry id for same-response deduplication only. Neither marker applies to a different revision.
+
+**Live identity.** Pending and accepted reviews fingerprint the sorted owned `change` paths, including
+missing entries, link target bytes (not referents), and regular file bytes and Git executable mode.
+As in Git diff, an ordinary directory replacing a file means the old entry is missing; conversely,
+a regular file replacing a directory leaves the old descendants missing. Fingerprint the replacement
+and descendants separately. Neither `ENOTDIR` through a symlink nor a submodule checkout can
+certify a deletion.
+A stat stamp is only a bounded digest cache key. Bound synchronous reads to 512 paths and 32 MiB
+per step; unreadable, unsafe or oversized sets cannot be certified. Start refuses them with
+`RESOURCE_UNAVAILABLE` (`review-snapshot`), not an approval or a reusable unknown identity.
+Commit-only records need no fingerprint; a legacy live record with
+no provable identity reads unreviewed. Check identity at dispatch, settlement and acceptance, and
+before decoration, follow-up eligibility, prompt generation or receipt reuse, independently of Git
+attribution. Identical rewrites preserve approval. External edits can supersede pending reviews too.
 
 **Superseded snapshots.** Reopening a live-path step invalidates its pending snapshot immediately,
 not the previous verdict (only an actual live delta drops that). `pendingReviewCurrent` also supersedes
@@ -279,7 +293,8 @@ to a single `replacements` entry for the item and clears any old tool deduplicat
 an outstanding request, not a running review or a spent cycle. It survives verification windows and
 needs no `autoCycles`. `startTodoReview` consumes it together with marking the next done snapshot
 pending; a failed or blocked attempt therefore stays retryable without scheduling itself. A verdict
-or item removal also clears the demand.
+or item removal also clears the demand. Cancellation clears even a pending mark already transferred
+into replacement demand. Exhausting the host's immediate replacement budget leaves demand intact.
 
 The same `listTodos` decoration pass ships `TodoItem.review` (state, `revision` = commit count,
 `unreviewedShas` = commits appended since the watermark — the "changed since review" delta the UI
@@ -339,14 +354,20 @@ partial failure between writes could otherwise strand an item `changes_requested
 its pending mark still set, which no cancel would undo. The auto-cycle mechanics — the
 host's **round cap** (`reviewAutoFixRounds`, default 3): each `request_changes` within the budget
 auto-sends the reviewer's findings to the worker (autoCycles = rounds delivered), each fixed revision
-auto-re-reviews (trigger requires autoCycles > 0 + a fresh
+auto-re-reviews (trigger requires autoCycles > 0 + a completed verification or a fresh
 delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
 fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
 autoCycles durability above), and a `request_changes` past the budget records `AUTO_CYCLES_TERMINAL` —
 the human decides; the cap is **short-circuited when the `reviewAutoFix` setting is off** —
 `host/requestReview` then records the verdict terminally with no send, so findings just wait for the human). The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
-parallel store; orchestration/sends live in `host/requestReview.ts`. **Host-restart safety:** the
+parallel store; orchestration/sends live in `host/requestReview.ts`.
+
+A positive round with canonical finding ids can also be verified without a file delta: after a work
+window closes done, the host checks actual worker resolutions by that completion. Starting the follow-up
+consumes this evidence and clears stale receipt markers atomically with marking pending, so failures and
+blocked verdicts can be retried explicitly but cannot repeatedly dispatch on unchanged windows.
+**Host-restart safety:** the
 in-flight bookkeeping is memory-only, so a `pending` mark from a review still running when the host last
 stopped would otherwise never clear — `clearAllPendingReviews(root)` sweeps every session's sidecar under
 a workspace and drops every `pending` entry unconditionally; `host/todoReview`'s
@@ -376,13 +397,15 @@ before the already-enqueued replacement pass has reconciled the current plan.
   0),
   `addTodo(...) → TodoItem` (validates a non-empty title; tags `origin: "user"`),
   `updateTodo(...) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
-  `listStoredReviewStates(workspaceId, sessionId)` (synchronous follow-up eligibility for stored steps,
+  `listStoredReviewStates(workspaceId, sessionId, completed?, verified?)` (synchronous follow-up eligibility
+  and titles for stored steps, with an optional completed-id filter and host-injected resolution check,
   shared with `startTodoReview` so the host and tool classify a revision identically without Git reads),
   `isDeferredReplacement(item, meta)` (shared batch exclusion and single-start guard),
   `DeferredReplacementError` (`startTodoReview` synchronously checks the stored status and replacement
   demand before marking pending; only Review All treats this error as a skip),
   `pendingReviewCurrent(...)` (validate or supersede the snapshot),
-  `alreadyAutoReReviewed(...)` (same done revision), `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
+  `alreadyAutoReReviewed(...)` (same automatic revision or duplicate tool call from one response),
+  `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
   `TodoReviewRecord` type. **Mapping only** — no plan logic; `TodoStore` owns disk.
   **`listStoredPlans(root) → StoredPlanFile[]`** is the Git-free reader the search palette's host
@@ -397,7 +420,8 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `gitCommitPaths` — the per-done-item delta commit; `gitHeadSha` — the baseline's head;
   `listCommits` — the `base..HEAD` enumeration behind `adoptedCommits` + the review resolver's
   synthetic-item reconstruction);
-  `contracts` (DTOs + `PiEvent` for `isTodoToolEnd`); `@thinkrail/shared/paths` (`WORKSPACE_INTERNAL_DIR`
+  `contracts` (DTOs + `PiEvent` for `isTodoToolEnd`); `@thinkrail/shared/codedError` (review input validation);
+  `@thinkrail/shared/paths` (`WORKSPACE_INTERNAL_DIR`
   — the app-state prefix filtered out of change sets); **`pi-todos/core`** (the pi-free read/write model — a sanctioned host-side
   value-import of the extension package, the same pattern as `spec` → `pi-spec-graph/core`); `log`.
 - **Forbidden:** `host`; sibling features other than `workspaces` + `git` + `log`; `pi-todos`' extension entry or

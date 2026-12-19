@@ -2205,7 +2205,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   fold by item id; `remove` patches the row out optimistically and, when the host rejects it, reloads
   authority and raises an error toast; plus the agent-review ops `startReview` (`todo.startReview`) and
   `reviewAll` (`todo.reviewAll`) — both re-read the plan, since the review decoration is host-derived
-  and never patched locally; the manual-verdict ops were removed with the plan page's manual mode —
+  and never patched locally; `review.failed` toasts use the same localized host-error reasons as
+  requests, falling back to the supplied message; the manual-verdict ops were removed with the plan page's manual mode —
   `todo.review`/`todo.requestFix` remain on the wire, host-side), `planView` (pure derivations over the DTO: `groupProgress`,
   `planSummary`, `planGlance`/`sessionGlance` (memoized on its inputs' identities, so a store selector can
   return it as a primitive without re-deriving ask states on unrelated updates), `planSections`,

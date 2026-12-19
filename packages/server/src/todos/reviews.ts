@@ -1,12 +1,17 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
+import type { Todo } from "pi-todos/core";
+import { liveFingerprint } from "./liveFingerprint";
 
 const REVIEWS_SUFFIX = ".reviews.json";
 
 export interface TodoReviewRecord {
 	state: "reviewed" | "changes_requested";
 	reviewedShas: string[];
+	liveFingerprint?: string;
+	toolResponseId?: string;
+	fix?: { reviewId: string; findingIds: string[]; completedAt?: number };
 	feedback?: string;
 	at: string;
 	reviewedBy?: "agent";
@@ -17,7 +22,7 @@ export interface TodoReviewRecord {
 export interface TodoReviewMeta {
 	replacements: string[];
 	autoCycles: Record<string, number>;
-	pending: Record<string, { at: string; shas?: string[] }>;
+	pending: Record<string, { at: string; shas?: string[]; liveFingerprint?: string }>;
 }
 
 /** `autoCycles` value of an item whose automatic fix rounds are over: the human decides. */
@@ -42,6 +47,17 @@ function reviewsPath(root: string, sessionId: string): string {
 	return join(root, WORKSPACE_TODOS_DIR, `${sessionId}${REVIEWS_SUFFIX}`);
 }
 
+function isFix(raw: unknown): boolean {
+	if (typeof raw !== "object" || raw === null) return false;
+	const fix = raw as Record<string, unknown>;
+	return (
+		typeof fix.reviewId === "string" &&
+		Array.isArray(fix.findingIds) &&
+		fix.findingIds.every((id) => typeof id === "string") &&
+		(fix.completedAt === undefined || typeof fix.completedAt === "number")
+	);
+}
+
 function isRecord(raw: unknown): raw is TodoReviewRecord {
 	if (typeof raw !== "object" || raw === null) return false;
 	const o = raw as Record<string, unknown>;
@@ -49,6 +65,9 @@ function isRecord(raw: unknown): raw is TodoReviewRecord {
 		(o.state === "reviewed" || o.state === "changes_requested") &&
 		Array.isArray(o.reviewedShas) &&
 		o.reviewedShas.every((s) => typeof s === "string") &&
+		(o.liveFingerprint === undefined || typeof o.liveFingerprint === "string") &&
+		(o.toolResponseId === undefined || typeof o.toolResponseId === "string") &&
+		(o.fix === undefined || isFix(o.fix)) &&
 		(o.feedback === undefined || typeof o.feedback === "string") &&
 		(o.reviewedBy === undefined || o.reviewedBy === "agent") &&
 		(o.autoReReviewed === undefined || o.autoReReviewed === true) &&
@@ -89,7 +108,13 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 					Array.isArray(entry?.shas) && entry.shas.every((s) => typeof s === "string")
 						? entry.shas
 						: undefined;
-				pending[id] = { at, ...(shas ? { shas } : {}) };
+				pending[id] = {
+					at,
+					...(shas ? { shas } : {}),
+					...(typeof entry?.liveFingerprint === "string"
+						? { liveFingerprint: entry.liveFingerprint }
+						: {}),
+				};
 			}
 			if (Object.keys(pending).length > 0) file.pending = pending;
 		}
@@ -142,21 +167,28 @@ export function markReviewPending(
 	root: string,
 	sessionId: string,
 	id: string,
-	shas?: string[],
+	snapshot: { shas: string[]; liveFingerprint?: string },
+	followUp: boolean,
 ): void {
 	const file = readFile(root, sessionId);
 	clearReplacement(file, id);
+	if (followUp) {
+		delete file.items[id]?.autoReReviewed;
+		delete file.items[id]?.toolResponseId;
+		delete file.items[id]?.fix;
+	}
 	file.pending = {
 		...(file.pending ?? {}),
-		[id]: { at: new Date().toISOString(), ...(shas ? { shas } : {}) },
+		[id]: { at: new Date().toISOString(), ...snapshot },
 	};
 	writeFile(root, sessionId, file);
 }
 
 export function clearReviewPending(root: string, sessionId: string, id: string): void {
 	const file = readFile(root, sessionId);
-	if (!file.pending?.[id]) return;
-	delete file.pending[id];
+	if (!file.pending?.[id] && !file.replacements?.includes(id)) return;
+	clearReplacement(file, id);
+	delete file.pending?.[id];
 	writeFile(root, sessionId, file);
 }
 
@@ -253,24 +285,40 @@ export function removeItemReview(root: string, sessionId: string, id: string): v
 	writeFile(root, sessionId, file);
 }
 
-/** Transfer the pending request to the next snapshot, independently of the fix budget.
- * Only a confirmed live delta also invalidates the previous verdict. */
-export function supersedeReview(
-	root: string,
-	sessionId: string,
-	id: string,
-	liveDelta = false,
-): void {
+export function finishReviewWindow(root: string, sessionId: string, item: Todo): void {
 	const file = readFile(root, sessionId);
-	if (!file.pending?.[id] && !(liveDelta && file.items[id])) return;
-	if (liveDelta) delete file.items[id];
-	if (file.pending?.[id]) {
-		delete file.pending[id];
-		file.replacements ??= [];
-		file.replacements.push(id);
-		// A failed or blocked replacement must remain retryable even on a verification-only reopen.
-		delete file.items[id]?.autoReReviewed;
+	const { id } = item;
+	const record = file.items[id];
+	const pending = file.pending?.[id];
+	if (!record && !pending) return;
+	const fingerprint = liveFingerprint(root, item);
+	let changed = false;
+	if (record && record.liveFingerprint !== fingerprint) {
+		delete file.items[id];
+		changed = true;
+	} else if (record?.fix && (file.autoCycles?.[id] ?? 0) > 0) {
+		record.fix.completedAt = Date.now();
+		changed = true;
 	}
+	if (pending && pending.liveFingerprint !== fingerprint) {
+		replacePending(file, id);
+		changed = true;
+	}
+	if (changed) writeFile(root, sessionId, file);
+}
+
+function replacePending(file: ReviewsFile, id: string): void {
+	delete file.pending?.[id];
+	file.replacements ??= [];
+	file.replacements.push(id);
+	delete file.items[id]?.autoReReviewed;
+	delete file.items[id]?.toolResponseId;
+}
+
+export function supersedeReview(root: string, sessionId: string, id: string): void {
+	const file = readFile(root, sessionId);
+	if (!file.pending?.[id]) return;
+	replacePending(file, id);
 	writeFile(root, sessionId, file);
 }
 

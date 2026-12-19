@@ -1,5 +1,3 @@
-import { lstatSync } from "node:fs";
-import { join } from "node:path";
 import type { GitFileChange, PiEvent } from "@thinkrail/contracts";
 import { WORKSPACE_INTERNAL_DIR } from "@thinkrail/shared/paths";
 import { type TodoArtifact, type TodoPlan, TodoStore } from "pi-todos/core";
@@ -19,7 +17,7 @@ import {
 	readBaselines,
 	writeBaselines,
 } from "./baselines";
-import { supersedeReview } from "./reviews";
+import { finishReviewWindow, supersedeReview } from "./reviews";
 
 const log = logger("todos");
 
@@ -75,30 +73,6 @@ export function enqueueTodoMutation<T>(workspaceId: string, fn: () => T | Promis
 	return next;
 }
 
-function fileVersion(root: string, path: string): string {
-	const stat = lstatSync(join(root, path), { bigint: true, throwIfNoEntry: false });
-	return stat ? `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}` : "missing";
-}
-
-function workWindow(
-	root: string,
-	todo: TodoPlan["todos"][number],
-	paths: string[],
-	head: string | null,
-	shared: boolean,
-): Baseline {
-	const live = new Set(todo.artifacts?.flatMap((a) => (a.kind === "change" ? [a.path] : [])));
-	const owned = paths.filter((path) => live.has(path));
-	return {
-		paths,
-		head,
-		...(shared && { shared }),
-		...(owned.length && {
-			liveVersions: Object.fromEntries(owned.map((path) => [path, fileVersion(root, path)])),
-		}),
-	};
-}
-
 function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
 	const root = getWorkspace(workspaceId).worktreePath;
 	const store = new TodoStore(root, sessionId);
@@ -109,13 +83,11 @@ function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
 	const baselines = readBaselines(root, sessionId);
 	if (baselines[active.id]) return;
 	const shared = otherSessionWindows(root, sessionId);
-	baselines[active.id] = workWindow(
-		root,
-		active,
-		gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
-		gitHeadSha(workspaceId),
-		shared,
-	);
+	baselines[active.id] = {
+		paths: gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
+		head: gitHeadSha(workspaceId),
+		...(shared && { shared }),
+	};
 	if (shared) markOtherSessionWindowsShared(root, sessionId);
 	writeBaselines(root, sessionId, baselines);
 }
@@ -254,7 +226,7 @@ export async function reconcileChangeArtifacts(
 				const paths = await currentChanged();
 				if (!planUnchanged() || !baselinesUnchanged()) return;
 				const shared = otherChatWorking();
-				baselines[todo.id] = workWindow(root, todo, paths, getHead(), shared);
+				baselines[todo.id] = { paths, head: getHead(), ...(shared && { shared }) };
 				if (shared) markOtherSessionWindowsShared(root, sessionId);
 				baselinesDirty = true;
 			}
@@ -273,9 +245,6 @@ export async function reconcileChangeArtifacts(
 		const now = await currentChanged();
 		if (!planUnchanged() || !baselinesUnchanged()) return;
 		const deltaPaths = base ? now.filter((path) => !base.paths.includes(path)) : [];
-		const liveChanged = Object.entries(base?.liveVersions ?? {}).some(
-			([path, version]) => !now.includes(path) || fileVersion(root, path) !== version,
-		);
 		const exclusive = base?.shared !== true && !otherChatWorking();
 		const soleWindow = [...windowIds].every((id) => id === todo.id);
 		const commits: TodoArtifact[] = [];
@@ -308,12 +277,14 @@ export async function reconcileChangeArtifacts(
 				(a) =>
 					a.kind !== "change" || (a.path && base?.paths.includes(a.path) && now.includes(a.path)),
 			);
-			store.update(todo.id, { artifacts: [...preserved, ...commits, ...changes] });
+			todo.artifacts = [...preserved, ...commits, ...changes];
+			store.update(todo.id, { artifacts: todo.artifacts });
 			acceptPlanWrite();
 		}
-		if (liveChanged || changes.length) supersedeReview(root, sessionId, todo.id, true);
-		// Closing a verification window can restore eligibility for a previously reconciled fix.
-		if (base) onCompletion?.(todo.id);
 		if (!flushBaselines()) return;
+		if (base) {
+			finishReviewWindow(root, sessionId, todo);
+			onCompletion?.(todo.id);
+		}
 	}
 }

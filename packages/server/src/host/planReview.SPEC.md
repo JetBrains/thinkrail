@@ -90,7 +90,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   toast — the panel spec's requirement that the toast carry failure. The payload carries the owning
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
-  post-ack failure test in `planReview.test.ts`.
+  post-ack failure test in `planReview.test.ts`. Review All and automatic batches also publish a
+  snapshot refusal for just the affected step, without counting it as started or skipping siblings.
+  Other start errors propagate to the caller (logged at detached boundaries).
 - **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
   (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
   `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
@@ -181,14 +183,21 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   retries an unchanged failed review. Eligibility and claim are synchronous after the artifact barrier: awaiting
   Git decoration between them could start a second review on an obsolete snapshot. A fix that arrives
   while delivery still owns the claim schedules one item-specific eligibility check after release,
-  not a retry for a tool waiting on reconciliation. Reopening a live-path step invalidates an in-flight
-  snapshot. An automatic review also checks for a reopened step or a commit beyond the pending
+  not a retry for a tool waiting on reconciliation. Reopening a live-path step or changing its owned content invalidates an in-flight
+  snapshot. A delivered round with findings also gets one follow-up without a file delta if the
+  worker resolved those findings and completed a reopened work window. Require actual agent resolutions,
+  no outstanding blockers, and consume this evidence before dispatch. A summary alone never qualifies. An automatic review also checks for a reopened step or a commit beyond the pending
   watermark (not the prior verdict's watermark); explicit commit reviews keep start-time semantics.
   Drain artifact work and check pending immediately before spawning the child and again
   when it settles (including failure). Recheck after the barrier under the review lock before recording
   either verdict. Skip superseded children/results. On release recheck eligibility. If the step
   is still open, its single replacement request survives until the next done window, even before
   the first fix round. Starting the replacement consumes that request, not a fix cycle.
+  Allow only one immediate replacement per explicit start or completed work window. If that too is
+  superseded, publish `review.failed` and retain demand until another start or completion, rather than
+  continuously paying for children on a changing file. Caller cancellation or an aborted child wins
+  over supersession, including during settlement. An immediate replacement queued behind another
+  step still honors the caller’s cancellation before dispatch.
   The independent child gets prior findings for this session and step, including delivered findings archived by Clear and resolved or outdated anchors, as
   historical evidence, not as open blockers. It verifies the fixes and checks for regressions.
   A competing tool call returns a non-verdict `reviewStatus: pending`
@@ -196,7 +205,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   the claim it returns the sole verdict normally. After either a tool-won or detached automatic
   verdict, even a sequential duplicate on that done revision returns `reviewStatus: completed`,
   never a replay of the verdict or fix. The original instructions still apply. Failed and
-  blocked reviews do not stamp completion. Buttons remain explicit and can review again.
+  blocked reviews do not stamp completion. For initial tool verdicts only, deduplicate on the same pi
+  assistant entry, plan session, step and revision; later intentional requests and buttons remain explicit.
+  Record `review_decided` only after persisting either verdict under the lock, not for discarded results.
 - **One review per plan at a time, one claim per step.** Both entry points serialize on the plan's chain
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
@@ -205,8 +216,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 ## Boundary
 
-- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?, autoReReviewed?)`,
-  `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
+- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?, autoReReviewed?, batch?)`,
+  `maybeAutoReReview(workspaceId, sessionId, runSubagent?, completed?, replacement?)` and its detached
+  `scheduleAutoReReview` wrapper, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `onItemReviewReleased` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,

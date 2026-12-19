@@ -254,7 +254,7 @@ import {
 } from "./requestReplayCache";
 import {
 	installRequestReviewSeam,
-	maybeAutoReReview,
+	scheduleAutoReReview,
 	setReviewFailedPublisher,
 } from "./requestReview";
 import { runObservation } from "./runAnalytics";
@@ -1229,7 +1229,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			else
 				void maybeAttachChangeArtifacts(workspaceId, payload.sessionId).then(async (completed) => {
 					if (completed.length)
-						void maybeAutoReReview(workspaceId, payload.sessionId, undefined, completed);
+						scheduleAutoReReview(workspaceId, payload.sessionId, undefined, completed);
 					await observeCompletion();
 				});
 		}
