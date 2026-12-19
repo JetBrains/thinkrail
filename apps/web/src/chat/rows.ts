@@ -6,7 +6,9 @@ import {
 	completionDelivery,
 	type GitDiffScope,
 	type GitFileChange,
+	type PlanDecisionDetails,
 	type ReviewFixDetails,
+	readSubagentPlan,
 	type SubagentCompletionDetails,
 	type SubagentUserRunDetails,
 	type ThinkingLevel,
@@ -72,7 +74,13 @@ export type ChatRow =
 	| { kind: "markdown"; id: string; text: string }
 	| { kind: "backgroundCommandCompletion"; id: string; details: BackgroundCommandCompletionDetails }
 	| { kind: "subagentCompletion"; id: string; details: SubagentCompletionDetails; text: string }
-	| { kind: "userAgentRun"; id: string; details: SubagentUserRunDetails }
+	| {
+			kind: "userAgentRun";
+			id: string;
+			details: SubagentUserRunDetails;
+			completion?: SubagentCompletionDetails;
+	  }
+	| { kind: "planDecision"; id: string; details: PlanDecisionDetails }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
 	| { kind: "continuationRequest"; id: string; details: ContinueInWorkspaceRequestDetails }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails }
@@ -154,6 +162,8 @@ export function opensRound(turn: ChatTurn): boolean {
 		case "backgroundCommandCompletion":
 		case "subagentCompletion":
 			return completionDelivery(turn.details) !== "run";
+		case "planDecision":
+			return turn.details.decision === "here";
 		default:
 			return false;
 	}
@@ -296,6 +306,10 @@ export function deriveRows(
 	const rows: ChatRow[] = [];
 	let run: ActivityStep[] = [];
 	const received = new Set<string>();
+	const plannedRuns = new Map<string, SubagentCompletionDetails>();
+	for (const turn of turns)
+		if (turn.kind === "subagentCompletion" && readSubagentPlan(turn.details))
+			plannedRuns.set(turn.details.childSessionId, turn.details);
 	for (const turn of turns) {
 		const key = resultKey(turn);
 		if (key) received.add(key);
@@ -403,8 +417,18 @@ export function deriveRows(
 						text: turn.text,
 					});
 					break;
-				case "userAgentRun":
-					rows.push({ kind: "userAgentRun", id: turn.id, details: turn.details });
+				case "userAgentRun": {
+					const completion = plannedRuns.get(turn.details.childSessionId);
+					rows.push({
+						kind: "userAgentRun",
+						id: turn.id,
+						details: turn.details,
+						...(completion ? { completion } : {}),
+					});
+					break;
+				}
+				case "planDecision":
+					rows.push({ kind: "planDecision", id: turn.id, details: turn.details });
 					break;
 				case "reviewFix":
 					rows.push({ kind: "reviewFix", id: turn.id, details: turn.details, text: turn.text });

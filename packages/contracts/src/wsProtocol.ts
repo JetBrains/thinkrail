@@ -53,6 +53,8 @@ import type {
 	PiPackageResourceType,
 	PiPackageScope,
 	PiPackagesCatalog,
+	PlanDecision,
+	PlanDecisionDetails,
 	PrBodySource,
 	Project,
 	ProjectPathStatus,
@@ -108,7 +110,7 @@ import type {
 	WorkspacePathMatch,
 	WorkspaceRemovalCheck,
 } from "./domain";
-import { isControlMessage, isDelegationRunDetails } from "./domain";
+import { isControlMessage, isDelegationRunDetails, isPlanDecision } from "./domain";
 import type {
 	ContextBreakdown,
 	ExtUiResponse,
@@ -175,7 +177,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 152;
+export const PROTOCOL_VERSION = 153;
+export const PLAN_DECISION_PROTOCOL_VERSION = 153;
 export const SUBAGENT_USER_RUN_PROTOCOL_VERSION = 152;
 export const SUBAGENT_PRESETS_PROTOCOL_VERSION = 151;
 export const SUBAGENT_NESTING_PROTOCOL_VERSION = 150;
@@ -627,6 +630,7 @@ export const WS_METHODS = {
 	subagentStop: "subagent.stop",
 	subagentStopAll: "subagent.stopAll",
 	subagentStart: "subagent.start",
+	subagentDecidePlan: "subagent.decidePlan",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
 	modelDefault: "model.default",
@@ -815,6 +819,33 @@ export function isSubagentUserRunMessage(message: unknown): message is SubagentU
 	);
 }
 
+export const PLAN_DECISION_CUSTOM_TYPE = "plan-decision";
+
+export interface PlanDecisionMessage extends WireCustomMessage<PlanDecisionDetails> {
+	customType: typeof PLAN_DECISION_CUSTOM_TYPE;
+	details: PlanDecisionDetails;
+}
+
+export function isPlanDecisionMessage(message: unknown): message is PlanDecisionMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PLAN_DECISION_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PlanDecisionDetails> | undefined;
+	return (
+		typeof details?.childSessionId === "string" &&
+		typeof details.planPath === "string" &&
+		typeof details.writtenAt === "number" &&
+		isPlanDecision(details.decision) &&
+		(details.workerSessionId === undefined || typeof details.workerSessionId === "string") &&
+		(details.model === undefined || typeof details.model === "string")
+	);
+}
+
+/** One plan as written: the same file rewritten later is another plan with its own decision. */
+export function planDecisionKey(path: string, writtenAt: number): string {
+	return `${writtenAt}:${path}`;
+}
+
 export const TODO_REVIEW_FIX_CUSTOM_TYPE = "todo-review-fix";
 
 export interface TodoReviewFixMessage extends WireCustomMessage<ReviewFixDetails> {
@@ -903,6 +934,7 @@ export function opensChatRound(message: unknown): boolean {
 	if (role === "user") return !isControlMessage(plainText(content));
 	if (isBackgroundCommandCompletionMessage(message) || isSubagentCompletionMessage(message))
 		return completionDelivery(message.details) !== "run";
+	if (isPlanDecisionMessage(message)) return message.details.decision === "here";
 	return (
 		isTodoReviewFixMessage(message) ||
 		isContinueInWorkspaceRequestMessage(message) ||
@@ -1565,6 +1597,18 @@ export interface WsMethodMap {
 		params: { workspaceId: string; sessionId: string; agent: string; task: string };
 		result: { childSessionId: string };
 	};
+	"subagent.decidePlan": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			childSessionId: string;
+			planPath: string;
+			decision: PlanDecision;
+			/** `worker` only: a `provider/id` for the worker; absent = its default. */
+			model?: string;
+		};
+		result: PlanDecisionDetails;
+	};
 	"subagent.setEnabled": {
 		params: { name: string; enabled: boolean };
 		result: Ack;
@@ -1834,6 +1878,8 @@ export type WsErrorCode =
 	| "SUBAGENT_TRANSCRIPT_NOT_FOUND"
 	| "SUBAGENT_REFUSED"
 	| "SUBAGENT_NOT_READY"
+	| "PLAN_DECIDED"
+	| "PLAN_NOT_FOUND"
 	| "RESOURCE_UNAVAILABLE"
 	| "STALE_VIEW"
 	| "SCOPE_IMMUTABLE"

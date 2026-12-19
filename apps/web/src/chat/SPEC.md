@@ -330,6 +330,26 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   mid-round leaves that round whole, and one launched when idle sits after the last divider. Whatever reads
   "the chat's trailing turn" — the composer's live phase, the compaction blocker — reads the last turn that
   is not an aside (`roundCloser`'s `lastRoundTurn`).
+- **Plan card** (`PlanCard.tsx`, design B1) — any run whose details carry `plan` ([[module-contracts]] Plan
+  decisions) shows one: in the `Agent` card's body (its collapsed summary adds "plan ready"), under the
+  background result row, and, compact, in the `userAgentRun` card (`deriveRows` hands that row its run's
+  planned completion). It names the plan file and the planner's cost, says "Written 2h ago" from
+  `writtenAt` or "· edited since writing" when the file's artifact `changedAt` is later (and "The plan file is
+  gone." when the artifact is deleted), and reads its state from the latest decision for that plan
+  (`planDecisionKey`): Implementing here, Handed to a worker (with the worker's transcript and model), or Set
+  aside. Undecided, it offers **Implement here**, **With worker** — a split button whose menu shows the
+  worker's budget from the catalog and the chat's model, starred and recent models to run it on — **Edit**
+  (opens the plan file in an editor tab) and **Set aside**; a refusal shows on the card. A plan the user
+  started waits for them ("Waiting for your decision"; the host did not wake the chat); a plan the chat's
+  model asked for offers the same actions without the line. In a worktree and Best of N stay hidden until
+  isolated access and B3 exist. The compact card (user-run card) shows the state without actions, so one
+  plan never carries two sets of buttons. It is presentational: `PlanCardsContext` (`PlanCards`:
+  `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
+  supplied by `ChatView` through **`usePlanCards.ts`**; without the context (a subagent transcript) the card
+  shows the plan read-only.
+- `planDecision` — a `plan-decision` custom message: the user's decision as a user-lane line ("You →
+  Implement the plan here · <file>"). `here` wakes the chat, so it opens a round (`opensRound`, the twin of
+  contracts' `opensChatRound`); `worker` and `aside` never wake it and are asides like `userAgentRun`.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
   delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn). Rendered as
   a compact `ReviewFixCard` (`turns.tsx`, `data-testid="review-fix-card"`) — a one-line summary
@@ -2652,6 +2672,9 @@ Unknown custom messages retain their existing behavior.
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
   **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
+  **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,
+  `subagent.decidePlan` with its localized refusals and the optimistic `notePlanDecision`, and the worker
+  menu's budget and models),
   **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
   Resources card's state and placement), **`useLiveActivity.ts`** (the
   island's live status and outcome flash), **`McpServerDetail.tsx`** /
@@ -2732,7 +2755,11 @@ indexed by `toolCallId` in `toolResults`; tool-response custom messages index in
 (never the turn list — the interactive tool's card is their rendering); `subagent-completion` custom messages
 append a `subagentCompletion` turn with the message `timestamp` (the shared contracts guard narrows both,
 on the live and read paths); `subagent-user-run` replaces its optimistic `userAgentRun` turn in place or
-appends one, and `reconcileSession` keeps an optimistic one the transcript does not hold yet. The view re-derives rows each render
+appends one, and `reconcileSession` keeps an optimistic one the transcript does not hold yet; a
+`plan-decision` appends a `planDecision` turn and folds into the runtime's `planDecisions` (by
+`planDecisionKey`) the way tool responses fold into `toolResponses` — hydration builds the same map, the
+decision the host accepted lands there first (`notePlanDecision`, so the card turns at once while pi still
+holds the message or the follow-up is queued), and `reconcileSession` keeps such entries. The view re-derives rows each render
 (`deriveRows` is pure; `ChatTranscript` memoizes it, then reuses unchanged row objects via `stabilizeRows`
 kept in state) — stable row/step ids keep fold state across snapshots.
 

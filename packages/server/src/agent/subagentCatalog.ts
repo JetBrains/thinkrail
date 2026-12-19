@@ -26,6 +26,8 @@ export function listSubagentCatalog(cwd?: string, includeProject = false): Subag
 			...(maxPerRequest === undefined ? {} : { maxPerRequest }),
 			...(relations === undefined ? {} : { relations: [...relations] }),
 			...(modelInvocable === false ? { modelInvocable } : {}),
+			...(profile.budget.turns === undefined ? {} : { maxTurns: profile.budget.turns }),
+			...(profile.budget.minutes === undefined ? {} : { maxMinutes: profile.budget.minutes }),
 		};
 	});
 }

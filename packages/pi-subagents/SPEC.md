@@ -48,7 +48,7 @@ choice was settled: the decision log below.
   session id, frozen profile, depth, ledger id and run signal; Nesting below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
-  `startForUser({ agent, task })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  `startForUser({ agent, task, model? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -77,7 +77,8 @@ choice was settled: the decision log below.
   `LedgerState` in details; `TreeBudget` is the ceiling's `tree` field.
 - `SUBAGENT_COMPLETION_MESSAGE` — the custom-message type the web's background result row keys on;
   `SubagentCompletionDetails` (the run's `DelegationRunDetails` plus `delivery: CompletionDelivery` —
-  `wake` | `run` | `appended`, see Result delivery — and `startedBy: "user"` for a user run), mirrored into
+  `wake` | `run` | `appended`, see Result delivery — `startedBy: "user"` for a user run, and `plan` for a
+  run that wrote one, Plan file below), mirrored into
   `@thinkrail/contracts`.
 - User runs: `SUBAGENT_USER_RUN_MESSAGE` (`subagent-user-run`) with `SubagentUserRunDetails`
   (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `SubagentStartError` (`code`: `refused` |
@@ -92,7 +93,7 @@ choice was settled: the decision log below.
   `createReadOnlyBashGuard(findChild)` (a tool-less `tool_call` hook for the embedder's child base set)
   and its pure checker `readOnlyCommandViolation(command, { checks? })`.
 - Child tools for the embedder's child base set (Plan file and Clone below): `createPlanTool({ planDir,
-  onWritten? })` with the `PlanWrite` / `PlanToolOptions` types, and `createCloneRepoTool(options?)` with
+  onWritten? })` with the `SubagentPlan` / `PlanWrite` / `PlanToolOptions` types, and `createCloneRepoTool(options?)` with
   its pure URL check `cloneRepoUrlViolation(url)` and `CloneRepoToolOptions`.
 - Model tiers: `modelVendor(model)`, `pickTierModel(request, available)` and the `ModelTier` /
   `ModelVendorPreference` / `TierRequest` / `TierChoice` / `TierCandidate` types.
@@ -352,8 +353,12 @@ The built-in roster (round 8, from the agent-types research; user-settled 2026-1
   prompt). The design table's quick 10/3 for the scout was superseded by the plain ×½ rule.
 - **Plan file** (`planArtifact.ts`): `write_plan({ content })` writes `<planDir>/<child session id>.md`,
   replacing it on every call, so a child has exactly one plan; the planner prompt writes it once and
-  returns the path with a 10-line summary. `onWritten` fires synchronously after the write (ThinkRail
-  credits the file to the root chat there).
+  returns the path with a 10-line summary. Each write records `{ path, writtenAt }` (`SubagentPlan`; the
+  file's rounded mtime right after the write, so a later mtime means someone edited it) in a small
+  in-process registry keyed by the child's session id (the latest 256), and `onWritten` fires
+  synchronously with it (ThinkRail credits the file to the root chat there). Every result of that run —
+  the foreground `Agent` result, a pulled `get_subagent_result` and the `subagent-completion` — carries it
+  as `details.plan`, so the embedder can show the plan beside the report (design B1).
 - **Clone** (`cloneRepo.ts`): `clone_repo({ url })` accepts only a plain `https://` URL — no
   credentials, query, fragment, whitespace, backslash or `::` form, so `ext::`, `file://`, ssh, scp-style
   and local paths are refused before git runs — and runs `git -c protocol.allow=never -c
@@ -418,7 +423,7 @@ parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-
 ## User runs
 
 The user starts an agent directly (ThinkRail's `@name task` in the composer, pure pi's `/agent name task`):
-`startForUser({ agent, task })` on the retained owner, or the command, runs the same `spawnNode` path as
+`startForUser({ agent, task, model? })` on the retained owner, or the command, runs the same `spawnNode` path as
 the `Agent` tool with origin `user`, and never asks the chat's model for a turn (user-settled 2026-12,
 design A).
 
@@ -437,9 +442,17 @@ design A).
   notice queue the budget notice uses, so it lands immediately when idle and at the next step boundary when
   busy; it names the child id, so the chat may `get_subagent_result` or `resume` it. The completion follows
   Result delivery unchanged with `startedBy: "user"`: held to the chat's next step while it works, waking
-  it when idle (Answers 2026-12-18 superseded "appended, never waking").
+  it when idle (Answers 2026-12-18 superseded "appended, never waking") — except a plan, below.
 - **`model_invocable: false`** hides the agent from `Agent`'s list and refuses it there by name and on
   `resume` (`Refused: "<name>" can only be started by the user …`); only user runs start it.
+- **`model`** (a model reference) is the run's invocation model under The mapping's precedence, so a pinned
+  definition still wins; the embedder uses it for a worker the user hands a plan to.
+- **A plan waits for the user.** A user run whose result carries a plan never wakes the chat: its
+  completion goes out like a user-stopped one (`appended`, or `run` when it joins a run already going) and
+  its text ends with `The plan is in <path>. The user decides what happens to it: do not start implementing
+  it until they tell you to.` (a pull of such a run says the same). A plan the chat's model asked for follows
+  Result delivery unchanged: the model may act on it, and the embedder still offers the user the choice
+  (user-settled 2026-12, design B1).
 
 ## Boundary
 
@@ -477,7 +490,9 @@ file (`planArtifact.test.ts`), the clone URL guard and argv (`cloneRepo.test.ts`
 faux provider (`presets.test.ts`: a fourth advisor refused and the next prompt starting over, a reviewer
 fork refused, the planner forking from the chat and starting as a worker below it with one plan file,
 thoroughness in the task and the turn cap, the tiers and the vendor note, a verify reviewer running a
-check while a write is blocked), user runs on the faux provider (`userLaunch.test.ts`: started idle and
+check while a write is blocked, the plan in the `Agent` result's details, a user's planner whose completion
+carries its plan without waking the chat while the chat's own background planner wakes it, a user run on a
+named model), user runs on the faux provider (`userLaunch.test.ts`: started idle and
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
 agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
 without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
@@ -592,3 +607,10 @@ commit/CI gate.
     Rejected: asking the chat's model to call `Agent` (a turn the user did not ask for, and the model may
     reword the task), charging the chat's request budget (one user run could starve the chat), and never
     waking the chat with the report (superseded by the answers: the chat acts on it like any result).
+14. **A plan rides the run's details and waits for its user** (2026-12, user-settled; design B1). `write_plan`
+    records the plan with its write time, every result of the run carries it, and a plan from a user run is
+    delivered without waking the chat, so the user decides (implement, hand to a worker, set aside) before the
+    chat acts; a plan the model asked for wakes as usual. Decisions themselves are the embedder's (ThinkRail's
+    plan card). Rejected: scanning the child transcript at completion for the last `write_plan` (a file read
+    per result), deriving the plan from the plan folder (the owner would need the embedder's folder too), and
+    holding every planner result until the user decides (the model's own plans are its working material).

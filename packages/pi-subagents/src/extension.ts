@@ -32,7 +32,7 @@ import {
 } from "./ledger";
 import { toSpawnMapping } from "./mapping";
 import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } from "./modelTiers";
-import { createPlanTool } from "./planArtifact";
+import { createPlanTool, planWrittenBy, type SubagentPlan } from "./planArtifact";
 import {
 	type Allowance,
 	type CapabilityProfile,
@@ -72,6 +72,7 @@ export type CompletionDelivery = "wake" | "run" | "appended";
 export type SubagentCompletionDetails = DelegationRunDetails & {
 	delivery?: CompletionDelivery;
 	startedBy?: "user";
+	plan?: SubagentPlan;
 };
 
 export interface SubagentUserRunDetails {
@@ -83,6 +84,7 @@ export interface SubagentUserRunDetails {
 export interface UserRunRequest {
 	agent: string;
 	task: string;
+	model?: string;
 }
 
 export type SubagentStartErrorCode = "refused" | "not-ready";
@@ -222,6 +224,15 @@ export function boundedText(run: {
 	return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated]` : text;
 }
 
+function withPlan<T extends DelegationRunDetails>(details: T): T & { plan?: SubagentPlan } {
+	const plan = planWrittenBy(details.childSessionId);
+	return plan ? { ...details, plan } : details;
+}
+
+function planNote(plan: SubagentPlan): string {
+	return `\n\nThe plan is in ${plan.path}. The user decides what happens to it: do not start implementing it until they tell you to.`;
+}
+
 function pulledReport(snapshot: RunSnapshot & { status: RunStatus }): string {
 	const report = boundedText(snapshot);
 	if (snapshot.status === "error") return `Run error: ${report}`;
@@ -274,6 +285,7 @@ interface HeldCompletion {
 	child: ChildHandle;
 	stopped: boolean;
 	startedBy: "user" | undefined;
+	plan: SubagentPlan | undefined;
 }
 
 interface Notice {
@@ -311,8 +323,16 @@ interface SpawnInput {
 
 type DeliveryMode = { idle: true } | { idle: false; runContinues: boolean };
 
+function awaitsUser(completion: HeldCompletion): boolean {
+	return completion.startedBy === "user" && completion.plan !== undefined;
+}
+
 function wakes(completion: HeldCompletion): boolean {
-	return !completion.stopped && completion.outcome.details.abortReason !== "user";
+	return (
+		!completion.stopped &&
+		completion.outcome.details.abortReason !== "user" &&
+		!awaitsUser(completion)
+	);
 }
 
 function deliveryOf(mode: DeliveryMode, batchWakes: boolean, index: number): CompletionDelivery {
@@ -390,18 +410,19 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			for (const [index, completion] of ordered.entries()) {
 				if (closed || !sender) break;
 				const delivery = deliveryOf(mode, batchWakes, index);
-				const { outcome, roleName, child, startedBy } = completion;
+				const { outcome, roleName, child, startedBy, plan } = completion;
 				pending.delete(completion);
 				try {
 					sender.send(
 						{
 							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}`,
+							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}${startedBy && plan ? planNote(plan) : ""}`,
 							display: true,
 							details: {
 								...outcome.details,
 								delivery,
 								...(startedBy ? { startedBy } : {}),
+								...(plan ? { plan } : {}),
 							} satisfies SubagentCompletionDetails,
 						},
 						{ triggerTurn: completion === carrier },
@@ -643,7 +664,14 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				const tracked: Promise<void> = run
 					.then((outcome) => {
 						if (closed) return;
-						pending.add({ outcome, roleName, child, stopped: false, startedBy });
+						pending.add({
+							outcome,
+							roleName,
+							child,
+							stopped: false,
+							startedBy,
+							plan: planWrittenBy(child.sessionId),
+						});
 						flushCompletions();
 					})
 					.catch(() => {})
@@ -683,14 +711,14 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				throw new Error(agentDisabled(roleName));
 			}
 			if (outcome.status === "error") {
-				erroredRunDetails.set(toolCallId, outcome.details);
+				erroredRunDetails.set(toolCallId, withPlan(outcome.details));
 				throw new Error(
 					`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
 				);
 			}
 			return {
 				content: [{ type: "text" as const, text: noted(boundedText(outcome)) }],
-				details: outcome.details,
+				details: withPlan(outcome.details),
 			};
 		}
 
@@ -839,7 +867,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		}
 
 		async function launchForUser(
-			{ agent, task }: UserRunRequest,
+			{ agent, task, model }: UserRunRequest,
 			ctx: ExtensionContext | undefined,
 		): Promise<{ childSessionId: string }> {
 			let service: DelegationService;
@@ -868,6 +896,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						definition,
 						task: work,
 						request: {},
+						model,
 						ledgerId,
 						allowance: rootAllowance(ceilingNow()),
 						background: true,
@@ -1247,9 +1276,17 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							details: snapshot.details,
 						};
 					}
+					const details = withPlan(snapshot.details);
+					const userPlan =
+						child.record.info.createdBy === USER_RUN_CREATED_BY ? details.plan : undefined;
 					return {
-						content: [{ type: "text", text: pulledReport({ ...snapshot, status }) }],
-						details: snapshot.details,
+						content: [
+							{
+								type: "text",
+								text: `${pulledReport({ ...snapshot, status })}${userPlan ? planNote(userPlan) : ""}`,
+							},
+						],
+						details,
 					};
 				},
 			});

@@ -225,8 +225,9 @@ optional `model` and `thinking`, from v149 (`SUBAGENT_CAPABILITIES_PROTOCOL_VERS
 capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`, or `"auto"` from
 v151), `access`, `spawnDepth`, `backgroundCommands` — and from v151 (`SUBAGENT_PRESETS_PROTOCOL_VERSION`)
 the optional preset policy `modelTier` (`"fast" | "strongest"`), `modelVendor` (`"other"`),
-`maxPerRequest` and `relations` (the relations a call may choose), and from v152 `modelInvocable: false` for a
-user-only agent — disabled entries included, never a prompt body or path; it takes no cwd
+`maxPerRequest` and `relations` (the relations a call may choose), from v152 `modelInvocable: false` for a
+user-only agent, and from v153 `maxTurns` / `maxMinutes` (the definition's budget before any ceiling) —
+disabled entries included, never a prompt body or path; it takes no cwd
 ([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
@@ -911,6 +912,21 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (`SubagentResourceSummary`, `SubagentCompletionDetails`), and a catalog entry carries `modelInvocable:
   false` for an agent only the user may start (absent = the chat's agent may too). An older host lacks all
   of it, so the client checks the version before offering `@agent`.
+  **Plan decisions (v153, `PLAN_DECISION_PROTOCOL_VERSION`).** A run that wrote a plan carries
+  `plan: SubagentPlan` (`path`, `writtenAt` = the file's rounded mtime right after the write) in its
+  `SubagentCompletionDetails` and in its `Agent` / `get_subagent_result` result details; **`readSubagentPlan`**
+  is the one defensive reader. `subagent.decidePlan({workspaceId, sessionId, childSessionId, planPath,
+  decision, model?}) → PlanDecisionDetails` records the user's one decision on a plan of that chat:
+  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `aside`, checked by
+  **`isPlanDecision`**; `isolated` and `best-of` are reserved for later steps and refused by the host, not
+  in the type), `model` (a `provider/id`) only with `worker`. It fails with **`PLAN_DECIDED`** (a decision
+  for that plan exists or is in flight), **`PLAN_NOT_FOUND`** (no such plan in the chat, or its file is
+  gone) or the `subagent.start` codes for a worker. The chat records a **`PLAN_DECISION_CUSTOM_TYPE`**
+  (`plan-decision`) message whose **`PlanDecisionDetails`** (`childSessionId`, `planPath`, `writtenAt`,
+  `decision`, and for `worker` `workerSessionId` and the chosen `model`) validate through
+  **`isPlanDecisionMessage`**; only `here` opens a chat round (`opensChatRound`), as it wakes the chat.
+  **`planDecisionKey(path, writtenAt)`** names one plan as written — the same file rewritten later is
+  another plan with its own decision — and is the key host and client both match decisions by.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text

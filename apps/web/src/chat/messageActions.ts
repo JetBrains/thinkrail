@@ -58,6 +58,9 @@ export function deriveMessageActions(
 			case "subagentCompletion":
 				if (completionDelivery(row.details) !== "run") roundHasLaterContent = false;
 				break;
+			case "planDecision":
+				if (row.details.decision === "here") roundHasLaterContent = false;
+				break;
 			case "reviewFix":
 			case "continuationRequest":
 			case "handoff":

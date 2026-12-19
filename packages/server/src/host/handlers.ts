@@ -18,6 +18,7 @@ import type {
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	isControlMessage,
+	isPlanDecision,
 	isSpeechModel,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
@@ -32,6 +33,7 @@ import {
 	clampThinkingForModel,
 	clearQueueSession,
 	compactSession,
+	decidePlan,
 	deleteSession,
 	disableAnthropicExtraUsageWarning,
 	disableSessionServerFallback,
@@ -829,6 +831,36 @@ function userSubagentParams(params: unknown): WsParams<"subagent.start"> {
 	if (typeof agent !== "string" || agent.trim() === "" || typeof task !== "string")
 		throw new Error("Invalid subagent request");
 	return { workspaceId, sessionId, agent, task };
+}
+
+const RESERVED_PLAN_DECISIONS = new Set(["isolated", "best-of"]);
+
+function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid plan decision");
+	const { planPath, decision, model, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId, childSessionId } = resourceParams(scope, [
+		"workspaceId",
+		"sessionId",
+		"childSessionId",
+	]);
+	if (typeof decision === "string" && RESERVED_PLAN_DECISIONS.has(decision))
+		throw new Error(`The plan decision "${decision}" is not available in this version`);
+	if (
+		typeof planPath !== "string" ||
+		planPath === "" ||
+		!isPlanDecision(decision) ||
+		(model !== undefined && (typeof model !== "string" || decision !== "worker" || model === ""))
+	)
+		throw new Error("Invalid plan decision");
+	return {
+		workspaceId,
+		sessionId,
+		childSessionId,
+		planPath,
+		decision,
+		...(model === undefined ? {} : { model }),
+	};
 }
 
 async function deliverToolResponse(
@@ -1774,6 +1806,13 @@ const handlers: WsHandlers = {
 		const { workspaceId, sessionId, agent, task } = userSubagentParams(params);
 		return startUserSubagent(workspaceId, sessionId, { agent, task }, resourceCwd(workspaceId));
 	},
+	"subagent.decidePlan": (params) => {
+		const { workspaceId, sessionId, ...request } = planDecisionParams(params);
+		assertWorkspaceAcceptsInput(workspaceId);
+		return decidePlan(workspaceId, sessionId, request, resourceCwd(workspaceId), (send) =>
+			ackSend(runObservation.send(sessionId, "internal", send)),
+		);
+	},
 	"subagent.getTranscript": async (p) => {
 		const workspace = getWorkspace(p.workspaceId);
 		await ensureSessionAttached(p.parentSessionId, p.workspaceId, workspace.worktreePath).catch(
@@ -2150,6 +2189,7 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"subagent.stop",
 	"subagent.stopAll",
 	"subagent.start",
+	"subagent.decidePlan",
 	"terminal.reserve",
 	"terminal.attach",
 ]);

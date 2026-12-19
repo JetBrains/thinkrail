@@ -11,6 +11,7 @@ import { useChatActions } from "../../ChatActions";
 import { useFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
+import { PlanCard, planRunOf } from "../../PlanCard";
 import { Collapsible, countLines } from "../Collapsible";
 import { isTerminalRunStatus, readRunDetails, runCounters } from "./runDetails";
 
@@ -18,6 +19,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 	const t = useT();
 	const actions = useChatActions();
 	const details = readRunDetails(result);
+	const planRun = details ? planRunOf(details) : undefined;
 	const role = details?.roleName ?? strArg(args, "subagent_type");
 	const task = details?.task || strArg(args, "task");
 	const terminal = details !== undefined && isTerminalRunStatus(details.status);
@@ -102,6 +104,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 					) : null}
 				</div>
 			) : null}
+			{planRun ? <PlanCard run={planRun} /> : null}
 			{actions && details?.childSessionId ? (
 				<button
 					type="button"

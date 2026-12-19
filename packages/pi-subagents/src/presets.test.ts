@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -23,7 +23,10 @@ import {
 	type Ceiling,
 	createPlanTool,
 	createReadOnlyBashGuard,
+	createSubagents,
 	createSubagentsExtension,
+	SUBAGENT_COMPLETION_MESSAGE,
+	type Subagents,
 	type SubagentsExtensionOptions,
 	subagentsChildAttachment,
 } from "../index";
@@ -85,6 +88,7 @@ let service: DelegationService;
 let ceiling: Ceiling;
 const liveParents = new Map<string, AgentSession>();
 const sessions: AgentSession[] = [];
+const owners: Subagents[] = [];
 
 const DEFAULT_CEILING: Ceiling = { access: "edit", depth: 2, backgroundCommands: false };
 
@@ -138,6 +142,7 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+	for (const owner of owners) owner.dispose();
 	for (const session of sessions) {
 		await service.disposeChildrenOf(session.sessionId);
 		session.dispose();
@@ -151,20 +156,19 @@ afterAll(async () => {
 
 async function parentSession(
 	options: Omit<SubagentsExtensionOptions, "service" | "ceiling"> = {},
+	extension = createSubagentsExtension({
+		service,
+		ceiling: () => ceiling,
+		readOnlyBashGuard: true,
+		...options,
+	}),
 ): Promise<AgentSession> {
 	const settingsManager = SettingsManager.inMemory({});
 	const resourceLoader = new DefaultResourceLoader({
 		cwd,
 		agentDir: getAgentDir(),
 		settingsManager,
-		extensionFactories: [
-			createSubagentsExtension({
-				service,
-				ceiling: () => ceiling,
-				readOnlyBashGuard: true,
-				...options,
-			}),
-		],
+		extensionFactories: [extension],
 		noPromptTemplates: true,
 		noThemes: true,
 		noContextFiles: true,
@@ -305,6 +309,13 @@ test("the planner forks from the chat and starts as a worker below it, writing o
 	const planFile = join(cwd, "plans", `${planner.sessionId}.md`);
 	expect(readFileSync(planFile, "utf8")).toBe("# Plan v2\n");
 	expect(childResults(planner.record.sessionFile)[0]).toContain(`Plan saved to ${planFile}`);
+	const agentResult = parent.messages.find(
+		(message) => message.role === "toolResult" && message.toolName === "Agent",
+	);
+	expect(agentResult?.role === "toolResult" ? agentResult.details : undefined).toMatchObject({
+		childSessionId: planner.sessionId,
+		plan: { path: planFile, writtenAt: Math.round(statSync(planFile).mtimeMs) },
+	});
 	const nested = onlyChild(worker.sessionId);
 	expect(nested.record.info).toMatchObject({
 		roleName: "planner",
@@ -415,4 +426,96 @@ test("a verify reviewer runs the project's checks, lists them in its prompt and 
 	expect(ran).toContain("CHECK_SCRIPT_OK");
 	expect(blocked).toContain("may only read and run the project's checks");
 	expect(existsSync(join(cwd, "blocked.txt"))).toBe(false);
+});
+
+async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (!predicate()) {
+		if (Date.now() > deadline) throw new Error("timed out");
+		await Bun.sleep(5);
+	}
+}
+
+function completions(session: AgentSession) {
+	return session.messages.flatMap((message) =>
+		message.role === "custom" && message.customType === SUBAGENT_COMPLETION_MESSAGE
+			? [message]
+			: [],
+	);
+}
+
+test("a user's planner hands its plan to the user without waking the chat; the chat's own planner wakes it", async () => {
+	const owner = createSubagents({ service, ceiling: () => ceiling, readOnlyBashGuard: true });
+	owners.push(owner);
+	const parent = await parentSession({}, owner.extension);
+	const base = anthropicFaux.state.callCount;
+	anthropicFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("write_plan", { content: "# User plan" })),
+		reply("USER_PLAN_READY"),
+	]);
+	const { childSessionId } = await owner.startForUser({ agent: "planner", task: "Plan it." });
+	await waitFor(() => completions(parent).length === 1);
+	await Bun.sleep(30);
+	const planFile = join(cwd, "plans", `${childSessionId}.md`);
+	const [userPlan] = completions(parent);
+	expect(anthropicFaux.state.callCount).toBe(base + 2);
+	expect(parent.isStreaming).toBe(false);
+	expect(userPlan?.details).toMatchObject({
+		childSessionId,
+		startedBy: "user",
+		delivery: "appended",
+		plan: { path: planFile, writtenAt: Math.round(statSync(planFile).mtimeMs) },
+	});
+	expect(JSON.stringify(userPlan?.content)).toContain(
+		`The plan is in ${planFile}. The user decides what happens to it`,
+	);
+
+	let woke = false;
+	const planner = [
+		fauxAssistantMessage(fauxToolCall("write_plan", { content: "# Chat plan" })),
+		fauxAssistantMessage("CHAT_PLAN_READY"),
+	];
+	const chat = [
+		fauxAssistantMessage(
+			fauxToolCall("Agent", {
+				subagent_type: "planner",
+				task: "Plan in the background.",
+				run_in_background: true,
+			}),
+		),
+		fauxAssistantMessage("WAITING"),
+		fauxAssistantMessage("ACTING"),
+	];
+	const route: FauxResponseFactory = (context) => {
+		const isPlanner = systemText(context).includes("You are a planner");
+		const next = (isPlanner ? planner : chat).shift();
+		if (!next) throw new Error("no scripted response left");
+		if (
+			!isPlanner &&
+			next.content.some((block) => block.type === "text" && block.text === "ACTING")
+		)
+			woke = true;
+		return next;
+	};
+	anthropicFaux.setResponses(Array.from({ length: 5 }, () => route));
+	await parent.prompt("Plan it yourself.");
+	await waitFor(() => woke && !parent.isStreaming);
+	const chatPlan = completions(parent)[1];
+	expect(chatPlan?.details).toMatchObject({ delivery: "wake", plan: { path: expect.any(String) } });
+	expect(JSON.stringify(chatPlan?.content)).not.toContain("The user decides");
+});
+
+test("a user run may name its model", async () => {
+	const owner = createSubagents({ service, ceiling: () => ceiling, readOnlyBashGuard: true });
+	owners.push(owner);
+	const parent = await parentSession({}, owner.extension);
+	anthropicFaux.setResponses([reply("CHAT_SAW_IT")]);
+	openaiFaux.setResponses([reply("WORKED_ON_GPT")]);
+	const { childSessionId } = await owner.startForUser({
+		agent: "worker",
+		task: "Implement it.",
+		model: "presetopenai/gpt-9",
+	});
+	await waitFor(() => completions(parent).length === 1);
+	expect(service.findChild(childSessionId)?.snapshot?.details.model).toBe("presetopenai/gpt-9");
 });

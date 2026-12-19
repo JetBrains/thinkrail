@@ -64,6 +64,7 @@ const emptyHydration = (): HydratedRuntime => ({
 	turns: [],
 	toolResults: {},
 	toolResponses: {},
+	planDecisions: {},
 	turnIdByMessageIndex: [],
 });
 const agentStart = { type: "agent_start" } as unknown as PiEvent;
@@ -2417,6 +2418,7 @@ test("a deletion that beats getMessages prevents its late hydrate from restoring
 		turns: [],
 		toolResults: {},
 		toolResponses: {},
+		planDecisions: {},
 		turnIdByMessageIndex: [],
 	});
 
@@ -2473,6 +2475,7 @@ test("hydrateSession rebuilds a runtime + tab on connect, and never clobbers a l
 		turns: [{ kind: "user", id: "u1", message: { role: "user", content: "hi", timestamp: 0 } }],
 		toolResults: {},
 		toolResponses: {},
+		planDecisions: {},
 		turnIdByMessageIndex: ["u1"],
 	});
 	const st = useAppStore.getState();
@@ -2533,6 +2536,7 @@ test("reconcileSession replaces stale host state while preserving browser-local 
 			],
 			toolResults: {},
 			toolResponses: {},
+			planDecisions: {},
 			turnIdByMessageIndex: [null],
 		},
 		before.eventRevision,
@@ -3506,7 +3510,7 @@ test("the question a composer focus request won over outlives a remount's transc
 			updatedAt: 1,
 			live: true,
 		},
-		{ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] },
+		{ turns: [], toolResults: {}, toolResponses: {}, planDecisions: {}, turnIdByMessageIndex: [] },
 		rt("s1").eventRevision,
 		0,
 	);

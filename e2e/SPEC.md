@@ -262,6 +262,17 @@ task, attachment chip, a refusal's chip, an unknown `@name` as an ordinary promp
 with its Settings link. The answered start is wire data, not execution authority. `agent-invoke.live`
 (`@agent`) runs real `@scout` launches: in an idle chat no chat run starts until the report wakes it, and
 while the chat runs a bash sleep the report stays out of the transcript until that turn ends.
+`plan-card.spec.ts` (no agent) seeds a chat whose transcript holds a user's planner run and two `Agent`
+planner results, writes their plan files into the fixture repository with a known mtime, and answers
+`subagent.decidePlan` and `session.resources` at the wire seam: the user's plan waits ("Written 2h ago", the
+planner's cost, the worker menu's catalog budget; the user-run card's compact copy has no actions), an edit to
+the file turns it into "edited since writing" through the real artifacts watcher, Implement here sends the
+decision and both cards turn, and a pushed `plan-decision` adds the user-lane decision row; a model's plan in
+an expanded `Agent` card offers the actions without waiting, With worker sends a `worker` decision and shows
+the worker's transcript, and a `PLAN_DECIDED` refusal shows on the card. Its PNGs under
+`e2e/screenshots/plan-card/` are review evidence. `plan-approve.live.spec.ts` (`@agent`) runs a real
+`@planner`: its plan card waits while the chat stays idle, and Implement here makes the chat call
+`todo_write`, after which the TODO plan shows the steps.
 
 **MCP servers** coverage (`mcp-settings.spec.ts`) runs the server package's stdio fixture through the
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server

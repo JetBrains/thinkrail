@@ -1,3 +1,4 @@
+import { readSubagentPlan } from "@thinkrail/contracts";
 import { parseToolResultContent } from "@thinkrail/extension-api/web";
 import { type ChatRow, LARGE_USER_MESSAGE } from "./rows";
 import {
@@ -18,6 +19,7 @@ const ROW_PADDING = 8;
 export const DEFAULT_ACTIVITY_ROW_HEIGHT = 20;
 const TOOL_IMAGE_PREVIEW_HEIGHT = 248;
 const RESULT_OPEN_BUTTON_HEIGHT = 20;
+const PLAN_CARD_HEIGHT = 96;
 
 export type RowHeightEstimateCache = Map<string, number>;
 
@@ -186,12 +188,22 @@ export function estimateChatRowHeight(
 		case "error":
 			return clampHeight(28 + wrappedLines(row.text) * PROSE_LINE_HEIGHT);
 		case "backgroundCommandCompletion":
-		case "subagentCompletion":
 			return Math.max(activityRow, RESULT_OPEN_BUTTON_HEIGHT) + ROW_PADDING;
+		case "subagentCompletion":
+			return (
+				Math.max(activityRow, RESULT_OPEN_BUTTON_HEIGHT) +
+				ROW_PADDING +
+				(readSubagentPlan(row.details) ? PLAN_CARD_HEIGHT : 0)
+			);
 		case "userAgentRun":
 			return clampHeight(
-				64 + Math.min(wrappedLines(row.details.task), 6) * PROSE_LINE_HEIGHT + activityRow,
+				64 +
+					Math.min(wrappedLines(row.details.task), 6) * PROSE_LINE_HEIGHT +
+					activityRow +
+					(row.completion ? PLAN_CARD_HEIGHT : 0),
 			);
+		case "planDecision":
+			return 40;
 		case "reviewFix":
 			return clampHeight(
 				40 +

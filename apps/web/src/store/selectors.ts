@@ -22,6 +22,7 @@ import {
 	type McpServerResourceSummary,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	PLAN_DECISION_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
@@ -271,6 +272,10 @@ export function selectSupportsAgentInvocation(state: ProtocolState): boolean {
 	return (
 		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_USER_RUN_PROTOCOL_VERSION
 	);
+}
+
+export function selectSupportsPlanDecisions(state: ProtocolState): boolean {
+	return state.protocolVersion !== null && state.protocolVersion >= PLAN_DECISION_PROTOCOL_VERSION;
 }
 
 export function selectSubagentsEnabledFor(

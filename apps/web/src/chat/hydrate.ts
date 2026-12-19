@@ -1,14 +1,16 @@
-import type { AgentSettlement, TranscriptMessage } from "@thinkrail/contracts";
+import type { AgentSettlement, PlanDecisionDetails, TranscriptMessage } from "@thinkrail/contracts";
 import {
 	customMessageText,
 	isBackgroundCommandCompletionMessage,
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isPlanDecisionMessage,
 	isRetriedAttempt,
 	isSubagentCompletionMessage,
 	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
+	planDecisionKey,
 	readToolResponseMessage,
 } from "@thinkrail/contracts";
 import { randomUuid, userText } from "../lib";
@@ -20,6 +22,7 @@ export interface HydratedRuntime {
 	turns: ChatTurn[];
 	toolResults: Record<string, ToolResultState>;
 	toolResponses: Record<string, unknown>;
+	planDecisions: Record<string, PlanDecisionDetails>;
 	turnIdByMessageIndex: (string | null)[];
 }
 
@@ -45,6 +48,7 @@ export function messagesToRuntime(
 	const turns: ChatTurn[] = [];
 	const toolResults: Record<string, ToolResultState> = {};
 	const toolResponses: HydratedRuntime["toolResponses"] = {};
+	const planDecisions: HydratedRuntime["planDecisions"] = {};
 	const turnIdByMessageIndex: HydratedRuntime["turnIdByMessageIndex"] = [];
 	for (const [index, message] of messages.entries()) {
 		const toolResponse = readToolResponseMessage(message);
@@ -100,6 +104,16 @@ export function messagesToRuntime(
 				details: message.details,
 				timestamp: message.timestamp,
 			});
+		} else if (isPlanDecisionMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			planDecisions[planDecisionKey(message.details.planPath, message.details.writtenAt)] =
+				message.details;
+			turns.push({
+				kind: "planDecision",
+				id: turnId,
+				details: message.details,
+				timestamp: message.timestamp,
+			});
 		} else if (isTodoReviewFixMessage(message)) {
 			turnId = transcriptTurnId(message, index, options);
 			turns.push({
@@ -149,5 +163,5 @@ export function messagesToRuntime(
 			})
 		: turns;
 
-	return { turns: closed, toolResults, toolResponses, turnIdByMessageIndex };
+	return { turns: closed, toolResults, toolResponses, planDecisions, turnIdByMessageIndex };
 }

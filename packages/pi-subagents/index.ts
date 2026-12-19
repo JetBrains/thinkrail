@@ -47,7 +47,12 @@ export {
 	type TierChoice,
 	type TierRequest,
 } from "./src/modelTiers";
-export { createPlanTool, type PlanToolOptions, type PlanWrite } from "./src/planArtifact";
+export {
+	createPlanTool,
+	type PlanToolOptions,
+	type PlanWrite,
+	type SubagentPlan,
+} from "./src/planArtifact";
 export {
 	type Access,
 	type AgentNames,

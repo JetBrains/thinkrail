@@ -5,6 +5,7 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	ExtUiRequest,
 	ImageContent,
+	PlanDecisionDetails,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
 	SubagentUserRunDetails,
@@ -57,6 +58,7 @@ export type ChatTurn =
 			timestamp: number;
 			pending?: true;
 	  }
+	| { kind: "planDecision"; id: string; details: PlanDecisionDetails; timestamp: number }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string; timestamp: number }
 	| {
 			kind: "continuationRequest";

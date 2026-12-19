@@ -23,7 +23,12 @@ to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host inje
 `getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. `subagent.start`
 (v152) validates the chat's ids like the resource controls, requires a non-empty agent name and a string
 task, and delegates to agent's `startUserSubagent` with the workspace's worktree; it is one of the
-`CHAT_RESOURCE_DOORS`. Wire shape and gate: [[module-contracts]].
+`CHAT_RESOURCE_DOORS`. `subagent.decidePlan` (v153) validates the chat and planner ids the same way, a
+non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker`; it refuses the reserved
+`isolated` and `best-of` by name ("not available in this version"), refuses input while the workspace is
+being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
+decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
+Wire shape and gate: [[module-contracts]].
 
 ## Chat attachments
 
@@ -987,8 +992,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the pending record visible with Retry. While a delete runs (`CHAT_DELETING`) or after one that did not
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
-  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops and
-  `subagent.start` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops,
+  `subagent.start` and `subagent.decidePlan` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,

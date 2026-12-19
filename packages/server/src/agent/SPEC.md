@@ -2132,12 +2132,37 @@ which hands its operation the chat's command service and its retained `Subagents
 owner's `startForUser`, so the child is started by [[module-pi-subagents]] User runs — no chat turn, the
 workspace ceiling, its own ledger, detached — and its completion rides the chat's ordinary delivery gate.
 `SubagentStartError` maps to `SUBAGENT_REFUSED` (its text kept as the message for the composer's chip) or
-`SUBAGENT_NOT_READY`. A summary whose child was created with `info.createdBy: "user"` carries `startedBy:
-"user"`, also in the archive.
+`SUBAGENT_NOT_READY` (`startForUserCoded`, shared with plan decisions). A summary whose child was created with
+`info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
+definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
+
+**Plan decisions** (`subagentPlans.ts`, design B1). `decidePlan(workspaceId, sessionId, { childSessionId,
+planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behind the same
+`withSessionResources` gate:
+
+- **Which plan.** The plan must be one this chat's display transcript recorded (`sessionTranscriptMessages`,
+  the turns above a compaction included): the latest `subagent-completion` or `Agent` /
+  `get_subagent_result` result of that child whose `details.plan.path` is `planPath`, inside the worktree's
+  `.thinkrail/context/plans`; otherwise, or when the file is gone, `PLAN_NOT_FOUND`. So no request can make
+  the host read another file.
+- **One decision per plan** (`planDecisionKey`): a `plan-decision` message for it in the transcript, or a
+  decision claimed in this process and not yet landed (a held notice, a queued follow-up), refuses with
+  `PLAN_DECIDED`. The claim is taken synchronously before any await and released when the send fails, when
+  the queued follow-up is dropped, or when a worker could not start; once a worker started, it stays.
+- **Read fresh.** The plan file is read at the decision (the user's edits count), inline and capped at 100k
+  characters, because `.thinkrail/context` is ignored and would be absent from an isolated base.
+- **`here`** sends a waking `plan-decision` through `sendHostMessageToSession` (a follow-up while the chat
+  streams), telling the chat to write the plan into its TODO plan with `todo_write` and work the steps, so
+  PlanPane, per-step commits and Check it apply unchanged; `deliver` lets the handler ack it like a send.
+- **`worker`** starts the `worker` preset through `startForUserCoded` (a user run: `Implement this approved
+  plan.` plus the plan, on `model` when given) and then appends a non-waking decision naming the worker.
+- **`aside`** appends a non-waking decision. Non-waking notices go through `appendHostNoticeToSession`:
+  pi holds them while a turn streams, and the host refuses one while the chat reloads its resources or
+  waits on a recoverable question (a notice there would break the tail-only restart repair).
 
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
-`stopAllSubagents`, `startUserSubagent` and `setSessionResourcesPublisher` are public only through this
-module's barrel.
+`stopAllSubagents`, `startUserSubagent`, `decidePlan` and `setSessionResourcesPublisher` are public only
+through this module's barrel.
 `stopBackgroundCommand` acknowledges before settlement, so a test that stops a command waits for `stopped`
 before it ends, and a test publisher (process-global) ignores other chats' notices and keeps any read it
 starts handled: a late `stopped` notice once reached the next test's publisher, whose rejected read became

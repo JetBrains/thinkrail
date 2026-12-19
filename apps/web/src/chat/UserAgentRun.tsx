@@ -3,12 +3,17 @@ import {
 	RiFileList3Line as ScrollText,
 	RiStopFill as StopFill,
 } from "@remixicon/react";
-import type { SubagentResourceSummary, SubagentUserRunDetails } from "@thinkrail/contracts";
+import type {
+	SubagentCompletionDetails,
+	SubagentResourceSummary,
+	SubagentUserRunDetails,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { InlineButton } from "@thinkrail/ui/button";
 import { createContext, useContext } from "react";
 import { useChatActions } from "./ChatActions";
 import { RunModelLabel } from "./ModelEffortLabel";
+import { PlanCard, planRunOf } from "./PlanCard";
 import { SubagentRunLine } from "./resources";
 
 export interface UserAgentRuns {
@@ -36,14 +41,17 @@ export interface UserAgentRunState {
 export function UserAgentRunCard({
 	details,
 	state,
+	completion,
 	onOpenTranscript,
 }: {
 	details: SubagentUserRunDetails;
 	state?: UserAgentRunState | undefined;
+	completion?: SubagentCompletionDetails | undefined;
 	onOpenTranscript?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const run = state?.run;
+	const planRun = completion ? planRunOf(completion) : undefined;
 	return (
 		<div
 			data-testid="user-agent-run"
@@ -101,18 +109,26 @@ export function UserAgentRunCard({
 						</span>
 					</div>
 				) : null}
+				{planRun ? <PlanCard compact run={planRun} /> : null}
 			</div>
 		</div>
 	);
 }
 
-export function UserAgentRunTurn({ details }: { details: SubagentUserRunDetails }) {
+export function UserAgentRunTurn({
+	details,
+	completion,
+}: {
+	details: SubagentUserRunDetails;
+	completion?: SubagentCompletionDetails | undefined;
+}) {
 	const actions = useChatActions();
 	const runs = useContext(UserAgentRunsContext);
 	const { childSessionId, roleName } = details;
 	return (
 		<UserAgentRunCard
 			details={details}
+			completion={completion}
 			state={
 				runs
 					? {

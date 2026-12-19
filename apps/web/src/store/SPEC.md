@@ -385,6 +385,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   appends one, a second turn for the same `childSessionId` is never added in either order, and
   `reconcileSession` re-appends a pending one the reconciled transcript does not hold yet (chat SPEC
   `userAgentRun`).
+  **`notePlanDecision(sessionId, details)`** records a decision `subagent.decidePlan` returned in the runtime's
+  `planDecisions` (keyed by `planDecisionKey`), the same map a `plan-decision` `message_end` and hydration
+  write; `reconcileSession` merges the hydrated map over it, so an accepted decision pi still holds survives a
+  reconcile (chat SPEC *Plan card*).
   **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
   (`session.prompt`/`steer`/`followUp`/`create`) — e.g. `prompt()` throwing "no API key" / a bad model —
   so a failed send lands in the chat instead of being swallowed; it carries no recovery action because Pi
@@ -1094,7 +1098,8 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   `PROJECT_TRUST_PROTOCOL_VERSION` gate for the trust summary and the pi-level resource grant);
   `selectSupportsServerFallbackRepair` (the `SERVER_FALLBACK_PROTOCOL_VERSION` gate for the chat's
   rejected-fallbacks repair); `selectSupportsAgentInvocation` (the `SUBAGENT_USER_RUN_PROTOCOL_VERSION`
-  gate for `@agent`) and `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's
+  gate for `@agent`), `selectSupportsPlanDecisions` (the `PLAN_DECISION_PROTOCOL_VERSION` gate for the plan
+  card's actions) and `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's
   `subagentsOverride`, else the global `subagentsEnabled`);
   `toast` (the fire-from-anywhere helper),
   `Toast` (type), the prompt-image draft model `newPromptImagesState` + `PromptImagesState` /

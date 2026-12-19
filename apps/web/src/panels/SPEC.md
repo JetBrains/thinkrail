@@ -2127,6 +2127,9 @@ a project picker, the prompt hero, and the reused
   registered **`plan`** tabs (`PlanTab`) via the lazy **`PlanPane`** — the chat plan's **live review-map
   page**. Frontend-local placement stores only the `todo-plan` resolver kind + session identity, never inline
   plan content; another client can explicitly reopen the same host-owned page without inheriting placement.
+  A subagent's plan approved with **Implement here** (chat SPEC *Plan card*) reaches this page the ordinary
+  way — the chat writes it into its TODO plan with `todo_write` — so per-step commits and Check it apply
+  unchanged; nothing here reads plan files.
 
   **TODO list is a right-rail tool.** `LAYOUT_TOOLS` carries `"plan"`;
   `WorkspaceWorkbench.toolBodies.plan` renders the lazy **`PlanRailPane`** (new file,

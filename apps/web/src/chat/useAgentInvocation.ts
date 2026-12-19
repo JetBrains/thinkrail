@@ -86,5 +86,7 @@ export function useAgentInvocation(
 		[],
 	);
 
-	return { menu, start: supported ? start : undefined, openSettings };
+	const entries = supported && catalog?.workspaceId === workspaceId ? catalog.entries : null;
+
+	return { menu, catalog: entries, start: supported ? start : undefined, openSettings };
 }

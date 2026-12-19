@@ -12,7 +12,10 @@ function isUnansweredResult(turn: ChatTurn | undefined): boolean {
 }
 
 export function isAsideTurn(turn: ChatTurn): boolean {
-	return turn.kind === "userAgentRun";
+	return (
+		turn.kind === "userAgentRun" ||
+		(turn.kind === "planDecision" && turn.details.decision !== "here")
+	);
 }
 
 export function lastRoundTurn(turns: readonly ChatTurn[]): ChatTurn | undefined {

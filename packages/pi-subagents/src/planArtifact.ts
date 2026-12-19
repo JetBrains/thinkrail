@@ -1,17 +1,36 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { PLAN_TOOL } from "./profile";
 
-export interface PlanWrite {
-	sessionId: string;
+export interface SubagentPlan {
 	path: string;
+	writtenAt: number;
+}
+
+export interface PlanWrite extends SubagentPlan {
+	sessionId: string;
 }
 
 export interface PlanToolOptions {
 	planDir: (ctx: ExtensionContext) => string;
 	onWritten?: (write: PlanWrite) => void;
+}
+
+const MAX_REMEMBERED_PLANS = 256;
+const writtenPlans = new Map<string, SubagentPlan>();
+
+function rememberPlan(sessionId: string, plan: SubagentPlan): void {
+	writtenPlans.delete(sessionId);
+	writtenPlans.set(sessionId, plan);
+	if (writtenPlans.size <= MAX_REMEMBERED_PLANS) return;
+	const oldest = writtenPlans.keys().next().value;
+	if (oldest !== undefined) writtenPlans.delete(oldest);
+}
+
+export function planWrittenBy(sessionId: string): SubagentPlan | undefined {
+	return writtenPlans.get(sessionId);
 }
 
 function planPath(planDir: string, sessionId: string): string {
@@ -34,7 +53,9 @@ export function createPlanTool(options: PlanToolOptions): ExtensionFactory {
 				const path = planPath(dir, sessionId);
 				mkdirSync(dir, { recursive: true });
 				writeFileSync(path, params.content.endsWith("\n") ? params.content : `${params.content}\n`);
-				options.onWritten?.({ sessionId, path });
+				const plan: SubagentPlan = { path, writtenAt: Math.round(statSync(path).mtimeMs) };
+				rememberPlan(sessionId, plan);
+				options.onWritten?.({ sessionId, ...plan });
 				const lines = params.content.split("\n").length;
 				return {
 					content: [
@@ -43,7 +64,7 @@ export function createPlanTool(options: PlanToolOptions): ExtensionFactory {
 							text: `Plan saved to ${path} (${lines} line${lines === 1 ? "" : "s"}). Another write_plan call replaces it.`,
 						},
 					],
-					details: { path },
+					details: plan,
 				};
 			},
 		});

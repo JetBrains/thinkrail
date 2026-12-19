@@ -115,6 +115,19 @@ test("agentSummary is the live collapsed-header line, per status", () => {
 	).toBe("scout · 12 turns · 30k tok · $0.040 · 45s");
 	expect(
 		agentSummary(
+			props({
+				result: {
+					details: {
+						...details({ status: "completed" }),
+						plan: { path: "/p/plan.md", writtenAt: 1 },
+					},
+				},
+			}),
+			currentTranslator(),
+		),
+	).toBe("scout · plan ready · 12 turns · 30k tok · $0.040 · 45s");
+	expect(
+		agentSummary(
 			props({ args: { subagent_type: "scout", task: "t", run_in_background: true } }),
 			currentTranslator(),
 		),

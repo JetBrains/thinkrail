@@ -92,6 +92,7 @@ import {
 	parseNativeChatCommand,
 	prepareNameChatCommand,
 } from "./nativeCommands";
+import { PlanCardsContext } from "./PlanCard";
 import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
@@ -108,6 +109,7 @@ import { useChatResources } from "./useChatResources";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
+import { usePlanCards } from "./usePlanCards";
 import type { SentPrompt } from "./useRepeatHint";
 import { useSessionStats } from "./useSessionStats";
 import "./tools/register";
@@ -300,6 +302,21 @@ export default function ChatView({
 	);
 	const resources = useChatResources(workspaceId, sessionId);
 	const agents = useAgentInvocation(workspaceId, sessionId, draft, armAgentRun);
+	const { favorites: favoriteModels, recents: recentModels } = modelPreferences;
+	const workerModels = useMemo(
+		() => [...favoriteModels, ...recentModels],
+		[favoriteModels, recentModels],
+	);
+	const planCards = usePlanCards({
+		workspaceId,
+		sessionId,
+		workspaceRoot,
+		catalog: agents.catalog,
+		menu: agents.menu,
+		chatModel: currentModel,
+		models: workerModels,
+		onOpenFile,
+	});
 	const routesAgentCommand = agents.start !== undefined;
 	const resourcesCard = useResourcesCard({
 		workspaceId,
@@ -1107,30 +1124,32 @@ export default function ChatView({
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
 				<UserAgentRunsContext.Provider value={agents.start ? userAgentRuns : null}>
-					<ChatTranscript
-						ref={transcriptRef}
-						sessionId={sessionId}
-						workspaceId={workspaceId}
-						onOpenFile={onOpenFile}
-						workspaceRoot={workspaceRoot}
-						focusComposer={focusComposer}
-						waitingQuestion={waitingQuestion}
-						mayClaimFocus={mayClaimFocus}
-						landingChord={landingChord}
-						openSubagentTranscript={openSubagentTranscript}
-						resultOpener={resultOpener}
-						prefillComposer={prefillComposer}
-						onTryAgain={onTryAgain}
-						historyOpen={historyState.open}
-						latestEdgeCovered={resourcesCard.coversLatest}
-						stillRunning={stillRunning}
-						readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-						openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-						openProviderSettings={openProviderSettings}
-						disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-						findModel={findModel}
-						dockTarget={dockTarget}
-					/>
+					<PlanCardsContext.Provider value={planCards}>
+						<ChatTranscript
+							ref={transcriptRef}
+							sessionId={sessionId}
+							workspaceId={workspaceId}
+							onOpenFile={onOpenFile}
+							workspaceRoot={workspaceRoot}
+							focusComposer={focusComposer}
+							waitingQuestion={waitingQuestion}
+							mayClaimFocus={mayClaimFocus}
+							landingChord={landingChord}
+							openSubagentTranscript={openSubagentTranscript}
+							resultOpener={resultOpener}
+							prefillComposer={prefillComposer}
+							onTryAgain={onTryAgain}
+							historyOpen={historyState.open}
+							latestEdgeCovered={resourcesCard.coversLatest}
+							stillRunning={stillRunning}
+							readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+							openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+							openProviderSettings={openProviderSettings}
+							disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+							findModel={findModel}
+							dockTarget={dockTarget}
+						/>
+					</PlanCardsContext.Provider>
 				</UserAgentRunsContext.Provider>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}

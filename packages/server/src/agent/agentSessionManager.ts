@@ -1181,6 +1181,10 @@ function transcriptMessages(session: AgentSession): TranscriptMessage[] {
 	return [...display.slice(0, cut), ...live.slice(liveCut)];
 }
 
+export function sessionTranscriptMessages(sessionId: string): TranscriptMessage[] {
+	return transcriptMessages(mustGetEntry(sessionId).session);
+}
+
 export async function reloadSessionResources(sessionId: string): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	if (entry.reloadRunning) {
@@ -3245,6 +3249,24 @@ export async function sendHostMessageToSession(
 	} finally {
 		release();
 	}
+}
+
+/** A host-authored custom message the agent reads at its next step; it never starts a turn and waits for a running turn to end. */
+export async function appendHostNoticeToSession(
+	sessionId: string,
+	customType: string,
+	content: string,
+	details: unknown,
+): Promise<void> {
+	const entry = mustGetEntry(sessionId);
+	if (entry.reloadRunning)
+		throw new Error("The chat is reloading its resources — try again in a moment.");
+	if (entry.toolResponseWaiters.hasRecoverableCall())
+		throw new Error("Answer the chat's open question first, then try again.");
+	await entry.session.sendCustomMessage(
+		{ customType, content, display: true, details },
+		{ triggerTurn: false },
+	);
 }
 
 /** `true` while a message `sendHostMessageToSession` sent with these `details` has not reached the agent yet. */

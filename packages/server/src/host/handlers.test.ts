@@ -2938,8 +2938,27 @@ test("resource handlers scope every read/control to a registered workspace and a
 			await expect(handleRequest("subagent.start", params, CTX)).rejects.toThrow(
 				/Invalid (?:subagent request|resource ids)/,
 			);
+		const plan = { ...scope, childSessionId: "planner-child", planPath: "/tmp/plan.md" };
+		await expect(
+			handleRequest("subagent.decidePlan", { ...plan, decision: "aside" }, CTX),
+		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
+		for (const decision of ["isolated", "best-of"])
+			await expect(
+				handleRequest("subagent.decidePlan", { ...plan, decision }, CTX),
+			).rejects.toThrow(`The plan decision "${decision}" is not available in this version`);
+		for (const params of [
+			{ ...plan, decision: "later" },
+			{ ...plan, decision: "here", model: "anthropic/claude" },
+			{ ...plan, decision: "worker", model: "" },
+			{ ...plan, planPath: "", decision: "here" },
+			{ ...plan, decision: "here", extra: true },
+		])
+			await expect(handleRequest("subagent.decidePlan", params, CTX)).rejects.toThrow(
+				/Invalid (?:plan decision|resource ids)/,
+			);
 		for (const workspaceId of [other.id, "missing-workspace"]) {
 			const calls = [
+				["subagent.decidePlan", { ...plan, workspaceId, decision: "here" }],
 				["session.resources", { ...scope, workspaceId }],
 				["session.resourceHistory", { ...scope, workspaceId, kind: "subagent" }],
 				["backgroundCommand.output", { ...scope, workspaceId, commandId: "missing" }],
@@ -3076,10 +3095,16 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 					"maxPerRequest",
 					"relations",
 					"modelInvocable",
+					"maxTurns",
+					"maxMinutes",
 				].includes(key),
 			),
 		).toBe(true);
 	}
+	expect(trusted.find((entry) => entry.name === "worker")).toMatchObject({
+		maxTurns: 80,
+		maxMinutes: 30,
+	});
 	expect(trusted.find((entry) => entry.name === "advisor")).toMatchObject({
 		relation: "fork",
 		access: "read-only",

@@ -111,15 +111,19 @@ function summary(sessionId: string, live = true): SessionSummary {
 }
 
 function hydrate(value: SessionSummary): void {
-	useAppStore
-		.getState()
-		.hydrateSession(
-			value,
-			{ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] },
-			false,
-			undefined,
-			{ activate: false },
-		);
+	useAppStore.getState().hydrateSession(
+		value,
+		{
+			turns: [],
+			toolResults: {},
+			toolResponses: {},
+			planDecisions: {},
+			turnIdByMessageIndex: [],
+		},
+		false,
+		undefined,
+		{ activate: false },
+	);
 }
 
 function commit(document: WorkspaceLayoutDocument): void {

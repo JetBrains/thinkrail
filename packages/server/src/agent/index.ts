@@ -162,6 +162,7 @@ export {
 } from "./skillAdmission";
 export { isProjectSkillPath, mayHoldProjectSkills, PROJECT_SKILL_ROOTS } from "./skillSources";
 export { listSubagentCatalog } from "./subagentCatalog";
+export { decidePlan, type PlanDecisionRequest, type PlanDelivery } from "./subagentPlans";
 export {
 	SET_TITLE_TOOL_NAME,
 	type SetTitleParams,

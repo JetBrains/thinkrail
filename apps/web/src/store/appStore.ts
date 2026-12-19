@@ -67,6 +67,7 @@ import {
 	isControlMessage,
 	isLineWidth,
 	isLocalePreference,
+	isPlanDecisionMessage,
 	isProjectsFolder,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
@@ -90,7 +91,9 @@ import {
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
+	type PlanDecisionDetails,
 	type PullRequestFilter,
+	planDecisionKey,
 	readToolResponseMessage,
 	type SubagentUserRunDetails,
 	sameModel,
@@ -663,6 +666,7 @@ export interface SessionRuntime {
 	turnIdByMessageIndex?: (string | null)[];
 	toolResults: Record<string, ToolResultState>;
 	toolResponses: Record<string, unknown>;
+	planDecisions: Record<string, PlanDecisionDetails>;
 	currentAssistantId: string | null;
 	attemptAssistantId: string | null;
 	isStreaming: boolean;
@@ -702,6 +706,7 @@ function newRuntime(
 		turns: [],
 		toolResults: {},
 		toolResponses: {},
+		planDecisions: {},
 		currentAssistantId: null,
 		attemptAssistantId: null,
 		isStreaming: false,
@@ -978,6 +983,21 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					timestamp: event.message.timestamp,
 				});
 				return turns === rt.turns ? rt : { ...rt, turns };
+			}
+			if (isPlanDecisionMessage(event.message)) {
+				const { details } = event.message;
+				return {
+					...withPlanDecision(rt, details),
+					turns: [
+						...rt.turns,
+						{
+							kind: "planDecision",
+							id: randomUuid(),
+							details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
 			}
 			if (isTodoReviewFixMessage(event.message)) {
 				return {
@@ -1733,6 +1753,7 @@ interface AppState {
 	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => void;
 	appendErrorTurn: (sessionId: string, text: string) => void;
 	addUserAgentRun: (sessionId: string, details: SubagentUserRunDetails) => void;
+	notePlanDecision: (sessionId: string, details: PlanDecisionDetails) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -2637,6 +2658,7 @@ function installedRuntime(
 		turns: hydrated.turns,
 		toolResults: hydrated.toolResults,
 		toolResponses: hydrated.toolResponses,
+		planDecisions: hydrated.planDecisions,
 		isStreaming: summary.isStreaming,
 		idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
 		hostState:
@@ -2766,6 +2788,13 @@ function renameChat(s: AppState, sessionId: string, title: string): Partial<AppS
 }
 
 type UserAgentRunTurn = Extract<ChatTurn, { kind: "userAgentRun" }>;
+
+function withPlanDecision(rt: SessionRuntime, details: PlanDecisionDetails): SessionRuntime {
+	const key = planDecisionKey(details.planPath, details.writtenAt);
+	return rt.planDecisions[key] === details
+		? rt
+		: { ...rt, planDecisions: { ...rt.planDecisions, [key]: details } };
+}
 
 function withUserAgentRun(turns: ChatTurn[], turn: UserAgentRunTurn): ChatTurn[] {
 	const at = turns.findIndex(
@@ -5118,6 +5147,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				turns,
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
+				planDecisions: { ...current.planDecisions, ...hydrated.planDecisions },
 				currentAssistantId: null,
 				attemptAssistantId: null,
 				isStreaming: summary.isStreaming,
@@ -5191,6 +5221,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				return turns === rt.turns ? rt : { ...rt, turns };
 			}),
 		),
+	notePlanDecision: (sessionId, details) =>
+		set((s) => withRuntime(s, sessionId, (rt) => withPlanDecision(rt, details))),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => {

@@ -56,6 +56,7 @@ import { FileChip } from "./FileChip";
 import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
+import { PlanDecisionTurn } from "./PlanCard";
 import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
@@ -161,7 +162,9 @@ function ChatTurnViewImpl({
 		case "subagentCompletion":
 			return <SubagentResult id={row.id} details={row.details} text={row.text} />;
 		case "userAgentRun":
-			return <UserAgentRunTurn details={row.details} />;
+			return <UserAgentRunTurn details={row.details} completion={row.completion} />;
+		case "planDecision":
+			return <PlanDecisionTurn details={row.details} />;
 		case "reviewFix":
 			return <ReviewFixCard id={row.id} details={row.details} />;
 		case "continuationRequest":

@@ -8,8 +8,10 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isWorktreeDirectory,
+	type PlanDecisionDetails,
 	RECENT_MODELS_LIMIT,
 	type ReviewFixDetails,
+	readSubagentPlan,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
@@ -63,6 +65,7 @@ import {
 	isCacheWarmingMode,
 	isCustomEndpointId,
 	isModelContextWindow,
+	isPlanDecisionMessage,
 	isSharedModelContextTarget,
 	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
@@ -83,6 +86,8 @@ import {
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	opensChatRound,
 	PI_PACKAGES_PROTOCOL_VERSION,
+	PLAN_DECISION_CUSTOM_TYPE,
+	PLAN_DECISION_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
@@ -94,6 +99,7 @@ import {
 	PROTOCOL_VERSION,
 	PROVIDER_WARNINGS_PROTOCOL_VERSION,
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
+	planDecisionKey,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
@@ -1123,4 +1129,56 @@ test("a user-started subagent is pinned to v152: start method, launch message an
 		modelInvocable: false,
 	};
 	expect([summary.startedBy, userOnly.modelInvocable]).toEqual(["user", false]);
+});
+
+test("plan decisions are pinned to v153: the decide method, the decision message and the plan in a completion", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(153);
+	expect(PLAN_DECISION_PROTOCOL_VERSION).toBe(153);
+	expect(WS_METHODS.subagentDecidePlan).toBe("subagent.decidePlan");
+	const params: WsMethodMap["subagent.decidePlan"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		childSessionId: "planner",
+		planPath: "/repo/.thinkrail/context/plans/planner.md",
+		decision: "worker",
+		model: "anthropic/claude-sonnet-4-5",
+	};
+	const details: PlanDecisionDetails = {
+		childSessionId: "planner",
+		planPath: params.planPath,
+		writtenAt: 1,
+		decision: "worker",
+		workerSessionId: "worker",
+	};
+	const codes: WsErrorCode[] = ["PLAN_DECIDED", "PLAN_NOT_FOUND"];
+	expect(codes).toHaveLength(2);
+	const message = {
+		role: "custom",
+		customType: PLAN_DECISION_CUSTOM_TYPE,
+		content: "Handed to a worker.",
+		display: true,
+		details,
+		timestamp: 2,
+	};
+	expect(isPlanDecisionMessage(message)).toBe(true);
+	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "isolated" } })).toBe(
+		false,
+	);
+	expect(opensChatRound(message)).toBe(false);
+	expect(opensChatRound({ ...message, details: { ...details, decision: "here" } })).toBe(true);
+	expect(readSubagentPlan({ plan: { path: params.planPath, writtenAt: 1 } })).toEqual({
+		path: params.planPath,
+		writtenAt: 1,
+	});
+	expect(readSubagentPlan({ plan: { path: params.planPath } })).toBeUndefined();
+	expect(readSubagentPlan({})).toBeUndefined();
+	expect(planDecisionKey("/p.md", 1)).not.toBe(planDecisionKey("/p.md", 2));
+	const worker: SubagentCatalogEntry = {
+		name: "worker",
+		description: "Implements.",
+		source: "builtin",
+		maxTurns: 80,
+		maxMinutes: 30,
+	};
+	expect([worker.maxTurns, worker.maxMinutes]).toEqual([80, 30]);
 });

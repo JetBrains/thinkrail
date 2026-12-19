@@ -10,6 +10,7 @@ import { useChatActions } from "./ChatActions";
 import { useFold } from "./foldState";
 import { Markdown } from "./Markdown";
 import { RunModelLabel } from "./ModelEffortLabel";
+import { PlanCard, planRunOf } from "./PlanCard";
 import { type ResultReceipt, ResultRow } from "./resources";
 import { completionReport, reportTeaser, usageCounters } from "./tools/subagent/runDetails";
 
@@ -86,6 +87,7 @@ export function SubagentResult({
 	const actions = useChatActions();
 	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
 	const report = completionReport(text);
+	const planRun = planRunOf(details);
 	const prefill = details.startedBy === "user" ? actions?.prefillComposer : undefined;
 	const role = details.roleName ?? t("tools.agent.fallbackRole");
 	return (
@@ -125,6 +127,11 @@ export function SubagentResult({
 					</div>
 				) : null}
 			</ResultRow>
+			{planRun ? (
+				<div className="pt-4 pl-24">
+					<PlanCard run={planRun} />
+				</div>
+			) : null}
 		</div>
 	);
 }

@@ -337,7 +337,8 @@ dependency. This keeps test process drivers outside both launchers and the serve
     ceiling, derived tool sets, the read-only bash guard, nesting with join-before-settle and the
     per-request budget ledger, the presets (relations, the `verify` level, model tiers with an
     other-vendor preference, per-request caps, thoroughness, the plan file and https clones) and the user's
-    own launches (`startForUser` / `/agent`: the same spawn path with no turn by the chat's model) — lives in
+    own launches (`startForUser` / `/agent`: the same spawn path with no turn by the chat's model, a plan
+    from one held for the user's decision) — lives in
     `pi-subagents` so vanilla pi enforces it too; the core owns only lineage and lifetime (depth and root on
     records, subtree stop and teardown). ThinkRail only supplies data: the ceiling and the tier models from
     its settings, the project's check commands, and the plan folder whose writes it credits to the chat. The same core supports independent resource owners with explicit execution

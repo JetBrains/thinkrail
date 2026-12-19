@@ -718,6 +718,46 @@ export interface SubagentCompletionDetails extends DelegationRunDetails {
 	delivery?: CompletionDelivery;
 	/** v152: the user started this run from the composer; absent = the chat's agent did. */
 	startedBy?: "user";
+	/** v153: the plan file the run wrote with `write_plan`. */
+	plan?: SubagentPlan;
+}
+
+/** v153: a plan file a subagent wrote; `writtenAt` is its modification time (ms) right after the write. */
+export interface SubagentPlan {
+	path: string;
+	writtenAt: number;
+}
+
+export function readSubagentPlan(details: unknown): SubagentPlan | undefined {
+	if (!details || typeof details !== "object" || !("plan" in details)) return undefined;
+	const plan = details.plan as Partial<SubagentPlan> | undefined;
+	return typeof plan?.path === "string" &&
+		plan.path !== "" &&
+		typeof plan.writtenAt === "number" &&
+		Number.isFinite(plan.writtenAt)
+		? { path: plan.path, writtenAt: plan.writtenAt }
+		: undefined;
+}
+
+export const PLAN_DECISIONS = ["here", "worker", "aside"] as const;
+
+/** v153: implement the plan in the chat, hand it to a worker subagent, or set it aside. */
+export type PlanDecision = (typeof PLAN_DECISIONS)[number];
+
+export function isPlanDecision(value: unknown): value is PlanDecision {
+	return PLAN_DECISIONS.some((decision) => decision === value);
+}
+
+/** v153: the user's one decision on a plan, recorded in the chat as a `plan-decision` message. */
+export interface PlanDecisionDetails {
+	childSessionId: string;
+	planPath: string;
+	writtenAt: number;
+	decision: PlanDecision;
+	/** `worker` only: the worker run started with the plan. */
+	workerSessionId?: string;
+	/** `worker` only: the model the user chose for it; absent = the worker's default. */
+	model?: string;
 }
 
 /** v152: what the chat records when the user starts a subagent from the composer. */
@@ -1803,6 +1843,9 @@ export interface SubagentCatalogEntry {
 	relations?: SubagentRelation[];
 	/** v152: false = only the user can start it (`@name`); absent = the chat's agent may too. */
 	modelInvocable?: boolean;
+	/** v153: the definition's turn and minute budget, before the ceiling lowers them. */
+	maxTurns?: number;
+	maxMinutes?: number;
 }
 
 export interface AppConfig extends ThemePreference {
