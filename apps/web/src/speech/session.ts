@@ -190,5 +190,3 @@ export function createDictationController(deps: DictationDeps) {
 		},
 	};
 }
-
-export type DictationController = ReturnType<typeof createDictationController>;

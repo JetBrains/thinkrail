@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fsChangedPaths, selectWorkspaceTick, useAppStore } from "../store";
-import { createLatestOperation, type LatestOperation } from "./latestOperation";
+import { createLatestOperation } from "./latestOperation";
 
 export function useLiveTabContent<T>(
 	tab: LiveTab,
@@ -62,7 +62,6 @@ export function useLiveTabContent<T>(
 	return { reload };
 }
 
-export type ReadSequencer = LatestOperation;
 export const createReadSequencer = createLatestOperation;
 
 interface LiveTab {
