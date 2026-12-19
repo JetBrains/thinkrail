@@ -10,6 +10,7 @@ import {
 	type SessionStateRecord,
 	type SessionSummary,
 	type SpecGraphNode,
+	STEP_DETAILS_PROTOCOL_VERSION,
 	type WireModel,
 	type Workspace,
 	type WorkspaceFsChangedPayload,
@@ -4676,6 +4677,37 @@ test("applyConfig installs the terminal's own font size, an older host's absence
 		terminalFontSize: 40,
 	} as unknown as AppConfig);
 	expect(useAppStore.getState().terminalFontSize).toBeNull();
+});
+
+test("applyConfig installs showStepDetails, an older host's absence as off", () => {
+	useAppStore.setState({ protocolVersion: STEP_DETAILS_PROTOCOL_VERSION });
+	const { showStepDetails: _absent, ...older } = { ...DEFAULT_CONFIG };
+	useAppStore.getState().applyConfig(older as AppConfig);
+	expect(useAppStore.getState().showStepDetails).toBe(false);
+
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, showStepDetails: true });
+	expect(useAppStore.getState().showStepDetails).toBe(true);
+});
+
+test("applyConfig and the welcome snapshot keep showStepDetails off below its protocol", () => {
+	useAppStore.getState().installWelcomeSnapshot(STEP_DETAILS_PROTOCOL_VERSION - 1, [], [], {
+		...DEFAULT_CONFIG,
+		showStepDetails: true,
+	});
+	expect(useAppStore.getState().showStepDetails).toBe(false);
+
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, showStepDetails: true });
+	expect(useAppStore.getState().showStepDetails).toBe(false);
+
+	useAppStore.getState().installWelcomeSnapshot(STEP_DETAILS_PROTOCOL_VERSION, [], [], {
+		...DEFAULT_CONFIG,
+		showStepDetails: true,
+	});
+	expect(useAppStore.getState().showStepDetails).toBe(true);
+
+	useAppStore.setState({ protocolVersion: STEP_DETAILS_PROTOCOL_VERSION - 1 });
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, showStepDetails: true });
+	expect(useAppStore.getState().showStepDetails).toBe(false);
 });
 
 test("applyConfig projects and validates the Windows terminal shell", () => {

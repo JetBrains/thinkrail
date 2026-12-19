@@ -1,7 +1,7 @@
 import { RiArrowRightSLine as ChevronRight } from "@remixicon/react";
 import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode } from "react";
-import { useFold } from "./foldState";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { useDetailFold, useFold } from "./foldState";
 import { packageFileLabels, type ReviewPackageItem } from "./reviewPackage";
 
 function keyPackageItems(items: ReviewPackageItem[]): { key: string; item: ReviewPackageItem }[] {
@@ -14,16 +14,49 @@ function keyPackageItems(items: ReviewPackageItem[]): { key: string; item: Revie
 	});
 }
 
-function PackageCommentRow({
-	foldId,
-	item,
-	fileLabel,
-}: {
+type PackageCommentRowProps = {
 	foldId: string;
 	item: ReviewPackageItem;
 	fileLabel: string | undefined;
-}) {
+};
+
+function PackageCommentRow({ foldId, item, fileLabel }: PackageCommentRowProps) {
 	const [expanded, toggle, toggleRef] = useFold(foldId);
+	return (
+		<PackageCommentRowView
+			item={item}
+			fileLabel={fileLabel}
+			expanded={expanded}
+			toggle={toggle}
+			toggleRef={toggleRef}
+		/>
+	);
+}
+
+function DetailPackageCommentRow({ foldId, item, fileLabel }: PackageCommentRowProps) {
+	const [expanded, toggle, toggleRef] = useDetailFold(foldId);
+	return (
+		<PackageCommentRowView
+			item={item}
+			fileLabel={fileLabel}
+			expanded={expanded}
+			toggle={toggle}
+			toggleRef={toggleRef}
+		/>
+	);
+}
+
+function PackageCommentRowView({
+	item,
+	fileLabel,
+	expanded,
+	toggle,
+	toggleRef,
+}: Omit<PackageCommentRowProps, "foldId"> & {
+	expanded: boolean;
+	toggle: (event?: ReactMouseEvent<HTMLElement>) => void;
+	toggleRef: (element: HTMLElement | null) => void;
+}) {
 	const detail = item.fragment ?? item.locator;
 	return (
 		<li data-testid="review-package-item" data-chat-fold-root data-expanded={expanded}>
@@ -74,16 +107,20 @@ function PackageCommentRow({
 export function ReviewPackageComments({
 	foldPrefix,
 	items,
+	detailFolds = false,
 }: {
 	foldPrefix: string;
 	items: ReviewPackageItem[];
+	/** Seed the rows from the step-details default (the agent's request_review findings). */
+	detailFolds?: boolean;
 }): ReactNode {
 	if (items.length === 0) return null;
 	const fileLabels = packageFileLabels(items);
+	const Row = detailFolds ? DetailPackageCommentRow : PackageCommentRow;
 	return (
 		<ul className="mt-4 flex flex-col">
 			{keyPackageItems(items).map(({ key, item }) => (
-				<PackageCommentRow
+				<Row
 					key={key}
 					foldId={`${foldPrefix}:${key}`}
 					item={item}
