@@ -19,9 +19,11 @@ import {
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
 	type SubagentCatalogEntry,
+	type SubagentQuestionSummary,
 	type SubagentResourceSummary,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+import { type SessionState, SUBAGENT_QUESTION_INTERACTION_PREFIX } from "./piProtocol";
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
@@ -127,6 +129,8 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
+	SUBAGENT_QUESTION_CUSTOM_TYPE,
+	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SUBAGENT_USER_RUN_CUSTOM_TYPE,
 	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
@@ -1224,4 +1228,64 @@ test("review loops are pinned to v154: the override method, loop findings and th
 		readSubagentReviewLoop({ reviewLoop: { id: "loop", round: 0, rounds: 3 } }),
 	).toBeUndefined();
 	expect(readSubagentReviewLoop({})).toBeUndefined();
+});
+
+test("subagent questions are pinned to v155: the needs-input arm, the respond method and the run's questions", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(155);
+	expect(SUBAGENT_QUESTIONS_PROTOCOL_VERSION).toBe(155);
+	expect(WS_METHODS.subagentRespond).toBe("subagent.respond");
+	expect(SUBAGENT_QUESTION_CUSTOM_TYPE).toBe("subagent-question");
+	const params: WsMethodMap["subagent.respond"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		questionId: "q_1",
+		response: "Postgres",
+		override: true,
+	};
+	const ack: WsMethodMap["subagent.respond"]["result"] = { ok: true };
+	expect([params.override, ack.ok]).toEqual([true, true]);
+	const code: WsErrorCode = "QUESTION_CLOSED";
+	expect(code).toBe("QUESTION_CLOSED");
+	const state: SessionState = {
+		execution: "idle",
+		runId: null,
+		needsInput: {
+			interactionId: `${SUBAGENT_QUESTION_INTERACTION_PREFIX}q_1`,
+			kind: "subagent-question",
+			childSessionId: "c",
+			questionId: "q_1",
+			path: ["worker", "scout"],
+			question: "Which database?",
+			options: ["Postgres", "SQLite"],
+			toolName: "ask_user_question",
+			args: { questions: [] },
+		},
+		completion: null,
+		completionUnread: false,
+		queuedCount: 0,
+		backgroundWork: true,
+	};
+	expect(state.needsInput?.interactionId.startsWith("subq:")).toBe(true);
+	const question: SubagentQuestionSummary = {
+		questionId: "q_1",
+		question: "Which database?",
+		options: ["Postgres", "SQLite"],
+		path: ["worker", "scout"],
+		route: "user",
+		state: "answered",
+		answeredBy: "user",
+		answer: "Postgres",
+		overridden: true,
+		askedAt: 1,
+		answeredAt: 2,
+	};
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "Pick a database",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		questions: [question],
+	};
+	expect(summary.questions?.[0]?.path.join(" › ")).toBe("worker › scout");
 });

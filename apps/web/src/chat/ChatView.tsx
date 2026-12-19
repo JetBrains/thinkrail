@@ -411,6 +411,7 @@ export default function ChatView({
 			? {
 					activeCount: resourcesActive,
 					working: resources.authoritative && resources.groups.activeCount > 0,
+					needsYou: resources.groups.needsYouCount > 0,
 					mcpAttention: resources.groups.mcpAttentionCount,
 					onOpen: openResources,
 					onOpenMcpSettings: openMcpSettings,
@@ -1008,6 +1009,7 @@ export default function ChatView({
 							? {
 									commands: resources.groups.commands.length,
 									subagents: resources.groups.subagents.length,
+									subagentsNeedYou: resources.groups.needsYouCount,
 									mcpAttention: resources.groups.mcpAttentionCount,
 									finishedAt: finishedAt(resources.groups),
 								}

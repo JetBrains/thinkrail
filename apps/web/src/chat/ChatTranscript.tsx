@@ -45,6 +45,7 @@ import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
 	dockedInteraction,
+	dockedSubagentQuestion,
 	InteractionStatesContext,
 	latestPendingInteraction,
 	type PendingInteraction,
@@ -61,6 +62,7 @@ import {
 	sessionRoundArtifacts,
 	stabilizeRows,
 } from "./rows";
+import { SubagentQuestionDock } from "./SubagentQuestionDock";
 import { ToolRendererBoundary } from "./ToolRendererBoundary";
 import { TranscriptItem, TranscriptProvider } from "./TranscriptItem";
 import { useToolInteraction } from "./toolInteraction";
@@ -705,6 +707,7 @@ const ChatTranscript = forwardRef<
 		[runtime.turns, runtime.toolResults, interactionStates, awaitingToolCallId, toolRegistry],
 	);
 	const dockedToolCallId = dockedCall?.toolCallId;
+	const subagentQuestion = dockedSubagentQuestion(runtime.hostState, dockedCall);
 	const interactionContext = useMemo(
 		() => ({
 			states: interactionStates,
@@ -957,6 +960,21 @@ const ChatTranscript = forwardRef<
 									<DockedTool
 										key={dockedCall.toolCallId}
 										call={dockedCall}
+										workspaceRoot={workspaceRoot}
+										onOpenFile={onOpenFile}
+									/>
+								</ResourceScopeProvider>,
+								dockTarget,
+							)
+						: null}
+					{dockTarget && subagentQuestion
+						? createPortal(
+								<ResourceScopeProvider value={resourceScope}>
+									<SubagentQuestionDock
+										key={subagentQuestion.interactionId}
+										workspaceId={workspaceId}
+										sessionId={sessionId}
+										question={subagentQuestion}
 										workspaceRoot={workspaceRoot}
 										onOpenFile={onOpenFile}
 									/>

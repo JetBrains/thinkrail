@@ -18,7 +18,16 @@ import {
 } from "./profile";
 
 const CEILING: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
-const WITHHELD = ["Agent", "get_subagent_result", "background_command", "write_plan", "clone_repo"];
+const WITHHELD = [
+	"Agent",
+	"get_subagent_result",
+	"answer_subagent",
+	"background_command",
+	"ask_parent",
+	"ask_user",
+	"write_plan",
+	"clone_repo",
+];
 
 function builtin(name: string): AgentDefinition {
 	const definition = BUILTIN_AGENTS.find((candidate) => candidate.name === name);
@@ -347,7 +356,11 @@ test("thoroughness halves or doubles the preset budget; the allowance still clam
 });
 
 test("read-only keeps only known read tools, failing closed on unknown and mutating ones", () => {
-	const readOnly = profile({ access: "read-only", spawn: { depth: 0, agents: "all" } });
+	const readOnly = profile({
+		access: "read-only",
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+	});
 	expect(deriveTools(readOnly, ["read"]).tools).toEqual(["read"]);
 	const listed = deriveTools(readOnly, [
 		"read",
@@ -373,18 +386,30 @@ test("read-only keeps only known read tools, failing closed on unknown and mutat
 });
 
 test("write_plan and clone_repo are granted at any access only to a definition that lists them", () => {
-	const readOnly = profile({ access: "read-only", spawn: { depth: 0, agents: "all" } });
+	const readOnly = profile({
+		access: "read-only",
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+	});
 	expect(deriveTools(readOnly, ["read", "write_plan"]).tools).toEqual(["read", "write_plan"]);
 	expect(deriveTools(readOnly, ["read", "clone_repo"]).excludeTools).not.toContain("clone_repo");
 	expect(deriveTools(readOnly, undefined).tools).not.toContain("write_plan");
 	expect(deriveTools(readOnly, undefined).excludeTools).toContain("write_plan");
-	const edit = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
+	const edit = profile({
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+	});
 	expect(deriveTools(edit, undefined).excludeTools).toEqual(WITHHELD);
 	expect(deriveTools(edit, ["read", "write_plan"]).tools).toContain("write_plan");
 });
 
 test("edit adds the editing tools; spawn and background tools follow the profile, never unconditionally", () => {
-	const quiet = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
+	const quiet = profile({
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+	});
 	expect(deriveTools(quiet, ["read", "grep"])).toEqual({
 		tools: ["read", "grep", "edit", "write", "bash"],
 		excludeTools: WITHHELD,
@@ -392,13 +417,35 @@ test("edit adds the editing tools; spawn and background tools follow the profile
 	expect(deriveTools(quiet, undefined)).toEqual({ excludeTools: WITHHELD });
 	const spawning = profile({ spawn: { depth: 1, agents: "all" }, backgroundCommands: false });
 	expect(deriveTools(spawning, ["read"])).toEqual({
-		tools: ["read", "edit", "write", "bash", "Agent", "get_subagent_result"],
-		excludeTools: ["background_command", "write_plan", "clone_repo"],
+		tools: [
+			"read",
+			"edit",
+			"write",
+			"bash",
+			"Agent",
+			"get_subagent_result",
+			"answer_subagent",
+			"ask_parent",
+		],
+		excludeTools: ["background_command", "ask_user", "write_plan", "clone_repo"],
 	});
 	expect(deriveTools(profile(), undefined)).toEqual({
-		excludeTools: ["write_plan", "clone_repo"],
+		excludeTools: ["ask_user", "write_plan", "clone_repo"],
 	});
 	expect(deriveTools(quiet, ["read", "Agent"], { keepBase: true }).tools).toEqual(["read"]);
+});
+
+test("a child asks through exactly the tool its ask names; ask none gets neither", () => {
+	const read = (ask: CapabilityProfile["ask"]) =>
+		deriveTools(profile({ access: "read-only", ask, spawn: { depth: 0, agents: "all" } }), [
+			"read",
+		]);
+	expect(read("parent").tools).toEqual(["read", "ask_parent"]);
+	expect(read("parent").excludeTools).toContain("ask_user");
+	expect(read("user").tools).toEqual(["read", "ask_user"]);
+	expect(read("user").excludeTools).toContain("ask_parent");
+	expect(read("none").tools).toEqual(["read"]);
+	expect(read("none").excludeTools).toEqual(expect.arrayContaining(["ask_parent", "ask_user"]));
 });
 
 test("the opaque child record is validated before it is trusted", () => {

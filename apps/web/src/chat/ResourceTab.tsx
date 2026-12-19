@@ -24,6 +24,7 @@ import {
 	resultOpenerFor,
 	showChatTab,
 } from "./resourceTabs";
+import { SubagentQuestionStrip } from "./SubagentQuestionStrip";
 import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import "./tools/register";
@@ -219,6 +220,13 @@ export default function ResourceTabBody({
 				tabIndex={-1}
 				className="flex min-h-0 flex-1 flex-col gap-8 p-12 focus-visible:focus-ring-inset"
 			>
+				{subject?.kind === "subagent" && subject.summary.questions ? (
+					<SubagentQuestionStrip
+						workspaceId={workspaceId}
+						sessionId={tab.sessionId}
+						questions={subject.summary.questions}
+					/>
+				) : null}
 				{body}
 			</div>
 		</section>

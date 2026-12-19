@@ -20,6 +20,7 @@ import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-c
 import { resourceRecordId, type SessionResources, type SessionState } from "@thinkrail/contracts";
 import type { BackgroundCommandSnapshot, BackgroundCommands } from "pi-background-commands";
 import type { ChildHandle } from "pi-delegation";
+import { questionBookFor } from "pi-subagents";
 import { interactiveTools } from "../extensions";
 import {
 	archivedCommandOutput,
@@ -600,6 +601,49 @@ test("a user stop that settles during teardown stays stopped; teardown's own cut
 	});
 	expect(archived.get(stoppedByUser.sessionId)?.interrupted).toBeUndefined();
 	expect(archived.get(cut.sessionId)).toMatchObject({ status: "aborted", interrupted: true });
+});
+
+test("a run's questions ride its summary, and teardown archives an open one as interrupted", async () => {
+	const p = await parent();
+	const service = delegationServiceFor(p.workspaceId);
+	const gate = deferred();
+	faux.setResponses([
+		async () => {
+			await gate.promise;
+			return fauxAssistantMessage("CHILD_DONE");
+		},
+	]);
+	const child = await service.createChild({
+		parent: p.sessionId,
+		visibility: "hidden",
+		info: { createdBy: "test", roleName: "worker" },
+		session: {},
+	});
+	const run = child.runQueued("Ask the user.");
+	await waitFor(async () => child.snapshot?.status === "running");
+	const waiting = new AbortController();
+	void questionBookFor(service)
+		.ask(child.sessionId, { question: "Which database?" }, "user", waiting.signal)
+		.catch(() => {});
+	const live = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+	expect(live.subagents[0]?.questions).toMatchObject([
+		{ question: "Which database?", route: "user", state: "open", path: ["worker"] },
+	]);
+	expect(getSessionState(p.sessionId).needsInput).toMatchObject({
+		kind: "subagent-question",
+		childSessionId: child.sessionId,
+	});
+	const removing = removeSession(p.sessionId);
+	gate.resolve();
+	await Promise.allSettled([removing, run]);
+	waiting.abort();
+	const archived = finishedResources(p, "subagent", new Set()).find(
+		(record) => resourceRecordId(record) === child.sessionId,
+	);
+	expect(archived?.summary).toMatchObject({
+		interrupted: true,
+		questions: [{ question: "Which database?", state: "interrupted" }],
+	});
 });
 
 test("a foreground child the parent's own Stop cancelled stays stopped when teardown lands before it settles", async () => {

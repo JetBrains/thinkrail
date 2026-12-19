@@ -59,9 +59,10 @@ choice was settled: the decision log below.
   explicitly dispose the owner because Pi's `AgentSession.dispose()` emits no extension shutdown event.
   The foreground error-details stash remains runner-local.
 - `subagentsChildAttachment(options)` — `(ctx: ChildAttachmentContext) => ChildAttachment | undefined` for
-  [[module-pi-delegation]]'s `attachChild`: a child whose frozen profile has `spawn.depth > 0` gets a retained
-  owner bound as its `node`, delivering only while that child's run is live, disposed on `close`. The pure-pi
-  fallback service binds it too.
+  [[module-pi-delegation]]'s `attachChild`: a child whose frozen profile has `spawn.depth > 0` or an `ask`
+  other than `none` gets a retained owner bound as its `node` (its spawn tools, its question tool, the holder
+  of its children's questions), delivering only while that child's run is live, disposed on `close`. The
+  pure-pi fallback service binds it too.
 - `isEnabled` controls tool availability and launch, independently of completion delivery. It defaults
   to enabled, removes both tools from the active set at `session_start` when false and is rechecked before
   child assembly and after asynchronous setup, immediately before `runQueued`. A late disable disposes
@@ -99,6 +100,12 @@ choice was settled: the decision log below.
 - Child tools for the embedder's child base set (Plan file and Clone below): `createPlanTool({ planDir,
   onWritten? })` with the `SubagentPlan` / `PlanWrite` / `PlanToolOptions` types, and `createCloneRepoTool(options?)` with
   its pure URL check `cloneRepoUrlViolation(url)` and `CloneRepoToolOptions`.
+- Questions (Questions below): `questionBookFor(service)` → `QuestionBook` (`ask`, `answer`, `respond`,
+  `forwardFrom`, `attachHolder`, `setUserChannel`, `get`, `questionsOf`, `awaitingUser`, `inSubtree`,
+  `watchWaiting`, `subscribe`), `SubagentQuestion`, `SubagentQuestionDetails`, `UserChannel`, `UserReply`,
+  `QuestionAsk` / `QuestionRoute` / `QuestionState` / `QuestionAnswerer`, `SubagentQuestionError` (`code`:
+  `closed` | `unknown`), `SUBAGENT_QUESTION_MESSAGE` (`subagent-question`), `NO_ANSWER_TEXT`,
+  `MAX_QUESTION_OPTIONS`, and from Capabilities `ASK_TOOLS` and `ANSWER_SUBAGENT_TOOL`.
 - Model tiers: `modelVendor(model)`, `pickTierModel(request, available)` and the `ModelTier` /
   `ModelVendorPreference` / `TierRequest` / `TierChoice` / `TierCandidate` types.
 
@@ -108,6 +115,8 @@ choice was settled: the decision log below.
 | --- | --- |
 | `Agent({ subagent_type?, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes?, thoroughness?, resume?, tree_budget_turns? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; `thoroughness` under Presets; a call with none of them behaves as before, its preset clamped to the allowance. `subagent_type` is required unless `resume` sends one of the caller's own children back (Nesting below); `tree_budget_turns` raises the request's budget. The schema is the same at every depth, so it stays cache-stable. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → the definition's tier (Model tiers) → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `write_plan({ content })`, `clone_repo({ url })` | Child-only tools a definition opts into by listing them (Plan file and Clone under Presets). |
+| `ask_parent` / `ask_user({ question, options?, context?, approval? })` | The one question tool of a child whose `ask` is `parent` / `user` (none for `ask: none`); at most 4 options. Fixed text and schema, registered once per child, so it is cache-stable. Waits inside the call for the answer (Questions below). |
+| `answer_subagent({ question_id, answer? \| forward? \| decline? })` | A parent's reply to a question it holds; exactly one of the three. Granted with the spawn tools (`spawn.depth > 0`) and registered by every owner. Lineage-checked: only the holder answers. |
 | `/agent <name> <task>` (command) | The pure-pi door to a user run (User runs below): starts the named agent detached and notifies its id or the refusal. Registered by a top-level owner only. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
@@ -262,7 +271,7 @@ to the core's curated-set opt-in (core decision #25) — which extensions that s
 ## Capabilities
 
 Each spawn composes a `CapabilityProfile` (`profile.ts`) — `relation` (`worker` | `fork`), `access`
-(`read-only` < `verify` < `edit`), `ask` (`none` < `parent` < `user`, stored only until children can ask),
+(`read-only` < `verify` < `edit`), `ask` (`none` < `parent` < `user`; Questions below),
 `spawn` (`depth` = levels it may start below itself, `agents` = names or `all`), `backgroundCommands`
 and `budget` (`turns`, `minutes`); model and thinking stay with The mapping. Authority never grows down
 the tree: the **allowance** for a spawn is the spawner's own profile intersected with the live user
@@ -278,7 +287,8 @@ opaque `ChildInfo.profile`, which the core stores and never reads.
   any child exists; silently clamping a call would let the model believe it holds access it lacks. The
   preset's own defaults were not asked for, so they are lowered silently. A call may grant more than the
   preset, up to the allowance. The reserved `relation: "peer"` and `access: "isolated"` are in the
-  schema and refused as not available in this version; `ask` is not a call parameter yet.
+  schema and refused as not available in this version; `ask` is not a call parameter, so a child asks as its
+  preset allows within the allowance.
 - **Tools derive from the profile** (`deriveTools`), failing closed. `read-only` and `verify` keep only
   the definition's tools that are in `READ_ONLY_TOOLS` (read, grep, find, ls, the spec read tools, the web
   read tools) or the embedder's `readOnlyTools`, plus `bash` when the read-only bash guard is bound;
@@ -286,7 +296,8 @@ opaque `ChildInfo.profile`, which the core stores and never reads.
   tool list gets exactly that allowlist. `edit` adds read, edit, write and bash to a listed set, or
   keeps pi's defaults when none is listed. `Agent` + `get_subagent_result` are added only when
   `spawn.depth > 0`, `background_command` only for an `edit` profile with background commands, and
-  `write_plan` / `clone_repo` at any access only when the definition lists them; whatever is not granted
+  `write_plan` / `clone_repo` at any access only when the definition lists them, `answer_subagent` with the
+  spawn tools, and `ask_parent` or `ask_user` by `ask`; whatever is not granted
   goes to `excludeTools`. A read-only or verify profile never has background commands (they would run
   unguarded shell).
 - **`verify`** is read-only plus the project's check commands: its bash guard also allows a segment that
@@ -403,8 +414,9 @@ parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-
 
 - **Join before settle.** A child's background subagents must not outlive its run. At
   `agent_before_settle` the child's owner, while any of its background runs is live, awaits the first to
-  settle (or the run signal from the attachment — Pi's `ctx.signal` is unset there), delivers it, and
-  returns `continue` for a waking result; a non-waking one (user-stopped) keeps it waiting for the rest.
+  settle, or a question from its subtree to arrive (or the run signal from the attachment — Pi's
+  `ctx.signal` is unset there), delivers it, and returns `continue` for a waking result or question; a
+  non-waking one (user-stopped) keeps it waiting for the rest.
   Pi awaits an async boundary handler, and a cancellation while waiting returns at once (verified on the
   faux provider: the subtree is stopped with the same reason and the child settles `aborted`). The
   top-level chat never joins: its results wake it as before. A child's owner delivers only while its run
@@ -460,6 +472,54 @@ design A).
   it until they tell you to.` (a pull of such a run says the same). A plan the chat's model asked for follows
   Result delivery unchanged: the model may act on it, and the embedder still offers the user the choice
   (user-settled 2026-12, design B1).
+
+## Questions
+
+A child whose `ask` allows it stops to ask instead of guessing (sub-step 4, user-settled 2026-12-18 with the
+design's defaults). The portable **question book** (`questions.ts`, one per service through
+`questionBookFor(service)`, built like `ledgerBookFor`) holds every question; transcripts stay the durable
+record and the book is in-memory (the latest 512 closed questions are kept, open ones never dropped).
+
+- **Asking.** `ask_parent` routes to the child's parent, `ask_user` to the user. The child waits inside the
+  call on the tool signal: no turns are used, the child keeps its concurrency slot (answering needs none, so
+  this cannot deadlock), and the time limit stands still while it waits (`armTimeLimit`'s pause watch, fed
+  by `watchWaiting`). The result text is the answer (`Your parent answered: …`, `The user answered: …`), a
+  decline with the instruction to state assumptions, or `NO_ANSWER_TEXT` when no route reaches anyone. The
+  child's bridge names its tool; with `ask: none` it keeps the "never ask; note assumptions" bridge. The
+  question's `path` is the asker's lineage below the chat (role names, outermost first, `worker › scout`),
+  so a label reads the same however the question travelled.
+- **Delivery.** Every owner attaches itself to the book as the **holder** for its session. A held question
+  joins the held-item path of results: a `subagent-question` message at the parent's next step (always
+  waking; `details` is `SubagentQuestionDetails` with `delivery`), an idle parent woken, and a node joining
+  at `agent_before_settle` released by the arrival and continuing. An owner that cannot take a question
+  (closed) passes it on as below.
+- **Foreground yield.** A foreground run rides a per-run `AbortController` linked to the tool signal. When
+  a question from its subtree reaches its parent, the `Agent` call returns at once with the question
+  (`stopped to ask you a question…`), the link is cut and the run continues as a background run whose
+  report is delivered under Result delivery, so a later parent Stop does not kill it. A user-routed
+  question does not yield: the parent's turn waits like any tool call.
+- **Replies.** `answer` reaches the child at once; `decline` lets it continue on assumptions; `forward`
+  follows the holder's own `ask` — the top-level chat forwards to the user, a subagent with `parent` one
+  level up (the next holder), `user` to the user, and `none` is refused. An **approval** question
+  (`approval: true`) cannot be answered by a parent, only forwarded or declined, so a parent never approves
+  on the user's behalf.
+- **Escalation.** At `agent_settled` a holder forwards every question it saw but did not answer; a stopped
+  holder, a node whose run ended and a disposed owner forward every question they hold. A forward with no
+  route resolves `NO_ANSWER_TEXT`.
+- **The user.** The embedder supplies a `UserChannel` (`setUserChannel`); `ask(question)` returning true
+  means the user now has it (`awaitingUser(root)` lists those, oldest first). Without one, or when it
+  declines, the top-level owner asks through its session's `ctx.ui` (`select` over the options, else
+  `input`) — pure pi's dialogs, ThinkRail's extension prompt — and with no UI there is no route.
+  `respond(id, reply, { override? })` is the user's answer: it wins over a parent that has not answered yet;
+  with `override` it replaces a parent's answer — a running child is steered (`The user overrides your
+  parent's answer…`), a finished one's answering parent gets a waking `subagent-question` message
+  (`details.kind: "override"`) suggesting a resume. Anything else on a closed question throws
+  `SubagentQuestionError("closed")`.
+- **User runs.** A user-started node whose preset asks its parent asks the user (`ask: user` in its frozen
+  profile, when the allowance allows it), since the chat never asked for it.
+- **Stop, budget, restart.** Stopping the child (the user, the ledger's 125 % stop, a subtree stop) aborts
+  the wait and marks the question `cancelled`. Nothing survives a host restart; the embedder archives the
+  question with its run.
 
 ## Review loops
 
@@ -534,6 +594,15 @@ while the chat streams with no chat turn, clamped to the ceiling, an own ledger 
 agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
 without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
 and `/agent` in pure pi), the time limit under fake timers (`timeLimit.test.ts`),
+questions through public Pi sessions on the faux provider (`questions.test.ts`: a background child's
+question waking its idle parent and the answer reaching it at once, a foreground child's `Agent` call
+yielding while the child finishes in the background, a parent Stop after a yield keeping the child and
+forwarding its question to the user, an approval question refused to the parent and granted by the user, an
+unanswered question forwarded at settle and `NO_ANSWER_TEXT` with no route, an override steering a running
+child and waking the parent of a finished one, a user or budget stop cancelling the question, a grandchild's
+question reaching its joining parent and climbing with its path, the cache-stable question tool granted only
+by `ask`, a user run asking the user, the wait reported to the time limit; the clock's pause is pinned under
+fake timers in `timeLimit.test.ts`),
 nesting through public Pi sessions on the faux provider (`nesting.test.ts`: join before settle and a
 cancellation while joining, the ledger's wrap-up steer, chat notice and 125 % stop, the budget raise capped
 at its maximum, resuming only one's own child, refusals naming their source, no spawn tools at the depth
@@ -659,3 +728,13 @@ commit/CI gate.
     JSON. Rejected: parsing findings in this package (the contract is ThinkRail's `PlanReviewResult`),
     counting rounds per request only (a chat resuming a user's `@reviewer` would restart the count) and a
     host-side counter (the refusal must happen in the spawn path, before a child exists).
+16. **Children ask instead of guessing** (2026-12-18, user-settled; sub-step 4 with the design's defaults).
+    One question tool chosen by `ask`, answers through `answer_subagent`, delivery on the held-item path of
+    results, forwarding by each holder's own `ask`, the user reached through the embedder's channel or the
+    session's dialogs; a parent's answer reaches the child at once, a user override steers a running child
+    or tells the parent of a finished one, a foreground child that asks yields its call and continues in the
+    background, an unanswered question is forwarded when its holder settles or stops, a question to the user
+    has no timeout, and a waiting child keeps its slot. Rejected: giving children `ask_user_question` (an
+    extension dependency, a questionnaire a parent cannot fill in, and a hidden child hanging on it), steering
+    the question into the parent or polling a mailbox (the held-item path already delivers exactly once), and
+    a question card only in an embedder's resource view (no attention, no notification).

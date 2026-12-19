@@ -5,6 +5,7 @@ import type { ChatHeaderItem } from "./ChatHeader";
 export interface HeaderResources {
 	activeCount: number | null;
 	working: boolean;
+	needsYou?: boolean;
 	mcpAttention: number;
 	onOpen: () => void;
 	onOpenMcpSettings: () => void;
@@ -29,13 +30,17 @@ export function chatHeaderItems(
 			ariaLabel:
 				activeCount === null
 					? t("resources.button.ariaUnavailable")
-					: t("resources.button.ariaActive", { count: activeCount }),
+					: resources.needsYou
+						? t("resources.button.ariaNeedsYou", { count: activeCount })
+						: t("resources.button.ariaActive", { count: activeCount }),
 			icon: RiStackLine,
 			iconClassName: resources.working ? "motion-safe:animate-working" : undefined,
 			detail: activeCount === null ? "—" : String(activeCount),
+			...(resources.needsYou ? { attention: true } : {}),
 			data: {
 				"data-active-count": activeCount === null ? "unknown" : String(activeCount),
 				...(resources.working ? { "data-live": "true" } : {}),
+				...(resources.needsYou ? { "data-needs-you": "true" } : {}),
 			},
 			onSelect: resources.onOpen,
 		});

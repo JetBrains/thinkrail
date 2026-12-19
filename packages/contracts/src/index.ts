@@ -92,6 +92,7 @@ export {
 	normalizeFontSettings,
 	normalizeThemePreference,
 	OTHER_AGENT_SKILL_GROUPS,
+	openSubagentQuestion,
 	PLAN_DECISIONS,
 	PLAN_REVIEW_VERDICTS,
 	PROJECTS_FOLDER_MAX_LENGTH,
@@ -183,6 +184,7 @@ export {
 	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
+	SUBAGENT_QUESTION_INTERACTION_PREFIX,
 	sameModel,
 } from "./piProtocol";
 export type { QuitConfirmationDependencies } from "./quitConfirmation";

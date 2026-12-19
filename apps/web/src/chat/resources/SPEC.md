@@ -61,9 +61,13 @@ Every surface renders a resource as one line: name (command display name or suba
 (the command text or the task, truncated and muted) · state · elapsed. A row's visual state collapses the
 wire statuses into one in-flight presentation and four settled ones:
 
-- *running* commands and *running* subagents → **Working** (breathing primary dot); *queued* →
-  **Queued**; *stopping* → **Stopping…** — all live, all sorted before settled rows, **oldest start
-  first regardless of live state**, so a row never jumps when it starts or begins stopping;
+- *running* commands and *running* subagents → **Working** (breathing primary dot); a *running* subagent
+  whose open question waits for the user (`openSubagentQuestion`, route `user`) → **Needs you** (a question
+  glyph in the warning colour, sub-step 4); *queued* → **Queued**; *stopping* → **Stopping…** — all live,
+  all sorted before settled rows, **oldest start first regardless of live state**, so a row never jumps
+  when it starts, asks or begins stopping. A running subagent's activity is its open question instead of its
+  task: "Asks you: …" for the user's, "Asking parent: …" while it waits for its parent (the row stays
+  **Working**);
 - *completed* with exit 0 / *completed* subagents → **Done**; nonzero exit, *error* → **Failed**;
   *stopped* / *aborted* → **Stopped** (a user stop is not a failure); any run flagged `interrupted` →
   **Interrupted** (power glyph), whatever status it carries — the host or the chat's teardown cut it off,
@@ -77,7 +81,7 @@ and times line up down the whole list at every depth; the name
 is capped (about 45% of a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
 robot; the plug heads the card's MCP column and the roster's MCP bar). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
-elapsed time in primary) or needs attention (an MCP warning); everything else is subtle grey, with no
+elapsed time in primary) or needs attention (an MCP warning, a subagent's question for the user); everything else is subtle grey, with no
 success green and no error red. No state word shows: it is in the row's accessible name
 (`name: activity, state[, elapsed]`) and `data-state`. Exit codes are plain subtle text, shown only when
 nonzero. Stop takes the elapsed time's cell on hover, focus and hint mode for live rows (a settled row has
@@ -104,9 +108,10 @@ chevron of a node with children. The chevron toggles without selecting or openin
 like Stop; `tabIndex=-1`, since the keys cover the keyboard); a node is open while its subtree runs and
 collapsed once it settles, and a manual choice is the parent's per-node `SectionChoice` (`NodeChoices`, `nodes` /
 `onNodeChange`), pruned like a section choice (`pruneNodeChoices` over `rosterNodeDefaults`). A collapsed
-node keeps its own state icon and adds a **`+N` pill** — the descendant rows it hides, with the worst settled
-one among them as a grey glyph (failed > interrupted > stopped), also in the item's accessible name
-(`…, 2 more inside (worst: Failed)`); a collapsed ancestor, like a collapsed section, still shows its
+node keeps its own state icon and adds a **`+N` pill** — the descendant rows it hides, with the worst one
+among them as its glyph (needs you > failed > live > interrupted > stopped; all done shows none), also in the
+item's accessible name (`…, 2 more inside (worst: Failed)`); sub-step 4 put **needs you** first and live
+before the settled interruptions, so a collapsed branch never hides a question for the user; a collapsed ancestor, like a collapsed section, still shows its
 selected and just-left descendants (at their own level, outside its count). A row's **Stop stops its
 subtree** and says so when the subtree runs more work: `Stop worker and its 2 subagents`, `… and its 1
 command`, `Stop worker, 2 subagents and 1 command`. The chat's own commands are the Commands section; a
@@ -398,7 +403,7 @@ and `depth` and a subagent's command `ownerSessionId` ([[module-contracts]] Chat
 *Delegation tree* nests; Stop, output and the transcript work on any row. A summary says `detached` for a
 background run (the child's `info`, never guessed from queued/running). This version has no
 workspace/global scope, restart/steer actions,
-artifacts, needs-you state (children cannot ask yet), or arbitrary shell-process discovery. Ordinary
+artifacts, or arbitrary shell-process discovery. Ordinary
 workspace terminal tabs do not appear.
 
 ## Verification obligations
@@ -430,7 +435,9 @@ row-specific stop failures and stop-all confirmation, the subagent
 detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action;
 the delegation tree — nesting, orphans at level 1, sibling order, tree/group/treeitem roles with levels and
 sets, the twisty column only while nested, the chevron toggling without selecting, `→`/`←`/`Home`/`End`, a
-node choice pruned on its default's change, the `+N` pill and its worst settled descendant, pinned rows
+node choice pruned on its default's change, the `+N` pill and its worst hidden descendant (needs you >
+failed > live > interrupted > stopped), the needs-you row (warning question glyph, live order, the question
+as activity, "Asking parent" for a parent's question), pinned rows
 under a collapsed ancestor, the subtree Stop label, child commands only under their owner, folds holding
 whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while

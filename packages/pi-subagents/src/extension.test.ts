@@ -2101,7 +2101,7 @@ test("the description keeps a cache-stable prefix and ends with the live allowan
 			"relation: auto (fork from a top-level chat, worker below); access: read-only; spawns: 1 level (scout); background commands: off",
 		);
 		expect(first).toContain(
-			"access: edit; spawns: 1 level (scout, researcher, advisor); background commands: on; tools: pi defaults: read, bash, edit, write",
+			"access: edit; spawns: 1 level (scout, researcher, advisor); background commands: on; may ask you; tools: pi defaults: read, bash, edit, write",
 		);
 		expect(first).toContain(
 			"[model: strongest tier, another vendor unless set; thinking: high (overrides suffix); relation: worker only; access: verify;",

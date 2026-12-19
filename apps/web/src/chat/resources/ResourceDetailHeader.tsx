@@ -205,7 +205,7 @@ function WorkDetailHeader({
 							resource.kind === "command" && "tr-code-text-small",
 						)}
 					>
-						{resourceActivity(resource)}
+						{resourceActivity(t, resource)}
 					</dd>
 				</div>
 				{state === "interrupted" ? (

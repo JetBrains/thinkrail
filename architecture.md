@@ -338,11 +338,14 @@ dependency. This keeps test process drivers outside both launchers and the serve
     per-request budget ledger, the presets (relations, the `verify` level, model tiers with an
     other-vendor preference, per-request caps, thoroughness, the plan file and https clones) and the user's
     own launches (`startForUser` / `/agent`: the same spawn path with no turn by the chat's model, a plan
-    from one held for the user's decision) and the review loop's rounds — lives in
+    from one held for the user's decision), the review loop's rounds and children's questions (one question
+    tool by `ask`, delivery on the results' held-item path, forwarding by each holder's own `ask`, a foreground
+    call yielding to the parent) — lives in
     `pi-subagents` so vanilla pi enforces it too; the core owns only lineage and lifetime (depth and root on
     records, subtree stop and teardown). ThinkRail only supplies data: the ceiling and the tier models from
     its settings, the project's check commands, the plan folder whose writes it credits to the chat, and a
-    findings contract that files a reviewer's findings into its Review panel. The same core supports independent resource owners with explicit execution
+    findings contract that files a reviewer's findings into its Review panel, and a user channel that docks a
+    child's question in its root chat. The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].

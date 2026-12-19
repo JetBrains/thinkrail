@@ -86,6 +86,7 @@ import {
 	renameSession,
 	replyMcpProbe,
 	resolveExtUi,
+	respondToSubagentQuestion,
 	respondToTool,
 	type StageInput,
 	saveCustomEndpoint,
@@ -396,6 +397,7 @@ import { overrideReviewFinding } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
+import { stateForProtocol } from "./sessionStateWire";
 import {
 	checkSettledRemoval,
 	findWorkspaceReviewOutcome,
@@ -833,6 +835,23 @@ function userSubagentParams(params: unknown): WsParams<"subagent.start"> {
 	if (typeof agent !== "string" || agent.trim() === "" || typeof task !== "string")
 		throw new Error("Invalid subagent request");
 	return { workspaceId, sessionId, agent, task };
+}
+
+const QUESTION_ID = /^q_[0-9a-f-]{36}$/;
+
+function subagentRespondParams(params: unknown): WsParams<"subagent.respond"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid answer");
+	const { questionId, response, override, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (
+		typeof questionId !== "string" ||
+		!QUESTION_ID.test(questionId) ||
+		response === undefined ||
+		(override !== undefined && override !== true)
+	)
+		throw new Error("Invalid answer");
+	return { workspaceId, sessionId, questionId, response, ...(override ? { override } : {}) };
 }
 
 const RESERVED_PLAN_DECISIONS = new Set(["isolated", "best-of"]);
@@ -1716,7 +1735,10 @@ const handlers: WsHandlers = {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
 		const summaries = await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath);
-		return summaries.map((summary) => {
+		return summaries.map((listed) => {
+			const summary = listed.state
+				? stateForProtocol({ ...listed, state: listed.state }, ctx.protocolVersion)
+				: listed;
 			try {
 				return {
 					...summary,
@@ -1728,7 +1750,9 @@ const handlers: WsHandlers = {
 		});
 	},
 	"session.stateList": async (_params, ctx) => {
-		const records = await sharedSessionStateList();
+		const records = (await sharedSessionStateList()).map((record) =>
+			stateForProtocol(record, ctx.protocolVersion),
+		);
 		return seesChats(ctx.protocolVersion)
 			? records
 			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));
@@ -1822,6 +1846,11 @@ const handlers: WsHandlers = {
 	"subagent.start": (params) => {
 		const { workspaceId, sessionId, agent, task } = userSubagentParams(params);
 		return startUserSubagent(workspaceId, sessionId, { agent, task }, resourceCwd(workspaceId));
+	},
+	"subagent.respond": async (params) => {
+		const { workspaceId, sessionId, ...request } = subagentRespondParams(params);
+		await respondToSubagentQuestion(workspaceId, sessionId, resourceCwd(workspaceId), request);
+		return { ok: true } as const;
 	},
 	"subagent.decidePlan": (params) => {
 		const { workspaceId, sessionId, ...request } = planDecisionParams(params);
@@ -2209,6 +2238,7 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"subagent.stopAll",
 	"subagent.start",
 	"subagent.decidePlan",
+	"subagent.respond",
 	"terminal.reserve",
 	"terminal.attach",
 ]);

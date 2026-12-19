@@ -227,6 +227,31 @@ test("the child prompt is stable-first: body, then bridge, then env", () => {
 	expect(prompt).toContain("Working directory: /tmp/somewhere");
 });
 
+test("the bridge follows ask: none states assumptions, parent and user name their tool", () => {
+	const none = buildChildSystemPrompt(definition(), "/tmp/x");
+	expect(none).toContain("Nobody answers questions");
+	expect(none).not.toContain("ask_parent");
+	const parent = buildChildSystemPrompt(definition(), "/tmp/x", false, [], undefined, "parent");
+	expect(parent).toContain("ask with ask_parent and wait for the answer");
+	expect(parent).not.toContain("Nobody answers questions");
+	const user = buildChildSystemPrompt(definition(), "/tmp/x", false, [], undefined, "user");
+	expect(user).toContain("ask with ask_user");
+	const mapped = toSpawnMapping(definition({ tools: ["read"] }), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		profile: {
+			relation: "worker",
+			access: "read-only",
+			ask: "parent",
+			spawn: { depth: 0, agents: "all" },
+			backgroundCommands: false,
+			budget: {},
+		},
+	});
+	expect(mapped.session.systemPrompt).toContain("ask_parent");
+	expect(mapped.session.tools).toEqual(["read", "ask_parent"]);
+});
+
 test("the env block reads the branch from .git/HEAD — plain repo, subdirectory, worktree, detached", () => {
 	const root = mkdtempSync(join(tmpdir(), "pi-subagents-git-"));
 	try {
@@ -275,7 +300,10 @@ test("a legacy definition keeps its tools exactly and withholds spawn and backgr
 	expect(mapping.session.excludeTools).toEqual([
 		"Agent",
 		"get_subagent_result",
+		"answer_subagent",
 		"background_command",
+		"ask_parent",
+		"ask_user",
 		"write_plan",
 		"clone_repo",
 	]);
@@ -315,9 +343,15 @@ test("explicit access derives the tool set; spawn and background tools follow th
 		"bash",
 		"Agent",
 		"get_subagent_result",
+		"answer_subagent",
 		"background_command",
 	]);
-	expect(spawning.session.excludeTools).toEqual(["write_plan", "clone_repo"]);
+	expect(spawning.session.excludeTools).toEqual([
+		"ask_parent",
+		"ask_user",
+		"write_plan",
+		"clone_repo",
+	]);
 	expect(spawning.maxTurns).toBe(3);
 });
 
@@ -330,7 +364,10 @@ test("a definition's own spawn and background defaults are clamped when no profi
 	expect(worker.session.excludeTools).toEqual([
 		"Agent",
 		"get_subagent_result",
+		"answer_subagent",
 		"background_command",
+		"ask_parent",
+		"ask_user",
 		"write_plan",
 		"clone_repo",
 	]);
@@ -625,7 +662,10 @@ test("an unpinned definition inherits the parent: no model/thinking/tools in the
 	expect(mapping.session.excludeTools).toEqual([
 		"Agent",
 		"get_subagent_result",
+		"answer_subagent",
 		"background_command",
+		"ask_parent",
+		"ask_user",
 		"write_plan",
 		"clone_repo",
 	]);

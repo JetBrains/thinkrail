@@ -939,6 +939,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   user's override (`ReviewOverrideAction`, **`REVIEW_OVERRIDE_ACTIONS`** `fix` | `dismiss`, checked by
   **`isReviewOverrideAction`**); the chat receives it as a `todo-review-fix` message whose
   `ReviewFixDetails.override` names the action (its `itemId` / `itemTitle` are then empty).
+  **Subagent questions (v155, `SUBAGENT_QUESTIONS_PROTOCOL_VERSION`).** A run's summary carries
+  `questions?: SubagentQuestionSummary[]` (`questionId`, `question`, optional `options` / `context` /
+  `approval`, `path` — the asker's role lineage below the chat, `route` `parent` | `user`, `state` `open` |
+  `answered` | `declined` | `cancelled` | `interrupted` (archived after a restart), `answeredBy`, `answer`,
+  `overridden`, `askedAt`, `answeredAt`) ([[module-pi-subagents]] Questions). A question waiting for the user
+  is the session's `needsInput` arm **`subagent-question`** (below); **`subagent.respond({workspaceId,
+  sessionId, questionId, response, override?}) → Ack`** answers it — `response` is a plain answer string or
+  the result the dock's `ask_user_question` card produced, and `override` replaces an answer the subagent's
+  parent gave. A question that no longer takes that reply fails with **`QUESTION_CLOSED`**; an unknown chat
+  or question with `RESOURCE_UNAVAILABLE`. A parent's held question is a **`SUBAGENT_QUESTION_CUSTOM_TYPE`**
+  (`subagent-question`) message in its transcript.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text
@@ -1872,8 +1883,12 @@ what they always did.
 ## Normalized session state
 
 `SessionState` carries orthogonal host facts: `execution` (`idle | running`) plus stable `runId`, nullable
-`needsInput` (stable `interactionId`, `tool-response | dialog`; a waiting tool call carries its `toolCallId`, a
-pending dialog its exact replayable request), nullable latest `completion` (stable id and explicit
+`needsInput` (stable `interactionId`, `tool-response | dialog | subagent-question`; a waiting tool call carries
+its `toolCallId`, a pending dialog its exact replayable request, and from v155 a subagent's question waiting
+for the user its `childSessionId`, `questionId`, `path`, `question` and the `ask_user_question` `args` the dock
+renders, under `interactionId` `subq:<questionId>` (`SUBAGENT_QUESTION_INTERACTION_PREFIX`), which never names
+a tool call; the chat's own question or dialog takes precedence and the oldest child question comes first; a
+client below v155 receives `null` instead of that arm, so it never lights a dot it cannot answer), nullable latest `completion` (stable id and explicit
 `succeeded | failed(error|length) | interrupted | cancelled` outcome), Pi's queue count, the live
 `backgroundWork` flag (the session still owns running background commands or subagents), and the
 owner-global `completionUnread` receipt projection (held false while an idle session has background work).

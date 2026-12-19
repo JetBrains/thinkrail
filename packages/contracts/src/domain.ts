@@ -847,6 +847,39 @@ export interface SubagentResourceSummary {
 	depth?: number;
 	/** v152: the user started it from the composer; absent = an agent did. */
 	startedBy?: "user";
+	/** v155: the questions this run asked, oldest first; absent = none. */
+	questions?: SubagentQuestionSummary[];
+}
+
+export type SubagentQuestionRoute = "parent" | "user";
+
+/** `interrupted`: the host stopped before the question closed (archived after a restart). */
+export type SubagentQuestionState = "open" | "answered" | "declined" | "cancelled" | "interrupted";
+
+/** The question a run is waiting on, if any (a run asks one at a time). */
+export function openSubagentQuestion(summary: {
+	questions?: readonly SubagentQuestionSummary[];
+}): SubagentQuestionSummary | undefined {
+	return summary.questions?.findLast((question) => question.state === "open");
+}
+
+export interface SubagentQuestionSummary {
+	questionId: string;
+	question: string;
+	options?: string[];
+	context?: string;
+	approval?: true;
+	/** The asker's lineage below the chat, role names outermost first (`["worker", "scout"]`). */
+	path: string[];
+	/** Who holds it now (an open question) or last held it. */
+	route: SubagentQuestionRoute;
+	state: SubagentQuestionState;
+	answeredBy?: "parent" | "user";
+	answer?: string;
+	/** The user replaced a parent's answer. */
+	overridden?: true;
+	askedAt: number;
+	answeredAt?: number;
 }
 
 export type ResourceRecord =

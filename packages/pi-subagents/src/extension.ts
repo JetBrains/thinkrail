@@ -36,6 +36,8 @@ import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } 
 import { createPlanTool, planWrittenBy, type SubagentPlan } from "./planArtifact";
 import {
 	type Allowance,
+	ANSWER_SUBAGENT_TOOL,
+	ASK_TOOLS,
 	type CapabilityProfile,
 	type Ceiling,
 	childAllowance,
@@ -56,6 +58,17 @@ import {
 	THOROUGHNESS_LEVELS,
 	type Thoroughness,
 } from "./profile";
+import {
+	MAX_QUESTION_OPTIONS,
+	overrideText,
+	type QuestionBook,
+	questionBookFor,
+	questionDetails,
+	questionText,
+	SUBAGENT_QUESTION_MESSAGE,
+	type SubagentQuestion,
+	type UserReply,
+} from "./questions";
 import { createReadOnlyBashGuard } from "./readOnlyBash";
 import {
 	type ReviewLoopBook,
@@ -217,7 +230,9 @@ function agentLine(d: AgentDefinition, derive: DeriveToolsOptions): string {
 		depth === 0 ? "none" : `${depth} level${depth === 1 ? "" : "s"} (${describeAgents(agents)})`;
 	const background = profile.backgroundCommands ? "on" : "off";
 	const cap = d.maxPerRequest === undefined ? "" : `; at most ${d.maxPerRequest} per request`;
-	return `- "${d.name}" (${d.source}): ${d.description} [model: ${modelText(d)}${thinking}${relationText(d, profile.relation)}; access: ${profile.access}; spawns: ${spawns}; background commands: ${background}${cap}; tools: ${toolText}]`;
+	const asks =
+		profile.ask === "none" ? "" : `; may ask ${profile.ask === "user" ? "the user" : "you"}`;
+	return `- "${d.name}" (${d.source}): ${d.description} [model: ${modelText(d)}${thinking}${relationText(d, profile.relation)}; access: ${profile.access}; spawns: ${spawns}; background commands: ${background}${cap}${asks}; tools: ${toolText}]`;
 }
 
 function agentListLines(definitions: AgentDefinition[], derive: DeriveToolsOptions): string {
@@ -231,6 +246,40 @@ function userOnlyRefusal(name: string): string {
 function userRunText(details: SubagentUserRunDetails): string {
 	return `The user started the "${details.roleName}" subagent (${details.childSessionId}) in the background with this task:\n\n${details.task}\n\nIts report is delivered to you when it finishes; get_subagent_result reads its status before that.`;
 }
+
+function yieldText(roleName: string, childSessionId: string, question: SubagentQuestion): string {
+	return `Subagent "${roleName}" (${childSessionId}) stopped to ask you a question. It keeps running in the background and waits for your reply; its report is delivered to you when it finishes.\n\n${questionText(question)}`;
+}
+
+const QUESTION_PARAMETERS = Type.Object({
+	question: Type.String({
+		description: "The complete, self-contained question, ending with a question mark",
+	}),
+	options: Type.Optional(
+		Type.Array(Type.String(), {
+			maxItems: MAX_QUESTION_OPTIONS,
+			description: "Up to 4 short answers to choose from when the choice is closed",
+		}),
+	),
+	context: Type.Optional(
+		Type.String({
+			description:
+				"What the answerer needs to decide: what you found, what you tried, what each option implies",
+		}),
+	),
+	approval: Type.Optional(
+		Type.Boolean({
+			description:
+				"true when you ask permission for an action that needs the user's consent; only the user can grant it",
+		}),
+	),
+});
+
+function askDescription(whom: "your parent" | "the user"): string {
+	return `Ask ${whom} a question and wait for the answer. Use it only when you cannot proceed responsibly without a decision ${whom === "the user" ? "the user" : "your parent (the agent that delegated your task)"} must make: a real ambiguity in the task, a choice with trade-offs, missing information, or an action that needs the user's approval (set approval). Make the question self-contained, offer up to 4 short options when the choice is closed, and put what you found in context. The answer arrives as this tool's result; "No answer" means decide on your own and state your assumptions in your report.`;
+}
+
+const ANSWER_DESCRIPTION = `Reply to a question one of your subagents asked you (a subagent-question message, or the early result of a foreground Agent call). The subagent waits until you reply. Give exactly one of: answer (your answer, which reaches it at once), forward: true (pass the question on to whoever you would ask, ending with the user), or decline (a short reason; it continues on its own assumptions). You cannot answer a question that asks for the user's approval: forward or decline it.`;
 
 function spawnRefusal(name: string, allowance: Allowance): string | undefined {
 	const agents = allowance.agents;
@@ -296,13 +345,14 @@ export function createSubagents(
 	return createOwner(options, true);
 }
 
-/** The owner a child loads so it can spawn its own subagents; delivery is open only during its runs. */
+/** The owner a child loads to spawn its own subagents and to ask; delivery is open only during its runs. */
 export function subagentsChildAttachment(
 	options: Omit<SubagentsExtensionOptions, "node"> & { service: DelegationService },
 ): (ctx: ChildAttachmentContext) => ChildAttachment | undefined {
 	return (ctx) => {
 		const profile = ctx.info.profile;
-		if (!isNodeProfile(profile) || profile.spawn.depth <= 0) return undefined;
+		if (!isNodeProfile(profile) || (profile.spawn.depth <= 0 && profile.ask === "none"))
+			return undefined;
 		const runLive = () => {
 			const signal = ctx.runSignal();
 			return signal !== undefined && !signal.aborted;
@@ -336,6 +386,17 @@ interface Notice {
 	customType: string;
 	content: string;
 	details: unknown;
+}
+
+interface HeldMessage {
+	kind: "question" | "override";
+	question: SubagentQuestion;
+}
+
+interface ForegroundRun {
+	childSessionId: string;
+	yielded: boolean;
+	yieldTo(question: SubagentQuestion): void;
 }
 
 type RunUpdate = (result: {
@@ -376,6 +437,8 @@ interface Review {
 interface Launched {
 	run: Promise<RunOutcome>;
 	report: Promise<RunReport | undefined>;
+	yielded?: Promise<SubagentQuestion>;
+	detach(): void;
 }
 
 function awaitsUser(completion: HeldCompletion): boolean {
@@ -410,11 +473,18 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
+	const heldMessages = new Map<string, HeldMessage>();
+	const deliveredQuestions = new Set<string>();
+	const foreground = new Set<ForegroundRun>();
 	const runReports = new Map<string, Promise<RunReport | undefined>>();
 	const notices: Notice[] = [];
 	const liveBackground = new Set<Promise<void>>();
+	let joinWake: (() => void) | undefined;
 	let ledger: { book: LedgerBook; id: string } | undefined;
 	let ledgerStale = true;
+	let questions: QuestionBook | undefined;
+	let detachHolder: (() => void) | undefined;
+	let dialogCtx: ExtensionContext | undefined;
 	let userLauncher:
 		| { launch(request: UserRunRequest): Promise<{ childSessionId: string }> }
 		| undefined;
@@ -424,11 +494,30 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		ledger = undefined;
 	}
 
+	function escalate(all: boolean): void {
+		const book = questions;
+		const holder = parentSessionId;
+		if (!book || holder === undefined) return;
+		const ids = new Set(deliveredQuestions);
+		deliveredQuestions.clear();
+		for (const [key, held] of heldMessages) {
+			if (held.kind !== "question" || !all) continue;
+			heldMessages.delete(key);
+			ids.add(held.question.id);
+		}
+		for (const id of ids) book.forwardFrom(holder, id);
+	}
+
 	function dispose(): void {
 		closed = true;
 		sender = undefined;
 		userLauncher = undefined;
+		dialogCtx = undefined;
+		detachHolder?.();
+		detachHolder = undefined;
+		escalate(true);
 		pending.clear();
+		heldMessages.clear();
 		runReports.clear();
 		notices.length = 0;
 		closeLedger();
@@ -440,6 +529,75 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		} catch {
 			return false;
 		}
+	}
+
+	function stillHeld(question: SubagentQuestion): boolean {
+		const current = questions?.get(question.id);
+		return (
+			current?.state === "open" &&
+			current.route === "parent" &&
+			current.holderSessionId === parentSessionId
+		);
+	}
+
+	async function askUser(
+		question: SubagentQuestion,
+		signal: AbortSignal,
+	): Promise<UserReply | undefined> {
+		const ctx = dialogCtx;
+		if (!ctx?.hasUI) return undefined;
+		const title = [
+			`${question.path.join(" › ") || question.roleName} asks:`,
+			question.question,
+			...(question.context ? [question.context] : []),
+		].join("\n");
+		const answer = question.options
+			? await ctx.ui.select(title, [...question.options], { signal })
+			: await ctx.ui.input(title, undefined, { signal });
+		return answer === undefined || answer.trim() === "" ? undefined : { answer };
+	}
+
+	function attachQuestions(service: DelegationService, sessionId: string): void {
+		const book = questionBookFor(service);
+		if (closed || (questions === book && detachHolder)) return;
+		detachHolder?.();
+		questions = book;
+		detachHolder = book.attachHolder(sessionId, {
+			receive: (question) => {
+				if (closed) return false;
+				for (const run of foreground)
+					if (!run.yielded && book.inSubtree(question.id, run.childSessionId)) {
+						run.yielded = true;
+						run.yieldTo(question);
+						return true;
+					}
+				heldMessages.set(`question:${question.id}`, { kind: "question", question });
+				joinWake?.();
+				flushCompletions();
+				return true;
+			},
+			overridden: (question) => {
+				if (closed) return;
+				heldMessages.set(`override:${question.id}`, { kind: "override", question });
+				joinWake?.();
+				flushCompletions();
+			},
+			...(options.node ? {} : { askUser }),
+		});
+	}
+
+	function sendHeld(held: HeldMessage, delivery: CompletionDelivery, triggerTurn: boolean): void {
+		const { question } = held;
+		sender?.send(
+			{
+				customType: SUBAGENT_QUESTION_MESSAGE,
+				content: held.kind === "question" ? questionText(question) : overrideText(question),
+				display: true,
+				details: { ...questionDetails(question, held.kind), delivery },
+			},
+			{ triggerTurn },
+		);
+		if (held.kind === "question") deliveredQuestions.add(question.id);
 	}
 
 	function deliver(mode: DeliveryMode): boolean {
@@ -459,38 +617,56 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			for (const completion of pending) {
 				if (completion.child.snapshot?.collected) pending.delete(completion);
 			}
-			const batch = [...pending];
-			const batchWakes = batch.some(wakes);
-			const carrier = mode.idle ? batch.findLast(wakes) : undefined;
-			const ordered = carrier ? [...batch.filter((c) => c !== carrier), carrier] : batch;
+			for (const [key, held] of heldMessages)
+				if (held.kind === "question" && !stillHeld(held.question)) heldMessages.delete(key);
+			type Item = { completion: HeldCompletion } | { held: HeldMessage; key: string };
+			const itemWakes = (item: Item) => ("completion" in item ? wakes(item.completion) : true);
+			const batch: Item[] = [
+				...[...pending].map((completion) => ({ completion })),
+				...[...heldMessages].map(([key, held]) => ({ held, key })),
+			];
+			const batchWakes = batch.some(itemWakes);
+			const carrier = mode.idle ? batch.findLast(itemWakes) : undefined;
+			const ordered = carrier ? [...batch.filter((item) => item !== carrier), carrier] : batch;
 			let deliveredWake = false;
-			for (const [index, completion] of ordered.entries()) {
+			for (const [index, item] of ordered.entries()) {
 				if (closed || !sender) break;
 				const delivery = deliveryOf(mode, batchWakes, index);
-				const { outcome, roleName, child, startedBy, plan, report } = completion;
-				pending.delete(completion);
-				try {
-					sender.send(
-						{
-							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}${startedBy && plan ? planNote(plan) : ""}${reportNote(report)}`,
-							display: true,
-							details: {
-								...outcome.details,
-								delivery,
-								...(startedBy ? { startedBy } : {}),
-								...(plan ? { plan } : {}),
-								...(report ? { reviewLoop: report.loop } : {}),
-							} satisfies SubagentCompletionDetails,
-						},
-						{ triggerTurn: completion === carrier },
-					);
-					deliveredWake ||= wakes(completion);
-				} catch {
-					if (!closed) pending.add(completion);
-					break;
+				if ("held" in item) {
+					heldMessages.delete(item.key);
+					try {
+						sendHeld(item.held, delivery, item === carrier);
+					} catch {
+						if (!closed) heldMessages.set(item.key, item.held);
+						break;
+					}
+				} else {
+					const completion = item.completion;
+					const { outcome, roleName, child, startedBy, plan, report } = completion;
+					pending.delete(completion);
+					try {
+						sender.send(
+							{
+								customType: SUBAGENT_COMPLETION_MESSAGE,
+								content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}${startedBy && plan ? planNote(plan) : ""}${reportNote(report)}`,
+								display: true,
+								details: {
+									...outcome.details,
+									delivery,
+									...(startedBy ? { startedBy } : {}),
+									...(plan ? { plan } : {}),
+									...(report ? { reviewLoop: report.loop } : {}),
+								} satisfies SubagentCompletionDetails,
+							},
+							{ triggerTurn: item === carrier },
+						);
+					} catch {
+						if (!closed) pending.add(completion);
+						break;
+					}
 				}
-				if (completion === carrier && parentIdle()) {
+				deliveredWake ||= itemWakes(item);
+				if (item === carrier && parentIdle()) {
 					wakeDeferred = true;
 					scheduleFlush();
 				}
@@ -510,12 +686,16 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		});
 		try {
 			while (liveBackground.size > 0 && !closed) {
-				await Promise.race([...liveBackground, aborted]);
+				const asked = new Promise<void>((resolve) => {
+					joinWake = resolve;
+				});
+				await Promise.race([...liveBackground, aborted, asked]);
 				if (signal?.aborted) return false;
 				if (deliver({ idle: false, runContinues: false })) return true;
 			}
 			return false;
 		} finally {
+			joinWake = undefined;
 			signal?.removeEventListener("abort", onAbort);
 		}
 	}
@@ -589,6 +769,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			turnEnd = undefined;
 			owedWake = false;
 			if (event.aborted) for (const completion of pending) completion.stopped = true;
+			escalate(event.aborted || node !== undefined);
 			scheduleFlush();
 		});
 		pi.on("session_compact", () => scheduleFlush());
@@ -597,6 +778,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		pi.on("session_shutdown", async (event, ctx) => {
 			if (sender === binding) sender = undefined;
 			if (userLauncher === launcher) userLauncher = undefined;
+			if (dialogCtx === liveCtx) dialogCtx = undefined;
 			liveCtx = undefined;
 			if (!retained || event.reason !== "reload") dispose();
 			erroredRunDetails.clear();
@@ -638,6 +820,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					return attachment ? [attachment] : [];
 				},
 			});
+			attachQuestions(fallbackService, parentSessionId);
 			return fallbackService;
 		}
 
@@ -743,6 +926,33 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			return { contract, loops, round };
 		}
 
+		function trackBackground(
+			child: ChildHandle,
+			roleName: string,
+			run: Promise<RunOutcome>,
+			report: Promise<RunReport | undefined>,
+			startedBy: "user" | undefined,
+		): void {
+			const tracked: Promise<void> = run
+				.then(async (outcome) => {
+					const settled = await report;
+					if (closed) return;
+					pending.add({
+						outcome,
+						roleName,
+						child,
+						stopped: false,
+						startedBy,
+						plan: planWrittenBy(child.sessionId),
+						report: settled,
+					});
+					flushCompletions();
+				})
+				.catch(() => {})
+				.finally(() => liveBackground.delete(tracked));
+			liveBackground.add(tracked);
+		}
+
 		function launch(
 			child: ChildHandle,
 			roleName: string,
@@ -756,16 +966,25 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		): Launched {
 			let dequeued = false;
 			let disarmTimeLimit: (() => void) | undefined;
+			const linked = !background && signal !== undefined ? new AbortController() : undefined;
+			const relay = () => linked?.abort(signal?.reason);
+			if (signal?.aborted) relay();
+			else if (linked) signal?.addEventListener("abort", relay, { once: true });
+			const book = questions;
 			const run = child.runQueued(task, {
 				...(budget.turns !== undefined ? { maxTurns: budget.turns } : {}),
-				...(!background && signal !== undefined ? { signal } : {}),
+				...(linked ? { signal: linked.signal } : {}),
 				onUpdate: (details) => {
 					if (!dequeued) {
 						dequeued = true;
 						if (!isAgentEnabled(roleName))
 							void child.abort(agentDisabled(roleName)).catch(() => {});
 						else if (budget.minutes !== undefined)
-							disarmTimeLimit = armTimeLimit(child, budget.minutes);
+							disarmTimeLimit = armTimeLimit(
+								child,
+								budget.minutes,
+								book ? (onChange) => book.watchWaiting(child.sessionId, onChange) : undefined,
+							);
 					}
 					onUpdate?.({ content: [{ type: "text", text: details.status }], details });
 				},
@@ -774,30 +993,31 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			void run.then(settleTimeLimit, settleTimeLimit);
 			const report = reportRun(child, roleName, startedBy, review, run);
 			if (background) {
-				const tracked: Promise<void> = run
-					.then(async (outcome) => {
-						const settled = await report;
-						if (closed) return;
-						pending.add({
-							outcome,
-							roleName,
-							child,
-							stopped: false,
-							startedBy,
-							plan: planWrittenBy(child.sessionId),
-							report: settled,
-						});
-						flushCompletions();
-					})
-					.catch(() => {})
-					.finally(() => liveBackground.delete(tracked));
-				liveBackground.add(tracked);
+				trackBackground(child, roleName, run, report, startedBy);
+				return { run, report, detach: () => {} };
 			}
-			return { run, report };
+			let yieldTo: (question: SubagentQuestion) => void = () => {};
+			const yielded = new Promise<SubagentQuestion>((resolve) => {
+				yieldTo = resolve;
+			});
+			const entry: ForegroundRun = { childSessionId: child.sessionId, yielded: false, yieldTo };
+			foreground.add(entry);
+			const leave = () => foreground.delete(entry);
+			void run.then(leave, leave);
+			return {
+				run,
+				report,
+				yielded,
+				detach: () => {
+					leave();
+					signal?.removeEventListener("abort", relay);
+					trackBackground(child, roleName, run, report, startedBy);
+				},
+			};
 		}
 
 		async function finish(
-			{ run, report }: Launched,
+			launched: Launched,
 			child: ChildHandle,
 			roleName: string,
 			background: boolean,
@@ -805,6 +1025,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			verb: string,
 			note?: string,
 		) {
+			const { run, report } = launched;
 			const noted = (text: string) => (note === undefined ? text : `${text}\n\nNote: ${note}`);
 			if (background) {
 				const details = child.snapshot?.details;
@@ -821,7 +1042,26 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					details,
 				};
 			}
-			const outcome = await run;
+			const first = launched.yielded
+				? await Promise.race([
+						run.then((outcome) => ({ outcome })),
+						launched.yielded.then((question) => ({ question })),
+					])
+				: { outcome: await run };
+			if ("question" in first) {
+				launched.detach();
+				deliveredQuestions.add(first.question.id);
+				const details = child.snapshot?.details;
+				if (details === undefined)
+					throw new Error("pi-delegation invariant violated: no run snapshot after runQueued");
+				return {
+					content: [
+						{ type: "text" as const, text: yieldText(roleName, child.sessionId, first.question) },
+					],
+					details,
+				};
+			}
+			const outcome = first.outcome;
 			if (outcome.details.abortReason === agentDisabled(roleName)) {
 				throw new Error(agentDisabled(roleName));
 			}
@@ -879,8 +1119,13 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				resolved.effective.access === "verify"
 					? Object.freeze([...(options.checks?.(ctx) ?? [])])
 					: undefined;
+			const asksUser =
+				origin.kind === "user" &&
+				resolved.effective.ask === "parent" &&
+				input.allowance.ask === "user";
 			const profile: NodeProfile = Object.freeze({
 				...resolved.effective,
+				...(asksUser ? { ask: "user" as const } : {}),
 				depth: (node?.depth ?? 0) + 1,
 				...(ledgerId !== undefined ? { ledgerId } : {}),
 				...(checks !== undefined ? { checks } : {}),
@@ -1139,6 +1384,9 @@ new task: it keeps its conversation and capabilities, and max_turns or max_minut
 within your allowance. All subagents of one user request share a turn budget (and an optional cost
 cap): when it runs out they are told to wrap up, the top-level chat is told how to continue, and they
 are stopped at 125%. Only the top-level chat raises it, with tree_budget_turns up to its maximum.
+A type that "may ask you" can stop to ask a question: it reaches you as a subagent-question message
+(or as the early result of a foreground call, the subagent then continuing in the background) and the
+subagent waits until you reply with answer_subagent.
 
 Available subagent types:
 ${known}
@@ -1374,8 +1622,13 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			if (!closed) sender = binding;
 			liveCtx = sessionCtx;
 			rememberLeaf(sessionCtx);
-			if (!closed && !node) userLauncher = launcher;
+			if (!closed && !node) {
+				userLauncher = launcher;
+				dialogCtx = sessionCtx;
+			}
+			if (options.service) attachQuestions(options.service, sessionId);
 			registerAgentTool(sessionCtx);
+			registerQuestionTools();
 			pi.registerTool({
 				name: "get_subagent_result",
 				label: "Get subagent result",
@@ -1443,11 +1696,85 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 				pi.setActiveTools(
 					pi
 						.getActiveTools()
-						.filter((name) => !SUBAGENT_TOOLS.some((toolName) => toolName === name)),
+						.filter(
+							(name) =>
+								name !== ANSWER_SUBAGENT_TOOL &&
+								!SUBAGENT_TOOLS.some((toolName) => toolName === name),
+						),
 				);
 			}
 			flushCompletions();
 		});
+
+		function registerQuestionTools(): void {
+			pi.registerTool({
+				name: ANSWER_SUBAGENT_TOOL,
+				label: "Answer subagent",
+				description: ANSWER_DESCRIPTION,
+				parameters: Type.Object({
+					question_id: Type.String({
+						description: "The question_id the subagent's question named",
+					}),
+					answer: Type.Optional(Type.String({ description: "Your answer" })),
+					forward: Type.Optional(
+						Type.Boolean({
+							description: "true to pass the question on to whoever you would ask",
+						}),
+					),
+					decline: Type.Optional(
+						Type.String({ description: "Why you do not answer; may be short" }),
+					),
+				}),
+				async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+					const book = questionBookFor(serviceFor(ctx));
+					const given = [
+						params.answer !== undefined,
+						params.forward === true,
+						params.decline !== undefined,
+					].filter(Boolean).length;
+					if (given !== 1)
+						throw new Error(
+							"Give exactly one of answer, forward: true or decline, then call answer_subagent again.",
+						);
+					const reply =
+						params.answer !== undefined
+							? { answer: params.answer }
+							: params.forward === true
+								? { forward: true as const }
+								: { decline: params.decline ?? "" };
+					const text = book.answer(params.question_id, ctx.sessionManager.getSessionId(), reply);
+					deliveredQuestions.delete(params.question_id);
+					return { content: [{ type: "text", text }], details: {} };
+				},
+			});
+			const ask = node?.profile.ask;
+			if (!node || ask === undefined || ask === "none") return;
+			const childSessionId = node.sessionId;
+			const route = ask;
+			pi.registerTool({
+				name: ASK_TOOLS[ask],
+				label: ask === "user" ? "Ask the user" : "Ask parent",
+				description: askDescription(ask === "user" ? "the user" : "your parent"),
+				parameters: QUESTION_PARAMETERS,
+				async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+					const book = questionBookFor(serviceFor(ctx));
+					const text = await book.ask(
+						childSessionId,
+						{
+							question: params.question,
+							...(params.options !== undefined
+								? { options: params.options.slice(0, MAX_QUESTION_OPTIONS) }
+								: {}),
+							...(params.context !== undefined ? { context: params.context } : {}),
+							...(params.approval !== undefined ? { approval: params.approval } : {}),
+						},
+						route,
+						signal ?? new AbortController().signal,
+					);
+					return { content: [{ type: "text", text }], details: {} };
+				},
+			});
+		}
 	};
 	async function startForUser(request: UserRunRequest): Promise<{ childSessionId: string }> {
 		const bound = userLauncher;

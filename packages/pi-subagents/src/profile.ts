@@ -80,6 +80,11 @@ export const PURE_PI_CEILING: Readonly<Ceiling> = Object.freeze({
 });
 
 export const SUBAGENT_TOOLS = ["Agent", "get_subagent_result"] as const;
+export const ANSWER_SUBAGENT_TOOL = "answer_subagent";
+export const ASK_TOOLS: Readonly<Record<Exclude<Ask, "none">, string>> = {
+	parent: "ask_parent",
+	user: "ask_user",
+};
 export const BACKGROUND_COMMAND_TOOL = "background_command";
 export const READ_ONLY_TOOLS = [
 	"read",
@@ -491,13 +496,18 @@ export function deriveTools(
 	options: DeriveToolsOptions = {},
 ): DerivedTools {
 	const granted: string[] = [
-		...(profile.spawn.depth > 0 ? SUBAGENT_TOOLS : []),
+		...(profile.spawn.depth > 0 ? [...SUBAGENT_TOOLS, ANSWER_SUBAGENT_TOOL] : []),
 		...(profile.backgroundCommands && profile.access === "edit" ? [BACKGROUND_COMMAND_TOOL] : []),
+		...(profile.ask === "none" ? [] : [ASK_TOOLS[profile.ask]]),
 		...LISTED_ONLY_TOOLS.filter((name) => base?.includes(name)),
 	];
-	const withheld = [...SUBAGENT_TOOLS, BACKGROUND_COMMAND_TOOL, ...LISTED_ONLY_TOOLS].filter(
-		(name) => !granted.includes(name),
-	);
+	const withheld = [
+		...SUBAGENT_TOOLS,
+		ANSWER_SUBAGENT_TOOL,
+		BACKGROUND_COMMAND_TOOL,
+		...Object.values(ASK_TOOLS),
+		...LISTED_ONLY_TOOLS,
+	].filter((name) => !granted.includes(name));
 	let tools: string[] | undefined;
 	if (options.keepBase) tools = base === undefined ? undefined : [...base];
 	else if (profile.access !== "edit") {

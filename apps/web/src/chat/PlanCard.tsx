@@ -157,7 +157,7 @@ function WorkerAction({
 		(model) => !chatModel || modelRef(model) !== modelRef(chatModel),
 	);
 	return (
-		<span className="inline-flex items-center">
+		<span className="inline-flex items-center gap-2">
 			<Button
 				variant="outline"
 				size="m"
@@ -166,7 +166,6 @@ function WorkerAction({
 				disabled={disabled}
 				data-testid="plan-card-worker"
 				data-model={chosen ? modelRef(chosen) : undefined}
-				className="rounded-r-none"
 				onClick={() => onStart(chosen)}
 			>
 				{shown
@@ -181,7 +180,6 @@ function WorkerAction({
 						icon={ChevronDown}
 						label={t("chat.planCard.workerModel")}
 						data-testid="plan-card-worker-menu"
-						className="-ml-px rounded-l-none"
 					/>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" data-testid="plan-card-worker-models">

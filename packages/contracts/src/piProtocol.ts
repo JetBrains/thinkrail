@@ -74,7 +74,9 @@ export interface AgentSettlement {
 	errorMessage?: string;
 }
 
-export type SessionInputKind = "tool-response" | "dialog";
+export type SessionInputKind = "tool-response" | "dialog" | "subagent-question";
+
+export const SUBAGENT_QUESTION_INTERACTION_PREFIX = "subq:";
 
 export type SessionInputState =
 	| { interactionId: string; kind: "tool-response"; toolCallId: string; blocksTurn?: true }
@@ -82,6 +84,20 @@ export type SessionInputState =
 			interactionId: string;
 			kind: "dialog";
 			request: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>;
+	  }
+	| {
+			/** `subq:<questionId>`; the prefix never names a tool call. */
+			interactionId: string;
+			kind: "subagent-question";
+			childSessionId: string;
+			questionId: string;
+			path: string[];
+			question: string;
+			options?: string[];
+			approval?: true;
+			/** The interactive tool whose renderer the chat's dock draws, with its arguments. */
+			toolName: string;
+			args: Record<string, unknown>;
 	  };
 
 export type SessionCompletion =
@@ -105,7 +121,8 @@ export function isSessionWorking(state: SessionState): boolean {
 
 export function isSessionActivelyWorking(state: SessionState): boolean {
 	if (state.backgroundWork || state.needsInput?.kind === "dialog") return true;
-	return state.execution === "running" && state.needsInput?.blocksTurn !== true;
+	const input = state.needsInput;
+	return state.execution === "running" && !(input?.kind === "tool-response" && input.blocksTurn);
 }
 
 export function blocksWorkspaceSettle(state: SessionState): boolean {

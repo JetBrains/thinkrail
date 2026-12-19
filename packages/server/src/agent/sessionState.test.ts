@@ -111,6 +111,48 @@ describe.each([false, true])("deriveSessionState (cached projection: %s)", (comp
 		});
 	});
 
+	test("a child's question to the user needs input below the chat's own question and dialog", () => {
+		const subagentQuestion = {
+			interactionId: "subq:q_1",
+			kind: "subagent-question" as const,
+			childSessionId: "child-1",
+			questionId: "q_1",
+			path: ["worker", "scout"],
+			question: "Which database?",
+			toolName: "ask_user_question",
+			args: QUESTION_ARGS,
+		};
+		const idle = deriveSessionState(inputs({ backgroundWorkActive: true, subagentQuestion }));
+		expect(idle).toMatchObject({
+			execution: "idle",
+			needsInput: subagentQuestion,
+			completion: null,
+			completionUnread: false,
+			backgroundWork: true,
+		});
+		const own = deriveSessionState(
+			inputs({
+				isStreaming: true,
+				liveInteraction: { toolCallId: "q1", needsInput: true },
+				subagentQuestion,
+			}),
+		);
+		expect(own.needsInput?.kind).toBe("tool-response");
+		const dialog = deriveSessionState(
+			inputs({
+				pendingDialog: {
+					id: "dialog-1",
+					sessionId: "session-1",
+					kind: "confirm",
+					title: "Continue?",
+					message: "Confirm.",
+				},
+				subagentQuestion,
+			}),
+		);
+		expect(dialog.needsInput?.kind).toBe("dialog");
+	});
+
 	test("an accepted live response suppresses transcript fallback", () => {
 		const ask = entry(
 			"a-ask",

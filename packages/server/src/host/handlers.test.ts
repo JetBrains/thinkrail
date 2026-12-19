@@ -2938,6 +2938,19 @@ test("resource handlers scope every read/control to a registered workspace and a
 			await expect(handleRequest("subagent.start", params, CTX)).rejects.toThrow(
 				/Invalid (?:subagent request|resource ids)/,
 			);
+		const answer = { ...scope, questionId: "q_0198d5d0-0000-7000-8000-000000000000" };
+		await expect(
+			handleRequest("subagent.respond", { ...answer, response: "Yes" }, CTX),
+		).rejects.toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+		for (const params of [
+			{ ...answer },
+			{ ...answer, questionId: "tool_123", response: "Yes" },
+			{ ...answer, response: "Yes", override: false },
+			{ ...answer, response: "Yes", extra: true },
+		])
+			await expect(handleRequest("subagent.respond", params, CTX)).rejects.toThrow(
+				/Invalid (?:answer|resource ids)/,
+			);
 		const plan = { ...scope, childSessionId: "planner-child", planPath: "/tmp/plan.md" };
 		await expect(
 			handleRequest("subagent.decidePlan", { ...plan, decision: "aside" }, CTX),
@@ -2966,6 +2979,7 @@ test("resource handlers scope every read/control to a registered workspace and a
 				["subagent.stop", { ...children, workspaceId, childSessionId: "missing" }],
 				["subagent.stopAll", { ...children, workspaceId }],
 				["subagent.start", { ...scope, workspaceId, agent: "scout", task: "Go." }],
+				["subagent.respond", { ...answer, workspaceId, response: "Yes" }],
 			] as const;
 			for (const [method, params] of calls)
 				await expect(handleRequest(method, params, CTX)).rejects.toMatchObject({

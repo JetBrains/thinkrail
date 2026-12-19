@@ -433,7 +433,8 @@ re-opened transcripts provider-valid.
 
   - **Normalized session state** is one host projection over orthogonal facts, never a second agent runtime.
     Live derivation reads Pi execution/queue state, the question phase registry's exact expected/waiting id,
-    the extension-dialog registry, final settlement, and explicit-Stop intent. Needs-input outranks working
+    the extension-dialog registry, the oldest subagent question waiting for the user (Subagent questions
+    below), final settlement, and explicit-Stop intent. Needs-input outranks working
     for presentation while the underlying execution may remain running. A tool response `blocksTurn` only
     when its mailbox is actually waiting and Pi reports exactly that one pending tool. Entering the wait
     republishes state because the tool may emit no further events until answered. Live execution spans
@@ -2137,6 +2138,25 @@ workspace ceiling, its own ledger, detached — and its completion rides the cha
 `SUBAGENT_NOT_READY` (`startForUserCoded`, shared with plan decisions). A summary whose child was created with
 `info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
 definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
+
+**Subagent questions** (`subagentQuestions.ts`, sub-step 4). Each workspace service's question book
+([[module-pi-subagents]] Questions) gets the host's **user channel** when the service is created
+(`delegation.routeQuestionsToChats`): a question reaches the user's dock only while the root chat is live here
+(`canUseSessionResources`) and the `ask_user_question` interactive tool is enabled
+(`isInteractiveToolEnabled`); otherwise the channel declines and the chat's own owner asks through its
+session's `uiContext` — the extension prompt in the chat (`ExtUiPrompt`), a `dialog` needs-input. Every book
+change republishes the root chat's resources and state. `pendingSubagentQuestion(workspace, root)` is the
+oldest channel question of that chat as the `needsInput` arm `subagent-question` (`subq:<id>`, `toolName`
+`ask_user_question`, `args` built by `subagentQuestionArgs`: the question, the asker's role as header, the
+context as the question preview, the options as labels), fed to `deriveSessionState` as the optional
+`subagentQuestion` input; it ranks below a pending dialog and the chat's own waiting tool call, and
+`recordSettlement` and disk state never read it, so a child's question never hides the chat's completion
+record. A summary carries `questions` (`questionSummaries`, bounded text); the archive maps a cut-off run's
+open or cancelled questions to `interrupted`. `respondToSubagentQuestion(workspace, session, cwd, { questionId,
+response, override? })` serves `subagent.respond` behind `withSessionResources`: the question must belong to
+that chat (else `RESOURCE_UNAVAILABLE`); `readUserReply` reads a plain answer, `null` (decline) or the card's
+questionnaire result (one answer with its notes, or a skip as a decline), and `SubagentQuestionError` maps to
+`QUESTION_CLOSED`. The chat's subagent tools now include `answer_subagent` (`applySubagentTools`).
 
 **Review loops** (design B2). `ownerOptions` hands every owner — the chat's and each nested child's — a
 `findingsContract` that asks the host's `setSubagentOutcomeHook` for the workspace's contract at each spawn,

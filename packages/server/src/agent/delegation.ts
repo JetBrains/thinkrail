@@ -46,6 +46,7 @@ import {
 	type FindingsReport,
 	isNodeProfile,
 	type PlanWrite,
+	questionBookFor,
 	type Subagents,
 	type SubagentsExtensionOptions,
 	subagentsChildAttachment,
@@ -56,6 +57,7 @@ import { trashFile } from "../trash";
 import {
 	buildSessionSettings,
 	canUseSessionResources,
+	isInteractiveToolEnabled,
 	liveParentContext,
 	recordSessionUsage,
 	scheduleSessionStatePublish,
@@ -78,6 +80,7 @@ import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import { SKILL_SEARCH_TOOL } from "./skillCatalog";
 import { resolveSubagentModel, type SubagentModelSettings } from "./subagentModels";
+import { ASK_USER_QUESTION_TOOL } from "./subagentQuestions";
 import {
 	createRunUsageRecorder,
 	reconcileSubagentUsage,
@@ -356,6 +359,25 @@ export function reconcileSessionSubagentUsage(
 	});
 }
 
+/** The workspace's service when one exists; reads never create it. */
+export function liveDelegationService(workspaceId: string): DelegationService | undefined {
+	return services.get(workspaceId);
+}
+
+function routeQuestionsToChats(workspaceId: string, service: DelegationService): void {
+	const book = questionBookFor(service);
+	book.setUserChannel({
+		ask: (question) =>
+			isInteractiveToolEnabled(ASK_USER_QUESTION_TOOL) &&
+			canUseSessionResources(question.rootSessionId, workspaceId),
+	});
+	book.subscribe((question) => {
+		if (!canUseSessionResources(question.rootSessionId, workspaceId)) return;
+		publishSessionResourcesChanged(workspaceId, question.rootSessionId);
+		scheduleSessionStatePublish(question.rootSessionId);
+	});
+}
+
 export function delegationServiceFor(workspaceId: string): DelegationService {
 	let service = services.get(workspaceId);
 	if (!service) {
@@ -400,6 +422,7 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 				scheduleSessionStatePublish(rootSessionId);
 			}
 		});
+		routeQuestionsToChats(workspaceId, created);
 		services.set(workspaceId, created);
 		service = created;
 	}

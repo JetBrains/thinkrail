@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SUBAGENT_QUESTION_CUSTOM_TYPE } from "@thinkrail/contracts";
 import * as insights from "@thinkrail/ext-session-insights/server";
 import {
 	BACKGROUND_COMMAND_COMPLETION_MESSAGE,
@@ -9,6 +10,7 @@ import {
 	type CompletionDelivery,
 	RECURSION_GUARD_TOOLS,
 	SUBAGENT_COMPLETION_MESSAGE,
+	SUBAGENT_QUESTION_MESSAGE,
 	SUBAGENT_TOOLS,
 	type SubagentCompletionDetails,
 } from "pi-subagents";
@@ -16,6 +18,7 @@ import { SUBAGENT_USAGE_KIND } from "./subagentUsage";
 
 test("the subagent record literals and shapes session insights parses structurally hold", () => {
 	expect(SUBAGENT_COMPLETION_MESSAGE).toBe(insights.SUBAGENT_COMPLETION_MESSAGE);
+	expect(SUBAGENT_QUESTION_MESSAGE).toBe(SUBAGENT_QUESTION_CUSTOM_TYPE);
 	expect(BACKGROUND_COMMAND_COMPLETION_MESSAGE).toBe(insights.BACKGROUND_COMPLETION_MESSAGE);
 	expect(SUBAGENT_USAGE_KIND).toBe(insights.SUBAGENT_USAGE_KIND);
 	expect(SUBAGENT_TOOLS).toEqual([insights.SUBAGENT_SPAWN_TOOL, insights.SUBAGENT_RESULT_TOOL]);

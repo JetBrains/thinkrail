@@ -37,6 +37,7 @@ import {
 	stopSessionChildren,
 } from "./delegation";
 import { mcpResourceSummaries } from "./mcpSessions";
+import { interruptedQuestions, questionSummaries } from "./subagentQuestions";
 
 let publish: (payload: { workspaceId: string; sessionId: string }) => void = () => {};
 export function setSessionResourcesPublisher(fn: typeof publish): void {
@@ -65,9 +66,13 @@ function childFor(
 	return child;
 }
 
-function subagentSummary({ record, snapshot }: ChildHandle): SubagentResourceSummary | undefined {
+function subagentSummary(
+	{ record, snapshot }: ChildHandle,
+	service: DelegationService,
+): SubagentResourceSummary | undefined {
 	if (!snapshot) return undefined;
 	const live = snapshot.status === "running" || snapshot.status === "queued";
+	const questions = questionSummaries(service, record.sessionId);
 	return {
 		childSessionId: record.sessionId,
 		parentSessionId: record.rootSessionId,
@@ -86,6 +91,7 @@ function subagentSummary({ record, snapshot }: ChildHandle): SubagentResourceSum
 			? { abortReason: snapshot.details.abortReason }
 			: {}),
 		...(live ? {} : { durationMs: snapshot.details.durationMs }),
+		...(questions ? { questions } : {}),
 	};
 }
 
@@ -108,8 +114,9 @@ function treeOf(workspaceId: string, rootSessionId: string): ChildHandle[] {
 }
 
 function ownedChildren(workspaceId: string, parentSessionId: string): ResourceRecord[] {
+	const service = delegationServiceFor(workspaceId);
 	return treeOf(workspaceId, parentSessionId).flatMap((child): ResourceRecord[] => {
-		const summary = subagentSummary(child);
+		const summary = subagentSummary(child, service);
 		return summary ? [{ kind: "subagent", summary }] : [];
 	});
 }
@@ -445,11 +452,12 @@ export function archiveSubagentRun(
 		return;
 	const child = service.findChild(event.sessionId);
 	if (!child || child.record.scope !== workspaceId) return;
-	const summary = subagentSummary(child);
+	const summary = subagentSummary(child, service);
 	if (!summary) return;
 	const terminal = event.type === "run-terminal";
 	const cutOff =
 		terminal && summary.status === "aborted" && summary.abortReason === INTERRUPTED_ABORT_REASON;
+	const questions = cutOff ? interruptedQuestions(summary.questions) : summary.questions;
 	recordResource(
 		{ workspaceId, sessionId: event.rootSessionId },
 		{
@@ -458,6 +466,7 @@ export function archiveSubagentRun(
 				...summary,
 				...(terminal ? { finishedAt: Date.now() } : {}),
 				...(cutOff ? { interrupted: true } : {}),
+				...(questions ? { questions } : {}),
 			},
 		},
 	);

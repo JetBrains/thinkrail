@@ -22,6 +22,7 @@ import {
 	type McpServerResourceSummary,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	openSubagentQuestion,
 	PLAN_DECISION_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
@@ -468,6 +469,8 @@ export function selectChatResourceGroups(
 			subagent: left(resourceTallyTotal(history.subagents), finishedSubagents.length),
 		} satisfies Record<ResourceKind, number>,
 		activeCount: commands.length + subagents.length,
+		needsYouCount: subagents.filter((child) => openSubagentQuestion(child)?.route === "user")
+			.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
 		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,

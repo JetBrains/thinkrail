@@ -86,6 +86,11 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
     key that lands on the question (F6 by default).
 
   Without `interaction` the card is read-only.
+- The chat also docks a **subagent's question** for the user through this card ([[submodule-web-chat]]
+  *Subagent questions in the dock*): the host builds single-question `args` (the asker's role as header, its
+  context as the question preview, its options as labels) and the chat passes the `subq:<id>` interaction id
+  as `toolCallId`, so the per-call caches never meet a real call's, and `respond` answers the subagent instead
+  of a tool call. The card needs no change for it.
 - Its strings keep their historical `tools.ask.*` keys instead of an extension prefix. Users' local
   catalogs overlay by exact key, so renaming would silently turn their translations back into English.
 

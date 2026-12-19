@@ -178,7 +178,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 154;
+export const PROTOCOL_VERSION = 155;
+export const SUBAGENT_QUESTIONS_PROTOCOL_VERSION = 155;
 export const REVIEW_LOOP_PROTOCOL_VERSION = 154;
 export const PLAN_DECISION_PROTOCOL_VERSION = 153;
 export const SUBAGENT_USER_RUN_PROTOCOL_VERSION = 152;
@@ -633,6 +634,7 @@ export const WS_METHODS = {
 	subagentStopAll: "subagent.stopAll",
 	subagentStart: "subagent.start",
 	subagentDecidePlan: "subagent.decidePlan",
+	subagentRespond: "subagent.respond",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
 	modelDefault: "model.default",
@@ -802,6 +804,8 @@ export function isSubagentCompletionMessage(
 	if (m.role !== "custom" || m.customType !== SUBAGENT_COMPLETION_CUSTOM_TYPE) return false;
 	return isDelegationRunDetails(m.details);
 }
+
+export const SUBAGENT_QUESTION_CUSTOM_TYPE = "subagent-question";
 
 export const SUBAGENT_USER_RUN_CUSTOM_TYPE = "subagent-user-run";
 
@@ -1600,6 +1604,18 @@ export interface WsMethodMap {
 		params: { workspaceId: string; sessionId: string; agent: string; task: string };
 		result: { childSessionId: string };
 	};
+	"subagent.respond": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			questionId: string;
+			/** A plain answer, `null` to decline, or the result the dock's card produced. */
+			response: unknown;
+			/** Replace an answer the subagent's parent already gave. */
+			override?: true;
+		};
+		result: Ack;
+	};
 	"subagent.decidePlan": {
 		params: {
 			workspaceId: string;
@@ -1890,6 +1906,7 @@ export type WsErrorCode =
 	| "SUBAGENT_TRANSCRIPT_NOT_FOUND"
 	| "SUBAGENT_REFUSED"
 	| "SUBAGENT_NOT_READY"
+	| "QUESTION_CLOSED"
 	| "PLAN_DECIDED"
 	| "PLAN_NOT_FOUND"
 	| "RESOURCE_UNAVAILABLE"

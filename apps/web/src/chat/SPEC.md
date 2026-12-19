@@ -832,6 +832,21 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
   to reconcile with the transcript's. An unanchored extension prompt keeps its own dock inside the
   transcript region, above this one.
+- **Subagent questions in the dock** (`SubagentQuestionDock.tsx`, an integration file; sub-step 4). When the
+  host's `needsInput` is the `subagent-question` arm and no own call is docked (`dockedSubagentQuestion`:
+  the host already ranks the chat's own question and dialogs first, and its oldest child question
+  first), `ChatTranscript` portals the dock's question into the same `chat-dock` slot: a one-line path label
+  ("worker › scout asks", plus "Needs your approval" in the warning colour for an approval question) above
+  the renderer the arm names (`toolName` — `ask_user_question`, the existing card) with the arm's `args`,
+  `toolCallId` = the `subq:` interaction id, `placement: "dock"`, always accepting, and an interaction whose
+  `respond` sends `subagent.respond` (a `QUESTION_CLOSED` or other failure toasts and rethrows, so the card's
+  latch reopens the form). `focusTranscript` falls back to the composer, since the question has no
+  transcript row; `[data-focus-claim]`, F6 and the Esc ladder reach it like the chat's own card. The chat
+  stays tool-agnostic: when the named renderer is not a registered docked interactive tool it renders
+  `ExtUiPrompt` with a `select` over the options (else an `input`), answering with the text or `null` to
+  decline. Disabled on the host, the extension never gets here: the host asks through the chat's
+  extension prompt instead ([[submodule-server-agent]] Subagent questions). *Rejected:* a separate
+  question surface in Resources only (no attention, no notification).
 - **Composer suggestions** — a row of one-click next messages directly beside the composer (between it
   and the dock and notices; below the header in newest-first), rendered by `ChatView` for top-level chats only.
   Subagent transcripts never mount `ChatView`. `deriveComposerSuggestions` (`composerSuggestions.ts`)
@@ -2452,7 +2467,10 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
 integration hook. `ChatView` builds the `⋯` menu's Resources row, the bubbles (*Idle island*) and the
 card; the menu row and the card's **Open all** reveal the **Resources tool**
-(`requestToolView(workspaceId, "resources")`).
+(`requestToolView(workspaceId, "resources")`). While a live subagent waits for the user
+(`groups.needsYouCount`, its open question routed to the user), the Subagents bubble (and the stacked bubble)
+and the menu's Resources row carry the warning attention dot instead of the breathing one, and their names
+say a question waits.
 
 **Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
 mockup). `useResourcesCard` owns whether the card is open and the highlighted column; the resource
@@ -2587,8 +2605,8 @@ The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`Resourc
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
 `McpUsage` type) and `store` (the chat's turns, for `useMcpServerUsage`), `ChatResourcesCard` →
-`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls`, `ResourceTab` → the transcript pane
-and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
+`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls`, `ResourceTab` → the transcript pane,
+the question strip (→ `store`, `transport`, `resourceTabs`) and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
 data: one open target at a time, read through `useCommandLog` (the command's output), its own
 `subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
 text, and `mcpServerCalls` over the chat's turns — nothing is read while no preview is open. The `resources`
@@ -2602,7 +2620,11 @@ focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `Re
 `CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;
 the log is read by the tab's command ID, and a command the loaded roster lacks — an older history page
 after a reload — is headed by the summary that read returns, with Stop disabled until the roster holds it),
-`SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
+`SubagentTranscriptPane` even for a child the snapshot no longer holds (under a **question strip**,
+`SubagentQuestionStrip.tsx`, while the summary carries `questions`: each question with who holds or
+answered it and what — `questionStatus` — **Override** on a parent's answer and **Answer** before the parent
+replies, both an inline field sending `subagent.respond` (`override: true` for the first), and **Answer in
+chat** on a question waiting for the user, which shows the chat tab where it is docked), or `McpServerDetail` with
 `watchMcpWorkspace` while shown — or an honest unavailable state. A command subject is looked up among the
 chat's own and its subagents' commands. A nested resource's header carries its `lineage`
 (`resourceAncestors` over the held subagents): the chat segment shows the chat tab (`showChatTab`, the
@@ -2683,6 +2705,8 @@ Unknown custom messages retain their existing behavior.
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
   **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
+  **`SubagentQuestionDock.tsx`** and **`SubagentQuestionStrip.tsx`** (a child's question in the dock and on its
+  resource tab, both answering through `subagent.respond`),
   **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
   snapshot, and Open in Review),
   **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,

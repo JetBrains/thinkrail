@@ -35,7 +35,8 @@ asked from. `selectChatResourceGroups(snapshot, includeMcp, older)` splits the c
 (`commands`, live; `finishedCommands`, newest first) from its subagents' (`childCommands`, any state — they
 are rows of the delegation tree, never of Commands), hands back every held subagent (`subagents`, live at
 any depth; `finishedSubagents`, newest first) and what the host holds beyond them (`remaining`, in
-nodes); `activeCount` is every live subagent plus the chat's own live commands. `selectChatResourceOldest`
+nodes); `activeCount` is every live subagent plus the chat's own live commands, `needsYouCount` the live
+subagents whose open question waits for the user (contracts' `openSubagentQuestion`). `selectChatResourceOldest`
 names the next page's anchor — the oldest held unit's root. Components do not derive these independently.
 `chatResources.ts` is the store's private implementation file for resource projection/state/scope/read
 types and the `staleChatResources` state transform. A parent settling does not clear its still-running

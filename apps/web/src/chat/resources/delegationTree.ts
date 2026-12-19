@@ -39,7 +39,13 @@ export interface TreeRow {
 
 export type NodeChoices = Readonly<Record<string, SectionChoice>>;
 
-const ROLLUP: readonly ResourceState[] = ["failed", "interrupted", "stopped"];
+const ROLLUP: readonly (ResourceState | "live")[] = [
+	"needs-you",
+	"failed",
+	"live",
+	"interrupted",
+	"stopped",
+];
 
 function ordered(nodes: TreeNode[]): TreeNode[] {
 	const byResource = new Map(nodes.map((node) => [node.resource, node]));
@@ -110,8 +116,12 @@ export function liveDescendants(node: TreeNode): { subagents: number; commands: 
 }
 
 function worstOf(nodes: readonly TreeNode[]): ResourceState | null {
-	const states = new Set(nodes.map((node) => resourceState(node.resource)));
-	return ROLLUP.find((state) => states.has(state)) ?? null;
+	const states = nodes.map((node) => resourceState(node.resource));
+	const rank = (state: ResourceState) =>
+		ROLLUP.indexOf(state !== "needs-you" && isLiveState(state) ? "live" : state);
+	const ranked = states.filter((state) => rank(state) >= 0);
+	if (ranked.length === 0) return null;
+	return ranked.reduce((worst, state) => (rank(state) < rank(worst) ? state : worst));
 }
 
 function guidesOf(node: TreeNode): TreeRow["guides"] {

@@ -4,6 +4,8 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { SessionOptions } from "pi-delegation";
 import type { AgentDefinition } from "./definitions";
 import {
+	ASK_TOOLS,
+	type Ask,
 	type CapabilityProfile,
 	clampToAllowance,
 	definitionProfile,
@@ -143,6 +145,22 @@ You are a subagent: you run non-interactively on one delegated task. Nobody answ
 never ask; decide and note assumptions instead. Your final message is your entire report to the
 delegating agent: make it self-contained, concrete, and free of filler.`;
 
+function askingBridge(tool: string, whom: string): string {
+	return `## Subagent protocol
+
+You are a subagent working on one delegated task. When you cannot proceed responsibly without a
+decision only ${whom} can make (a real ambiguity, a choice with trade-offs, missing information, or an
+action that needs the user's approval), ask with ${tool} and wait for the answer; keep questions rare,
+specific and self-contained. Otherwise decide and note assumptions. Your final message is your entire
+report to the delegating agent: make it self-contained, concrete, and free of filler.`;
+}
+
+const BRIDGES: Readonly<Record<Ask, string>> = {
+	none: BRIDGE,
+	parent: askingBridge(ASK_TOOLS.parent, "your parent (the agent that delegated to you)"),
+	user: askingBridge(ASK_TOOLS.user, "the user"),
+};
+
 const FORK_BRIDGE = `The conversation before your task is your parent's, copied up to the moment it delegated to
 you. Use it as context only: act on the delegated task, not on earlier requests.`;
 
@@ -186,6 +204,7 @@ export function buildChildSystemPrompt(
 	forked = false,
 	checks: readonly string[] = [],
 	findings?: string,
+	ask: Ask = "none",
 ): string {
 	const branch = gitBranch(cwd);
 	const env = [
@@ -194,7 +213,7 @@ export function buildChildSystemPrompt(
 		...(branch !== undefined ? [`- Git branch: ${branch}`] : []),
 		`- Platform: ${process.platform}`,
 	].join("\n");
-	const bridge = forked ? `${BRIDGE}\n\n${FORK_BRIDGE}` : BRIDGE;
+	const bridge = forked ? `${BRIDGES[ask]}\n\n${FORK_BRIDGE}` : BRIDGES[ask];
 	const checkText = checks.length > 0 ? `${checksSection(checks)}\n\n` : "";
 	const report = definition.report === "findings" && findings ? `\n\n${findings.trim()}` : "";
 	return `${definition.systemPrompt.trim()}${report}\n\n${bridge}\n\n${checkText}${env}`;
@@ -291,6 +310,7 @@ export function toSpawnMapping(
 				profile.relation === "fork",
 				profile.access === "verify" ? (options.checks ?? []) : [],
 				options.findings,
+				profile.ask,
 			),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

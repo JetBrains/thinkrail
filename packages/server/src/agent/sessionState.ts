@@ -8,6 +8,7 @@ import {
 	isToolResponsePending,
 	readToolResponseMessage,
 	type SessionCompletion,
+	type SessionInputState,
 	type SessionState,
 } from "@thinkrail/contracts";
 import type { InteractiveTools } from "../extensions";
@@ -29,6 +30,7 @@ export interface SessionStateInputs {
 	liveRegistry: boolean;
 	interactiveTools: InteractiveTools;
 	pendingDialog: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }> | null;
+	subagentQuestion?: Extract<SessionInputState, { kind: "subagent-question" }> | null;
 	handledCompletionId: string | undefined;
 	cancelledRunId: string | undefined;
 }
@@ -240,6 +242,7 @@ export function deriveSessionState(inputs: SessionStateInputs): SessionState {
 		);
 		if (toolCallId !== null) needsInput = toolResponseInput(toolCallId);
 	}
+	needsInput ??= inputs.subagentQuestion ?? null;
 
 	if (needsInput !== null || inputs.isStreaming) {
 		return {

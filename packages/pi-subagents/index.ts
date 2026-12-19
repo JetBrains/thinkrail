@@ -59,6 +59,8 @@ export {
 	type Access,
 	type AgentNames,
 	type Allowance,
+	ANSWER_SUBAGENT_TOOL,
+	ASK_TOOLS,
 	type Ask,
 	type CapabilityProfile,
 	type Ceiling,
@@ -73,6 +75,23 @@ export {
 	rootAllowance,
 	SUBAGENT_TOOLS,
 } from "./src/profile";
+export {
+	MAX_QUESTION_OPTIONS,
+	NO_ANSWER_TEXT,
+	type QuestionAnswerer,
+	type QuestionAsk,
+	type QuestionBook,
+	type QuestionErrorCode,
+	type QuestionRoute,
+	type QuestionState,
+	questionBookFor,
+	SUBAGENT_QUESTION_MESSAGE,
+	type SubagentQuestion,
+	type SubagentQuestionDetails,
+	SubagentQuestionError,
+	type UserChannel,
+	type UserReply,
+} from "./src/questions";
 export { createReadOnlyBashGuard, readOnlyCommandViolation } from "./src/readOnlyBash";
 export type { SubagentReviewLoop } from "./src/reviewLoop";
 

@@ -66,7 +66,7 @@ import {
 	createBackgroundCommandsExtension,
 } from "pi-background-commands";
 import type { ParentContext } from "pi-delegation";
-import { SUBAGENT_TOOLS, type Subagents } from "pi-subagents";
+import { ANSWER_SUBAGENT_TOOL, SUBAGENT_TOOLS, type Subagents } from "pi-subagents";
 import {
 	interactiveTools,
 	registryExtensionName,
@@ -159,6 +159,7 @@ import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
+import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
 	assessRespondability,
 	buildToolResponseMessage,
@@ -540,6 +541,7 @@ function stateFromEntry(entry: Entry): SessionState {
 		liveRegistry: true,
 		interactiveTools: enabledInteractiveTools(),
 		pendingDialog: pendingExtUiDialog(sessionId),
+		subagentQuestion: pendingSubagentQuestion(entry.workspaceId, sessionId),
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
@@ -561,6 +563,10 @@ function stateFromEntry(entry: Entry): SessionState {
 function enabledInteractiveTools() {
 	const disabled = disabledExtensions();
 	return interactiveTools((name) => disabled.has(name));
+}
+
+export function isInteractiveToolEnabled(toolName: string): boolean {
+	return enabledInteractiveTools().has(toolName);
 }
 
 function* userTextsOf(entries: readonly SessionEntry[]): Generator<string> {
@@ -947,8 +953,10 @@ export function subagentsEnabled(workspaceId: string): boolean {
 	}
 }
 
+const PARENT_SUBAGENT_TOOLS = [...SUBAGENT_TOOLS, ANSWER_SUBAGENT_TOOL];
+
 function isSubagentTool(name: string): boolean {
-	return SUBAGENT_TOOLS.some((toolName) => toolName === name);
+	return PARENT_SUBAGENT_TOOLS.some((toolName) => toolName === name);
 }
 
 function applySubagentTools(entry: Entry): void {
@@ -957,7 +965,7 @@ function applySubagentTools(entry: Entry): void {
 		.filter((name) => !isSubagentTool(name));
 	entry.session.setActiveToolsByName(
 		subagentsEnabled(entry.workspaceId)
-			? [...withoutSubagents, ...SUBAGENT_TOOLS]
+			? [...withoutSubagents, ...PARENT_SUBAGENT_TOOLS]
 			: withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;

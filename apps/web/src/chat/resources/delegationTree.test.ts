@@ -130,6 +130,47 @@ test("rows follow each node's openness: open ones show their children, collapsed
 	expect(collapsed[1]?.node.id).toBe("orphan");
 });
 
+test("a collapsed node rolls its hidden rows up worst first: needs you > failed > live > interrupted > stopped", () => {
+	const asking = (state: "open" | "answered", route: "user" | "parent") => ({
+		questions: [
+			{
+				questionId: "q",
+				question: "Which?",
+				path: ["lead", "asker"],
+				route,
+				state,
+				askedAt: 1,
+			},
+		],
+	});
+	const worst = (children: SubagentResourceSummary[]) => {
+		const roots = buildDelegationTree(toResources([], [subagent("lead", 0), ...children]));
+		return treeRows(roots, roots, () => false, new Set())[0]?.worst;
+	};
+	const child = (id: string, patch: Partial<SubagentResourceSummary>) =>
+		subagent(id, 1, { spawnedBy: "lead", depth: 2, ...patch });
+	expect(
+		worst([child("failed", done(5, { status: "error" })), child("asker", asking("open", "user"))]),
+	).toBe("needs-you");
+	expect(
+		worst([child("failed", done(5, { status: "error" })), child("live", asking("open", "parent"))]),
+	).toBe("failed");
+	expect(
+		worst([child("live", {}), child("cut", done(5, { status: "aborted", interrupted: true }))]),
+	).toBe("working");
+	expect(
+		worst([
+			child("cut", done(5, { status: "aborted", interrupted: true })),
+			child("stopped", done(6, { status: "aborted" })),
+		]),
+	).toBe("interrupted");
+	expect(worst([child("ok", done(5)), child("also", done(6))])).toBeNull();
+	const roots = buildDelegationTree(
+		toResources([], [subagent("lead", 0), child("asker", asking("open", "user"))]),
+	);
+	expect(find(roots, "lead").live).toBe(true);
+});
+
 test("a collapsed ancestor keeps its pinned descendants in view, out of its count", () => {
 	const roots = tree();
 	const rows = treeRows(roots, roots, (node) => node.id !== "worker", new Set(["deep"]));
@@ -137,7 +178,7 @@ test("a collapsed ancestor keeps its pinned descendants in view, out of its coun
 		["worker", 1],
 		["deep", 3],
 	]);
-	expect(rows[0]).toMatchObject({ hidden: 3, worst: null });
+	expect(rows[0]).toMatchObject({ hidden: 3, worst: "working" });
 	const settled = roots.filter((node) => !node.live);
 	expect(
 		pinnedRows(settled, roots, new Set(["closed-child", "late"])).map((row) => row.node.id),

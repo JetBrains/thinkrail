@@ -447,6 +447,54 @@ test("a run the user started carries a by-you chip, also in its accessible name,
 	expect(rowHtml(card, "mine")).toContain(">by you<");
 });
 
+test("a subagent asking the user needs you: a warning question glyph, live order, and the question as its activity", () => {
+	const question = (route: "user" | "parent") => ({
+		questionId: `q-${route}`,
+		question: "Which database?",
+		path: ["worker"],
+		route,
+		state: "open" as const,
+		askedAt: NOW - 10_000,
+	});
+	const asking = {
+		...child,
+		childSessionId: "asking",
+		status: "running" as const,
+		createdAt: new Date(NOW - 60_000).toISOString(),
+		questions: [question("user")],
+	};
+	const waiting = {
+		...child,
+		childSessionId: "waiting",
+		status: "running" as const,
+		createdAt: new Date(NOW - 90_000).toISOString(),
+		questions: [question("parent")],
+	};
+	expect(resourceState({ kind: "subagent", summary: asking })).toBe("needs-you");
+	expect(resourceState({ kind: "subagent", summary: waiting })).toBe("working");
+	expect(
+		resourceState({
+			kind: "subagent",
+			summary: { ...asking, questions: [{ ...question("user"), state: "answered" }] },
+		}),
+	).toBe("working");
+	const roster = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} subagents={[asking, waiting]} />,
+	);
+	expect(roster.indexOf('data-resource-id="waiting"')).toBeLessThan(
+		roster.indexOf('data-resource-id="asking"'),
+	);
+	const row = rowHtml(roster, "asking");
+	expect(row).toContain('data-state="needs-you"');
+	expect(row).toContain("text-feedback-warning");
+	expect(row).toContain("Asks you: Which database?");
+	expect(row).toContain("Needs you");
+	expect(row).toContain('data-testid="resource-stop"');
+	expect(rowHtml(roster, "waiting")).toContain("Asking parent: Which database?");
+	const card = renderCard({ subagents: [asking] });
+	expect(rowHtml(card, "asking")).toContain('data-state="needs-you"');
+});
+
 test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {
 	const chip = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) => {
 		const html = renderRoster(

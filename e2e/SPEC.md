@@ -262,6 +262,16 @@ task, attachment chip, a refusal's chip, an unknown `@name` as an ordinary promp
 with its Settings link. The answered start is wire data, not execution authority. `agent-invoke.live`
 (`@agent`) runs real `@scout` launches: in an idle chat no chat run starts until the report wakes it, and
 while the chat runs a bash sleep the report stays out of the transcript until that turn ends.
+`subagent-questions.spec.ts` (no agent) answers `session.resources`, `subagent.getTranscript` and
+`subagent.respond` at the wire seam and patches the host's own `session.state` pushes and `session.stateList`
+/ `session.list` results for the seeded chat with a `subagent-question` needs-input while the fixture's scout
+asks: the dock shows the `ask_user_question` card under "worker › scout asks", the Subagents bubble and the
+`⋯` Resources row carry the attention mark, the scout's tree row reads Needs you at level 2, a reload brings
+the docked question back, and the card's answer is sent as `subagent.respond`; the worker's tab strip shows
+"Parent answered", Override sends `override: true`, and the scout's Answer in chat shows the chat with its
+dock. Its PNGs under `e2e/screenshots/subagent-questions/` are review evidence. `subagent-questions.live`
+(`@agent`) runs real workers: one that asks its parent gets the chat's `answer_subagent` reply and reports
+with it, and a user-started `@worker` that asks the user docks its question, and the card's answer reaches it.
 `plan-card.spec.ts` (no agent) seeds a chat whose transcript holds a user's planner run and two `Agent`
 planner results, writes their plan files into the fixture repository with a known mtime, and answers
 `subagent.decidePlan` and `session.resources` at the wire seam: the user's plan waits ("Written 2h ago", the

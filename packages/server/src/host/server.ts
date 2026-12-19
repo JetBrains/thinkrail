@@ -28,6 +28,7 @@ import {
 	PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
+	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	USER_FONTS_ROUTE,
 	USER_THEMES_PROTOCOL_VERSION,
@@ -268,6 +269,7 @@ import {
 import { installReviewLoopHook } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, setSearchTextPublisher } from "./search";
+import { stateForProtocol } from "./sessionStateWire";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
 	refreshOpenProjectReviews,
@@ -1179,11 +1181,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
-		publishScoped(
-			WS_CHANNELS.sessionState,
-			record,
-			{ workspaceId: record.workspaceId },
-			record.sessionId,
+		const channel = WS_CHANNELS.sessionState;
+		const legacy = stateForProtocol(record, SUBAGENT_QUESTIONS_PROTOCOL_VERSION - 1);
+		const frame = JSON.stringify({ channel, data: record });
+		const legacyFrame = legacy === record ? frame : JSON.stringify({ channel, data: legacy });
+		fanOut(channel, admitsScope({ workspaceId: record.workspaceId }), (socket) =>
+			pushTo(
+				channel,
+				socket.data.protocolVersion < SUBAGENT_QUESTIONS_PROTOCOL_VERSION ? legacyFrame : frame,
+				record.sessionId,
+			)(socket),
 		);
 	});
 

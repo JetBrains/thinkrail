@@ -28,6 +28,9 @@ non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker
 `isolated` and `best-of` by name ("not available in this version"), refuses input while the workspace is
 being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
 decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
+`subagent.respond` (v155) validates the chat's ids the same way, a `q_<uuid>` question id, a present
+`response` and `override` only as `true`, and delegates to agent's `respondToSubagentQuestion` with the
+worktree; it is a `CHAT_RESOURCE_DOORS` member as well.
 Wire shape and gate: [[module-contracts]].
 
 ## Review loops
@@ -955,7 +958,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   this is a catalog invalidation, never an output broadcast. Resource ownership and teardown stay in agent.
 - **Session-state composition:** before serving, the host supplies every workspace `{id,cwd}`, initializes
   lifecycle/receipt metadata, and installs the workspace→project resolver. `session.stateList` returns the
-  complete all-workspace snapshot.
+  complete all-workspace snapshot. A client below v155 never receives the `subagent-question` needs-input
+  arm (`sessionStateWire.stateForProtocol` turns it into `null`) in `session.stateList`, `session.list`
+  summaries or the `session.state` push, which builds one frame per protocol side, so an older client
+  never lights a dot it cannot answer.
   - **Coalescing.** Concurrent requests share scans through `trailingSingleFlight`
     (`sessionStateList.ts`): a request never joins a scan that began before it arrived. Such a scan
     could miss a state change the page applied just before asking, and then overwrite it with an older
@@ -1024,7 +1030,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
   `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops,
-  `subagent.start` and `subagent.decidePlan` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  `subagent.start`, `subagent.decidePlan` and `subagent.respond` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,

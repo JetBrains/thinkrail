@@ -4,6 +4,7 @@ import {
 	RiCloseCircleFill,
 	RiIndeterminateCircleLine,
 	RiLoader4Line,
+	RiQuestionFill,
 	RiRobot2Line,
 	RiShutDownLine,
 	RiStopFill,
@@ -16,6 +17,7 @@ import {
 	type CommandPort,
 	compareResourceHistory,
 	type DelegationRunStatus,
+	openSubagentQuestion,
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceRecordId,
@@ -35,6 +37,7 @@ export type ResourcesStaleness = "disconnected" | "refreshFailed" | "unavailable
 
 export type ResourceState =
 	| "working"
+	| "needs-you"
 	| "queued"
 	| "stopping"
 	| "done"
@@ -86,13 +89,16 @@ export function subagentState(status: DelegationRunStatus): ResourceState {
 
 export function resourceState(resource: Resource): ResourceState {
 	if (resource.summary.interrupted) return "interrupted";
-	return resource.kind === "command"
-		? commandState(resource.summary.status, resource.summary.exitCode)
-		: subagentState(resource.summary.status);
+	if (resource.kind === "command")
+		return commandState(resource.summary.status, resource.summary.exitCode);
+	const state = subagentState(resource.summary.status);
+	return state === "working" && openSubagentQuestion(resource.summary)?.route === "user"
+		? "needs-you"
+		: state;
 }
 
 export function isLiveState(state: ResourceState): boolean {
-	return state === "working" || state === "queued" || state === "stopping";
+	return state === "working" || state === "needs-you" || state === "queued" || state === "stopping";
 }
 
 export function livePorts(resource: Resource): readonly CommandPort[] {
@@ -151,14 +157,24 @@ export function resourceName(t: Translator, resource: Resource): string {
 		: (resource.summary.roleName ?? t("resources.subagent.defaultName"));
 }
 
-export function resourceActivity(resource: Resource): string {
-	return resource.kind === "command" ? resource.summary.command : resource.summary.task;
+export function resourceActivity(t: Translator, resource: Resource): string {
+	if (resource.kind === "command") return resource.summary.command;
+	const question =
+		subagentState(resource.summary.status) === "working"
+			? openSubagentQuestion(resource.summary)
+			: undefined;
+	if (!question) return resource.summary.task;
+	return question.route === "user"
+		? t("resources.question.asksYou", { question: question.question })
+		: t("resources.question.asksParent", { question: question.question });
 }
 
 export function stateLabel(t: Translator, state: ResourceState, kind: Resource["kind"]): string {
 	switch (state) {
 		case "working":
 			return kind === "command" ? t("resources.state.running") : t("resources.state.working");
+		case "needs-you":
+			return t("resources.state.needsYou");
 		case "queued":
 			return t("resources.state.queued");
 		case "stopping":
@@ -204,6 +220,7 @@ export function elapsedLabel(t: Translator, resource: Resource, now: number): st
 
 const STATE_TEXT: Record<ResourceState, string> = {
 	working: "text-primary",
+	"needs-you": "text-feedback-warning",
 	queued: "text-text-subtle",
 	stopping: "text-text-subtle",
 	done: "text-feedback-success",
@@ -214,6 +231,7 @@ const STATE_TEXT: Record<ResourceState, string> = {
 
 const STATE_DOT: Record<ResourceState, string> = {
 	working: "bg-primary",
+	"needs-you": "bg-feedback-warning",
 	queued: "bg-text-subtle",
 	stopping: "bg-text-subtle",
 	done: "bg-feedback-success",
@@ -240,7 +258,10 @@ export function ListStateIcon({ state, row = false }: { state: ResourceState; ro
 			{state === "working" ? (
 				<span className="size-6 rounded-full bg-primary motion-safe:animate-working" />
 			) : (
-				<StateGlyph state={state} className={cn(box, "text-text-subtle")} />
+				<StateGlyph
+					state={state}
+					className={cn(box, state === "needs-you" ? "text-feedback-warning" : "text-text-subtle")}
+				/>
 			)}
 		</span>
 	);
@@ -256,6 +277,8 @@ function StateGlyph({ state, className }: { state: ResourceState; className: str
 			return <RiIndeterminateCircleLine className={className} />;
 		case "interrupted":
 			return <RiShutDownLine className={className} />;
+		case "needs-you":
+			return <RiQuestionFill className={className} />;
 		case "queued":
 			return <RiTimeLine className={className} />;
 		case "stopping":
@@ -457,7 +480,7 @@ export function ResourceRow({
 	const live = isLiveState(state);
 	const id = resourceId(resource);
 	const name = resourceName(t, resource);
-	const activity = resourceActivity(resource);
+	const activity = resourceActivity(t, resource);
 	const elapsed = elapsedLabel(t, resource, now);
 	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
 	const byYou = resource.kind === "subagent" && resource.summary.startedBy === "user";
