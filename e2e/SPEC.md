@@ -273,6 +273,18 @@ the worker's transcript, and a `PLAN_DECIDED` refusal shows on the card. Its PNG
 `e2e/screenshots/plan-card/` are review evidence. `plan-approve.live.spec.ts` (`@agent`) runs a real
 `@planner`: its plan card waits while the chat stays idle, and Implement here makes the chat call
 `todo_write`, after which the TODO plan shows the steps.
+`review-loop.spec.ts` (no agent) seeds a chat whose transcript holds a reviewer's `Agent` result (round 1)
+and a background result (round 2) with `reviewLoop` details, writes the workspace's review with their loop
+findings (fixed, dismissed with a reason, escalated with a question, open) into the lane's data dir, and
+answers `review.commentOverride` at the wire seam with the changed snapshot and the chat's override message:
+the result row's strip reads "Round 2 of 3 · 1 finding: 1 open" with the cost per round, the expanded card's
+"4 findings: 1 fixed · 1 dismissed · 1 escalated · 1 open", Open in Review shows one section per round with
+triage chips and reasons, Fix on the escalated finding and Fix anyway on the dismissed one send their
+overrides, the chips turn "Open · by you", the strip's tallies follow and the override turns appear. Its
+PNGs under `e2e/screenshots/review-loop/` are review evidence; the answered override is wire data, not
+execution authority. `review-loop.live.spec.ts` (`@agent`) plants a bug in a new file, runs a real
+`@reviewer` on it: its findings land in Review under the result row's strip, the woken chat triages them
+with `resolve_comment`, and the strip and the panel show the triage.
 
 **MCP servers** coverage (`mcp-settings.spec.ts`) runs the server package's stdio fixture through the
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server

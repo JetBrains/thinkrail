@@ -347,11 +347,22 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
   supplied by `ChatView` through **`usePlanCards.ts`**; without the context (a subagent transcript) the card
   shows the plan read-only.
+- **Review loop strip** (`ReviewLoopStrip.tsx`, design B2) — any run whose details carry `reviewLoop`
+  ([[module-contracts]] Review loops) shows one under its card: in the `Agent` card's body (its collapsed
+  summary adds "review round 1 of 3") and under the background result row. One line: "Round 1 of 3 · 5
+  findings: 2 fixed · 1 dismissed · 1 escalated · 1 open" over that round's findings (`lib`'s
+  `reviewFindingState` / `reviewLoopTally`, shared with the Review panel; "no findings" for a clean round)
+  and **Open in Review**, which reveals the Review tool; a second line the cost of every round so far. It is
+  presentational: `ReviewLoopsContext` (`findingsOf(loopId, round)`, `openReview`) is supplied by `ChatView`
+  through **`useReviewLoops.ts`** from the workspace's review snapshot; without it (a subagent transcript, a
+  snapshot not loaded yet) the strip shows the round and costs only.
 - `planDecision` — a `plan-decision` custom message: the user's decision as a user-lane line ("You →
   Implement the plan here · <file>"). `here` wakes the chat, so it opens a round (`opensRound`, the twin of
   contracts' `opensChatRound`); `worker` and `aside` never wake it and are asides like `userAgentRun`.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
-  delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn). Rendered as
+  delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn), and the
+  user's override of a review loop finding (`override` in its details; the summary reads "Fix this reviewer
+  finding anyway" or "Dismiss this reviewer finding"). Rendered as
   a compact `ReviewFixCard` (`turns.tsx`, `data-testid="review-fix-card"`) — a one-line summary
   (`Requested a fix on “<title>” · N findings`), the optional feedback note, and the findings as
   fold-out comments via the shared `ReviewPackageComments` (`ReviewPackageComments.tsx`, the fold-out
@@ -2672,6 +2683,8 @@ Unknown custom messages retain their existing behavior.
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
   **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
+  **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
+  snapshot, and Open in Review),
   **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,
   `subagent.decidePlan` with its localized refusals and the optimistic `notePlanDecision`, and the worker
   menu's budget and models),

@@ -19,6 +19,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	isControlMessage,
 	isPlanDecision,
+	isReviewOverrideAction,
 	isSpeechModel,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
@@ -391,6 +392,7 @@ import {
 } from "./repeatHint";
 import { startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
+import { overrideReviewFinding } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
@@ -861,6 +863,21 @@ function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 		decision,
 		...(model === undefined ? {} : { model }),
 	};
+}
+
+function reviewOverrideParams(params: unknown): WsParams<"review.commentOverride"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid review override");
+	const { workspaceId, commentId, action, note } = params as Record<string, unknown>;
+	if (
+		typeof workspaceId !== "string" ||
+		typeof commentId !== "string" ||
+		commentId === "" ||
+		!isReviewOverrideAction(action) ||
+		(note !== undefined && typeof note !== "string")
+	)
+		throw new Error("Invalid review override");
+	return { workspaceId, commentId, action, ...(note === undefined ? {} : { note }) };
 }
 
 async function deliverToolResponse(
@@ -2057,6 +2074,7 @@ const handlers: WsHandlers = {
 			return { ok: true } as const;
 		});
 	},
+	"review.commentOverride": (params) => overrideReviewFinding(reviewOverrideParams(params)),
 	"review.fileDone": (p) => {
 		return withReviewLock(p.workspaceId, async () => {
 			await markFileDone(p.workspaceId, p.path);
@@ -2166,6 +2184,7 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"review.commentAdd",
 	"review.commentUpdate",
 	"review.commentDelete",
+	"review.commentOverride",
 	"review.fileDone",
 	"review.close",
 	"review.sendComment",

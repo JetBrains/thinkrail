@@ -16,6 +16,8 @@ export {
 	type CompletionDelivery,
 	createSubagents,
 	createSubagentsExtension,
+	type FindingsContract,
+	type FindingsReport,
 	SUBAGENT_BUDGET_MESSAGE,
 	SUBAGENT_COMPLETION_MESSAGE,
 	SUBAGENT_USER_RUN_MESSAGE,
@@ -72,5 +74,6 @@ export {
 	SUBAGENT_TOOLS,
 } from "./src/profile";
 export { createReadOnlyBashGuard, readOnlyCommandViolation } from "./src/readOnlyBash";
+export type { SubagentReviewLoop } from "./src/reviewLoop";
 
 export default createSubagentsExtension();

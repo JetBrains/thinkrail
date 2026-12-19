@@ -79,6 +79,7 @@ import type {
 	ReviewCommentKind,
 	ReviewCommentStatus,
 	ReviewFixDetails,
+	ReviewOverrideAction,
 	ReviewSnapshot,
 	SearchContext,
 	SearchKind,
@@ -177,7 +178,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 153;
+export const PROTOCOL_VERSION = 154;
+export const REVIEW_LOOP_PROTOCOL_VERSION = 154;
 export const PLAN_DECISION_PROTOCOL_VERSION = 153;
 export const SUBAGENT_USER_RUN_PROTOCOL_VERSION = 152;
 export const SUBAGENT_PRESETS_PROTOCOL_VERSION = 151;
@@ -677,6 +679,7 @@ export const WS_METHODS = {
 	reviewCommentAdd: "review.commentAdd",
 	reviewCommentUpdate: "review.commentUpdate",
 	reviewCommentDelete: "review.commentDelete",
+	reviewCommentOverride: "review.commentOverride",
 	reviewFileDone: "review.fileDone",
 	reviewSendComment: "review.sendComment",
 	reviewSendBatch: "review.sendBatch",
@@ -1750,6 +1753,15 @@ export interface WsMethodMap {
 		result: { sessions: ReviewSendResult[] };
 	};
 	"review.commentDelete": { params: { workspaceId: string; id: string }; result: Ack };
+	"review.commentOverride": {
+		params: {
+			workspaceId: string;
+			commentId: string;
+			action: ReviewOverrideAction;
+			note?: string;
+		};
+		result: ReviewComment;
+	};
 	"review.fileDone": { params: { workspaceId: string; path: string }; result: Ack };
 	"review.close": { params: { workspaceId: string }; result: Ack };
 	"template.list": {

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type {
 	ExtensionAPI,
@@ -56,6 +57,13 @@ import {
 	type Thoroughness,
 } from "./profile";
 import { createReadOnlyBashGuard } from "./readOnlyBash";
+import {
+	type ReviewLoopBook,
+	type ReviewRound,
+	reviewLoopsFor,
+	roundsRefusal,
+	type SubagentReviewLoop,
+} from "./reviewLoop";
 import { THINKING_LEVELS } from "./thinking";
 import { armTimeLimit } from "./timeLimit";
 
@@ -73,7 +81,25 @@ export type SubagentCompletionDetails = DelegationRunDetails & {
 	delivery?: CompletionDelivery;
 	startedBy?: "user";
 	plan?: SubagentPlan;
+	reviewLoop?: SubagentReviewLoop;
 };
+
+export interface FindingsReport {
+	spawnerSessionId: string;
+	topLevel: boolean;
+	childSessionId: string;
+	roleName: string;
+	status: RunStatus;
+	finalText: string | undefined;
+	loop: SubagentReviewLoop;
+	startedBy?: "user";
+}
+
+export interface FindingsContract {
+	instruction: string;
+	rounds(): number;
+	onReport(report: FindingsReport): Promise<string | undefined>;
+}
 
 export interface SubagentUserRunDetails {
 	childSessionId: string;
@@ -117,6 +143,7 @@ export interface SubagentsExtensionOptions {
 	ceiling?: () => Ceiling;
 	readOnlyTools?: readonly string[];
 	readOnlyBashGuard?: boolean;
+	findingsContract?: () => FindingsContract | undefined;
 	/** Set for the owner a child loads to spawn its own subagents. */
 	node?: SubagentNode;
 }
@@ -224,9 +251,25 @@ export function boundedText(run: {
 	return text.length > MAX_RESULT_CHARS ? `${text.slice(0, MAX_RESULT_CHARS)}\n[truncated]` : text;
 }
 
-function withPlan<T extends DelegationRunDetails>(details: T): T & { plan?: SubagentPlan } {
+interface RunReport {
+	loop: SubagentReviewLoop;
+	note?: string;
+}
+
+function withExtras<T extends DelegationRunDetails>(
+	details: T,
+	report?: RunReport,
+): T & { plan?: SubagentPlan; reviewLoop?: SubagentReviewLoop } {
 	const plan = planWrittenBy(details.childSessionId);
-	return plan ? { ...details, plan } : details;
+	return {
+		...details,
+		...(plan ? { plan } : {}),
+		...(report ? { reviewLoop: report.loop } : {}),
+	};
+}
+
+function reportNote(report: RunReport | undefined): string {
+	return report?.note ? `\n\n${report.note}` : "";
 }
 
 function planNote(plan: SubagentPlan): string {
@@ -286,6 +329,7 @@ interface HeldCompletion {
 	stopped: boolean;
 	startedBy: "user" | undefined;
 	plan: SubagentPlan | undefined;
+	report: RunReport | undefined;
 }
 
 interface Notice {
@@ -323,6 +367,17 @@ interface SpawnInput {
 
 type DeliveryMode = { idle: true } | { idle: false; runContinues: boolean };
 
+interface Review {
+	contract: FindingsContract;
+	loops: ReviewLoopBook;
+	round: ReviewRound;
+}
+
+interface Launched {
+	run: Promise<RunOutcome>;
+	report: Promise<RunReport | undefined>;
+}
+
 function awaitsUser(completion: HeldCompletion): boolean {
 	return completion.startedBy === "user" && completion.plan !== undefined;
 }
@@ -355,6 +410,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let turnEnd: { runContinues: boolean } | undefined;
 	let owedWake = false;
 	const pending = new Set<HeldCompletion>();
+	const runReports = new Map<string, Promise<RunReport | undefined>>();
 	const notices: Notice[] = [];
 	const liveBackground = new Set<Promise<void>>();
 	let ledger: { book: LedgerBook; id: string } | undefined;
@@ -373,6 +429,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		sender = undefined;
 		userLauncher = undefined;
 		pending.clear();
+		runReports.clear();
 		notices.length = 0;
 		closeLedger();
 	}
@@ -410,19 +467,20 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			for (const [index, completion] of ordered.entries()) {
 				if (closed || !sender) break;
 				const delivery = deliveryOf(mode, batchWakes, index);
-				const { outcome, roleName, child, startedBy, plan } = completion;
+				const { outcome, roleName, child, startedBy, plan, report } = completion;
 				pending.delete(completion);
 				try {
 					sender.send(
 						{
 							customType: SUBAGENT_COMPLETION_MESSAGE,
-							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}${startedBy && plan ? planNote(plan) : ""}`,
+							content: `Subagent "${roleName}" (${child.sessionId}) ${outcome.status}:\n\n${boundedText(outcome)}${startedBy && plan ? planNote(plan) : ""}${reportNote(report)}`,
 							display: true,
 							details: {
 								...outcome.details,
 								delivery,
 								...(startedBy ? { startedBy } : {}),
 								...(plan ? { plan } : {}),
+								...(report ? { reviewLoop: report.loop } : {}),
 							} satisfies SubagentCompletionDetails,
 						},
 						{ triggerTurn: completion === carrier },
@@ -632,6 +690,59 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			ledgerBookFor(service).raise(state.id, turns);
 		}
 
+		function reportRun(
+			child: ChildHandle,
+			roleName: string,
+			startedBy: "user" | undefined,
+			review: Review | undefined,
+			run: Promise<RunOutcome>,
+		): Promise<RunReport | undefined> {
+			if (!review) {
+				runReports.delete(child.sessionId);
+				return Promise.resolve(undefined);
+			}
+			const spawnerSessionId = parentSessionId ?? "";
+			const report = (async (): Promise<RunReport | undefined> => {
+				let outcome: RunOutcome;
+				try {
+					outcome = await run;
+				} catch {
+					return undefined;
+				}
+				const loop = review.loops.settle(review.round, outcome.details.usage.cost);
+				let note: string | undefined;
+				try {
+					note = await review.contract.onReport({
+						spawnerSessionId,
+						topLevel: !node,
+						childSessionId: child.sessionId,
+						roleName,
+						status: outcome.status,
+						finalText: outcome.finalText,
+						loop,
+						...(startedBy ? { startedBy } : {}),
+					});
+				} catch {}
+				return note ? { loop, note } : { loop };
+			})();
+			runReports.set(child.sessionId, report);
+			return report;
+		}
+
+		function claimReview(
+			service: DelegationService,
+			definition: AgentDefinition | undefined,
+			loopId: string,
+		): Review | undefined {
+			const contract = definition?.report === "findings" ? options.findingsContract?.() : undefined;
+			if (!definition || !contract) return undefined;
+			const loops = reviewLoopsFor(service);
+			const rounds = Math.max(1, Math.floor(contract.rounds()));
+			const round = loops.claim(loopId, rounds);
+			if (!round) throw new Error(roundsRefusal(definition.name, rounds));
+			return { contract, loops, round };
+		}
+
 		function launch(
 			child: ChildHandle,
 			roleName: string,
@@ -641,7 +752,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			signal: AbortSignal | undefined,
 			onUpdate: RunUpdate | undefined,
 			startedBy?: "user",
-		): Promise<RunOutcome> {
+			review?: Review,
+		): Launched {
 			let dequeued = false;
 			let disarmTimeLimit: (() => void) | undefined;
 			const run = child.runQueued(task, {
@@ -660,9 +772,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			});
 			const settleTimeLimit = () => disarmTimeLimit?.();
 			void run.then(settleTimeLimit, settleTimeLimit);
+			const report = reportRun(child, roleName, startedBy, review, run);
 			if (background) {
 				const tracked: Promise<void> = run
-					.then((outcome) => {
+					.then(async (outcome) => {
+						const settled = await report;
 						if (closed) return;
 						pending.add({
 							outcome,
@@ -671,6 +785,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 							stopped: false,
 							startedBy,
 							plan: planWrittenBy(child.sessionId),
+							report: settled,
 						});
 						flushCompletions();
 					})
@@ -678,11 +793,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					.finally(() => liveBackground.delete(tracked));
 				liveBackground.add(tracked);
 			}
-			return run;
+			return { run, report };
 		}
 
 		async function finish(
-			run: Promise<RunOutcome>,
+			{ run, report }: Launched,
 			child: ChildHandle,
 			roleName: string,
 			background: boolean,
@@ -710,15 +825,21 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			if (outcome.details.abortReason === agentDisabled(roleName)) {
 				throw new Error(agentDisabled(roleName));
 			}
+			const settled = await report;
 			if (outcome.status === "error") {
-				erroredRunDetails.set(toolCallId, withPlan(outcome.details));
+				erroredRunDetails.set(toolCallId, withExtras(outcome.details, settled));
 				throw new Error(
-					`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}`,
+					`Subagent "${roleName}" (${child.sessionId}) failed: ${boundedText(outcome)}${reportNote(settled)}`,
 				);
 			}
 			return {
-				content: [{ type: "text" as const, text: noted(boundedText(outcome)) }],
-				details: withPlan(outcome.details),
+				content: [
+					{
+						type: "text" as const,
+						text: `${noted(boundedText(outcome))}${reportNote(settled)}`,
+					},
+				],
+				details: withExtras(outcome.details, settled),
 			};
 		}
 
@@ -739,7 +860,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 
 		async function spawnNode(
 			input: SpawnInput,
-		): Promise<{ child: ChildHandle; run: Promise<RunOutcome>; note: string | undefined }> {
+		): Promise<{ child: ChildHandle; launched: Launched; note: string | undefined }> {
 			const { ctx, definition, ledgerId, origin } = input;
 			const service = serviceFor(ctx);
 			const resolved = resolveProfile(
@@ -777,6 +898,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						}
 					: undefined;
 			let note: string | undefined;
+			const findings =
+				definition.report === "findings" ? options.findingsContract?.()?.instruction : undefined;
 			const mapping = toSpawnMapping(definition, {
 				cwd: ctx.cwd,
 				availableModels: available,
@@ -784,6 +907,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				profile,
 				...derive,
 				...(checks !== undefined ? { checks } : {}),
+				...(findings !== undefined ? { findings } : {}),
 				...(tierRequest
 					? {
 							tierModel: () => {
@@ -796,7 +920,18 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						}
 					: {}),
 			});
-			const release = claimRun(service, ledgerId, definition);
+			const review = claimReview(service, definition, ledgerId ?? randomUUID());
+			let releaseRun: () => void;
+			try {
+				releaseRun = claimRun(service, ledgerId, definition);
+			} catch (error) {
+				if (review) review.loops.release(review.round);
+				throw error;
+			}
+			const release = () => {
+				releaseRun();
+				if (review) review.loops.release(review.round);
+			};
 			const parentSessionId = ctx.sessionManager.getSessionId();
 			let child: ChildHandle;
 			try {
@@ -830,6 +965,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				throw error;
 			}
 			if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
+			if (review) review.loops.join(child.sessionId, review.round.loopId);
 
 			const enabled = isEnabled();
 			if (!enabled || !isAgentEnabled(definition.name)) {
@@ -840,7 +976,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				);
 			}
 
-			const run = launch(
+			const launched = launch(
 				child,
 				definition.name,
 				withThoroughness(input.task, input.thoroughness),
@@ -852,8 +988,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				origin.kind === "tool" ? origin.signal : undefined,
 				origin.kind === "tool" ? origin.onUpdate : undefined,
 				origin.kind === "user" ? "user" : undefined,
+				review,
 			);
-			return { child, run, note };
+			return { child, launched, note };
 		}
 
 		function rememberLeaf(ctx: ExtensionContext): void {
@@ -906,7 +1043,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					closeLedger();
 					throw error;
 				}
-				void spawned.run.then(closeLedger, closeLedger);
+				void spawned.launched.run.then(closeLedger, closeLedger);
 				const details: SubagentUserRunDetails = {
 					childSessionId: spawned.child.sessionId,
 					roleName: definition.name,
@@ -1149,13 +1286,21 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						if ("refusal" in resolved) throw new Error(resolved.refusal);
 						const exhausted = budgetRefusal(service, ledgerId);
 						if (exhausted) throw new Error(exhausted);
-						claimRun(
+						const definition = definitions.find((d) => d.name === roleName);
+						const review = claimReview(
 							service,
-							ledgerId,
-							definitions.find((d) => d.name === roleName),
+							definition,
+							reviewLoopsFor(service).loopOf(child.sessionId) ?? ledgerId ?? randomUUID(),
 						);
+						try {
+							claimRun(service, ledgerId, definition);
+						} catch (error) {
+							if (review) review.loops.release(review.round);
+							throw error;
+						}
 						if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
-						const run = launch(
+						if (review) review.loops.join(child.sessionId, review.round.loopId);
+						const launched = launch(
 							child,
 							roleName,
 							withThoroughness(params.task, params.thoroughness),
@@ -1163,8 +1308,10 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							background,
 							signal,
 							onUpdate,
+							undefined,
+							review,
 						);
-						return finish(run, child, roleName, background, toolCallId, "Resumed");
+						return finish(launched, child, roleName, background, toolCallId, "Resumed");
 					}
 					const subagentType = params.subagent_type;
 					if (subagentType === undefined)
@@ -1182,7 +1329,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							`Unknown subagent type "${subagentType}". Available:\n${agentListLines(definitions, derive)}`,
 						);
 					}
-					const { child, run, note } = await spawnNode({
+					const { child, launched, note } = await spawnNode({
 						ctx,
 						definition,
 						task: params.task,
@@ -1204,7 +1351,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						background,
 						origin: { kind: "tool", toolCallId, signal, onUpdate },
 					});
-					return finish(run, child, definition.name, background, toolCallId, "Started", note);
+					return finish(launched, child, definition.name, background, toolCallId, "Started", note);
 				},
 			});
 		}
@@ -1276,14 +1423,15 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							details: snapshot.details,
 						};
 					}
-					const details = withPlan(snapshot.details);
+					const report = await runReports.get(child.sessionId);
+					const details = withExtras(snapshot.details, report);
 					const userPlan =
 						child.record.info.createdBy === USER_RUN_CREATED_BY ? details.plan : undefined;
 					return {
 						content: [
 							{
 								type: "text",
-								text: `${pulledReport({ ...snapshot, status })}${userPlan ? planNote(userPlan) : ""}`,
+								text: `${pulledReport({ ...snapshot, status })}${userPlan ? planNote(userPlan) : ""}${reportNote(report)}`,
 							},
 						],
 						details,

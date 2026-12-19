@@ -1736,15 +1736,17 @@ re-opened transcripts provider-valid.
   applying the limit to its cached services), **`setSubagentCeilingResolver`** (the live ceiling every
   spawn reads; no refresh is needed), **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
   live), **`setSubagentModelSettingsResolver`** and **`setSubagentChecksResolver`** (the Settings models and
-  the project's checks, read at every spawn) and **`setPlanWriteObserver`** (a subagent's plan write, for
-  Artifacts attribution);
+  the project's checks, read at every spawn), **`setPlanWriteObserver`** (a subagent's plan write, for
+  Artifacts attribution) and **`setSubagentOutcomeHook`** + `SubagentOutcomeHook` / `FindingsReport` (the
+  host's review-loop filing: workspace id → the `FindingsContract` of [[module-pi-subagents]] Review loops,
+  or none; unset or none, a reviewer's report stays prose);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks and no plan observer, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer and no outcome hook, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
@@ -2135,6 +2137,14 @@ workspace ceiling, its own ledger, detached — and its completion rides the cha
 `SUBAGENT_NOT_READY` (`startForUserCoded`, shared with plan decisions). A summary whose child was created with
 `info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
 definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
+
+**Review loops** (design B2). `ownerOptions` hands every owner — the chat's and each nested child's — a
+`findingsContract` that asks the host's `setSubagentOutcomeHook` for the workspace's contract at each spawn,
+so a `report: findings` run (the reviewer) gets the host's instruction and rounds and its report reaches the
+host's `onReport`; this module neither parses nor files findings. `resolve_comment` (`reviewTool.ts`) takes an
+optional `outcome` (`resolved` | `dismissed` | `escalated`, a `ReviewAgentOutcome`): the tool hands it to
+the host seam with the note, and its result tells an escalating chat to ask the user with
+`ask_user_question`.
 
 **Plan decisions** (`subagentPlans.ts`, design B1). `decidePlan(workspaceId, sessionId, { childSessionId,
 planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behind the same

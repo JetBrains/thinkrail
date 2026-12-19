@@ -197,6 +197,19 @@ test("model_invocable: false marks a user-only agent; any other value leaves it 
 		).toBeUndefined();
 });
 
+test("report: findings marks an agent whose report the embedder files; other values are ignored", () => {
+	expect(
+		parseAgentDefinition(definitionFile("checker", "report: findings\n"), "personal")?.report,
+	).toBe("findings");
+	expect(
+		parseAgentDefinition(definitionFile("checker", "report: prose\n"), "personal")?.report,
+	).toBeUndefined();
+	expect(BUILTIN_AGENTS.find((definition) => definition.name === "reviewer")?.report).toBe(
+		"findings",
+	);
+	expect(BUILTIN_AGENTS.filter((definition) => definition.report !== undefined)).toHaveLength(1);
+});
+
 test("discovery precedence: builtins > personal > project, first-name-wins (trust posture)", () => {
 	const root = mkdtempSync(join(tmpdir(), "pi-subagents-defs-"));
 	try {

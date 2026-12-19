@@ -2,6 +2,7 @@ import { RiChatForwardLine } from "@remixicon/react";
 import {
 	type BackgroundCommandCompletionDetails,
 	completionDelivery,
+	readSubagentReviewLoop,
 	type SubagentCompletionDetails,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
@@ -11,6 +12,7 @@ import { useFold } from "./foldState";
 import { Markdown } from "./Markdown";
 import { RunModelLabel } from "./ModelEffortLabel";
 import { PlanCard, planRunOf } from "./PlanCard";
+import { ReviewLoopStrip } from "./ReviewLoopStrip";
 import { type ResultReceipt, ResultRow } from "./resources";
 import { completionReport, reportTeaser, usageCounters } from "./tools/subagent/runDetails";
 
@@ -88,6 +90,7 @@ export function SubagentResult({
 	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
 	const report = completionReport(text);
 	const planRun = planRunOf(details);
+	const reviewLoop = readSubagentReviewLoop(details);
 	const prefill = details.startedBy === "user" ? actions?.prefillComposer : undefined;
 	const role = details.roleName ?? t("tools.agent.fallbackRole");
 	return (
@@ -130,6 +133,11 @@ export function SubagentResult({
 			{planRun ? (
 				<div className="pt-4 pl-24">
 					<PlanCard run={planRun} />
+				</div>
+			) : null}
+			{reviewLoop ? (
+				<div className="pt-4 pl-24">
+					<ReviewLoopStrip loop={reviewLoop} />
 				</div>
 			) : null}
 		</div>

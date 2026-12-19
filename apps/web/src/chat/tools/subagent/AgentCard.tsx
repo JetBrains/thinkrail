@@ -5,6 +5,7 @@ import {
 	RiLoader4Line as Loader2,
 	RiFileList3Line as ScrollText,
 } from "@remixicon/react";
+import { readSubagentReviewLoop } from "@thinkrail/contracts";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
 import { useChatActions } from "../../ChatActions";
@@ -12,6 +13,7 @@ import { useFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
 import { PlanCard, planRunOf } from "../../PlanCard";
+import { ReviewLoopStrip } from "../../ReviewLoopStrip";
 import { Collapsible, countLines } from "../Collapsible";
 import { isTerminalRunStatus, readRunDetails, runCounters } from "./runDetails";
 
@@ -20,6 +22,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 	const actions = useChatActions();
 	const details = readRunDetails(result);
 	const planRun = details ? planRunOf(details) : undefined;
+	const reviewLoop = details ? readSubagentReviewLoop(details) : undefined;
 	const role = details?.roleName ?? strArg(args, "subagent_type");
 	const task = details?.task || strArg(args, "task");
 	const terminal = details !== undefined && isTerminalRunStatus(details.status);
@@ -105,6 +108,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 				</div>
 			) : null}
 			{planRun ? <PlanCard run={planRun} /> : null}
+			{reviewLoop ? <ReviewLoopStrip loop={reviewLoop} /> : null}
 			{actions && details?.childSessionId ? (
 				<button
 					type="button"

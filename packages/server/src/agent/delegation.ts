@@ -42,6 +42,8 @@ import {
 	createPlanTool,
 	createReadOnlyBashGuard,
 	createSubagents,
+	type FindingsContract,
+	type FindingsReport,
 	isNodeProfile,
 	type PlanWrite,
 	type Subagents,
@@ -140,6 +142,16 @@ export function setPlanWriteObserver(
 }
 
 export const PLAN_DIR = `${WORKSPACE_CONTEXT_DIR}/plans`;
+
+export type { FindingsReport };
+
+export type SubagentOutcomeHook = (workspaceId: string) => FindingsContract | undefined;
+
+let outcomeHook: SubagentOutcomeHook | null = null;
+
+export function setSubagentOutcomeHook(hook: SubagentOutcomeHook | null): void {
+	outcomeHook = hook;
+}
 
 function subagentCeiling(workspaceId: string): Ceiling {
 	const resolved = ceilingResolver?.(workspaceId);
@@ -275,6 +287,7 @@ function ownerOptions(
 		availableModels: (ctx) => availableModels(rootSessionIdOf(ctx), ctx),
 		modelTier: (ctx, request) =>
 			resolveSubagentModel(request, availableModels(rootSessionIdOf(ctx), ctx), modelSettings()),
+		findingsContract: () => outcomeHook?.(workspaceId),
 	};
 }
 

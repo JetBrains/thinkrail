@@ -35,7 +35,8 @@ Adopted:
   `partialResult.details` REPLACE snapshot. Expanded: task, live activity line, the run's model label
   (`RunModelLabel`: catalog name + effort, raw `provider/id` tooltip) beside the usage counters,
   Open-transcript action, and the final report behind a fold once terminal; a result whose details carry
-  `plan` adds the parent chat's `PlanCard` and "plan ready" to the summary (design B1). Errors auto-expand
+  `plan` adds the parent chat's `PlanCard` and "plan ready" to the summary (design B1); one whose details
+  carry `reviewLoop` adds the parent chat's `ReviewLoopStrip` and "review round n of N" (design B2). Errors auto-expand
   (existing chrome). **Failed runs keep the transcript action**: an error outcome's thrown tool
   result still carries the run's final details — `pi-subagents` re-injects them via its
   `tool_result` override (its SPEC, PR #304 review finding) — so the `details.childSessionId` gate
@@ -59,7 +60,7 @@ Adopted:
 - **Public surface:** the side-effect `register`; `runDetails`'s pure helpers (the parent chat's
   `BackgroundResult` reads the usage and report helpers).
 - **Allowed deps:** parent chat primitives (`toolRegistry`, `ChatActions`, `Markdown`, `foldState`,
-  `ModelEffortLabel`, `PlanCard`);
+  `ModelEffortLabel`, `PlanCard`, `ReviewLoopStrip`);
   sibling `Collapsible`; `@thinkrail/extension-api/web` (render contracts + pure helpers);
   `contracts` (type-only + the `SUBAGENT_COMPLETION_CUSTOM_TYPE` guard family); `@remixicon/react`; `lib`.
 - **Forbidden:** value-importing any `pi` package, `pi-subagents`, or `pi-delegation`; `store`/

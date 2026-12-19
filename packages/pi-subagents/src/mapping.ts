@@ -185,6 +185,7 @@ export function buildChildSystemPrompt(
 	cwd: string,
 	forked = false,
 	checks: readonly string[] = [],
+	findings?: string,
 ): string {
 	const branch = gitBranch(cwd);
 	const env = [
@@ -195,7 +196,8 @@ export function buildChildSystemPrompt(
 	].join("\n");
 	const bridge = forked ? `${BRIDGE}\n\n${FORK_BRIDGE}` : BRIDGE;
 	const checkText = checks.length > 0 ? `${checksSection(checks)}\n\n` : "";
-	return `${definition.systemPrompt.trim()}\n\n${bridge}\n\n${checkText}${env}`;
+	const report = definition.report === "findings" && findings ? `\n\n${findings.trim()}` : "";
+	return `${definition.systemPrompt.trim()}${report}\n\n${bridge}\n\n${checkText}${env}`;
 }
 
 function listRefs(models: readonly ModelRef[]): string {
@@ -229,6 +231,7 @@ export function toSpawnMapping(
 		guardedBash?: boolean;
 		tierModel?: () => Pick<Model<string>, "provider" | "id"> | undefined;
 		checks?: readonly string[];
+		findings?: string;
 	},
 ): SpawnMapping {
 	const profile =
@@ -287,6 +290,7 @@ export function toSpawnMapping(
 				options.cwd,
 				profile.relation === "fork",
 				profile.access === "verify" ? (options.checks ?? []) : [],
+				options.findings,
 			),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

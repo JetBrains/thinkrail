@@ -476,15 +476,20 @@ function ReviewFixCard({ id, details }: { id: string; details: ReviewFixDetails 
 	const t = useT();
 	const items = reviewFixCommentsToItems(details.comments);
 	const summary =
-		details.comments.length > 0
-			? t("chat.turn.reviewFixFindings", {
-					item: details.itemTitle,
-					count: details.comments.length,
-				})
-			: t("chat.turn.reviewFix", { item: details.itemTitle });
+		details.override === "fix"
+			? t("chat.turn.reviewOverrideFix")
+			: details.override === "dismiss"
+				? t("chat.turn.reviewOverrideDismiss")
+				: details.comments.length > 0
+					? t("chat.turn.reviewFixFindings", {
+							item: details.itemTitle,
+							count: details.comments.length,
+						})
+					: t("chat.turn.reviewFix", { item: details.itemTitle });
 	return (
 		<div
 			data-testid="review-fix-card"
+			data-override={details.override}
 			className="max-w-[85%] overflow-hidden rounded-lg border border-bubble-user-border bg-clip-padding bg-bubble-user-bg px-12 py-8"
 		>
 			<span data-testid="review-fix-summary" className="block tr-text-reading text-text-default">

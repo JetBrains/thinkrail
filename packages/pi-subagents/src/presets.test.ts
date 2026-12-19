@@ -25,6 +25,8 @@ import {
 	createReadOnlyBashGuard,
 	createSubagents,
 	createSubagentsExtension,
+	type FindingsContract,
+	type FindingsReport,
 	SUBAGENT_COMPLETION_MESSAGE,
 	type Subagents,
 	type SubagentsExtensionOptions,
@@ -86,6 +88,7 @@ let runtime: ModelRuntime;
 let cwd: string;
 let service: DelegationService;
 let ceiling: Ceiling;
+let childFindings: FindingsContract | undefined;
 const liveParents = new Map<string, AgentSession>();
 const sessions: AgentSession[] = [];
 const owners: Subagents[] = [];
@@ -129,6 +132,7 @@ beforeAll(async () => {
 				service: created,
 				ceiling: () => ceiling,
 				readOnlyBashGuard: true,
+				findingsContract: () => childFindings,
 			})(ctx);
 			return attachment ? [attachment] : [];
 		},
@@ -138,6 +142,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
 	ceiling = DEFAULT_CEILING;
+	childFindings = undefined;
 	for (const core of [anthropicFaux, openaiFaux]) core.setResponses([]);
 });
 
@@ -518,4 +523,163 @@ test("a user run may name its model", async () => {
 	});
 	await waitFor(() => completions(parent).length === 1);
 	expect(service.findChild(childSessionId)?.snapshot?.details.model).toBe("presetopenai/gpt-9");
+});
+
+function findingsContract(rounds: number) {
+	const reports: FindingsReport[] = [];
+	const contract: FindingsContract = {
+		instruction: "## Findings for the host\n\nEND_WITH_FINDINGS_JSON",
+		rounds: () => rounds,
+		onReport: async (report) => {
+			reports.push(report);
+			await Bun.sleep(5);
+			return `FILED round ${report.loop.round} of ${report.loop.rounds}`;
+		},
+	};
+	return { contract, reports };
+}
+
+function agentDetails(session: AgentSession): unknown[] {
+	return session.messages.flatMap((message) =>
+		message.role === "toolResult" && message.toolName === "Agent" ? [message.details] : [],
+	);
+}
+
+test("report: findings: the embedder's instruction joins the reviewer's prompt, its note follows each report, and the rounds cap the loop", async () => {
+	const { contract, reports } = findingsContract(2);
+	const parent = await parentSession({ findingsContract: () => contract });
+	let system = "";
+	const resume = (task: string) => () =>
+		fauxAssistantMessage(
+			fauxToolCall("Agent", { resume: onlyChild(parent.sessionId).sessionId, task }),
+		);
+	anthropicFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "reviewer", task: "Review." })),
+		resume("Check the fixes."),
+		resume("Once more."),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	openaiFaux.setResponses([
+		(context) => {
+			system = systemText(context);
+			return fauxAssistantMessage("REVIEW_1");
+		},
+		reply("REVIEW_2"),
+	]);
+	await parent.prompt("Review, fix, review again.");
+	expect(system).toContain("END_WITH_FINDINGS_JSON");
+	expect(system.indexOf("END_WITH_FINDINGS_JSON")).toBeLessThan(
+		system.indexOf("## Subagent protocol"),
+	);
+	const reviewer = onlyChild(parent.sessionId);
+	expect(toolResults(parent)).toEqual([
+		"REVIEW_1\n\nFILED round 1 of 2",
+		"REVIEW_2\n\nFILED round 2 of 2",
+		'Refused: "reviewer" has run 2 times in this review loop, the limit the user\'s Review fix rounds setting allows. Report the remaining findings to the user; do not retry.',
+	]);
+	expect(reports).toHaveLength(2);
+	expect(reports[0]).toMatchObject({
+		spawnerSessionId: parent.sessionId,
+		topLevel: true,
+		childSessionId: reviewer.sessionId,
+		roleName: "reviewer",
+		status: "completed",
+		finalText: "REVIEW_1",
+		loop: { round: 1, rounds: 2 },
+	});
+	expect(reports[0]?.startedBy).toBeUndefined();
+	expect(reports[1]?.loop.id).toBe(reports[0]?.loop.id ?? "");
+	expect(reports[1]?.loop.costs).toHaveLength(2);
+	const [first, second] = agentDetails(parent);
+	expect(first).toMatchObject({ reviewLoop: { id: reports[0]?.loop.id, round: 1, rounds: 2 } });
+	expect(second).toMatchObject({ reviewLoop: { round: 2, rounds: 2 } });
+
+	anthropicFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "reviewer", task: "New diff." })),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	openaiFaux.setResponses([reply("REVIEW_NEW")]);
+	await parent.prompt("Review the next change.");
+	expect(toolResults(parent).at(-1)).toBe("REVIEW_NEW\n\nFILED round 1 of 2");
+	expect(reports[2]?.loop.id).not.toBe(reports[0]?.loop.id);
+});
+
+test("without a findings contract the reviewer keeps its prose report: no instruction, no note, no loop", async () => {
+	const parent = await parentSession();
+	let system = "";
+	anthropicFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "reviewer", task: "Review." })),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	openaiFaux.setResponses([
+		(context) => {
+			system = systemText(context);
+			return fauxAssistantMessage("PLAIN_REVIEW");
+		},
+	]);
+	await parent.prompt("Review it.");
+	expect(system).toContain("You are a reviewer");
+	expect(system).not.toContain("Findings for the host");
+	expect(toolResults(parent)).toEqual(["PLAIN_REVIEW"]);
+	expect(agentDetails(parent)[0]).not.toHaveProperty("reviewLoop");
+});
+
+test("a user's reviewer reports to its chat with the note; a pull of it reads the same note", async () => {
+	const { contract, reports } = findingsContract(3);
+	const owner = createSubagents({
+		service,
+		ceiling: () => ceiling,
+		readOnlyBashGuard: true,
+		findingsContract: () => contract,
+	});
+	owners.push(owner);
+	const parent = await parentSession({}, owner.extension);
+	let woke = false;
+	const chat: FauxResponseFactory[] = [
+		() => {
+			woke = true;
+			return fauxAssistantMessage(
+				fauxToolCall("get_subagent_result", { session_id: onlyChild(parent.sessionId).sessionId }),
+			);
+		},
+		() => fauxAssistantMessage("TRIAGED"),
+	];
+	openaiFaux.setResponses([reply("USER_REVIEW")]);
+	anthropicFaux.setResponses(chat);
+	const { childSessionId } = await owner.startForUser({ agent: "reviewer", task: "Review it." });
+	await waitFor(() => woke && !parent.isStreaming && completions(parent).length === 1);
+	const [completion] = completions(parent);
+	expect(completion?.details).toMatchObject({
+		childSessionId,
+		startedBy: "user",
+		delivery: "wake",
+		reviewLoop: { round: 1, rounds: 3 },
+	});
+	expect(JSON.stringify(completion?.content)).toContain("USER_REVIEW\\n\\nFILED round 1 of 3");
+	expect(reports[0]).toMatchObject({ startedBy: "user", topLevel: true });
+	expect(toolResults(parent)[0]).toBe("USER_REVIEW\n\nFILED round 1 of 3");
+});
+
+test("a nested reviewer reports to the worker that spawned it, marked as not top-level", async () => {
+	const { contract, reports } = findingsContract(3);
+	childFindings = contract;
+	const parent = await parentSession({ findingsContract: () => contract });
+	anthropicFaux.setResponses([
+		fauxAssistantMessage(
+			fauxToolCall("Agent", {
+				subagent_type: "worker",
+				task: "Change it and have it reviewed.",
+				spawn_agents: ["reviewer"],
+			}),
+		),
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "reviewer", task: "Review." })),
+		fauxAssistantMessage("WORKER_DONE"),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	openaiFaux.setResponses([reply("NESTED_REVIEW")]);
+	await parent.prompt("Delegate the change.");
+	const worker = onlyChild(parent.sessionId);
+	expect(reports).toHaveLength(1);
+	expect(reports[0]).toMatchObject({ topLevel: false, spawnerSessionId: worker.sessionId });
+	expect(childResults(worker.record.sessionFile)[0]).toBe("NESTED_REVIEW\n\nFILED round 1 of 3");
 });

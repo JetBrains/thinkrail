@@ -44,8 +44,10 @@ choice was settled: the decision log below.
   `ceiling?()` (the user's live ceiling, read at every spawn and turn, including its `tree` budget; absent =
   the pure-pi ceiling), `readOnlyTools?` (the embedder's extra read-only tool names),
   `readOnlyBashGuard?` (the injected service's children load `createReadOnlyBashGuard`; absent or false,
-  read-only subagents get no bash) and `node?` (`SubagentNode`: set only for the owner a child loads — its
-  session id, frozen profile, depth, ledger id and run signal; Nesting below).
+  read-only subagents get no bash), `findingsContract?()` (the embedder's `FindingsContract` for `report:
+  findings` agents, read at each spawn and resume; Review loops below; absent = none) and `node?`
+  (`SubagentNode`: set only for the owner a child loads — its session id, frozen profile, depth, ledger id
+  and run signal; Nesting below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
   `startForUser({ agent, task, model? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -77,9 +79,11 @@ choice was settled: the decision log below.
   `LedgerState` in details; `TreeBudget` is the ceiling's `tree` field.
 - `SUBAGENT_COMPLETION_MESSAGE` — the custom-message type the web's background result row keys on;
   `SubagentCompletionDetails` (the run's `DelegationRunDetails` plus `delivery: CompletionDelivery` —
-  `wake` | `run` | `appended`, see Result delivery — `startedBy: "user"` for a user run, and `plan` for a
-  run that wrote one, Plan file below), mirrored into
-  `@thinkrail/contracts`.
+  `wake` | `run` | `appended`, see Result delivery — `startedBy: "user"` for a user run, `plan` for a
+  run that wrote one, Plan file below, and `reviewLoop` (`SubagentReviewLoop`) for a review loop round,
+  Review loops below), mirrored into `@thinkrail/contracts`.
+- Review loops: `FindingsContract` (`instruction`, `rounds()`, `onReport(report)`), `FindingsReport` and
+  `SubagentReviewLoop` (`id`, `round`, `rounds`, `costs`).
 - User runs: `SUBAGENT_USER_RUN_MESSAGE` (`subagent-user-run`) with `SubagentUserRunDetails`
   (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `SubagentStartError` (`code`: `refused` |
   `not-ready`, the refusal text as its message) and `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
@@ -173,8 +177,9 @@ committing, git-read stays open. User-authored definitions keep the community `.
 `fork` or `auto`), `relations` (the list a call may choose from), `access` (`read-only`, `verify`,
 `edit`), `ask`, `spawn_depth`, `spawn_agents` (a list or `all`), `background_commands` and `max_minutes`
 (`max_turns` is `budget.turns`), the model keys `model_tier` (`fast` | `strongest`), `model_vendor`
-(`other`) and `max_per_request`, and `model_invocable` (`false` makes an agent user-only: User runs
-below; any other value leaves it model-invocable). An invalid capability value takes the most restrictive setting
+(`other`) and `max_per_request`, `model_invocable` (`false` makes an agent user-only: User runs
+below; any other value leaves it model-invocable) and `report: findings` (the embedder files the agent's
+findings: Review loops below; any other value is ignored). An invalid capability value takes the most restrictive setting
 (`worker`, `read-only`, `none`, depth 0, background off, `relations: [worker]`; the reserved
 `peer`/`isolated` count as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
 are ignored, like `max_turns`. A definition without
@@ -244,7 +249,8 @@ its substring/display-name matching across families, lexicographic tie-breaking 
 fallback would violate this package's ambiguity/availability contract; the only tie-break here is
 newest-within-one-provider-and-family. A separate per-call thinking argument is not part of this surface.
 
-Child system prompt = definition body → subagent bridge (plus, for a fork, one paragraph saying the
+Child system prompt = definition body → the embedder's findings instruction for a `report: findings`
+definition (Review loops) → subagent bridge (plus, for a fork, one paragraph saying the
 conversation before the task is the parent's) → for a `verify` child with checks, `## Checks you may run`
 listing them → env block (cwd, git branch, platform) — **stable material first** for KV-cache prefix
 reuse. Per-call text (thoroughness) goes into the task message, notes (the vendor fallback) into the
@@ -339,6 +345,7 @@ The built-in roster (round 8, from the agent-types research; user-settled 2026-1
 | background | off | off | on | off | off | off |
 | budget (turns / minutes) | 30 / 10 | 40 / 15 | 80 / 30 | 40 / 15 | 6 / 5, 3 per request | 30 / 10 |
 | model | fast tier | parent, thinking high | parent | strongest, other vendor, thinking high | strongest, other vendor, thinking max | fast tier |
+| report | prose | prose | prose | `findings` (Review loops) | prose | prose |
 
 - **`relation: auto`** forks when the spawner is a top-level chat (depth 0) and starts a worker at any
   deeper level (`definitionProfile(definition, spawnerDepth)`). **`relations`** is the set a call may
@@ -454,6 +461,33 @@ design A).
   Result delivery unchanged: the model may act on it, and the embedder still offers the user the choice
   (user-settled 2026-12, design B1).
 
+## Review loops
+
+A definition with `report: findings` (the built-in reviewer, or a user's agent) hands its report to the
+embedder's `FindingsContract`, so its findings can be filed and triaged where the user reviews code
+(user-settled 2026-12, design B2 with its answers). Without a contract — pure pi — the key does nothing:
+the agent writes its prose report and no JSON instruction reaches its prompt, since nobody would read the
+JSON.
+
+- **Instruction.** The contract's `instruction` (ThinkRail's: end with one fenced `PlanReviewResult` json
+  block) joins the system prompt right after the definition body, so it is stable material for the cache
+  and a resume keeps it.
+- **Loop and rounds.** Each run of such an agent — a spawn or a resume — is a round of a review loop: a
+  fresh spawn joins the loop of the request's ledger (Nesting; a user run's own ledger), a resume continues
+  the loop of the child it resumes, so the chat re-checking a user's `@reviewer` stays in that loop. The
+  count lives in a per-service book next to the ledgers (`reviewLoop.ts`, the latest 256 loops) and the
+  limit is `rounds()`, read at each claim (ThinkRail's Review fix rounds setting, shared with plan-step
+  review). At the limit the call is refused before any child exists: `Refused: "<name>" has run N times
+  in this review loop, the limit the user's Review fix rounds setting allows. Report the remaining
+  findings to the user; do not retry.` A claim is released when the spawn fails before its run starts.
+- **Report.** When the run ends, the book records its cost and `onReport` receives the spawner's session
+  id, whether the spawner is the top-level chat, the child, its status and final text, the loop (`id`,
+  `round`, `rounds`, the costs of every round so far) and `startedBy`. The note it returns is appended to
+  the report the spawner reads — the foreground `Agent` result, the `subagent-completion` and a pull alike
+  — and every one of those results carries `reviewLoop` in its details. A background result is held
+  until the note is ready, so a child joining its own background reviewer before it settles reads it too;
+  a throwing contract leaves the report plain.
+
 ## Boundary
 
 - **Allowed deps:** `pi-delegation` (through its barrel only); the pi SDK + `typebox` as
@@ -492,7 +526,10 @@ fork refused, the planner forking from the chat and starting as a worker below i
 thoroughness in the task and the turn cap, the tiers and the vendor note, a verify reviewer running a
 check while a write is blocked, the plan in the `Agent` result's details, a user's planner whose completion
 carries its plan without waking the chat while the chat's own background planner wakes it, a user run on a
-named model), user runs on the faux provider (`userLaunch.test.ts`: started idle and
+named model, and Review loops: the contract's instruction before the bridge, the note after each report,
+the loop's rounds refusing a resume and a new request starting a new loop, no instruction or loop without
+a contract, a user's reviewer reporting with the note to a pull as well, a nested reviewer reported as not
+top-level), user runs on the faux provider (`userLaunch.test.ts`: started idle and
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
 agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
 without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
@@ -614,3 +651,11 @@ commit/CI gate.
     plan card). Rejected: scanning the child transcript at completion for the last `write_plan` (a file read
     per result), deriving the plan from the plan folder (the owner would need the embedder's folder too), and
     holding every planner result until the user decides (the model's own plans are its working material).
+15. **A reviewer's findings go where the user reviews code** (2026-12, user-settled; design B2 with its
+    answers). `report: findings` hands a run's report to the embedder, which files the findings and returns
+    a note on how to triage them; each run is a round of a review loop, bounded by the embedder's
+    `rounds()` (ThinkRail: the Review fix rounds setting, not a reviewer-specific `max_per_request: 2`).
+    Pure pi keeps the prose report: the JSON instruction is the embedder's, so vanilla users never see raw
+    JSON. Rejected: parsing findings in this package (the contract is ThinkRail's `PlanReviewResult`),
+    counting rounds per request only (a chat resuming a user's `@reviewer` would restart the count) and a
+    host-side counter (the refusal must happen in the spawn path, before a child exists).

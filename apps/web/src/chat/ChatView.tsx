@@ -97,6 +97,7 @@ import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
+import { ReviewLoopsContext } from "./ReviewLoopStrip";
 import { deriveRecentPrompts } from "./recentPrompts";
 import { openResourceTab, resultOpenerFor } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
@@ -111,6 +112,7 @@ import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
 import { usePlanCards } from "./usePlanCards";
 import type { SentPrompt } from "./useRepeatHint";
+import { useReviewLoops } from "./useReviewLoops";
 import { useSessionStats } from "./useSessionStats";
 import "./tools/register";
 import type { ChatAttachment } from "./types";
@@ -317,6 +319,7 @@ export default function ChatView({
 		models: workerModels,
 		onOpenFile,
 	});
+	const reviewLoops = useReviewLoops(workspaceId);
 	const routesAgentCommand = agents.start !== undefined;
 	const resourcesCard = useResourcesCard({
 		workspaceId,
@@ -1125,30 +1128,32 @@ export default function ChatView({
 			>
 				<UserAgentRunsContext.Provider value={agents.start ? userAgentRuns : null}>
 					<PlanCardsContext.Provider value={planCards}>
-						<ChatTranscript
-							ref={transcriptRef}
-							sessionId={sessionId}
-							workspaceId={workspaceId}
-							onOpenFile={onOpenFile}
-							workspaceRoot={workspaceRoot}
-							focusComposer={focusComposer}
-							waitingQuestion={waitingQuestion}
-							mayClaimFocus={mayClaimFocus}
-							landingChord={landingChord}
-							openSubagentTranscript={openSubagentTranscript}
-							resultOpener={resultOpener}
-							prefillComposer={prefillComposer}
-							onTryAgain={onTryAgain}
-							historyOpen={historyState.open}
-							latestEdgeCovered={resourcesCard.coversLatest}
-							stillRunning={stillRunning}
-							readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-							openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-							openProviderSettings={openProviderSettings}
-							disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-							findModel={findModel}
-							dockTarget={dockTarget}
-						/>
+						<ReviewLoopsContext.Provider value={reviewLoops}>
+							<ChatTranscript
+								ref={transcriptRef}
+								sessionId={sessionId}
+								workspaceId={workspaceId}
+								onOpenFile={onOpenFile}
+								workspaceRoot={workspaceRoot}
+								focusComposer={focusComposer}
+								waitingQuestion={waitingQuestion}
+								mayClaimFocus={mayClaimFocus}
+								landingChord={landingChord}
+								openSubagentTranscript={openSubagentTranscript}
+								resultOpener={resultOpener}
+								prefillComposer={prefillComposer}
+								onTryAgain={onTryAgain}
+								historyOpen={historyState.open}
+								latestEdgeCovered={resourcesCard.coversLatest}
+								stillRunning={stillRunning}
+								readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+								openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+								openProviderSettings={openProviderSettings}
+								disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+								findModel={findModel}
+								dockTarget={dockTarget}
+							/>
+						</ReviewLoopsContext.Provider>
 					</PlanCardsContext.Provider>
 				</UserAgentRunsContext.Provider>
 			</ChatMediaContext.Provider>

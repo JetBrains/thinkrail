@@ -16,7 +16,8 @@ state: the item's review record, findings in the Review tab, and — when the fi
 request delivered to the worker chat.
 
 Files: `requestReview.ts` (the flow), `reviewerRole.ts` (the reviewer's prompt + output contract),
-`planReviewQueue.ts` (per-plan serialization + per-item claim).
+`reviewVerdict.ts` (`parseVerdict` and the all-or-nothing `fileFindings`, shared with the review loops of
+[[submodule-server-host]]), `planReviewQueue.ts` (per-plan serialization + per-item claim).
 
 ## Why a subagent and not a chat
 
@@ -59,7 +60,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   system prompt (review order, what counts as a finding, the JSON contract); `todos.renderReviewPackage`
   renders a change-set *reference* and the worker's claims, and names no tool. A package that instructs
   tools the reviewer does not have is a prompt that contradicts itself — the bug this split prevents.
-- **Model output is untrusted.** `parseVerdict` is strict on the verdict word and validates every finding
+- **Model output is untrusted.** `parseVerdict` reads the last fenced json block (a report may quote json
+  before its verdict), else the whole text, and is strict on the verdict word and validates every finding
   through contracts' `isPlanReviewResult`: each needs a non-empty `id` + `body`, a `kind` (if present) from
   the known enum, and a coherent positive line range (a line requires a path, an `endLine` requires a
   `startLine`, `endLine >= startLine`) — a malformed location would otherwise throw in `fileFinding`'s
@@ -184,7 +186,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 - **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
   `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
-  `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
+  `setReviewFailedPublisher(fn)`, the pure `composeText`, and `reviewVerdict.ts`'s `parseVerdict` /
+  `fileFindings`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
@@ -198,4 +201,4 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   verdict semantics are covered with no provider. One integration test omits the stub so the real
   `runReviewSubagent` creates a delegated child (faux model, scripted verdict) and exercises child
   creation → request_changes → canonical finding resolution → re-review → approve end to end.
-  `requestReview.test.ts` pins the pure parsing/compose rules.
+  `reviewVerdict.test.ts` pins the parsing rules and `requestReview.test.ts` the compose rules.

@@ -24,16 +24,19 @@ export {
 } from "./customEndpoints";
 export {
 	delegationRootDir,
+	type FindingsReport,
 	type ReviewSubagentRun,
 	readChildTranscript,
 	refreshSubagentConcurrency,
 	runReviewSubagent,
+	type SubagentOutcomeHook,
 	setPlanWriteObserver,
 	setSubagentCeilingResolver,
 	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentHostMaxConcurrent,
 	setSubagentModelSettingsResolver,
+	setSubagentOutcomeHook,
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {

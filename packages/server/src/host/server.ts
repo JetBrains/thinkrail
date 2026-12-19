@@ -99,6 +99,7 @@ import {
 	setSubagentEnabledResolver,
 	setSubagentHostMaxConcurrent,
 	setSubagentModelSettingsResolver,
+	setSubagentOutcomeHook,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
@@ -264,6 +265,7 @@ import {
 	maybeAutoReReview,
 	setReviewFailedPublisher,
 } from "./requestReview";
+import { installReviewLoopHook } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, setSearchTextPublisher } from "./search";
 import {
@@ -1113,13 +1115,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setReviewFailedPublisher((payload) => {
 		publishScoped(WS_CHANNELS.reviewFailed, payload);
 	});
-	setReviewCommentHandler((sessionId, commentId, note) => {
+	setReviewCommentHandler((sessionId, commentId, note, outcome) => {
 		const capture = additionalCapture();
-		const resolved = resolveCommentFromAgent(sessionId, commentId, note);
-		captureReviewCommentResolved(capture, "agent", "resolved");
+		const resolved = resolveCommentFromAgent(sessionId, commentId, note, outcome);
+		if (outcome !== "escalated") captureReviewCommentResolved(capture, "agent", outcome);
 		return { resolvedBody: resolved.body };
 	});
 	installRequestReviewSeam();
+	installReviewLoopHook();
 	setTitleToolHost(titleToolHost);
 	setContinueToolHost(continueToolHost);
 	setContinuationPublisher((continuation) =>
@@ -1446,6 +1449,7 @@ function restoreSeamDefaults(): void {
 	setReviewFailedPublisher(() => {});
 	setReviewCommentHandler(null);
 	setRequestReviewHandler(null);
+	setSubagentOutcomeHook(null);
 	setTitleToolHost(null);
 	setProjectToolsHost(null);
 	setSettingsPublisher(null);

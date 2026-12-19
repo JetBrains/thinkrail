@@ -1767,9 +1767,11 @@ a project picker, the prompt hero, and the reused
   `store.reviewAutoFix`) — off means a `request_changes` verdict records findings and waits (the host
   gates its auto-fix cycle on it, see `submodule-server-todos`). Below it, **Automatic fix rounds**
   (`review-autofix-rounds-row`, `review-autofix-rounds-input`, over `store.reviewAutoFixRounds`) is a
-  1–10 number field with Reset that caps the fix-and-re-review rounds per step; it stays visible but
-  disabled while `reviewAutoFix` is off, and is hidden below `REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`
-  (v137), whose host would reject the unknown key.
+  1–10 number field with Reset that caps the fix-and-re-review rounds per step and, from v154, the reviewer
+  runs of one review loop (its description says both); below `REVIEW_LOOP_PROTOCOL_VERSION` it is disabled
+  while `reviewAutoFix` is off, from v154 it stays editable because the review-loop cap does not depend on
+  auto-fix, and it is hidden below `REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION` (v137), whose host would
+  reject the unknown key.
 
   At v76, **`ModelContextSettings`** adds the **GPT context window** group (the pi CLI / restart note as its
   description): **All GPT models**, one cheap Default / 1M / Custom choice over the rows the contracts'
@@ -2710,7 +2712,18 @@ own section. The kebab menu (`plan-menu`, a
   discards drafts, replaces the active review, and publishes the fresh empty snapshot, so the initiating
   and sibling clients all converge through `review.changed`. The empty body distinguishes the two empties:
   **records remain but every file is done** ("…finished — Clear to archive…") vs a **truly empty** review
-  ("No review comments yet…"). There is no archive browser. The review-level
+  ("No review comments yet…"). There is no archive browser.
+  **Review loop findings** (a comment with `loop`, design B2) leave the file accordion: they sit above it,
+  one section per loop round in filing order (`review-loop-section`: the robot glyph, "Reviewer · round n"
+  and the round's tallies, `lib`'s `reviewLoopTally`, shared with the chat's review loop strip), each row
+  the same `CommentRow` with a **triage chip** (Fixed / Dismissed / Needs you / Open / Draft, "· by you"
+  after the user's override) instead of the author badge, the reason under the body ("Dismissed: …",
+  "Question: …", or the fix note; a fixed or dismissed finding drops the outdated and stale eyebrows, since
+  the fix itself rewrites the lines it anchored), and the **Override** actions over `review.commentOverride`: **Fix** and
+  **Dismiss** shown on an escalated finding (it waits for the user), **Fix anyway** among the hover actions
+  of a fixed or dismissed one that was sent; a failure toasts. A nested reviewer's drafts keep the draft
+  actions (Send, Delete) and count in Send all. Everything else — navigation, glance glyphs, Resolve —
+  is the ordinary row. The review-level
   (overall-note) composer was removed for
   now (the `review` comment kind stays in the model, UI-less). The `review.get` hydration read is **owned by
   the workbench tool integration**, outside the conditionally mounted Review body (`useWorkspaceReview`, the

@@ -720,6 +720,31 @@ export interface SubagentCompletionDetails extends DelegationRunDetails {
 	startedBy?: "user";
 	/** v153: the plan file the run wrote with `write_plan`. */
 	plan?: SubagentPlan;
+	/** v154: the review loop round a `report: findings` run (the reviewer) was. */
+	reviewLoop?: SubagentReviewLoop;
+}
+
+/** v154: one reviewer run of a review loop: its round, the loop's allowed rounds and each round's cost so far. */
+export interface SubagentReviewLoop {
+	id: string;
+	round: number;
+	rounds: number;
+	costs: number[];
+}
+
+function isRound(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+export function readSubagentReviewLoop(details: unknown): SubagentReviewLoop | undefined {
+	if (!details || typeof details !== "object" || !("reviewLoop" in details)) return undefined;
+	const loop = details.reviewLoop as Partial<SubagentReviewLoop> | undefined;
+	if (typeof loop?.id !== "string" || loop.id === "") return undefined;
+	if (!isRound(loop.round) || !isRound(loop.rounds)) return undefined;
+	const costs = Array.isArray(loop.costs)
+		? loop.costs.filter((cost): cost is number => typeof cost === "number" && Number.isFinite(cost))
+		: [];
+	return { id: loop.id, round: loop.round, rounds: loop.rounds, costs };
 }
 
 /** v153: a plan file a subagent wrote; `writtenAt` is its modification time (ms) right after the write. */
@@ -2970,6 +2995,10 @@ export interface ReviewComment {
 	author?: "user" | "agent";
 	/** Provenance of an agent finding: the plan step (in its session) and the newest reviewed commit sha. */
 	origin?: { todoId: string; reviewedSha: string; sessionId: string };
+	/** v154: the reviewer run that filed this finding — a review loop outside plan steps. */
+	loop?: ReviewLoopRef;
+	/** v154: the latest decision on a loop finding — the chat's (`agent`) or the user's override. */
+	triage?: ReviewTriage;
 	/** Server-derived for the client, never persisted: the reviewed code was overwritten after review. */
 	stale?: boolean;
 	resolvedBy?: "agent" | "user";
@@ -2977,6 +3006,33 @@ export interface ReviewComment {
 	createdAt: number;
 	sentAt?: number;
 	resolvedAt?: number;
+}
+
+export interface ReviewLoopRef {
+	id: string;
+	round: number;
+	childSessionId: string;
+}
+
+export type ReviewTriageAction = "fix" | "dismiss" | "escalate";
+
+export interface ReviewTriage {
+	action: ReviewTriageAction;
+	reason?: string;
+	by: "agent" | "user";
+	at: number;
+}
+
+/** v154: what `resolve_comment` records; `dismissed` and `escalated` apply to loop findings only. */
+export type ReviewAgentOutcome = "resolved" | "dismissed" | "escalated";
+
+export const REVIEW_OVERRIDE_ACTIONS = ["fix", "dismiss"] as const;
+
+/** v154: the user's override of a loop finding's triage (`review.commentOverride`). */
+export type ReviewOverrideAction = (typeof REVIEW_OVERRIDE_ACTIONS)[number];
+
+export function isReviewOverrideAction(value: unknown): value is ReviewOverrideAction {
+	return REVIEW_OVERRIDE_ACTIONS.some((action) => action === value);
 }
 
 export interface ReviewReadingStep {
@@ -3047,6 +3103,8 @@ export interface ReviewFixDetails {
 	/** The reviewer's/user's feedback prose (renderFixPackage note), when present. */
 	note?: string;
 	comments: ReviewFixComment[];
+	/** v154: the user overrode a review loop finding's triage; `itemId` / `itemTitle` are then empty. */
+	override?: ReviewOverrideAction;
 }
 
 export type PlanReviewVerdict = "approve" | "request_changes";

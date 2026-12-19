@@ -30,6 +30,37 @@ being removed, and delegates to agent's `decidePlan` with the worktree, acknowle
 decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
 Wire shape and gate: [[module-contracts]].
 
+## Review loops
+
+A code review by the `reviewer` preset outside plan steps (`Agent(reviewer)` or the user's `@reviewer`; design
+B2 with its answers) is filed where the user reviews code. `reviewLoop.ts` installs the agent module's
+`setSubagentOutcomeHook` at boot (reset on stop), which gives every repository workspace — never a chat
+workspace, which has no review — a contract: its instruction asks a `report: findings` agent to end
+with one fenced `PlanReviewResult` json block, its `rounds()` is the **Review fix rounds** setting
+(`reviewAutoFixRounds`, read at each claim, shared with plan-step review and not gated by
+`reviewAutoFix`), and `onReport` files the report ([[module-pi-subagents]] Review loops owns the loop and
+its refusal).
+
+- **Filing.** `parseVerdict` (`reviewVerdict.ts`, shared with plan review) reads the last json fence; output
+  that does not validate, or holds no finding, leaves the report plain and files nothing. The findings are filed through the plan reviewer's `fileFindings` (inline
+  when the line anchors, else review-level) as agent comments with `loop: {id, round, childSessionId}` and,
+  when the spawner is the top-level chat, marked `sent` to it — both in one `withReviewLock` hold, the
+  drafts deleted if the mark fails. A nested reviewer's findings stay drafts for the user. A filing failure
+  is logged and leaves the report plain.
+- **Note.** The returned note lists each canonical `rc_*` id with its location and tells the chat to triage
+  every one with `resolve_comment`: fixed (a note of the change), dismissed with the reason, or escalated
+  with the question, then `ask_user_question`; it names the rounds left and the reviewer to resume, or, at
+  the last round, says to report what remains and not run the reviewer again. A nested spawner is told it
+  cannot resolve the drafts and must list them in its report.
+- **Override.** `review.commentOverride` (`overrideReviewFinding`; a repository-only review door) attaches
+  the finding's chat from disk when needed, applies `reviews.overrideComment` under `withReviewLock` with
+  the message prepared in the same hold (`fix`: the finding's package via `buildSendPackage`), and sends it
+  detached as a `todo-review-fix` message (`sendReviewFixToSession`, `override` in its details) through
+  `ackSend` over `runObservation` (internal); a send that fails or is dropped restores the record
+  (`restoreOverride`) and notifies the chat.
+- **Separate from plan review.** The plan reviewer (Check it, `request_review`) keeps its own role,
+  `autoCycles` and fix path; only `parseVerdict` and `fileFindings` are shared.
+
 ## Chat attachments
 
 `attachments.ts` writes the files a prompt attaches into `<worktree>/.thinkrail/context/attachments/`
@@ -1001,7 +1032,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   ThinkRail's own `.thinkrail/context/.gitignore` scaffolding is not counted (an empty chat holds no
   files). Every repository door refuses a chat or the container at
   the handler (`REPOSITORY_ONLY_METHODS` — git, changes, reviews, pull requests, turns, diff stats and
-  base, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
+  base, the loop findings' `review.commentOverride`, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
   would reach a git-backed review snapshot — plus project close/rename/trust/skills,
   `workspace.create`/`listExisting`, `git.listBranches`/`prefetch`, `pr.list`/`pr.get`/`pr.sizes`/`pr.authors`); **the capability matrix of a chat
   is files, terminal and Plan, never git, review or specs**: `fs.readDir` lists a chat's folder without

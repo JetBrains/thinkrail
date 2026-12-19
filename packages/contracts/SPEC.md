@@ -819,7 +819,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
   (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from
   **`REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`** = v137) caps how many automatic fix rounds one plan step gets while
-  `reviewAutoFix` is on — a client of an older host hides the row, since that host rejects the unknown key; `disabledExtensions` (default `[]`, on the wire
+  `reviewAutoFix` is on and, from v154, how many times a reviewer agent runs in one review loop whatever
+  `reviewAutoFix` says — a client of an older host hides the row, since that host rejects the unknown key; `disabledExtensions` (default `[]`, on the wire
   from `EXTENSION_CATALOG_PROTOCOL_VERSION` = v82) names the host-registry extensions the user switched off —
   unknown names are kept and ignored, and the host applies it to new and open sessions (see
   [[submodule-server-extensions]]); `extensionSettings` (`ExtensionSettingValues`, default `{}`, on the wire from
@@ -927,6 +928,17 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`isPlanDecisionMessage`**; only `here` opens a chat round (`opensChatRound`), as it wakes the chat.
   **`planDecisionKey(path, writtenAt)`** names one plan as written — the same file rewritten later is
   another plan with its own decision — and is the key host and client both match decisions by.
+  **Review loops (v154, `REVIEW_LOOP_PROTOCOL_VERSION`).** A run of a `report: findings` agent (the
+  reviewer) carries `reviewLoop: SubagentReviewLoop` (`id`, `round`, `rounds` — the loop's limit, `costs` —
+  each round's cost so far) in its completion and its `Agent` / `get_subagent_result` result details;
+  **`readSubagentReviewLoop`** is the one defensive reader. Its findings are `ReviewComment`s with
+  **`loop: ReviewLoopRef`** (`id`, `round`, `childSessionId`), and the latest decision on one is its
+  **`triage: ReviewTriage`** (`action` `fix` | `dismiss` | `escalate`, optional `reason`, `by` `agent` |
+  `user`, `at`). `resolve_comment` records a **`ReviewAgentOutcome`** (`resolved` | `dismissed` |
+  `escalated`). **`review.commentOverride({workspaceId, commentId, action, note?}) → ReviewComment`** is the
+  user's override (`ReviewOverrideAction`, **`REVIEW_OVERRIDE_ACTIONS`** `fix` | `dismiss`, checked by
+  **`isReviewOverrideAction`**); the chat receives it as a `todo-review-fix` message whose
+  `ReviewFixDetails.override` names the action (its `itemId` / `itemTitle` are then empty).
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text
@@ -974,7 +986,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   verdict and provenance, host-written so the Changes review tab can walk the reviewer's story), **`ReviewComment`** (`kind`
   inline/diff/file/review; `status` draft/sent/resolved/
   dismissed — orthogonal to **`anchorState`** anchored/moved/outdated; per-comment `sessionId` — the
-  chat it was sent into), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
+  chat it was sent into; a review loop finding's `loop` and `triage`, v154 above), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
   fallback chain: `lineRange` / `textQuote` / `diffHunk` / `structural` / `region` — `structural` is the
   typed-by-scheme slot for document models with stable identities (`json-pointer`, `ipynb-cell`,
   `table-cell`, `md-heading`, plus whatever scheme a renderer mints: unknown schemes cross the wire

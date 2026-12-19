@@ -4,14 +4,17 @@ import {
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	isProjectsFolder,
+	isReviewOverrideAction,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isWorktreeDirectory,
 	type PlanDecisionDetails,
 	RECENT_MODELS_LIMIT,
+	type ReviewComment,
 	type ReviewFixDetails,
 	readSubagentPlan,
+	readSubagentReviewLoop,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
@@ -108,6 +111,7 @@ import {
 	RESOURCES_TOOL_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_LOOP_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
 	SEARCH_PROTOCOL_VERSION,
@@ -1181,4 +1185,43 @@ test("plan decisions are pinned to v153: the decide method, the decision message
 		maxMinutes: 30,
 	};
 	expect([worker.maxTurns, worker.maxMinutes]).toEqual([80, 30]);
+});
+
+test("review loops are pinned to v154: the override method, loop findings and the loop in a completion", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(154);
+	expect(REVIEW_LOOP_PROTOCOL_VERSION).toBe(154);
+	expect(WS_METHODS.reviewCommentOverride).toBe("review.commentOverride");
+	const params: WsMethodMap["review.commentOverride"]["params"] = {
+		workspaceId: "w",
+		commentId: "rc_1",
+		action: "dismiss",
+		note: "Intended behaviour.",
+	};
+	expect(isReviewOverrideAction(params.action)).toBe(true);
+	expect(isReviewOverrideAction("escalate")).toBe(false);
+	const finding: ReviewComment = {
+		id: "rc_1",
+		reviewId: "rev_1",
+		kind: "review",
+		anchor: null,
+		body: "Blocking: the guard is inverted.",
+		status: "sent",
+		anchorState: "anchored",
+		author: "agent",
+		loop: { id: "loop", round: 2, childSessionId: "reviewer" },
+		triage: { action: "escalate", reason: "Which behaviour is intended?", by: "agent", at: 1 },
+		createdAt: 1,
+	};
+	expect(finding.loop?.round).toBe(2);
+	const override: ReviewFixDetails = { itemId: "", itemTitle: "", comments: [], override: "fix" };
+	expect(override.override).toBe("fix");
+	expect(
+		readSubagentReviewLoop({
+			reviewLoop: { id: "loop", round: 2, rounds: 3, costs: [0.2, "x", 0.1] },
+		}),
+	).toEqual({ id: "loop", round: 2, rounds: 3, costs: [0.2, 0.1] });
+	expect(
+		readSubagentReviewLoop({ reviewLoop: { id: "loop", round: 0, rounds: 3 } }),
+	).toBeUndefined();
+	expect(readSubagentReviewLoop({})).toBeUndefined();
 });

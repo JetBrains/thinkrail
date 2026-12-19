@@ -53,7 +53,7 @@ test("Review settings: the model picker follows the default and the auto-fix tog
 	await closeSettings(page);
 });
 
-test("Review settings: the fix-rounds limit follows the auto-fix switch and persists across a reload", async ({
+test("Review settings: the fix-rounds limit stays editable with auto-fix off, since it also caps reviewer loops, and persists across a reload", async ({
 	page,
 }) => {
 	await page.goto("/");
@@ -65,7 +65,7 @@ test("Review settings: the fix-rounds limit follows the auto-fix switch and pers
 	const input = page.getByTestId("review-autofix-rounds-input");
 	const reset = page.getByTestId("settings-reset-auto-fix-rounds");
 	await expect(input).toHaveValue("3");
-	await expect(input).toBeDisabled();
+	await expect(input).toBeEnabled();
 	await expect(reset).toHaveCount(0);
 
 	await page.getByTestId("review-autofix-toggle").click();
@@ -84,7 +84,7 @@ test("Review settings: the fix-rounds limit follows the auto-fix switch and pers
 	await expect(input).toHaveValue("3");
 	await expect(reset).toHaveCount(0);
 	await page.getByTestId("settings-reset-auto-fix").click();
-	await expect(input).toBeDisabled();
+	await expect(input).toBeEnabled();
 
 	await closeSettings(page);
 });

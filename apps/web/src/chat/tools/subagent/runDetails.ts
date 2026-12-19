@@ -1,5 +1,9 @@
 import type { DelegationRunDetails, DelegationRunStatus } from "@thinkrail/contracts";
-import { isDelegationRunDetails, readSubagentPlan } from "@thinkrail/contracts";
+import {
+	isDelegationRunDetails,
+	readSubagentPlan,
+	readSubagentReviewLoop,
+} from "@thinkrail/contracts";
 import { strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import type { Translator } from "@thinkrail/locales/react";
 import { formatCost, formatElapsed, formatTokens } from "../../SessionStatsBar";
@@ -75,6 +79,9 @@ export function agentSummary({ args, result }: ToolRenderProps, t: Translator): 
 	if (details.status === "queued") parts.push(t("tools.agent.summaryQueued"));
 	if (details.status === "aborted") parts.push(t("tools.agent.summaryAborted"));
 	if (readSubagentPlan(details)) parts.push(t("tools.agent.summaryPlan"));
+	const loop = readSubagentReviewLoop(details);
+	if (loop)
+		parts.push(t("tools.agent.summaryReviewLoop", { round: loop.round, rounds: loop.rounds }));
 	if (args.run_in_background === true && !isTerminalRunStatus(details.status)) {
 		parts.push(t("tools.agent.summaryBackground"));
 	}
