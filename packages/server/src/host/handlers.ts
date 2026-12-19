@@ -256,8 +256,11 @@ import {
 	addTodo,
 	approveTodoReview,
 	countOpenTodos,
+	DeferredReplacementError,
 	generateTodoSummary,
+	isDeferredReplacement,
 	listTodos,
+	readReviewMeta,
 	removeSessionTodoWindows,
 	removeTodo,
 	requestTodoFix,
@@ -384,7 +387,7 @@ import {
 	reloadAfterSave,
 	reportRepeatHint,
 } from "./repeatHint";
-import { startPlanReview } from "./requestReview";
+import { scheduleAutoReReview, startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
@@ -1297,7 +1300,15 @@ const handlers: WsHandlers = {
 	},
 	"todo.update": async (p) => {
 		const observeCompletion = taskObservation.begin(p.workspaceId, p.sessionId);
-		const result = await updateTodo(p);
+		const result = await updateTodo(p, async (ids) => {
+			try {
+				const { worktreePath } = getWorkspace(p.workspaceId);
+				if (await ensureSessionAttached(p.sessionId, p.workspaceId, worktreePath))
+					scheduleAutoReReview(p.workspaceId, p.sessionId, undefined, ids);
+			} catch (err) {
+				log.warn(`could not attach chat for auto re-review (${p.sessionId})`, err);
+			}
+		});
 		if (p.status === "done") await observeCompletion();
 		return result;
 	},
@@ -1329,15 +1340,26 @@ const handlers: WsHandlers = {
 			...plan.groups.flatMap((g) => g.todos),
 			...(plan.adoptedCommits ?? []),
 		];
+		// A listed open step can finish during Git decoration, before its new commit attaches.
+		const meta = readReviewMeta(ws.worktreePath, p.sessionId);
 		const targets = items.filter((it) => {
 			const r = it.review;
 			return (
 				r !== undefined &&
 				!(r.state === "reviewed" && (r.unreviewedShas?.length ?? 0) === 0) &&
-				r.reviewing !== true
+				r.reviewing !== true &&
+				!isDeferredReplacement(it, meta)
 			);
 		});
-		const started = targets.filter((it) => startPlanReview(p.workspaceId, p.sessionId, it.id));
+		const started = targets.filter((it) => {
+			try {
+				return startPlanReview(p.workspaceId, p.sessionId, it.id, undefined, false, it);
+			} catch (err) {
+				// Conversely, a listed done step may have reopened since the snapshot.
+				if (err instanceof DeferredReplacementError) return false;
+				throw err;
+			}
+		});
 		if (started.length === 0 && planReviewRunning(p.workspaceId, p.sessionId))
 			return { ok: true, total: 0, alreadyRunning: true };
 		return { ok: true, total: started.length };

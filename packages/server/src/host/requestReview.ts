@@ -5,10 +5,12 @@ import type {
 	ReviewFixComment,
 } from "@thinkrail/contracts";
 import { isPlanReviewResult } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import type { Todo } from "pi-todos/core";
 import {
 	getSessionWorkspaceId,
 	notifyExtUi,
+	type RequestReviewHandler,
 	runReviewSubagent,
 	sendReviewFixToSession,
 	setRequestReviewHandler,
@@ -17,6 +19,7 @@ import type { AdditionalAnalyticsCapture } from "../analytics";
 import { logger } from "../log";
 import {
 	addComment,
+	agentVerifiedFindings,
 	anchorProblem,
 	buildReviewFixDetails,
 	buildSendPackage,
@@ -26,13 +29,17 @@ import {
 	publishReview,
 	rollbackSend,
 	setReviewGuide,
+	toReviewFixComment,
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
 	AUTO_CYCLES_TERMINAL,
+	alreadyAutoReReviewed,
 	approveTodoReview,
 	cancelTodoReview,
+	listStoredReviewStates,
 	listTodos,
+	pendingReviewCurrent,
 	recordAgentChangesRequested,
 	renderFixPackage,
 	settleChangeArtifacts,
@@ -46,6 +53,7 @@ import {
 	claimItemReview,
 	enqueuePlanReview,
 	itemReviewActive,
+	onItemReviewReleased,
 	onPlanChain,
 	releaseItemReview,
 } from "./planReviewQueue";
@@ -59,7 +67,10 @@ import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from
 import { withReviewLock } from "./reviewLock";
 import { runObservation } from "./runAnalytics";
 import {
+	blocksItemApproval,
 	claimItemFix,
+	itemFindings,
+	itemFixActive,
 	itemFixFindings,
 	itemOpenFindings,
 	releaseItemFix,
@@ -70,12 +81,66 @@ const log = logger("review");
 
 const DEFAULT_FIX_NOTE = "Address the reviewer's findings below.";
 
+const AUTO_FOLLOW_UP =
+	"Resolve addressed findings with resolve_comment before marking done. The host will re-review automatically; do not call request_review for this follow-up.";
+
 let reviewFailedPublisher: (payload: ReviewFailedPayload) => void = () => {};
 export function setReviewFailedPublisher(fn: (payload: ReviewFailedPayload) => void): void {
 	reviewFailedPublisher = fn;
 }
 
-type ReviewParams = { workspaceId: string; sessionId: string; id: string };
+type ReviewParams = {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+	autoReReviewed?: boolean;
+	toolResponseId?: string;
+	signal?: AbortSignal;
+};
+
+function publishReviewFailure(
+	{ workspaceId, sessionId, id }: ReviewParams,
+	itemTitle: string,
+	err: unknown,
+): void {
+	reviewFailedPublisher({
+		workspaceId,
+		sessionId,
+		itemId: id,
+		itemTitle,
+		message: err instanceof Error ? err.message : String(err),
+		...(err instanceof CodedError && err.detail
+			? { errorCode: err.code, errorDetail: err.detail }
+			: {}),
+	});
+}
+
+function verifiedFix(workspaceId: string, sessionId: string) {
+	return (id: string, reviewId: string, ids: string[], completedAt: number) =>
+		agentVerifiedFindings(workspaceId, sessionId, id, reviewId, ids, completedAt, (comment) =>
+			blocksItemApproval({ workspaceId, sessionId, id }, comment),
+		);
+}
+
+class SupersededReview extends Error {}
+
+function requirePendingReview(params: ReviewParams): void {
+	params.signal?.throwIfAborted();
+	if (!pendingReviewCurrent(params)) throw new SupersededReview();
+}
+
+export function scheduleAutoReReview(...args: Parameters<typeof maybeAutoReReview>): void {
+	void maybeAutoReReview(...args).catch((err) =>
+		log.warn(`auto re-review skipped (${args[0]}/${args[1]})`, err),
+	);
+}
+
+function replaceSupersededReview(params: ReviewParams, runner: ReviewRunner): void {
+	const { workspaceId, sessionId, id } = params;
+	onItemReviewReleased(sessionId, id, () => {
+		scheduleAutoReReview(workspaceId, sessionId, runner, [id], params);
+	});
+}
 
 /** Resolve an item's display title across every plan collection — stored todos, grouped todos, AND
  * wire-only `adoptedCommits` (a Review-All target the plan never stored) — so a result card or a
@@ -176,7 +241,7 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	}
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
-		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
+		? `Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply and verify the fixes, then mark the step done with a fresh summary and commitSubject. ${AUTO_FOLLOW_UP}`
 		: "The automatic fix rounds are spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
 	return `${head} ${next}${rationale}${findings}`;
 }
@@ -227,6 +292,7 @@ async function fileFindings(
 	raw: ReviewFixComment[],
 	capture: AdditionalAnalyticsCapture | null,
 ): Promise<{ filed: ReviewFixComment[]; comments: ReviewComment[] }> {
+	requirePendingReview(params);
 	const filed: ReviewFixComment[] = [];
 	const comments: ReviewComment[] = [];
 	try {
@@ -276,7 +342,10 @@ async function deliverFixToWorker(
 	reviewedSha: string,
 	raw: ReviewFixComment[],
 	round: number,
-	record: (autoCycles: number) => ReturnType<typeof recordAgentChangesRequested>,
+	record: (
+		autoCycles: number,
+		comments: ReviewComment[],
+	) => Promise<ReturnType<typeof recordAgentChangesRequested>>,
 	capture: AdditionalAnalyticsCapture | null,
 	recordGuide: () => Promise<void>,
 ): Promise<VerdictOutcome> {
@@ -299,10 +368,11 @@ async function deliverFixToWorker(
 	try {
 		const prepared = await withReviewLock(params.workspaceId, async () => {
 			const snapshot = await getReviewSnapshot(params.workspaceId);
-			filed = (await fileFindings(params, reviewedSha, raw, capture)).filed;
+			const filing = await fileFindings(params, reviewedSha, raw, capture);
+			filed = filing.filed;
 			let item: Todo;
 			try {
-				({ item, terminateRound } = record(round));
+				({ item, terminateRound } = await record(round, filing.comments));
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -317,10 +387,9 @@ async function deliverFixToWorker(
 				marked = sentIds;
 				sent = findings;
 			}
+			const instructions = renderFixPackage(item, note, AUTO_FOLLOW_UP);
 			return {
-				text: fixPackage
-					? `${renderFixPackage(item, note)}\n\n${fixPackage}`
-					: renderFixPackage(item, note),
+				text: fixPackage ? `${instructions}\n\n${fixPackage}` : instructions,
 				details: buildReviewFixDetails({
 					itemId: item.id,
 					itemTitle: item.title,
@@ -376,6 +445,8 @@ async function recordVerdict(
 	if (result.verdict === "approve") {
 		return withReviewLock(params.workspaceId, async () => {
 			const open = await itemOpenFindings(params);
+			await settleChangeArtifacts(params.workspaceId);
+			requirePendingReview(params);
 			if (open.length === 0) {
 				approveTodoReview(params, "agent");
 				await recordGuide();
@@ -392,19 +463,27 @@ async function recordVerdict(
 			return { kind: "approve-blocked", openFindings: open.length };
 		});
 	}
-	decided("changes_requested");
 	const spent = todoReviewAutoCycles(params) ?? 0;
 	const { reviewAutoFix, reviewAutoFixRounds } = getConfig();
 	const canAutoFix =
 		reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds;
 	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
-	const record = (autoCycles: number) =>
-		recordAgentChangesRequested({
+	const record = async (autoCycles: number, comments: ReviewComment[] = []) => {
+		// Reconciliation can queue while we wait for the review lock or persist findings.
+		await settleChangeArtifacts(params.workspaceId);
+		requirePendingReview(params);
+		const recorded = recordAgentChangesRequested({
 			...params,
+			...(comments[0]
+				? { fix: { reviewId: comments[0].reviewId, findingIds: comments.map((c) => c.id) } }
+				: {}),
 			...(result.summary ? { note: result.summary } : {}),
 			autoCycles,
 		});
+		decided("changes_requested");
+		return recorded;
+	};
 	if (!canAutoFix) {
 		// Auto-fix off / rounds spent: file + record under the lock so a concurrent send can't mark one
 		// draft `sent` between two writes (defeating fileFindings' compensation), and a record-write failure
@@ -412,7 +491,7 @@ async function recordVerdict(
 		const findings = await withReviewLock(params.workspaceId, async () => {
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 			try {
-				record(AUTO_CYCLES_TERMINAL);
+				await record(AUTO_CYCLES_TERMINAL);
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -442,7 +521,7 @@ async function recordVerdict(
 				throw err;
 			}
 			try {
-				record(round);
+				await record(round, filing.comments);
 			} catch (err) {
 				await unfileFindings(params, filed, true);
 				throw err;
@@ -471,7 +550,7 @@ async function recordVerdict(
 	const findings = await withReviewLock(params.workspaceId, async () => {
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 		try {
-			record(AUTO_CYCLES_TERMINAL);
+			await record(AUTO_CYCLES_TERMINAL);
 		} catch (err) {
 			await unfileFindings(params, filed, false);
 			throw err;
@@ -489,7 +568,6 @@ async function runReview(
 	pkg: string,
 	reviewedSha: string,
 	itemTitle: string,
-	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
 ): Promise<PlanReviewResult> {
 	const cfg = getConfig();
@@ -499,18 +577,34 @@ async function runReview(
 	const def = await resolveNewChatModel({});
 	const model = cfg.reviewModel ?? def.model;
 	const thinkingLevel = cfg.reviewEffort ?? def.thinkingLevel;
-	const run = await runSubagent(
-		params.workspaceId,
-		params.sessionId,
-		`${pkg}\n\n${REVIEWER_OUTPUT_CONTRACT}`,
-		{
-			systemPrompt: REVIEWER_SYSTEM_PROMPT,
-			tools: REVIEWER_TOOLS,
-			...(model ? { model: { provider: model.provider, id: model.id } } : {}),
-			thinkingLevel,
-		},
-		signal,
-	);
+	if ((todoReviewAutoCycles(params) ?? 0) > 0) {
+		const prior = (await itemFindings(params, true)).map(toReviewFixComment);
+		pkg += `\n\nRE-REVIEW: Prior findings (historical evidence, including resolved or outdated comments):\n${JSON.stringify(prior)}`;
+	}
+	await settleChangeArtifacts(params.workspaceId);
+	requirePendingReview(params);
+	let run: Awaited<ReturnType<ReviewRunner>> | undefined;
+	let aborted = false;
+	try {
+		run = await runSubagent(
+			params.workspaceId,
+			params.sessionId,
+			`${pkg}\n\n${REVIEWER_OUTPUT_CONTRACT}`,
+			{
+				systemPrompt: REVIEWER_SYSTEM_PROMPT,
+				tools: REVIEWER_TOOLS,
+				...(model ? { model: { provider: model.provider, id: model.id } } : {}),
+				thinkingLevel,
+			},
+			params.signal,
+		);
+	} catch (err) {
+		aborted = err instanceof Error && err.name === "AbortError";
+		throw err;
+	} finally {
+		await settleChangeArtifacts(params.workspaceId);
+		if (!aborted && run?.status !== "aborted") requirePendingReview(params);
+	}
 	if (run.status !== "completed") {
 		throw new Error(`The review subagent did not complete (${run.status}).`);
 	}
@@ -519,23 +613,51 @@ async function runReview(
 	return { ...parsed, ...(reviewedSha ? { reviewedSha } : {}) };
 }
 
+function pendingReviewReceipt(superseded = false) {
+	return {
+		result: { reviewStatus: "pending" as const },
+		text: superseded
+			? "The step changed during review. Finish any reopened work and mark it done; the host will re-review automatically. Do not retry. This is not approval."
+			: "Review already queued or running for this step. Wait for it to finish; do not retry. This is not approval.",
+	};
+}
+
 async function handleRequestReview(
 	sessionId: string,
 	itemId: string,
 	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
-): Promise<{ result: PlanReviewResult; text: string }> {
+	toolResponseId?: string,
+): ReturnType<RequestReviewHandler> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
-	if (!claimItemReview(sessionId, itemId)) throw new Error("This step is already being reviewed.");
-	const params = { workspaceId, sessionId, id: itemId };
+	signal?.throwIfAborted();
+	if (!claimItemReview(sessionId, itemId)) return pendingReviewReceipt();
+	let started = false;
+	const params: ReviewParams = {
+		workspaceId,
+		sessionId,
+		id: itemId,
+		...(signal ? { signal } : {}),
+		...(toolResponseId ? { toolResponseId } : {}),
+	};
 	try {
 		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
 		await settleChangeArtifacts(workspaceId);
-		const { pkg, reviewedSha } = startTodoReview(params);
+		signal?.throwIfAborted();
+		const verified = verifiedFix(workspaceId, sessionId);
+		if (alreadyAutoReReviewed(params, verified)) {
+			return {
+				result: { reviewStatus: "completed" },
+				text: "This revision was already reviewed. Follow the previous review instructions; check the plan and Review for the outcome. Do not retry. This is not approval.",
+			};
+		}
+		const { pkg, reviewedSha, followUp } = startTodoReview(params, verified);
+		started = true;
+		params.autoReReviewed = followUp;
 		return await onPlanChain(workspaceId, sessionId, async () => {
 			const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
+			const result = await runReview(params, pkg, reviewedSha, itemTitle, runSubagent);
 			const outcome = await recordVerdict(params, result, reviewedSha, false);
 			const blocked =
 				outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
@@ -544,7 +666,12 @@ async function handleRequestReview(
 			return { result: { ...result, findings, ...blocked }, text: composeText(result, outcome) };
 		});
 	} catch (err) {
-		cancelTodoReview(params);
+		if (err instanceof SupersededReview && !signal?.aborted) {
+			replaceSupersededReview(params, runSubagent);
+			return pendingReviewReceipt(true);
+		}
+		if (started) cancelTodoReview(params, true);
+		signal?.throwIfAborted();
 		throw err;
 	} finally {
 		releaseItemReview(sessionId, itemId);
@@ -559,26 +686,57 @@ export function startPlanReview(
 	sessionId: string,
 	itemId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
+	autoReReviewed = false,
+	batch?: { title: string; replacement?: ReviewParams },
 ): boolean {
 	if (itemReviewActive(sessionId, itemId)) return false;
-	const params = { workspaceId, sessionId, id: itemId };
-	const { pkg, reviewedSha } = startTodoReview(params);
+	const params: ReviewParams = {
+		workspaceId,
+		sessionId,
+		id: itemId,
+		autoReReviewed,
+		...(batch?.replacement?.signal ? { signal: batch.replacement.signal } : {}),
+	};
+	let snapshot: ReturnType<typeof startTodoReview>;
+	try {
+		snapshot = startTodoReview(params, verifiedFix(workspaceId, sessionId));
+	} catch (err) {
+		if (
+			!batch ||
+			!(err instanceof CodedError) ||
+			err.code !== "RESOURCE_UNAVAILABLE" ||
+			err.detail?.reason !== "review-snapshot"
+		)
+			throw err;
+		publishReviewFailure(params, batch.title, err);
+		return false;
+	}
+	const { pkg, reviewedSha } = snapshot;
 	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async () => {
 		let itemTitle = itemId;
 		try {
 			itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
+			const result = await runReview(params, pkg, reviewedSha, itemTitle, runSubagent);
 			await recordVerdict(params, result, reviewedSha, true);
 		} catch (err) {
-			cancelTodoReview(params);
-			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
-			reviewFailedPublisher({
-				workspaceId,
-				sessionId,
-				itemId,
-				itemTitle,
-				message: err instanceof Error ? err.message : String(err),
-			});
+			if (params.signal?.aborted) return cancelTodoReview(params, true);
+			if (err instanceof SupersededReview) {
+				if (!batch?.replacement) return replaceSupersededReview(params, runSubagent);
+				return publishReviewFailure(
+					params,
+					itemTitle,
+					new CodedError(
+						"RESOURCE_UNAVAILABLE",
+						"This step kept changing during review. Retry when the files stop changing.",
+						{ reason: "review-unstable" },
+					),
+				);
+			}
+			try {
+				cancelTodoReview(params, true);
+			} finally {
+				publishReviewFailure(params, itemTitle, err);
+			}
 			throw err;
 		} finally {
 			await publishReview(workspaceId).catch(() => {});
@@ -588,34 +746,44 @@ export function startPlanReview(
 	return started;
 }
 
-/** After a fix lands (the worker re-marks the step done), re-review exactly the items whose automatic fix
- * round was delivered and not yet re-reviewed (`autoCycles` > 0; terminal is negative) — see host/SPEC.md ("auto re-review") for why `unreviewed` counts as a fresh delta.
+/** Re-review completed fixes and replace superseded snapshots, even before the first fix round.
  * Eligible items are enqueued onto the plan's serial chain even while another review runs; the per-item
  * claim dedupes, so a fix landing mid-review is not dropped. */
 export async function maybeAutoReReview(
 	workspaceId: string,
 	sessionId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
+	completed?: readonly string[],
+	replacement?: ReviewParams,
 ): Promise<void> {
-	try {
-		const plan = await listTodos({ workspaceId, sessionId });
-		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
-		for (const item of items) {
-			const r = item.review;
-			if (r?.reviewing || item.status !== "done") continue;
-			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
-			const freshCommitDelta =
-				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
-			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
-			startPlanReview(workspaceId, sessionId, item.id, runSubagent);
+	await settleChangeArtifacts(workspaceId);
+	if (replacement?.signal?.aborted) {
+		if (!itemReviewActive(sessionId, replacement.id)) cancelTodoReview(replacement, true);
+		return;
+	}
+	for (const item of listStoredReviewStates(
+		workspaceId,
+		sessionId,
+		completed,
+		verifiedFix(workspaceId, sessionId),
+	)) {
+		if (!item.needsFollowUp) continue;
+		if (
+			!startPlanReview(workspaceId, sessionId, item.id, runSubagent, true, {
+				title: item.title,
+				...(replacement ? { replacement } : {}),
+			}) &&
+			itemFixActive(sessionId, item.id)
+		) {
+			onItemReviewReleased(sessionId, item.id, () => {
+				scheduleAutoReReview(workspaceId, sessionId, runSubagent, [item.id]);
+			});
 		}
-	} catch (err) {
-		log.warn(`auto re-review skipped (${workspaceId}/${sessionId})`, err);
 	}
 }
 
 export function installRequestReviewSeam(runSubagent: ReviewRunner = runReviewSubagent): void {
-	setRequestReviewHandler((sessionId, itemId, signal) =>
-		handleRequestReview(sessionId, itemId, signal, runSubagent),
+	setRequestReviewHandler((sessionId, itemId, signal, responseId) =>
+		handleRequestReview(sessionId, itemId, signal, runSubagent, responseId),
 	);
 }

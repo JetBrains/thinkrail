@@ -38,8 +38,9 @@ renderers are registered by the host's `extensions/registry.ts`. Unregistered to
   summary, and renders findings as the shared fold-out `ReviewPackageComments` (comment→item mapping
   and the row primitive both live in `reviewPackage.ts` + `ReviewPackageComments.tsx`, reused by the
   `reviewFix`/review-package renderers). Registered `primary` + `defaultExpanded`; `data-verdict` +
-  `data-testid="request-review-card"` are the test hooks. When the call settles without a parseable
-  verdict it renders the tool's own text as a plain error receipt (`data-testid="request-review-error"`)
+  `data-testid="request-review-card"` are the test hooks. A `reviewStatus` of `pending` or `completed` on a successful
+  redundant call is a localized neutral receipt in both summary and body, never a verdict.
+  When the call fails without a parseable verdict it renders the tool's own text as a plain error receipt (`data-testid="request-review-error"`)
   and falls back to `tools.requestReview.noVerdict` only when the result carries no text: `request_review`
   refuses a plan step with no change set, and that refusal is the only thing the reader can act on — a
   bare "no verdict" line hides it.

@@ -13,26 +13,46 @@ import {
 	type Todo as StoredItem,
 	type TodoPlan as StoredPlan,
 	TodoStore,
+	type TodoUpdateResult,
 } from "pi-todos/core";
 import { suggestPlanSummary } from "../assist";
 import { gitStatus, listCommits, readCommitSubject, resolveListedCommit } from "../git";
 import { getWorkspace, isChatWorkspace } from "../workspaces";
-import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from "./artifacts";
-import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
+import {
+	enqueueTodoMutation,
+	runReconcile,
+	settleChangeArtifacts,
+	unattributedChanges,
+} from "./artifacts";
+import {
+	discardWindows,
+	markOtherSessionWindowsShared,
+	markSessionWindowsShared,
+	observeWindow,
+	readBaselines,
+	readWindows,
+	removeSessionBaselines,
+} from "./baselines";
+import { liveFingerprint, snapshotFingerprint } from "./liveFingerprint";
 import {
 	AUTO_CYCLES_TERMINAL,
-	clearAutoCycles,
 	clearReviewPending,
 	commitReviewTransition,
 	dropReviewRecord,
+	expiresOnReopen,
 	markReviewPending,
+	observeReviewStatuses,
 	putReviewRecord,
 	readAutoCycles,
 	readReviewMeta,
 	readReviewRecords,
+	readReviewState,
+	removeItemReview,
 	removeSessionReviews,
 	restoreReviewRecord,
 	setAutoCycles,
+	supersedeReview,
+	type TodoReviewMeta,
 	type TodoReviewRecord,
 } from "./reviews";
 
@@ -72,7 +92,11 @@ async function toWireItem(
 			return files ? { ...a, files } : a;
 		}),
 	);
-	const review = reviewInfo(item, record, reviewing);
+	const review = reviewInfo(
+		item,
+		record && currentRecord(getWorkspace(workspaceId).worktreePath, item, record),
+		reviewing,
+	);
 	return review ? { ...item, artifacts, review } : { ...item, artifacts };
 }
 
@@ -84,6 +108,10 @@ function isReviewable(item: StoredItem): boolean {
 	return (item.artifacts ?? []).some(
 		(a) => (a.kind === "commit" && a.sha) || (a.kind === "change" && a.path),
 	);
+}
+
+function currentRecord(root: string, item: StoredItem, record: TodoReviewRecord | undefined) {
+	return record && record.liveFingerprint === liveFingerprint(root, item) ? record : undefined;
 }
 
 function reviewInfo(
@@ -127,7 +155,7 @@ async function resolveAdoptedCommits(
 	workspaceId: string,
 	plan: StoredPlan,
 	records: Record<string, TodoReviewRecord>,
-	pending: Record<string, { at: string; shas?: string[] }>,
+	pending: TodoReviewMeta["pending"],
 ): Promise<TodoItem[]> {
 	try {
 		const owned = new Set(flatItems(plan).flatMap(commitShas));
@@ -163,8 +191,10 @@ export async function listTodos(params: {
 	await settleChangeArtifacts(params.workspaceId);
 	const root = getWorkspace(params.workspaceId).worktreePath;
 	const plan = new TodoStore(root, params.sessionId).read();
-	const records = readReviewRecords(root, params.sessionId);
-	const pending = readReviewMeta(root, params.sessionId).pending;
+	const {
+		records,
+		meta: { pending },
+	} = readReviewState(root, params.sessionId);
 	const wire: TodoPlan = {
 		todos: await Promise.all(
 			plan.todos.map((t) => toWireItem(params.workspaceId, t, records[t.id], t.id in pending)),
@@ -285,23 +315,72 @@ async function draftTodoSummary(
 	});
 }
 
-export function updateTodo(params: {
-	workspaceId: string;
-	sessionId: string;
-	id: string;
-	status?: TodoStatus;
-	title?: string;
-	note?: string;
-}): Promise<TodoItem> {
-	return enqueueTodoMutation(params.workspaceId, () => {
+export async function updateTodo(
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+		status?: TodoStatus;
+		title?: string;
+		note?: string;
+	},
+	onCompletion?: (ids: string[]) => Promise<void> | void,
+): Promise<TodoItem> {
+	const { workspaceId, sessionId } = params;
+	const { todo, completed } = await enqueueTodoMutation(workspaceId, async () => {
 		const patch: { status?: TodoStatus; title?: string; note?: string } = {};
 		if (params.status !== undefined) patch.status = params.status;
 		if (params.title !== undefined) patch.title = params.title;
 		if (params.note !== undefined) patch.note = params.note;
-		const result = storeFor(params.workspaceId, params.sessionId).update(params.id, patch);
+		const root = getWorkspace(workspaceId).worktreePath;
+		const store = new TodoStore(root, sessionId);
+		const windows = params.status === undefined ? undefined : readWindows(root, sessionId);
+		let restore: (() => void) | undefined;
+		let result: TodoUpdateResult | undefined;
+		try {
+			result = store.update(params.id, patch, ({ todo, paused }) => {
+				if (!windows) return;
+				const interrupted = [todo, ...paused].filter(
+					(item) => item.status === "pending" || (item.status === "done" && windows[item.id]?.wire),
+				);
+				restore = discardWindows(
+					root,
+					sessionId,
+					windows,
+					interrupted.map((item) => item.id),
+				);
+			});
+		} catch (err) {
+			restore?.();
+			throw err;
+		}
 		if (!result) throw new Error(`No TODO with id "${params.id}".`);
-		return result.todo;
+		if (!windows) return { todo: result.todo, completed: [] };
+		const window = windows[params.id];
+		if (params.status === "in_progress") {
+			observeWindow(root, sessionId, params.id, params.status, true);
+			markSessionWindowsShared(root, sessionId, params.id);
+			markOtherSessionWindowsShared(root, sessionId);
+		}
+		const closing = params.status === "done" && !!window?.base;
+		const retrySeal = !closing && !!window?.seal;
+		const completed =
+			params.status === "done" && retrySeal
+				? []
+				: observeReviewStatuses(
+						root,
+						sessionId,
+						[result.todo, ...result.paused],
+						closing ? params.id : undefined,
+					);
+		if (retrySeal || (closing && completed.length)) {
+			const closed = await runReconcile(workspaceId, sessionId, params.id);
+			return { todo: store.get(params.id) ?? result.todo, completed: closed };
+		}
+		return { todo: result.todo, completed };
 	});
+	if (completed.length) await onCompletion?.(completed);
+	return todo;
 }
 
 const ADOPTED_COMMIT_ID = /^commit:([0-9a-f]{4,64})$/;
@@ -341,16 +420,21 @@ function reviewableItem(params: { workspaceId: string; sessionId: string; id: st
 		store.get(params.id) ?? adoptedStoredItem(params.workspaceId, params.id, store.read());
 	if (!item) throw new Error(`No TODO with id "${params.id}".`);
 	if (!isReviewable(item)) throw new Error(`TODO "${params.id}" has no change set to review.`);
+	if (item.status === "done" && readWindows(root, params.sessionId)[item.id])
+		throw new DeferredReplacementError(
+			"Wait for the step’s changes to finish reconciling before review.",
+		);
 	return { root, item };
 }
 
-function reviewedWatermark(
-	root: string,
-	sessionId: string,
-	id: string,
-	item: StoredItem,
-): string[] {
-	return readReviewMeta(root, sessionId).pending[id]?.shas ?? commitShas(item);
+function reviewedWatermark(root: string, sessionId: string, id: string, item: StoredItem) {
+	const pending = readReviewMeta(root, sessionId).pending[id];
+	return {
+		reviewedShas: pending?.shas ?? commitShas(item),
+		...(pending?.liveFingerprint
+			? { liveFingerprint: pending.liveFingerprint }
+			: snapshotFingerprint(root, item)),
+	};
 }
 
 export function removeTodo(
@@ -372,16 +456,27 @@ export function removeTodo(
 				`TODO "${params.id}" is currently under review \u2014 cancel or wait for the review to finish before removing it.`,
 			);
 		}
-		store.remove(params.id);
-		dropItemBaseline(root, params.sessionId, params.id);
-		dropReviewRecord(root, params.sessionId, params.id);
-		clearAutoCycles(root, params.sessionId, params.id);
+		const windows = readWindows(root, params.sessionId);
+		const restore = discardWindows(root, params.sessionId, windows, [params.id], "remove");
+		try {
+			if (!store.remove(params.id)) throw new Error(`Could not remove TODO "${params.id}".`);
+		} catch (err) {
+			restore?.();
+			throw err;
+		}
+		removeItemReview(root, params.sessionId, params.id);
 		return { ok: true } as const;
 	});
 }
 
 export function approveTodoReview(
-	params: { workspaceId: string; sessionId: string; id: string },
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+		autoReReviewed?: boolean;
+		toolResponseId?: string;
+	},
 	by?: "agent",
 ): {
 	ok: true;
@@ -390,7 +485,9 @@ export function approveTodoReview(
 	commitReviewTransition(root, params.sessionId, params.id, {
 		record: {
 			state: "reviewed",
-			reviewedShas: reviewedWatermark(root, params.sessionId, params.id, item),
+			...reviewedWatermark(root, params.sessionId, params.id, item),
+			...(params.toolResponseId ? { toolResponseId: params.toolResponseId } : {}),
+			...(by && params.autoReReviewed ? { autoReReviewed: true } : {}),
 			at: new Date().toISOString(),
 			...(by ? { reviewedBy: by } : {}),
 		},
@@ -400,15 +497,159 @@ export function approveTodoReview(
 	return { ok: true } as const;
 }
 
-export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
+type VerifiedFix = (
+	id: string,
+	reviewId: string,
+	findingIds: string[],
+	completedAt: number,
+) => boolean;
+
+function needsFollowUp(
+	item: StoredItem,
+	record: TodoReviewRecord | undefined,
+	meta: TodoReviewMeta,
+	fingerprint: string | null | undefined,
+	verified?: VerifiedFix,
+): boolean {
+	if (item.status !== "done" || meta.pending[item.id] || !isReviewable(item)) return false;
+	if (meta.replacements.includes(item.id)) return true;
+	if ((meta.autoCycles[item.id] ?? 0) <= 0) return false;
+	// A missing verdict alone proves nothing: a human can close the last finding.
+	const watermark = record ?? meta.droppedWatermarks?.[item.id];
+	if (!watermark) return false;
+	if (watermark.liveFingerprint !== fingerprint) return true;
+	if (record && record.state !== "changes_requested") return false;
+	const seen = new Set(watermark.reviewedShas);
+	if (commitShas(item).some((sha) => !seen.has(sha))) return true;
+	const fix = watermark.fix;
+	if (!fix?.findingIds.length || fix.completedAt === undefined) return false;
+	return verified?.(item.id, fix.reviewId, fix.findingIds, fix.completedAt) ?? false;
+}
+
+export function listStoredReviewStates(
+	workspaceId: string,
+	sessionId: string,
+	completed?: readonly string[],
+	verified?: VerifiedFix,
+) {
+	const root = getWorkspace(workspaceId).worktreePath;
+	const items = flatItems(new TodoStore(root, sessionId).read()).filter(
+		(item) => !completed || completed.includes(item.id),
+	);
+	const paused = completed
+		? items.filter((item) => item.status !== "done").map((item) => item.id)
+		: [];
+	const { records, meta } = readReviewState(root, sessionId, paused);
+	const windows = readWindows(root, sessionId);
+	return items.map((item) => ({
+		id: item.id,
+		title: item.title,
+		needsFollowUp:
+			!windows[item.id] &&
+			needsFollowUp(
+				item,
+				records[item.id],
+				meta,
+				(meta.autoCycles[item.id] ?? 0) > 0 ? liveFingerprint(root, item) : undefined,
+				verified,
+			),
+	}));
+}
+
+/** All live snapshots expire on reopen. Only automatic reviews must also settle the latest
+ * commits; explicit reviews leave commits after their start-time watermark unreviewed. */
+export function pendingReviewCurrent(params: {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+}): boolean {
+	const { sessionId, id } = params;
+	const root = getWorkspace(params.workspaceId).worktreePath;
+	const pending = readReviewMeta(root, sessionId).pending[id];
+	if (!pending) return false;
+	const item = new TodoStore(root, sessionId).get(id);
+	if (item && item.status !== "done" && expiresOnReopen(pending)) {
+		observeReviewStatuses(root, sessionId, [item]);
+		return false;
+	}
+	if (
+		item &&
+		(pending.liveFingerprint !== liveFingerprint(root, item) ||
+			(pending.automatic && commitShas(item).some((sha) => !pending.shas?.includes(sha))))
+	) {
+		supersedeReview(root, sessionId, id);
+		return false;
+	}
+	return true;
+}
+
+export function alreadyAutoReReviewed(
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+		toolResponseId?: string;
+	},
+	verified?: VerifiedFix,
+): boolean {
+	const { records, meta } = readReviewState(
+		getWorkspace(params.workspaceId).worktreePath,
+		params.sessionId,
+	);
+	const record = records[params.id];
+	if (!record) return false;
+	const sameResponse = !!params.toolResponseId && record.toolResponseId === params.toolResponseId;
+	if (!sameResponse && !record.autoReReviewed) return false;
+	const { root, item } = reviewableItem(params);
+	if (!sameResponse && item.status !== "done") return false;
+	const fingerprint = liveFingerprint(root, item);
+	if (record.liveFingerprint !== fingerprint) return false;
+	const shas = commitShas(item);
+	return (
+		shas.length === record.reviewedShas.length &&
+		shas.every((sha, index) => sha === record.reviewedShas[index]) &&
+		!needsFollowUp(item, record, meta, fingerprint, verified)
+	);
+}
+
+export function isDeferredReplacement(
+	item: Pick<TodoItem, "id" | "status">,
+	meta: TodoReviewMeta,
+): boolean {
+	return item.status !== "done" && meta.replacements.includes(item.id);
+}
+
+export class DeferredReplacementError extends Error {}
+
+export function startTodoReview(
+	params: { workspaceId: string; sessionId: string; id: string; autoReReviewed?: boolean },
+	verified?: VerifiedFix,
+): {
 	pkg: string;
+	followUp: boolean;
 	reviewedSha: string;
 } {
 	const { root, item } = reviewableItem(params);
-	const record = readReviewRecords(root, params.sessionId)[params.id];
+	const { records, meta } = readReviewState(root, params.sessionId);
+	const prior = records[params.id];
 	const shas = commitShas(item);
-	markReviewPending(root, params.sessionId, params.id, shas);
+	if (isDeferredReplacement(item, meta))
+		throw new DeferredReplacementError(
+			"Finish the reopened step first. The host will re-review it when done.",
+		);
+	const snapshot = snapshotFingerprint(root, item);
+	const record = prior?.liveFingerprint === snapshot.liveFingerprint ? prior : undefined;
+	const followUp = needsFollowUp(item, prior, meta, snapshot.liveFingerprint, verified);
+	const automatic = params.autoReReviewed ?? followUp;
+	markReviewPending(
+		root,
+		params.sessionId,
+		params.id,
+		{ shas, ...snapshot, ...(automatic && { automatic: true }) },
+		followUp,
+	);
 	return {
+		followUp,
 		pkg: renderReviewPackage(item, params.sessionId, record),
 		reviewedSha: shas.at(-1) ?? "",
 	};
@@ -429,12 +670,20 @@ export function reviewedShaSuperseded(
 	return shas.length > 0 && shas.at(-1) !== reviewedSha;
 }
 
-export function cancelTodoReview(params: {
-	workspaceId: string;
-	sessionId: string;
-	id: string;
-}): void {
-	clearReviewPending(getWorkspace(params.workspaceId).worktreePath, params.sessionId, params.id);
+export function cancelTodoReview(
+	params: {
+		workspaceId: string;
+		sessionId: string;
+		id: string;
+	},
+	deferOnFailure = false,
+): void {
+	clearReviewPending(
+		getWorkspace(params.workspaceId).worktreePath,
+		params.sessionId,
+		params.id,
+		deferOnFailure,
+	);
 }
 
 export function dropTodoReviewVerdict(params: {
@@ -450,6 +699,9 @@ export function recordAgentChangesRequested(params: {
 	sessionId: string;
 	id: string;
 	note?: string;
+	autoReReviewed?: boolean;
+	toolResponseId?: string;
+	fix?: { reviewId: string; findingIds: string[] };
 	autoCycles: number;
 }): { item: StoredItem; terminateRound: () => void } {
 	const { root, item } = reviewableItem(params);
@@ -457,7 +709,10 @@ export function recordAgentChangesRequested(params: {
 	commitReviewTransition(root, params.sessionId, params.id, {
 		record: {
 			state: "changes_requested",
-			reviewedShas: reviewedWatermark(root, params.sessionId, params.id, item),
+			...reviewedWatermark(root, params.sessionId, params.id, item),
+			...(params.toolResponseId ? { toolResponseId: params.toolResponseId } : {}),
+			...(params.autoReReviewed ? { autoReReviewed: true } : {}),
+			...(params.autoCycles > 0 && params.fix ? { fix: params.fix } : {}),
 			...(params.note ? { feedback: params.note } : {}),
 			at: new Date().toISOString(),
 		},
@@ -483,7 +738,7 @@ export function todoReviewRecord(params: {
 }
 
 /** Auto fix→re-review cycles spent on an item, durable independent of the review record (survives
- * the path-list fallback's `dropReviewRecord` — see `todos/artifacts.ts`, `reviews.ts`). */
+ * the path-list fallback's `finishReviewWindow` — see `todos/artifacts.ts`, `reviews.ts`). */
 export function todoReviewAutoCycles(params: {
 	workspaceId: string;
 	sessionId: string;
@@ -524,7 +779,7 @@ export function renderReviewPackage(
 		`Change set: ${changeSet}`,
 		...(rereview
 			? [
-					`RE-REVIEW: only ${fresh.map((s) => s.slice(0, 12)).join(", ")} is new since the last verdict — review only that delta. Earlier findings the fix addressed are resolved by the worker or excluded as stale; approve is blocked only by what's still open.`,
+					`RE-REVIEW: only ${fresh.map((s) => s.slice(0, 12)).join(", ")} is new since the last verdict — start with that delta.`,
 				]
 			: []),
 	];
@@ -548,6 +803,7 @@ export function requestTodoFix(params: {
 	const requested: TodoReviewRecord = {
 		state: "changes_requested",
 		reviewedShas: commitShas(item),
+		...snapshotFingerprint(root, item),
 		feedback,
 		at: new Date().toISOString(),
 		requestId: randomUUID(),
@@ -570,7 +826,7 @@ export function rollbackTodoFix(
 	);
 }
 
-export function renderFixPackage(item: StoredItem, feedback: string): string {
+export function renderFixPackage(item: StoredItem, feedback: string, followUp?: string): string {
 	const shas = commitShas(item);
 	const paths = (item.artifacts ?? []).flatMap((a) =>
 		a.kind === "change" && a.path ? [a.path] : [],
@@ -594,7 +850,7 @@ export function renderFixPackage(item: StoredItem, feedback: string): string {
 		"",
 		adoptedCommitSha(item.id)
 			? `Address the feedback by revising the change in ${changeSet}: make the fix and commit it. This commit belongs to no plan step, so there is nothing to re-open — your follow-up commit surfaces as a new entry. Leave unrelated commits untouched.`
-			: `Address the feedback on THIS step: flip ${item.id} back to in_progress (todo_update), make the fix, then mark it done with a fresh summary AND a fresh commitSubject describing the fix (the revision is its own commit). Do not create a new item for it.`,
+			: `Address the feedback on THIS step: flip ${item.id} back to in_progress (todo_update), make the fix, then mark it done with a fresh summary AND a fresh commitSubject describing the fix (the revision is its own commit). Do not create a new item for it.${followUp ? ` ${followUp}` : ""}`,
 	];
 	return lines.join("\n");
 }

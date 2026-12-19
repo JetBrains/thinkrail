@@ -17,8 +17,9 @@ import {
 import {
 	otherSessionWindows,
 	readBaselines,
+	readWindows,
 	removeSessionBaselines,
-	writeBaselines,
+	writeWindows,
 } from "./baselines";
 import { putReviewRecord, readReviewRecords } from "./reviews";
 
@@ -217,6 +218,31 @@ test("a done reconcile cannot commit an item reopened during its git read", asyn
 	}
 });
 
+test("a rejected checkpoint never seals a newer window with the same HEAD and paths", async () => {
+	const { store, root } = tempStore();
+	try {
+		const { id } = store.add({ title: "step" });
+		store.update(id, { status: "in_progress" });
+		await reconcileChangeArtifacts(store, root, SESSION, async () => []);
+		store.update(id, { status: "done" });
+		const newer = { [id]: { base: { paths: [], head: null, windowId: "newer" } } };
+		await reconcileChangeArtifacts(
+			store,
+			root,
+			SESSION,
+			async () => ["edit.ts"],
+			() => {
+				writeWindows(root, SESSION, newer);
+				return { sha: "old" };
+			},
+		);
+		expect(readWindows(root, SESSION)).toEqual(newer);
+		expect(store.get(id)?.artifacts).toBeUndefined();
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("later plan drift cannot retain an earlier completed item's baseline", async () => {
 	const { store, root } = tempStore();
 	try {
@@ -224,32 +250,27 @@ test("later plan drift cannot retain an earlier completed item's baseline", asyn
 		const second = store.add({ title: "second" });
 		store.update(first.id, { status: "done" });
 		store.update(second.id, { status: "done" });
-		writeBaselines(root, SESSION, {
-			[first.id]: { paths: [], head: null },
-			[second.id]: { paths: [], head: null },
+		writeWindows(root, SESSION, {
+			[first.id]: { base: { paths: [], head: null } },
+			[second.id]: { base: { paths: [], head: null } },
 		});
-		const firstRead = deferred<string[]>();
-		const secondRead = deferred<string[]>();
-		let reads = 0;
-		const stale = reconcileChangeArtifacts(
+		await reconcileChangeArtifacts(
 			store,
 			root,
 			SESSION,
-			() => (++reads === 1 ? firstRead.promise : secondRead.promise),
-			() => ({ sha: "committed-first" }),
+			async () => ["first.ts"],
+			undefined,
+			undefined,
+			true,
+			undefined,
+			() => store.update(second.id, { status: "in_progress" }),
 		);
-		firstRead.resolve(["first.ts"]);
-		while (reads < 2) await Promise.resolve();
-		store.update(second.id, { status: "in_progress" });
-		secondRead.resolve(["second.ts"]);
-		await stale;
 
 		const baselines = readBaselines(root, SESSION);
 		expect(baselines[first.id]).toBeUndefined();
 		expect(baselines[second.id]).toBeDefined();
-		expect(store.get(first.id)?.artifacts).toEqual([
-			{ kind: "commit", sha: "committed-first", label: "first" },
-		]);
+		expect(store.get(first.id)?.artifacts).toEqual([{ kind: "change", path: "first.ts" }]);
+		expect(store.get(second.id)?.artifacts).toBeUndefined();
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -268,7 +289,7 @@ test("baselines persist on disk — a fresh process (new read) still sees the wi
 			undefined,
 			() => "head1",
 		);
-		expect(readBaselines(root, SESSION)[todo.id]).toEqual({ paths: ["a.ts"], head: "head1" });
+		expect(readBaselines(root, SESSION)[todo.id]).toMatchObject({ paths: ["a.ts"], head: "head1" });
 
 		const store2 = new TodoStore(root, SESSION);
 		store2.update(todo.id, { status: "done" });
@@ -538,32 +559,36 @@ test("commit gate: a window that overlapped another chat is never committed, eve
 	}
 });
 
-test("two committable items in one pass: the second's delta is re-read, never the first's committed paths", async () => {
+test("overlapping done windows cannot commit, even after the first window closes in the pass", async () => {
 	const { store, root } = tempStore();
 	try {
 		const first = store.add({ title: "first" });
 		const second = store.add({ title: "second" });
 		store.update(first.id, { status: "done" });
 		store.update(second.id, { status: "done" });
-		writeBaselines(root, SESSION, {
+		const items = {
 			[first.id]: { paths: [], head: null },
 			[second.id]: { paths: [], head: null },
-		});
+		};
+		writeFileSync(
+			join(root, WORKSPACE_TODOS_DIR, `${SESSION}.baselines.json`),
+			JSON.stringify({ version: 1, items }),
+		);
+		expect(readBaselines(root, SESSION)).toEqual(items);
 
-		let reads = 0;
-		const committed: string[][] = [];
 		await reconcileChangeArtifacts(
 			store,
 			root,
 			SESSION,
-			async () => (++reads === 1 ? ["a.ts", "b.ts"] : ["b.ts"]),
-			({ paths }) => {
-				committed.push(paths);
-				return { sha: `sha-${committed.length}` };
+			async () => ["a.ts", "b.ts"],
+			() => {
+				throw new Error("ambiguous delta must not be committed");
 			},
 		);
-		expect(reads).toBe(2);
-		expect(committed).toEqual([["a.ts", "b.ts"], ["b.ts"]]);
+		expect(readBaselines(root, SESSION)).toEqual({});
+		for (const { id } of [first, second]) {
+			expect(store.get(id)?.artifacts?.map((a) => a.kind)).toEqual(["change", "change"]);
+		}
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -812,9 +837,9 @@ test("a done item does NOT adopt when another same-session window is open (no cr
 		// A finished but its done-reconcile is deferred; C is now in_progress — both hold a window.
 		store.update(a.id, { status: "done" });
 		store.update(c.id, { status: "in_progress" });
-		writeBaselines(root, SESSION, {
-			[a.id]: { paths: [], head: "h0" },
-			[c.id]: { paths: [], head: "hX" },
+		writeWindows(root, SESSION, {
+			[a.id]: { base: { paths: [], head: "h0" } },
+			[c.id]: { base: { paths: [], head: "hX" } },
 		});
 		const askedFor: string[] = [];
 		await reconcileChangeArtifacts(
@@ -1009,9 +1034,9 @@ test("an orphan baseline (its item removed from the plan) is pruned by the next 
 test("removeSessionBaselines drops the whole sidecar and is idempotent", async () => {
 	const { root } = tempStore();
 	try {
-		writeBaselines(root, SESSION, {
-			t1: { paths: [], head: null },
-			t2: { paths: ["a.ts"], head: "h1" },
+		writeWindows(root, SESSION, {
+			t1: { base: { paths: [], head: null } },
+			t2: { base: { paths: ["a.ts"], head: "h1" } },
 		});
 		expect(otherSessionWindows(root, "sess-other")).toBe(true);
 		removeSessionBaselines(root, SESSION);

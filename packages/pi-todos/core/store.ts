@@ -297,7 +297,11 @@ export class TodoStore {
 		return demoted;
 	}
 
-	update(id: string, patch: TodoPatch): TodoUpdateResult | undefined {
+	update(
+		id: string,
+		patch: TodoPatch,
+		beforeWrite?: (result: TodoUpdateResult) => void,
+	): TodoUpdateResult | undefined {
 		const plan = this.read();
 		const all = flatItems(plan);
 		const todo = all.find((t) => t.id === id);
@@ -341,8 +345,10 @@ export class TodoStore {
 			else delete todo.artifacts;
 		}
 		todo.updatedAt = nowIso();
+		const result = { todo, paused };
+		beforeWrite?.(result);
 		this.write(plan);
-		return { todo, paused };
+		return result;
 	}
 
 	remove(id: string): boolean {

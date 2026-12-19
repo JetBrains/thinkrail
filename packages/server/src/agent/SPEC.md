@@ -1196,6 +1196,8 @@ re-opened transcripts provider-valid.
     session's active set, and `refreshAgentReviewTool(workspaceId?)` applies a change idle-sync /
     streaming-deferred to `agent_settled`, exactly like the subagent tools. Because `setActiveToolsByName`
     rebuilds the system prompt from active tools' guidelines, dropping the tool drops its guidance too.
+    The tool passes its enclosing pi assistant entry id to the host, not the distinct tool-call ids:
+    sequential duplicate initial requests in one response must not spend two rounds.
     `setSpecsEnabledResolver` (host-injected, per workspace; `false` for a chat without a project) is the
     same kind of gate for pi-spec-graph: such a workspace's sessions drop every `spec_*` tool from their
     active set at registration and after a reload, a per-session inline extension deletes the spec rule's
