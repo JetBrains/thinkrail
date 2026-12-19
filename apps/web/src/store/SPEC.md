@@ -1033,8 +1033,6 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   one lookup for "the workspace with this id" — `selectActiveWorkspace` is it applied to the active id, and
   `openFileInTab`/`ChatView` read the worktree root through it),
   `selectCanRenameChat` (the one protocol-capability derivation shared by ChatView and shell controls),
-  `selectWorkspaceTerminals` (the host-owned terminal catalog; the layout visibility gate derives mounted
-  identities from its supplied document + local attention, while host attachment remains exclusive per terminal),
   `selectActiveWorkspaceProjectId`, `selectHistoryTarget` + `HistoryTarget` (the shell's `Ctrl+R` routing
   target: the locally selected chat resource, or the workspace's newest chat otherwise),
   `selectContextProject`, **`selectContextRepoProject`** (the repository new work is created in — the
