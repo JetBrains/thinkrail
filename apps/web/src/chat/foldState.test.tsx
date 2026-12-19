@@ -151,14 +151,16 @@ test("status-driven fallback changes still anchor after a detail-default batch",
 			</StepDetailsProvider>
 		</FoldGeometryProvider>
 	);
-
-	await act(async () => root.render(view(false, false)));
-	expect(seen).toEqual([]);
-	await act(async () => root.render(view(true, false)));
-	expect(seen).toEqual(["detailDefault"]);
-	await act(async () => root.render(view(true, true)));
-	expect(seen).toEqual(["detailDefault", "automatic"]);
-	await act(async () => root.unmount());
-	globals.window = savedDom.window;
-	globals.document = savedDom.document;
+	try {
+		await act(async () => root.render(view(true, false)));
+		expect(seen).toEqual([]);
+		await act(async () => root.render(view(false, false)));
+		expect(seen).toEqual(["detailDefault"]);
+		await act(async () => root.render(view(false, true)));
+		expect(seen).toEqual(["detailDefault", "automatic"]);
+		await act(async () => root.unmount());
+	} finally {
+		globals.window = savedDom.window;
+		globals.document = savedDom.document;
+	}
 });
