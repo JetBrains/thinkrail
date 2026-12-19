@@ -13,6 +13,7 @@ import {
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
+	type SubagentCatalogEntry,
 	type SubagentResourceSummary,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
@@ -113,6 +114,7 @@ import {
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
+	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
@@ -136,6 +138,7 @@ import {
 	type WsErrorCode,
 	type WsErrorDetailFor,
 	type WsErrorReasons,
+	type WsMethodMap,
 	type WsResponse,
 } from "./wsProtocol";
 
@@ -1043,4 +1046,35 @@ test("subagent nesting fields on Chat Resources summaries are pinned to v150", (
 	};
 	expect(nested.parentSessionId).toBe("chat");
 	expect(command.sessionId).toBe("chat");
+});
+
+test("subagent presets are pinned to v151: verify, model tiers, check commands and catalog policy", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(151);
+	expect(SUBAGENT_PRESETS_PROTOCOL_VERSION).toBe(151);
+	expect(WS_METHODS.projectSetCheckCommands).toBe("project.setCheckCommands");
+	const advisor: SubagentCatalogEntry = {
+		name: "advisor",
+		description: "Second opinion.",
+		source: "builtin",
+		relation: "fork",
+		access: "read-only",
+		modelTier: "strongest",
+		modelVendor: "other",
+		maxPerRequest: 3,
+	};
+	const reviewer: SubagentCatalogEntry = {
+		...advisor,
+		name: "reviewer",
+		relation: "worker",
+		relations: ["worker"],
+		access: "verify",
+	};
+	const planner: SubagentCatalogEntry = { ...advisor, name: "planner", relation: "auto" };
+	expect([advisor, reviewer, planner].map((entry) => entry.relation)).toEqual([
+		"fork",
+		"worker",
+		"auto",
+	]);
+	const params: WsMethodMap["project.setCheckCommands"]["params"] = { id: "p", commands: null };
+	expect(params.commands).toBeNull();
 });

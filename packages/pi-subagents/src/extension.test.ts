@@ -499,7 +499,7 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 			ask: "none",
 			spawn: { depth: 0, agents: "all" },
 			backgroundCommands: false,
-			budget: {},
+			budget: { turns: 30, minutes: 10 },
 			depth: 1,
 			ledgerId: expect.any(String),
 		},
@@ -575,7 +575,7 @@ test.each([
 		fauxA.setResponses([
 			fauxAssistantMessage(
 				fauxToolCall("Agent", {
-					subagent_type: "reviewer",
+					subagent_type: "worker",
 					task: "Report your findings.",
 					model: `${provider}/${provider}:xhigh`,
 					run_in_background: background,
@@ -612,7 +612,7 @@ test.each([false, true])(
 			fauxReasoner.setResponses([
 				fauxAssistantMessage(
 					fauxToolCall("Agent", {
-						subagent_type: "reviewer",
+						subagent_type: "worker",
 						task: "Inherit thinking.",
 						...(selectModel ? { model: "fauxreasoner/fauxreasoner" } : {}),
 					}),
@@ -2090,11 +2090,19 @@ test("the description keeps a cache-stable prefix and ends with the live allowan
 			"Your allowance for a subagent: access up to edit; relation worker or fork; spawn_depth up to 2; spawn_agents any; background_commands allowed; max_turns no limit; max_minutes no limit; subagent budget per request 200 turns (tree_budget_turns up to 600), $5 cost cap.",
 		);
 		expect(first).toContain(
-			'"scout" (builtin): Fast, read-only codebase recon: finds where things live and returns compressed, actionable context (paths, symbols, call sites). [model: parent unless set; access: read-only; spawns: none; background commands: off; tools: read, grep, find, ls, spec_search, spec_grep, spec_get, spec_graph, web_search, fetch_content]',
+			'"scout" (builtin): Fast, read-only codebase recon: finds where things live and returns compressed, actionable context (paths, symbols, call sites). [model: fast tier unless set; access: read-only; spawns: none; background commands: off; tools: read, grep, find, ls, spec_search, spec_grep, spec_get, spec_graph, web_search, fetch_content]',
 		);
-		expect(first).toContain("access: read-only; spawns: 1 level (scout); background commands: off");
 		expect(first).toContain(
-			"access: edit; spawns: 1 level (any); background commands: on; tools: pi defaults: read, bash, edit, write",
+			"relation: auto (fork from a top-level chat, worker below); access: read-only; spawns: 1 level (scout); background commands: off",
+		);
+		expect(first).toContain(
+			"access: edit; spawns: 1 level (scout, researcher, advisor); background commands: on; tools: pi defaults: read, bash, edit, write",
+		);
+		expect(first).toContain(
+			"[model: strongest tier, another vendor unless set; thinking: high (overrides suffix); relation: worker only; access: verify;",
+		);
+		expect(first).toContain(
+			"relation: fork; access: read-only; spawns: none; background commands: off; at most 3 per request;",
 		);
 		expect(first).toContain("a value above it is refused and must not be retried");
 		ceiling = { access: "read-only", depth: 1, backgroundCommands: false };
@@ -2171,9 +2179,9 @@ test("the old call shape runs a preset clamped to the ceiling, recorded frozen o
 			relation: "worker",
 			access: "read-only",
 			ask: "parent",
-			spawn: { depth: 1, agents: "all" },
+			spawn: { depth: 1, agents: ["scout", "researcher", "advisor"] },
 			backgroundCommands: false,
-			budget: {},
+			budget: { turns: 80, minutes: 30 },
 			depth: 1,
 			ledgerId: expect.any(String),
 		});

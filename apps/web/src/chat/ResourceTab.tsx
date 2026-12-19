@@ -3,15 +3,27 @@ import type { SubagentResourceSummary } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { type KeyboardEvent, useCallback, useEffect } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useMemo } from "react";
 import { useNow } from "@/components/useNow";
 import { resourceTabName } from "@/lib";
-import { SettingsSection, selectLayoutTabPreview, useAppStore } from "@/store";
+import { SettingsSection, selectChatTitle, selectLayoutTabPreview, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
 import { McpServerDetail } from "./McpServerDetail";
 import { RunModelLabel } from "./ModelEffortLabel";
-import { CommandLogView, ResourceDetailHeader, type ResourceDetailSubject } from "./resources";
-import { closeResourcePreview, type ResourceTabView } from "./resourceTabs";
+import {
+	CommandLogView,
+	ResourceDetailHeader,
+	type ResourceDetailSubject,
+	type ResourceLineage,
+	resourceAncestors,
+} from "./resources";
+import {
+	closeResourcePreview,
+	openResourceTab,
+	type ResourceTabView,
+	resultOpenerFor,
+	showChatTab,
+} from "./resourceTabs";
 import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import "./tools/register";
@@ -28,9 +40,11 @@ function findSubject(
 ): ResourceDetailSubject | null {
 	switch (tab.resource) {
 		case "command": {
-			const summary = [...groups.commands, ...groups.finishedCommands].find(
-				(command) => command.id === tab.resourceId,
-			);
+			const summary = [
+				...groups.commands,
+				...groups.childCommands,
+				...groups.finishedCommands,
+			].find((command) => command.id === tab.resourceId);
 			return summary ? { kind: "command", summary } : null;
 		}
 		case "subagent": {
@@ -44,6 +58,29 @@ function findSubject(
 			return server ? { kind: "mcp", server } : null;
 		}
 	}
+}
+
+function lineageOf(
+	workspaceId: string,
+	tab: ResourceTabView,
+	subject: ResourceDetailSubject | null,
+	groups: ReturnType<typeof useChatResources>["groups"],
+	chat: string,
+): ResourceLineage | undefined {
+	if (!subject || subject.kind === "mcp") return undefined;
+	const held = [...groups.subagents, ...groups.finishedSubagents].map((summary) => ({
+		kind: "subagent" as const,
+		summary,
+	}));
+	const ancestors = resourceAncestors(subject, held);
+	if (ancestors.length === 0) return undefined;
+	return {
+		chat,
+		ancestors,
+		onOpenChat: () => showChatTab(workspaceId, tab.sessionId),
+		onOpenAncestor: (target) =>
+			openResourceTab(workspaceId, { sessionId: tab.sessionId, ...target }, "preview"),
+	};
 }
 
 function closesPreview(event: KeyboardEvent<HTMLElement>): boolean {
@@ -73,9 +110,14 @@ export default function ResourceTabBody({
 	const t = useT();
 	const resources = useChatResources(workspaceId, tab.sessionId);
 	const preview = useAppStore((state) => selectLayoutTabPreview(state, workspaceId, tab.id));
+	const chatTitle = useAppStore((state) => selectChatTitle(t, state, workspaceId, tab.sessionId));
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const now = useNow();
 	const { groups, projection } = resources;
+	const resultOpener = useMemo(
+		() => resultOpenerFor(workspaceId, tab.sessionId, resources.visible ? groups : null),
+		[workspaceId, tab.sessionId, resources.visible, groups],
+	);
 	const rosterSubject = findSubject(groups, tab);
 	const commandLog = useCommandLog(
 		workspaceId,
@@ -103,6 +145,7 @@ export default function ResourceTabBody({
 	const header = subject ? (
 		<ResourceDetailHeader
 			subject={subject}
+			lineage={lineageOf(workspaceId, tab, subject, groups, chatTitle)}
 			now={now}
 			authoritative={resources.authoritative && rosterSubject !== null}
 			actions={resources.actions}
@@ -136,6 +179,7 @@ export default function ResourceTabBody({
 				workspaceId={workspaceId}
 				parentSessionId={tab.sessionId}
 				childSessionId={tab.resourceId}
+				resultOpener={resultOpener}
 			/>
 		) : subject?.kind === "mcp" ? (
 			<McpServerDetail

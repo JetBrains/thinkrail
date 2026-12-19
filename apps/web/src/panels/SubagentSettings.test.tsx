@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	type SubagentAccess,
 	type SubagentCeilingOverride,
@@ -9,6 +10,7 @@ import {
 	type Workspace,
 } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SubagentSettings } from "./SubagentSettings";
 
@@ -36,12 +38,16 @@ function render({
 	globalLimit = 4,
 	globalAccess = "edit",
 	activeWorkspace,
+	models,
+	project,
 }: {
 	protocolVersion?: number;
 	globalEnabled?: boolean;
 	globalLimit?: number;
 	globalAccess?: SubagentAccess;
 	activeWorkspace?: Workspace;
+	models?: ReactNode;
+	project?: ReactNode;
 } = {}): string {
 	return renderToStaticMarkup(
 		<TooltipProvider>
@@ -57,6 +63,8 @@ function render({
 				onWorkspaceLimitChange={() => {}}
 				onGlobalAccessChange={() => {}}
 				onWorkspaceAccessChange={() => {}}
+				models={models}
+				project={project}
 			/>
 		</TooltipProvider>,
 	);
@@ -197,7 +205,7 @@ test("the workspace Access row follows global until overridden, and may allow mo
 		activeWorkspace: workspace(),
 	});
 	expect(element(following, "subagents-workspace-access-global")).toContain('aria-selected="true"');
-	expect(following).toContain("Follows the global setting, now Read-only, until you choose here.");
+	expect(following).toContain("Follows the global setting, now Read only, until you choose here.");
 	expect(element(following, "subagents-workspace-access-row")).not.toContain("data-changed");
 	expect(following).not.toContain('data-testid="settings-reset-subagents-workspace-access"');
 
@@ -219,4 +227,43 @@ test("a workspace with subagents off disables its Access row", () => {
 	});
 	expect(element(markup, "subagents-workspace-access-edit")).toContain('disabled=""');
 	expect(element(markup, "subagents-access-global-edit")).not.toContain('disabled=""');
+});
+
+test("a presets host offers Read and run checks between Read only and Edit, globally and per workspace", () => {
+	const older = render({ protocolVersion: SUBAGENT_PRESETS_PROTOCOL_VERSION - 1 });
+	expect(older).not.toContain("subagents-access-global-verify");
+	const verify = render({
+		protocolVersion: SUBAGENT_PRESETS_PROTOCOL_VERSION,
+		globalAccess: "verify",
+		activeWorkspace: workspace(undefined, undefined, { access: "verify" }),
+	});
+	const options = [...verify.matchAll(/data-testid="subagents-access-global-([a-z-]+)"/g)].map(
+		(match) => match[1],
+	);
+	expect(options).toEqual(["read-only", "verify", "edit"]);
+	expect(element(verify, "subagents-access-global-verify")).toContain('aria-selected="true"');
+	expect(verify).toContain(">Read and run checks<");
+	expect(verify).toContain("Subagents read and may run the project&#x27;s checks");
+	expect(element(verify, "subagents-workspace-access-verify")).toContain('aria-selected="true"');
+});
+
+test("the models and project groups render only against a presets host", () => {
+	const groups = {
+		models: <div data-testid="models-slot" />,
+		project: <div data-testid="project-slot" />,
+	};
+	const older = render({ protocolVersion: SUBAGENT_PRESETS_PROTOCOL_VERSION - 1, ...groups });
+	expect(older).not.toContain("models-slot");
+	expect(older).not.toContain("project-slot");
+	const current = render({
+		protocolVersion: SUBAGENT_PRESETS_PROTOCOL_VERSION,
+		activeWorkspace: workspace(),
+		...groups,
+	});
+	const models = current.indexOf("models-slot");
+	expect(models).toBeGreaterThan(current.indexOf('data-testid="subagents-global"'));
+	expect(models).toBeLessThan(current.indexOf('data-testid="subagents-workspace-heading"'));
+	expect(current.indexOf("project-slot")).toBeGreaterThan(
+		current.indexOf('data-testid="subagents-workspace-heading"'),
+	);
 });

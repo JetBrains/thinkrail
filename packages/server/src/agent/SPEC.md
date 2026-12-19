@@ -775,7 +775,7 @@ re-opened transcripts provider-valid.
     single `runtime.completeSimple()` — pi's canonical provider-agnostic request path, which resolves
     the model's auth itself (OAuth refresh included) and also serves providers that only implement
     `streamSimple` (extension-registered ones). `pickModel(tier)` = the model choice: `cheap` prefers a
-    curated small/fast allowlist ∩ the authenticated set, else the cheapest priced model by per-token cost (an unpriced catalog entry is a free, preview,
+    curated small/fast allowlist (`modelDefaults`' `CHEAP_MODELS`, shared with the subagents' fast tier) ∩ the authenticated set, else the cheapest priced model by per-token cost (an unpriced catalog entry is a free, preview,
     or stealth tier that rate-limits or disappears), else the `default` pick; `default`
     = `preferredDefaultModel`; `null` when nothing is authenticated. This is the primitive the `assist` tasks
     (plan summaries, PR drafting) run on — the only place model **dispatch** happens outside a session.
@@ -1189,7 +1189,19 @@ re-opened transcripts provider-valid.
     passes `readOnlyBashGuard: true` plus `skill_search` as an extra read-only tool, so read-only
     subagents keep a checked `bash` and the skill search their curated set carries. The resolved ceiling
     carries the per-request `tree` budget (`treeTurns`, `treeTurnsMax` — never below a workspace's raised
-    budget — and `treeCostUsd`) for pi-subagents' ledger. **Nesting** binds the core's `attachChild`: each
+    budget — and `treeCostUsd`) for pi-subagents' ledger. **Presets** (round 8): the owner's `checks()`
+    reads the workspace's project check commands through the host-injected `setSubagentChecksResolver`
+    (frozen into a `verify` child's profile by pi-subagents); `modelTier()` is `subagentModels`'
+    `resolveSubagentModel` over the root chat's available models and the Settings models read through
+    `setSubagentModelSettingsResolver` — the advisor follows `subagentAdvisorModel` (a chosen model, or the
+    strongest of another / the same provider), a tier takes its chosen model, then the per-provider flagship
+    (`PI_DEFAULT_MODEL_PER_PROVIDER`) or the newest `CHEAP_MODELS` match, the spawner's provider first,
+    then pi-subagents' price heuristic; `other` skips the spawner's vendor (`modelVendor`, so Bedrock's
+    Claude is Anthropic) and falls back to it with the note. The child base set adds pi-subagents'
+    `write_plan` with the plan folder `<worktree>/.thinkrail/context/plans` (`PLAN_DIR`) — each write
+    tells the host-injected `setPlanWriteObserver` the root chat's id synchronously, and the host credits the
+    file to that chat in Artifacts — and `clone_repo`; both are withheld from every child whose definition
+    does not list them. **Nesting** binds the core's `attachChild`: each
     parent-owned child gets pi-subagents' child owner (live only while its run is, with the root chat's
     `availableModels`, enablement and delivery gate) and, when its frozen profile has edit access and
     background commands, its own [[module-pi-background-commands]] service — `getContext` from the
@@ -1206,7 +1218,8 @@ re-opened transcripts provider-valid.
     `setSubagentEnabledResolver` injects the host's live per-name availability into every retained owner
     (`isAgentEnabled`), without importing settings. `listSubagentCatalog(cwd?, includeProject?)` projects
     portable discovery onto `SubagentCatalogEntry`, with each definition's capability defaults from
-    `definitionProfile` (relation, access, spawn depth, background commands); without a cwd it never loads project definitions
+    `definitionProfile` (relation — `auto` kept as such —, access, spawn depth, background commands) and its
+    preset policy (model tier and vendor, per-request cap, allowed relations); without a cwd it never loads project definitions
     ([[submodule-server-host]] supplies the trusted worktree).
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +
@@ -1720,15 +1733,17 @@ re-opened transcripts provider-valid.
   plus workspace override; manager owns live-session activation timing) and the concurrency seams
   **`setSubagentConcurrencyResolver`** + **`refreshSubagentConcurrency`** (same split; `delegation` owns
   applying the limit to its cached services), **`setSubagentCeilingResolver`** (the live ceiling every
-  spawn reads; no refresh is needed) and **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
-  live);
+  spawn reads; no refresh is needed), **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
+  live), **`setSubagentModelSettingsResolver`** and **`setSubagentChecksResolver`** (the Settings models and
+  the project's checks, read at every spawn) and **`setPlanWriteObserver`** (a subagent's plan write, for
+  Artifacts attribution);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling and host cap, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks and no plan observer, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
@@ -1971,15 +1986,23 @@ subagent stop/stop-all operations defined in [[module-contracts]]. Live rows com
 service, its subagents' command services and the delegation tree walked from the chat through
 `DelegationService.childrenOf` (records whose `rootSessionId` is the chat); no aggregate registry owns
 copies of their lifecycles. A nested subagent carries `spawnedBy` and `depth`, a subagent's command
-`ownerSessionId` (with `sessionId` the chat); the web shows them flat until the tree view. Finished rows come from [[submodule-server-resource-history]], merged with whatever the
+`ownerSessionId` (with `sessionId` the chat), which the web nests into its delegation tree. Finished rows come from [[submodule-server-resource-history]], merged with whatever the
 owners still hold — an owner's own terminal record wins over an archived in-flight one, so a failed
-archive write never turns finished work into Interrupted. The snapshot carries every live record plus
-the newest twenty finished per kind and the per-kind outcome tallies; older ones page through
-`session.resourceHistory`, and `backgroundCommand.output` falls back to the archived log tail once the
-owner has evicted or lost the command. Subagent summaries include every foreground and background node of
-the chat's tree (the plan reviewer too) and omit handles with no run snapshot yet; the newest-twenty window
-is shared by the whole tree; older handles and
-transcripts are never disposed for the window. Task and role summaries are capped at 2,000 and 200
+archive write never turns finished work into Interrupted. The window is **subtree-closed** (sub-step 3,
+user-approved design): `resourceRuns` groups every subagent and every subagent's command under its
+top-level run, and the snapshot carries every run with a live node whole (so a live node's finished
+descendants and ancestors come with it), the newest twenty finished runs whole — ordered by the run
+root's finish — and the chat's own commands as before (every live one plus the newest twenty finished).
+The tallies count every finished subagent at any depth and only the chat's own commands, since a
+subagent's command is a row of its run, not of Commands. `session.resourceHistory` pages the same units:
+`command` the chat's own finished commands, `subagent` finished runs before the cursor (the root's), whole,
+with their commands in the page's `commands`; `limit` and `hasMore` count runs, a page holds at least one
+run and otherwise stops before 100 nodes, so a run never splits across pages. `backgroundCommand.output`
+falls back to the archived log tail once the owner has evicted or lost the command. Subagent summaries
+include every foreground and background node of the chat's tree (the plan reviewer too) and omit handles
+with no run snapshot yet; older handles and transcripts are never disposed for the window. *Superseded
+(sub-step 3):* one newest-twenty window per kind shared by the whole tree, which split runs across pages
+and let a busy tree push older direct runs out. Task and role summaries are capped at 2,000 and 200
 characters. One lifecycle subscription per workspace service and each command service's change subscription
 publish scoped invalidations through a host-injected publisher; no per-token/output broadcast is added.
 

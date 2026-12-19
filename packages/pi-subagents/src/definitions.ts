@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
 import { BUILTIN_AGENTS } from "./builtins";
+import { MODEL_TIERS, type ModelTier, type ModelVendorPreference } from "./modelTiers";
 import {
 	ACCESS_LEVELS,
 	type Access,
@@ -10,6 +11,7 @@ import {
 	type Ask,
 	RELATIONS,
 	type Relation,
+	type RelationSetting,
 } from "./profile";
 import { isThinkingLevel } from "./thinking";
 
@@ -23,12 +25,16 @@ export interface AgentDefinition {
 	thinking?: ThinkingLevel;
 	maxTurns?: number;
 	maxMinutes?: number;
-	relation?: Relation;
+	relation?: RelationSetting;
+	relations?: Relation[];
 	access?: Access;
 	ask?: Ask;
 	spawnDepth?: number;
 	spawnAgents?: "all" | string[];
 	backgroundCommands?: boolean;
+	modelTier?: ModelTier;
+	modelVendor?: ModelVendorPreference;
+	maxPerRequest?: number;
 	inheritProjectContext?: boolean;
 	skills?: string[];
 	extensions?: boolean;
@@ -56,8 +62,35 @@ function oneOf<T extends string>(levels: readonly T[], value: string, fallback: 
 	return levels.find((level) => level === value) ?? fallback;
 }
 
+function wholePositive(value: string | undefined): number | undefined {
+	return value !== undefined &&
+		/^\d+$/.test(value) &&
+		Number.isSafeInteger(Number(value)) &&
+		Number(value) > 0
+		? Number(value)
+		: undefined;
+}
+
+function relationList(value: string): Relation[] {
+	const listed = parseNameList(value).map((name) => oneOf<Relation>(RELATIONS, name, "worker"));
+	return listed.length > 0 ? [...new Set(listed)] : ["worker"];
+}
+
+function modelFields(fields: Map<string, string>): Partial<AgentDefinition> {
+	const tier = fields.get("model_tier");
+	const vendor = fields.get("model_vendor");
+	const maxPerRequest = wholePositive(fields.get("max_per_request"));
+	const modelTier = MODEL_TIERS.find((candidate) => candidate === tier);
+	return {
+		...(modelTier !== undefined ? { modelTier } : {}),
+		...(vendor === "other" ? { modelVendor: "other" } : {}),
+		...(maxPerRequest !== undefined ? { maxPerRequest } : {}),
+	};
+}
+
 function capabilityFields(fields: Map<string, string>): Partial<AgentDefinition> {
 	const relation = fields.get("relation");
+	const relations = fields.get("relations");
 	const access = fields.get("access");
 	const ask = fields.get("ask");
 	const spawnDepth = fields.get("spawn_depth");
@@ -69,7 +102,10 @@ function capabilityFields(fields: Map<string, string>): Partial<AgentDefinition>
 			? Number(rawMinutes)
 			: Number.NaN;
 	return {
-		...(relation !== undefined ? { relation: oneOf(RELATIONS, relation, "worker") } : {}),
+		...(relation !== undefined
+			? { relation: relation === "auto" ? "auto" : oneOf(RELATIONS, relation, "worker") }
+			: {}),
+		...(relations !== undefined ? { relations: relationList(relations) } : {}),
 		...(access !== undefined ? { access: oneOf(ACCESS_LEVELS, access, "read-only") } : {}),
 		...(ask !== undefined ? { ask: oneOf(ASK_LEVELS, ask, "none") } : {}),
 		...(spawnDepth !== undefined
@@ -131,6 +167,7 @@ export function parseAgentDefinition(
 		...(thinking !== undefined && isThinkingLevel(thinking) ? { thinking } : {}),
 		...(Number.isSafeInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
 		...capabilityFields(fields),
+		...modelFields(fields),
 		...(fields.get("inherit_project_context") === "true" ? { inheritProjectContext: true } : {}),
 		...(skills !== undefined ? { skills: parseNameList(skills) } : {}),
 		...(fields.get("extensions") === "true" ? { extensions: true } : {}),

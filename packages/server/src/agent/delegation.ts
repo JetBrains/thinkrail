@@ -18,6 +18,7 @@ import {
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	type BackgroundCommands,
 	createBackgroundCommands,
@@ -37,9 +38,12 @@ import {
 } from "pi-delegation";
 import {
 	type Ceiling,
+	createCloneRepoTool,
+	createPlanTool,
 	createReadOnlyBashGuard,
 	createSubagents,
 	isNodeProfile,
+	type PlanWrite,
 	type Subagents,
 	type SubagentsExtensionOptions,
 	subagentsChildAttachment,
@@ -71,6 +75,7 @@ import { isHiddenProvider } from "./modelAvailability";
 import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
 import { SKILL_SEARCH_TOOL } from "./skillCatalog";
+import { resolveSubagentModel, type SubagentModelSettings } from "./subagentModels";
 import {
 	createRunUsageRecorder,
 	reconcileSubagentUsage,
@@ -98,6 +103,43 @@ export function setSubagentCeilingResolver(
 ): void {
 	ceilingResolver = resolver;
 }
+
+let modelSettingsResolver: (() => SubagentModelSettings) | null = null;
+
+export function setSubagentModelSettingsResolver(
+	resolver: (() => SubagentModelSettings) | null,
+): void {
+	modelSettingsResolver = resolver;
+}
+
+function modelSettings(): SubagentModelSettings {
+	return (
+		modelSettingsResolver?.() ?? {
+			subagentStrongestModel: DEFAULT_CONFIG.subagentStrongestModel,
+			subagentFastModel: DEFAULT_CONFIG.subagentFastModel,
+			subagentAdvisorModel: DEFAULT_CONFIG.subagentAdvisorModel,
+		}
+	);
+}
+
+let checksResolver: ((workspaceId: string) => readonly string[]) | null = null;
+
+export function setSubagentChecksResolver(
+	resolver: ((workspaceId: string) => readonly string[]) | null,
+): void {
+	checksResolver = resolver;
+}
+
+let planWriteObserver: ((workspaceId: string, rootSessionId: string, path: string) => void) | null =
+	null;
+
+export function setPlanWriteObserver(
+	observer: ((workspaceId: string, rootSessionId: string, path: string) => void) | null,
+): void {
+	planWriteObserver = observer;
+}
+
+export const PLAN_DIR = `${WORKSPACE_CONTEXT_DIR}/plans`;
 
 function subagentCeiling(workspaceId: string): Ceiling {
 	const resolved = ceilingResolver?.(workspaceId);
@@ -219,14 +261,26 @@ function availableModels(rootSessionId: string, ctx: ExtensionContext) {
 		: ctx.modelRegistry.getAvailable().filter((model) => !isHiddenProvider(model.provider));
 }
 
-function ownerOptions(workspaceId: string): Omit<SubagentsExtensionOptions, "availableModels"> {
+function ownerOptions(
+	workspaceId: string,
+	rootSessionIdOf: (ctx: ExtensionContext) => string,
+): SubagentsExtensionOptions {
 	return {
 		delegationRoot: delegationRootDir(),
 		scope: workspaceId,
 		ceiling: () => subagentCeiling(workspaceId),
 		readOnlyTools: [SKILL_SEARCH_TOOL],
 		readOnlyBashGuard: true,
+		checks: () => checksResolver?.(workspaceId) ?? [],
+		availableModels: (ctx) => availableModels(rootSessionIdOf(ctx), ctx),
+		modelTier: (ctx, request) =>
+			resolveSubagentModel(request, availableModels(rootSessionIdOf(ctx), ctx), modelSettings()),
 	};
+}
+
+function creditPlan(workspaceId: string, service: DelegationService, write: PlanWrite): void {
+	const rootSessionId = service.findChild(write.sessionId)?.record.rootSessionId;
+	if (rootSessionId) planWriteObserver?.(workspaceId, rootSessionId, write.path);
 }
 
 function attachChildResources(
@@ -236,12 +290,11 @@ function attachChildResources(
 ): ChildAttachment[] {
 	const { rootSessionId } = ctx;
 	const subagents = subagentsChildAttachment({
-		...ownerOptions(workspaceId),
+		...ownerOptions(workspaceId, () => rootSessionId),
 		service,
 		isEnabled: () => subagentsEnabled(workspaceId),
 		isAgentEnabled: subagentEnabled,
 		canDeliverCompletion: () => canUseSessionResources(rootSessionId, workspaceId),
-		availableModels: (childCtx) => availableModels(rootSessionId, childCtx),
 	})(ctx);
 	const profile = ctx.info.profile;
 	const commands =
@@ -304,6 +357,11 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			childBaseExtensionFactories: [
 				...childBaseExtensionFactories(),
 				createReadOnlyBashGuard((sessionId) => created.findChild(sessionId)),
+				createPlanTool({
+					planDir: (ctx) => join(ctx.cwd, PLAN_DIR),
+					onWritten: (write) => creditPlan(workspaceId, created, write),
+				}),
+				createCloneRepoTool(),
 			],
 			childExtensionFactories: childExtensionFactories(workspaceId),
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
@@ -342,12 +400,11 @@ export function subagentsFor(
 	isAgentEnabled: (name: string) => boolean,
 ): Subagents {
 	return createSubagents({
-		...ownerOptions(workspaceId),
+		...ownerOptions(workspaceId, (ctx) => ctx.sessionManager.getSessionId()),
 		service: delegationServiceFor(workspaceId),
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
-		availableModels: (ctx) => availableModels(ctx.sessionManager.getSessionId(), ctx),
 	});
 }
 

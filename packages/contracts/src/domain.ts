@@ -87,6 +87,27 @@ export interface Project {
 	mcpOverrides?: Record<string, McpProjectOverride>;
 	/** "Always allow" MCP tools per server name (never written to `.pi/mcp.json`). */
 	mcpToolGrants?: Record<string, McpToolGrant>;
+	/**
+	 * v151: the commands a `verify` subagent may run besides read-only ones; seeded from `package.json`
+	 * scripts once the project is trusted, then the user's list. Absent = not seeded yet.
+	 */
+	checkCommands?: string[];
+}
+
+/** Limits on `Project.checkCommands`: how many, and how long each may be. */
+export const CHECK_COMMANDS = { maxCount: 20, maxLength: 200 } as const;
+
+/** Trimmed, deduplicated, blank-free and within `CHECK_COMMANDS`; null when `value` is not such a list. */
+export function normalizeCheckCommands(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const commands: string[] = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || /[\r\n]/.test(entry)) return null;
+		const command = entry.trim();
+		if (command.length > CHECK_COMMANDS.maxLength) return null;
+		if (command && !commands.includes(command)) commands.push(command);
+	}
+	return commands.length <= CHECK_COMMANDS.maxCount ? commands : null;
 }
 
 export function projectRank(project: Pick<Project, "rank" | "lastOpened">): number {
@@ -136,10 +157,19 @@ export interface DiffStats {
 
 export type SubagentOverride = "on" | "off";
 
-/** The most a subagent may do to files: `read-only` < `edit`. */
-export type SubagentAccess = "read-only" | "edit";
+/** The most a subagent may do to files: `read-only` < `verify` (also runs the project's checks) < `edit`. */
+export type SubagentAccess = "read-only" | "verify" | "edit";
 
 export type SubagentRelation = "worker" | "fork";
+
+/** A subagent model tier's setting: `auto` picks from the available models, a model pins it. */
+export type SubagentTierModel = "auto" | WireModel;
+
+/** The advisor's model: the strongest from another or the same provider, or one model. */
+export type SubagentAdvisorModel =
+	| "strongest-other-provider"
+	| "strongest-same-provider"
+	| WireModel;
 
 /** A workspace's values over the global subagent ceiling; an absent field follows global, and it may be higher. */
 export interface SubagentCeilingOverride {
@@ -765,13 +795,65 @@ export interface ResourceHistoryCursor {
 
 export type ResourceHistoryPage =
 	| { kind: "command"; items: BackgroundCommandSummary[]; hasMore: boolean }
-	| { kind: "subagent"; items: SubagentResourceSummary[]; hasMore: boolean };
+	| {
+			kind: "subagent";
+			items: SubagentResourceSummary[];
+			hasMore: boolean;
+			/** v150: the commands the page's subagents started; absent from an older host. */
+			commands?: BackgroundCommandSummary[];
+	  };
 
 export const RESOURCE_HISTORY_PAGE_LIMIT = 20;
 export const RESOURCE_HISTORY_MAX_PAGE_LIMIT = 100;
 
 export function resourceRecordId(record: ResourceRecord): string {
 	return record.kind === "command" ? record.summary.id : record.summary.childSessionId;
+}
+
+/** The subagent that started this record; undefined when the chat did. */
+export function resourceParentId(record: ResourceRecord): string | undefined {
+	return record.kind === "command" ? record.summary.ownerSessionId : record.summary.spawnedBy;
+}
+
+export interface ResourceRun {
+	root: ResourceRecord;
+	records: ResourceRecord[];
+	live: boolean;
+}
+
+/**
+ * Groups subagents and the commands they started into top-level runs, each under its outermost held
+ * ancestor; a record whose parent is not among `records` roots its own run. The chat's own commands
+ * belong to no run.
+ */
+export function resourceRuns(records: readonly ResourceRecord[]): ResourceRun[] {
+	const subagents = new Map<string, ResourceRecord>();
+	for (const record of records)
+		if (record.kind === "subagent") subagents.set(record.summary.childSessionId, record);
+	const rootOf = (record: ResourceRecord): ResourceRecord => {
+		const seen = new Set<ResourceRecord>([record]);
+		let current = record;
+		for (;;) {
+			const parentId = resourceParentId(current);
+			const parent = parentId === undefined ? undefined : subagents.get(parentId);
+			if (!parent || seen.has(parent)) return current;
+			seen.add(parent);
+			current = parent;
+		}
+	};
+	const runs = new Map<ResourceRecord, ResourceRun>();
+	for (const record of records) {
+		if (record.kind === "command" && record.summary.ownerSessionId === undefined) continue;
+		const root = rootOf(record);
+		let run = runs.get(root);
+		if (!run) {
+			run = { root, records: [], live: false };
+			runs.set(root, run);
+		}
+		run.records.push(record);
+		if (isLiveResource(record)) run.live = true;
+	}
+	return [...runs.values()];
 }
 
 function hasLiveStatus(record: ResourceRecord): boolean {
@@ -1697,10 +1779,17 @@ export interface SubagentCatalogEntry {
 	model?: string;
 	thinking?: ThinkingLevel;
 	/** v149: the definition's defaults, before the ceiling lowers them; absent from an older host. */
-	relation?: SubagentRelation;
+	relation?: SubagentRelation | "auto";
 	access?: SubagentAccess;
 	spawnDepth?: number;
 	backgroundCommands?: boolean;
+	/** v151: the model tier and vendor policy an unpinned definition runs on. */
+	modelTier?: "fast" | "strongest";
+	modelVendor?: "other";
+	/** v151: runs allowed per user request across the delegation tree. */
+	maxPerRequest?: number;
+	/** v151: the relations a call may choose; absent = both. */
+	relations?: SubagentRelation[];
 }
 
 export interface AppConfig extends ThemePreference {
@@ -1754,6 +1843,12 @@ export interface AppConfig extends ThemePreference {
 	subagentTreeCostUsd: number | null;
 	/** Subagents running at once across the whole host; deeper spawns fail instead of queueing. */
 	subagentHostMaxConcurrent: number;
+	/** v151: the model subagents on the strongest tier (reviewer) run on. */
+	subagentStrongestModel: SubagentTierModel;
+	/** v151: the model subagents on the fast tier (scout, researcher) run on. */
+	subagentFastModel: SubagentTierModel;
+	/** v151: the model the advisor runs on. */
+	subagentAdvisorModel: SubagentAdvisorModel;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	/** Which shell new workspace terminals start on Windows; ignored on other platforms. */
@@ -2260,6 +2355,7 @@ export function isSubagentMaxConcurrent(value: unknown): value is number {
 
 export const SUBAGENT_ACCESS_LEVELS = [
 	"read-only",
+	"verify",
 	"edit",
 ] as const satisfies readonly SubagentAccess[];
 
@@ -2299,6 +2395,34 @@ export function isSubagentTreeCostUsd(value: unknown): value is number | null {
 			value >= SUBAGENT_TREE_COST_USD.min &&
 			value <= SUBAGENT_TREE_COST_USD.max)
 	);
+}
+
+export function isWireModelRef(value: unknown): value is WireModel {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const provider: unknown = Reflect.get(value, "provider");
+	const id: unknown = Reflect.get(value, "id");
+	const name: unknown = Reflect.get(value, "name");
+	return (
+		typeof provider === "string" &&
+		provider.length > 0 &&
+		typeof id === "string" &&
+		id.length > 0 &&
+		typeof name === "string" &&
+		Array.isArray(Reflect.get(value, "thinkingLevels"))
+	);
+}
+
+export function isSubagentTierModel(value: unknown): value is SubagentTierModel {
+	return value === "auto" || isWireModelRef(value);
+}
+
+export const SUBAGENT_ADVISOR_POLICIES = [
+	"strongest-other-provider",
+	"strongest-same-provider",
+] as const satisfies readonly SubagentAdvisorModel[];
+
+export function isSubagentAdvisorModel(value: unknown): value is SubagentAdvisorModel {
+	return SUBAGENT_ADVISOR_POLICIES.some((policy) => policy === value) || isWireModelRef(value);
 }
 
 export const SUBAGENT_HOST_MAX_CONCURRENT = { min: 1, max: 64, default: 16 } as const;
@@ -2372,6 +2496,9 @@ export const DEFAULT_CONFIG: AppConfig = {
 	subagentTreeTurnsMax: SUBAGENT_TREE_TURNS.maxDefault,
 	subagentTreeCostUsd: null,
 	subagentHostMaxConcurrent: SUBAGENT_HOST_MAX_CONCURRENT.default,
+	subagentStrongestModel: "auto",
+	subagentFastModel: "auto",
+	subagentAdvisorModel: "strongest-other-provider",
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,

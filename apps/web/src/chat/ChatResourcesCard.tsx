@@ -156,6 +156,7 @@ export type ResourcesCardController = ReturnType<typeof useResourcesCard>;
 export type ChatResourcesCardData = Pick<
 	ResourcesCardProps,
 	| "commands"
+	| "childCommands"
 	| "subagents"
 	| "mcpServers"
 	| "now"

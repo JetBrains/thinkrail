@@ -9,6 +9,7 @@ import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
+	compareResourceHistory,
 	DEFAULT_WORKSPACE_NAME,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	type ExtensionCatalogEntry,
@@ -27,6 +28,7 @@ import {
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	type ResourceKind,
 	type ResourceRecord,
+	resourceHistoryCursor,
 	resourceTallyTotal,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
@@ -92,7 +94,9 @@ import {
 	type ChatResourceRead,
 	type ChatResourceScope,
 	type ChatResourceState,
-	finishedChain,
+	finishedUnits,
+	heldResources,
+	historyKind,
 } from "./chatResources";
 
 export function selectLoginBusy(state: {
@@ -394,31 +398,45 @@ export function selectChatResourceGroups(
 	older: readonly ResourceRecord[] = [],
 ) {
 	const commands: BackgroundCommandSummary[] = [];
+	const childCommands: BackgroundCommandSummary[] = [];
 	const subagents: SubagentResourceSummary[] = [];
-	const recentCommands: BackgroundCommandSummary[] = [];
-	const recentSubagents: SubagentResourceSummary[] = [];
+	const finishedSubagents: SubagentResourceSummary[] = [];
+	const recentCommands: ResourceRecord[] = [];
+	const recentSubagents: ResourceRecord[] = [];
+	const held = { snapshot: snapshot ?? null, older };
+	for (const record of heldResources(held)) {
+		const live = isLiveResource(record);
+		if (record.kind === "subagent") (live ? subagents : finishedSubagents).push(record.summary);
+		else if (historyKind(record) === "subagent") childCommands.push(record.summary);
+		else if (live) commands.push(record.summary);
+	}
 	for (const command of snapshot?.commands ?? []) {
-		(isActiveBackgroundCommand(command) ? commands : recentCommands).push(command);
+		const record: ResourceRecord = { kind: "command", summary: command };
+		if (!isLiveResource(record) && historyKind(record) === "command") recentCommands.push(record);
 	}
 	for (const child of snapshot?.subagents ?? []) {
-		(isActiveSubagent(child) ? subagents : recentSubagents).push(child);
+		const record: ResourceRecord = { kind: "subagent", summary: child };
+		if (!isLiveResource(record)) recentSubagents.push(record);
 	}
-	const held = { snapshot: snapshot ?? null, older };
-	const finishedCommands = finishedChain(held, "command").flatMap((record) =>
-		record.kind === "command" ? [record.summary] : [],
+	finishedSubagents.sort((a, b) =>
+		compareResourceHistory(
+			resourceHistoryCursor({ kind: "subagent", summary: a }),
+			resourceHistoryCursor({ kind: "subagent", summary: b }),
+		),
 	);
-	const finishedSubagents = finishedChain(held, "subagent").flatMap((record) =>
-		record.kind === "subagent" ? [record.summary] : [],
+	const finishedCommands = finishedUnits(held, "command").flatMap(({ root }) =>
+		root.kind === "command" ? [root.summary] : [],
 	);
 	const mcpServers =
 		includeMcp && snapshot?.mcpServers ? orderMcpResources(snapshot.mcpServers) : null;
 	const history: SessionResourceHistory = snapshot?.history ?? {
-		commands: tallyResources(recentCommands.map((summary) => ({ kind: "command", summary }))),
-		subagents: tallyResources(recentSubagents.map((summary) => ({ kind: "subagent", summary }))),
+		commands: tallyResources(recentCommands),
+		subagents: tallyResources(recentSubagents),
 	};
 	const left = (total: number, held: number) => (snapshot?.history ? Math.max(0, total - held) : 0);
 	return {
 		commands,
+		childCommands,
 		subagents,
 		finishedCommands,
 		finishedSubagents,
@@ -440,7 +458,7 @@ export function selectChatResourceOldest(
 	scope: ChatResourceScope,
 	kind: ResourceKind,
 ): ResourceRecord | undefined {
-	return finishedChain(selectChatResourceProjection(state, scope), kind).at(-1);
+	return finishedUnits(selectChatResourceProjection(state, scope), kind).at(-1)?.root;
 }
 
 export function supportsResourceHistory(protocolVersion: number | null): boolean {
@@ -1241,8 +1259,12 @@ export function selectActiveRepoWorkspaceId(state: ActiveWorkspaceState): string
 }
 
 export function selectActiveSubagentProjectTrust(state: ProjectContextState) {
-	const workspaceId = selectActiveRepoWorkspaceId(state);
-	return workspaceId ? selectContextProject(state)?.piResourceTrust : undefined;
+	return selectActiveRepoProject(state)?.piResourceTrust;
+}
+
+/** The active repository workspace's project; null without one or in a chat without a project. */
+export function selectActiveRepoProject(state: ProjectContextState): Project | null {
+	return selectActiveRepoWorkspaceId(state) ? selectContextProject(state) : null;
 }
 
 export function selectContextProject(state: ProjectContextState): Project | null {

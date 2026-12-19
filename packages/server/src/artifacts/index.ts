@@ -2,6 +2,7 @@ export {
 	type ArtifactFileCheck,
 	type ArtifactSessionEvent,
 	checkArtifactFiles,
+	creditArtifactWrite,
 	discardArtifact,
 	listArtifacts,
 	noteArtifactPathsChanged,

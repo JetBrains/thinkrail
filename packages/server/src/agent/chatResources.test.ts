@@ -862,6 +862,171 @@ test("direct child projection keeps every active and the newest twenty finished 
 	}
 });
 
+function archivedSubagent(
+	p: { workspaceId: string; sessionId: string },
+	childSessionId: string,
+	finishedAt: number,
+	spawnedBy?: string,
+): void {
+	recordResource(p, {
+		kind: "subagent",
+		summary: {
+			childSessionId,
+			parentSessionId: p.sessionId,
+			...(spawnedBy ? { spawnedBy, depth: 2 } : {}),
+			roleName: spawnedBy ? "scout" : "worker",
+			task: "archived",
+			status: "completed",
+			createdAt: new Date(finishedAt - 1).toISOString(),
+			durationMs: 1,
+			finishedAt,
+		},
+	});
+}
+
+function archivedCommand(
+	p: { workspaceId: string; sessionId: string },
+	id: string,
+	finishedAt: number,
+	ownerSessionId?: string,
+): void {
+	recordResource(p, {
+		kind: "command",
+		summary: {
+			id,
+			sessionId: p.sessionId,
+			...(ownerSessionId ? { ownerSessionId } : {}),
+			name: id,
+			command: "true",
+			status: "completed",
+			startedAt: finishedAt - 1,
+			finishedAt,
+			exitCode: 0,
+		},
+	});
+}
+
+async function subagentPage(
+	p: Awaited<ReturnType<typeof parent>>,
+	request: Omit<Parameters<typeof getResourceHistoryPage>[3], "kind">,
+) {
+	const page = await getResourceHistoryPage(p.workspaceId, p.sessionId, p.cwd, {
+		kind: "subagent",
+		...request,
+	});
+	if (page.kind !== "subagent") throw new Error("wrong page kind");
+	return page;
+}
+
+test("the window keeps whole live runs and the newest twenty finished runs, pages runs with their subtrees, and tallies every node", async () => {
+	const p = await parent();
+	const service = delegationServiceFor(p.workspaceId);
+	const gate = deferred();
+	faux.setResponses([
+		async () => {
+			await gate.promise;
+			return fauxAssistantMessage("WORKER_DONE");
+		},
+	]);
+	const worker = await service.createChild({
+		parent: p.sessionId,
+		visibility: "hidden",
+		info: { createdBy: "test", roleName: "worker" },
+		session: {},
+	});
+	const run = worker.runQueued("live work");
+	try {
+		await waitFor(async () => worker.snapshot?.status === "running");
+		archivedSubagent(p, "early-scout", 1_000, worker.sessionId);
+		for (let i = 0; i < 23; i++) {
+			archivedSubagent(p, `run-${i}`, 100_000 + i * 10);
+			archivedSubagent(p, `run-${i}-scout`, 100_000 + i * 10 + 15, `run-${i}`);
+		}
+		archivedCommand(p, "scout-watch", 200_000, "run-22-scout");
+		archivedCommand(p, "own-old", 10);
+		archivedCommand(p, "own-new", 20);
+		archivedCommand(p, "old-watch", 30, "run-0-scout");
+
+		const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+		const ids = resources.subagents.map((summary) => summary.childSessionId);
+		expect(ids.slice(0, 2)).toEqual([worker.sessionId, "early-scout"]);
+		expect(ids.slice(2)).toEqual(
+			Array.from({ length: 20 }, (_, n) => 22 - n).flatMap((i) => [`run-${i}`, `run-${i}-scout`]),
+		);
+		expect(resources.subagents.find((s) => s.childSessionId === "early-scout")).toMatchObject({
+			spawnedBy: worker.sessionId,
+			depth: 2,
+		});
+		expect(resources.commands.map((command) => command.id).sort()).toEqual([
+			"own-new",
+			"own-old",
+			"scout-watch",
+		]);
+		expect(resources.history).toEqual({
+			commands: { done: 2, failed: 0, stopped: 0, interrupted: 0 },
+			subagents: { done: 47, failed: 0, stopped: 0, interrupted: 0 },
+		});
+
+		const before = { at: 100_030, id: "run-3" };
+		const page = await subagentPage(p, { before, limit: 2 });
+		expect(page).toMatchObject({ kind: "subagent", hasMore: true, commands: [] });
+		expect(page.items.map((item) => item.childSessionId)).toEqual([
+			"run-2",
+			"run-2-scout",
+			"run-1",
+			"run-1-scout",
+		]);
+		const last = await subagentPage(p, {
+			before: { at: 100_010, id: "run-1" },
+		});
+		expect(last).toMatchObject({ hasMore: false, commands: [{ id: "old-watch" }] });
+		expect(last.items.map((item) => item.childSessionId)).toEqual(["run-0", "run-0-scout"]);
+		expect(
+			await getResourceHistoryPage(p.workspaceId, p.sessionId, p.cwd, { kind: "command" }),
+		).toMatchObject({ items: [{ id: "own-new" }, { id: "own-old" }], hasMore: false });
+	} finally {
+		gate.resolve();
+	}
+	await run;
+});
+
+test("a history page holds at least one run and otherwise stops before a hundred nodes", async () => {
+	const p = await parent();
+	archivedSubagent(p, "small-old", 1_000);
+	archivedSubagent(p, "small", 2_000);
+	archivedSubagent(p, "middle", 3_000);
+	for (let i = 0; i < 60; i++) archivedSubagent(p, `middle-${i}`, 3_000 - i - 1, "middle");
+	archivedSubagent(p, "huge", 4_000);
+	for (let i = 0; i < 120; i++) archivedSubagent(p, `huge-${i}`, 4_000 - i - 1, "huge");
+
+	const first = await subagentPage(p, {});
+	expect(first.hasMore).toBe(true);
+	expect(new Set(first.items.map((item) => item.spawnedBy ?? item.childSessionId))).toEqual(
+		new Set(["huge"]),
+	);
+	expect(first.items).toHaveLength(121);
+	const second = await subagentPage(p, {
+		before: { at: 4_000, id: "huge" },
+	});
+	expect(second.items).toHaveLength(63);
+	expect(second.hasMore).toBe(false);
+	expect(
+		second.items.filter((item) => item.spawnedBy === undefined).map((item) => item.childSessionId),
+	).toEqual(["middle", "small", "small-old"]);
+	const capped = await subagentPage(p, {
+		before: { at: 4_000, id: "huge" },
+		limit: 100,
+	});
+	expect(capped.items).toHaveLength(63);
+	archivedSubagent(p, "newest", 5_000);
+	for (let i = 0; i < 40; i++) archivedSubagent(p, `newest-${i}`, 5_000 - i - 1, "newest");
+	const split = await subagentPage(p, {});
+	expect(
+		split.items.filter((item) => item.spawnedBy === undefined).map((item) => item.childSessionId),
+	).toEqual(["newest"]);
+	expect(split.hasMore).toBe(true);
+});
+
 test("stop-all acknowledges after signalling every sibling without awaiting settlement", async () => {
 	const p = await parent();
 	const service = delegationServiceFor(p.workspaceId);

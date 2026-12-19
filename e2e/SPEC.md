@@ -202,6 +202,16 @@ the same stale snapshot; both windows then converge with both roles off.
 A disconnected host retires the catalog controls until protocol negotiation completes again; reconnect
 restores the page. Portable extension tests separately exercise
 launch rejection and ongoing completion delivery; these no-agent browser probes make no agent calls.
+The presets test sets Read and run checks globally and per workspace, picks the advisor's same-provider
+policy in the UI and a fast model over the wire (shown by name though no provider serves it), and edits
+the project's checks, each converging in a second window, surviving a reload and resetting.
+
+`subagent-presets.live.spec.ts` (`@agent`) proves the presets against real providers: three advisors fork
+the chat (checked against a fourth that is refused) on another vendor's model when one is connected, a
+reviewer runs a fixture check while its `touch` is blocked by the guard, a planner writes exactly one file
+under `.thinkrail/context/plans` that Artifacts credits to the chat, a quick scout is steered at its halved
+turn cap, and a researcher reads a repository it cloned over https — the last one also tagged `@network`,
+so `--grep-invert @network` skips it offline. Each test records the models it saw beside its results.
 
 Resource wire coverage opens persisted chat fixtures through the real UI and checks the authoritative
 catalog's session/workspace scope, missing-output result, unavailable controls and empty stop-all.
@@ -234,6 +244,15 @@ browser agent execution. `attention-background-work.live` pins the background-wo
 while a real background command or detached subagent runs after the parent settled, the host never
 publishes an unread completion and the worktree row shows running, not a dot; with the window unfocused
 (a seen result is read at once), the dot lights only after the woken turn and the running badge clears.
+`resources-tree.spec.ts` answers `session.resources`, `subagent.getTranscript` and `subagent.stop` at the
+wire seam with a nested fixture (a worker with a running scout, a settled checker and a command of its own, a
+second live subagent, a finished run whose child failed, and the chat's own command): it proves the levels
+and the chat's commands kept apart, the bubble and card counts with the card's `+N`, `→`/`←`/`Home`/`End`, the
+twisty toggling without opening a tab, a finished run's rollup, the subtree Stop's label and request id, Stop
+all's copy, and a grandchild's tab — its breadcrumb's parts and the scout card inside the worker's transcript
+opening it. Fixture rows are wire data, not execution authority. `subagent-nesting.live` (`@agent`) adds the
+real tree: the scout row under the worker in the Resources tool, and the scout card in the worker's transcript
+opening the scout's tab.
 
 **MCP servers** coverage (`mcp-settings.spec.ts`) runs the server package's stdio fixture through the
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server

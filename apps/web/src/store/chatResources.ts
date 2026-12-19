@@ -5,6 +5,7 @@ import {
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceRecordId,
+	resourceRuns,
 	type SessionResources,
 } from "@thinkrail/contracts";
 import type { ConnectionStatus } from "../transport";
@@ -63,22 +64,52 @@ function snapshotRecords(snapshot: SessionResources | null | undefined): Resourc
 	];
 }
 
-function newestFirst(records: ResourceRecord[]): ResourceRecord[] {
-	return records.sort((a, b) =>
-		compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)),
-	);
+function recordKey(record: ResourceRecord): string {
+	return `${record.kind}:${resourceRecordId(record)}`;
 }
 
-export function finishedChain(
+/** The history a record pages with: the chat's own commands, or the delegation runs everything else rides in. */
+export function historyKind(record: ResourceRecord): ResourceKind {
+	return record.kind === "command" && record.summary.ownerSessionId === undefined
+		? "command"
+		: "subagent";
+}
+
+export function heldResources(
+	projection: Pick<ChatResourceProjection, "snapshot" | "older"> | undefined,
+): ResourceRecord[] {
+	const current = snapshotRecords(projection?.snapshot);
+	const held = new Set(current.map(recordKey));
+	return [
+		...current,
+		...(projection?.older ?? []).filter((record) => !held.has(recordKey(record))),
+	];
+}
+
+function newestFirst(a: ResourceRecord, b: ResourceRecord): number {
+	return compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b));
+}
+
+export interface HistoryUnit {
+	root: ResourceRecord;
+	records: ResourceRecord[];
+}
+
+/** What history pages by, newest first: each finished own command, or each finished delegation run with its subtree. */
+export function finishedUnits(
 	projection: Pick<ChatResourceProjection, "snapshot" | "older"> | undefined,
 	kind: ResourceKind,
-): ResourceRecord[] {
-	const current = snapshotRecords(projection?.snapshot).filter((record) => record.kind === kind);
-	const held = new Set(current.map(resourceRecordId));
-	const older = (projection?.older ?? []).filter(
-		(record) => record.kind === kind && !held.has(resourceRecordId(record)),
-	);
-	return [...newestFirst(current.filter((record) => !isLiveResource(record))), ...older];
+): HistoryUnit[] {
+	const records = heldResources(projection);
+	const units =
+		kind === "command"
+			? records
+					.filter((record) => historyKind(record) === "command" && !isLiveResource(record))
+					.map((record) => ({ root: record, records: [record] }))
+			: resourceRuns(records)
+					.filter((run) => !run.live)
+					.map(({ root, records }) => ({ root, records }));
+	return units.sort((a, b) => newestFirst(a.root, b.root));
 }
 
 export function carryOlderResources(
@@ -86,20 +117,18 @@ export function carryOlderResources(
 	next: SessionResources,
 ): readonly ResourceRecord[] | undefined {
 	const carried = (["command", "subagent"] as const).flatMap((kind) => {
-		if (!previous?.older?.some((record) => record.kind === kind)) return [];
-		const chain = finishedChain(previous, kind);
-		const window = finishedChain({ snapshot: next }, kind);
-		const oldest = window.at(-1);
+		if (!previous?.older?.some((record) => historyKind(record) === kind)) return [];
+		const chain = finishedUnits(previous, kind);
+		const oldest = finishedUnits({ snapshot: next }, kind).at(-1);
 		const at = oldest
-			? chain.findIndex((record) => resourceRecordId(record) === resourceRecordId(oldest))
+			? chain.findIndex((unit) => recordKey(unit.root) === recordKey(oldest.root))
 			: -1;
 		if (at === -1) return [];
-		const taken = new Set(
-			snapshotRecords(next)
-				.filter((record) => record.kind === kind)
-				.map(resourceRecordId),
-		);
-		return chain.slice(at + 1).filter((record) => !taken.has(resourceRecordId(record)));
+		const taken = new Set(snapshotRecords(next).map(recordKey));
+		return chain
+			.slice(at + 1)
+			.flatMap((unit) => unit.records)
+			.filter((record) => !taken.has(recordKey(record)));
 	});
 	return carried.length > 0 ? carried : undefined;
 }
@@ -110,15 +139,11 @@ export function appendOlderResources(
 	after: string,
 	page: readonly ResourceRecord[],
 ): readonly ResourceRecord[] | null {
-	const chain = finishedChain(projection, kind);
-	const last = chain.at(-1);
-	if (!last || resourceRecordId(last) !== after) return null;
-	const known = new Set([
-		...chain.map(resourceRecordId),
-		...snapshotRecords(projection.snapshot).map(resourceRecordId),
-	]);
+	const last = finishedUnits(projection, kind).at(-1);
+	if (!last || resourceRecordId(last.root) !== after) return null;
+	const known = new Set(heldResources(projection).map(recordKey));
 	return [
 		...(projection.older ?? []),
-		...page.filter((record) => record.kind === kind && !known.has(resourceRecordId(record))),
+		...page.filter((record) => historyKind(record) === kind && !known.has(recordKey(record))),
 	];
 }

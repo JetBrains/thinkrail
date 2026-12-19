@@ -335,9 +335,11 @@ dependency. This keeps test process drivers outside both launchers and the serve
     wire mirrors only the UI-facing run details and exposes transcript reads; neither portable package
     depends on ThinkRail. Capability policy — per-spawn profiles capped by the parent and the user's
     ceiling, derived tool sets, the read-only bash guard, nesting with join-before-settle and the
-    per-request budget ledger — lives in `pi-subagents` so vanilla pi enforces it too; the core owns only
-    lineage and lifetime (depth and root on records, subtree stop and teardown). ThinkRail only supplies
-    the ceiling from its settings. The same core supports independent resource owners with explicit execution
+    per-request budget ledger, the presets (relations, the `verify` level, model tiers with an
+    other-vendor preference, per-request caps, thoroughness, the plan file and https clones) — lives in
+    `pi-subagents` so vanilla pi enforces it too; the core owns only lineage and lifetime (depth and root on
+    records, subtree stop and teardown). ThinkRail only supplies data: the ceiling and the tier models from
+    its settings, the project's check commands, and the plan folder whose writes it credits to the chat. The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].
@@ -363,7 +365,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
     [[module-pi-background-commands]]. What Resources keeps past a host restart — every finished record and
     command log tail of a chat, for the workspace's lifetime — is a host archive,
     [[submodule-server-resource-history]], fed and read only by `agent`; the portable packages stay
-    in-memory, so an archived record never becomes control authority (user-settled, 2026-10).
+    in-memory, so an archived record never becomes control authority (user-settled, 2026-10). The view
+    nests that tree — a subagent's commands under it, never beside the chat's own — and windows and pages
+    history by top-level run, so a run never splits between the snapshot and a page (sub-step 3, 2026-12).
 
 19. **The review surface is engine-neutral; renderers are registered, not hard-wired.** A resource (a
     file or one side-pair of a diff) is shown by the renderer the `@thinkrail/resource-renderers` registry selects by

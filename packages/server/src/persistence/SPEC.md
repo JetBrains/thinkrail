@@ -93,7 +93,7 @@ from before the switch writes one (it loaded other agents' skills, #1210), and `
 Every config this host saves carries the field, so the default never flips later; an old install that never
 saved a config gets the new default.
 
-Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained. Each subagent ceiling key (`subagentAccess` … `subagentHostMaxConcurrent`) that fails its contracts validator loads as its `DEFAULT_CONFIG` value.
+Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained. Each subagent ceiling key (`subagentAccess` … `subagentHostMaxConcurrent`) and each subagent model key (`subagentStrongestModel`, `subagentFastModel`, `subagentAdvisorModel`) that fails its contracts validator loads as its `DEFAULT_CONFIG` value.
 
 The font fields normalize through the contracts' `normalizeFontSettings`, each to its own default; an absent or
 malformed `terminalFontSize` loads as `null` (follow the code size). That field is additive, so no config

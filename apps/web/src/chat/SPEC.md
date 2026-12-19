@@ -888,10 +888,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Subagent transcript view** (`SubagentTranscriptPane.tsx` — an integration file):
   `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
   same primitives (`messagesToRuntime` → `deriveRows` → `ChatTurnView`), fetched via
-  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`. It is the
-  body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
-  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It renders under a `null` `ChatActions` provider so nothing inside can
-  talk back (and a nested transcript link cannot exist). *Superseded (2026-12, user-settled):* the
+  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)` — any node of
+  the chat's tree. It is the body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
+  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It
+  renders under **narrow** `ChatActions`: a subagent card's Transcript and a result row's open action
+  (`resultOpenerFor` over the root chat's held resources, as in the chat) open that node's resource tab under
+  the same root chat as a preview, so a grandchild's card in a child's transcript opens the grandchild's tab;
+  everything else is inert, so nothing inside can talk back (sub-step 3; *Superseded:* a `null` provider,
+  under which a nested transcript link could not exist). *Superseded (2026-12, user-settled):* the
   `SubagentTranscriptDialog` modal over the whole workbench — one way to read a transcript, and a tab can
   sit in a split beside the chat. Liveness comes from the
   **host** with each response: `subagent.getTranscript` carries the run's current registry `status`
@@ -1685,7 +1689,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     left out until the host's turn receipt arrives (a zero-change run records none): counting
     `write`/`edit` arguments made the flash disagree with the divider about shell-written files.
   - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
-    MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
+    MCP attention · queue, each only while it has something (subagents counts every live subagent at any
+    depth, commands only the chat's own — a subagent's command is a row of its tree; the divider's "still
+    running" chip counts the same), plus a grey ✓N for resources whose host
     `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
     **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
     sign-in, failed, awaits approval or has an invalid configuration (`mcpNeedsAction`, the one predicate
@@ -2447,7 +2453,13 @@ row never switches the pane to another chat). The pane owns the roster's per-kin
 selection, which follows the workspace's active center tab while that is one of this chat's resource
 tabs (the same attention read) and otherwise stays on the last row picked; rows and the MCP bar's chips
 open resource tabs (click/`Enter` preview, double-click keep), the bar's switch and Reconnect reach
-`useChatResources`' `setMcpEnabled` / `reconnectMcp`, and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
+`useChatResources`' `setMcpEnabled` / `reconnectMcp`, and its own `StopAllSubagentsDialog` returns focus to the roster.
+The pane also owns the delegation tree's per-node open/closed choices (`NodeChoices`, pruned with
+`pruneNodeChoices` over `rosterNodeDefaults` like the section choices). The dialog names every live subagent
+at any depth; once one was started by another subagent or the subagents run commands it says so — «Stops 3
+subagents in this chat, including the ones they started, and 1 command they run. The main chat, its own
+commands and future delegation are unaffected.» (user-approved design) — and a flat tree keeps the earlier
+copy, so an older host reads exactly as before. It never stops work
 and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
 inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
 transcript, the Escape veto for composer popups and the focus return to the `⋯` trigger — a tool beside
@@ -2529,7 +2541,11 @@ focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `Re
 the log is read by the tab's command ID, and a command the loaded roster lacks — an older history page
 after a reload — is headed by the summary that read returns, with Stop disabled until the roster holds it),
 `SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
-`watchMcpWorkspace` while shown — or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
+`watchMcpWorkspace` while shown — or an honest unavailable state. A command subject is looked up among the
+chat's own and its subagents' commands. A nested resource's header carries its `lineage`
+(`resourceAncestors` over the held subagents): the chat segment shows the chat tab (`showChatTab`, the
+selection `closeResourcePreview` uses, reopening a closed chat tab), each ancestor opens its own tab as a
+preview. One click opens a **preview** (VS Code semantics: one per group,
 replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
 handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
 while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call

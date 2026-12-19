@@ -152,6 +152,38 @@ test("invalid capability values fall to the most restrictive setting and never s
 	expect(legacy?.access).toBeUndefined();
 });
 
+test("preset keys parse: relation auto, relations, verify, model tier and vendor, per-request cap", () => {
+	const parsed = parseAgentDefinition(
+		definitionFile(
+			"preset",
+			"relation: auto\nrelations: [worker, fork]\naccess: verify\nmodel_tier: fast\nmodel_vendor: other\nmax_per_request: 2\n",
+		),
+		"personal",
+	);
+	expect(parsed).toMatchObject({
+		relation: "auto",
+		relations: ["worker", "fork"],
+		access: "verify",
+		modelTier: "fast",
+		modelVendor: "other",
+		maxPerRequest: 2,
+	});
+	const odd = parseAgentDefinition(
+		definitionFile(
+			"odd-preset",
+			"relations: [peer, sideways]\nmodel_tier: huge\nmodel_vendor: same\nmax_per_request: 0\n",
+		),
+		"personal",
+	);
+	expect(odd?.relations).toEqual(["worker"]);
+	expect(odd?.modelTier).toBeUndefined();
+	expect(odd?.modelVendor).toBeUndefined();
+	expect(odd?.maxPerRequest).toBeUndefined();
+	expect(
+		parseAgentDefinition(definitionFile("empty", "relations: []\n"), "personal")?.relations,
+	).toEqual(["worker"]);
+});
+
 test("discovery precedence: builtins > personal > project, first-name-wins (trust posture)", () => {
 	const root = mkdtempSync(join(tmpdir(), "pi-subagents-defs-"));
 	try {
@@ -184,8 +216,15 @@ test("discovery precedence: builtins > personal > project, first-name-wins (trus
 	}
 });
 
-test("the builtin set is the settled four, all with prompts and descriptions", () => {
-	expect(BUILTIN_AGENTS.map((d) => d.name)).toEqual(["scout", "planner", "worker", "reviewer"]);
+test("the builtin set is the settled six, all with prompts and descriptions", () => {
+	expect(BUILTIN_AGENTS.map((d) => d.name)).toEqual([
+		"scout",
+		"planner",
+		"worker",
+		"reviewer",
+		"advisor",
+		"researcher",
+	]);
 	for (const definition of BUILTIN_AGENTS) {
 		expect(definition.source).toBe("builtin");
 		expect(definition.description.length).toBeGreaterThan(20);
@@ -204,6 +243,49 @@ test("the builtin set is the settled four, all with prompts and descriptions", (
 	}
 	expect(BUILTIN_AGENTS.find((d) => d.name === "scout")?.tools).toContain("web_search");
 	expect(BUILTIN_AGENTS.find((d) => d.name === "planner")?.tools).not.toContain("web_search");
+});
+
+function preset(name: string) {
+	const definition = BUILTIN_AGENTS.find((candidate) => candidate.name === name);
+	if (!definition) throw new Error(`Missing builtin ${name}`);
+	return definition;
+}
+
+test("the round-8 presets carry their relation, access, tools, model policy and prompts", () => {
+	expect(preset("scout")).toMatchObject({ modelTier: "fast", maxTurns: 30, maxMinutes: 10 });
+	expect(preset("planner")).toMatchObject({ relation: "auto", thinking: "high", ask: "parent" });
+	expect(preset("planner").tools).toContain("write_plan");
+	expect(preset("planner").systemPrompt).toContain("write_plan");
+	expect(preset("planner").systemPrompt).toContain("up to 4 scouts");
+	expect(preset("worker").spawnAgents).toEqual(["scout", "researcher", "advisor"]);
+	expect(preset("reviewer")).toMatchObject({
+		relations: ["worker"],
+		access: "verify",
+		modelTier: "strongest",
+		modelVendor: "other",
+		thinking: "high",
+		spawnAgents: ["scout"],
+	});
+	expect(preset("reviewer").systemPrompt).toContain("Verified, Refuted or Unverifiable");
+	const advisor = preset("advisor");
+	expect(advisor).toMatchObject({
+		relation: "fork",
+		access: "read-only",
+		maxPerRequest: 3,
+		modelTier: "strongest",
+		modelVendor: "other",
+		thinking: "max",
+	});
+	for (const tool of ["bash", "web_search", "fetch_content", "write", "edit"])
+		expect(advisor.tools).not.toContain(tool);
+	expect(advisor.systemPrompt).toContain("400 words");
+	expect(advisor.systemPrompt).toContain("read the files");
+	const researcher = preset("researcher");
+	expect(researcher).toMatchObject({ access: "read-only", modelTier: "fast", spawnDepth: 0 });
+	for (const tool of ["bash", "web_search", "fetch_content", "clone_repo"])
+		expect(researcher.tools).toContain(tool);
+	expect(researcher.systemPrompt).toContain("fetch_content");
+	expect(researcher.systemPrompt).toContain("glab");
 });
 
 test("the builtin worker leaves changes uncommitted and is forbidden from mutating git", () => {

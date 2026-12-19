@@ -2,7 +2,8 @@ import type { AgentDefinition } from "./definitions";
 import type { TreeBudget } from "./ledger";
 
 export type Relation = "worker" | "fork";
-export type Access = "read-only" | "edit";
+export type RelationSetting = Relation | "auto";
+export type Access = "read-only" | "verify" | "edit";
 export type Ask = "none" | "parent" | "user";
 export type AgentNames = "all" | readonly string[];
 
@@ -29,6 +30,7 @@ export interface Ceiling {
 export type NodeProfile = CapabilityProfile & {
 	readonly depth: number;
 	readonly ledgerId?: string;
+	readonly checks?: readonly string[];
 };
 
 export type AllowanceField =
@@ -66,7 +68,7 @@ export interface ProfileRequest {
 }
 
 export const RELATIONS: readonly Relation[] = ["worker", "fork"];
-export const ACCESS_LEVELS: readonly Access[] = ["read-only", "edit"];
+export const ACCESS_LEVELS: readonly Access[] = ["read-only", "verify", "edit"];
 export const ASK_LEVELS: readonly Ask[] = ["none", "parent", "user"];
 const RESERVED_RELATIONS = ["peer"];
 const RESERVED_ACCESS = ["isolated"];
@@ -94,6 +96,9 @@ export const READ_ONLY_TOOLS = [
 	"get_search_content",
 	"source_check",
 ] as const;
+export const PLAN_TOOL = "write_plan";
+export const CLONE_TOOL = "clone_repo";
+const LISTED_ONLY_TOOLS = [PLAN_TOOL, CLONE_TOOL];
 const EDIT_TOOLS = ["read", "edit", "write", "bash"];
 const MUTATING_TOOLS = ["edit", "write", "bash", "powershell"];
 
@@ -134,10 +139,44 @@ export function inferAccess(tools: readonly string[] | undefined): Access {
 	return tools.some((tool) => MUTATING_TOOLS.includes(tool)) ? "edit" : "read-only";
 }
 
-export function definitionProfile(definition: AgentDefinition): CapabilityProfile {
+export type Thoroughness = "quick" | "medium" | "very thorough";
+export const THOROUGHNESS_LEVELS: readonly Thoroughness[] = ["quick", "medium", "very thorough"];
+const THOROUGHNESS_FACTOR: Record<Thoroughness, number> = {
+	quick: 0.5,
+	medium: 1,
+	"very thorough": 2,
+};
+
+export function scaleBudget(
+	preset: CapabilityProfile,
+	thoroughness: Thoroughness | undefined,
+): CapabilityProfile {
+	const factor = thoroughness === undefined ? 1 : THOROUGHNESS_FACTOR[thoroughness];
+	if (factor === 1) return preset;
+	const { turns, minutes } = preset.budget;
+	return deepFreeze({
+		...preset,
+		budget: {
+			...(turns !== undefined ? { turns: Math.max(1, Math.round(turns * factor)) } : {}),
+			...(minutes !== undefined ? { minutes: Math.max(1, Math.round(minutes * factor)) } : {}),
+		},
+	});
+}
+
+function presetRelation(definition: AgentDefinition, spawnerDepth: number): Relation {
+	const setting = definition.relation ?? "worker";
+	const relation = setting === "auto" ? (spawnerDepth === 0 ? "fork" : "worker") : setting;
+	const allowed = definition.relations;
+	return allowed === undefined || allowed.includes(relation) ? relation : (allowed[0] ?? "worker");
+}
+
+export function definitionProfile(
+	definition: AgentDefinition,
+	spawnerDepth = 0,
+): CapabilityProfile {
 	const access = definition.access ?? inferAccess(definition.tools);
 	return deepFreeze({
-		relation: definition.relation ?? "worker",
+		relation: presetRelation(definition, spawnerDepth),
 		access,
 		ask: definition.ask ?? "none",
 		spawn: { depth: definition.spawnDepth ?? 0, agents: definition.spawnAgents ?? "all" },
@@ -259,10 +298,31 @@ export function describeAgents(agents: AgentNames): string {
 	return agents.length === 0 ? "none" : agents.join(", ");
 }
 
+function relationRefusal(value: string, name: string, allowed: readonly Relation[]): string {
+	const clean =
+		allowed.length === 1 && allowed[0] === "worker" ? "; a worker starts with a clean context" : "";
+	return `Refused: relation "${value}" is not available for "${name}" (it allows only ${quoted(allowed)}${clean}). Do not retry with relation "${value}"; leave relation out or use ${allowed.map((r) => `"${r}"`).join(" or ")}.`;
+}
+
+function accessChoices(allowance: Allowance): string {
+	const levels = ACCESS_LEVELS.slice(0, rank(ACCESS_LEVELS, allowance.access) + 1).map(
+		(level) => `"${level}"`,
+	);
+	return levels.length === 1
+		? (levels[0] ?? "")
+		: `${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}`;
+}
+
+export interface DefinitionLimits {
+	name: string;
+	relations?: readonly Relation[];
+}
+
 export function resolveProfile(
 	preset: CapabilityProfile,
 	request: ProfileRequest,
 	allowance: Allowance,
+	limits?: DefinitionLimits,
 ): { effective: CapabilityProfile } | { refusal: string } {
 	const base = clampToAllowance(preset, allowance);
 	let relation = base.relation;
@@ -270,6 +330,9 @@ export function resolveProfile(
 		const allowed = allowance.relations.join(" or ");
 		if (RESERVED_RELATIONS.includes(request.relation))
 			return { refusal: unavailable("relation", request.relation, allowed) };
+		const own = limits?.relations;
+		if (limits && own && !own.some((candidate) => candidate === request.relation))
+			return { refusal: relationRefusal(request.relation, limits.name, own) };
 		const match = allowance.relations.find((candidate) => candidate === request.relation);
 		if (!match)
 			return { refusal: refusal("relation", `"${request.relation}"`, allowed, allowance) };
@@ -277,7 +340,7 @@ export function resolveProfile(
 	}
 	let access = base.access;
 	if (request.access !== undefined) {
-		const allowed = allowance.access === "edit" ? '"read-only" or "edit"' : '"read-only"';
+		const allowed = accessChoices(allowance);
 		if (RESERVED_ACCESS.includes(request.access))
 			return { refusal: unavailable("access", request.access, allowed) };
 		const match = ACCESS_LEVELS.find((candidate) => candidate === request.access);
@@ -430,13 +493,14 @@ export function deriveTools(
 	const granted: string[] = [
 		...(profile.spawn.depth > 0 ? SUBAGENT_TOOLS : []),
 		...(profile.backgroundCommands && profile.access === "edit" ? [BACKGROUND_COMMAND_TOOL] : []),
+		...LISTED_ONLY_TOOLS.filter((name) => base?.includes(name)),
 	];
-	const withheld = [...SUBAGENT_TOOLS, BACKGROUND_COMMAND_TOOL].filter(
+	const withheld = [...SUBAGENT_TOOLS, BACKGROUND_COMMAND_TOOL, ...LISTED_ONLY_TOOLS].filter(
 		(name) => !granted.includes(name),
 	);
 	let tools: string[] | undefined;
 	if (options.keepBase) tools = base === undefined ? undefined : [...base];
-	else if (profile.access === "read-only") {
+	else if (profile.access !== "edit") {
 		const allowed = [
 			...READ_ONLY_TOOLS,
 			...(options.readOnlyTools ?? []),
@@ -453,7 +517,13 @@ export function isNodeProfile(value: unknown): value is NodeProfile {
 	if (!isCapabilityProfile(value)) return false;
 	const depth: unknown = Reflect.get(value, "depth");
 	const ledgerId: unknown = Reflect.get(value, "ledgerId");
-	return typeof depth === "number" && (ledgerId === undefined || typeof ledgerId === "string");
+	const checks: unknown = Reflect.get(value, "checks");
+	return (
+		typeof depth === "number" &&
+		(ledgerId === undefined || typeof ledgerId === "string") &&
+		(checks === undefined ||
+			(Array.isArray(checks) && checks.every((check) => typeof check === "string")))
+	);
 }
 
 export function isCapabilityProfile(value: unknown): value is CapabilityProfile {

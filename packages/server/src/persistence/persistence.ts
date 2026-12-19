@@ -31,9 +31,11 @@ import {
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentAccess,
+	isSubagentAdvisorModel,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
 	isSubagentTreeTurnsMax,
@@ -822,6 +824,15 @@ export function loadConfig(): AppConfig {
 		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(value.subagentHostMaxConcurrent)
 			? value.subagentHostMaxConcurrent
 			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentStrongestModel: isSubagentTierModel(value.subagentStrongestModel)
+			? value.subagentStrongestModel
+			: DEFAULT_CONFIG.subagentStrongestModel,
+		subagentFastModel: isSubagentTierModel(value.subagentFastModel)
+			? value.subagentFastModel
+			: DEFAULT_CONFIG.subagentFastModel,
+		subagentAdvisorModel: isSubagentAdvisorModel(value.subagentAdvisorModel)
+			? value.subagentAdvisorModel
+			: DEFAULT_CONFIG.subagentAdvisorModel,
 		jbcentralQuotaEnabled:
 			typeof value.jbcentralQuotaEnabled === "boolean"
 				? value.jbcentralQuotaEnabled

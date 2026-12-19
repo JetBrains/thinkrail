@@ -47,6 +47,16 @@ export const PI_DEFAULT_MODEL_PER_PROVIDER: Readonly<Record<string, string>> = {
 	"xiaomi-token-plan-sgp": "mimo-v2.6-pro",
 };
 
+export const CHEAP_MODELS: ReadonlyArray<readonly [provider: string, idPrefix: string]> = [
+	["anthropic", "claude-haiku"],
+	["openai", "gpt-5-mini"],
+	["openai", "gpt-4o-mini"],
+	["openai", "gpt-4.1-mini"],
+	["google", "gemini-2.5-flash"],
+	["google", "gemini-flash"],
+	["xai", "grok-build"],
+];
+
 export function preferredDefaultModel<T extends Pick<WireModel, "provider" | "id">>(
 	available: readonly T[],
 ): T | undefined {

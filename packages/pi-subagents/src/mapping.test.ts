@@ -276,6 +276,8 @@ test("a legacy definition keeps its tools exactly and withholds spawn and backgr
 		"Agent",
 		"get_subagent_result",
 		"background_command",
+		"write_plan",
+		"clone_repo",
 	]);
 	expect(mapping.session.contextFiles).toBe(true);
 	expect(mapping.session.skills).toEqual(["alpha"]);
@@ -315,7 +317,7 @@ test("explicit access derives the tool set; spawn and background tools follow th
 		"get_subagent_result",
 		"background_command",
 	]);
-	expect(spawning.session.excludeTools).toEqual([]);
+	expect(spawning.session.excludeTools).toEqual(["write_plan", "clone_repo"]);
 	expect(spawning.maxTurns).toBe(3);
 });
 
@@ -329,6 +331,8 @@ test("a definition's own spawn and background defaults are clamped when no profi
 		"Agent",
 		"get_subagent_result",
 		"background_command",
+		"write_plan",
+		"clone_repo",
 	]);
 });
 
@@ -349,6 +353,74 @@ test("a fork tells the child that the conversation before its task is the parent
 	expect(forked.session.systemPrompt).toContain("copied up to the moment it delegated to");
 	const fresh = toSpawnMapping(definition(), { cwd: "/tmp/x", availableModels: AVAILABLE });
 	expect(fresh.session.systemPrompt).not.toContain("copied up to the moment");
+});
+
+test("a verify child's prompt lists its checks after the fork paragraph and before the environment", () => {
+	const profile = {
+		relation: "fork",
+		access: "verify",
+		ask: "none",
+		spawn: { depth: 0, agents: "all" },
+		backgroundCommands: false,
+		budget: {},
+	} as const;
+	const prompt =
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			profile,
+			checks: ["bun run test", "bun run lint"],
+		}).session.systemPrompt ?? "";
+	const order = [
+		"You are a scout.",
+		"## Subagent protocol",
+		"copied up to the moment",
+		"## Checks you may run",
+		"- `bun run test`",
+		"## Environment",
+	].map((marker) => prompt.indexOf(marker));
+	expect(order.every((index) => index >= 0)).toBe(true);
+	expect([...order].sort((a, b) => a - b)).toEqual(order);
+	const readOnly = toSpawnMapping(definition(), {
+		cwd: "/tmp/x",
+		availableModels: AVAILABLE,
+		profile: { ...profile, access: "read-only" },
+		checks: ["bun run test"],
+	});
+	expect(readOnly.session.systemPrompt).not.toContain("## Checks you may run");
+	expect(buildChildSystemPrompt(definition(), "/tmp/x")).not.toContain("## Checks");
+});
+
+test("model precedence: definition pin, then invocation model, then the tier, then the parent", () => {
+	const tier = { provider: "openai", id: "gpt-5" };
+	let asked = 0;
+	const tierModel = () => {
+		asked++;
+		return tier;
+	};
+	const pick = (overrides: Partial<AgentDefinition>, model?: string) =>
+		toSpawnMapping(definition(overrides), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			...(model !== undefined ? { model } : {}),
+			tierModel,
+		}).session.model;
+	expect(pick({ model: "claude-haiku-4-5" }, "gpt-5")).toEqual({
+		provider: "anthropic",
+		id: "claude-haiku-4-5",
+	});
+	expect(pick({}, "claude-opus-4-5")).toEqual({ provider: "anthropic", id: "claude-opus-4-5" });
+	expect(asked).toBe(0);
+	expect(pick({}, "inherit")).toEqual(tier);
+	expect(pick({})).toEqual(tier);
+	expect(asked).toBe(2);
+	expect(
+		toSpawnMapping(definition(), {
+			cwd: "/tmp/x",
+			availableModels: AVAILABLE,
+			tierModel: () => undefined,
+		}).session.model,
+	).toBeUndefined();
 });
 
 test("a per-call model selects the model for an unpinned definition", () => {
@@ -554,6 +626,8 @@ test("an unpinned definition inherits the parent: no model/thinking/tools in the
 		"Agent",
 		"get_subagent_result",
 		"background_command",
+		"write_plan",
+		"clone_repo",
 	]);
 });
 

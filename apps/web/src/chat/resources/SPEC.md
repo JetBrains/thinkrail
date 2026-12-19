@@ -28,7 +28,9 @@ subagent reads the same in the chat as in the roster's history.
 
 - **Owns:** props-driven `ResourcesCard`, `ResourcesRoster`, `ResourceDetailHeader`,
   `CommandLogView` and `ResultRow`, exported through `index.ts`, plus the private row/state vocabulary
-  they share, the private MCP rows and detail header (`mcpRow.tsx`), the roster's private MCP bar and
+  they share, the pure delegation tree (`delegationTree.ts`: nesting, order, visible rows, node choices,
+  tree keys, ancestors) with its private twisty (`TreeTwisty.tsx`) and subtree Stop label
+  (`treeLabels.ts`), the private MCP rows and detail header (`mcpRow.tsx`), the roster's private MCP bar and
   its popover (`McpBar.tsx`), the private port chip, addresses and Open links (`ports.tsx`) and the
   log's pure local-URL split (`localUrls.ts`). The result row's expanded body is
   a slot the parent fills. The bubbles that open the card, its open/highlight/pin state, where it floats
@@ -40,7 +42,8 @@ subagent reads the same in the chat as in the roster's history.
 - **Public surface:** `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
   `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
-  `ResourceDetailHeader`, `ResourceDetailSubject`,
+  `NodeChoices`, `rosterNodeDefaults`, `pruneNodeChoices`, `resourceAncestors`,
+  `ResourceDetailHeader`, `ResourceDetailSubject`, `ResourceLineage`,
   `CommandLogView`, `ResultRow`, `ResultReceipt`, `ResultSource`, `ResourceTarget`,
   `ResourceOpenTarget`, `ResourceOpenIntent`, `mcpResourceId`, `ResourcePreview`,
   `ResourcePreviewDetail`, `ResourcePreviewCall`.
@@ -67,8 +70,10 @@ wire statuses into one in-flight presentation and four settled ones:
   which is neither the user's stop nor the work's failure.
 
 **List rows** — the card's and the roster's (user-settled 2026-12, `resources-rows-v3` mockup). A list is
-one CSS grid and each row a subgrid row: **state icon · name · activity · port · elapsed · exit** (port
-and exit in the roster only), so names, activities, ports and times line up down the whole list; the name
+one CSS grid and each row a subgrid row: **twisty · state icon · name · activity · port · elapsed · exit**
+(twisty, port and exit in the roster only; the twisty column exists only while the subagent tree nests, so a
+flat list — every list from a host without nesting — keeps the grid without it), so names, activities, ports
+and times line up down the whole list at every depth; the name
 is capped (about 45% of a card column, 34% of the roster) and the activity truncates first. Section headers and the fold span every column. The kind glyph moves to the group header (card column, roster section: terminal,
 robot; the plug heads the card's MCP column and the roster's MCP bar). The state is the icon's **shape** — breathing dot while working, ✓ done, ✕ failed, ⊖ stopped,
 power interrupted, clock queued, spinner stopping — and colour marks only what is live (the dot and the
@@ -81,13 +86,34 @@ no Stop), so rows never change height.
 **Port chip** (`task-resources-ports`, user-settled 2026-12). A live command whose snapshot carries
 `ports` (local addresses it printed, with the host's latest TCP answer) shows one chip in the roster's port
 column — never in the card, on a settled row (the host sends none; the row checks liveness too) or a
-subagent. Like Stop it is a **sibling** of the option, so the option holds no control and the preview never
+subagent. Like Stop it is a **sibling** of the item, so the item holds no control and the preview never
 opens over it. The chip leads with the first answering port: `:5173 ↗`, a link
 (`target="_blank"`, explicit tab stop) the desktop routes to the system browser, in the info colour — the
 link colour, not a state; a port that stopped answering is dimmed subtle text, not a link, titled *Not
 responding*. More ports add a subtle `+N`; the title and the link's name list every address with its
 answer. *Decided here:* the first answering port leads, so a dead first port never hides a live one; the
 dimmed chip drops the arrow; ports stay openable in a stale snapshot (a URL, not a control on the work).
+
+**Delegation tree** (sub-step 3, user-approved design; `resources-redesign` mockup P8). The roster's
+Subagents section nests the chat's delegation tree: a node sits under the subagent that started it
+(`spawnedBy`; a subagent's command under its `ownerSessionId`), and a node whose parent the client does not
+hold sits at level 1. Siblings follow the list order — subtree-live first, oldest start first, then settled
+newest first. Nesting lives only in the twisty column: (level − 1) 14px guide segments — a hairline
+`border-default` line for an ancestor with later siblings, a tee or an elbow for the row itself — then the
+chevron of a node with children. The chevron toggles without selecting or opening (a sibling of the item,
+like Stop; `tabIndex=-1`, since the keys cover the keyboard); a node is open while its subtree runs and
+collapsed once it settles, and a manual choice is the parent's per-node `SectionChoice` (`NodeChoices`, `nodes` /
+`onNodeChange`), pruned like a section choice (`pruneNodeChoices` over `rosterNodeDefaults`). A collapsed
+node keeps its own state icon and adds a **`+N` pill** — the descendant rows it hides, with the worst settled
+one among them as a grey glyph (failed > interrupted > stopped), also in the item's accessible name
+(`…, 2 more inside (worst: Failed)`); a collapsed ancestor, like a collapsed section, still shows its
+selected and just-left descendants (at their own level, outside its count). A row's **Stop stops its
+subtree** and says so when the subtree runs more work: `Stop worker and its 2 subagents`, `… and its 1
+command`, `Stop worker, 2 subagents and 1 command`. The chat's own commands are the Commands section; a
+subagent's command appears only under its owner, so one row per id keeps selection and focus unique.
+*Rejected:* listing child commands in Commands too with a "via worker" mark (mockup P8) — two rows for one
+id. Counts: *subagents* counts every live node at any depth (section header, bubble, divider chip, Stop all),
+*commands* only the chat's own, `+N` the hidden descendant rows.
 
 **Result rows and the detail header** keep glyph + colour + word — the kind glyph with a status dot, the
 state word in the success/error colours, an exit badge — because each stands alone rather than in a list to
@@ -149,7 +175,9 @@ its own: the parent's popover or docked slot draws it.
 - **Columns.** A column shows only while it has something to act on (user-settled 2026-12,
   `resources-card-active-columns` mockup); the shown columns share the width equally, and with none the
   card renders nothing (the parent shows no card then either). Commands and Subagents list only their live
-  rows (queued and stopping included) and count them; finished work lives in the Resources tool, which ✓N
+  rows (queued and stopping included); Subagents shows no tree — the live tree's level-1 rows, each with a
+  `+N` pill of the live descendant rows it stands for and the subtree Stop label — and counts every live
+  subagent, Commands the chat's own; finished work lives in the Resources tool, which ✓N
   reveals ([[submodule-web-chat]] *Idle island*). MCP shows only while a server **needs attention**
   (sign-in, failed, pending approval, invalid config) and lists just those: the MCP state icon (below) ·
   name · the state word in the warning colour; its count is the servers shown and **+N unused** (servers
@@ -206,7 +234,7 @@ selected row (and the just-left one) under its header. An open section without l
 history straight away (newest page, Show more), with neither a fold row nor Collapse — the header folds
 it; the fold row (below) exists only under live rows. Rows emit the shell's focus-recovery vocabulary
 ([[submodule-web-shell]], *Focus recovery*): each section is a `data-focus-list` (`resources:<section>`),
-each roster row a `data-focus-row` with its option as `data-focus-row-primary`, and the section toggle is
+each roster row a `data-focus-row` with its item as `data-focus-row-primary`, and the section toggle is
 the list's `data-focus-fallback` — so when a section collapses on its own under a focused row (its work
 ended), focus lands on that section's header, not the pane's first one. The fold,
 Show more and Collapse carry a kind-scoped `data-focus-slot` (`resources-fold:<kind>`, …): recovery
@@ -225,24 +253,36 @@ its tally and the fold's breakdown, so they never disagree. It reads as a list r
 only the selected row above it, so the row of an open resource tab is in view — and, for one double-click
 window after the selection moves, the row it just left, so the first click of a double-click never shifts the
 row under the pointer (review finding, 2026-12); the fold then reads `› K more finished`, counting the
-rest. Expanding shows the whole held history below the fold row, newest first; the expanded tail ends with
-**Show 20 more · L left** while the host holds more than the parent does (`remaining`, `onLoadMore`; absent
-for an older host) and **Collapse**. Expansion is the parent's per-kind state (`expanded` /
-`onExpandedChange`); a page load's pending and error state arrive as the `history:<kind>` action. Rows hidden by a fold or a collapsed section are not options, so `↑`/`↓` walk
+rest. In Subagents the fold holds whole finished runs: it counts the finished subagents outside the live
+trees (a settled node under a live parent stays in the live tree, and the header's count includes it).
+Expanding shows the whole held history below the fold row, newest first; the expanded tail ends with
+**Show 20 more · L left** (Commands) or **Show older · L left** (Subagents, which page by run, so a page's
+size in rows is unknown; L counts nodes) while the host holds more than the parent does (`remaining`,
+`onLoadMore`; absent for an older host) and **Collapse**. Expansion is the parent's per-kind state (`expanded` /
+`onExpandedChange`); a page load's pending and error state arrive as the `history:<kind>` action. Rows hidden by a fold, a collapsed node or a collapsed section are not items, so `↑`/`↓` walk
 only what is visible.
 *Superseded (2026-12, user-settled):* a **Finished · N** sub-heading with the newest five finished rows
 above a boxed fold — history took more room than the work that was running.
 The footer says where history lives: kept until the workspace is archived (`retained`) or, from
 an older host, only for this host session.
 
-The roster is a listbox of one-line options. **A click or `Enter` opens the row's resource tab as a
-preview, a double-click as a kept tab** (`onOpen(target, intent)`, VS Code's explorer semantics, user-settled
-2026-12); `↑`/`↓` only move the selection (`onSelect`), starting from the focused option. Selection is the
-parent's (`selectedId`): the roster never selects a row on its own. Each option keeps its activity in its
-accessible name (`name: activity, state[, elapsed]`), so two same-role subagents stay distinguishable; the option
-contains no control — its Stop and port chip are siblings inside a presentational row wrapper, which
-carries the row's test ids and `data-selected`. **Stop all subagents** is guarded by the parent's confirmation that names
-the current active count; it never stops the main chat or disables future delegation. A
+The roster is a tree (`role="tree"`) of one-line items: each kind section is a `role="group"` — a
+`display: contents` fieldset, since lint reserves the role for one and a fieldset's own box breaks
+Chromium's subgrid — and every row a flat `treeitem` with `aria-level`, `aria-posinset` / `aria-setsize`
+among its siblings, `aria-expanded` when it has children and `aria-selected`, so all rows stay on the one
+subgrid. **A click or `Enter` opens the row's resource tab as a preview, a double-click as a kept tab**
+(`onOpen(target, intent)`, VS Code's explorer semantics, user-settled 2026-12); `↑`/`↓` only move the
+selection (`onSelect`) over visible rows, starting from the focused item; on an item `→` expands a collapsed
+node, then moves to its first child, `←` collapses an open node, then moves to the nearest visible
+ancestor, and `Home`/`End` reach the first and last visible rows. *Superseded (sub-step 3):* a listbox of
+options. Selection is the
+parent's (`selectedId`): the roster never selects a row on its own. Each item keeps its activity in its
+accessible name (`name: activity, state[, elapsed]`), so two same-role subagents stay distinguishable; the item
+contains no control — its twisty, Stop and port chip are siblings inside a presentational row wrapper, which
+carries the row's test ids, `data-level` and `data-selected`. **Stop all subagents** is guarded by the parent's confirmation that names
+the live subagents at any depth — and, once the tree nests or its subagents run commands, that the ones they
+started and the commands they run stop too ([[submodule-web-chat]] *Chat Resources*); it never stops the main
+chat, its own commands or future delegation. A
 non-authoritative snapshot disables controls and says why, in the summary chip and the card's tools
 alike: `disconnected` → "reconnecting" plus the stale banner; `refreshFailed` → "out of date" with
 "Couldn't refresh resources — retrying." above the error and Retry; `unavailable` (a permanent failure
@@ -250,8 +290,11 @@ the sync will not retry) → "out of date" with "Couldn't refresh resources." an
 retry that will not come; a brief in-flight `refreshing` → "updating" with no banner, so a push no longer
 flashes the stale banner. "Reconnecting" is reserved for a socket that is actually down.
 
-`ResourceDetailHeader` heads a resource tab: it repeats the row's name and state and offers Stop for live
-rows, an outline **Open :port** link per answering port of a live command (system browser), a reason
+`ResourceDetailHeader` heads a resource tab: for a nested resource the parent's `lineage` leads with a
+breadcrumb — `chat › worker › scout` (`resourceAncestors`, outermost first; a parent the client no longer
+holds shows its default name and ends the walk), the chat segment selecting the chat tab and each ancestor
+opening its tab as a preview, the current resource last (`aria-current`); a direct child or command shows
+none. It then repeats the row's name and state and offers Stop for live rows, an outline **Open :port** link per answering port of a live command (system browser), a reason
 line for an interrupted run, plus — for a subagent whose snapshot carries `model` — a **Model** item
 rendered by the parent's `renderSubagentModel(summary)` (nothing when the host sent no model). Roster
 and card rows deliberately omit the model: it would crowd out the task, which is what tells two runs
@@ -340,12 +383,12 @@ supported-to-known-unsupported welcome retires the roster and the Stop-all confi
 reconnect with unknown protocol support keeps the roster as stale instead of misclassifying the host.
 Use token-only styling; a status icon without visible text (list rows) carries its word in the accessible name.
 
-The subagent list includes every foreground and background subagent of this chat's delegation tree, and
-the command list the commands its subagents started. From v150 a nested subagent's summary carries
-`spawnedBy` and `depth` and a subagent's command `ownerSessionId` ([[module-contracts]] Chat Resources);
-until the delegation-tree view lands they show as one flat list, and Stop, output and the transcript work
-on any row. A summary says `detached` for a background run (the child's `info`, never guessed from
-queued/running). This version has no tree layout, workspace/global scope, restart/steer actions,
+The subagent list includes every foreground and background subagent of this chat's delegation tree, with
+the commands its subagents started under them. From v150 a nested subagent's summary carries `spawnedBy`
+and `depth` and a subagent's command `ownerSessionId` ([[module-contracts]] Chat Resources), which the
+*Delegation tree* nests; Stop, output and the transcript work on any row. A summary says `detached` for a
+background run (the child's `info`, never guessed from queued/running). This version has no
+workspace/global scope, restart/steer actions,
 artifacts, needs-you state (children cannot ask yet), or arbitrary shell-process discovery. Ordinary
 workspace terminal tabs do not appear.
 
@@ -362,7 +405,7 @@ roster's grouping by kind (subagents first), its collapsible sections (default o
 a manual choice retired on the first default change, a collapsed section keeping its selected
 row, a quiet section opening straight into its history), its fold under live rows (only the selected and
 just-left rows above it, one effective tally, expanded order, paging with what is left, older-host absence),
-focus landing on a section's own controls when rows or its fold disappear, one-line options with their accessible names,
+focus landing on a section's own controls when rows or its fold disappear, one-line items with their accessible names,
 click → preview / double-click → keep / `Enter` → preview and `↑`/`↓` moving only the selection over work
 rows, the
 Interrupted state and its log message, the Resources row's breathing-only-while-working and unknown-count marks, the
@@ -371,16 +414,23 @@ selected, +N unused — and the split chip's routing), its popover rows (state, 
 absent for `registered` and pending-approval servers, everything disabled without authority) and the detail
 header's per-state actions, absence for older hosts, safe plain-text logs with only local URLs linked
 (a wildcard bind through `localhost`), the port chip (a link only while answering, dimmed otherwise,
-`+N` with every address in its name, outside the option, in its own column with Stop still on elapsed,
+`+N` with every address in its name, outside the item, in its own column with Stop still on elapsed,
 absent from the card, settled rows and subagents, rows without ports unchanged), the preview's
 addresses and the header's Open link per answering port,
 row-specific stop failures and stop-all confirmation, the subagent
-detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action.
+detail's model item (absent without a model), and the result row's state mapping, teaser derivation, controlled expansion and optional open action;
+the delegation tree — nesting, orphans at level 1, sibling order, tree/group/treeitem roles with levels and
+sets, the twisty column only while nested, the chevron toggling without selecting, `→`/`←`/`Home`/`End`, a
+node choice pruned on its default's change, the `+N` pill and its worst settled descendant, pinned rows
+under a collapsed ancestor, the subtree Stop label, child commands only under their owner, folds holding
+whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb.
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,
 the card's rows opening preview and kept tabs, ✓N revealing the tool, an MCP popover row opening its
 server's tab with that server's chip selected, the popover reflecting a per-chat disable, an attention
-server's chip and phrase in the bar, the hover preview opening on hover
+server's chip and phrase in the bar, the delegation tree rendered from a nested snapshot (levels, keys,
+rollup, a subtree Stop's request, Stop all's copy, bubble and card counts) and a grandchild's tab with its
+breadcrumb, opened from the roster and from the card in its parent's transcript, the hover preview opening on hover
 and keyboard focus (without moving focus) and closing on leave, no cancellation from view closure, and —
 provider-backed, since only an agent starts a command — a served port's chip opening its page and dimming
 once the socket closes while the command runs.

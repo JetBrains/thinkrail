@@ -81,6 +81,7 @@ import {
 	setModelListingPublisher,
 	setModelsFilePublisher,
 	setPiPackagesPublisher,
+	setPlanWriteObserver,
 	setProjectToolsHost,
 	setRequestReviewHandler,
 	setReviewCommentHandler,
@@ -93,9 +94,11 @@ import {
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
 	setSubagentCeilingResolver,
+	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentEnabledResolver,
 	setSubagentHostMaxConcurrent,
+	setSubagentModelSettingsResolver,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
@@ -114,6 +117,7 @@ import {
 } from "../analytics";
 import {
 	checkArtifactFiles,
+	creditArtifactWrite,
 	noteArtifactPathsChanged,
 	observeArtifactSessionEvent,
 	setArtifactsPublisher,
@@ -153,6 +157,7 @@ import {
 	listProjects,
 	listRecentProjects,
 	openProject,
+	projectCheckCommands,
 	refreshRecentProjectFolders,
 	setPiTrustSeed,
 	setProjectPathGuard,
@@ -960,6 +965,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			return resolveSubagentCeiling(getConfig(), undefined);
 		}
 	});
+	setSubagentModelSettingsResolver(() => {
+		const { subagentStrongestModel, subagentFastModel, subagentAdvisorModel } = getConfig();
+		return { subagentStrongestModel, subagentFastModel, subagentAdvisorModel };
+	});
+	setSubagentChecksResolver((workspaceId) => {
+		try {
+			return projectCheckCommands(getWorkspace(workspaceId).projectId);
+		} catch {
+			return [];
+		}
+	});
+	setPlanWriteObserver(creditArtifactWrite);
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1403,6 +1420,9 @@ function restoreSeamDefaults(): void {
 	setSubagentConcurrencyResolver(null);
 	setSubagentCeilingResolver(null);
 	setSubagentHostMaxConcurrent(null);
+	setSubagentModelSettingsResolver(null);
+	setSubagentChecksResolver(null);
+	setPlanWriteObserver(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);

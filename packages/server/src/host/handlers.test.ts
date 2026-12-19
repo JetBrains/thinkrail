@@ -1970,6 +1970,58 @@ test("project.setTrust grants pi-level resource trust only when the request asks
 	});
 });
 
+test("check commands are seeded from package.json once resources are trusted, then edited by the user", async () => {
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{
+				id: "p1",
+				name: "repo",
+				path: repo,
+				slug: "repo",
+				lastOpened: 1,
+				piResourceTrust: "untrusted",
+			},
+		]),
+	);
+	writeFileSync(
+		join(repo, "package.json"),
+		JSON.stringify({
+			scripts: { test: "bun test", build: "tsc", lint: "biome check", check: "x" },
+		}),
+	);
+	writeFileSync(join(repo, "bun.lock"), "");
+	const setChecks = async (commands: string[] | null) =>
+		(await handleRequest("project.setCheckCommands", { id: "p1", commands }, CTX)) as Project;
+	const setTrust = async (params: { trusted: boolean; resources?: boolean }) =>
+		(await handleRequest("project.setTrust", { id: "p1", ...params }, CTX)) as Project;
+
+	expect((await setTrust({ trusted: true })).checkCommands).toBeUndefined();
+	expect((await setChecks(null)).checkCommands).toBeUndefined();
+	expect((await setTrust({ trusted: true, resources: true })).checkCommands).toEqual([
+		"bun run test",
+		"bun run lint",
+		"bun run check",
+	]);
+	expect((await setChecks([" bun run test ", "", "bun run test -- --bail"])).checkCommands).toEqual(
+		["bun run test", "bun run test -- --bail"],
+	);
+	expect((await setTrust({ trusted: true, resources: true })).checkCommands).toEqual([
+		"bun run test",
+		"bun run test -- --bail",
+	]);
+	expect((await setChecks(null)).checkCommands).toEqual([
+		"bun run test",
+		"bun run lint",
+		"bun run check",
+	]);
+	expect((await setChecks([])).checkCommands).toEqual([]);
+	await expect(setChecks(["a\nb"])).rejects.toThrow("Check commands must be");
+	await expect(
+		handleRequest("project.setCheckCommands", { id: "nope", commands: [] }, CTX),
+	).rejects.toThrow();
+});
+
 test("project.setTrust acknowledges the present aliases only when it grants alias trust", async () => {
 	const writeAlias = (name: string) => {
 		const directory = join(repo, ".claude", "skills", name);
@@ -3002,10 +3054,26 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 					"access",
 					"spawnDepth",
 					"backgroundCommands",
+					"modelTier",
+					"modelVendor",
+					"maxPerRequest",
+					"relations",
 				].includes(key),
 			),
 		).toBe(true);
 	}
+	expect(trusted.find((entry) => entry.name === "advisor")).toMatchObject({
+		relation: "fork",
+		access: "read-only",
+		modelTier: "strongest",
+		modelVendor: "other",
+		maxPerRequest: 3,
+	});
+	expect(trusted.find((entry) => entry.name === "planner")?.relation).toBe("auto");
+	expect(trusted.find((entry) => entry.name === "reviewer")).toMatchObject({
+		access: "verify",
+		relations: ["worker"],
+	});
 	expect(JSON.stringify(trusted)).not.toContain("SECRET PROMPT");
 	await handleRequest(
 		"settings.update",

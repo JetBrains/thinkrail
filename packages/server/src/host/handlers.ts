@@ -209,6 +209,7 @@ import {
 	moveProject,
 	openProject,
 	renameProject,
+	setProjectCheckCommands,
 	setProjectGroupEnabled,
 	setProjectSkillEnabled,
 	setProjectTrust,
@@ -1539,6 +1540,10 @@ const handlers: WsHandlers = {
 	"project.setGroupEnabled": (p) => {
 		repositoryProject(p.id);
 		return setProjectGroupEnabled(p.id, p.group, p.enabled);
+	},
+	"project.setCheckCommands": (p) => {
+		repositoryProject(p.id);
+		return setProjectCheckCommands(p.id, p.commands);
 	},
 	"project.skills": (params) => {
 		const { projectId } = params;

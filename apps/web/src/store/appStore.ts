@@ -36,6 +36,8 @@ import type {
 	SpecGraphNode,
 	SpeechStatus,
 	SubagentAccess,
+	SubagentAdvisorModel,
+	SubagentTierModel,
 	SystemThemePair,
 	TerminalTabInfo,
 	TerminalWindowsShell,
@@ -72,10 +74,12 @@ import {
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentAccess,
+	isSubagentAdvisorModel,
 	isSubagentCompletionMessage,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
 	isSubagentTreeTurnsMax,
@@ -1360,6 +1364,9 @@ interface AppState {
 	subagentTreeTurnsMax: number;
 	subagentTreeCostUsd: number | null;
 	subagentHostMaxConcurrent: number;
+	subagentStrongestModel: SubagentTierModel;
+	subagentFastModel: SubagentTierModel;
+	subagentAdvisorModel: SubagentAdvisorModel;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
 	settledRemovalDays: number | null;
@@ -1878,6 +1885,15 @@ function configPatch(config: AppConfig) {
 		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent)
 			? config.subagentHostMaxConcurrent
 			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentStrongestModel: isSubagentTierModel(config.subagentStrongestModel)
+			? config.subagentStrongestModel
+			: DEFAULT_CONFIG.subagentStrongestModel,
+		subagentFastModel: isSubagentTierModel(config.subagentFastModel)
+			? config.subagentFastModel
+			: DEFAULT_CONFIG.subagentFastModel,
+		subagentAdvisorModel: isSubagentAdvisorModel(config.subagentAdvisorModel)
+			? config.subagentAdvisorModel
+			: DEFAULT_CONFIG.subagentAdvisorModel,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -2943,6 +2959,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
 	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,
 	subagentHostMaxConcurrent: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+	subagentStrongestModel: DEFAULT_CONFIG.subagentStrongestModel,
+	subagentFastModel: DEFAULT_CONFIG.subagentFastModel,
+	subagentAdvisorModel: DEFAULT_CONFIG.subagentAdvisorModel,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,
 	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,

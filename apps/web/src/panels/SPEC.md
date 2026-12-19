@@ -1492,9 +1492,10 @@ a project picker, the prompt hero, and the reused
   with the muted line "Workspace overrides appear when a workspace is open." Limits follow the kit's draft
   (an invalid draft shows its range and is never sent, no clamping), validated against
   `SUBAGENT_MAX_CONCURRENT`. From `SUBAGENT_CAPABILITIES_PROTOCOL_VERSION` the Global group ends its rows
-  with **Access** (a cheap `SettingsChoice`, Read-only / Can edit, writing `subagentAccess`, Reset to Can
-  edit, its description saying what the choice allows) and the workspace group with **Subagent access in
-  this workspace** (Use global / Read-only / Can edit, writing `workspace.setSubagentCeiling` with
+  with **Access** (a cheap `SettingsChoice`, Read only / Edit — from `SUBAGENT_PRESETS_PROTOCOL_VERSION`
+  Read only / Read and run checks / Edit, since an older host refuses `verify` — writing `subagentAccess`,
+  Reset to Edit, its description saying what the choice allows) and the workspace group with **Subagent
+  access in this workspace** (Use global plus the same levels, writing `workspace.setSubagentCeiling` with
   `{ access }` or `{ access: null }`; while it follows, the description names the global value, and an
   override says it applies even when it allows more, since a workspace may raise the ceiling). It is
   Changed while set, Resets to global, and is disabled while the workspace's subagents are off, like the
@@ -1513,12 +1514,27 @@ a project picker, the prompt hero, and the reused
   value; an override says it applies even when it allows more. Each is Changed while set, Resets to global
   (`null`) and is disabled while the workspace's subagents are off. Global mutations converge through
   `settings.changed`, workspace ones through `workspace.updated`; none is optimistic.
+  From `SUBAGENT_PRESETS_PROTOCOL_VERSION` two more groups render through `SubagentSettings`' gated slots.
+  **Models** (`SubagentModelSettings.tsx`, after Global, global only) holds **Strongest model**, **Fast
+  model** and **Advisor model**, each a `SubagentModelPicker` — a searchable popover with the automatic
+  choices first (Auto for the tiers; Strongest, other provider (auto) — the default — and Strongest, same
+  provider (auto) for the advisor) and then the picker models grouped by provider; a chosen model shows by
+  name even after it left the catalog. Each writes its `AppConfig` key through `saveSettings` and Resets to
+  its `DEFAULT_CONFIG` value. The popover opens inside the settings dialog (`useSettingsDialogContainer`).
+  **Project** (`SubagentChecksSettings.tsx`, the *This project* scope, after the workspace group, only with
+  an active repository workspace — `selectActiveRepoProject`) holds **Checks**: the project's
+  `checkCommands` as one command per line in a textarea, saved on blur or **Save checks** when the trimmed
+  lines differ (never while a line exceeds `CHECK_COMMANDS`), and **Detect from package.json**, which sends
+  `project.setCheckCommands({ commands: null })`; an empty list says how to add or detect them. It converges
+  on `project.updated`, toasting a rejection.
   From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
   `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
   group action): one row per definition `subagent.list` returns for the active repository workspace — name,
-  translated source, description, a capability line from a v149 host (fork when the definition forks,
-  access, how many levels of subagents it starts, background commands — the definition's defaults),
-  pinned raw model reference or parent/invocation inheritance, explicit thinking effort — and a global
+  translated source, description, a capability line from a v149 host (fork when the definition forks — from
+  v151 also "forks from a chat, a worker below" for `auto` and "always a fresh worker" for a worker-only
+  definition —, access, how many levels of subagents it starts, background commands, a v151 per-request
+  cap — the definition's defaults), pinned raw model reference, else its v151 model tier (strongest, other
+  provider, or fast), else parent/invocation inheritance, explicit thinking effort — and a global
   per-name switch (Changed while off; Reset re-enables). Disabled
   definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
   global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual

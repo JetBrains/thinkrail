@@ -31,6 +31,14 @@ test.each([
 	"sort -u names.txt | uniq -c",
 	"gh pr view 123 --json title",
 	"gh search code createChild",
+	"gh api repos/x/y/pulls --paginate --jq '.[].title'",
+	"gh api -X GET repos/x/y -H 'Accept: application/json'",
+	"gh status",
+	"glab mr view 12",
+	"glab mr diff 12",
+	"glab issue list --label bug",
+	"glab ci status",
+	"glab api projects/1/merge_requests --method GET",
 	'rg "end$" src',
 	"jq .name package.json",
 	'echo "done"',
@@ -74,7 +82,13 @@ test.each([
 	["sort --compress-program=sh in", "sort -o writes a file"],
 	["uniq in.txt out.txt", "uniq with an output file writes it"],
 	["gh pr create", "gh pr create is not read-only"],
-	["gh api repos/x/y -X DELETE", "gh api is not read-only"],
+	["gh api repos/x/y -X DELETE", "gh api DELETE is not a GET"],
+	["gh api repos/x/y --method=POST", "gh api POST is not a GET"],
+	["gh api repos/x/y/issues -f title=x", "gh api -f can send data; only GET reads are allowed"],
+	["gh api graphql --input q.json", "gh api --input can send data; only GET reads are allowed"],
+	["glab api projects/1/issues -XPOST", "glab api POST is not a GET"],
+	["glab mr merge 3", "glab mr merge is not read-only"],
+	["glab repo clone x/y", "glab repo clone is not read-only"],
 	["gh pr checkout 1", "gh pr checkout is not read-only"],
 	["GIT_EXTERNAL_DIFF=evil git diff", "an environment assignment"],
 	["cat < secret", "input redirection"],
@@ -133,4 +147,54 @@ test("the guard leaves edit children, unknown sessions and foreign records alone
 	expect(guardHook(child({ ...READ_ONLY, access: "edit" }))("bash", "touch x")).toBeUndefined();
 	expect(guardHook(undefined)("bash", "touch x")).toBeUndefined();
 	expect(guardHook(child(undefined))("bash", "touch x")).toBeUndefined();
+});
+
+test.each([
+	["bun run test", []],
+	["bun run test src/a.test.ts", []],
+	["bun run lint && bun run typecheck", []],
+	["bun run test 2>&1 | tail -40", []],
+	["git diff --stat && bun run test", []],
+])("a verify check %s runs", (command) => {
+	expect(
+		readOnlyCommandViolation(command, {
+			checks: ["bun run test", "bun run lint", "bun run typecheck"],
+		}),
+	).toBeUndefined();
+});
+
+test.each([
+	["bun run test -u", "the check takes no extra option (-u)"],
+	["bun run test --update-snapshots", "the check takes no extra option (--update-snapshots)"],
+	[
+		"bun run test *",
+		"an unquoted wildcard or brace after a check could expand into an option; quote it",
+	],
+	["bun run build", '"bun" is not a read-only command'],
+	["bun run test > out.txt", "redirect to a file"],
+	["bun run test; rm x", 'chaining with ";"'],
+	["bun run test && touch x", '"touch" is not a read-only command'],
+	["bun", '"bun" is not a read-only command'],
+])("a verify check rejects %s", (command, reason) => {
+	expect(readOnlyCommandViolation(command, { checks: ["bun run test"] })).toBe(reason);
+});
+
+test("checks are not read-only commands: without them a check is rejected", () => {
+	expect(readOnlyCommandViolation("bun run test")).toBe('"bun" is not a read-only command');
+});
+
+test("the guard runs a verify child's checks and still blocks writes", () => {
+	const call = guardHook(
+		child({ ...READ_ONLY, access: "verify", depth: 1, checks: ["bun run test"] }),
+	);
+	expect(call("bash", "bun run test src/x.test.ts")).toBeUndefined();
+	const blocked = call("bash", "touch x") as { block: boolean; reason: string };
+	expect(blocked.block).toBe(true);
+	expect(blocked.reason).toContain("may only read and run the project's checks");
+	expect(blocked.reason).toContain("Checks: bun run test");
+	const noChecks = guardHook(child({ ...READ_ONLY, access: "verify", depth: 1 }));
+	expect((noChecks("bash", "bun run test") as { reason: string }).reason).toContain(
+		"none are configured",
+	);
+	expect(guardHook(child(READ_ONLY))("bash", "bun run test")).toMatchObject({ block: true });
 });

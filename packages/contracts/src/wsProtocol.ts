@@ -174,7 +174,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 150;
+export const PROTOCOL_VERSION = 151;
+export const SUBAGENT_PRESETS_PROTOCOL_VERSION = 151;
 export const SUBAGENT_NESTING_PROTOCOL_VERSION = 150;
 export const SUBAGENT_CAPABILITIES_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
@@ -475,6 +476,7 @@ export const WS_METHODS = {
 	projectTrustSummary: "project.trustSummary",
 	projectSetGroupEnabled: "project.setGroupEnabled",
 	projectSkills: "project.skills",
+	projectSetCheckCommands: "project.setCheckCommands",
 	workspaceCreate: "workspace.create",
 	workspaceStartCreate: "workspace.startCreate",
 	workspaceListCreations: "workspace.listCreations",
@@ -1105,6 +1107,11 @@ export interface WsMethodMap {
 		result: Project;
 	};
 	"project.skills": { params: { projectId: string }; result: SkillCatalogEntry[] };
+	/** v151: `null` re-seeds the list from the project's `package.json` scripts (empty while untrusted). */
+	"project.setCheckCommands": {
+		params: { id: string; commands: string[] | null };
+		result: Project;
+	};
 	"workspace.create": {
 		params: { projectId: string; name?: string; baseRef?: string };
 		result: Workspace;

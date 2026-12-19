@@ -10,8 +10,10 @@ import {
 	type ResourceHistoryPage,
 	type ResourceKind,
 	type ResourceRecord,
+	type ResourceRun,
 	resourceHistoryCursor,
 	resourceRecordId,
+	resourceRuns,
 	type SessionResources,
 	type SubagentResourceSummary,
 	tallyResources,
@@ -234,6 +236,52 @@ function subagentSummaries(records: readonly ResourceRecord[]): SubagentResource
 	return records.flatMap((record) => (record.kind === "subagent" ? [record.summary] : []));
 }
 
+function isOwnCommand(record: ResourceRecord): boolean {
+	return record.kind === "command" && record.summary.ownerSessionId === undefined;
+}
+
+function newestFirst(a: ResourceRecord, b: ResourceRecord): number {
+	return compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b));
+}
+
+function delegationRuns(
+	command: ReturnType<typeof historyOf>,
+	subagent: ReturnType<typeof historyOf>,
+) {
+	const runs = resourceRuns([
+		...subagent.live,
+		...subagent.finished,
+		...command.live,
+		...command.finished,
+	]).map((run) => ({
+		...run,
+		records: [run.root, ...run.records.filter((record) => record !== run.root).sort(newestFirst)],
+	}));
+	return {
+		live: runs.filter((run) => run.live),
+		finished: runs.filter((run) => !run.live).sort((a, b) => newestFirst(a.root, b.root)),
+	};
+}
+
+function pageRuns(
+	runs: readonly ResourceRun[],
+	before: ResourceHistoryCursor | undefined,
+	limit: number,
+): { runs: ResourceRun[]; hasMore: boolean } {
+	const older = before
+		? runs.filter((run) => compareResourceHistory(before, resourceHistoryCursor(run.root)) < 0)
+		: runs;
+	const page: ResourceRun[] = [];
+	let nodes = 0;
+	for (const run of older) {
+		if (page.length >= limit) break;
+		if (page.length > 0 && nodes + run.records.length > RESOURCE_HISTORY_MAX_PAGE_LIMIT) break;
+		page.push(run);
+		nodes += run.records.length;
+	}
+	return { runs: page, hasMore: page.length < older.length };
+}
+
 export function getSessionResources(
 	workspaceId: string,
 	sessionId: string,
@@ -242,18 +290,24 @@ export function getSessionResources(
 	return withSessionResources(workspaceId, sessionId, cwd, (commands) => {
 		const command = commandHistory(workspaceId, sessionId, commands);
 		const subagent = subagentHistory(workspaceId, sessionId);
-		const window = (history: ReturnType<typeof historyOf>) => [
-			...history.live,
-			...history.finished.slice(0, RESOURCE_HISTORY_PAGE_LIMIT),
-		];
+		const runs = delegationRuns(command, subagent);
+		const ownFinished = command.finished.filter(isOwnCommand);
+		const held = [
+			...runs.live,
+			...pageRuns(runs.finished, undefined, RESOURCE_HISTORY_PAGE_LIMIT).runs,
+		].flatMap((run) => run.records);
 		return {
 			workspaceId,
 			sessionId,
-			commands: commandSummaries(window(command)),
-			subagents: subagentSummaries(window(subagent)),
+			commands: commandSummaries([
+				...command.live.filter(isOwnCommand),
+				...ownFinished.slice(0, RESOURCE_HISTORY_PAGE_LIMIT),
+				...held,
+			]),
+			subagents: subagentSummaries(held),
 			mcpServers: mcpResourceSummaries(sessionId),
 			history: {
-				commands: tallyResources(command.finished),
+				commands: tallyResources(ownFinished),
 				subagents: tallyResources(subagent.finished),
 			},
 		};
@@ -271,20 +325,23 @@ export function getResourceHistoryPage(
 		RESOURCE_HISTORY_MAX_PAGE_LIMIT,
 	);
 	return withSessionResources(workspaceId, sessionId, cwd, (commands): ResourceHistoryPage => {
+		const command = commandHistory(workspaceId, sessionId, commands);
 		if (request.kind === "command") {
-			const page = pageResources(
-				commandHistory(workspaceId, sessionId, commands).finished,
-				request.before,
-				limit,
-			);
+			const page = pageResources(command.finished.filter(isOwnCommand), request.before, limit);
 			return { kind: "command", items: commandSummaries(page.items), hasMore: page.hasMore };
 		}
-		const page = pageResources(
-			subagentHistory(workspaceId, sessionId).finished,
+		const page = pageRuns(
+			delegationRuns(command, subagentHistory(workspaceId, sessionId)).finished,
 			request.before,
 			limit,
 		);
-		return { kind: "subagent", items: subagentSummaries(page.items), hasMore: page.hasMore };
+		const records = page.runs.flatMap((run) => run.records);
+		return {
+			kind: "subagent",
+			items: subagentSummaries(records),
+			commands: commandSummaries(records),
+			hasMore: page.hasMore,
+		};
 	});
 }
 

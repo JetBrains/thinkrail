@@ -2,6 +2,11 @@ import { createSubagentsExtension } from "./src/extension";
 
 export { BUILTIN_AGENTS } from "./src/builtins";
 export {
+	type CloneRepoToolOptions,
+	cloneRepoUrlViolation,
+	createCloneRepoTool,
+} from "./src/cloneRepo";
+export {
 	type AgentDefinition,
 	type DiscoverOptions,
 	discoverAgentDefinitions,
@@ -27,6 +32,16 @@ export {
 	type SpawnMapping,
 	toSpawnMapping,
 } from "./src/mapping";
+export {
+	type ModelTier,
+	type ModelVendorPreference,
+	modelVendor,
+	pickTierModel,
+	type TierCandidate,
+	type TierChoice,
+	type TierRequest,
+} from "./src/modelTiers";
+export { createPlanTool, type PlanToolOptions, type PlanWrite } from "./src/planArtifact";
 export {
 	type Access,
 	type AgentNames,

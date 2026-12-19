@@ -1,4 +1,4 @@
-import type { Model } from "@earendil-works/pi-ai";
+import { join } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -21,6 +21,7 @@ import {
 	type RunStatus,
 } from "pi-delegation";
 import { Type } from "typebox";
+import { createCloneRepoTool } from "./cloneRepo";
 import { type AgentDefinition, discoverAgentDefinitions, MAX_MINUTES_LIMIT } from "./definitions";
 import {
 	budgetNotice,
@@ -30,6 +31,8 @@ import {
 	ledgerBookFor,
 } from "./ledger";
 import { toSpawnMapping } from "./mapping";
+import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } from "./modelTiers";
+import { createPlanTool } from "./planArtifact";
 import {
 	type Allowance,
 	type CapabilityProfile,
@@ -47,6 +50,9 @@ import {
 	resumeRefusal,
 	rootAllowance,
 	SUBAGENT_TOOLS,
+	scaleBudget,
+	THOROUGHNESS_LEVELS,
+	type Thoroughness,
 } from "./profile";
 import { createReadOnlyBashGuard } from "./readOnlyBash";
 import { THINKING_LEVELS } from "./thinking";
@@ -69,7 +75,10 @@ export interface SubagentsExtensionOptions {
 	isEnabled?: () => boolean;
 	isAgentEnabled?: (name: string) => boolean;
 	canDeliverCompletion?: () => boolean;
-	availableModels?: (ctx: ExtensionContext) => readonly Pick<Model<string>, "provider" | "id">[];
+	availableModels?: (ctx: ExtensionContext) => readonly TierCandidate[];
+	modelTier?: (ctx: ExtensionContext, request: TierRequest) => TierChoice | undefined;
+	checks?: (ctx: ExtensionContext) => readonly string[];
+	planDir?: (ctx: ExtensionContext) => string;
 	ceiling?: () => Ceiling;
 	readOnlyTools?: readonly string[];
 	readOnlyBashGuard?: boolean;
@@ -99,27 +108,53 @@ function discoverFor(ctx: ExtensionContext): AgentDefinition[] {
 	});
 }
 
+const THOROUGHNESS_TASK: Record<Thoroughness, string> = {
+	quick:
+		"Thoroughness: quick. Make a fast, targeted pass: check the most likely places first and report as soon as you can answer.",
+	medium: "Thoroughness: medium. Balance speed and coverage.",
+	"very thorough":
+		"Thoroughness: very thorough. Search broadly across locations and naming conventions, and confirm findings before reporting.",
+};
+
+function withThoroughness(task: string, thoroughness: Thoroughness | undefined): string {
+	return thoroughness === undefined ? task : `${task}\n\n${THOROUGHNESS_TASK[thoroughness]}`;
+}
+
+function modelText(d: AgentDefinition): string {
+	if (d.model !== undefined) return `pinned ${d.model}`;
+	if (d.modelTier === undefined && d.modelVendor === undefined) return "parent unless set";
+	const vendor = d.modelVendor === "other" ? ", another vendor" : "";
+	return `${d.modelTier ?? "strongest"} tier${vendor} unless set`;
+}
+
+function relationText(d: AgentDefinition, relation: CapabilityProfile["relation"]): string {
+	if (d.relation === "auto") return "; relation: auto (fork from a top-level chat, worker below)";
+	const only = d.relations?.length === 1 ? ` only` : "";
+	return relation === "fork" || only ? `; relation: ${relation}${only}` : "";
+}
+
 function agentLine(d: AgentDefinition, derive: DeriveToolsOptions): string {
 	const profile = definitionProfile(d);
-	const model = d.model === undefined ? "parent unless set" : `pinned ${d.model}`;
 	const thinking = d.thinking === undefined ? "" : `; thinking: ${d.thinking} (overrides suffix)`;
 	const { tools } = deriveTools(
 		{ ...profile, spawn: { ...profile.spawn, depth: 0 }, backgroundCommands: false },
 		d.tools,
 		{ ...derive, keepBase: d.access === undefined },
 	);
+	const bashText =
+		profile.access === "verify"
+			? "bash (read-only commands and project checks)"
+			: "bash (read-only commands)";
 	const toolText =
 		tools
-			?.map((tool) =>
-				tool === "bash" && profile.access === "read-only" ? "bash (read-only commands)" : tool,
-			)
+			?.map((tool) => (tool === "bash" && profile.access !== "edit" ? bashText : tool))
 			.join(", ") ?? "pi defaults: read, bash, edit, write";
 	const { depth, agents } = profile.spawn;
 	const spawns =
 		depth === 0 ? "none" : `${depth} level${depth === 1 ? "" : "s"} (${describeAgents(agents)})`;
-	const relation = profile.relation === "fork" ? "; relation: fork" : "";
 	const background = profile.backgroundCommands ? "on" : "off";
-	return `- "${d.name}" (${d.source}): ${d.description} [model: ${model}${thinking}${relation}; access: ${profile.access}; spawns: ${spawns}; background commands: ${background}; tools: ${toolText}]`;
+	const cap = d.maxPerRequest === undefined ? "" : `; at most ${d.maxPerRequest} per request`;
+	return `- "${d.name}" (${d.source}): ${d.description} [model: ${modelText(d)}${thinking}${relationText(d, profile.relation)}; access: ${profile.access}; spawns: ${spawns}; background commands: ${background}${cap}; tools: ${toolText}]`;
 }
 
 function agentListLines(definitions: AgentDefinition[], derive: DeriveToolsOptions): string {
@@ -429,6 +464,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				scope,
 				childBaseExtensionFactories: [
 					createReadOnlyBashGuard((sessionId) => fallbackService?.findChild(sessionId)),
+					createPlanTool({ planDir: options.planDir ?? (() => join(getAgentDir(), "plans")) }),
+					createCloneRepoTool(),
 				],
 				attachChild: (childCtx) => {
 					const service = fallbackService;
@@ -555,7 +592,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				background: boolean,
 				toolCallId: string,
 				verb: string,
+				note?: string,
 			) {
+				const noted = (text: string) => (note === undefined ? text : `${text}\n\nNote: ${note}`);
 				if (background) {
 					const details = child.snapshot?.details;
 					if (details === undefined) {
@@ -565,7 +604,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						content: [
 							{
 								type: "text" as const,
-								text: `${verb} "${roleName}" in the background: ${child.sessionId}`,
+								text: noted(`${verb} "${roleName}" in the background: ${child.sessionId}`),
 							},
 						],
 						details,
@@ -582,9 +621,24 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					);
 				}
 				return {
-					content: [{ type: "text" as const, text: boundedText(outcome) }],
+					content: [{ type: "text" as const, text: noted(boundedText(outcome)) }],
 					details: outcome.details,
 				};
+			}
+
+			function claimRun(
+				service: DelegationService,
+				ledgerId: string | undefined,
+				definition: AgentDefinition | undefined,
+			): () => void {
+				const max = definition?.maxPerRequest;
+				if (!definition || max === undefined || ledgerId === undefined) return () => {};
+				const book = ledgerBookFor(service);
+				if (!book.claimRun(ledgerId, definition.name, max))
+					throw new Error(
+						`Refused: "${definition.name}" may run at most ${max} time${max === 1 ? "" : "s"} per user request, and this request has used ${max === 1 ? "it" : "them all"}. Do not retry; continue without it or do the step yourself.`,
+					);
+				return () => book.releaseRun(ledgerId, definition.name);
 			}
 
 			pi.registerTool({
@@ -610,11 +664,16 @@ Subagents cannot call MCP tools (mcp__*, tool_search, the MCP resource tools): c
 subagent needs in the task.
 Each type below lists its default capabilities. A call may override them: relation ("worker" starts
 fresh; "fork" starts from a copy of this conversation up to this call, so the task needs only the new
-instruction), access ("read-only" or "edit"), spawn_depth and spawn_agents (whether and which
-subagents it may start), background_commands, max_turns, and max_minutes (told to wrap up at the
-limit, stopped a minute later). A call may grant more than a type's default but never more than your
-allowance, the last line below: a value above it is refused and must not be retried, while a default
-above it is lowered silently. A read-only subagent's bash runs only read-only commands.
+instruction), access ("read-only", "verify" = read-only plus the project's check commands, or
+"edit"), spawn_depth and spawn_agents (whether and which subagents it may start),
+background_commands, max_turns, and max_minutes (told to wrap up at the limit, stopped a minute
+later). thoroughness ("quick", "medium", "very thorough") halves or doubles a type's default turn and
+time budget and tells the subagent how deep to go. A call may grant more than a type's default but
+never more than your allowance, the last line below:
+a value above it is refused and must not be retried, while a default above it is lowered silently.
+A type may allow only some relations or run at most a few times per user request; a call outside
+that is refused. A read-only or verify subagent's bash runs only read-only commands (and, for
+verify, the project's checks).
 Set resume to the session id of one of your own finished or stopped subagents to send it back with a
 new task: it keeps its conversation and capabilities, and max_turns or max_minutes may be raised
 within your allowance. All subagents of one user request share a turn budget (and an optional cost
@@ -654,10 +713,10 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						}),
 					),
 					access: Type.Optional(
-						Type.Enum(["read-only", "edit", "isolated"], {
+						Type.Enum(["read-only", "verify", "edit", "isolated"], {
 							type: "string",
 							description:
-								'"read-only" cannot change files; "edit" can. "isolated" is not available yet.',
+								'"read-only" cannot change files; "verify" is read-only but may run the project\'s check commands; "edit" can change files. "isolated" is not available yet.',
 						}),
 					),
 					spawn_depth: Type.Optional(
@@ -682,6 +741,13 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							exclusiveMinimum: 0,
 							maximum: MAX_MINUTES_LIMIT,
 							description: "Tell this subagent to wrap up after this many minutes",
+						}),
+					),
+					thoroughness: Type.Optional(
+						Type.Enum([...THOROUGHNESS_LEVELS], {
+							type: "string",
+							description:
+								'How deep to go: "quick" halves the type\'s default turn and time budget, "very thorough" doubles it; max_turns and max_minutes still win',
 						}),
 					),
 					resume: Type.Optional(
@@ -759,11 +825,16 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						if ("refusal" in resolved) throw new Error(resolved.refusal);
 						const exhausted = budgetRefusal(service, ledgerId);
 						if (exhausted) throw new Error(exhausted);
+						claimRun(
+							service,
+							ledgerId,
+							definitions.find((d) => d.name === roleName),
+						);
 						if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 						const run = launch(
 							child,
 							roleName,
-							params.task,
+							withThoroughness(params.task, params.thoroughness),
 							resolved.effective.budget,
 							background,
 							signal,
@@ -787,7 +858,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						);
 					}
 					const resolved = resolveProfile(
-						definitionProfile(definition),
+						scaleBudget(definitionProfile(definition, node?.depth ?? 0), params.thoroughness),
 						{
 							...(params.relation !== undefined ? { relation: params.relation } : {}),
 							...(params.access !== undefined ? { access: params.access } : {}),
@@ -800,51 +871,95 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
 						},
 						allowance,
+						{
+							name: definition.name,
+							...(definition.relations !== undefined ? { relations: definition.relations } : {}),
+						},
 					);
 					if ("refusal" in resolved) throw new Error(resolved.refusal);
 					const exhausted = budgetRefusal(service, ledgerId);
 					if (exhausted) throw new Error(exhausted);
+					const checks =
+						resolved.effective.access === "verify"
+							? Object.freeze([...(options.checks?.(ctx) ?? [])])
+							: undefined;
 					const profile: NodeProfile = Object.freeze({
 						...resolved.effective,
 						depth: (node?.depth ?? 0) + 1,
 						...(ledgerId !== undefined ? { ledgerId } : {}),
+						...(checks !== undefined ? { checks } : {}),
 					});
+					const available = options.availableModels
+						? options.availableModels(ctx)
+						: ctx.modelRegistry.getAvailable();
+					const tierRequest: TierRequest | undefined =
+						definition.modelTier !== undefined || definition.modelVendor !== undefined
+							? {
+									agent: definition.name,
+									...(definition.modelTier !== undefined ? { tier: definition.modelTier } : {}),
+									...(definition.modelVendor !== undefined
+										? { vendor: definition.modelVendor }
+										: {}),
+									...(ctx.model
+										? { parent: { provider: ctx.model.provider, id: ctx.model.id } }
+										: {}),
+								}
+							: undefined;
+					let tierNote: string | undefined;
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
-						availableModels: options.availableModels
-							? options.availableModels(ctx)
-							: ctx.modelRegistry.getAvailable(),
+						availableModels: available,
 						...(params.model !== undefined ? { model: params.model } : {}),
 						profile,
 						...derive,
+						...(checks !== undefined ? { checks } : {}),
+						...(tierRequest
+							? {
+									tierModel: () => {
+										const choice = options.modelTier
+											? options.modelTier(ctx, tierRequest)
+											: pickTierModel(tierRequest, available);
+										tierNote = choice?.note;
+										return choice?.model;
+									},
+								}
+							: {}),
 					});
+					const release = claimRun(service, ledgerId, definition);
 					const parentSessionId = ctx.sessionManager.getSessionId();
-					const history =
-						profile.relation === "fork"
-							? await service.captureHistory({
-									kind: "session",
-									sessionId: parentSessionId,
-									sessionManager: ctx.sessionManager,
-									cut: { kind: "before-tool-call", toolCallId },
-								})
-							: undefined;
-					const child = await service.createChild({
-						parent: parentSessionId,
-						visibility: "hidden",
-						...(history ? { origin: { kind: "fork-captured", history } } : {}),
-						info: {
-							createdBy: "tool:Agent",
-							roleName: definition.name,
-							roleSource: definition.source,
-							...(background ? { detached: true } : {}),
-							profile,
-						},
-						session: mapping.session,
-					});
+					let child: ChildHandle;
+					try {
+						const history =
+							profile.relation === "fork"
+								? await service.captureHistory({
+										kind: "session",
+										sessionId: parentSessionId,
+										sessionManager: ctx.sessionManager,
+										cut: { kind: "before-tool-call", toolCallId },
+									})
+								: undefined;
+						child = await service.createChild({
+							parent: parentSessionId,
+							visibility: "hidden",
+							...(history ? { origin: { kind: "fork-captured", history } } : {}),
+							info: {
+								createdBy: "tool:Agent",
+								roleName: definition.name,
+								roleSource: definition.source,
+								...(background ? { detached: true } : {}),
+								profile,
+							},
+							session: mapping.session,
+						});
+					} catch (error) {
+						release();
+						throw error;
+					}
 					if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 
 					const enabled = isEnabled();
 					if (!enabled || !isAgentEnabled(definition.name)) {
+						release();
 						await child.dispose();
 						throw new Error(
 							enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
@@ -854,7 +969,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 					const run = launch(
 						child,
 						definition.name,
-						params.task,
+						withThoroughness(params.task, params.thoroughness),
 						{
 							...(mapping.maxTurns !== undefined ? { turns: mapping.maxTurns } : {}),
 							...(profile.budget.minutes !== undefined ? { minutes: profile.budget.minutes } : {}),
@@ -863,7 +978,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						signal,
 						onUpdate,
 					);
-					return finish(run, child, definition.name, background, toolCallId, "Started");
+					return finish(run, child, definition.name, background, toolCallId, "Started", tierNote);
 				},
 			});
 		}

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -31,8 +31,11 @@ import {
 } from "./chatResources";
 import {
 	delegationServiceFor,
+	PLAN_DIR,
 	readChildTranscript,
 	reconcileSessionSubagentUsage,
+	setPlanWriteObserver,
+	setSubagentChecksResolver,
 	setSubagentHostMaxConcurrent,
 } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
@@ -140,18 +143,23 @@ function heldUntil(released: Promise<void>, text: string): FauxResponseFactory {
 }
 
 type Step = Parameters<typeof faux.setResponses>[0][number];
-type Role = "chat" | "worker" | "scout";
+type Role = "chat" | "worker" | "scout" | "planner" | "reviewer";
+
+const ROLE_PROMPTS: [Role, string][] = [
+	["worker", "You are a worker"],
+	["scout", "You are a scout"],
+	["planner", "You are a planner"],
+	["reviewer", "You are a reviewer"],
+];
 
 function script(roles: Partial<Record<Role, Step[]>>): void {
 	const route: FauxResponseFactory = (context, options, state, requestModel) => {
-		const system = context.messages.find((message) => message.role === "system");
-		const prompt =
-			system?.role === "system" ? JSON.stringify([system.content, system.sections]) : "";
-		const role: Role = prompt.includes("You are a worker")
-			? "worker"
-			: prompt.includes("You are a scout")
-				? "scout"
-				: "chat";
+		const prompt = JSON.stringify(
+			context.messages.flatMap((message) =>
+				message.role === "system" ? [message.content, message.sections] : [],
+			),
+		);
+		const role: Role = ROLE_PROMPTS.find(([, marker]) => prompt.includes(marker))?.[0] ?? "chat";
 		const next = roles[role]?.shift();
 		if (!next) throw new Error(`no scripted response left for the ${role}`);
 		return typeof next === "function" ? next(context, options, state, requestModel) : next;
@@ -471,6 +479,70 @@ test("with the host cap full a depth-2 spawn fails fast and the child does the s
 		expect(command).toBeInstanceOf(Error);
 	} finally {
 		setSubagentHostMaxConcurrent(null);
+		await removeSession(p.sessionId);
+	}
+});
+
+test("a planner's one plan file lands in the worktree's plans folder, credited to the chat; a reviewer runs the checks", async () => {
+	const p = await chat();
+	writeFileSync(join(p.cwd, "check.sh"), "echo CHECKED_BY_REVIEWER\n");
+	const credited: string[][] = [];
+	setPlanWriteObserver((workspaceId, rootSessionId, path) =>
+		credited.push([workspaceId, rootSessionId, path]),
+	);
+	setSubagentChecksResolver((workspaceId) =>
+		workspaceId === p.workspaceId ? ["sh check.sh"] : [],
+	);
+	let plannerTools: string[] = [];
+	let reviewerPrompt = "";
+	try {
+		script({
+			chat: [
+				fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "planner", task: "Plan." })),
+				fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "reviewer", task: "Review." })),
+				fauxAssistantMessage("CHAT_DONE"),
+			],
+			planner: [
+				(context) => {
+					plannerTools = toolsOf(context);
+					return fauxAssistantMessage(fauxToolCall("write_plan", { content: "# The plan" }));
+				},
+				fauxAssistantMessage("PLAN_WRITTEN"),
+			],
+			reviewer: [
+				(context) => {
+					reviewerPrompt = JSON.stringify(context.messages.filter((m) => m.role === "system"));
+					return fauxAssistantMessage(fauxToolCall("bash", { command: "sh check.sh" }));
+				},
+				fauxAssistantMessage(fauxToolCall("bash", { command: "touch nope.txt" })),
+				fauxAssistantMessage("REVIEWED"),
+			],
+		});
+		await promptSession(p.sessionId, "Plan and review.");
+		const children = delegationServiceFor(p.workspaceId).childrenOf(p.sessionId);
+		const planner = children.find((child) => child.record.info.roleName === "planner");
+		const reviewer = children.find((child) => child.record.info.roleName === "reviewer");
+		if (!planner || !reviewer) throw new Error("expected a planner and a reviewer");
+		const planFile = join(p.cwd, PLAN_DIR, `${planner.sessionId}.md`);
+		expect(readFileSync(planFile, "utf8")).toBe("# The plan\n");
+		expect(credited).toEqual([[p.workspaceId, p.sessionId, planFile]]);
+		expect(plannerTools).toContain("write_plan");
+		expect(plannerTools).not.toContain("clone_repo");
+		expect(planner.record.info.profile).toMatchObject({ relation: "fork" });
+		expect(reviewer.record.info.profile).toMatchObject({
+			access: "verify",
+			checks: ["sh check.sh"],
+		});
+		expect(reviewerPrompt).toContain("## Checks you may run");
+		const transcript = JSON.stringify(
+			readChildTranscript(p.workspaceId, p.sessionId, reviewer.sessionId).messages,
+		);
+		expect(transcript).toContain("CHECKED_BY_REVIEWER");
+		expect(transcript).toContain("may only read and run the project's checks");
+		expect(existsSync(join(p.cwd, "nope.txt"))).toBe(false);
+	} finally {
+		setPlanWriteObserver(null);
+		setSubagentChecksResolver(null);
 		await removeSession(p.sessionId);
 	}
 });

@@ -241,7 +241,12 @@ export function createChatResourceControls(
 				const records: ResourceRecord[] =
 					page.kind === "command"
 						? page.items.map((summary) => ({ kind: "command", summary }))
-						: page.items.map((summary) => ({ kind: "subagent", summary }));
+						: [
+								...page.items.map((summary): ResourceRecord => ({ kind: "subagent", summary })),
+								...(page.commands ?? []).map(
+									(summary): ResourceRecord => ({ kind: "command", summary }),
+								),
+							];
 				if (current())
 					deps
 						.state()

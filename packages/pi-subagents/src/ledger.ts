@@ -32,6 +32,7 @@ interface Ledger {
 	raisedTurns?: number;
 	phase: "open" | "reached" | "stopped";
 	closed: boolean;
+	readonly spawns: Map<string, number>;
 	readonly budget: () => TreeBudget;
 	readonly onReached: (state: LedgerState) => void;
 }
@@ -43,6 +44,8 @@ export interface LedgerBook {
 	ledgerOf(childSessionId: string): string | undefined;
 	state(ledgerId: string): LedgerState | undefined;
 	raise(ledgerId: string, turns: number): void;
+	claimRun(ledgerId: string, agent: string, max: number): boolean;
+	releaseRun(ledgerId: string, agent: string): void;
 }
 
 function limitsOf(ledger: Ledger) {
@@ -152,7 +155,16 @@ function createLedgerBook(service: DelegationService): LedgerBook {
 		open(budget, onReached) {
 			prune();
 			const id = randomUUID();
-			ledgers.set(id, { id, turns: 0, cost: 0, phase: "open", closed: false, budget, onReached });
+			ledgers.set(id, {
+				id,
+				turns: 0,
+				cost: 0,
+				phase: "open",
+				closed: false,
+				spawns: new Map(),
+				budget,
+				onReached,
+			});
 			return id;
 		},
 		close(ledgerId) {
@@ -167,6 +179,19 @@ function createLedgerBook(service: DelegationService): LedgerBook {
 		state(ledgerId) {
 			const ledger = ledgers.get(ledgerId);
 			return ledger ? stateOf(ledger) : undefined;
+		},
+		claimRun(ledgerId, agent, max) {
+			const ledger = ledgers.get(ledgerId);
+			if (!ledger) return true;
+			const used = ledger.spawns.get(agent) ?? 0;
+			if (used >= max) return false;
+			ledger.spawns.set(agent, used + 1);
+			return true;
+		},
+		releaseRun(ledgerId, agent) {
+			const spawns = ledgers.get(ledgerId)?.spawns;
+			const used = spawns?.get(agent) ?? 0;
+			if (spawns && used > 0) spawns.set(agent, used - 1);
 		},
 		raise(ledgerId, turns) {
 			const ledger = ledgers.get(ledgerId);

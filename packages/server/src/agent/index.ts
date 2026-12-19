@@ -28,9 +28,12 @@ export {
 	readChildTranscript,
 	refreshSubagentConcurrency,
 	runReviewSubagent,
+	setPlanWriteObserver,
 	setSubagentCeilingResolver,
+	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentHostMaxConcurrent,
+	setSubagentModelSettingsResolver,
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {

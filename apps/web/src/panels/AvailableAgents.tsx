@@ -24,11 +24,28 @@ const SOURCE: Record<SubagentCatalogEntry["source"], MessageKey> = {
 	project: "settings.subagents.source.project",
 };
 
+function relationText(t: Translator, entry: SubagentCatalogEntry): string[] {
+	if (entry.relation === "fork") return [t("settings.subagents.forks")];
+	if (entry.relation === "auto") return [t("settings.subagents.forksFromChat")];
+	const workerOnly = entry.relations?.length === 1 && entry.relations[0] === "worker";
+	return workerOnly ? [t("settings.subagents.workerOnly")] : [];
+}
+
+function tierText(t: Translator, entry: SubagentCatalogEntry): string | null {
+	if (entry.modelTier === "fast") return t("settings.subagents.tierFast");
+	if (entry.modelTier === undefined && entry.modelVendor === undefined) return null;
+	return t(
+		entry.modelVendor === "other"
+			? "settings.subagents.tierStrongestOther"
+			: "settings.subagents.tierStrongest",
+	);
+}
+
 function capabilityLine(t: Translator, entry: SubagentCatalogEntry): string | null {
 	if (entry.access === undefined) return null;
 	const depth = entry.spawnDepth ?? 0;
 	return [
-		...(entry.relation === "fork" ? [t("settings.subagents.forks")] : []),
+		...relationText(t, entry),
 		t(ACCESS_LABEL[entry.access]),
 		depth === 0
 			? t("settings.subagents.spawnsNone")
@@ -38,6 +55,9 @@ function capabilityLine(t: Translator, entry: SubagentCatalogEntry): string | nu
 				? "settings.subagents.backgroundOn"
 				: "settings.subagents.backgroundOff",
 		),
+		...(entry.maxPerRequest !== undefined
+			? [t("settings.subagents.perRequest", { count: entry.maxPerRequest })]
+			: []),
 	].join(" · ");
 }
 
@@ -89,6 +109,7 @@ export function AgentCatalogRows({
 			{catalog.map((entry) => {
 				const enabled = !disabledNames.includes(entry.name);
 				const capabilities = capabilityLine(t, entry);
+				const tier = tierText(t, entry);
 				return (
 					<SettingsRow
 						key={entry.name}
@@ -114,7 +135,7 @@ export function AgentCatalogRows({
 											<code className="tr-code-text-small">{entry.model}</code>
 										</>
 									) : (
-										t("settings.subagents.parentModel")
+										(tier ?? t("settings.subagents.parentModel"))
 									)}
 									{entry.thinking !== undefined ? (
 										<>

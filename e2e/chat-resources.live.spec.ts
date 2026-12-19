@@ -88,7 +88,7 @@ test("command logs and Stop stay scoped through parent Stop, tab closure, reload
 	await expect(row).toHaveAttribute("data-status", "running");
 	const commandId = await row.getAttribute("data-resource-id");
 	expect(commandId).toBeTruthy();
-	await row.getByRole("option").click();
+	await row.getByRole("treeitem").click();
 	await expect(row).toHaveAttribute("data-selected", "true");
 	const detail = page.getByTestId("resource-tab");
 	const output = detail.getByTestId("command-log-output");
@@ -205,7 +205,7 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	expect(turnsBeforeStop).toBeGreaterThan(0);
 	const pane = await openResources(page);
 	const first = pane.locator(childRows).filter({ hasText: "RESOURCE_CHILD_A" });
-	await first.getByRole("option").click();
+	await first.getByRole("treeitem").click();
 	const tab = page.getByTestId("resource-tab");
 	const transcript = tab.getByTestId("subagent-transcript");
 	await expect(transcript).toContainText("RESOURCE_CHILD_A", { timeout: 30_000 });
@@ -246,7 +246,7 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	await openSection(pane, "subagent");
 	const reused = pane.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
 	await expect(reused).toHaveAttribute("data-status", "completed", { timeout: 180_000 });
-	await reused.getByRole("option").click();
+	await reused.getByRole("treeitem").click();
 	await expect(tab.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
 });
 
@@ -271,7 +271,7 @@ test("a command serving a local port shows its chip, opens it from the row and t
 	const port = await chip.getAttribute("data-port");
 	const url = `http://localhost:${port}/`;
 	await expect(chip).toHaveAttribute("href", url);
-	await expect(row.getByRole("option").getByTestId("resource-port")).toHaveCount(0);
+	await expect(row.getByRole("treeitem").getByTestId("resource-port")).toHaveCount(0);
 	await shot(pane, "chat-resources", "port-chip");
 	const popup = page.context().waitForEvent("page");
 	await chip.click();
@@ -280,7 +280,7 @@ test("a command serving a local port shows its chip, opens it from the row and t
 	expect(opened.url()).toBe(url);
 	await opened.close();
 
-	await row.getByRole("option").click();
+	await row.getByRole("treeitem").click();
 	const tab = page.getByTestId("resource-tab");
 	await expect(tab.getByTestId("resource-detail-open-port")).toHaveText(`Open :${port}`);
 	await expect(tab.getByTestId("command-log-output").getByRole("link")).toHaveAttribute(
@@ -294,8 +294,6 @@ test("a command serving a local port shows its chip, opens it from the row and t
 	await expect(chip).toHaveAttribute("data-listening", "false", { timeout: 10_000 });
 	await expect(chip).not.toHaveAttribute("href");
 	await expect(tab.getByTestId("resource-detail-open-port")).toHaveCount(0);
-	await expect(trigger).toHaveAttribute("data-resources-active", "1");
 	await stopRow(row);
-	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	await expect(pane.getByTestId("resource-port")).toHaveCount(0);
 });

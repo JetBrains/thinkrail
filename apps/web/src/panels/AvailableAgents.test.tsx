@@ -91,12 +91,71 @@ test("rows from a capabilities host show each agent's access, spawns and backgro
 		},
 		{ name: "legacy", description: "Older host", source: "builtin" },
 	]);
-	expect(markup).toContain("Can edit · Starts subagents 1 level down · Background commands");
-	expect(markup).toContain("Read-only · Starts no subagents · No background commands");
+	expect(markup).toContain("Edit · Starts subagents 1 level down · Background commands");
+	expect(markup).toContain("Read only · Starts no subagents · No background commands");
 	expect(markup).toContain(
-		"Starts from a copy of the chat · Read-only · Starts subagents 2 levels down · No background commands",
+		"Starts from a copy of the chat · Read only · Starts subagents 2 levels down · No background commands",
 	);
 	expect(markup).not.toContain('data-testid="agent-capabilities-legacy"');
+});
+
+test("preset rows show auto relations, a worker-only reviewer, model tiers and the per-request cap", () => {
+	const markup = render([
+		{
+			name: "planner",
+			description: "Plan",
+			source: "builtin",
+			relation: "auto",
+			access: "read-only",
+			spawnDepth: 1,
+			backgroundCommands: false,
+		},
+		{
+			name: "reviewer",
+			description: "Review",
+			source: "builtin",
+			relation: "worker",
+			relations: ["worker"],
+			access: "verify",
+			spawnDepth: 1,
+			backgroundCommands: false,
+			modelTier: "strongest",
+			modelVendor: "other",
+		},
+		{
+			name: "advisor",
+			description: "Advise",
+			source: "builtin",
+			relation: "fork",
+			access: "read-only",
+			spawnDepth: 0,
+			backgroundCommands: false,
+			modelTier: "strongest",
+			modelVendor: "other",
+			maxPerRequest: 3,
+		},
+		{
+			name: "scout",
+			description: "Explore",
+			source: "builtin",
+			relation: "worker",
+			access: "read-only",
+			spawnDepth: 0,
+			backgroundCommands: false,
+			modelTier: "fast",
+		},
+	]);
+	expect(markup).toContain(
+		"Forks from a chat, a worker below · Read only · Starts subagents 1 level down · No background commands",
+	);
+	expect(markup).toContain(
+		"Always a fresh worker · Read and run checks · Starts subagents 1 level down · No background commands",
+	);
+	expect(markup).toContain(
+		"Starts from a copy of the chat · Read only · Starts no subagents · No background commands · At most 3 per request",
+	);
+	expect(markup).toContain("Strongest model, other provider");
+	expect(markup).toContain("Fast model");
 });
 
 test("defaults enable all discovered roles", () => {

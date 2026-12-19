@@ -1,12 +1,22 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmdirSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
+	CHECK_COMMANDS,
 	compareProjectRank,
 	type McpProjectOverride,
 	type McpToolGrant,
+	normalizeCheckCommands,
 	type Project,
 	type ProjectPathStatus,
 	projectRank,
@@ -171,6 +181,7 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 		existing.rank = existing.closed === true ? rankOnTop(projects) : projectRank(existing);
 		delete existing.closed;
 		existing.lastOpened = Date.now();
+		seedCheckCommands(existing);
 		saveProjects(projects);
 		emit(existing);
 		return existing;
@@ -194,6 +205,7 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 		rank: rankOnTop(projects),
 		piResourceTrust: piTrustSeed?.(root) ? "granted" : "untrusted",
 	};
+	seedCheckCommands(project);
 	projects.push(project);
 	saveProjects(projects);
 	emit(project);
@@ -330,6 +342,77 @@ export function setProjectTrust(
 	if (!trusted) project.piResourceTrust = "untrusted";
 	else if (options.resources === true) project.piResourceTrust = "granted";
 	if (acknowledgedSkills !== undefined) project.acknowledgedSkills = acknowledgedSkills;
+	seedCheckCommands(project);
+	saveProjects(projects);
+	emit(project);
+	return project;
+}
+
+const CHECK_SCRIPTS = ["test", "lint", "typecheck", "check"];
+const PACKAGE_RUNNERS = ["bun", "pnpm", "yarn", "npm"];
+
+function packageRunner(path: string, manifest: Record<string, unknown>): string {
+	const declared =
+		typeof manifest.packageManager === "string" ? manifest.packageManager.split("@")[0] : "";
+	if (declared && PACKAGE_RUNNERS.includes(declared)) return declared;
+	if (existsSync(join(path, "bun.lock")) || existsSync(join(path, "bun.lockb"))) return "bun";
+	if (existsSync(join(path, "pnpm-lock.yaml"))) return "pnpm";
+	if (existsSync(join(path, "yarn.lock"))) return "yarn";
+	return "npm";
+}
+
+export function detectCheckCommands(path: string): string[] {
+	let manifest: unknown;
+	try {
+		manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+	} catch {
+		return [];
+	}
+	if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return [];
+	const record = manifest as Record<string, unknown>;
+	const scripts = record.scripts;
+	if (typeof scripts !== "object" || scripts === null) return [];
+	const runner = packageRunner(path, record);
+	return CHECK_SCRIPTS.filter((name) => typeof Reflect.get(scripts, name) === "string").map(
+		(name) => `${runner} run ${name}`,
+	);
+}
+
+function seedCheckCommands(project: Project): boolean {
+	if (
+		project.checkCommands !== undefined ||
+		project.piResourceTrust !== "granted" ||
+		isChatsContainer(project)
+	)
+		return false;
+	project.checkCommands = detectCheckCommands(project.path);
+	return true;
+}
+
+export function projectCheckCommands(id: string): string[] {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) return [];
+	if (seedCheckCommands(project)) {
+		saveProjects(projects);
+		emit(project);
+	}
+	return normalizeCheckCommands(project.checkCommands ?? []) ?? [];
+}
+
+export function setProjectCheckCommands(id: string, commands: readonly string[] | null): Project {
+	const normalized = commands === null ? null : normalizeCheckCommands(commands);
+	if (commands !== null && normalized === null)
+		throw new Error(
+			`Check commands must be up to ${CHECK_COMMANDS.maxCount} single-line commands of at most ${CHECK_COMMANDS.maxLength} characters`,
+		);
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) throw new Error(`Unknown project: ${id}`);
+	if (normalized === null) {
+		delete project.checkCommands;
+		seedCheckCommands(project);
+	} else project.checkCommands = normalized;
 	saveProjects(projects);
 	emit(project);
 	return project;

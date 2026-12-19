@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	ACCEPTED_IMAGE_TYPES,
 	base64EncodedLength,
+	CHECK_COMMANDS,
 	CODE_FONT_SIZE,
 	clampToCodePoints,
 	compareResourceHistory,
@@ -25,9 +26,11 @@ import {
 	isQuestionPanelHeight,
 	isRetriedAttempt,
 	isSubagentAccess,
+	isSubagentAdvisorModel,
 	isSubagentCeilingValue,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
+	isSubagentTierModel,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
 	isSubagentTreeTurnsMax,
@@ -36,6 +39,7 @@ import {
 	isWindowsDeviceName,
 	JBCENTRAL_QUOTA_REFRESH_SECONDS,
 	LINE_WIDTH_COLUMNS,
+	normalizeCheckCommands,
 	normalizeFontSettings,
 	parsePiPackageInput,
 	QUESTION_PANEL_HEIGHT_PERCENT,
@@ -43,7 +47,11 @@ import {
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceOutcome,
+	resourceParentId,
+	resourceRecordId,
+	resourceRuns,
 	resourceTallyTotal,
+	SUBAGENT_ACCESS_LEVELS,
 	TERMINAL_FONT_SIZE,
 	TODO_NUDGE_PREFIX,
 	tallyResources,
@@ -196,6 +204,37 @@ describe("config defaults", () => {
 		}
 		for (const valid of [1, 64]) expect(isSubagentHostMaxConcurrent(valid)).toBe(true);
 		for (const invalid of [0, 65]) expect(isSubagentHostMaxConcurrent(invalid)).toBe(false);
+	});
+
+	test("subagent presets: verify between read-only and edit, auto model tiers, check commands", () => {
+		expect(SUBAGENT_ACCESS_LEVELS).toEqual(["read-only", "verify", "edit"]);
+		expect(isSubagentAccess("verify")).toBe(true);
+		expect(DEFAULT_CONFIG).toMatchObject({
+			subagentStrongestModel: "auto",
+			subagentFastModel: "auto",
+			subagentAdvisorModel: "strongest-other-provider",
+		});
+		const model = { provider: "openai", id: "gpt-6", name: "GPT 6", thinkingLevels: [] };
+		for (const valid of ["auto", model]) expect(isSubagentTierModel(valid)).toBe(true);
+		for (const invalid of ["strongest-other-provider", null, { provider: "x" }, "gpt-6"])
+			expect(isSubagentTierModel(invalid)).toBe(false);
+		for (const valid of ["strongest-other-provider", "strongest-same-provider", model])
+			expect(isSubagentAdvisorModel(valid)).toBe(true);
+		for (const invalid of ["auto", undefined, { ...model, id: "" }])
+			expect(isSubagentAdvisorModel(invalid)).toBe(false);
+		expect(normalizeCheckCommands([" bun run test ", "", "bun run test", "bun run lint"])).toEqual([
+			"bun run test",
+			"bun run lint",
+		]);
+		expect(normalizeCheckCommands([])).toEqual([]);
+		for (const invalid of [
+			"bun test",
+			[1],
+			["a\nb"],
+			["x".repeat(CHECK_COMMANDS.maxLength + 1)],
+			Array.from({ length: CHECK_COMMANDS.maxCount + 1 }, (_, index) => `check ${index}`),
+		])
+			expect(normalizeCheckCommands(invalid)).toBeNull();
 	});
 
 	test("workspace ceiling values validate per field; false turns a budget off and null never stores", () => {
@@ -477,6 +516,36 @@ describe("resource history vocabulary", () => {
 		]);
 		expect(tally).toEqual({ done: 1, failed: 1, stopped: 1, interrupted: 1 });
 		expect(resourceTallyTotal(tally)).toBe(4);
+	});
+
+	test("records group into top-level runs under their outermost held ancestor", () => {
+		const worker = subagent({ childSessionId: "worker" });
+		const scout = subagent({ childSessionId: "scout", spawnedBy: "worker", depth: 2 });
+		const grandchild = subagent({
+			childSessionId: "deep",
+			spawnedBy: "scout",
+			depth: 3,
+			status: "running",
+		});
+		const watch = command({ id: "watch", ownerSessionId: "scout" });
+		const own = command({ id: "own" });
+		const orphan = subagent({ childSessionId: "orphan", spawnedBy: "gone", depth: 2 });
+		const lost = command({ id: "lost", ownerSessionId: "gone" });
+		expect(resourceParentId(scout)).toBe("worker");
+		expect(resourceParentId(watch)).toBe("scout");
+		expect(resourceParentId(worker)).toBeUndefined();
+		expect(resourceParentId(own)).toBeUndefined();
+		const runs = resourceRuns([watch, own, worker, scout, grandchild, orphan, lost]);
+		expect(runs.map((run) => [resourceRecordId(run.root), run.records.length, run.live])).toEqual([
+			["worker", 4, true],
+			["orphan", 1, false],
+			["lost", 1, false],
+		]);
+		const cycle = resourceRuns([
+			subagent({ childSessionId: "a", spawnedBy: "b" }),
+			subagent({ childSessionId: "b", spawnedBy: "a" }),
+		]);
+		expect(cycle.reduce((sum, run) => sum + run.records.length, 0)).toBe(2);
 	});
 
 	test("history orders newest finish first, falls back to the start, and breaks ties by id", () => {

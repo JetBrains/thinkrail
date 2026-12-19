@@ -97,3 +97,15 @@ test("the tree budget's maximum is global and never below a workspace's raised b
 		treeTurnsMax: 600,
 	});
 });
+
+test("verify is a ceiling of its own, globally and as a workspace override", () => {
+	const verify = { ...DEFAULT_CONFIG, subagentAccess: "verify" as const };
+	expect(resolveSubagentCeiling(verify, undefined).access).toBe("verify");
+	expect(
+		resolveSubagentCeiling(DEFAULT_CONFIG, { subagentCeilingOverride: { access: "verify" } })
+			.access,
+	).toBe("verify");
+	expect(
+		resolveSubagentCeiling(verify, { subagentCeilingOverride: { access: "read-only" } }).access,
+	).toBe("read-only");
+});

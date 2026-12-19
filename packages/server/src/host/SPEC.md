@@ -616,7 +616,12 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   persists the patch through `workspaces`; the owner reads the ceiling live, so nothing is refreshed. The
   ceiling's `treeTurnsMax` is the global `subagentTreeTurnsMax`, never below the effective `treeTurns`. The
   host-wide subagent cap is global only: `createServer` passes `subagentHostMaxConcurrent` to
-  `setSubagentHostMaxConcurrent` at start and after a `settings.update` that changes it. Extension on/off is global only: `setDisabledExtensionsResolver` returns
+  `setSubagentHostMaxConcurrent` at start and after a `settings.update` that changes it. The subagent
+  presets read their data live: `setSubagentModelSettingsResolver` returns the three global model settings,
+  `setSubagentChecksResolver` maps a workspace to its project's `projectCheckCommands` (which seeds a trusted
+  project on first use; an unknown workspace has none), and `setPlanWriteObserver` is `artifacts`'
+  `creditArtifactWrite`, so a subagent's plan belongs to its root chat. `project.setCheckCommands` refuses
+  the Chats container (`repositoryProject`) and writes through `projects`. Extension on/off is global only: `setDisabledExtensionsResolver` returns
   `AppConfig.disabledExtensions` as a set (unknown names are inert), `setExtensionSettingsResolver` returns
   `AppConfig.extensionSettings` the same way (cleared on shutdown), and `extension.list` answers with the
   `extensions` catalog joined with that same setting — the switch itself writes through `settings.update`,

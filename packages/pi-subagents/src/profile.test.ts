@@ -14,9 +14,11 @@ import {
 	READ_ONLY_TOOLS,
 	resolveProfile,
 	rootAllowance,
+	scaleBudget,
 } from "./profile";
 
 const CEILING: Ceiling = { access: "edit", depth: 3, backgroundCommands: true };
+const WITHHELD = ["Agent", "get_subagent_result", "background_command", "write_plan", "clone_repo"];
 
 function builtin(name: string): AgentDefinition {
 	const definition = BUILTIN_AGENTS.find((candidate) => candidate.name === name);
@@ -131,9 +133,9 @@ test("preset defaults above the allowance are clamped silently", () => {
 		relation: "worker",
 		access: "read-only",
 		ask: "parent",
-		spawn: { depth: 0, agents: "all" },
+		spawn: { depth: 0, agents: ["scout", "researcher", "advisor"] },
 		backgroundCommands: false,
-		budget: {},
+		budget: { turns: 80, minutes: 30 },
 	});
 	const planner = clampToAllowance(definitionProfile(builtin("planner")), allowance);
 	expect(planner.spawn).toEqual({ depth: 0, agents: ["scout"] });
@@ -260,9 +262,88 @@ test("built-in presets carry their capability profiles", () => {
 		];
 	};
 	expect(summary("scout")).toEqual(["read-only", "none", 0, "all", false]);
-	expect(summary("planner")).toEqual(["read-only", "none", 1, ["scout"], false]);
-	expect(summary("reviewer")).toEqual(["read-only", "none", 0, "all", false]);
-	expect(summary("worker")).toEqual(["edit", "parent", 1, "all", true]);
+	expect(summary("planner")).toEqual(["read-only", "parent", 1, ["scout"], false]);
+	expect(summary("reviewer")).toEqual(["verify", "none", 1, ["scout"], false]);
+	expect(summary("worker")).toEqual([
+		"edit",
+		"parent",
+		1,
+		["scout", "researcher", "advisor"],
+		true,
+	]);
+	expect(summary("advisor")).toEqual(["read-only", "none", 0, "all", false]);
+	expect(summary("researcher")).toEqual(["read-only", "none", 0, "all", false]);
+	const budget = (name: string) => definitionProfile(builtin(name)).budget;
+	expect(budget("scout")).toEqual({ turns: 30, minutes: 10 });
+	expect(budget("planner")).toEqual({ turns: 40, minutes: 15 });
+	expect(budget("worker")).toEqual({ turns: 80, minutes: 30 });
+	expect(budget("reviewer")).toEqual({ turns: 40, minutes: 15 });
+	expect(budget("advisor")).toEqual({ turns: 6, minutes: 5 });
+	expect(budget("researcher")).toEqual({ turns: 30, minutes: 10 });
+	expect(definitionProfile(builtin("advisor")).relation).toBe("fork");
+	expect(builtin("advisor").maxPerRequest).toBe(3);
+});
+
+test("relation auto forks from a top-level chat and starts a worker below it", () => {
+	const planner = builtin("planner");
+	expect(definitionProfile(planner).relation).toBe("fork");
+	expect(definitionProfile(planner, 0).relation).toBe("fork");
+	expect(definitionProfile(planner, 1).relation).toBe("worker");
+	expect(definitionProfile({ ...planner, relations: ["worker"] }, 0).relation).toBe("worker");
+});
+
+test("a definition's relations refuse a call outside them before any child exists", () => {
+	const reviewer = builtin("reviewer");
+	const allowance = rootAllowance(CEILING);
+	const limits = { name: reviewer.name, relations: reviewer.relations ?? [] };
+	const message = refusal(
+		resolveProfile(definitionProfile(reviewer), { relation: "fork" }, allowance, limits),
+	);
+	expect(message).toBe(
+		'Refused: relation "fork" is not available for "reviewer" (it allows only "worker"; a worker starts with a clean context). Do not retry with relation "fork"; leave relation out or use "worker".',
+	);
+	expect(
+		effective(
+			resolveProfile(definitionProfile(reviewer), { relation: "worker" }, allowance, limits),
+		).relation,
+	).toBe("worker");
+});
+
+test("verify sits between read-only and edit: lowered by a read-only ceiling, refused above it", () => {
+	const reviewer = definitionProfile(builtin("reviewer"));
+	const readOnly = rootAllowance({ ...CEILING, access: "read-only" });
+	expect(effective(resolveProfile(reviewer, {}, readOnly)).access).toBe("read-only");
+	expect(refusal(resolveProfile(reviewer, { access: "verify" }, readOnly))).toContain(
+		'access "verify" exceeds',
+	);
+	const verify = rootAllowance({ ...CEILING, access: "verify" });
+	expect(effective(resolveProfile(reviewer, {}, verify)).access).toBe("verify");
+	expect(refusal(resolveProfile(reviewer, { access: "edit" }, verify))).toContain(
+		"Refused: access \"edit\" exceeds this agent's allowance (verify, set by the user's settings)",
+	);
+	const worker = definitionProfile(builtin("worker"));
+	expect(effective(resolveProfile(worker, {}, verify))).toMatchObject({
+		access: "verify",
+		backgroundCommands: false,
+	});
+	expect(deriveTools(reviewer, builtin("reviewer").tools, { guardedBash: true }).tools).toContain(
+		"bash",
+	);
+	expect(deriveTools(reviewer, builtin("reviewer").tools).tools).not.toContain("bash");
+});
+
+test("thoroughness halves or doubles the preset budget; the allowance still clamps it", () => {
+	const scout = definitionProfile(builtin("scout"));
+	expect(scaleBudget(scout, "quick").budget).toEqual({ turns: 15, minutes: 5 });
+	expect(scaleBudget(scout, "medium")).toBe(scout);
+	expect(scaleBudget(scout, "very thorough").budget).toEqual({ turns: 60, minutes: 20 });
+	const capped = rootAllowance({ ...CEILING, turns: 40 });
+	expect(effective(resolveProfile(scaleBudget(scout, "very thorough"), {}, capped)).budget).toEqual(
+		{ turns: 40, minutes: 20 },
+	);
+	expect(
+		effective(resolveProfile(scaleBudget(scout, "quick"), { maxTurns: 25 }, capped)).budget.turns,
+	).toBe(25);
 });
 
 test("read-only keeps only known read tools, failing closed on unknown and mutating ones", () => {
@@ -288,24 +369,35 @@ test("read-only keeps only known read tools, failing closed on unknown and mutat
 		...READ_ONLY_TOOLS,
 		"bash",
 	]);
-	expect(listed.excludeTools).toEqual(["Agent", "get_subagent_result", "background_command"]);
+	expect(listed.excludeTools).toEqual(WITHHELD);
+});
+
+test("write_plan and clone_repo are granted at any access only to a definition that lists them", () => {
+	const readOnly = profile({ access: "read-only", spawn: { depth: 0, agents: "all" } });
+	expect(deriveTools(readOnly, ["read", "write_plan"]).tools).toEqual(["read", "write_plan"]);
+	expect(deriveTools(readOnly, ["read", "clone_repo"]).excludeTools).not.toContain("clone_repo");
+	expect(deriveTools(readOnly, undefined).tools).not.toContain("write_plan");
+	expect(deriveTools(readOnly, undefined).excludeTools).toContain("write_plan");
+	const edit = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
+	expect(deriveTools(edit, undefined).excludeTools).toEqual(WITHHELD);
+	expect(deriveTools(edit, ["read", "write_plan"]).tools).toContain("write_plan");
 });
 
 test("edit adds the editing tools; spawn and background tools follow the profile, never unconditionally", () => {
 	const quiet = profile({ spawn: { depth: 0, agents: "all" }, backgroundCommands: false });
 	expect(deriveTools(quiet, ["read", "grep"])).toEqual({
 		tools: ["read", "grep", "edit", "write", "bash"],
-		excludeTools: ["Agent", "get_subagent_result", "background_command"],
+		excludeTools: WITHHELD,
 	});
-	expect(deriveTools(quiet, undefined)).toEqual({
-		excludeTools: ["Agent", "get_subagent_result", "background_command"],
-	});
+	expect(deriveTools(quiet, undefined)).toEqual({ excludeTools: WITHHELD });
 	const spawning = profile({ spawn: { depth: 1, agents: "all" }, backgroundCommands: false });
 	expect(deriveTools(spawning, ["read"])).toEqual({
 		tools: ["read", "edit", "write", "bash", "Agent", "get_subagent_result"],
-		excludeTools: ["background_command"],
+		excludeTools: ["background_command", "write_plan", "clone_repo"],
 	});
-	expect(deriveTools(profile(), undefined)).toEqual({ excludeTools: [] });
+	expect(deriveTools(profile(), undefined)).toEqual({
+		excludeTools: ["write_plan", "clone_repo"],
+	});
 	expect(deriveTools(quiet, ["read", "Agent"], { keepBase: true }).tools).toEqual(["read"]);
 });
 

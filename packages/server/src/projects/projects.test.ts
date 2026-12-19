@@ -18,6 +18,7 @@ import {
 	approveProjectMcpServer,
 	closeProject,
 	createProject,
+	detectCheckCommands,
 	getProjects,
 	grantProjectMcpTool,
 	initProject,
@@ -27,6 +28,7 @@ import {
 	listRecentProjects,
 	moveProject,
 	openProject,
+	projectCheckCommands,
 	refreshRecentProjectFolders,
 	renameProject,
 	revokeProjectMcpTool,
@@ -1025,4 +1027,53 @@ test("a skill group switch records an explicit project choice in exactly one lis
 	const off = setProjectGroupEnabled(id, "personal", false);
 	expect(off.enabledGroups).toEqual([]);
 	expect(off.disabledGroups).toEqual(["personal"]);
+});
+
+test("detectCheckCommands runs the test, lint, typecheck and check scripts with the project's package manager", () => {
+	const dir = join(dataDir, "pkg");
+	mkdirSync(dir, { recursive: true });
+	expect(detectCheckCommands(dir)).toEqual([]);
+	writeFileSync(join(dir, "package.json"), "{ not json");
+	expect(detectCheckCommands(dir)).toEqual([]);
+	const scripts = { build: "tsc", check: "x", typecheck: "tsc --noEmit", test: "vitest" };
+	writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts }));
+	expect(detectCheckCommands(dir)).toEqual(["npm run test", "npm run typecheck", "npm run check"]);
+	writeFileSync(join(dir, "yarn.lock"), "");
+	expect(detectCheckCommands(dir)[0]).toBe("yarn run test");
+	writeFileSync(join(dir, "pnpm-lock.yaml"), "");
+	expect(detectCheckCommands(dir)[0]).toBe("pnpm run test");
+	writeFileSync(join(dir, "bun.lock"), "");
+	expect(detectCheckCommands(dir)[0]).toBe("bun run test");
+	writeFileSync(
+		join(dir, "package.json"),
+		JSON.stringify({ packageManager: "pnpm@9.1.0", scripts }),
+	);
+	expect(detectCheckCommands(dir)[0]).toBe("pnpm run test");
+	writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { lint: 3 } }));
+	expect(detectCheckCommands(dir)).toEqual([]);
+});
+
+test("a trusted project's checks are seeded once, at open or on first use, and published", () => {
+	const trustedRepo = join(dataDir, "trusted");
+	const plainRepo = join(dataDir, "plain");
+	for (const repo of [trustedRepo, plainRepo]) {
+		makeRepo(repo);
+		writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { test: "bun test" } }));
+	}
+	setPiTrustSeed((path) => path === trustedRepo);
+	expect(openProject(trustedRepo).checkCommands).toEqual(["npm run test"]);
+	const plain = openProject(plainRepo);
+	expect(plain.checkCommands).toBeUndefined();
+	expect(projectCheckCommands(plain.id)).toEqual([]);
+	const stored = storedProjects();
+	const legacy = stored.find((project) => project.id === plain.id);
+	if (!legacy) throw new Error("expected the plain project");
+	legacy.piResourceTrust = "granted";
+	writeFileSync(join(dataDir, "projects.json"), JSON.stringify(stored));
+	const published: Project[] = [];
+	setProjectPublisher((project) => published.push(project));
+	expect(projectCheckCommands(plain.id)).toEqual(["npm run test"]);
+	expect(projectCheckCommands(plain.id)).toEqual(["npm run test"]);
+	expect(published.map((project) => project.checkCommands)).toEqual([["npm run test"]]);
+	expect(projectCheckCommands("unknown")).toEqual([]);
 });

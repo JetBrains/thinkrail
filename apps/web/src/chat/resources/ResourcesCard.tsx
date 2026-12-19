@@ -21,22 +21,30 @@ import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactElement, ReactNode, Ref } from "react";
 import { mcpNeedsAction } from "@/lib";
+import { buildDelegationTree, descendants, liveDescendants, type TreeNode } from "./delegationTree";
 import { McpCardRow, type McpUsage, mcpOpenTarget } from "./mcpRow";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
 	CARD_LIST,
+	isLiveState,
 	type Resource,
 	type ResourceActions,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourceRow,
 	type ResourcesStaleness,
+	resourceName,
 	resourceOpenTarget,
-	sortLive,
+	resourceState,
 	toResources,
 } from "./resourceRow";
 import { type ResourcePreview, RowPreview } from "./rowPreview";
+import { subtreeStopLabel } from "./treeLabels";
+
+function isLiveCommand(summary: BackgroundCommandSummary): boolean {
+	return isLiveState(resourceState({ kind: "command", summary }));
+}
 
 export type ResourcesCardColumn = ResourceKind | "mcp";
 export type ResourcesCardPlacement = "floating" | "docked";
@@ -69,6 +77,7 @@ export interface ResourcesCardProps {
 	pinned: boolean;
 	highlight: ResourcesCardColumn | null;
 	commands: BackgroundCommandSummary[];
+	childCommands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
 	mcpServers?: McpServerResourceSummary[] | null;
 	mcpUsage?: Readonly<Record<string, McpUsage>> | undefined;
@@ -205,8 +214,10 @@ export function ResourcesCard(props: ResourcesCardProps) {
 					</RowPreview>
 				)
 			: undefined;
-	const row = (resource: Resource) => {
+	const row = (node: TreeNode) => {
+		const { resource } = node;
 		const target = resourceOpenTarget(resource);
+		const hidden = descendants(node).length;
 		return (
 			<ResourceRow
 				key={actionKey(resource)}
@@ -215,6 +226,8 @@ export function ResourcesCard(props: ResourcesCardProps) {
 				authoritative={props.authoritative}
 				action={props.actions[actionKey(resource)]}
 				stopAllPending={!!props.actions.all?.pending}
+				pill={{ hidden, worst: null }}
+				stopLabel={subtreeStopLabel(t, resourceName(t, resource), liveDescendants(node))}
 				onSelect={() => props.onOpen(target, "preview")}
 				onKeep={() => props.onOpen(target, "keep")}
 				onStop={() => stop(resource)}
@@ -224,10 +237,13 @@ export function ResourcesCard(props: ResourcesCardProps) {
 	};
 	const workColumn = (kind: ResourceKind): ColumnModel | null => {
 		const command = kind === "command";
-		const live = sortLive(
-			command ? toResources(props.commands, []) : toResources([], props.subagents),
-		);
+		const live = command ? props.commands : props.subagents;
 		if (live.length === 0) return null;
+		const roots = buildDelegationTree(
+			command
+				? toResources(props.commands, [])
+				: toResources(props.childCommands.filter(isLiveCommand), props.subagents),
+		);
 		return {
 			kind,
 			icon: command ? RiTerminalBoxLine : RiRobot2Line,
@@ -235,7 +251,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 				? t("resources.inspector.commandsSection")
 				: t("resources.inspector.subagentsSection"),
 			count: live.length,
-			rows: live.map(row),
+			rows: roots.map(row),
 		};
 	};
 	const columns = [workColumn("subagent"), workColumn("command")].filter(

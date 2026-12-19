@@ -9,6 +9,7 @@ export function listSubagentCatalog(cwd?: string, includeProject = false): Subag
 		includeProject: cwd !== undefined && includeProject,
 	}).map((definition) => {
 		const { name, description, source, model, thinking } = definition;
+		const { modelTier, modelVendor, maxPerRequest, relations } = definition;
 		const profile = definitionProfile(definition);
 		return {
 			name,
@@ -16,10 +17,14 @@ export function listSubagentCatalog(cwd?: string, includeProject = false): Subag
 			source,
 			...(model === undefined ? {} : { model }),
 			...(thinking === undefined ? {} : { thinking }),
-			relation: profile.relation,
+			relation: definition.relation === "auto" ? "auto" : profile.relation,
 			access: profile.access,
 			spawnDepth: profile.spawn.depth,
 			backgroundCommands: profile.backgroundCommands,
+			...(modelTier === undefined ? {} : { modelTier }),
+			...(modelVendor === undefined ? {} : { modelVendor }),
+			...(maxPerRequest === undefined ? {} : { maxPerRequest }),
+			...(relations === undefined ? {} : { relations: [...relations] }),
 		};
 	});
 }

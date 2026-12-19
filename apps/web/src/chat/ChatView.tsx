@@ -58,7 +58,6 @@ import {
 	wsErrorCode,
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
-import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
@@ -98,7 +97,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
-import { openResourceTab } from "./resourceTabs";
+import { openResourceTab, resultOpenerFor } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
@@ -322,37 +321,10 @@ export default function ChatView({
 		[workspaceId, sessionId],
 	);
 
-	const resultOpener = useMemo(() => {
-		const { commands, finishedCommands, subagents, finishedSubagents } = resources.groups;
-		const commandNames = new Map(
-			resources.visible
-				? [...commands, ...finishedCommands].map((command) => [command.id, command.name])
-				: [],
-		);
-		const subagentRoles = new Map(
-			resources.visible
-				? [...subagents, ...finishedSubagents].map((child) => [
-						child.childSessionId,
-						child.roleName,
-					])
-				: [],
-		);
-		return (target: ResultTarget): (() => void) | undefined => {
-			if (target.kind === "command") {
-				const name = commandNames.get(target.id);
-				return name === undefined
-					? undefined
-					: () =>
-							openResourceTab(
-								workspaceId,
-								{ sessionId, resource: "command", resourceId: target.id, name },
-								"preview",
-							);
-			}
-			const { childSessionId } = target;
-			return () => openSubagentTranscript(childSessionId, subagentRoles.get(childSessionId));
-		};
-	}, [resources.visible, resources.groups, workspaceId, sessionId, openSubagentTranscript]);
+	const resultOpener = useMemo(
+		() => resultOpenerFor(workspaceId, sessionId, resources.visible ? resources.groups : null),
+		[resources.visible, resources.groups, workspaceId, sessionId],
+	);
 
 	const stillRunning =
 		resources.visible && resources.authoritative && resources.groups.activeCount > 0
@@ -367,6 +339,7 @@ export default function ChatView({
 			: undefined;
 	const resourcesCardData: ChatResourcesCardData = {
 		commands: resources.groups.commands,
+		childCommands: resources.groups.childCommands,
 		subagents: resources.groups.subagents,
 		mcpServers: resources.groups.mcpServers,
 		now,

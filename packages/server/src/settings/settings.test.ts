@@ -494,10 +494,51 @@ test("the subagent ceiling settings default, round-trip, and fall back when stor
 	expect(getConfig()).toMatchObject(update);
 });
 
+test("subagent models default to auto, round-trip a chosen model and fall back when stored malformed", () => {
+	expect(getConfig()).toMatchObject({
+		subagentStrongestModel: "auto",
+		subagentFastModel: "auto",
+		subagentAdvisorModel: "strongest-other-provider",
+	});
+	const model = {
+		provider: "openai",
+		id: "gpt-6",
+		name: "GPT 6",
+		contextWindow: 1,
+		reasoning: true,
+		thinkingLevels: [],
+	};
+	const update = {
+		subagentStrongestModel: model,
+		subagentFastModel: "auto",
+		subagentAdvisorModel: "strongest-same-provider",
+	} as const;
+	expect(updateConfig(update)).toMatchObject(update);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject(update);
+	for (const [key, value, message] of [
+		["subagentStrongestModel", "opus", 'subagentStrongestModel must be "auto" or a model'],
+		["subagentFastModel", { provider: "x" }, 'subagentFastModel must be "auto" or a model'],
+		["subagentAdvisorModel", "auto", "subagentAdvisorModel must be"],
+	] as const) {
+		const invalid = { [key]: value } as unknown as AppConfigUpdate;
+		expect(() => updateConfig(invalid)).toThrow(message);
+	}
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({ subagentStrongestModel: "best", subagentAdvisorModel: { id: 1 } }),
+	);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({
+		subagentStrongestModel: "auto",
+		subagentAdvisorModel: "strongest-other-provider",
+	});
+});
+
 test("invalid subagent ceiling updates are rejected before persistence", () => {
 	const before = getConfig();
 	for (const [key, value, message] of [
-		["subagentAccess", "isolated", "subagentAccess must be read-only or edit"],
+		["subagentAccess", "isolated", "subagentAccess must be read-only, verify or edit"],
 		["subagentMaxDepth", 5, "subagentMaxDepth must be a whole number from 1 to 4"],
 		["subagentBackgroundCommands", "yes", "subagentBackgroundCommands must be a boolean"],
 		["subagentTreeTurns", 0, "subagentTreeTurns must be a whole number from 1 to 10000, or null"],

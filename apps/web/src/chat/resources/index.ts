@@ -1,6 +1,16 @@
 export { CommandLogView } from "./CommandLogView";
+export {
+	type NodeChoices,
+	pruneNodeChoices,
+	resourceAncestors,
+	rosterNodeDefaults,
+} from "./delegationTree";
 export { type McpUsage, mcpResourceId } from "./mcpRow";
-export { ResourceDetailHeader, type ResourceDetailSubject } from "./ResourceDetailHeader";
+export {
+	ResourceDetailHeader,
+	type ResourceDetailSubject,
+	type ResourceLineage,
+} from "./ResourceDetailHeader";
 export {
 	ResourcesCard,
 	type ResourcesCardColumn,

@@ -229,6 +229,7 @@ test("a roster row reports its preview target only while the preview is open, so
 			<TooltipProvider>
 				<ResourcesRoster
 					commands={[command]}
+					childCommands={[]}
 					subagents={[]}
 					finishedCommands={[]}
 					finishedSubagents={[]}
@@ -240,6 +241,8 @@ test("a roster row reports its preview target only while the preview is open, so
 					onExpandedChange={() => {}}
 					sections={{}}
 					onSectionChange={() => {}}
+					nodes={{}}
+					onNodeChange={() => {}}
 					now={NOW}
 					authoritative
 					loading={false}

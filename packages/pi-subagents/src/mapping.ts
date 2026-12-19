@@ -171,10 +171,20 @@ function gitBranch(cwd: string): string | undefined {
 	}
 }
 
+function checksSection(checks: readonly string[]): string {
+	return [
+		"## Checks you may run",
+		"",
+		"Your bash runs read-only commands and these project checks, with extra arguments that do not start with `-`:",
+		...checks.map((check) => `- \`${check}\``),
+	].join("\n");
+}
+
 export function buildChildSystemPrompt(
 	definition: AgentDefinition,
 	cwd: string,
 	forked = false,
+	checks: readonly string[] = [],
 ): string {
 	const branch = gitBranch(cwd);
 	const env = [
@@ -184,7 +194,8 @@ export function buildChildSystemPrompt(
 		`- Platform: ${process.platform}`,
 	].join("\n");
 	const bridge = forked ? `${BRIDGE}\n\n${FORK_BRIDGE}` : BRIDGE;
-	return `${definition.systemPrompt.trim()}\n\n${bridge}\n\n${env}`;
+	const checkText = checks.length > 0 ? `${checksSection(checks)}\n\n` : "";
+	return `${definition.systemPrompt.trim()}\n\n${bridge}\n\n${checkText}${env}`;
 }
 
 function listRefs(models: readonly ModelRef[]): string {
@@ -216,6 +227,8 @@ export function toSpawnMapping(
 		profile?: CapabilityProfile;
 		readOnlyTools?: readonly string[];
 		guardedBash?: boolean;
+		tierModel?: () => Pick<Model<string>, "provider" | "id"> | undefined;
+		checks?: readonly string[];
 	},
 ): SpawnMapping {
 	const profile =
@@ -261,7 +274,7 @@ export function toSpawnMapping(
 			);
 		}
 		model = match.model;
-	}
+	} else model = options.tierModel?.();
 	const { tools, excludeTools } = deriveTools(profile, definition.tools, {
 		keepBase: definition.access === undefined && profile.access === inferAccess(definition.tools),
 		...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
@@ -269,7 +282,12 @@ export function toSpawnMapping(
 	});
 	return {
 		session: {
-			systemPrompt: buildChildSystemPrompt(definition, options.cwd, profile.relation === "fork"),
+			systemPrompt: buildChildSystemPrompt(
+				definition,
+				options.cwd,
+				profile.relation === "fork",
+				profile.access === "verify" ? (options.checks ?? []) : [],
+			),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
 			...(tools !== undefined ? { tools } : {}),

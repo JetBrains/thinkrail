@@ -3,6 +3,7 @@ import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
 import {
+	isActiveBackgroundCommand,
 	SettingsSection,
 	selectAttentionCenterTab,
 	selectChatTitle,
@@ -13,10 +14,13 @@ import { watchMcpWorkspace } from "@/transport";
 import { useMcpServerUsage } from "./mcpServerCalls";
 import {
 	mcpResourceId,
+	type NodeChoices,
+	pruneNodeChoices,
 	pruneSectionChoices,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourcesRoster,
+	rosterNodeDefaults,
 	rosterSectionDefaults,
 	type SectionChoices,
 } from "./resources";
@@ -51,6 +55,9 @@ export default function ResourcesRailPane({
 	const [sections, setSections] = useState<SectionChoices>({});
 	const liveSections = pruneSectionChoices(sections, rosterSectionDefaults(resources.groups));
 	if (liveSections !== sections) setSections(liveSections);
+	const [nodes, setNodes] = useState<NodeChoices>({});
+	const liveNodes = pruneNodeChoices(nodes, rosterNodeDefaults(resources.groups));
+	if (liveNodes !== nodes) setNodes(liveNodes);
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
@@ -106,6 +113,10 @@ export default function ResourcesRailPane({
 				onSectionChange={(section, open, defaultOpen) =>
 					setSections((previous) => ({ ...previous, [section]: { open, defaultOpen } }))
 				}
+				nodes={liveNodes}
+				onNodeChange={(id, open, defaultOpen) =>
+					setNodes((previous) => ({ ...previous, [id]: { open, defaultOpen } }))
+				}
 				{...(resources.loadOlder ? { onLoadMore: resources.loadOlder } : {})}
 				retained={resources.retained}
 				selectedId={selection.id}
@@ -125,6 +136,8 @@ export default function ResourcesRailPane({
 				open={stopAllOpen}
 				onOpenChange={setStopAllOpen}
 				count={groups.subagents.length}
+				nested={groups.subagents.some((child) => child.spawnedBy !== undefined)}
+				commands={groups.childCommands.filter(isActiveBackgroundCommand).length}
 				disabled={
 					!resources.authoritative ||
 					groups.subagents.length === 0 ||

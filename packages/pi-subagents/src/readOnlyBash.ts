@@ -1,6 +1,6 @@
 import { type ExtensionFactory, isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import type { ChildHandle } from "pi-delegation";
-import { isCapabilityProfile } from "./profile";
+import { isCapabilityProfile, isNodeProfile } from "./profile";
 
 interface Word {
 	text: string;
@@ -69,8 +69,22 @@ const GIT_BRANCH_LIST_FLAGS = [
 	"--verbose",
 	"--list",
 ];
-const GH_GROUPS = ["pr", "issue", "run", "release", "repo", "workflow"];
+const GH_GROUPS = ["pr", "issue", "run", "release", "repo", "workflow", "label", "gist"];
 const GH_READ_ACTIONS = ["view", "list", "diff", "checks", "status"];
+const GLAB_GROUPS = ["mr", "issue", "release", "repo", "label", "ci", "pipeline"];
+const GLAB_READ_ACTIONS = ["view", "list", "diff", "status"];
+const API_VALUE_FLAGS = [
+	"-H",
+	"--header",
+	"-q",
+	"--jq",
+	"-t",
+	"--template",
+	"--hostname",
+	"--cache",
+];
+const API_FLAGS = ["--paginate", "--slurp", "-i", "--include", "--silent", "--verbose"];
+const API_METHOD_FLAGS = ["-X", "--method"];
 const FIND_WRITES = [
 	"-exec",
 	"-execdir",
@@ -115,6 +129,42 @@ function git(args: readonly Word[]): string | undefined {
 	return noGlobs(args);
 }
 
+function apiGet(cli: string, args: readonly Word[]): string | undefined {
+	let endpoint = false;
+	for (let index = 0; index < args.length; index++) {
+		const text = args[index]?.text ?? "";
+		const [flag = "", inline] = text.startsWith("--") ? text.split(/=(.*)/s, 2) : [text];
+		if (API_METHOD_FLAGS.includes(flag) || /^-X./.test(text)) {
+			const method =
+				inline ?? (text.startsWith("-X") && text.length > 2 ? text.slice(2) : args[++index]?.text);
+			if (method?.toUpperCase() !== "GET")
+				return `${cli} api ${method ?? "without a method"} is not a GET`;
+		} else if (API_VALUE_FLAGS.includes(flag)) {
+			if (inline === undefined) index++;
+		} else if (!API_FLAGS.includes(text)) {
+			if (text.startsWith("-"))
+				return `${cli} api ${text} can send data; only GET reads are allowed`;
+			if (endpoint) return `${cli} api takes one endpoint`;
+			endpoint = true;
+		}
+	}
+	return noGlobs(args);
+}
+
+function hostCli(cli: string, groups: readonly string[], actions: readonly string[]): Rule {
+	return (args) => {
+		const [group, action] = args.map((arg) => arg.text);
+		if (group === "api") return apiGet(cli, args.slice(1));
+		if (group === "search" && cli === "gh") return noGlobs(args);
+		if (group === "status" && args.length === 1) return undefined;
+		if (!group || !groups.includes(group))
+			return `${cli} ${group ?? "without a command"} is not read-only`;
+		if (!action || !actions.includes(action))
+			return `${cli} ${group} ${action ?? "without an action"} is not read-only`;
+		return noGlobs(args);
+	};
+}
+
 const RULES: Record<string, Rule> = {
 	...Object.fromEntries(PLAIN_COMMANDS.map((name): [string, Rule] => [name, () => undefined])),
 	git,
@@ -137,15 +187,8 @@ const RULES: Record<string, Rule> = {
 		args.filter((arg) => !arg.text.startsWith("-")).length > 1
 			? "uniq with an output file writes it"
 			: noGlobs(args),
-	gh: (args) => {
-		const [group, action] = args.map((arg) => arg.text);
-		if (group === "search") return noGlobs(args);
-		if (!group || !GH_GROUPS.includes(group))
-			return `gh ${group ?? "without a command"} is not read-only`;
-		if (!action || !GH_READ_ACTIONS.includes(action))
-			return `gh ${group} ${action ?? "without an action"} is not read-only`;
-		return noGlobs(args);
-	},
+	gh: hostCli("gh", GH_GROUPS, GH_READ_ACTIONS),
+	glab: hostCli("glab", GLAB_GROUPS, GLAB_READ_ACTIONS),
 };
 
 const NAME_START = /[A-Za-z0-9_@*#?!${(-]/;
@@ -243,7 +286,48 @@ function tokenize(command: string): Word[][] {
 	return segments;
 }
 
-export function readOnlyCommandViolation(command: string): string | undefined {
+function checkWords(check: string): Word[] | undefined {
+	try {
+		const segments = tokenize(check);
+		const [only] = segments;
+		return segments.length === 1 && only && only.length > 0 && !only.some((word) => word.glob)
+			? only
+			: undefined;
+	} catch (error) {
+		if (error instanceof Rejected) return undefined;
+		throw error;
+	}
+}
+
+function checkViolation(words: readonly Word[], checks: readonly Word[][]): string | undefined {
+	let violation: string | undefined = "not a check";
+	for (const check of checks) {
+		const prefix =
+			words.length >= check.length &&
+			check.every((word, index) => {
+				const actual = words[index];
+				return actual !== undefined && !actual.glob && actual.text === word.text;
+			});
+		if (!prefix) continue;
+		const extra = words.slice(check.length);
+		const option = extra.find((word) => word.text.startsWith("-"));
+		if (option) violation = `the check takes no extra option (${option.text})`;
+		else if (extra.some((word) => word.glob))
+			violation =
+				"an unquoted wildcard or brace after a check could expand into an option; quote it";
+		else return undefined;
+	}
+	return violation;
+}
+
+export interface ReadOnlyCommandOptions {
+	checks?: readonly string[];
+}
+
+export function readOnlyCommandViolation(
+	command: string,
+	options: ReadOnlyCommandOptions = {},
+): string | undefined {
 	let segments: Word[][];
 	try {
 		segments = tokenize(command);
@@ -251,7 +335,11 @@ export function readOnlyCommandViolation(command: string): string | undefined {
 		if (error instanceof Rejected) return error.message;
 		throw error;
 	}
+	const checks = (options.checks ?? []).map(checkWords).filter((words) => words !== undefined);
 	for (const words of segments) {
+		const check = checkViolation(words, checks);
+		if (check === undefined) continue;
+		if (check !== "not a check") return check;
 		const [name, ...args] = words;
 		if (!name) return "an empty command";
 		if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(name.text)) return "an environment assignment";
@@ -263,8 +351,19 @@ export function readOnlyCommandViolation(command: string): string | undefined {
 	return undefined;
 }
 
-export function readOnlyBashError(violation: string): string {
-	return `Blocked: this subagent has read-only access, so bash runs only read-only commands (${violation}). Allowed: git status/diff/log/show/blame/rev-parse/ls-files/grep and similar reads, rg, grep, ls, cat, head, tail, wc, find without -exec/-delete, sort, uniq, cut, diff, jq, gh view/list/diff; join them with |, && or ||; redirect only to /dev/null. No ";", "&", "$(…)", backticks or variables. Do not retry this command; use an allowed form or the read/grep/find/ls tools.`;
+const ALLOWED_READS =
+	"git status/diff/log/show/blame/rev-parse/ls-files/grep and similar reads, rg, grep, ls, cat, head, tail, wc, find without -exec/-delete, sort, uniq, cut, diff, jq, gh and glab view/list/diff/status and api GET";
+
+export function readOnlyBashError(violation: string, checks?: readonly string[]): string {
+	const scope =
+		checks === undefined
+			? "this subagent has read-only access, so bash runs only read-only commands"
+			: "this subagent may only read and run the project's checks, so bash runs only read-only commands and those checks";
+	const runChecks =
+		checks === undefined
+			? ""
+			: ` Checks: ${checks.length > 0 ? checks.join("; ") : "none are configured"}, with extra arguments that do not start with "-".`;
+	return `Blocked: ${scope} (${violation}). Allowed: ${ALLOWED_READS}; join them with |, && or ||; redirect only to /dev/null. No ";", "&", "$(…)", backticks or variables.${runChecks} Do not retry this command; use an allowed form or the read/grep/find/ls tools.`;
 }
 
 export function createReadOnlyBashGuard(
@@ -274,11 +373,17 @@ export function createReadOnlyBashGuard(
 		pi.on("tool_call", (event, ctx) => {
 			if (!isToolCallEventType("bash", event)) return undefined;
 			const profile = findChild(ctx.sessionManager.getSessionId())?.record.info.profile;
-			if (!isCapabilityProfile(profile) || profile.access !== "read-only") return undefined;
+			if (!isCapabilityProfile(profile) || profile.access === "edit") return undefined;
+			const checks =
+				profile.access === "verify"
+					? ((isNodeProfile(profile) ? profile.checks : undefined) ?? [])
+					: undefined;
 			const command = event.input.command;
 			const violation =
-				typeof command === "string" ? readOnlyCommandViolation(command) : "no command";
-			return violation ? { block: true, reason: readOnlyBashError(violation) } : undefined;
+				typeof command === "string"
+					? readOnlyCommandViolation(command, checks === undefined ? {} : { checks })
+					: "no command";
+			return violation ? { block: true, reason: readOnlyBashError(violation, checks) } : undefined;
 		});
 	};
 }

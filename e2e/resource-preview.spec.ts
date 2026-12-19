@@ -236,7 +236,7 @@ test("a Resources tool row previews its command's full text and output on hover,
 	try {
 		await revealWorkbenchTool(page, "resources");
 		const pane = page.locator('[data-tool-body="resources"]');
-		const dev = pane.locator('[data-resource-id="cmd-dev"] [role="option"]');
+		const dev = pane.locator('[data-resource-id="cmd-dev"] [role="treeitem"]');
 		const preview = page.getByTestId("resource-preview");
 		await dev.hover();
 		await expect(preview).toBeVisible();
@@ -277,7 +277,7 @@ test("keyboard focus on a row opens its preview without moving focus", async ({ 
 	try {
 		await revealWorkbenchTool(page, "resources");
 		const option = page.locator(
-			'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]',
+			'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="treeitem"]',
 		);
 		await expect(option).toBeVisible();
 		await page.keyboard.press("Shift");

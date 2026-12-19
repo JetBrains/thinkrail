@@ -1,10 +1,26 @@
-import type { SubagentAccess, SubagentCeilingPatch, SubagentOverride } from "@thinkrail/contracts";
+import {
+	SUBAGENT_PRESETS_PROTOCOL_VERSION,
+	type SubagentAccess,
+	type SubagentCeilingPatch,
+	type SubagentOverride,
+} from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useShallow } from "zustand/react/shallow";
-import { selectActiveWorkspace, toast, useAppStore, workspaceName } from "@/store";
+import { useModelCatalog } from "@/chat/useModelCatalog";
+import { useSettingsDialogContainer } from "@/settingsKit";
+import {
+	selectActiveRepoProject,
+	selectActiveWorkspace,
+	selectPickerModels,
+	toast,
+	useAppStore,
+	workspaceName,
+} from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { AvailableAgents } from "./AvailableAgents";
+import { SubagentChecksGroup } from "./SubagentChecksSettings";
 import { SubagentLimitRows, SubagentWorkspaceLimitRows } from "./SubagentLimitSettings";
+import { SubagentModelGroup } from "./SubagentModelSettings";
 import { SubagentSettings } from "./SubagentSettings";
 import { saveSettings } from "./saveSettings";
 import { useConfigReset } from "./settingDefaults";
@@ -16,6 +32,31 @@ export function SubagentsSettings() {
 	const subagentMaxConcurrent = useAppStore((state) => state.subagentMaxConcurrent);
 	const subagentAccess = useAppStore((state) => state.subagentAccess);
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
+	const activeProject = useAppStore(selectActiveRepoProject);
+	const container = useSettingsDialogContainer();
+	const presets = (protocolVersion ?? 0) >= SUBAGENT_PRESETS_PROTOCOL_VERSION;
+	const { models: allModels } = useModelCatalog(presets);
+	const hiddenModels = useAppStore((state) => state.hiddenModels);
+	const modelValues = useAppStore(
+		useShallow((state) => ({
+			subagentStrongestModel: state.subagentStrongestModel,
+			subagentFastModel: state.subagentFastModel,
+			subagentAdvisorModel: state.subagentAdvisorModel,
+		})),
+	);
+	const pickerModels = selectPickerModels(
+		allModels,
+		hiddenModels,
+		Object.values(modelValues).filter((value) => typeof value === "object"),
+	);
+	const modelResets = {
+		subagentStrongestModel: useConfigReset(
+			"subagentStrongestModel",
+			"settings.subagents.modelsFailed",
+		),
+		subagentFastModel: useConfigReset("subagentFastModel", "settings.subagents.modelsFailed"),
+		subagentAdvisorModel: useConfigReset("subagentAdvisorModel", "settings.subagents.modelsFailed"),
+	};
 	const enabledReset = useConfigReset("subagentsEnabled", "settings.chat.globalSubagentsFailed");
 	const limitReset = useConfigReset("subagentMaxConcurrent", "settings.chat.subagentLimitFailed");
 	const accessReset = useConfigReset("subagentAccess", "settings.subagents.accessFailed");
@@ -83,6 +124,13 @@ export function SubagentsSettings() {
 			);
 	};
 
+	const setCheckCommands = (commands: string[] | null) => {
+		if (!activeProject) return;
+		getTransport()
+			.request("project.setCheckCommands", { id: activeProject.id, commands })
+			.catch((err: unknown) => toast.error(errorText(err), t("settings.subagents.checksFailed")));
+	};
+
 	const enabledOverride = activeWorkspace?.subagentsOverride;
 	const workspaceEnabled =
 		enabledOverride === undefined ? subagentsEnabled : enabledOverride === "on";
@@ -125,6 +173,20 @@ export function SubagentsSettings() {
 						enabled={workspaceEnabled}
 						onChange={setWorkspaceCeiling}
 					/>
+				) : null
+			}
+			models={
+				<SubagentModelGroup
+					models={pickerModels}
+					values={modelValues}
+					resets={modelResets}
+					container={container}
+					onChange={(patch) => void saveSettings(patch, t("settings.subagents.modelsFailed"))}
+				/>
+			}
+			project={
+				activeProject ? (
+					<SubagentChecksGroup project={activeProject} onChange={setCheckCommands} />
 				) : null
 			}
 			roster={<AvailableAgents />}

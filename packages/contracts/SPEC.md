@@ -222,8 +222,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
 `AppConfig.disabledSubagents` (default `[]`); the client checks it. `subagent.list({ workspaceId? })`
 returns `SubagentCatalogEntry[]` — `name`, `description`, `source` (`builtin` | `personal` | `project`),
 optional `model` and `thinking`, from v149 (`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`) the definition's
-capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`), `access`,
-`spawnDepth`, `backgroundCommands` — disabled entries included, never a prompt body or path; it takes no cwd
+capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`, or `"auto"` from
+v151), `access`, `spawnDepth`, `backgroundCommands` — and from v151 (`SUBAGENT_PRESETS_PROTOCOL_VERSION`)
+the optional preset policy `modelTier` (`"fast" | "strongest"`), `modelVendor` (`"other"`),
+`maxPerRequest` and `relations` (the relations a call may choose) — disabled entries included, never a prompt body or path; it takes no cwd
 ([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
@@ -726,7 +728,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   subagentAccess, subagentMaxDepth, subagentBackgroundCommands, subagentTreeTurns, subagentTreeTurnsMax,
-  subagentTreeCostUsd, subagentHostMaxConcurrent, jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
+  subagentTreeCostUsd, subagentHostMaxConcurrent, subagentStrongestModel, subagentFastModel,
+  subagentAdvisorModel, jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
   onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
@@ -776,8 +779,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   the **subagent ceiling**
   (**`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`** = v149, validated by `isSubagentAccess`,
   `isSubagentDepth`, `isSubagentTreeTurns`, `isSubagentTreeTurnsMax`, `isSubagentTreeCostUsd`,
-  `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "edit"`, default `edit` — the most any
-  subagent may do; a request for more is refused), `subagentMaxDepth` (`SUBAGENT_DEPTH` 1–4, default 2),
+  `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "verify" | "edit"`, ordered
+  `SUBAGENT_ACCESS_LEVELS`, default `edit` — the most any subagent may do; a request for more is refused;
+  `verify`, read-only plus the project's check commands, joins at v151 and an older host refuses it), `subagentMaxDepth` (`SUBAGENT_DEPTH` 1–4, default 2),
   `subagentBackgroundCommands` (default `true`), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
   default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
   default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
@@ -786,7 +790,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`SUBAGENT_NESTING_PROTOCOL_VERSION`** = v150 every field does ([[module-pi-subagents]] Capabilities and
   Nesting): children spawn down to the depth, run background commands, share the per-request budgets, and the
   host cap holds. A workspace's raised `treeTurns` lifts the effective maximum with it; the cost cap has no
-  maximum a chat may raise to; **`settleIdleDays`** (default `7`, `null` = never; on the wire
+  maximum a chat may raise to; the **subagent models** (v151, global only) are `subagentStrongestModel` and
+  `subagentFastModel` (`SubagentTierModel`: `"auto"`, the default, or a `WireModel`; `isSubagentTierModel`)
+  and `subagentAdvisorModel` (`SubagentAdvisorModel`: `"strongest-other-provider"` — the default —,
+  `"strongest-same-provider"` or a `WireModel`; `isSubagentAdvisorModel`, `SUBAGENT_ADVISOR_POLICIES`),
+  value keys reset to their `DEFAULT_CONFIG` values; `isWireModelRef` is the shared structural check for a
+  stored model; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
   **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
@@ -1194,7 +1203,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **project-scoped aliases gated by trust**; the eventual worktree session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
   names, for the presence-gated notice's count) / **`project.acknowledgeSkills`** (confirm skills that
   appeared after trust) / **`project.setSkillEnabled`** (project baseline) / **`project.setGroupEnabled`**
-  (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`workspace.setSkillOverride`**
+  (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`project.setCheckCommands`**
+  (v151: `{ id, commands }` replaces `Project.checkCommands`, normalized by `normalizeCheckCommands` —
+  trimmed, deduplicated, blank lines dropped, at most `CHECK_COMMANDS` 20 single-line commands of 200
+  characters, anything else refused; `commands: null` re-seeds them from the project's `package.json`
+  scripts, or clears them while the project's pi resources are untrusted → the updated `Project`, also
+  published) / **`workspace.setSkillOverride`**
   (per-workspace on/off/clear → the `Workspace`) / **`workspace.setSubagentsOverride`**
   (`"on"` / `"off"` / `null`-to-inherit → the updated `Workspace`) /
   **`workspace.setSubagentMaxConcurrent`** (a `SUBAGENT_MAX_CONCURRENT` number / `null`-to-inherit → the
@@ -1415,8 +1429,8 @@ v70 must not receive these requests. No native Pi background-task protocol is im
 without importing that package. Subagents retain their Pi child session ids and delegation statuses.
 
 - `session.resources({workspaceId, sessionId})` returns separate command and subagent summaries:
-  every live record plus the newest twenty finished ones per kind, across the chat's whole delegation tree
-  from v150. The snapshot echoes workspace and session identity. Commands mirror the owner's bounded
+  every live record plus the newest twenty finished ones per kind — from v150 across the chat's whole
+  delegation tree, windowed by top-level run (*Nesting*). The snapshot echoes workspace and session identity. Commands mirror the owner's bounded
   snapshot; subagent summaries carry only
   child/parent ids, role, task, status, creation time, the child's actual `model` (`provider/id`) and
   effective `thinkingLevel` (both optional — absent from an older host), optional abort reason,
@@ -1432,8 +1446,19 @@ without importing that package. Subagents retain their Pi child session ids and 
   `parentSessionId` stays the chat. A command a subagent started carries `ownerSessionId` (that subagent)
   while `sessionId` stays the chat. The snapshot, history pages, `backgroundCommand.output/stop`,
   `subagent.stop` and `subagent.getTranscript` accept any node of the chat's tree. An older client shows
-  the tree as one flat list and its controls still work. Finished records outlive the host
-  ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
+  the tree as one flat list and its controls still work. `resourceParentId(record)` names a record's
+  parent node (`spawnedBy` / `ownerSessionId`; undefined for the chat) and `resourceRuns(records)` groups
+  subagents and their commands into **top-level runs** under the outermost held ancestor (a record whose
+  parent is not held roots its own run; the chat's own commands belong to none) — the one grouping host and
+  UI share. The window and the pages are subtree-closed by run: the snapshot holds every run with a live
+  node whole plus the newest twenty finished runs whole (by the run root's history cursor) and the chat's
+  own commands as before; `session.resourceHistory` with `kind: "subagent"` pages finished runs before a
+  cursor taken from the oldest held run's root, whole, with the runs' commands in the page's
+  `commands`; `limit` and `hasMore` count runs, and a page holds at least one run and otherwise stops before
+  100 nodes. The tallies count every finished subagent at any depth and only the chat's own commands, so
+  `history.commands` and a `command` page cover the chat's own commands alone. Folded into v150 (unshipped:
+  no host serves v150 without it); a pre-v150 host's direct children are one-node runs, so the client
+  pages it the same way. Finished records outlive the host ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
   historical tool acknowledgements nor persisted PIDs make anything stoppable after a restart.
 - **History (v96, `RESOURCE_HISTORY_PROTOCOL_VERSION`).** The snapshot adds `history`: per kind, a
   `ResourceTally` of every finished record by `ResourceOutcome` (`done` / `failed` / `stopped` /
@@ -1443,7 +1468,7 @@ without importing that package. Subagents retain their Pi child session ids and 
   row it cannot stop. `isLiveResource` is false for it whatever status it last reported.
   `session.resourceHistory({workspaceId, sessionId, kind, before?, limit?})` pages one kind's finished
   records newest first (default 20, at most 100) after an opaque-to-the-UI `{at, id}` cursor taken from
-  the last row it holds and answers `{kind, items, hasMore}`. Order, outcome and cursor are the shared
+  the last row it holds and answers `{kind, items, hasMore}` (from v150 the subagent kind pages runs, *Nesting*). Order, outcome and cursor are the shared
   pure helpers `resourceHistoryCursor` / `compareResourceHistory` (finish time, else start time; id breaks
   ties), `resourceOutcome`, `isLiveResource` and `resourceRecordId` over the `ResourceRecord` union, so the
   host and the UI never derive them twice.
@@ -1511,6 +1536,9 @@ the pi-level resource grant. A client talking to an older host sends neither.
   resources (`Project.piResourceTrust` — settings and extensions run code). Without it a grant sets the
   alias trust only, so a surface that does not name what pi-level trust loads (an older client) never
   enables it; `trusted: false` revokes both.
+- `Project.checkCommands` (v151) is the list a `verify` subagent may run besides read-only commands. Absent
+  means not seeded yet: the host seeds it from `package.json` only once the project's pi resources are
+  trusted (running a check runs repository code), then it is the user's list (`project.setCheckCommands`).
 
 ## MCP servers
 

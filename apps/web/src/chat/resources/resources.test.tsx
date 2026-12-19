@@ -51,6 +51,7 @@ const child: SubagentResourceSummary = {
 const noTally = { done: 0, failed: 0, stopped: 0, interrupted: 0 };
 const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	commands: [],
+	childCommands: [],
 	subagents: [],
 	finishedCommands: [],
 	finishedSubagents: [],
@@ -59,6 +60,8 @@ const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	onExpandedChange: () => {},
 	sections: {},
 	onSectionChange: () => {},
+	nodes: {},
+	onNodeChange: () => {},
 	now: NOW,
 	authoritative: true,
 	loading: false,
@@ -78,6 +81,7 @@ const cardProps: resources.ResourcesCardProps = {
 	pinned: false,
 	highlight: null,
 	commands: [],
+	childCommands: [],
 	subagents: [],
 	now: NOW,
 	authoritative: true,
@@ -368,7 +372,7 @@ test("the card shows only the columns with something running or needing attentio
 	expect(renderCard({ mcpServers: quietServers })).toBe("");
 });
 
-test("the roster renders a listbox of one-line options whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
+test("the roster renders a tree of one-line items whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
 	const html = renderRoster(
 		<resources.ResourcesRoster
 			{...rosterProps}
@@ -389,7 +393,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 		/>,
 	);
 	expect(html).toContain('data-testid="resources-roster"');
-	expect(html).toContain('role="listbox"');
+	expect(html).toContain('role="tree"');
 	expect(html.indexOf('data-testid="resources-subagents"')).toBeLessThan(
 		html.indexOf('data-testid="resources-commands"'),
 	);
@@ -403,7 +407,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	expect(html).toContain('aria-label="scout: &lt;b&gt;Inspect&lt;/b&gt; the registry, Queued"');
 	expect(html).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Failed, 3 min"/);
 	expect(html.match(/&lt;b&gt;Inspect&lt;\/b&gt; the registry/g)?.length).toBeGreaterThanOrEqual(2);
-	const options = html.match(/<div role="option"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
+	const options = html.match(/<div role="treeitem"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
 	expect(options.length).toBe(4);
 	for (const option of options) {
 		expect(option).not.toContain("resource-stop");
@@ -411,9 +415,11 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 		expect(option).not.toMatch(RESTING_FEEDBACK);
 	}
 	const build = options.find((option) => option.includes(">Build &lt;script&gt;<")) ?? "";
-	expect(build).toMatch(/>Build &lt;script&gt;<\/span><span [^>]*title="echo [^"]*">echo/);
 	expect(build).toMatch(
-		/title="echo [^"]*">[^<]*<\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
+		/>Build &lt;script&gt;<\/span><span [^>]*><span [^>]*title="echo [^"]*">echo/,
+	);
+	expect(build).toMatch(
+		/title="echo [^"]*">[^<]*<\/span><\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
 	);
 	expect(rowHtml(html, "finished")).toMatch(
 		/<span class="[^"]*text-text-subtle[^"]*">3 min<\/span><span class="whitespace-nowrap text-text-subtle tr-code-text-small">exit 1<\/span>/,
@@ -475,13 +481,13 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8">',
 	);
 	expect(html).toMatch(
-		/data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
+		/<fieldset data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="contents"><div class="col-span-full mt-panel-section border-border-muted border-t pt-panel-section"><\/div>/,
 	);
 	expect(rowHtml(html, "done")).toMatch(
 		/^data-resource-id="done"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
 	expect(rowHtml(html, "done")).toMatch(
-		/role="option"[^>]*class="col-span-full grid grid-cols-subgrid /,
+		/role="treeitem"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
 	expect(openingTag(html, "resources-fold")).not.toMatch(/\bborder\b/);
 	const glyph = (Icon: RemixiconComponentType) => iconPath(Icon);
@@ -563,7 +569,7 @@ test("a serving command's port sits in the roster's port column beside its optio
 			]}
 		/>,
 	);
-	const options = html.match(/<div role="option"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
+	const options = html.match(/<div role="treeitem"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
 	for (const option of options) expect(option).not.toContain("resource-port");
 
 	const web = rowHtml(html, "web");
@@ -597,7 +603,10 @@ test("a serving command's port sits in the roster's port column beside its optio
 	for (const id of ["plain", "settled", "child"])
 		expect(rowHtml(html, id)).not.toContain("resource-port");
 	const alone = renderRoster(<resources.ResourcesRoster {...props} commands={[plain]} />);
-	const plainRow = (markup: string) => rowHtml(markup, "plain").split("</button></span></div>")[0];
+	const plainRow = (markup: string) =>
+		rowHtml(markup, "plain")
+			.split("</button></span></div>")[0]
+			?.replace(/ aria-(?:posinset|setsize)="\d+"/g, "");
 	expect(plainRow(html)).toBe(plainRow(alone));
 	expect(rowHtml(html, "plain")).toMatch(
 		/<span class="[^"]*col-start-5">5 min<\/span><\/div><span data-hint-reveal/,
@@ -786,7 +795,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	expect(openingTag(html, "resources-collapse")).toContain(
 		'data-focus-slot="resources-collapse:subagent"',
 	);
-	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show 20 more · 22 left/);
+	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show older · 22 left/);
 	expect(html).toContain('data-testid="resources-collapse"');
 
 	const loading = renderRoster(
@@ -1411,6 +1420,201 @@ test("the detail header stands alone for a server's tab with its per-state actio
 	);
 });
 
+const treeChild = (
+	childSessionId: string,
+	patch: Partial<SubagentResourceSummary> = {},
+): SubagentResourceSummary => ({
+	...child,
+	childSessionId,
+	roleName: childSessionId,
+	task: `${childSessionId} task`,
+	status: "running",
+	createdAt: new Date(NOW - 5 * 60_000).toISOString(),
+	...patch,
+});
+const settled = (finishedAt: number, status: SubagentResourceSummary["status"] = "completed") => ({
+	status,
+	finishedAt,
+	durationMs: 60_000,
+});
+const delegation = {
+	subagents: [
+		treeChild("worker"),
+		treeChild("scout", { spawnedBy: "worker", depth: 2 }),
+		treeChild("reviewer", { createdAt: new Date(NOW - 60_000).toISOString() }),
+	],
+	finishedSubagents: [
+		treeChild("checker", { spawnedBy: "worker", depth: 2, ...settled(NOW - 60_000) }),
+		treeChild("done-run", settled(NOW - 2 * 60_000)),
+		treeChild("done-child", {
+			spawnedBy: "done-run",
+			depth: 2,
+			...settled(NOW - 3 * 60_000, "error"),
+		}),
+	],
+	childCommands: [
+		{ ...command, id: "watch", name: "jar tests", ownerSessionId: "worker" },
+		{
+			...command,
+			id: "old-watch",
+			name: "old tests",
+			ownerSessionId: "done-run",
+			status: "completed" as const,
+			exitCode: 0,
+			finishedAt: NOW - 2 * 60_000,
+		},
+	],
+	commands: [command],
+};
+const sectionHtml = (html: string, testId: string) => {
+	const start = html.indexOf(`data-testid="${testId}"`);
+	return html.slice(start, html.indexOf("</fieldset>", start));
+};
+const rowIds = (html: string) =>
+	[...html.matchAll(/data-resource-id="([^"]+)"/g)].map(([, id]) => id);
+
+test("the roster nests delegated work as a tree of flat treeitems with levels and sets, a twisty column first, and keeps the chat's own commands apart", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} {...delegation} expanded={{ subagent: true }} />,
+	);
+	expect(html).toContain('role="tree"');
+	expect(html).toContain("grid-cols-[auto_auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto]");
+	expect(openingTag(html, "resources-subagents")).toMatch(/^<fieldset [^>]*aria-label="Subagents"/);
+	const subagentRows = sectionHtml(html, "resources-subagents");
+	const levels = [
+		...subagentRows.matchAll(/data-resource-id="([^"]+)"[^>]*data-level="(\d)"/g),
+	].map(([, id, level]) => `${id}:${level}`);
+	expect(levels).toEqual([
+		"worker:1",
+		"scout:2",
+		"watch:2",
+		"checker:2",
+		"reviewer:1",
+		"done-run:1",
+	]);
+	expect(rowHtml(html, "scout")).toMatch(
+		/role="treeitem"[^>]*aria-level="2" aria-posinset="1" aria-setsize="3"/,
+	);
+	expect(rowHtml(html, "worker")).toMatch(
+		/aria-level="1" aria-posinset="1" aria-setsize="3" aria-expanded="true"/,
+	);
+	expect(rowHtml(html, "worker")).toMatch(
+		/data-testid="resource-twisty" aria-label="Collapse worker"/,
+	);
+	expect(rowHtml(html, "scout")).toContain('data-guide="tee"');
+	expect(rowHtml(html, "checker")).toContain('data-guide="elbow"');
+	expect(rowHtml(html, "scout")).not.toContain("resource-twisty");
+	expect(rowIds(sectionHtml(html, "resources-commands"))).toEqual(["build"]);
+	expect(subagentRows).toContain("· 3 active · 3 finished");
+	expect(sectionHtml(html, "resources-commands")).toContain("· 1 active<");
+	expect(rowHtml(html, "worker")).toContain('aria-label="Stop worker, 1 subagent and 1 command"');
+	expect(rowHtml(html, "scout")).toContain('aria-label="Stop"');
+
+	const run = rowHtml(html, "done-run");
+	expect(run).toContain('aria-expanded="false"');
+	expect(run).toContain('aria-label="Expand done-run"');
+	expect(run).toContain(
+		'aria-label="done-run: done-run task, Done, 1 min, 2 more inside (worst: Failed)"',
+	);
+	expect(openingTag(run, "resource-descendants")).toContain('data-worst="failed"');
+	expect(visibleText(run)).toContain("+2");
+	expect(run).not.toMatch(RESTING_FEEDBACK);
+	expect(html).not.toContain('data-resource-id="done-child"');
+	expect(html).not.toContain('data-resource-id="old-watch"');
+});
+
+test("a fold holds whole finished runs: it counts the finished subagents outside live trees while the header counts them all", () => {
+	const html = renderRoster(<resources.ResourcesRoster {...rosterProps} {...delegation} />);
+	expect(openingTag(html, "resources-fold")).toContain(
+		'aria-label="2 finished: 1 done, 1 failed, 0 stopped or interrupted"',
+	);
+	expect(html).toContain('data-resource-id="checker"');
+	expect(html).not.toContain('data-resource-id="done-run"');
+	const pinned = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} {...delegation} selectedId="done-child" />,
+	);
+	expect(rowHtml(pinned, "done-child")).toContain('data-level="2"');
+	expect(pinned).not.toContain('data-resource-id="done-run"');
+	expect(openingTag(pinned, "resources-fold")).toContain(
+		'aria-label="1 more finished: 1 done, 0 failed, 0 stopped or interrupted"',
+	);
+	const older = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			{...delegation}
+			expanded={{ subagent: true }}
+			remaining={{ subagent: 5, command: 0 }}
+			onLoadMore={() => {}}
+		/>,
+	);
+	expect(older).toMatch(/data-testid="resources-show-more"[^>]*>Show older · 5 left/);
+});
+
+test("a flat roster from a host without nesting keeps today's grid with no twisty column", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} commands={[command]} subagents={[child]} />,
+	);
+	expect(html).toContain("grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto]");
+	expect(html).not.toContain("resource-twisty");
+	expect(html).not.toContain("data-guide");
+	const item = rowHtml(html, "child").match(/<div role="treeitem"[^>]*>/)?.[0] ?? "";
+	expect(item).toContain('aria-level="1" aria-posinset="1" aria-setsize="1"');
+	expect(item).not.toContain("aria-expanded");
+});
+
+test("the card lists depth-1 live rows with a +N pill and counts every live subagent, and its commands are the chat's own", () => {
+	const html = renderCard({
+		subagents: delegation.subagents,
+		childCommands: delegation.childCommands,
+		commands: [command],
+	});
+	const subagents = columnHtml(html, "subagent");
+	expect(subagents).toMatch(/>Subagents<\/h3><span [^>]*>3<\/span>/);
+	expect(rowIds(subagents)).toEqual(["worker", "reviewer"]);
+	const worker = rowHtml(subagents, "worker");
+	expect(visibleText(worker)).toContain("+2");
+	expect(worker).toContain('aria-label="worker: worker task, Working, 5 min, 2 more inside"');
+	expect(worker).toContain('aria-label="Stop worker, 1 subagent and 1 command"');
+	expect(rowHtml(subagents, "reviewer")).not.toContain("resource-descendants");
+	const commands = columnHtml(html, "command");
+	expect(commands).toMatch(/>Commands<\/h3><span [^>]*>1<\/span>/);
+	expect(rowIds(commands)).toEqual(["build"]);
+});
+
+test("a nested resource's detail header leads with the path from the chat; a direct one shows none", () => {
+	const scout = delegation.subagents[1];
+	if (!scout) throw new Error("missing scout");
+	const lineage = {
+		chat: "Resource UI",
+		ancestors: [{ resource: "subagent" as const, resourceId: "worker", name: "worker" }],
+		onOpenChat: () => {},
+		onOpenAncestor: () => {},
+	};
+	const html = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: scout }}
+			lineage={lineage}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	const crumb = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
+	expect(crumb).toContain('aria-label="Delegation path"');
+	expect(visibleText(crumb).trim().split(/\s+/)).toEqual(["Resource", "UI", "worker", "scout"]);
+	expect(crumb).toMatch(/<li aria-current="page"[^>]*>.*scout<\/span><\/li>/);
+	const direct = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: child }}
+			lineage={{ ...lineage, ancestors: [] }}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	expect(direct).not.toContain("resource-breadcrumb");
+});
+
 test("sections open by default only with live work, and a manual choice holds until that default changes", () => {
 	const changes: Array<[string, boolean, boolean]> = [];
 	const render = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) =>
@@ -1594,7 +1798,7 @@ describe("the mounted roster", () => {
 			const row = [...container.querySelectorAll("[data-resource-id]")].find(
 				(candidate) => candidate.getAttribute("data-resource-id") === id,
 			);
-			const found = row?.querySelector('[role="option"]');
+			const found = row?.querySelector('[role="treeitem"]');
 			if (!found) throw new Error(`no option ${id}`);
 			return found;
 		};
@@ -1659,12 +1863,99 @@ describe("the mounted roster", () => {
 			["command", false, true],
 		]);
 		expect(container.querySelector('[data-section="mcp"]')).toBeNull();
-		const build = container.querySelector('[data-resource-id="build"] [role="option"]');
+		const build = container.querySelector('[data-resource-id="build"] [role="treeitem"]');
 		if (!build) throw new Error("no build option");
 		await fire(build, "keydown", { key: "ArrowUp" });
 		await fire(build, "keydown", { key: "ArrowDown" });
 		expect(selected).toEqual(["late"]);
 		expect(container.querySelector('[data-resource-id="child-done"]')).toBeNull();
+		await act(async () => root.unmount());
+	});
+
+	test("tree keys walk visible rows, expand then step in, collapse then step out, and the twisty toggles without selecting", async () => {
+		const selected: string[] = [];
+		const opened: string[] = [];
+		const toggled: Array<[string, boolean, boolean]> = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesRoster
+						{...rosterProps}
+						{...delegation}
+						expanded={{ subagent: true }}
+						onSelect={(id) => selected.push(id)}
+						onOpen={(target, intent) => opened.push(`${target.resourceId}:${intent}`)}
+						onNodeChange={(id, open, defaultOpen) => toggled.push([id, open, defaultOpen])}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const within = (id: string, selector: string) => {
+			const found = container.querySelector(`[data-resource-id="${id}"] ${selector}`);
+			if (!found) throw new Error(`no ${selector} in ${id}`);
+			return found;
+		};
+		const item = (id: string) => within(id, '[role="treeitem"]');
+
+		await fire(within("worker", '[data-testid="resource-twisty"]'), "click");
+		await fire(within("done-run", '[data-testid="resource-twisty"]'), "click");
+		expect(toggled).toEqual([
+			["worker", false, true],
+			["done-run", true, false],
+		]);
+		expect(selected).toEqual([]);
+		expect(opened).toEqual([]);
+
+		await fire(item("worker"), "keydown", { key: "ArrowRight" });
+		await fire(item("scout"), "keydown", { key: "ArrowLeft" });
+		await fire(item("worker"), "keydown", { key: "ArrowLeft" });
+		await fire(item("done-run"), "keydown", { key: "ArrowRight" });
+		await fire(item("checker"), "keydown", { key: "ArrowDown" });
+		await fire(item("scout"), "keydown", { key: "End" });
+		await fire(item("done-run"), "keydown", { key: "Home" });
+		await fire(item("scout"), "keydown", { key: "ArrowRight" });
+		expect(selected).toEqual(["scout", "worker", "reviewer", "build", "worker"]);
+		expect(toggled.slice(2)).toEqual([
+			["worker", false, true],
+			["done-run", true, false],
+		]);
+		await fire(item("worker"), "keydown", { key: "Enter" });
+		expect(opened).toEqual(["worker:preview"]);
+		await act(async () => root.unmount());
+	});
+
+	test("the breadcrumb's chat opens the chat and its ancestors open as previews", async () => {
+		const calls: string[] = [];
+		const watch = delegation.childCommands[0];
+		if (!watch) throw new Error("missing watch");
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<resources.ResourceDetailHeader
+					subject={{ kind: "command", summary: watch }}
+					lineage={{
+						chat: "Resource UI",
+						ancestors: [{ resource: "subagent", resourceId: "worker", name: "worker" }],
+						onOpenChat: () => calls.push("chat"),
+						onOpenAncestor: (target) => calls.push(`${target.resource}:${target.resourceId}`),
+					}}
+					now={NOW}
+					authoritative
+					actions={{}}
+				/>,
+			),
+		);
+		const chat = container.querySelector('[data-testid="resource-breadcrumb-chat"]');
+		const worker = container.querySelector('[data-testid="resource-breadcrumb-ancestor"]');
+		if (!chat || !worker) throw new Error("no breadcrumb");
+		await fire(chat, "click");
+		await fire(worker, "click");
+		expect(calls).toEqual(["chat", "subagent:worker"]);
 		await act(async () => root.unmount());
 	});
 

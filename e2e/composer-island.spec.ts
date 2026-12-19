@@ -872,7 +872,7 @@ test("when a Resources section collapses on its own under the keyboard, focus la
 		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
 		await expect(toggle).toHaveAttribute("aria-expanded", "true");
 		await shot(pane, "chat-resources", "active-sections");
-		const option = pane.getByTestId("resource-command").getByRole("option");
+		const option = pane.getByTestId("resource-command").getByRole("treeitem");
 		await option.focus();
 		await expect(option).toBeFocused();
 
@@ -969,7 +969,7 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
 		await pane.locator('[data-testid="resources-section-toggle"][data-section="command"]').click();
 		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
-		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
+		await expect(pane.getByTestId("resource-command").getByRole("treeitem")).toHaveAccessibleName(
 			/^build: bun run build, Done/,
 		);
 		await expect(card).toHaveCount(0);

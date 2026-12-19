@@ -21,9 +21,11 @@ import {
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentAccess,
+	isSubagentAdvisorModel,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,
 	isSubagentTreeTurnsMax,
@@ -31,6 +33,7 @@ import {
 	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
+	isWireModelRef,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
@@ -87,6 +90,9 @@ const ACCEPTED_UPDATE_KEYS = {
 	subagentTreeTurnsMax: true,
 	subagentTreeCostUsd: true,
 	subagentHostMaxConcurrent: true,
+	subagentStrongestModel: true,
+	subagentFastModel: true,
+	subagentAdvisorModel: true,
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
@@ -117,7 +123,7 @@ const ACCEPTED_UPDATE_KEYS = {
 const SUBAGENT_CEILING_RULES: {
 	[K in keyof AppConfigUpdate]?: [check: (value: unknown) => boolean, message: string];
 } = {
-	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only or edit"],
+	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only, verify or edit"],
 	subagentMaxDepth: [isSubagentDepth, "subagentMaxDepth must be a whole number from 1 to 4"],
 	subagentBackgroundCommands: [
 		(value) => typeof value === "boolean",
@@ -138,6 +144,12 @@ const SUBAGENT_CEILING_RULES: {
 	subagentHostMaxConcurrent: [
 		isSubagentHostMaxConcurrent,
 		"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+	],
+	subagentStrongestModel: [isSubagentTierModel, 'subagentStrongestModel must be "auto" or a model'],
+	subagentFastModel: [isSubagentTierModel, 'subagentFastModel must be "auto" or a model'],
+	subagentAdvisorModel: [
+		isSubagentAdvisorModel,
+		'subagentAdvisorModel must be "strongest-other-provider", "strongest-same-provider" or a model',
 	],
 };
 
@@ -166,19 +178,6 @@ function assertUpdateShape(update: unknown): void {
 	}
 	const unknownKey = Object.keys(update).find((key) => !Object.hasOwn(ACCEPTED_UPDATE_KEYS, key));
 	if (unknownKey !== undefined) throw new Error(`Unknown setting: ${unknownKey}`);
-}
-
-function isWireModelRef(value: unknown): value is WireModel {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-	const record = value as Record<string, unknown>;
-	return (
-		typeof record.provider === "string" &&
-		record.provider.length > 0 &&
-		typeof record.id === "string" &&
-		record.id.length > 0 &&
-		typeof record.name === "string" &&
-		Array.isArray(record.thinkingLevels)
-	);
 }
 
 function validateFavoriteModels(value: unknown): WireModel[] {

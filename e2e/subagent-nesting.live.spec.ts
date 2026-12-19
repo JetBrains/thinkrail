@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { SessionResources, SubagentResourceSummary, Workspace } from "@thinkrail/contracts";
-import { openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
+import { openWorkspaceChat, revealWorkbenchTool, waitForAgentSettled } from "./fixtures/app";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
@@ -99,6 +99,35 @@ test("a worker's scout runs at depth 2 under the chat and its spend lands on the
 		);
 		expect(notes).toContain(worker?.childSessionId);
 		expect(notes).toContain(scout?.childSessionId);
+
+		await revealWorkbenchTool(page, "resources");
+		const pane = page.getByTestId("resources-pane");
+		const subagentRows = pane.getByRole("group", { name: "Subagents" });
+		await pane.locator('[data-testid="resources-section-toggle"][data-section="subagent"]').click();
+		const workerRow = subagentRows.locator(`[data-resource-id="${worker?.childSessionId}"]`);
+		await expect(workerRow.getByRole("treeitem")).toHaveAttribute("aria-expanded", "false");
+		await workerRow.getByTestId("resource-twisty").click();
+		const scoutRow = subagentRows.locator(`[data-resource-id="${scout?.childSessionId}"]`);
+		await expect(scoutRow).toHaveAttribute("data-level", "2");
+		await expect(scoutRow.getByRole("treeitem")).toHaveAttribute("aria-level", "2");
+		const order = await subagentRows
+			.locator("[data-resource-id]")
+			.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-resource-id")));
+		expect(order.indexOf(scout?.childSessionId ?? "")).toBe(
+			order.indexOf(worker?.childSessionId ?? "") + 1,
+		);
+
+		await workerRow.getByRole("treeitem").click();
+		const tab = page.getByTestId("resource-tab");
+		const workerTranscript = tab.getByTestId("subagent-transcript");
+		await expect(workerTranscript).toContainText("NEST-SCOUT-MARKER", { timeout: 30_000 });
+		const open = workerTranscript.getByTestId("agent-open-transcript");
+		if (!(await open.isVisible()))
+			await workerTranscript.getByRole("button", { name: /^Agent scout/ }).click();
+		await open.click();
+		await expect(scoutRow).toHaveAttribute("data-selected", "true");
+		await expect(tab.getByTestId("resource-breadcrumb")).toContainText("worker");
+		await expect(tab.getByTestId("subagent-transcript")).toContainText("NEST-SCOUT-MARKER");
 	} finally {
 		wire.close();
 	}
@@ -110,7 +139,7 @@ test("stopping the worker stops the subagent it started", { tag: "@agent" }, asy
 	try {
 		await send(
 			page,
-			'Call the Agent tool once with subagent_type "worker", run_in_background true, and this task: "Call the Agent tool once with subagent_type \\"worker\\" and task \\"Run the bash command sleep 240, then reply DONE.\\". Then reply with its report." Then reply with the single word started. Do not call get_subagent_result.',
+			'Call the Agent tool once with subagent_type "worker", spawn_agents ["worker"], run_in_background true, and this task: "Call the Agent tool once with subagent_type \\"worker\\" and task \\"Run the bash command sleep 240, then reply DONE.\\". Then reply with its report." Then reply with the single word started. Do not call get_subagent_result.',
 		);
 		await expect
 			.poll(async () => (await tree.subagents()).find((row) => row.depth === 2)?.status, {

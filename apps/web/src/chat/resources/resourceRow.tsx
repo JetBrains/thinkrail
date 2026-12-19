@@ -225,6 +225,8 @@ const STATE_DOT: Record<ResourceState, string> = {
 export const CARD_LIST = "grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8";
 export const ROSTER_LIST =
 	"grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8";
+export const ROSTER_TREE_LIST =
+	"grid grid-cols-[auto_auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8";
 export const LIST_ROW = "col-span-full grid grid-cols-subgrid";
 
 function StateIcon({ state }: { state: ResourceState }) {
@@ -361,6 +363,18 @@ function RowActionButton({
 	);
 }
 
+export interface TreePosition {
+	level: number;
+	posinset: number;
+	setsize: number;
+	expanded?: boolean | undefined;
+}
+
+export interface DescendantPill {
+	hidden: number;
+	worst: ResourceState | null;
+}
+
 export interface ResourceRowProps {
 	resource: Resource;
 	now: number;
@@ -368,11 +382,39 @@ export interface ResourceRowProps {
 	action: ResourceAction | undefined;
 	stopAllPending?: boolean;
 	selected?: boolean;
-	role?: "option" | "listitem";
+	role?: "treeitem" | "listitem";
+	tree?: TreePosition | undefined;
+	twisty?: ReactNode;
+	pill?: DescendantPill | undefined;
+	stopLabel?: string | undefined;
 	onSelect: () => void;
 	onKeep?: () => void;
 	onStop: () => void;
 	wrapTrigger?: ((trigger: ReactElement) => ReactNode) | undefined;
+}
+
+function PillBadge({ pill }: { pill: DescendantPill }) {
+	const t = useT();
+	return (
+		<span
+			aria-hidden
+			data-testid="resource-descendants"
+			data-worst={pill.worst ?? undefined}
+			className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border-default px-4 text-text-subtle tr-text-metadata tabular-nums"
+		>
+			{pill.worst ? <ListStateIcon state={pill.worst} /> : null}
+			{t("resources.tree.pill", { count: pill.hidden })}
+		</span>
+	);
+}
+
+function pillLabel(t: Translator, pill: DescendantPill, kind: Resource["kind"]): string {
+	return pill.worst
+		? t("resources.tree.hiddenWorst", {
+				count: pill.hidden,
+				state: stateLabel(t, pill.worst, kind),
+			})
+		: t("resources.tree.hidden", { count: pill.hidden });
 }
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
@@ -401,6 +443,10 @@ export function ResourceRow({
 	stopAllPending = false,
 	selected = false,
 	role = "listitem",
+	tree,
+	twisty,
+	pill,
+	stopLabel,
 	onSelect,
 	onKeep,
 	onStop,
@@ -413,9 +459,12 @@ export function ResourceRow({
 	const name = resourceName(t, resource);
 	const activity = resourceActivity(resource);
 	const elapsed = elapsedLabel(t, resource, now);
-	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
+	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
+	const rowLabel = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
+	const label = shownPill ? `${rowLabel}, ${pillLabel(t, shownPill, resource.kind)}` : rowLabel;
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
-	const option = role === "option";
+	const option = role === "treeitem";
+	const nested = option && twisty !== undefined;
 	const ports = option ? livePorts(resource) : [];
 	const titled = option && !wrapTrigger;
 	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
@@ -450,13 +499,17 @@ export function ResourceRow({
 			</span>
 			<span
 				className={cn(
-					"min-w-0 truncate text-text-muted tr-text-metadata",
-					resource.kind === "command" && "tr-code-text-small",
+					"flex min-w-0 items-center gap-4 text-text-muted tr-text-metadata",
 					cardError && "text-feedback-error",
 				)}
-				title={titled ? activity : undefined}
 			>
-				{cardError ?? activity}
+				<span
+					className={cn("min-w-0 truncate", resource.kind === "command" && "tr-code-text-small")}
+					title={titled ? activity : undefined}
+				>
+					{cardError ?? activity}
+				</span>
+				{shownPill ? <PillBadge pill={shownPill} /> : null}
 			</span>
 			<span
 				className={cn(
@@ -481,11 +534,15 @@ export function ResourceRow({
 			data-hint-reveal="inline-flex"
 			className={cn(
 				"row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex",
-				option ? "col-start-5" : "col-start-4",
+				nested ? "col-start-6" : option ? "col-start-5" : "col-start-4",
 			)}
 		>
 			<RowActionButton
-				label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
+				label={
+					action?.pending
+						? t("resources.action.stopping")
+						: (stopLabel ?? t("resources.action.stop"))
+				}
 				testId="resource-stop"
 				disabled={stopDisabled}
 				danger
@@ -509,6 +566,7 @@ export function ResourceRow({
 				role="none"
 				{...dataAttributes}
 				data-focus-row={id}
+				data-level={tree?.level ?? 1}
 				data-selected={selected || undefined}
 				className={cn(
 					LIST_ROW,
@@ -516,18 +574,23 @@ export function ResourceRow({
 					selected && "bg-control-bg-selected",
 				)}
 			>
+				{twisty}
 				{wrap(
 					<div
-						role="option"
+						role="treeitem"
 						data-focus-row-primary
 						aria-selected={selected}
 						aria-label={label}
+						aria-level={tree?.level ?? 1}
+						aria-posinset={tree?.posinset}
+						aria-setsize={tree?.setsize}
+						aria-expanded={tree?.expanded}
 						tabIndex={0}
 						onClick={onSelect}
 						onDoubleClick={onKeep}
 						onKeyDown={onKeyDown}
 						className={cn(
-							LIST_ROW,
+							nested ? "col-[2/-1] grid grid-cols-subgrid" : LIST_ROW,
 							"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
 						)}
 					>
@@ -542,7 +605,12 @@ export function ResourceRow({
 						) : null}
 					</div>,
 				)}
-				{ports.length > 0 ? <PortChip ports={ports} className="col-start-4 row-start-1" /> : null}
+				{ports.length > 0 ? (
+					<PortChip
+						ports={ports}
+						className={cn(nested ? "col-start-5" : "col-start-4", "row-start-1")}
+					/>
+				) : null}
 				{actions}
 			</div>
 		);

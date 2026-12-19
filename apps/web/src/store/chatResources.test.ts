@@ -7,6 +7,7 @@ import {
 import {
 	selectChatResourceAuthority,
 	selectChatResourceGroups,
+	selectChatResourceOldest,
 	selectChatResourceProjection,
 	selectChatResourcesStaleness,
 	useAppStore,
@@ -161,6 +162,96 @@ test("paged history continues the chain it was asked from, rides along new windo
 	state().invalidateChatResources(scope);
 	state().installChatResources(read(), windowed(done("x1", 30), done("x2", 29), done("x3", 28)));
 	expect(ids()).toEqual(["x1", "x2", "x3"]);
+});
+
+test("subagent history pages by delegation run, each with its subtree and commands, and child commands stay out of the chat's own", () => {
+	const node = (
+		childSessionId: string,
+		at: number,
+		patch: Partial<SessionResources["subagents"][number]> = {},
+	): SessionResources["subagents"][number] => ({
+		childSessionId,
+		parentSessionId: scope.sessionId,
+		task: childSessionId,
+		createdAt: new Date(at - 1).toISOString(),
+		...(patch.status === "running" ? {} : { finishedAt: at }),
+		status: "completed",
+		...patch,
+	});
+	const owned = (
+		id: string,
+		owner: string | undefined,
+		status: BackgroundCommandSummary["status"],
+	) => ({
+		...command(status),
+		id,
+		...(owner ? { ownerSessionId: owner } : {}),
+		...(status === "completed" ? { exitCode: 0, finishedAt: 50 } : {}),
+	});
+	const history = {
+		commands: { done: 1, failed: 0, stopped: 0, interrupted: 0 },
+		subagents: { done: 9, failed: 0, stopped: 0, interrupted: 0 },
+	};
+	const windowed = (...runs: SessionResources["subagents"]): SessionResources => ({
+		...scope,
+		commands: [
+			owned("own-live", undefined, "running"),
+			owned("own-done", undefined, "completed"),
+			owned("watch", "worker", "running"),
+		],
+		subagents: [
+			node("worker", 0, { status: "running" }),
+			node("early-scout", 10, { spawnedBy: "worker", depth: 2 }),
+			...runs,
+		],
+		history,
+	});
+	const groups = () => selectChatResourceGroups(projection()?.snapshot, true, projection()?.older);
+	const connection = () => ({ ...scope, connectionGeneration: state().connectionGeneration });
+	const finishedIds = () => groups().finishedSubagents.map((child) => child.childSessionId);
+
+	state().invalidateChatResources(scope);
+	state().installChatResources(
+		read(),
+		windowed(node("r1", 100), node("r1-scout", 150, { spawnedBy: "r1", depth: 2 }), node("r2", 90)),
+	);
+	expect(groups().commands.map((item) => item.id)).toEqual(["own-live"]);
+	expect(groups().childCommands.map((item) => item.id)).toEqual(["watch"]);
+	expect(groups().finishedCommands.map((item) => item.id)).toEqual(["own-done"]);
+	expect(groups().subagents.map((child) => child.childSessionId)).toEqual(["worker"]);
+	expect(groups().activeCount).toBe(2);
+	expect(finishedIds()).toEqual(["r1-scout", "r1", "r2", "early-scout"]);
+	expect(groups().remaining).toEqual({ command: 0, subagent: 5 });
+	expect(selectChatResourceOldest(state(), scope, "subagent")?.summary).toMatchObject({
+		childSessionId: "r2",
+	});
+
+	const page = [
+		{ kind: "subagent" as const, summary: node("r3", 80) },
+		{ kind: "subagent" as const, summary: node("r3-scout", 85, { spawnedBy: "r3", depth: 2 }) },
+		{ kind: "command" as const, summary: owned("r3-watch", "r3-scout", "completed") },
+	];
+	state().appendChatResourceHistory(connection(), "subagent", "r1", page);
+	expect(finishedIds()).not.toContain("r3");
+	state().appendChatResourceHistory(connection(), "subagent", "r2", page);
+	expect(finishedIds()).toEqual(["r1-scout", "r1", "r2", "r3-scout", "r3", "early-scout"]);
+	expect(groups().childCommands.map((item) => item.id)).toEqual(["watch", "r3-watch"]);
+	expect(groups().finishedCommands.map((item) => item.id)).toEqual(["own-done"]);
+	expect(selectChatResourceOldest(state(), scope, "subagent")?.summary).toMatchObject({
+		childSessionId: "r3",
+	});
+
+	state().invalidateChatResources(scope);
+	state().installChatResources(
+		read(),
+		windowed(
+			node("r0", 110),
+			node("r1", 100),
+			node("r1-scout", 150, { spawnedBy: "r1", depth: 2 }),
+		),
+	);
+	expect(finishedIds()).toEqual(["r1-scout", "r0", "r1", "r2", "r3-scout", "r3", "early-scout"]);
+	expect(groups().childCommands.map((item) => item.id)).toEqual(["watch", "r3-watch"]);
 });
 
 test("atomic invalidation and installation preserve stale snapshots and reject old revisions", () => {

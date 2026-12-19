@@ -6,6 +6,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_MAX_CONCURRENT,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
+	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	type SubagentAccess,
 	type SubagentOverride,
@@ -31,7 +32,14 @@ type WorkspaceAccessChoice = "global" | SubagentAccess;
 
 export const ACCESS_LABEL: Record<SubagentAccess, MessageKey> = {
 	"read-only": "settings.subagents.accessReadOnly",
+	verify: "settings.subagents.accessVerify",
 	edit: "settings.subagents.accessEdit",
+};
+
+const ACCESS_DESCRIPTION: Record<SubagentAccess, MessageKey> = {
+	"read-only": "settings.subagents.accessReadOnlyDescription",
+	verify: "settings.subagents.accessVerifyDescription",
+	edit: "settings.subagents.accessEditDescription",
 };
 
 export function SubagentSettings({
@@ -51,6 +59,8 @@ export function SubagentSettings({
 	onWorkspaceAccessChange,
 	limitRows,
 	workspaceLimitRows,
+	models,
+	project,
 	roster,
 }: {
 	protocolVersion: number | null;
@@ -71,6 +81,10 @@ export function SubagentSettings({
 	limitRows?: ReactNode;
 	/** v150 rows closing the workspace group: its overrides of depth, background commands and budgets. */
 	workspaceLimitRows?: ReactNode;
+	/** v151 group after Global: the strongest, fast and advisor models. */
+	models?: ReactNode;
+	/** v151 group after the workspace one: the active project's checks. */
+	project?: ReactNode;
 	roster?: ReactNode;
 }) {
 	const t = useT();
@@ -80,12 +94,12 @@ export function SubagentSettings({
 	const limitSupported = protocolVersion >= SUBAGENT_CONCURRENCY_PROTOCOL_VERSION;
 	const accessSupported = protocolVersion >= SUBAGENT_CAPABILITIES_PROTOCOL_VERSION;
 	const nestingSupported = protocolVersion >= SUBAGENT_NESTING_PROTOCOL_VERSION;
+	const presetsSupported = protocolVersion >= SUBAGENT_PRESETS_PROTOCOL_VERSION;
 	const rawAccessOverride = workspace?.subagentCeilingOverride?.access;
 	const accessOverride = isSubagentAccess(rawAccessOverride) ? rawAccessOverride : undefined;
-	const accessOptions = [
-		{ id: "read-only", label: t(ACCESS_LABEL["read-only"]) },
-		{ id: "edit", label: t(ACCESS_LABEL.edit) },
-	] as const;
+	const accessOptions = (
+		presetsSupported ? (["read-only", "verify", "edit"] as const) : (["read-only", "edit"] as const)
+	).map((id) => ({ id, label: t(ACCESS_LABEL[id]) }));
 	const enabledOverride = workspace?.subagentsOverride;
 	const workspaceEnabled = enabledOverride === undefined ? globalEnabled : enabledOverride === "on";
 	const rawLimitOverride = workspace?.subagentMaxConcurrentOverride;
@@ -140,11 +154,7 @@ export function SubagentSettings({
 				{accessSupported ? (
 					<SettingsRow
 						{...settingProps(t, SETTING.subagentsAccess)}
-						description={t(
-							globalAccess === "edit"
-								? "settings.subagents.accessEditDescription"
-								: "settings.subagents.accessReadOnlyDescription",
-						)}
+						description={t(ACCESS_DESCRIPTION[globalAccess])}
 						control={
 							<SettingsChoice<SubagentAccess>
 								label={t("settings.subagents.globalAccessLabel")}
@@ -171,6 +181,7 @@ export function SubagentSettings({
 					</p>
 				)}
 			</SettingsGroup>
+			{presetsSupported ? models : null}
 			{workspace ? (
 				<SettingsGroup
 					testId="subagents-workspace-heading"
@@ -298,6 +309,7 @@ export function SubagentSettings({
 					{nestingSupported ? workspaceLimitRows : null}
 				</SettingsGroup>
 			) : null}
+			{presetsSupported ? project : null}
 			{protocolVersion >= SUBAGENT_CATALOG_PROTOCOL_VERSION ? roster : null}
 		</SettingsPage>
 	);
