@@ -63,7 +63,10 @@ function planCompleteNudge(plan: TodoPlan): string | undefined {
 }
 
 export function registerTodoUpdate(pi: ExtensionAPI): void {
-	pi.registerTool<typeof parameters, { todo: Todo; paused: Todo[] } | { error: string }>({
+	pi.registerTool<
+		typeof parameters,
+		{ todo: Todo; paused: Todo[]; startedId?: string } | { error: string }
+	>({
 		name: "todo_update",
 		executionMode: "sequential",
 		label: "Todo Update",
@@ -95,7 +98,11 @@ export function registerTodoUpdate(pi: ExtensionAPI): void {
 				next ? undefined : consistencyNudge(plan),
 				params.status === "done" ? planCompleteNudge(plan) : undefined,
 			);
-			return textResult(text, { todo, paused });
+			return textResult(text, {
+				todo,
+				paused,
+				...(params.status === "in_progress" && { startedId: todo.id }),
+			});
 		},
 	});
 }

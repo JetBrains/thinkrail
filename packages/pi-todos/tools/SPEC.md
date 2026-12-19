@@ -21,6 +21,8 @@ schema and the model move together (pinned by `tools.test.ts`).
 
 `todo_update` requests pi’s sequential execution mode: its tool-end event must enqueue the host’s
 artifact reconcile before a later `request_review` in the same response reads completion state.
+Only an explicit `status: in_progress` returns `details.startedId` (the updated item's id), so the
+host can distinguish a tool start from edits that leave an already active step in progress.
 
 **This layer is where the agent-facing constraints live** (core stays permissive — both the user lane
 and the host wire use loose items, and the agent can author loose too):

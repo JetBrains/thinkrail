@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { GitFileChange, PiEvent } from "@thinkrail/contracts";
 import { WORKSPACE_INTERNAL_DIR } from "@thinkrail/shared/paths";
-import { type TodoArtifact, type TodoPlan, TodoStore } from "pi-todos/core";
+import { type Todo, type TodoArtifact, type TodoPlan, TodoStore } from "pi-todos/core";
 import {
 	gitCommitPaths,
 	gitHeadSha,
@@ -14,9 +15,13 @@ import {
 	type Baseline,
 	markOtherSessionWindowsShared,
 	markSessionWindowsSharedOnRecovery,
+	observeWindow,
 	otherSessionWindows,
-	readBaselines,
-	writeBaselines,
+	readWindows,
+	rememberWindow,
+	type Seal,
+	type Windows,
+	writeWindows,
 } from "./baselines";
 import { finishReviewWindow, observeReviewStatuses } from "./reviews";
 
@@ -79,21 +84,34 @@ function captureNewWorkWindow(
 	root: string,
 	sessionId: string,
 	items: TodoPlan["todos"],
-	baselines: Record<string, Baseline>,
+	windows: Windows,
+	event?: PiEvent,
 ): void {
 	const active = items.find((item) => item.status === "in_progress");
-	if (!active || baselines[active.id]) return;
+	if (!active || windows[active.id]?.base) return;
+	if (
+		windows[active.id]?.wire &&
+		event &&
+		(event.type !== "tool_execution_end" ||
+			event.toolName !== "todo_update" ||
+			event.isError ||
+			event.result?.details?.startedId !== active.id)
+	)
+		return;
 	const shared = markOtherSessionWindowsShared(root, sessionId);
 	// A later targeted reconciliation might close the new window before the older ones.
-	const older = Object.values(baselines);
+	const older = Object.values(windows).flatMap((w) => w.base ?? []);
 	for (const baseline of older) baseline.shared = true;
 	try {
-		baselines[active.id] = {
+		const base = {
+			windowId: randomUUID(),
 			paths: gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
 			head: gitHeadSha(workspaceId),
 			...(shared && { shared }),
 		};
-		writeBaselines(root, sessionId, baselines);
+		const seal = windows[active.id]?.seal;
+		windows[active.id] = seal ? { base, seal } : { base };
+		writeWindows(root, sessionId, windows);
 	} catch (err) {
 		if (older.length) markSessionWindowsSharedOnRecovery(root, sessionId);
 		throw err;
@@ -103,15 +121,19 @@ function captureNewWorkWindow(
 export function maybeAttachChangeArtifacts(
 	workspaceId: string,
 	sessionId: string,
+	event?: PiEvent,
 ): Promise<string[]> {
 	let windowless: string[] = [];
 	try {
 		const root = getWorkspace(workspaceId).worktreePath;
 		const items = flatten(new TodoStore(root, sessionId).read());
+		for (const item of items) {
+			observeWindow(root, sessionId, item.id, item.status);
+		}
 		// Classify before consuming a done edge: a queued pass can close the window before ours.
-		let windows: Record<string, Baseline>;
+		let windows: Windows;
 		try {
-			windows = readBaselines(root, sessionId);
+			windows = readWindows(root, sessionId);
 		} catch (err) {
 			// An uncaptured step may finish before older windows in this same queue close.
 			if (items.some((item) => item.status === "in_progress")) {
@@ -125,9 +147,13 @@ export function maybeAttachChangeArtifacts(
 			);
 			throw err;
 		}
-		const targets = observeReviewStatuses(root, sessionId, items);
-		windowless = targets.filter((id) => !windows[id]);
-		captureNewWorkWindow(workspaceId, root, sessionId, items, windows);
+		const targets = observeReviewStatuses(
+			root,
+			sessionId,
+			items.filter((item) => item.status !== "done" || !windows[item.id]?.seal),
+		);
+		windowless = targets.filter((id) => !windows[id]?.base);
+		captureNewWorkWindow(workspaceId, root, sessionId, items, windows, event);
 	} catch {
 		log.warn(`todo work-window capture skipped (${workspaceId}/${sessionId})`);
 	}
@@ -175,10 +201,6 @@ export async function runReconcile(
 	return completed;
 }
 
-function hasChangeSet(artifacts: TodoArtifact[] | undefined): boolean {
-	return artifacts?.some((a) => a.kind === "change" || a.kind === "commit") ?? false;
-}
-
 export function unattributedChanges(
 	changes: GitFileChange[],
 	plan: TodoPlan,
@@ -204,6 +226,24 @@ export function unattributedChanges(
 
 export type WindowCommits = (head: string | null) => Promise<{ sha: string; subject: string }[]>;
 
+function mergeSealed(todo: Todo, seal: Seal, owned: Set<string>): TodoArtifact[] | undefined {
+	const existing = todo.artifacts ?? [];
+	const artifacts = existing.filter(
+		(a) => a.kind !== "change" || !a.path || !seal.removed.includes(a.path),
+	);
+	const kept = artifacts.length;
+	for (const { sha, label } of seal.commits) {
+		if (owned.has(sha)) continue;
+		artifacts.push({ kind: "commit", sha, label });
+		owned.add(sha);
+	}
+	const live = new Set(artifacts.filter((a) => a.kind === "change").map((a) => a.path));
+	for (const path of seal.paths) {
+		if (!live.has(path)) artifacts.push({ kind: "change", path });
+	}
+	return kept === existing.length && kept === artifacts.length ? undefined : artifacts;
+}
+
 export async function reconcileChangeArtifacts(
 	store: TodoStore,
 	root: string,
@@ -219,27 +259,15 @@ export async function reconcileChangeArtifacts(
 	const plan = store.read();
 	let planFingerprint = JSON.stringify(plan);
 	const planUnchanged = (): boolean => JSON.stringify(store.read()) === planFingerprint;
-	const acceptPlanWrite = (): void => {
-		planFingerprint = JSON.stringify(store.read());
-	};
-	const baselines = readBaselines(root, sessionId);
-	let persistedBaselineFingerprint = JSON.stringify(baselines);
-	const baselinesUnchanged = (): boolean =>
-		JSON.stringify(readBaselines(root, sessionId)) === persistedBaselineFingerprint;
-	let baselinesDirty = false;
-	const flushBaselines = (): boolean => {
-		if (!baselinesDirty) return true;
-		if (!planUnchanged()) return false;
-		if (!baselinesUnchanged()) return false;
-		writeBaselines(root, sessionId, baselines);
-		persistedBaselineFingerprint = JSON.stringify(baselines);
-		baselinesDirty = false;
+	const windows = readWindows(root, sessionId);
+	let persisted = JSON.stringify(windows);
+	const unchanged = (): boolean =>
+		planUnchanged() && JSON.stringify(readWindows(root, sessionId)) === persisted;
+	const flushWindows = (): boolean => {
+		if (!unchanged()) return false;
+		writeWindows(root, sessionId, windows);
+		persisted = JSON.stringify(windows);
 		return true;
-	};
-	const dropBaseline = (id: string): void => {
-		if (baselines[id] === undefined) return;
-		delete baselines[id];
-		baselinesDirty = true;
 	};
 	let changed: string[] | null = null;
 	const currentChanged = async (): Promise<string[]> =>
@@ -252,83 +280,110 @@ export async function reconcileChangeArtifacts(
 		),
 	);
 	const liveIds = new Set(items.map((t) => t.id));
-	for (const id of Object.keys(baselines)) {
-		if (!liveIds.has(id)) dropBaseline(id);
+	const orphans = Object.entries(windows).filter(([id]) => !liveIds.has(id));
+	if (orphans.length) {
+		for (const [id] of orphans) delete windows[id];
+		try {
+			if (!flushWindows()) return;
+		} catch (err) {
+			for (const [id, remove] of orphans) rememberWindow(root, sessionId, id, { remove });
+			throw err;
+		}
 	}
-	if (!flushBaselines()) return;
-	// A done window can outlive its status until the queue drains. Keep conflicts for the
-	// whole pass, including an active step whose capture failed or was skipped on the wire.
+	const closeSeal = (todo: Todo, seal: Seal): boolean => {
+		const window = windows[todo.id];
+		if (!window || !unchanged()) return false;
+		const artifacts = mergeSealed(todo, seal, owned);
+		if (artifacts) {
+			if (!store.update(todo.id, { artifacts })) return false;
+			todo.artifacts = artifacts;
+			planFingerprint = JSON.stringify(store.read());
+		}
+		delete window.seal;
+		if (!window.base && !window.wire) delete windows[todo.id];
+		if (!flushWindows()) return false;
+		if (todo.status !== "done" || window.base) return true;
+		if (seal.interrupted) {
+			// Only a new windowless edge can complete after a pause, never the retired seal.
+			if (observeReviewStatuses(root, sessionId, [todo]).length) onCompletion?.(todo.id);
+			return true;
+		}
+		onCompletion?.(todo.id);
+		try {
+			finishReviewWindow(root, sessionId, todo);
+		} catch (err) {
+			log.warn(`todo review maintenance skipped (${sessionId}/${todo.id})`, err);
+		}
+		return true;
+	};
+	// An uncaptured active step also blocks exclusivity for the whole pass.
 	const soleWindow =
-		Object.keys(baselines).length === 1 && !items.some((item) => item.status === "in_progress");
+		Object.values(windows).filter((w) => w.base || w.wire).length === 1 &&
+		!items.some((item) => item.status === "in_progress");
 	for (const todo of items) {
-		if (onlyId !== undefined && todo.id !== onlyId) continue;
+		const { id } = todo;
+		if (onlyId !== undefined && id !== onlyId) continue;
+		const prior = windows[id]?.seal;
+		if (prior && !closeSeal(todo, prior)) return;
+		const base = windows[id]?.base;
 		if (todo.status === "in_progress") {
-			if (!baselines[todo.id] && openMissingWorkWindow) {
+			if (!base && !windows[id]?.wire && openMissingWorkWindow) {
 				const paths = await currentChanged();
-				if (!planUnchanged() || !baselinesUnchanged()) return;
+				if (!unchanged()) return;
 				const shared = markOtherSessionWindowsShared(root, sessionId);
-				baselines[todo.id] = { paths, head: getHead(), ...(shared && { shared }) };
-				baselinesDirty = true;
+				windows[id] = {
+					base: { windowId: randomUUID(), paths, head: getHead(), ...(shared && { shared }) },
+				};
+				if (!flushWindows()) return;
 			}
-			if (!flushBaselines()) return;
 			continue;
 		}
-		if (todo.status !== "done") {
-			dropBaseline(todo.id);
-			if (!flushBaselines()) return;
+		if (!base || todo.status !== "done") {
+			if (windows[id]) {
+				delete windows[id];
+				if (!flushWindows()) return;
+			}
 			continue;
 		}
-		const base: Baseline | undefined = baselines[todo.id];
-		dropBaseline(todo.id);
-		const existing = todo.artifacts ?? [];
-		if (hasChangeSet(existing) && base === undefined) continue;
 		const now = await currentChanged();
-		if (!planUnchanged() || !baselinesUnchanged()) return;
-		const deltaPaths = base ? now.filter((path) => !base.paths.includes(path)) : [];
-		const exclusive = soleWindow && base && !base.shared && !otherSessionWindows(root, sessionId);
-		const commits: TodoArtifact[] = [];
-		if (windowCommits && base?.head && exclusive) {
+		if (!unchanged()) return;
+		const deltaPaths = now.filter((path) => !base.paths.includes(path));
+		const exclusive = soleWindow && !base.shared && !otherSessionWindows(root, sessionId);
+		const commits: Seal["commits"] = [];
+		if (windowCommits && base.head && exclusive) {
 			const ranged = await windowCommits(base.head);
-			if (!planUnchanged() || !baselinesUnchanged()) return;
+			if (!unchanged()) return;
 			for (const c of ranged) {
-				if (owned.has(c.sha)) continue;
-				owned.add(c.sha);
-				commits.push({ kind: "commit", sha: c.sha, label: c.subject || todo.title });
+				if (!owned.has(c.sha)) commits.push({ sha: c.sha, label: c.subject || todo.title });
 			}
 		}
 		const committed =
-			commit && deltaPaths.length > 0 && base?.paths.every((p) => !now.includes(p)) && exclusive
+			commit && deltaPaths.length > 0 && base.paths.every((p) => !now.includes(p)) && exclusive
 				? commit({
 						subject: (todo.commitSubject ?? todo.title).split(/[\r\n]/u, 1)[0] ?? "",
 						paths: deltaPaths,
 					})
 				: null;
 		if (committed) {
-			owned.add(committed.sha);
 			changed = null;
-			commits.push({ kind: "commit", sha: committed.sha, label: todo.title });
+			commits.push({ sha: committed.sha, label: todo.title });
 		}
-		const changes = committed
-			? []
-			: deltaPaths.map((path): TodoArtifact => ({ kind: "change", path }));
-		if (commits.length || changes.length) {
-			const preserved = existing.filter(
-				(a) =>
-					a.kind !== "change" || (a.path && base?.paths.includes(a.path) && now.includes(a.path)),
-			);
-			todo.artifacts = [...preserved, ...commits, ...changes];
-			store.update(todo.id, { artifacts: todo.artifacts });
-			acceptPlanWrite();
+		const paths = committed ? [] : deltaPaths;
+		const live = new Set(committed ? [] : now);
+		const removed =
+			commits.length || paths.length
+				? (todo.artifacts ?? []).flatMap((a) =>
+						a.kind === "change" && a.path && !live.has(a.path) ? [a.path] : [],
+					)
+				: [];
+		const seal = { commits, paths, removed };
+		windows[id] = { seal };
+		let saved = false;
+		try {
+			saved = flushWindows();
+		} finally {
+			if (!saved) rememberWindow(root, sessionId, id, { checkpoint: { original: base, seal } });
 		}
-		if (!flushBaselines()) return;
-		if (base) {
-			// Closure is durable now. No later pass will report this window, even if review upkeep fails.
-			onCompletion?.(todo.id);
-			try {
-				finishReviewWindow(root, sessionId, todo);
-			} catch (err) {
-				log.warn(`todo review maintenance skipped (${sessionId}/${todo.id})`, err);
-			}
-		}
+		if (!saved || !closeSeal(todo, seal)) return;
 	}
 }

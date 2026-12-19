@@ -13,6 +13,7 @@ import {
 	type Todo as StoredItem,
 	type TodoPlan as StoredPlan,
 	TodoStore,
+	type TodoUpdateResult,
 } from "pi-todos/core";
 import { suggestPlanSummary } from "../assist";
 import { gitStatus, listCommits, readCommitSubject, resolveListedCommit } from "../git";
@@ -24,10 +25,13 @@ import {
 	unattributedChanges,
 } from "./artifacts";
 import {
-	dropItemBaseline,
+	discardWindows,
+	markOtherSessionWindowsShared,
+	markSessionWindowsShared,
+	observeWindow,
 	readBaselines,
+	readWindows,
 	removeSessionBaselines,
-	writeBaselines,
 } from "./baselines";
 import { liveFingerprint, snapshotFingerprint } from "./liveFingerprint";
 import {
@@ -330,27 +334,46 @@ export async function updateTodo(
 		if (params.note !== undefined) patch.note = params.note;
 		const root = getWorkspace(workspaceId).worktreePath;
 		const store = new TodoStore(root, sessionId);
-		const baselines = params.status === undefined ? undefined : readBaselines(root, sessionId);
-		const result = store.update(params.id, patch, ({ todo, paused }) => {
-			if (!baselines) return;
-			// Fail closed: a retry after a persisted demotion would no longer see the paused item.
-			const interrupted = [todo, ...paused].filter(
-				(item) => item.status === "pending" && baselines[item.id],
-			);
-			if (!interrupted.length) return;
-			for (const item of interrupted) delete baselines[item.id];
-			writeBaselines(root, sessionId, baselines);
-		});
+		const windows = params.status === undefined ? undefined : readWindows(root, sessionId);
+		let restore: (() => void) | undefined;
+		let result: TodoUpdateResult | undefined;
+		try {
+			result = store.update(params.id, patch, ({ todo, paused }) => {
+				if (!windows) return;
+				const interrupted = [todo, ...paused].filter(
+					(item) => item.status === "pending" || (item.status === "done" && windows[item.id]?.wire),
+				);
+				restore = discardWindows(
+					root,
+					sessionId,
+					windows,
+					interrupted.map((item) => item.id),
+				);
+			});
+		} catch (err) {
+			restore?.();
+			throw err;
+		}
 		if (!result) throw new Error(`No TODO with id "${params.id}".`);
-		if (!baselines) return { todo: result.todo, completed: [] };
-		const changed = [result.todo, ...result.paused];
-		const completed = observeReviewStatuses(
-			root,
-			sessionId,
-			changed,
-			baselines[params.id] ? params.id : undefined,
-		);
-		if (completed.length && baselines[params.id]) {
+		if (!windows) return { todo: result.todo, completed: [] };
+		const window = windows[params.id];
+		if (params.status === "in_progress") {
+			observeWindow(root, sessionId, params.id, params.status, true);
+			markSessionWindowsShared(root, sessionId, params.id);
+			markOtherSessionWindowsShared(root, sessionId);
+		}
+		const closing = params.status === "done" && !!window?.base;
+		const retrySeal = !closing && !!window?.seal;
+		const completed =
+			params.status === "done" && retrySeal
+				? []
+				: observeReviewStatuses(
+						root,
+						sessionId,
+						[result.todo, ...result.paused],
+						closing ? params.id : undefined,
+					);
+		if (retrySeal || (closing && completed.length)) {
 			const closed = await runReconcile(workspaceId, sessionId, params.id);
 			return { todo: store.get(params.id) ?? result.todo, completed: closed };
 		}
@@ -397,7 +420,7 @@ function reviewableItem(params: { workspaceId: string; sessionId: string; id: st
 		store.get(params.id) ?? adoptedStoredItem(params.workspaceId, params.id, store.read());
 	if (!item) throw new Error(`No TODO with id "${params.id}".`);
 	if (!isReviewable(item)) throw new Error(`TODO "${params.id}" has no change set to review.`);
-	if (item.status === "done" && readBaselines(root, params.sessionId)[item.id])
+	if (item.status === "done" && readWindows(root, params.sessionId)[item.id])
 		throw new DeferredReplacementError(
 			"Wait for the step’s changes to finish reconciling before review.",
 		);
@@ -433,8 +456,14 @@ export function removeTodo(
 				`TODO "${params.id}" is currently under review \u2014 cancel or wait for the review to finish before removing it.`,
 			);
 		}
-		store.remove(params.id);
-		dropItemBaseline(root, params.sessionId, params.id);
+		const windows = readWindows(root, params.sessionId);
+		const restore = discardWindows(root, params.sessionId, windows, [params.id], "remove");
+		try {
+			if (!store.remove(params.id)) throw new Error(`Could not remove TODO "${params.id}".`);
+		} catch (err) {
+			restore?.();
+			throw err;
+		}
 		removeItemReview(root, params.sessionId, params.id);
 		return { ok: true } as const;
 	});
@@ -511,7 +540,7 @@ export function listStoredReviewStates(
 		? items.filter((item) => item.status !== "done").map((item) => item.id)
 		: [];
 	const { records, meta } = readReviewState(root, sessionId, paused);
-	const windows = readBaselines(root, sessionId);
+	const windows = readWindows(root, sessionId);
 	return items.map((item) => ({
 		id: item.id,
 		title: item.title,

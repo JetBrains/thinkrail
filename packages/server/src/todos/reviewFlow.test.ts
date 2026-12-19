@@ -2,15 +2,15 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { TodoStore } from "pi-todos/core";
+import { dirname, join } from "node:path";
+import { type TodoArtifact, TodoStore } from "pi-todos/core";
 import { gitCommitPaths, gitHeadSha } from "../git";
 import {
 	enqueueTodoMutation,
 	maybeAttachChangeArtifacts,
 	reconcileChangeArtifacts,
 } from "./artifacts";
-import { readBaselines } from "./baselines";
+import { otherSessionWindows, readBaselines, readWindows } from "./baselines";
 import {
 	clearAllPendingReviews,
 	dropReviewRecord,
@@ -28,6 +28,7 @@ import {
 	listTodos,
 	pendingReviewCurrent,
 	recordAgentChangesRequested,
+	removeSessionTodoWindows,
 	removeTodo,
 	renderFixPackage,
 	requestTodoFix,
@@ -353,6 +354,49 @@ test("removeTodo drops a pending/in_progress item plus its baseline + review rec
 	expect(plan.todos.find((t) => t.id === active.id)).toBeUndefined();
 	expect(readAutoCycles(repo, SESSION, active.id)).toBeUndefined();
 });
+
+test.each(["discard", "plan", "plan and restore"])(
+	"removeTodo keeps a wire owner retryable after failed %s",
+	async (failure) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id } = store.add({ title: "wire" });
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		await updateTodo({ ...ref, status: "in_progress" });
+		setAutoCycles(repo, SESSION, id, 1);
+		const remove = fs.rmSync;
+		const rename = fs.renameSync;
+		const spy =
+			failure === "discard"
+				? spyOn(fs, "rmSync").mockImplementation((path, options) => {
+						if (String(path).endsWith(".baselines.json")) throw new Error("discard failed");
+						remove(path, options);
+					})
+				: spyOn(fs, "renameSync").mockImplementation((from, to) => {
+						if (to === store.file) {
+							expect(otherSessionWindows(repo, "sibling")).toBe(false);
+							throw new Error("plan failed");
+						}
+						if (failure === "plan and restore" && String(to).endsWith(".baselines.json"))
+							throw new Error("restore failed");
+						rename(from, to);
+					});
+		try {
+			await expect(removeTodo(ref)).rejects.toThrow(
+				failure === "discard" ? "discard failed" : "plan failed",
+			);
+			expect(store.get(id)?.status).toBe("in_progress");
+			expect(otherSessionWindows(repo, "sibling")).toBe(true);
+			expect(readAutoCycles(repo, SESSION, id)).toBe(1);
+		} finally {
+			spy.mockRestore();
+		}
+		expect(readWindows(repo, SESSION)).toEqual({ [id]: { wire: true } });
+		await removeTodo(ref);
+		expect(store.get(id)).toBeUndefined();
+		expect(otherSessionWindows(repo, "sibling")).toBe(false);
+		expect(readAutoCycles(repo, SESSION, id)).toBeUndefined();
+	},
+);
 
 test("removeTodo refuses a done item \u2014 completed steps are the plan's history", async () => {
 	const store = new TodoStore(repo, SESSION);
@@ -815,6 +859,457 @@ test("an unreadable sibling stays shared even if it recovers only after the newe
 	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([first.id]);
 	expect(gitHeadSha("w1")).toBe(head);
 });
+
+test.each(["success", "read failure", "discard failure"])(
+	"a tool pause invalidates a held window before direct done (%s)",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "impl.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		const fix = { reviewId: "review", findingIds: ["rc_1"] };
+		recordAgentChangesRequested({ ...ref, autoCycles: 1, fix });
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		const gate = Promise.withResolvers<void>();
+		const blocker = enqueueTodoMutation("w1", () => gate.promise);
+		const remove = fs.rmSync;
+		const spy =
+			kind === "read failure"
+				? failBaselineReads(SESSION)
+				: spyOn(fs, "rmSync").mockImplementation((path, options) => {
+						if (kind === "discard failure" && String(path).endsWith(".baselines.json"))
+							throw new Error("cannot discard");
+						remove(path, options);
+					});
+		store.update(id, { status: "pending" });
+		const paused = maybeAttachChangeArtifacts("w1", SESSION);
+		let done: Promise<string[]>;
+		try {
+			if (kind !== "read failure") expect(readBaselines(repo, SESSION)).toEqual({});
+			if (kind === "read failure") spy.mockRestore();
+			writeFileSync(join(repo, "unrelated.ts"), "not a fix");
+			store.update(id, { status: "done" });
+			done = maybeAttachChangeArtifacts("w1", SESSION);
+		} finally {
+			if (kind !== "read failure") spy.mockRestore();
+			gate.resolve();
+		}
+		await blocker;
+		expect(await paused).toEqual([]);
+		expect(await done).toEqual([id]);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+		expect(readBaselines(repo, SESSION)).toEqual({});
+		expect(readReviewRecords(repo, SESSION)[id]?.fix).toEqual(fix);
+		expect(gitHeadSha("w1")).toBe(sha);
+		expect(store.get(id)?.artifacts).toEqual([{ kind: "commit", sha, label: "step" }]);
+	},
+);
+
+test.each(["same session", "other session", "shared write failure"])(
+	"a wire-only step permanently overlaps an ordinary done window (%s)",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const sessionId = kind === "other session" ? "sibling" : SESSION;
+		const { id } = store.add({ title: "tool" });
+		const second = new TodoStore(repo, sessionId).add({ title: "wire" });
+		const head = gitHeadSha("w1");
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		await updateTodo({ workspaceId: "w1", sessionId: SESSION, id, status: "done" });
+		const ref = { workspaceId: "w1", sessionId, id: second.id };
+		const rename = fs.renameSync;
+		const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+			if (kind === "shared write failure" && String(to).endsWith(".baselines.json"))
+				throw new Error("cannot mark shared");
+			rename(from, to);
+		});
+		await updateTodo({ ...ref, status: "in_progress" }).finally(() => spy.mockRestore());
+		expect(readBaselines(repo, sessionId)[second.id]).toBeUndefined();
+		writeFileSync(join(repo, "wire.ts"), "wire only");
+		await updateTodo({ ...ref, status: "done" });
+		expect(readBaselines(repo, SESSION)[id]?.shared).toBe(true);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+		expect(gitHeadSha("w1")).toBe(head);
+		expect(store.get(id)?.artifacts).toEqual([{ kind: "change", path: "wire.ts" }]);
+	},
+);
+
+test("only a matching tool start takes over a wire owner, from the current dirt", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "wire" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	const head = gitHeadSha("w1");
+	await updateTodo({ ...ref, status: "in_progress" });
+	const event = {
+		type: "tool_execution_end" as const,
+		toolName: "todo_update",
+		toolCallId: "call",
+		isError: false,
+		result: { details: { startedId: id } },
+	};
+	const edit = store.update(id, { note: "no status change" });
+	await maybeAttachChangeArtifacts("w1", SESSION, { ...event, result: { details: edit } });
+	await maybeAttachChangeArtifacts("w1", SESSION, { ...event, isError: true });
+	await maybeAttachChangeArtifacts("w1", SESSION, {
+		...event,
+		result: { details: { startedId: "other" } },
+	});
+	expect(readWindows(repo, SESSION)[id]).toEqual({ wire: true });
+	writeFileSync(join(repo, "before.ts"), "wire only");
+	store.update(id, { status: "in_progress" });
+	const capture = maybeAttachChangeArtifacts("w1", SESSION, event);
+	const window = readWindows(repo, SESSION)[id];
+	expect(window?.wire).toBeUndefined();
+	expect(window?.base).toMatchObject({ head, paths: ["before.ts"] });
+	writeFileSync(join(repo, "after.ts"), "tool work");
+	await capture;
+	await updateTodo({ ...ref, status: "done" });
+	await updateTodo({ ...ref, status: "done" });
+	expect(readWindows(repo, SESSION)[id]).toEqual(window);
+	expect(store.get(id)?.artifacts).toBeUndefined();
+	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+	expect(store.get(id)?.artifacts).toEqual([{ kind: "change", path: "after.ts" }]);
+	expect(gitHeadSha("w1")).toBe(head);
+});
+
+test.each(["done", "pending", "demotion", "removal", "tool finish"])(
+	"a wire-only owner overlaps a later sibling until %s",
+	async (end) => {
+		const store = new TodoStore(repo, SESSION);
+		const sibling = new TodoStore(repo, "sibling");
+		const { id } = store.add({ title: "wire" });
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		const step = sibling.add({ title: "tool" });
+		const head = gitHeadSha("w1");
+		await updateTodo({ ...ref, status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION, {
+			type: "tool_execution_end",
+			toolName: "todo_list",
+			toolCallId: "list",
+			result: {},
+			isError: false,
+		});
+		expect(readWindows(repo, SESSION)[id]).toEqual({ wire: true });
+		expect(otherSessionWindows(repo, "sibling")).toBe(true);
+		sibling.update(step.id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", "sibling");
+		expect(readBaselines(repo, "sibling")[step.id]?.shared).toBe(true);
+		writeFileSync(join(repo, "wire.ts"), "mine");
+		writeFileSync(join(repo, "tool.ts"), "theirs");
+		if (end === "removal") await removeTodo(ref);
+		else if (end === "demotion") {
+			const next = store.add({ title: "next" });
+			await updateTodo({ ...ref, id: next.id, status: "in_progress" });
+			expect(readWindows(repo, SESSION)).toEqual({ [next.id]: { wire: true } });
+			await updateTodo({ ...ref, id: next.id, status: "done" });
+		} else if (end === "tool finish") {
+			store.update(id, { status: "done" });
+			expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+		} else await updateTodo({ ...ref, status: end === "done" ? "done" : "pending" });
+		expect(otherSessionWindows(repo, "sibling")).toBe(false);
+		expect(store.get(id)?.artifacts).toBeUndefined();
+		sibling.update(step.id, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", "sibling")).toEqual([step.id]);
+		expect(gitHeadSha("w1")).toBe(head);
+	},
+);
+
+function failOwnerScan(store: TodoStore, code: string, count = Infinity) {
+	const read = fs.readdirSync;
+	const fail = (...args: Parameters<typeof read>) => {
+		if (String(args[0]) === dirname(store.file) && count-- > 0)
+			throw Object.assign(new Error("scan failed"), { code });
+		return read(...args);
+	};
+	return spyOn(fs, "readdirSync").mockImplementation(fail as typeof read);
+}
+
+test("owner scans retry EIO once and only treat ENOENT as empty", () => {
+	const store = new TodoStore(repo, SESSION);
+	for (const [code, count, blocked] of [
+		["ENOENT", 2, false],
+		["EIO", 1, false],
+		["EIO", 2, true],
+	] as const) {
+		const spy = failOwnerScan(store, code, count);
+		try {
+			expect(otherSessionWindows(repo, SESSION)).toBe(blocked);
+			expect(spy).toHaveBeenCalledTimes(code === "ENOENT" ? 1 : 2);
+		} finally {
+			spy.mockRestore();
+		}
+	}
+});
+
+test("an unknown owner stays shared through scan recovery after another chat closes", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const sibling = new TodoStore(repo, "sibling");
+	const { id } = store.add({ title: "first" });
+	const second = sibling.add({ title: "second" });
+	const head = gitHeadSha("w1");
+	store.update(id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	const spy = failOwnerScan(store, "EIO");
+	try {
+		sibling.update(second.id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", "sibling");
+		expect(readBaselines(repo, "sibling")[second.id]?.shared).toBe(true);
+		writeFileSync(join(repo, "second.ts"), "theirs");
+		sibling.update(second.id, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", "sibling")).toEqual([second.id]);
+	} finally {
+		spy.mockRestore();
+	}
+	expect(otherSessionWindows(repo, SESSION)).toBe(false);
+	expect(readBaselines(repo, SESSION)[id]?.shared).toBe(true);
+	store.update(id, { status: "done" });
+	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+	expect(gitHeadSha("w1")).toBe(head);
+	store.update(id, { status: "in_progress" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	expect(readBaselines(repo, SESSION)[id]?.shared).toBeUndefined();
+});
+
+test.each(["pause", "demotion with failed restore"])(
+	"a failed wire plan rename restores the original active window (%s)",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id } = store.add({ title: "active" });
+		const second = store.add({ title: "next" });
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		const original = readBaselines(repo, SESSION);
+		writeFileSync(join(repo, "active.ts"), "already edited");
+		const rename = fs.renameSync;
+		const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+			if (to === store.file) throw new Error("plan failed");
+			if (kind !== "pause" && String(to).endsWith(".baselines.json"))
+				throw new Error("restore failed");
+			rename(from, to);
+		});
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		try {
+			const interrupt =
+				kind === "pause"
+					? updateTodo({ ...ref, status: "pending" })
+					: updateTodo({ ...ref, id: second.id, status: "in_progress" });
+			await expect(interrupt).rejects.toThrow("plan failed");
+			expect(store.get(id)?.status).toBe("in_progress");
+			expect(readBaselines(repo, SESSION)).toEqual(original);
+		} finally {
+			spy.mockRestore();
+		}
+		expect(readBaselines(repo, SESSION)).toEqual(original);
+		store.update(id, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+		expect(gitHeadSha("w1")).not.toBe(original[id]?.head);
+		expect(store.get(id)?.artifacts).toMatchObject([{ kind: "commit", sha: gitHeadSha("w1") }]);
+	},
+);
+
+test.each(["checkpoint", "plan read", "attachment", "removal", "ordinary tool removal"])(
+	"wire done retries only attachment and closure after failed %s",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "first.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		const fix = { reviewId: "review", findingIds: ["rc_1"] };
+		const ordinary = kind === "ordinary tool removal";
+		if (!ordinary) recordAgentChangesRequested({ ...ref, autoCycles: 1, fix });
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		writeFileSync(join(repo, "fix.ts"), "fixed");
+		const completed: string[][] = [];
+		const done = () =>
+			updateTodo({ ...ref, status: "done" }, (ids) => {
+				completed.push(ids);
+			});
+		const rename = fs.renameSync;
+		const read = fs.readFileSync;
+		let failedRead = false;
+		const fail = (...args: Parameters<typeof read>) => {
+			if (args[0] === store.file && !failedRead && gitHeadSha("w1") !== sha) {
+				failedRead = true;
+				throw Object.assign(new Error("post-commit EIO"), { code: "EIO" });
+			}
+			return read(...args);
+		};
+		let planWrites = 0;
+		const spy =
+			kind === "plan read"
+				? spyOn(fs, "readFileSync").mockImplementation(fail as typeof read)
+				: kind === "removal" || ordinary
+					? failWindowRemoval()
+					: spyOn(fs, "renameSync").mockImplementation((from, to) => {
+							if (kind === "checkpoint" && String(to).endsWith(".baselines.json"))
+								throw new Error("cannot seal");
+							if (kind === "attachment" && to === store.file && ++planWrites === 2)
+								throw new Error("cannot attach");
+							rename(from, to);
+						});
+		try {
+			if (ordinary) {
+				store.update(id, { status: "done" });
+				expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+			} else await done();
+		} finally {
+			spy.mockRestore();
+		}
+		const fixed = gitHeadSha("w1");
+		expect(failedRead).toBe(kind === "plan read");
+		expect(fixed).not.toBe(sha);
+		expect(completed).toEqual([]);
+		if (!ordinary) expect(readReviewRecords(repo, SESSION)[id]?.fix).toEqual(fix);
+		expect(() => startTodoReview(ref)).toThrow();
+		writeFileSync(join(repo, "later.ts"), "unrelated commit");
+		const later = gitCommitPaths("w1", "later", ["later.ts"]);
+		writeFileSync(join(repo, "dirty.ts"), "not part of the fix");
+		await done();
+		await done();
+		expect(completed).toEqual([[id]]);
+		expect(gitHeadSha("w1")).toBe(later?.sha ?? null);
+		expect(store.get(id)?.artifacts).toMatchObject([
+			{ kind: "commit", sha },
+			{ kind: "commit", sha: fixed },
+		]);
+		if (!ordinary) expect(readReviewRecords(repo, SESSION)[id]?.fix?.completedAt).toBeNumber();
+		expect(readBaselines(repo, SESSION)).toEqual({});
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+	},
+);
+
+function failWindowRemoval() {
+	const remove = fs.rmSync;
+	return spyOn(fs, "rmSync").mockImplementation((path, options) => {
+		if (String(path).endsWith(".baselines.json")) throw new Error("cannot remove");
+		remove(path, options);
+	});
+}
+
+test.each([
+	["todo_remove", false],
+	["session.delete", false],
+	["todo_remove", true],
+	["session.delete", true],
+] as const)("sibling scans retry failed %s cleanup (replacement: %p)", async (action, replaced) => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = store.add({ title: "wire" });
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	await updateTodo({ ...ref, status: "in_progress" });
+	const path = join(dirname(store.file), `${SESSION}.baselines.json`);
+	const spy = failWindowRemoval();
+	try {
+		if (action === "session.delete") await removeSessionTodoWindows(ref);
+		else {
+			store.remove(id);
+			await maybeAttachChangeArtifacts("w1", SESSION);
+		}
+		expect(otherSessionWindows(repo, "sibling")).toBe(false);
+		expect(fs.existsSync(path)).toBe(true);
+	} finally {
+		spy.mockRestore();
+	}
+	const fresh = { [id]: { base: { paths: [], head: null, windowId: "new" } } };
+	if (replaced) writeFileSync(path, JSON.stringify({ version: 2, items: fresh }));
+	expect(otherSessionWindows(repo, "sibling")).toBe(replaced);
+	expect(fs.existsSync(path)).toBe(replaced);
+	if (replaced) expect(readWindows(repo, SESSION)).toEqual(fresh);
+});
+
+test.each(["verification", "adoption", "live"])(
+	"retrying a failed %s closure ignores later commits and dirt",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "impl.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		if (kind === "live") writeFileSync(join(repo, "foreign.ts"), "existing");
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		if (kind !== "verification") writeFileSync(join(repo, "fix.ts"), "fixed");
+		const adopted = kind === "adoption" ? gitCommitPaths("w1", "worker", ["fix.ts"]) : null;
+		store.update(id, { status: "done" });
+		const spy = failWindowRemoval();
+		expect(
+			await maybeAttachChangeArtifacts("w1", SESSION).finally(() => spy.mockRestore()),
+		).toEqual([]);
+		const expected: TodoArtifact[] = [{ kind: "commit", sha, label: "step" }];
+		if (adopted) expected.push({ kind: "commit", sha: adopted.sha, label: "worker" });
+		if (kind === "live") expected.push({ kind: "change", path: "fix.ts" });
+		expect(store.get(id)?.artifacts).toEqual(expected);
+		writeFileSync(join(repo, "later.ts"), "later");
+		const later = gitCommitPaths("w1", "later", ["later.ts"]);
+		writeFileSync(join(repo, "dirty.ts"), "not a fix");
+		const completed: string[][] = [];
+		await updateTodo({ ...ref, status: "done" }, (ids) => {
+			completed.push(ids);
+		});
+		expect(completed).toEqual([[id]]);
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+		expect(gitHeadSha("w1")).toBe(later?.sha ?? null);
+		expect(store.get(id)?.artifacts).toEqual(expected);
+	},
+);
+
+test.each(["reopen after removal", "reopen before attachment", "tool pause", "wire pause"])(
+	"%s retains sealed history without completing the old window",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "impl.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		const fix = { reviewId: "review", findingIds: ["rc_1"] };
+		recordAgentChangesRequested({ ...ref, autoCycles: 1, fix });
+		store.update(id, { status: "in_progress" });
+		await maybeAttachChangeArtifacts("w1", SESSION);
+		writeFileSync(join(repo, "fix.ts"), "first fix");
+		store.update(id, { status: "done" });
+		const rename = fs.renameSync;
+		const spy =
+			kind === "reopen after removal"
+				? failWindowRemoval()
+				: spyOn(fs, "renameSync").mockImplementation((from, to) => {
+						if (to === store.file) throw new Error("cannot attach");
+						rename(from, to);
+					});
+		expect(
+			await maybeAttachChangeArtifacts("w1", SESSION).finally(() => spy.mockRestore()),
+		).toEqual([]);
+		const fixed = gitHeadSha("w1");
+		if (!fixed) throw new Error("missing commit");
+		expect(fixed).not.toBe(sha);
+		const paused = kind.endsWith("pause");
+		if (kind === "wire pause") await updateTodo({ ...ref, status: "pending" });
+		else {
+			store.update(id, { status: paused ? "pending" : "in_progress" });
+			const removal = paused ? failWindowRemoval() : undefined;
+			try {
+				expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+				if (paused) {
+					store.update(id, { status: "done" });
+					expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
+				}
+			} finally {
+				removal?.mockRestore();
+			}
+		}
+		expect(readReviewRecords(repo, SESSION)[id]?.fix).toEqual(fix);
+		expect(store.get(id)?.artifacts?.map((a) => a.sha)).toEqual([sha, fixed]);
+		expect(readBaselines(repo, SESSION)[id]?.head).toBe(paused ? undefined : fixed);
+		writeFileSync(join(repo, "next.ts"), "later work");
+		store.update(id, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([id]);
+		if (paused) {
+			expect(gitHeadSha("w1")).toBe(fixed);
+			expect(readReviewRecords(repo, SESSION)[id]?.fix).toEqual(fix);
+		} else {
+			const next = gitHeadSha("w1");
+			if (!next) throw new Error("missing redo commit");
+			expect(next).not.toBe(fixed);
+			expect(store.get(id)?.artifacts?.map((a) => a.sha)).toEqual([sha, fixed, next]);
+			expect(readReviewRecords(repo, SESSION)[id]?.fix?.completedAt).toBeNumber();
+		}
+		expect(readWindows(repo, SESSION)).toEqual({});
+	},
+);
 
 test.each(["pause", "demotion"])(
 	"wire %s discards an interrupted tool window before another step's edits",

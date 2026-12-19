@@ -29,18 +29,27 @@ shows a hover "Remove" button on them); a `done` item is rejected because comple
 plan's audit trail. The host also layers an active-review guard (`isItemUnderActiveReview`) so a
 mid-review cancellation can't strand review bookkeeping. The agent's own `todo_remove` tool goes
 through `TodoStore.remove` directly and does not run through this gate. A UI removal also drops the
-item's baseline, review record and auto-review cycle count. `updateTodo` unwraps the store's
+item's entire window (including any pending seal), review record and auto-review cycle count.
+Discard the window before removing the plan item, with the same rollback as a wire demotion. A
+failed discard must leave the item retryable, never a missing item with a stranded owner.
+`updateTodo` unwraps the store's
 `TodoUpdateResult` (`{ todo, paused }` — `paused` = items auto-demoted to keep one `in_progress`); the
 wire response stays a bare `TodoItem` — the UI re-reads the whole plan on change, so demotions arrive
 with the next `todo.list`. Status writes observe review transitions (including demotions) synchronously
 inside the mutation queue. Discard interrupted tool windows in `TodoStore.update`'s synchronous
 `beforeWrite` hook **before** persisting a wire pause or automatic demotion. A failed discard rejects
-the edit with the old statuses intact, so retry still sees the interruption. A later direct `done`
-must not attribute another step's edits to the paused step. Wire edits never
-capture windows. Only a `done` targeting a replacement or fix round reconciles that item's existing
-tool window in the same queue slot. Ordinary wire completion and task observation leave Git writes
-to the tool-end hook. Report only a durable closure or a windowless completion edge to the host
-after the mutation settles, never awaiting the same queue inside it.
+the edit with the old statuses intact, so retry still sees the interruption. If plan persistence
+then fails, restore the discarded windows, retaining the restoration in memory until it can be
+written. A later direct `done` must not attribute another step's edits to a paused step. A successful
+wire start marks older windows shared within and across sessions. Persist wire-only ownership in the
+window sidecar so later sibling windows also start shared. It ends on completion, pause, demotion
+or removal. A tool start for that same active step replaces wire-only ownership with a Git baseline
+captured at tool start, not at the earlier wire edit. Unrelated tool ends (including note edits)
+never promote a wire owner. Only a `done` targeting a replacement
+or fix round reconciles that item's existing tool window in the same queue slot. Ordinary wire
+completion and task observation leave Git writes to the tool-end hook. A repeated `done` can finish
+any sealed attribution even without a review target. Report only a durable closure or a windowless
+completion edge to the host after the mutation settles, never awaiting the same queue inside it.
 
 Retry baseline and review sidecar I/O once; an unreadable file is not a missing file. Preflight the
 baseline before a wire status write. An exhausted read there rejects the edit; if reconciliation
@@ -55,14 +64,18 @@ host (the chat-plan UX this feeds: [[submodule-web-chat]]'s "Chat TODO plan").
 **Change artifacts (`artifacts.ts`) — a commit-based review map.** Status stays agent-owned, but the host
 *observes* the transitions to attach an item's code changes, so the plan becomes a durable review map.
 `host/server.ts` tees `isTodoToolEnd` off the session event stream and fires
-`maybeAttachChangeArtifacts(workspaceId, sessionId)` off the publish path (`void` — it runs git writes).
+`maybeAttachChangeArtifacts(workspaceId, sessionId, event)` off the publish path (`void` — it runs git writes).
+Pass the tool end so only a successful `todo_update` with matching `details.startedId` can take over
+a wire-only step. A direct call without an event observes the active step as a tool start.
 Reconciles are **serialized per workspace** (a promise chain) so two quick `todo_*` ends can't race the
 index mid-commit. Every `maybeAttachChangeArtifacts` call first inspects the fresh plan and synchronously
-captures any newly `in_progress` window **before enqueueing**; that stays true when an older reconcile
-already occupies the queue or a done item precedes the active one. The queued pass never opens a missing
-window in production — missing means capture failed, so later completion degrades to the no-baseline
-path-list fallback rather than excluding work from a late baseline. The
-whole path is best-effort and never throws into the event stream. The same chain serializes **every host
+invalidates `pending` windows before classifying completions, then captures any newly `in_progress`
+window **before enqueueing**. The queue can miss a pause entirely. Retain missed invalidations by
+session and item across baseline read or write failures and apply them to fresh state on recovery.
+This holds even when an older reconcile occupies the queue or a done item precedes the active one.
+The queued pass never opens a missing window in production: without an observed start, leave work
+unattributed rather than capturing a late baseline. The whole path is best-effort and never throws
+into the event stream. The same chain serializes **every host
 plan/sidecar writer** — the UI's `todo.add` / `todo.update` and `session.delete`'s window removal
 enqueue behind any in-flight reconcile (`enqueueTodoMutation`) — a reconcile reads plan + baselines,
 awaits git, and ends with a whole-map baseline write; an unqueued write landing inside that window
@@ -73,8 +86,16 @@ corresponding write. Drift aborts that stale pass before it can open a too-late 
 reopened item, erase an externally captured/shared window, or overwrite newer artifacts; the
 agent tool's already-enqueued follow-up reconcile operates on the new plan. Each successfully reconciled
 item checkpoints its baseline add/drop before the loop can await Git for the next item, so later drift
-cannot roll back an earlier item's completed window. Flush closure after attaching artifacts but before
-any review-sidecar maintenance: a review write failure must never leave a window open to later edits.
+cannot roll back an earlier item's completed window. Seal every attribution decision before updating
+the plan, including ordered commits, live-path additions/removals and verification-only empty results.
+Retain failed checkpoints (including fingerprint mismatches) in memory for the matching original
+window only. Retry missing attachments and closure, never Git attribution against later edits or
+commits. A seal is independent of active work: pause or reopen retires its completion evidence but
+still drains its attachments, even alongside a freshly captured baseline for the same item. Sealed
+work alone does not count as an active owner. Wait for an interrupted seal to drain before consuming
+a later windowless done edge; it cannot stamp verification.
+Flush closure after attaching artifacts but before review-sidecar maintenance: a review write
+failure must never leave a window open to later edits.
 Report completion immediately after the baseline flush. Keep synchronous reopen invalidation separate
 from baseline capture: a review-sidecar failure cannot cost this or a sibling step its work window.
 Retry a failed reopen or completion write once synchronously with the same snapshot (including the
@@ -93,19 +114,26 @@ changed-path set + the current `HEAD` sha, captured through the git module's del
 `gitUncommittedPaths` leaf before the tool-end publisher returns, then **persisted** in a host-owned sidecar next to the todos JSON
 (`.thinkrail/context/todos/<sessionId>.baselines.json`, read-modify-write like the store) — so a host
 restart mid-item changes nothing; `head` is the range base for **in-window commit adoption** (below).
+Version 2 keeps each step’s Git baseline or wire-only ownership separate from its pending seal. Read
+version-1 entries as Git baselines. New windows carry unique ids even across identical HEAD and dirt.
 A window opening while **another chat** already has one records `shared: true` and marks that other
 window shared too (`markOtherSessionWindowsShared`) — the flag is **sticky**, because "was this window
 exclusive for its whole life?" is what the gate needs and can't be re-derived once the other closed.
 If a sibling baseline cannot be read or marked, treat the new window as shared and leave a
 `.baselines.json.shared` marker beside the sibling (in memory if even that write fails). Apply it to
 all its windows on recovery, even if the new window has closed, until the next successful baseline
-write incorporates it or the sidecar is removed. Never overwrite an unreadable sibling.
+write incorporates it or the sidecar is removed. Never overwrite an unreadable sibling. Retry owner
+enumeration once; only a missing directory is empty. Unknown ownership blocks commits and adoption.
+If a start cannot enumerate owners, mark the whole workspace shared until a successful scan transfers
+that uncertainty to every surviving window, even if the new window has already closed.
 Within **one plan**, only one item is `in_progress`, but a done window can still be queued when the
 next starts. Mark the older windows shared at capture so closing the new one first cannot restore
 exclusivity. **Windows never outlive their
 owner**: a baseline whose item has vanished from the plan is pruned at the top of every reconcile,
 and `session.delete` removes the chat's whole sidecar (`removeSessionTodoWindows`) — an orphan would read
-as a permanently open foreign window and force every sibling chat into the fallback forever. On `done`:
+as a permanently open foreign window and force every sibling chat into the fallback forever. If pruning
+or session cleanup fails, retain the deletion in memory. Sibling scans ignore the removed owners and
+retry persistence against matching windows only, never deleting a replacement. On `done`:
 
 - **Commit the item's delta.** `git.gitCommitPaths` commits **exactly the delta paths** — the item's own
   work, never "everything currently dirty" — `--no-verify` (the commit must not run/fail the
