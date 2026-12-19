@@ -54,6 +54,7 @@ export function enqueuePlanReview(
 	sessionId: string,
 	itemId: string,
 	run: () => Promise<void>,
+	onRelease?: () => void,
 ): boolean {
 	const item = itemKey(sessionId, itemId);
 	if (!claimItemReview(sessionId, itemId)) return false;
@@ -63,6 +64,7 @@ export function enqueuePlanReview(
 		})
 		.finally(() => {
 			active.delete(item);
+			onRelease?.();
 		});
 	return true;
 }
