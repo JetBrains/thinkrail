@@ -6,12 +6,15 @@ import { liveFingerprint } from "./liveFingerprint";
 
 const REVIEWS_SUFFIX = ".reviews.json";
 
-export interface TodoReviewRecord {
-	state: "reviewed" | "changes_requested";
+interface ReviewWatermark {
 	reviewedShas: string[];
 	liveFingerprint?: string;
-	toolResponseId?: string;
 	fix?: { reviewId: string; findingIds: string[]; completedAt?: number };
+}
+
+export interface TodoReviewRecord extends ReviewWatermark {
+	state: "reviewed" | "changes_requested";
+	toolResponseId?: string;
 	feedback?: string;
 	at: string;
 	reviewedBy?: "agent";
@@ -19,10 +22,18 @@ export interface TodoReviewRecord {
 	requestId?: string;
 }
 
+interface PendingReview {
+	at: string;
+	shas?: string[];
+	liveFingerprint?: string;
+	automatic?: true;
+}
+
 export interface TodoReviewMeta {
 	replacements: string[];
 	autoCycles: Record<string, number>;
-	pending: Record<string, { at: string; shas?: string[]; liveFingerprint?: string }>;
+	droppedWatermarks?: Record<string, ReviewWatermark>;
+	pending: Record<string, PendingReview>;
 }
 
 /** `autoCycles` value of an item whose automatic fix rounds are over: the human decides. */
@@ -40,6 +51,7 @@ interface ReviewsFile {
 	// Value = fix rounds delivered, or AUTO_CYCLES_TERMINAL. Version 1 used `2` as its terminal mark.
 	autoCycles?: Record<string, number>;
 	autoCycleRequests?: Record<string, string>;
+	droppedWatermarks?: TodoReviewMeta["droppedWatermarks"];
 }
 
 // The session id was validated as a safe path segment by `TodoStore` before any record exists.
@@ -58,16 +70,24 @@ function isFix(raw: unknown): boolean {
 	);
 }
 
+function isWatermark(raw: unknown): raw is ReviewWatermark {
+	if (typeof raw !== "object" || raw === null) return false;
+	const o = raw as Record<string, unknown>;
+	return (
+		Array.isArray(o.reviewedShas) &&
+		o.reviewedShas.every((s) => typeof s === "string") &&
+		(o.fix === undefined || isFix(o.fix)) &&
+		(o.liveFingerprint === undefined || typeof o.liveFingerprint === "string")
+	);
+}
+
 function isRecord(raw: unknown): raw is TodoReviewRecord {
 	if (typeof raw !== "object" || raw === null) return false;
 	const o = raw as Record<string, unknown>;
 	return (
+		isWatermark(o) &&
 		(o.state === "reviewed" || o.state === "changes_requested") &&
-		Array.isArray(o.reviewedShas) &&
-		o.reviewedShas.every((s) => typeof s === "string") &&
-		(o.liveFingerprint === undefined || typeof o.liveFingerprint === "string") &&
 		(o.toolResponseId === undefined || typeof o.toolResponseId === "string") &&
-		(o.fix === undefined || isFix(o.fix)) &&
 		(o.feedback === undefined || typeof o.feedback === "string") &&
 		(o.reviewedBy === undefined || o.reviewedBy === "agent") &&
 		(o.autoReReviewed === undefined || o.autoReReviewed === true) &&
@@ -86,9 +106,18 @@ function parseAutoCycles(raw: unknown, legacy: boolean): Record<string, number> 
 	return Object.keys(autoCycles).length > 0 ? autoCycles : undefined;
 }
 
+function readSidecar(path: string): string {
+	try {
+		return readFileSync(path, "utf8");
+	} catch (err) {
+		if ((err as NodeJS.ErrnoException).code === "ENOENT") throw err;
+		return readFileSync(path, "utf8");
+	}
+}
+
 function readFile(root: string, sessionId: string): ReviewsFile {
 	try {
-		const parsed: unknown = JSON.parse(readFileSync(reviewsPath(root, sessionId), "utf8"));
+		const parsed: unknown = JSON.parse(readSidecar(reviewsPath(root, sessionId)));
 		if (typeof parsed !== "object" || parsed === null) return { version: 2, items: {} };
 		const o = parsed as Record<string, unknown>;
 		const items: Record<string, TodoReviewRecord> = {};
@@ -111,6 +140,7 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 				pending[id] = {
 					at,
 					...(shas ? { shas } : {}),
+					...(entry?.automatic === true && { automatic: true }),
 					...(typeof entry?.liveFingerprint === "string"
 						? { liveFingerprint: entry.liveFingerprint }
 						: {}),
@@ -122,6 +152,13 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 			file.replacements = o.replacements.filter((id) => typeof id === "string");
 		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
 		if (autoCycles) file.autoCycles = autoCycles;
+		if (autoCycles && typeof o.droppedWatermarks === "object" && o.droppedWatermarks) {
+			for (const [id, watermark] of Object.entries(o.droppedWatermarks)) {
+				if ((autoCycles[id] ?? 0) <= 0 || !isWatermark(watermark)) continue;
+				file.droppedWatermarks ??= {};
+				file.droppedWatermarks[id] = watermark;
+			}
+		}
 		if (autoCycles && typeof o.autoCycleRequests === "object" && o.autoCycleRequests) {
 			for (const [id, request] of Object.entries(o.autoCycleRequests)) {
 				if ((autoCycles[id] ?? 0) <= 0 || typeof request !== "string") continue;
@@ -152,9 +189,34 @@ function writeFile(root: string, sessionId: string, file: ReviewsFile): void {
 	renameSync(tmp, path);
 }
 
+// Retry only window maintenance, synchronously, with the same round and completion time.
+function writeMaintenance(root: string, sessionId: string, file: ReviewsFile): void {
+	try {
+		writeFile(root, sessionId, file);
+	} catch {
+		writeFile(root, sessionId, file);
+	}
+}
+
+export function readReviewState(root: string, sessionId: string) {
+	const {
+		items: records,
+		pending = {},
+		replacements = [],
+		autoCycles = {},
+		droppedWatermarks,
+	} = readFile(root, sessionId);
+	const meta: TodoReviewMeta = {
+		pending,
+		replacements,
+		autoCycles,
+		...(droppedWatermarks && { droppedWatermarks }),
+	};
+	return { records, meta };
+}
+
 export function readReviewMeta(root: string, sessionId: string): TodoReviewMeta {
-	const { pending = {}, replacements = [], autoCycles = {} } = readFile(root, sessionId);
-	return { pending, replacements, autoCycles };
+	return readReviewState(root, sessionId).meta;
 }
 
 function clearReplacement(file: ReviewsFile, id: string): void {
@@ -167,7 +229,7 @@ export function markReviewPending(
 	root: string,
 	sessionId: string,
 	id: string,
-	snapshot: { shas: string[]; liveFingerprint?: string },
+	snapshot: { shas: string[]; liveFingerprint?: string; automatic?: true },
 	followUp: boolean,
 ): void {
 	const file = readFile(root, sessionId);
@@ -176,6 +238,7 @@ export function markReviewPending(
 		delete file.items[id]?.autoReReviewed;
 		delete file.items[id]?.toolResponseId;
 		delete file.items[id]?.fix;
+		delete file.droppedWatermarks?.[id]?.fix;
 	}
 	file.pending = {
 		...(file.pending ?? {}),
@@ -206,6 +269,7 @@ export function setAutoCycles(
 	const file = readFile(root, sessionId);
 	if (expectedRequestId && file.autoCycleRequests?.[id] !== expectedRequestId) return;
 	delete file.autoCycleRequests?.[id];
+	if (value <= 0) delete file.droppedWatermarks?.[id];
 	file.autoCycles = { ...(file.autoCycles ?? {}), [id]: value };
 	writeFile(root, sessionId, file);
 }
@@ -247,6 +311,7 @@ export function commitReviewTransition(
 ): void {
 	const file = readFile(root, sessionId);
 	file.items[id] = opts.record;
+	delete file.droppedWatermarks?.[id];
 	clearReplacement(file, id);
 	if (opts.autoCycles === "clear") {
 		if (file.autoCycles?.[id] !== undefined) delete file.autoCycles[id];
@@ -281,8 +346,22 @@ export function removeItemReview(root: string, sessionId: string, id: string): v
 	delete file.items[id];
 	delete file.autoCycles?.[id];
 	delete file.autoCycleRequests?.[id];
+	delete file.droppedWatermarks?.[id];
 	clearReplacement(file, id);
 	writeFile(root, sessionId, file);
+}
+
+function discardVerdict(file: ReviewsFile, id: string, record: TodoReviewRecord): void {
+	if ((file.autoCycles?.[id] ?? 0) > 0) {
+		const { reviewedShas, liveFingerprint, fix } = record;
+		file.droppedWatermarks ??= {};
+		file.droppedWatermarks[id] = {
+			reviewedShas,
+			...(liveFingerprint && { liveFingerprint }),
+			...(fix && { fix }),
+		};
+	}
+	delete file.items[id];
 }
 
 export function finishReviewWindow(root: string, sessionId: string, item: Todo): void {
@@ -290,21 +369,23 @@ export function finishReviewWindow(root: string, sessionId: string, item: Todo):
 	const { id } = item;
 	const record = file.items[id];
 	const pending = file.pending?.[id];
-	if (!record && !pending) return;
+	const fix = (record ?? file.droppedWatermarks?.[id])?.fix;
+	if (!record && !pending && !fix) return;
 	const fingerprint = liveFingerprint(root, item);
 	let changed = false;
-	if (record && record.liveFingerprint !== fingerprint) {
-		delete file.items[id];
+	if (fix && (file.autoCycles?.[id] ?? 0) > 0) {
+		fix.completedAt = Date.now();
 		changed = true;
-	} else if (record?.fix && (file.autoCycles?.[id] ?? 0) > 0) {
-		record.fix.completedAt = Date.now();
+	}
+	if (record && record.liveFingerprint !== fingerprint) {
+		discardVerdict(file, id, record);
 		changed = true;
 	}
 	if (pending && pending.liveFingerprint !== fingerprint) {
 		replacePending(file, id);
 		changed = true;
 	}
-	if (changed) writeFile(root, sessionId, file);
+	if (changed) writeMaintenance(root, sessionId, file);
 }
 
 function replacePending(file: ReviewsFile, id: string): void {
@@ -315,11 +396,26 @@ function replacePending(file: ReviewsFile, id: string): void {
 	delete file.items[id]?.toolResponseId;
 }
 
-export function supersedeReview(root: string, sessionId: string, id: string): void {
+export function expiresOnReopen(pending: PendingReview): boolean {
+	return pending.liveFingerprint !== undefined || pending.automatic === true;
+}
+
+export function supersedeReviews(
+	root: string,
+	sessionId: string,
+	ids: string[],
+	reason: "reopen" | "stale",
+): void {
+	if (!ids.length) return;
 	const file = readFile(root, sessionId);
-	if (!file.pending?.[id]) return;
-	replacePending(file, id);
-	writeFile(root, sessionId, file);
+	let changed = false;
+	for (const id of ids) {
+		const pending = file.pending?.[id];
+		if (!pending || (reason === "reopen" && !expiresOnReopen(pending))) continue;
+		replacePending(file, id);
+		changed = true;
+	}
+	if (changed) writeMaintenance(root, sessionId, file);
 }
 
 export function dropReviewRecord(
@@ -331,7 +427,7 @@ export function dropReviewRecord(
 	const file = readFile(root, sessionId);
 	if (previous) file.items[id] = previous;
 	else if (file.items[id] === undefined) return;
-	else delete file.items[id];
+	else discardVerdict(file, id, file.items[id]);
 	writeFile(root, sessionId, file);
 }
 

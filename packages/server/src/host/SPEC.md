@@ -554,9 +554,11 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   lands and the worker re-marks the step done, consider only the work windows closed as done by that reconcile,
   not all previously eligible items on every tool end. Among those, items with a delivered, not yet re-reviewed round
   (`autoCycles > 0` — terminal is negative — not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
-  fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
-  the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
-  a surviving spent cycle is itself the "a fix landed" signal, there being no sha to watermark against.
+  fresh commit or a live fingerprint change against the delivered round's watermark. The watermark
+  survives verdict removal: a human closing the last finding also resets the step to `unreviewed`,
+  which alone never proves a fix. A durable window closure reaches this check even if the subsequent
+  review-sidecar update failed after retry; compare against the prior record in that case. A completed
+  id alone cannot substitute for the round's persisted verification timestamp.
   Without a file delta, a newly completed work window also qualifies once if this round's delivered
   findings were resolved by the worker by completion and no non-stale agent findings remain open
   (the same blocker predicate as approval).
@@ -1416,9 +1418,8 @@ enabled/confirmed choice before entering analytics attribution.
 
 A finding is anchored to `side:"worktree"` (the live file — it follows the code inline). When a *later*
 plan step overwrites the reviewed lines, `reanchor` degrades it to `outdated` (`reviews.ts` reanchor),
-but file-based `maybeAutoReReview` triggers on SHA-watermark growth, or (the path-list fallback's equivalent, no
-sha to watermark) the record reading `unreviewed` while a spent auto cycle still stands on record — see
-`todos/SPEC.md`'s auto-cycle durability. The **derived `stale`** condition guards
+but file-based `maybeAutoReReview` requires SHA-watermark growth or a live fingerprint change against
+the delivered round, even after verdict removal — see `todos/SPEC.md`'s auto-cycle durability. The **derived `stale`** condition guards
 this — `anchorState === "outdated"` AND the finding's origin sha superseded on its step
 (`todos.reviewedShaSuperseded`). Every agent finding carries `origin` (step + session + reviewed sha,
 stamped by `fileFinding` from the review the verdict belongs to); `isFindingStale` drops stale findings

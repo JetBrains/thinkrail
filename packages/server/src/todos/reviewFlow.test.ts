@@ -12,13 +12,17 @@ import {
 	dropReviewRecord,
 	putReviewRecord,
 	readAutoCycles,
+	readReviewMeta,
 	readReviewRecords,
 	setAutoCycles,
 } from "./reviews";
 import {
 	alreadyAutoReReviewed,
 	approveTodoReview,
+	listStoredReviewStates,
 	listTodos,
+	pendingReviewCurrent,
+	recordAgentChangesRequested,
 	removeTodo,
 	renderFixPackage,
 	requestTodoFix,
@@ -177,21 +181,26 @@ test("an agent verdict watermarks the START-time shas — a commit landed mid-re
 	const store = new TodoStore(repo, SESSION);
 	const { id, sha } = committedItem(store, "step", "impl.ts");
 
-	// The agent review starts: the pending mark captures the sha set the reviewer will actually read.
-	startTodoReview({ workspaceId: "w1", sessionId: SESSION, id });
+	// Reopening a commit-only step does not invalidate an explicit review's immutable snapshot.
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	startTodoReview(ref);
+	store.update(id, { status: "pending" });
+	await maybeAttachChangeArtifacts("w1", SESSION);
+	expect(pendingReviewCurrent(ref)).toBe(true);
 
 	// The worker lands another commit WHILE the reviewer's turn is streaming.
 	writeFileSync(join(repo, "impl2.ts"), "export {};\n");
 	const second = gitCommitPaths("w1", "feat: step", ["impl2.ts"]);
 	if (!second) throw new Error("commit failed");
 	store.update(id, {
+		status: "done",
 		artifacts: [
 			{ kind: "commit", sha, label: "step" },
 			{ kind: "commit", sha: second.sha, label: "step" },
 		],
 	});
-
-	approveTodoReview({ workspaceId: "w1", sessionId: SESSION, id }, "agent");
+	expect(pendingReviewCurrent(ref)).toBe(true);
+	approveTodoReview(ref, "agent");
 	const plan = await listTodos({ workspaceId: "w1", sessionId: SESSION });
 	const review = plan.todos.find((t) => t.id === id)?.review;
 	expect(review?.state).toBe("reviewed");
@@ -457,8 +466,7 @@ test("the path-list fallback drops the review verdict but preserves the spent au
 	const { id } = committedItem(store, "step", "impl.ts");
 
 	// A request_changes verdict already delivered one automatic fix round.
-	putReviewRecord(repo, SESSION, id, { state: "changes_requested", reviewedShas: [], at: "t0" });
-	setAutoCycles(repo, SESSION, id, 1);
+	recordAgentChangesRequested({ workspaceId: "w1", sessionId: SESSION, id, autoCycles: 1 });
 
 	// The worker's redo can't be committed (e.g. a shared window or pre-existing dirty paths), so
 	// reconcile falls back to a `change` path-list artifact instead of a new commit.
@@ -473,9 +481,8 @@ test("the path-list fallback drops the review verdict but preserves the spent au
 	// fresh item and regrant the fix round it already spent.
 	expect(todoReviewAutoCycles({ workspaceId: "w1", sessionId: SESSION, id })).toBe(1);
 
-	// This is exactly the (state, reviewing, autoCycles) triple host/requestReview.ts's maybeAutoReReview
-	// reads to decide whether to fire a re-review: `state: "unreviewed"` with no reviewing flag, but a
-	// spent auto cycle still on record — the signal that a path-list fix landed and must be re-reviewed.
+	// The retained watermark proves a delta even though the visible verdict is gone.
+	expect(listStoredReviewStates("w1", SESSION)).toMatchObject([{ id, needsFollowUp: true }]);
 	const review = (await listTodos({ workspaceId: "w1", sessionId: SESSION })).todos.find(
 		(t) => t.id === id,
 	)?.review;
@@ -579,12 +586,55 @@ test("an oversized live path is never read into a review or mistaken for a missi
 	expect(() => startTodoReview(ref)).toThrow("Cannot snapshot");
 });
 
+test.each(["same step", "other step", "persistent failure"])(
+	"a review rename failure on reopen cannot lose the new work window (%s)",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id } = store.add({ title: "A", artifacts: [{ kind: "change", path: "removed" }] });
+		store.update(id, { status: "done" });
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		startTodoReview(ref);
+		const active = kind === "same step" ? id : store.add({ title: "B" }).id;
+		store.update(id, { status: "pending" });
+		store.update(active, { status: "in_progress" });
+		const head = gitHeadSha("w1");
+		const rename = fs.renameSync;
+		let attempts = 0;
+		const spy = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+			if (String(to).endsWith(".reviews.json")) {
+				attempts++;
+				if (attempts === 1 || kind === "persistent failure") throw new Error("review write failed");
+			}
+			rename(from, to);
+		});
+		try {
+			const opening = maybeAttachChangeArtifacts("w1", SESSION);
+			expect(readBaselines(repo, SESSION)[active]?.head).toBe(head);
+			writeFileSync(join(repo, "work.ts"), "new work");
+			await opening;
+		} finally {
+			spy.mockRestore();
+		}
+		expect(attempts).toBe(2);
+		if (kind !== "persistent failure") {
+			expect(readReviewMeta(repo, SESSION).replacements).toEqual([id]);
+			store.update(id, { status: "done", verification: "new check" });
+		}
+		if (active !== id) store.update(active, { status: "done" });
+		expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([active]);
+		expect(readReviewMeta(repo, SESSION)).toMatchObject({ pending: {}, replacements: [id] });
+		expect(pendingReviewCurrent(ref)).toBe(false);
+		const sha = gitHeadSha("w1");
+		expect(sha).not.toBe(head);
+		expect(store.get(active)?.artifacts).toMatchObject([{ kind: "commit", sha }]);
+	},
+);
+
 test("a failed review sidecar update cannot reopen a committed window to unrelated edits", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id } = store.add({ title: "step", artifacts: [{ kind: "change", path: "removed" }] });
 	const ref = { workspaceId: "w1", sessionId: SESSION, id };
-	approveTodoReview(ref);
-	setAutoCycles(repo, SESSION, id, 1);
+	recordAgentChangesRequested({ ...ref, autoCycles: 1 });
 	store.update(id, { status: "in_progress" });
 	await maybeAttachChangeArtifacts("w1", SESSION);
 	writeFileSync(join(repo, "step.ts"), "work");
@@ -598,12 +648,18 @@ test("a failed review sidecar update cannot reopen a committed window to unrelat
 		}
 		rename(from, to);
 	});
-	await maybeAttachChangeArtifacts("w1", SESSION).finally(() => spy.mockRestore());
+	const completed = await maybeAttachChangeArtifacts("w1", SESSION).finally(() =>
+		spy.mockRestore(),
+	);
 	expect(failed).toBe(true);
+	expect(completed).toEqual([id]);
+	expect(listStoredReviewStates("w1", SESSION, completed)).toMatchObject([
+		{ id, needsFollowUp: true },
+	]);
 	const sha = gitHeadSha("w1");
 	expect(store.get(id)?.artifacts).toMatchObject([{ kind: "commit", sha }]);
 	writeFileSync(join(repo, "unrelated.ts"), "do not commit");
-	await maybeAttachChangeArtifacts("w1", SESSION);
+	expect(await maybeAttachChangeArtifacts("w1", SESSION)).toEqual([]);
 	const plan = await listTodos(ref);
 	expect(gitHeadSha("w1")).toBe(sha);
 	expect(plan.unattributed?.map((c) => c.path)).toContain("unrelated.ts");

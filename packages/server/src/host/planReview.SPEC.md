@@ -184,10 +184,15 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   Git decoration between them could start a second review on an obsolete snapshot. A fix that arrives
   while delivery still owns the claim schedules one item-specific eligibility check after release,
   not a retry for a tool waiting on reconciliation. Reopening a live-path step or changing its owned content invalidates an in-flight
-  snapshot. A delivered round with findings also gets one follow-up without a file delta if the
-  worker resolved those findings and completed a reopened work window. Require actual agent resolutions,
-  no outstanding blockers, and consume this evidence before dispatch. A summary alone never qualifies. An automatic review also checks for a reopened step or a commit beyond the pending
-  watermark (not the prior verdict's watermark); explicit commit reviews keep start-time semantics.
+  snapshot, including an initial review when the step goes straight from done to pending.
+  A delivered round with findings also gets one follow-up without a file delta if the
+  worker resolved those findings and completed a reopened work window. Human resolution or dismissal
+  can remove the verdict but is neither a delta nor worker verification. Require actual agent resolutions,
+  no outstanding blockers, and consume this evidence before dispatch. A summary alone never qualifies.
+  Mark automatic origin on the pending snapshot, including a tool-won follow-up. Reopening invalidates
+  it even if verification alone changes and the step is done again before settlement. A commit beyond
+  the pending watermark (not the prior verdict's watermark) also supersedes it; explicit commit reviews
+  keep start-time semantics.
   Drain artifact work and check pending immediately before spawning the child and again
   when it settles (including failure). Recheck after the barrier under the review lock before recording
   either verdict. Skip superseded children/results. On release recheck eligibility. If the step

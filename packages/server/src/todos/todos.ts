@@ -25,16 +25,18 @@ import {
 	clearReviewPending,
 	commitReviewTransition,
 	dropReviewRecord,
+	expiresOnReopen,
 	markReviewPending,
 	putReviewRecord,
 	readAutoCycles,
 	readReviewMeta,
 	readReviewRecords,
+	readReviewState,
 	removeItemReview,
 	removeSessionReviews,
 	restoreReviewRecord,
 	setAutoCycles,
-	supersedeReview,
+	supersedeReviews,
 	type TodoReviewMeta,
 	type TodoReviewRecord,
 } from "./reviews";
@@ -174,8 +176,10 @@ export async function listTodos(params: {
 	await settleChangeArtifacts(params.workspaceId);
 	const root = getWorkspace(params.workspaceId).worktreePath;
 	const plan = new TodoStore(root, params.sessionId).read();
-	const records = readReviewRecords(root, params.sessionId);
-	const pending = readReviewMeta(root, params.sessionId).pending;
+	const {
+		records,
+		meta: { pending },
+	} = readReviewState(root, params.sessionId);
 	const wire: TodoPlan = {
 		todos: await Promise.all(
 			plan.todos.map((t) => toWireItem(params.workspaceId, t, records[t.id], t.id in pending)),
@@ -430,17 +434,20 @@ function needsFollowUp(
 	item: StoredItem,
 	record: TodoReviewRecord | undefined,
 	meta: TodoReviewMeta,
+	fingerprint: string | null | undefined,
 	verified?: VerifiedFix,
 ): boolean {
-	if (item.status !== "done" || meta.pending[item.id]) return false;
-	const review = reviewInfo(item, record);
-	if (!review) return false;
+	if (item.status !== "done" || meta.pending[item.id] || !isReviewable(item)) return false;
 	if (meta.replacements.includes(item.id)) return true;
 	if ((meta.autoCycles[item.id] ?? 0) <= 0) return false;
-	if (!record) return true;
-	if (record.state !== "changes_requested") return false;
-	if (review.unreviewedShas) return true;
-	const fix = record.fix;
+	// A missing verdict alone proves nothing: a human can close the last finding.
+	const watermark = record ?? meta.droppedWatermarks?.[item.id];
+	if (!watermark) return false;
+	if (watermark.liveFingerprint !== fingerprint) return true;
+	if (record && record.state !== "changes_requested") return false;
+	const seen = new Set(watermark.reviewedShas);
+	if (commitShas(item).some((sha) => !seen.has(sha))) return true;
+	const fix = watermark.fix;
 	if (!fix?.findingIds.length || fix.completedAt === undefined) return false;
 	return verified?.(item.id, fix.reviewId, fix.findingIds, fix.completedAt) ?? false;
 }
@@ -452,8 +459,7 @@ export function listStoredReviewStates(
 	verified?: VerifiedFix,
 ) {
 	const root = getWorkspace(workspaceId).worktreePath;
-	const records = readReviewRecords(root, sessionId);
-	const meta = readReviewMeta(root, sessionId);
+	const { records, meta } = readReviewState(root, sessionId);
 	return flatItems(new TodoStore(root, sessionId).read())
 		.filter((item) => !completed || completed.includes(item.id))
 		.map((item) => ({
@@ -461,20 +467,20 @@ export function listStoredReviewStates(
 			title: item.title,
 			needsFollowUp: needsFollowUp(
 				item,
-				currentRecord(root, item, records[item.id]),
+				records[item.id],
 				meta,
+				(meta.autoCycles[item.id] ?? 0) > 0 ? liveFingerprint(root, item) : undefined,
 				verified,
 			),
 		}));
 }
 
-/** Automatic verdicts must settle the latest fix. Explicit reviews still watermark only
- * their start-time commits, leaving any later commits visible as an unreviewed delta. */
+/** All live snapshots expire on reopen. Only automatic reviews must also settle the latest
+ * commits; explicit reviews leave commits after their start-time watermark unreviewed. */
 export function pendingReviewCurrent(params: {
 	workspaceId: string;
 	sessionId: string;
 	id: string;
-	autoReReviewed?: boolean;
 }): boolean {
 	const { sessionId, id } = params;
 	const root = getWorkspace(params.workspaceId).worktreePath;
@@ -483,11 +489,11 @@ export function pendingReviewCurrent(params: {
 	const item = new TodoStore(root, sessionId).get(id);
 	if (
 		item &&
-		(pending.liveFingerprint !== liveFingerprint(root, item) ||
-			(params.autoReReviewed &&
-				(item.status !== "done" || commitShas(item).some((sha) => !pending.shas?.includes(sha)))))
+		((item.status !== "done" && expiresOnReopen(pending)) ||
+			pending.liveFingerprint !== liveFingerprint(root, item) ||
+			(pending.automatic && commitShas(item).some((sha) => !pending.shas?.includes(sha))))
 	) {
-		supersedeReview(root, sessionId, id);
+		supersedeReviews(root, sessionId, [id], "stale");
 		return false;
 	}
 	return true;
@@ -502,18 +508,23 @@ export function alreadyAutoReReviewed(
 	},
 	verified?: VerifiedFix,
 ): boolean {
-	const record = todoReviewRecord(params);
+	const { records, meta } = readReviewState(
+		getWorkspace(params.workspaceId).worktreePath,
+		params.sessionId,
+	);
+	const record = records[params.id];
 	if (!record) return false;
 	const sameResponse = !!params.toolResponseId && record.toolResponseId === params.toolResponseId;
 	if (!sameResponse && !record.autoReReviewed) return false;
 	const { root, item } = reviewableItem(params);
 	if (!sameResponse && item.status !== "done") return false;
-	if (!currentRecord(root, item, record)) return false;
+	const fingerprint = liveFingerprint(root, item);
+	if (record.liveFingerprint !== fingerprint) return false;
 	const shas = commitShas(item);
 	return (
 		shas.length === record.reviewedShas.length &&
 		shas.every((sha, index) => sha === record.reviewedShas[index]) &&
-		!needsFollowUp(item, record, readReviewMeta(root, params.sessionId), verified)
+		!needsFollowUp(item, record, meta, fingerprint, verified)
 	);
 }
 
@@ -527,7 +538,7 @@ export function isDeferredReplacement(
 export class DeferredReplacementError extends Error {}
 
 export function startTodoReview(
-	params: { workspaceId: string; sessionId: string; id: string },
+	params: { workspaceId: string; sessionId: string; id: string; autoReReviewed?: boolean },
 	verified?: VerifiedFix,
 ): {
 	pkg: string;
@@ -535,17 +546,24 @@ export function startTodoReview(
 	reviewedSha: string;
 } {
 	const { root, item } = reviewableItem(params);
-	const prior = readReviewRecords(root, params.sessionId)[params.id];
+	const { records, meta } = readReviewState(root, params.sessionId);
+	const prior = records[params.id];
 	const shas = commitShas(item);
-	const meta = readReviewMeta(root, params.sessionId);
 	if (isDeferredReplacement(item, meta))
 		throw new DeferredReplacementError(
 			"Finish the reopened step first. The host will re-review it when done.",
 		);
 	const snapshot = snapshotFingerprint(root, item);
 	const record = prior?.liveFingerprint === snapshot.liveFingerprint ? prior : undefined;
-	const followUp = needsFollowUp(item, record, meta, verified);
-	markReviewPending(root, params.sessionId, params.id, { shas, ...snapshot }, followUp);
+	const followUp = needsFollowUp(item, prior, meta, snapshot.liveFingerprint, verified);
+	const automatic = params.autoReReviewed ?? followUp;
+	markReviewPending(
+		root,
+		params.sessionId,
+		params.id,
+		{ shas, ...snapshot, ...(automatic && { automatic: true }) },
+		followUp,
+	);
 	return {
 		followUp,
 		pkg: renderReviewPackage(item, params.sessionId, record),

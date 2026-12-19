@@ -60,8 +60,14 @@ reopened item, erase an externally captured/shared window, or overwrite newer ar
 agent tool's already-enqueued follow-up reconcile operates on the new plan. Each successfully reconciled
 item checkpoints its baseline add/drop before the loop can await Git for the next item, so later drift
 cannot roll back an earlier item's completed window. Flush closure after attaching artifacts but before
-any review-sidecar maintenance: a review write failure must never leave a window open to later edits. `maybeAttachChangeArtifacts` returns the ids of
-done items whose work windows it closed, including those completed before a later abort. Closing
+any review-sidecar maintenance: a review write failure must never leave a window open to later edits.
+Report completion immediately after the baseline flush. Keep synchronous reopen invalidation separate
+from baseline capture: a review-sidecar failure cannot cost this or a sibling step its work window.
+Retry a failed reopen or completion write once synchronously with the same snapshot (including the
+round's finding ids and `completedAt`), not by replaying Git or re-reading a later round. Log persistent
+maintenance failures without suppressing completed ids or skipping later items. This retry does not
+apply to starts or verdicts. `maybeAttachChangeArtifacts`
+returns the ids of done items whose work windows it closed, including those completed before a later abort. Closing
 an unchanged verification window also signals completion: a previous delta may still await review.
 This does not create a file delta. It records completion against the current delivered finding ids so
 the host can check for a verification-only fix. Already-done items without an open window
@@ -262,7 +268,7 @@ as the baselines: `session.delete` removes the file; orphan records are inert) �
 never flip a review decision. A record is `reviewed` or `changes_requested` plus **`reviewedShas`, the
 watermark**: the sha set the reviewer actually acted on. For a HUMAN action that is the item's commit
 shas at that moment; for the AGENT flow the pending mark carries the truth — **`startTodoReview` stamps
-the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas, liveFingerprint? }`, durable in the
+the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas, liveFingerprint?, automatic? }`, durable in the
 sidecar), and `approveTodoReview` / `recordAgentChangesRequested` prefer those over the current shas, so
 a commit the worker lands WHILE the reviewer's turn is streaming stays an unreviewed delta instead of
 being silently watermarked as read. `unreviewed` is the absence of a record. An optional `autoReReviewed` marker on an accepted
@@ -285,10 +291,14 @@ no provable identity reads unreviewed. Check identity at dispatch, settlement an
 before decoration, follow-up eligibility, prompt generation or receipt reuse, independently of Git
 attribution. Identical rewrites preserve approval. External edits can supersede pending reviews too.
 
-**Superseded snapshots.** Reopening a live-path step invalidates its pending snapshot immediately,
-not the previous verdict (only an actual live delta drops that). `pendingReviewCurrent` also supersedes
-an automatic follow-up still in progress on reopen or overtaken by commits outside `pending.shas`.
-Manual commit reviews retain the start-time watermark above. Superseding transfers the pending mark
+**Superseded snapshots.** Reopening invalidates a pending live snapshot or automatic review immediately,
+not the previous verdict (only an actual live delta drops that). This includes `done` directly to
+`pending`, identical bytes and a commit-only automatic review whose verification changes but SHAs do not.
+Stamp automatic origin at start: the host supplies it for detached starts; when the tool wins the claim,
+use its follow-up eligibility. An explicit button start remains manual even on an eligible step.
+Use the pending mark both at synchronous tool end and when independently rechecking non-done status in
+`pendingReviewCurrent`; the latter also supersedes automatic reviews overtaken by commits outside
+`pending.shas`. Manual commit reviews retain the start-time watermark above. Superseding transfers the pending mark
 to a single `replacements` entry for the item and clears any old tool deduplication marker. This is
 an outstanding request, not a running review or a spent cycle. It survives verification windows and
 needs no `autoCycles`. `startTodoReview` consumes it together with marking the next done snapshot
@@ -355,13 +365,22 @@ its pending mark still set, which no cancel would undo. The auto-cycle mechanics
 host's **round cap** (`reviewAutoFixRounds`, default 3): each `request_changes` within the budget
 auto-sends the reviewer's findings to the worker (autoCycles = rounds delivered), each fixed revision
 auto-re-reviews (trigger requires autoCycles > 0 + a completed verification or a fresh
-delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
-fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
-autoCycles durability above), and a `request_changes` past the budget records `AUTO_CYCLES_TERMINAL` —
+delta — a sha appended past the watermark or a changed live fingerprint), and a `request_changes`
+past the budget records `AUTO_CYCLES_TERMINAL` —
 the human decides; the cap is **short-circuited when the `reviewAutoFix` setting is off** —
 `host/requestReview` then records the verdict terminally with no send, so findings just wait for the human). The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
 parallel store; orchestration/sends live in `host/requestReview.ts`.
+
+When a positive round loses its verdict (live change or a human closing the last finding), retain
+its `reviewedShas`, optional `liveFingerprint` and current round's `fix` (including any completion)
+in `droppedWatermarks` in the same sidecar write. A later window can stamp this fix just as on a
+record: dismissing an older finding before or after the worker resolves this round must not matter.
+Use that watermark when no record remains, never the bare cycle count or `unreviewed` state.
+A legacy missing record with no watermark cannot prove a delta. A new verdict, termination or item
+removal clears the saved identity. This is not a verdict, receipt or proof of worker resolution.
+Read records and metadata from one sidecar snapshot per eligibility check, retrying a transient
+I/O failure once synchronously before evaluating the round.
 
 A positive round with canonical finding ids can also be verified without a file delta: after a work
 window closes done, the host checks actual worker resolutions by that completion. Starting the follow-up

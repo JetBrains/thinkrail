@@ -17,7 +17,7 @@ import {
 	readBaselines,
 	writeBaselines,
 } from "./baselines";
-import { finishReviewWindow, supersedeReview } from "./reviews";
+import { finishReviewWindow, supersedeReviews } from "./reviews";
 
 const log = logger("todos");
 
@@ -76,10 +76,15 @@ export function enqueueTodoMutation<T>(workspaceId: string, fn: () => T | Promis
 function captureNewWorkWindow(workspaceId: string, sessionId: string): void {
 	const root = getWorkspace(workspaceId).worktreePath;
 	const store = new TodoStore(root, sessionId);
-	const active = flatten(store.read()).find((item) => item.status === "in_progress");
+	const items = flatten(store.read());
+	const reopened = items.filter((item) => item.status !== "done").map((item) => item.id);
+	try {
+		supersedeReviews(root, sessionId, reopened, "reopen");
+	} catch (err) {
+		log.warn(`todo review invalidation failed (${workspaceId}/${sessionId})`, err);
+	}
+	const active = items.find((item) => item.status === "in_progress");
 	if (!active) return;
-	if (active.artifacts?.some((a) => a.kind === "change"))
-		supersedeReview(root, sessionId, active.id);
 	const baselines = readBaselines(root, sessionId);
 	if (baselines[active.id]) return;
 	const shared = otherSessionWindows(root, sessionId);
@@ -283,8 +288,13 @@ export async function reconcileChangeArtifacts(
 		}
 		if (!flushBaselines()) return;
 		if (base) {
-			finishReviewWindow(root, sessionId, todo);
+			// Closure is durable now. No later pass will report this window, even if review upkeep fails.
 			onCompletion?.(todo.id);
+			try {
+				finishReviewWindow(root, sessionId, todo);
+			} catch (err) {
+				log.warn(`todo review maintenance skipped (${sessionId}/${todo.id})`, err);
+			}
 		}
 	}
 }
