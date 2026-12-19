@@ -33,6 +33,20 @@ import {
 } from "./ledger";
 import { toSpawnMapping } from "./mapping";
 import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } from "./modelTiers";
+import {
+	PEER_NOTIFY_POLICIES,
+	PEER_REPORT_MESSAGE,
+	type PeerHost,
+	type PeerNode,
+	type PeerNotify,
+	type PeerReport,
+	type PeerReportDetails,
+	peerBrief,
+	peerReportText,
+	peerStatusText,
+	peerTaskText,
+	peerTitle,
+} from "./peers";
 import { createPlanTool, planWrittenBy, type SubagentPlan } from "./planArtifact";
 import {
 	type Allowance,
@@ -159,6 +173,10 @@ export interface SubagentsExtensionOptions {
 	findingsContract?: () => FindingsContract | undefined;
 	/** Set for the owner a child loads to spawn its own subagents. */
 	node?: SubagentNode;
+	/** The embedder's peer chats; absent = `relation: "peer"` is refused. */
+	peerHost?: PeerHost;
+	/** Set for the owner of a peer chat: its rights cap what it starts. */
+	peer?: PeerNode;
 }
 
 export interface SubagentNode {
@@ -250,6 +268,24 @@ function userRunText(details: SubagentUserRunDetails): string {
 function yieldText(roleName: string, childSessionId: string, question: SubagentQuestion): string {
 	return `Subagent "${roleName}" (${childSessionId}) stopped to ask you a question. It keeps running in the background and waits for your reply; its report is delivered to you when it finishes.\n\n${questionText(question)}`;
 }
+
+const PEER_UNAVAILABLE =
+	'Refused: relation "peer" is not available in this host. Do not retry with it; use relation "worker" or "fork".';
+const PEER_FROM_SUBAGENT =
+	'Refused: a subagent cannot start a peer chat; only a chat can. Do not retry with relation "peer"; use "worker" or do the step yourself.';
+const PEERS_OFF =
+	'Refused: relation "peer" exceeds this agent\'s allowance (peer chats are off, set by the user\'s settings). Do not retry with it; use relation "worker" or "fork".';
+
+function peerDepthRefusal(depth: number, setBy: "your parent" | "the user's settings"): string {
+	return `Refused: a peer chat started here would sit ${depth} levels below the user's chat, beyond this agent's spawn depth (set by ${setBy}). Do not retry with relation "peer"; do the step yourself.`;
+}
+
+const PEERS_DESCRIPTION = `relation "peer" starts a visible chat in the user's workspace instead of a hidden subagent; subagent_type
+picks its role and rights, which stay within your allowance. It always runs in the background: you get
+its chat id and title at once, it keeps working after your turn ends, and the user can talk to it in its
+tab. It reports to you with a peer-report message by notify_parent: "auto" (default) after every run and
+when it waits for the user, "stuck" only when it fails, is cut off or waits for the user, "off" never
+(get_subagent_result reads its state and last message). Send it more work with resume set to its id.`;
 
 const QUESTION_PARAMETERS = Type.Object({
 	question: Type.String({
@@ -363,7 +399,7 @@ export function subagentsChildAttachment(
 			node: {
 				sessionId: ctx.sessionId,
 				profile,
-				depth: ctx.depth,
+				depth: profile.depth,
 				...(profile.ledgerId !== undefined ? { ledgerId: profile.ledgerId } : {}),
 				runSignal: ctx.runSignal,
 			},
@@ -478,6 +514,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	const foreground = new Set<ForegroundRun>();
 	const runReports = new Map<string, Promise<RunReport | undefined>>();
 	const notices: Notice[] = [];
+	const peerReports: PeerReport[] = [];
+	let detachPeers: (() => void) | undefined;
 	const liveBackground = new Set<Promise<void>>();
 	let joinWake: (() => void) | undefined;
 	let ledger: { book: LedgerBook; id: string } | undefined;
@@ -515,6 +553,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		dialogCtx = undefined;
 		detachHolder?.();
 		detachHolder = undefined;
+		detachPeers?.();
+		detachPeers = undefined;
+		peerReports.length = 0;
 		escalate(true);
 		pending.clear();
 		heldMessages.clear();
@@ -586,6 +627,43 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		});
 	}
 
+	function dropPeerReports(peerSessionId: string): void {
+		for (let index = peerReports.length - 1; index >= 0; index--)
+			if (peerReports[index]?.peerSessionId === peerSessionId) peerReports.splice(index, 1);
+	}
+
+	function attachPeerReports(sessionId: string): void {
+		const host = options.peerHost;
+		if (!host || options.node || closed || detachPeers) return;
+		detachPeers = host.onOutcome(sessionId, (report) => {
+			if (closed) return;
+			peerReports.push(report);
+			flushCompletions();
+		});
+	}
+
+	function sendPeerReport(
+		report: PeerReport,
+		delivery: CompletionDelivery,
+		triggerTurn: boolean,
+	): void {
+		sender?.send(
+			{
+				customType: PEER_REPORT_MESSAGE,
+				content: peerReportText(report),
+				display: true,
+				details: {
+					peerSessionId: report.peerSessionId,
+					roleName: report.roleName,
+					title: report.title,
+					outcome: report.outcome,
+					delivery,
+				} satisfies PeerReportDetails,
+			},
+			{ triggerTurn },
+		);
+	}
+
 	function sendHeld(held: HeldMessage, delivery: CompletionDelivery, triggerTurn: boolean): void {
 		const { question } = held;
 		sender?.send(
@@ -619,11 +697,16 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			}
 			for (const [key, held] of heldMessages)
 				if (held.kind === "question" && !stillHeld(held.question)) heldMessages.delete(key);
-			type Item = { completion: HeldCompletion } | { held: HeldMessage; key: string };
-			const itemWakes = (item: Item) => ("completion" in item ? wakes(item.completion) : true);
+			type Item =
+				| { completion: HeldCompletion }
+				| { held: HeldMessage; key: string }
+				| { report: PeerReport };
+			const itemWakes = (item: Item) =>
+				"completion" in item ? wakes(item.completion) : "report" in item ? item.report.wakes : true;
 			const batch: Item[] = [
 				...[...pending].map((completion) => ({ completion })),
 				...[...heldMessages].map(([key, held]) => ({ held, key })),
+				...peerReports.map((report) => ({ report })),
 			];
 			const batchWakes = batch.some(itemWakes);
 			const carrier = mode.idle ? batch.findLast(itemWakes) : undefined;
@@ -638,6 +721,15 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						sendHeld(item.held, delivery, item === carrier);
 					} catch {
 						if (!closed) heldMessages.set(item.key, item.held);
+						break;
+					}
+				} else if ("report" in item) {
+					const at = peerReports.indexOf(item.report);
+					if (at >= 0) peerReports.splice(at, 1);
+					try {
+						sendPeerReport(item.report, delivery, item === carrier);
+					} catch {
+						if (!closed) peerReports.unshift(item.report);
 						break;
 					}
 				} else {
@@ -727,8 +819,14 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		const isAgentEnabled = (name: string) => options.isAgentEnabled?.(name) ?? true;
 		const ceilingNow = () => options.ceiling?.() ?? PURE_PI_CEILING;
 		const node = options.node;
+		const peer = node ? undefined : options.peer;
+		const baseDepth = node?.depth ?? peer?.profile.depth ?? 0;
 		const allowanceNow = () =>
-			node ? childAllowance(node.profile, ceilingNow(), node.depth) : rootAllowance(ceilingNow());
+			node
+				? childAllowance(node.profile, ceilingNow(), node.depth)
+				: peer
+					? childAllowance(peer.profile, ceilingNow(), peer.profile.depth)
+					: rootAllowance(ceilingNow());
 		const derive: DeriveToolsOptions = {
 			...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
 			guardedBash: options.service === undefined || options.readOnlyBashGuard === true,
@@ -1083,6 +1181,167 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			};
 		}
 
+		function mapDefinition(
+			ctx: ExtensionContext,
+			definition: AgentDefinition,
+			profile: NodeProfile,
+			model: string | undefined,
+			checks: readonly string[] | undefined,
+		): { mapping: ReturnType<typeof toSpawnMapping>; note: string | undefined } {
+			const available = options.availableModels
+				? options.availableModels(ctx)
+				: ctx.modelRegistry.getAvailable();
+			const tierRequest: TierRequest | undefined =
+				definition.modelTier !== undefined || definition.modelVendor !== undefined
+					? {
+							agent: definition.name,
+							...(definition.modelTier !== undefined ? { tier: definition.modelTier } : {}),
+							...(definition.modelVendor !== undefined ? { vendor: definition.modelVendor } : {}),
+							...(ctx.model ? { parent: { provider: ctx.model.provider, id: ctx.model.id } } : {}),
+						}
+					: undefined;
+			let note: string | undefined;
+			const findings =
+				definition.report === "findings" ? options.findingsContract?.()?.instruction : undefined;
+			const mapping = toSpawnMapping(definition, {
+				cwd: ctx.cwd,
+				availableModels: available,
+				...(model !== undefined ? { model } : {}),
+				profile,
+				...derive,
+				...(checks !== undefined ? { checks } : {}),
+				...(findings !== undefined ? { findings } : {}),
+				...(tierRequest
+					? {
+							tierModel: () => {
+								const choice = options.modelTier
+									? options.modelTier(ctx, tierRequest)
+									: pickTierModel(tierRequest, available);
+								note = choice?.note;
+								return choice?.model;
+							},
+						}
+					: {}),
+			});
+			return { mapping, note };
+		}
+
+		function spawnerTitle(ctx: ExtensionContext): string | undefined {
+			try {
+				return ctx.sessionManager.getSessionName()?.trim() || undefined;
+			} catch {
+				return undefined;
+			}
+		}
+
+		async function startPeer(
+			host: PeerHost,
+			ctx: ExtensionContext,
+			definition: AgentDefinition,
+			params: {
+				task: string;
+				model?: string | undefined;
+				thoroughness?: Thoroughness | undefined;
+				notify?: PeerNotify | undefined;
+			},
+			request: ProfileRequest,
+			allowance: Allowance,
+		) {
+			const ceiling = ceilingNow();
+			if (ceiling.peers !== true) throw new Error(PEERS_OFF);
+			const depth = baseDepth + 1;
+			if (peer && peer.profile.spawn.depth <= 0)
+				throw new Error(peerDepthRefusal(depth, "your parent"));
+			if (depth > ceiling.depth) throw new Error(peerDepthRefusal(depth, "the user's settings"));
+			const resolved = resolveProfile(
+				scaleBudget(definitionProfile(definition, baseDepth), params.thoroughness),
+				request,
+				allowance,
+			);
+			if ("refusal" in resolved) throw new Error(resolved.refusal);
+			const checks =
+				resolved.effective.access === "verify"
+					? Object.freeze([...(options.checks?.(ctx) ?? [])])
+					: undefined;
+			const profile: NodeProfile = Object.freeze({
+				...resolved.effective,
+				relation: "worker" as const,
+				depth,
+				...(checks !== undefined ? { checks } : {}),
+			});
+			const { mapping } = mapDefinition(ctx, definition, profile, params.model, checks);
+			const model = mapping.session.model;
+			const thinkingLevel = mapping.session.thinkingLevel;
+			const notify = params.notify ?? "auto";
+			const from = spawnerTitle(ctx);
+			const started = await host.start({
+				spawnerSessionId: ctx.sessionManager.getSessionId(),
+				...(from ? { spawnerTitle: from } : {}),
+				roleName: definition.name,
+				title: peerTitle(definition.name, params.task),
+				task: params.task,
+				brief: peerBrief(from, definition.name, params.task, definition.systemPrompt),
+				profile,
+				notify,
+				...(model ? { model: { provider: model.provider, id: model.id } } : {}),
+				...(thinkingLevel ? { thinkingLevel } : {}),
+			});
+			return {
+				content: [
+					{
+						type: "text" as const,
+						text: `Started peer chat "${started.title}" ("${definition.name}", ${started.sessionId}). It works in its own tab, where the user can talk to it, and reports to you with notify "${notify}". Send it more work with Agent({ resume: "${started.sessionId}", task }).`,
+					},
+				],
+				details: {
+					peer: {
+						sessionId: started.sessionId,
+						title: started.title,
+						roleName: definition.name,
+						notify,
+					},
+				},
+			};
+		}
+
+		async function resumePeer(
+			ctx: ExtensionContext,
+			peerSessionId: string,
+			params: { task: string; max_turns?: number | undefined; max_minutes?: number | undefined },
+		) {
+			const host = options.peerHost;
+			const spawnerSessionId = ctx.sessionManager.getSessionId();
+			const status = host ? await host.status(spawnerSessionId, peerSessionId) : undefined;
+			if (!host || !status) return undefined;
+			if (params.max_turns !== undefined || params.max_minutes !== undefined)
+				throw new Error(
+					"resume keeps a peer chat's own budget; drop max_turns and max_minutes and retry.",
+				);
+			dropPeerReports(peerSessionId);
+			const from = spawnerTitle(ctx);
+			const { queued } = await host.send(spawnerSessionId, peerSessionId, {
+				task: params.task,
+				text: peerTaskText(from, params.task),
+				...(from ? { spawnerTitle: from } : {}),
+			});
+			return {
+				content: [
+					{
+						type: "text" as const,
+						text: `Sent the task to peer chat "${status.title}" (${peerSessionId}); it ${queued ? "starts after its current run" : "is working on it now"} and reports to you with notify "${status.notify}".`,
+					},
+				],
+				details: {
+					peer: {
+						sessionId: peerSessionId,
+						title: status.title,
+						roleName: status.roleName,
+						notify: status.notify,
+					},
+				},
+			};
+		}
+
 		function claimRun(
 			service: DelegationService,
 			ledgerId: string | undefined,
@@ -1126,45 +1385,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			const profile: NodeProfile = Object.freeze({
 				...resolved.effective,
 				...(asksUser ? { ask: "user" as const } : {}),
-				depth: (node?.depth ?? 0) + 1,
+				depth: baseDepth + 1,
 				...(ledgerId !== undefined ? { ledgerId } : {}),
 				...(checks !== undefined ? { checks } : {}),
 			});
-			const available = options.availableModels
-				? options.availableModels(ctx)
-				: ctx.modelRegistry.getAvailable();
-			const tierRequest: TierRequest | undefined =
-				definition.modelTier !== undefined || definition.modelVendor !== undefined
-					? {
-							agent: definition.name,
-							...(definition.modelTier !== undefined ? { tier: definition.modelTier } : {}),
-							...(definition.modelVendor !== undefined ? { vendor: definition.modelVendor } : {}),
-							...(ctx.model ? { parent: { provider: ctx.model.provider, id: ctx.model.id } } : {}),
-						}
-					: undefined;
-			let note: string | undefined;
-			const findings =
-				definition.report === "findings" ? options.findingsContract?.()?.instruction : undefined;
-			const mapping = toSpawnMapping(definition, {
-				cwd: ctx.cwd,
-				availableModels: available,
-				...(input.model !== undefined ? { model: input.model } : {}),
-				profile,
-				...derive,
-				...(checks !== undefined ? { checks } : {}),
-				...(findings !== undefined ? { findings } : {}),
-				...(tierRequest
-					? {
-							tierModel: () => {
-								const choice = options.modelTier
-									? options.modelTier(ctx, tierRequest)
-									: pickTierModel(tierRequest, available);
-								note = choice?.note;
-								return choice?.model;
-							},
-						}
-					: {}),
-			});
+			const { mapping, note } = mapDefinition(ctx, definition, profile, input.model, checks);
 			const review = claimReview(service, definition, ledgerId ?? randomUUID());
 			let releaseRun: () => void;
 			try {
@@ -1280,7 +1505,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						request: {},
 						model,
 						ledgerId,
-						allowance: rootAllowance(ceilingNow()),
+						allowance: allowanceNow(),
 						background: true,
 						origin: { kind: "user", leaf },
 					});
@@ -1332,6 +1557,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					}
 				},
 			});
+
+		const offersPeers = options.peerHost !== undefined && !node;
 
 		function registerAgentTool(sessionCtx: ExtensionContext): void {
 			const advertised = allowanceNow();
@@ -1386,12 +1613,12 @@ cap): when it runs out they are told to wrap up, the top-level chat is told how 
 are stopped at 125%. Only the top-level chat raises it, with tree_budget_turns up to its maximum.
 A type that "may ask you" can stop to ask a question: it reaches you as a subagent-question message
 (or as the early result of a foreground call, the subagent then continuing in the background) and the
-subagent waits until you reply with answer_subagent.
+subagent waits until you reply with answer_subagent.${offersPeers ? `\n${PEERS_DESCRIPTION}` : ""}
 
 Available subagent types:
 ${known}
 
-Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ceilingNow().tree)}.`,
+Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ceilingNow().tree)}${offersPeers ? `; relation peer ${ceilingNow().peers === true ? "allowed" : "off"}` : ""}.`,
 				parameters: Type.Object({
 					subagent_type: Type.Optional(
 						Type.String({
@@ -1417,7 +1644,14 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						Type.Enum(["worker", "fork", "peer"], {
 							type: "string",
 							description:
-								'"worker" starts with a fresh context; "fork" starts from a copy of this conversation up to this call. "peer" is not available yet.',
+								'"worker" starts with a fresh context; "fork" starts from a copy of this conversation up to this call; "peer" starts a visible chat the user can talk to, where this host offers it.',
+						}),
+					),
+					notify_parent: Type.Optional(
+						Type.Enum([...PEER_NOTIFY_POLICIES], {
+							type: "string",
+							description:
+								'For relation "peer": when the peer chat reports to you. "auto" (default) after every run and when it waits for the user; "stuck" only when it fails, is cut off or waits for the user; "off" never',
 						}),
 					),
 					access: Type.Optional(
@@ -1499,6 +1733,10 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							found?.record.parentSessionId === ctx.sessionManager.getSessionId()
 								? found
 								: undefined;
+						if (!child && offersPeers) {
+							const resumed = await resumePeer(ctx, params.resume, params);
+							if (resumed) return resumed;
+						}
 						if (!child)
 							throw new Error(
 								`Unknown subagent session ${params.resume}: only your own subagents can be resumed, and none is lost to a host restart yet.`,
@@ -1564,6 +1802,9 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 					const subagentType = params.subagent_type;
 					if (subagentType === undefined)
 						throw new Error("subagent_type is required unless resume is set.");
+					const peerHost = params.relation === "peer" ? options.peerHost : undefined;
+					if (params.relation === "peer" && (!peerHost || node))
+						throw new Error(node ? PEER_FROM_SUBAGENT : PEER_UNAVAILABLE);
 					if (!isAgentEnabled(subagentType)) {
 						throw new Error(agentDisabled(subagentType));
 					}
@@ -1577,6 +1818,30 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							`Unknown subagent type "${subagentType}". Available:\n${agentListLines(definitions, derive)}`,
 						);
 					}
+					const capabilities: ProfileRequest = {
+						...(params.access !== undefined ? { access: params.access } : {}),
+						...(params.spawn_depth !== undefined ? { spawnDepth: params.spawn_depth } : {}),
+						...(params.spawn_agents !== undefined ? { spawnAgents: params.spawn_agents } : {}),
+						...(params.background_commands !== undefined
+							? { backgroundCommands: params.background_commands }
+							: {}),
+						...(params.max_turns !== undefined ? { maxTurns: params.max_turns } : {}),
+						...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
+					};
+					if (peerHost)
+						return startPeer(
+							peerHost,
+							ctx,
+							definition,
+							{
+								task: params.task,
+								model: params.model,
+								thoroughness: params.thoroughness,
+								notify: params.notify_parent,
+							},
+							capabilities,
+							allowance,
+						);
 					const { child, launched, note } = await spawnNode({
 						ctx,
 						definition,
@@ -1584,14 +1849,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 						thoroughness: params.thoroughness,
 						request: {
 							...(params.relation !== undefined ? { relation: params.relation } : {}),
-							...(params.access !== undefined ? { access: params.access } : {}),
-							...(params.spawn_depth !== undefined ? { spawnDepth: params.spawn_depth } : {}),
-							...(params.spawn_agents !== undefined ? { spawnAgents: params.spawn_agents } : {}),
-							...(params.background_commands !== undefined
-								? { backgroundCommands: params.background_commands }
-								: {}),
-							...(params.max_turns !== undefined ? { maxTurns: params.max_turns } : {}),
-							...(params.max_minutes !== undefined ? { maxMinutes: params.max_minutes } : {}),
+							...capabilities,
 						},
 						model: params.model,
 						ledgerId,
@@ -1627,6 +1885,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 				dialogCtx = sessionCtx;
 			}
 			if (options.service) attachQuestions(options.service, sessionId);
+			attachPeerReports(sessionId);
 			registerAgentTool(sessionCtx);
 			registerQuestionTools();
 			pi.registerTool({
@@ -1642,6 +1901,17 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 					const found = service.findChild(params.session_id);
 					const child =
 						found?.record.parentSessionId === ctx.sessionManager.getSessionId() ? found : undefined;
+					const peerStatus =
+						!child && offersPeers
+							? await options.peerHost?.status(ctx.sessionManager.getSessionId(), params.session_id)
+							: undefined;
+					if (peerStatus) {
+						dropPeerReports(peerStatus.sessionId);
+						return {
+							content: [{ type: "text", text: peerStatusText(peerStatus) }],
+							details: {},
+						};
+					}
 					if (!child) {
 						const transcript = deriveChildSessionFile(
 							delegationRoot,
@@ -1706,6 +1976,32 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			flushCompletions();
 		});
 
+		function registerPeerAskTool(owner: PeerNode): void {
+			pi.registerTool({
+				name: ASK_TOOLS.parent,
+				label: "Ask parent",
+				description: askDescription("your parent"),
+				parameters: QUESTION_PARAMETERS,
+				async execute(_toolCallId, params, signal, _onUpdate, ctx) {
+					const text = await questionBookFor(serviceFor(ctx)).ask(
+						ctx.sessionManager.getSessionId(),
+						{
+							question: params.question,
+							...(params.options !== undefined
+								? { options: params.options.slice(0, MAX_QUESTION_OPTIONS) }
+								: {}),
+							...(params.context !== undefined ? { context: params.context } : {}),
+							...(params.approval !== undefined ? { approval: params.approval } : {}),
+						},
+						"parent",
+						signal ?? new AbortController().signal,
+						{ parentSessionId: owner.spawnerSessionId, roleName: owner.roleName },
+					);
+					return { content: [{ type: "text", text }], details: {} };
+				},
+			});
+		}
+
 		function registerQuestionTools(): void {
 			pi.registerTool({
 				name: ANSWER_SUBAGENT_TOOL,
@@ -1747,6 +2043,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 					return { content: [{ type: "text", text }], details: {} };
 				},
 			});
+			if (peer?.profile.ask === "parent") registerPeerAskTool(peer);
 			const ask = node?.profile.ask;
 			if (!node || ask === undefined || ask === "none") return;
 			const childSessionId = node.sessionId;

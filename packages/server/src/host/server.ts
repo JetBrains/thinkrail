@@ -81,6 +81,7 @@ import {
 	setMcpToolGrantWriter,
 	setModelListingPublisher,
 	setModelsFilePublisher,
+	setPeerHost,
 	setPiPackagesPublisher,
 	setPlanWriteObserver,
 	setProjectToolsHost,
@@ -245,6 +246,7 @@ import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
+import { observePeerEvent, observePeerState, peerChatHost } from "./peerChats";
 import {
 	additionalCapture,
 	applyAdditionalAnalyticsSettings,
@@ -981,6 +983,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	});
 	setPlanWriteObserver(creditArtifactWrite);
+	setPeerHost(peerChatHost);
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1152,7 +1155,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		) {
 			startAttributionClaim();
 		}
-		if (appliedUpdate.subagentsEnabled !== undefined) refreshSubagentTools();
+		if (
+			appliedUpdate.subagentsEnabled !== undefined ||
+			appliedUpdate.subagentAccess !== undefined ||
+			appliedUpdate.subagentMaxDepth !== undefined ||
+			appliedUpdate.subagentBackgroundCommands !== undefined ||
+			appliedUpdate.subagentPeers !== undefined
+		)
+			refreshSubagentTools();
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
 		if (appliedUpdate.subagentHostMaxConcurrent !== undefined)
 			setSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent);
@@ -1181,6 +1191,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
+		observePeerState(record);
 		const channel = WS_CHANNELS.sessionState;
 		const legacy = stateForProtocol(record, SUBAGENT_QUESTIONS_PROTOCOL_VERSION - 1);
 		const frame = JSON.stringify({ channel, data: record });
@@ -1245,6 +1256,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setSessionPublisher((payload, workspaceId) => {
 		runObservation.observe(payload.sessionId, payload.event);
 		observeContinuation(payload.sessionId, payload.event);
+		observePeerEvent(payload.sessionId, payload.event);
 		void turnTracker.observe(payload.sessionId, payload.event);
 		if (payload.event.type === "agent_settled") {
 			void refreshReviewAfterAgentSettled(workspaceId).catch((error) =>
@@ -1433,6 +1445,7 @@ function restoreSeamDefaults(): void {
 	setSubagentModelSettingsResolver(null);
 	setSubagentChecksResolver(null);
 	setPlanWriteObserver(null);
+	setPeerHost(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);

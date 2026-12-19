@@ -110,6 +110,7 @@ import { useChatResources } from "./useChatResources";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
+import { usePeerLineage } from "./usePeerLineage";
 import { usePlanCards } from "./usePlanCards";
 import type { SentPrompt } from "./useRepeatHint";
 import { useReviewLoops } from "./useReviewLoops";
@@ -303,6 +304,7 @@ export default function ChatView({
 		[],
 	);
 	const resources = useChatResources(workspaceId, sessionId);
+	const peerLineage = usePeerLineage(workspaceId, sessionId);
 	const agents = useAgentInvocation(workspaceId, sessionId, draft, armAgentRun);
 	const { favorites: favoriteModels, recents: recentModels } = modelPreferences;
 	const workerModels = useMemo(
@@ -1113,6 +1115,7 @@ export default function ChatView({
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
+					lineage={peerLineage}
 					island={
 						composerAtTop ? (
 							<>

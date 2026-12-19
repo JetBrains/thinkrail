@@ -12,6 +12,7 @@ import {
 import {
 	type BackgroundCommandSummary,
 	type McpServerResourceSummary,
+	type PeerResourceSummary,
 	RESOURCE_HISTORY_PAGE_LIMIT,
 	type ResourceKind,
 	type ResourceTally,
@@ -38,6 +39,7 @@ import {
 } from "./delegationTree";
 import { McpBar } from "./McpBar";
 import { type McpUsage, mcpOpenTarget, mcpResourceId } from "./mcpRow";
+import { PeersSection } from "./PeersSection";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import {
 	actionKey,
@@ -102,6 +104,9 @@ export interface ResourcesRosterProps {
 	onStopAll: () => void;
 	mcpServers?: McpServerResourceSummary[] | null;
 	mcpUsage?: Readonly<Record<string, McpUsage>> | undefined;
+	peers?: readonly PeerResourceSummary[] | undefined;
+	onOpenPeer?: (sessionId: string) => void;
+	onStopPeer?: (sessionId: string) => void;
 	onOpenMcpSettings?: () => void;
 	onSetMcpEnabled?: (name: string, enabled: boolean) => void;
 	onReconnectMcp?: (name: string) => void;
@@ -595,7 +600,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				<div className={nested ? ROSTER_TREE_LIST : ROSTER_LIST}>
 					{sections.length > 0 ? (
 						sections
-					) : (
+					) : props.peers?.length ? null : (
 						<p
 							data-testid="resources-empty"
 							className="col-span-full px-8 py-4 text-text-subtle tr-text-metadata"
@@ -604,6 +609,12 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 						</p>
 					)}
 				</div>
+				<PeersSection
+					peers={props.peers ?? []}
+					authoritative={props.authoritative}
+					onOpen={(sessionId) => props.onOpenPeer?.(sessionId)}
+					onStop={(sessionId) => props.onStopPeer?.(sessionId)}
+				/>
 				<p className="mt-auto flex items-center gap-8 px-8 pt-8 text-text-subtle tr-text-metadata">
 					<RiInformationLine className="size-14 shrink-0" />
 					{props.retained

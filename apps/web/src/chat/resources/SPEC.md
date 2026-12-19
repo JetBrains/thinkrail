@@ -32,7 +32,7 @@ subagent reads the same in the chat as in the roster's history.
   tree keys, ancestors) with its private twisty (`TreeTwisty.tsx`) and subtree Stop label
   (`treeLabels.ts`), the private MCP rows and detail header (`mcpRow.tsx`), the roster's private MCP bar and
   its popover (`McpBar.tsx`), the private port chip, addresses and Open links (`ports.tsx`) and the
-  log's pure local-URL split (`localUrls.ts`). The result row's expanded body is
+  log's pure local-URL split (`localUrls.ts`), and the roster's private Peers section (`PeersSection.tsx`). The result row's expanded body is
   a slot the parent fills. The bubbles that open the card, its open/highlight/pin state, where it floats
   or docks, the per-server call tallies (`McpUsage`) and the pane that mounts the roster are the parent
   chat's (`IslandBubbles`, `ChatResourcesCard`, `ResourcesRailPane`, [[submodule-web-chat]]).
@@ -268,6 +268,15 @@ size in rows is unknown; L counts nodes) while the host holds more than the pare
 only what is visible.
 *Superseded (2026-12, user-settled):* a **Finished · N** sub-heading with the newest five finished rows
 above a boxed fold — history took more room than the work that was running.
+**Peers** (sub-step 5, v156). Under the work sections, above the footer, the roster lists the chat's
+`peers` (`PeerResourceSummary`, oldest first; absent from an older host) in its own **Peers** section —
+peer glyph · *Peers* · count, `· N active` while any works — one row each: state icon (the breathing dot
+while working, the warning question glyph when it needs you, nothing when idle) · role · title · the state
+word (warning colour for needs you) · the first line of its last report, muted. The row is one button
+(`role · title, state` as its name) that asks the parent to open that chat (`onOpenPeer`) — a peer is a chat,
+not a resource tab — and a working or waiting row adds a Stop beside it (`onStopPeer`, the peer's current
+run only). Peers are not work rows: no tree, no fold, no keyboard walk, never counted in the summary chip,
+the bubbles or Stop all. With peers but no work, the empty line gives way to the section.
 The footer says where history lives: kept until the workspace is archived (`retained`) or, from
 an older host, only for this host session.
 
@@ -439,7 +448,8 @@ node choice pruned on its default's change, the `+N` pill and its worst hidden d
 failed > live > interrupted > stopped), the needs-you row (warning question glyph, live order, the question
 as activity, "Asking parent" for a parent's question), pinned rows
 under a collapsed ancestor, the subtree Stop label, child commands only under their owner, folds holding
-whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb.
+whole runs, Show older, the card's level-1 rows with their pill and all-node count, and the breadcrumb; the Peers section (rows with role, title, state and last report's first line, Stop only
+while not idle, no Stop all, absent without peers).
 Browser coverage must prove current-chat isolation, reload/reconnect rehydration, late completion while
 the tool is closed, the tool's rows opening preview and kept tabs with the open tab's row highlighted,
 the card's rows opening preview and kept tabs, ✓N revealing the tool, an MCP popover row opening its

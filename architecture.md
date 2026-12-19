@@ -340,12 +340,17 @@ dependency. This keeps test process drivers outside both launchers and the serve
     own launches (`startForUser` / `/agent`: the same spawn path with no turn by the chat's model, a plan
     from one held for the user's decision), the review loop's rounds and children's questions (one question
     tool by `ask`, delivery on the results' held-item path, forwarding by each holder's own `ask`, a foreground
-    call yielding to the parent) — lives in
+    call yielding to the parent) and peer chats (a chat or a peer chat asking the embedder's `PeerHost` for a
+    visible chat whose frozen rights are capped like a child's, each peer hop one level of the depth ceiling,
+    its reports delivered on the same held-item path) — lives in
     `pi-subagents` so vanilla pi enforces it too; the core owns only lineage and lifetime (depth and root on
     records, subtree stop and teardown). ThinkRail only supplies data: the ceiling and the tier models from
     its settings, the project's check commands, the plan folder whose writes it credits to the chat, and a
-    findings contract that files a reviewer's findings into its Review panel, and a user channel that docks a
-    child's question in its root chat. The same core supports independent resource owners with explicit execution
+    findings contract that files a reviewer's findings into its Review panel, a user channel that docks a
+    child's question in its root chat, and the peer host: a peer is an ordinary workspace chat created through
+    the normal chat path and linked to its spawner by a `thinkrail/peer-link` entry in its own transcript, its
+    rights re-applied at every attach and reload, its outcomes reported by a host-side Notify policy, never a
+    delegation child (so Stop all and teardown never reach it). The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].
@@ -373,7 +378,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
     [[submodule-server-resource-history]], fed and read only by `agent`; the portable packages stay
     in-memory, so an archived record never becomes control authority (user-settled, 2026-10). The view
     nests that tree — a subagent's commands under it, never beside the chat's own — and windows and pages
-    history by top-level run, so a run never splits between the snapshot and a page (sub-step 3, 2026-12).
+    history by top-level run, so a run never splits between the snapshot and a page (sub-step 3, 2026-12). A
+    spawner's view also lists the peer chats it started (sub-step 5) — chats with their own tabs, transcripts
+    and spend, so a row opens the chat and its Stop ends only the peer's current run; they never join the
+    tree, its counts or Stop all.
 
 19. **The review surface is engine-neutral; renderers are registered, not hard-wired.** A resource (a
     file or one side-pair of a diff) is shown by the renderer the `@thinkrail/resource-renderers` registry selects by

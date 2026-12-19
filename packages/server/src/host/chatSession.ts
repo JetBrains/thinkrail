@@ -1,17 +1,18 @@
 import type { Workspace } from "@thinkrail/contracts";
-import { type CreateSessionResult, createSession } from "../agent";
+import { type CreateSessionResult, createSession, type PeerLinkRecord } from "../agent";
 import { ensureWorkspaceScratchDir } from "../workspaces";
 import { type NewChatModelRequest, noteNewChat, resolveNewChatModel } from "./newChatModel";
 
 export interface ChatStartOptions {
 	readonly pick?: boolean;
 	readonly assertClaimed?: () => void;
+	readonly peer?: { link: PeerLinkRecord; title: string };
 }
 
 export async function startChatSession(
 	workspace: Workspace,
 	requested: NewChatModelRequest,
-	{ pick = false, assertClaimed = () => {} }: ChatStartOptions = {},
+	{ pick = false, assertClaimed = () => {}, peer }: ChatStartOptions = {},
 ): Promise<CreateSessionResult> {
 	const defaults = await resolveNewChatModel(requested);
 	assertClaimed();
@@ -23,6 +24,7 @@ export async function startChatSession(
 			workspaceId: workspace.id,
 			...(defaults.model ? { model: defaults.model } : {}),
 			thinkingLevel: defaults.thinkingLevel,
+			...(peer ? { peer: peer.link, title: peer.title } : {}),
 		});
 	} catch (error) {
 		assertClaimed();

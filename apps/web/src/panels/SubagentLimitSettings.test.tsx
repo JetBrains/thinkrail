@@ -19,6 +19,7 @@ import { SubagentSettings } from "./SubagentSettings";
 const DEFAULT_LIMITS: SubagentLimits = {
 	subagentMaxDepth: DEFAULT_CONFIG.subagentMaxDepth,
 	subagentBackgroundCommands: DEFAULT_CONFIG.subagentBackgroundCommands,
+	subagentPeers: DEFAULT_CONFIG.subagentPeers,
 	subagentTreeTurns: DEFAULT_CONFIG.subagentTreeTurns,
 	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
 	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,
@@ -118,6 +119,7 @@ test("the global group lists depth, background commands, both budgets, the cost 
 	for (const id of [
 		"subagents-depth",
 		"subagents-background",
+		"subagents-peers",
 		"subagents-tree-turns",
 		"subagents-tree-turns-max",
 		"subagents-tree-cost",
@@ -127,6 +129,7 @@ test("the global group lists depth, background commands, both budgets, the cost 
 	expect(element(markup, "subagents-depth-global-input")).toContain('value="2"');
 	expect(markup).toContain("levels");
 	expect(element(markup, "subagents-background-global-toggle")).toContain('aria-checked="true"');
+	expect(element(markup, "subagents-peers-global-toggle")).toContain('aria-checked="true"');
 	expect(element(markup, "subagents-tree-turns-global-input")).toContain('value="200"');
 	expect(element(markup, "subagents-tree-turns-max-input")).toContain('value="600"');
 	const cost = element(markup, "subagents-tree-cost-global-input");
@@ -168,6 +171,7 @@ test("workspace limit rows follow global until overridden and name the value the
 	expect(element(markup, "subagents-workspace-background-global")).toContain(
 		'aria-selected="true"',
 	);
+	expect(element(markup, "subagents-workspace-peers-global")).toContain('aria-selected="true"');
 	expect(element(markup, "subagents-workspace-tree-turns-global")).toContain(
 		'aria-selected="true"',
 	);
@@ -182,18 +186,20 @@ test("workspace overrides select their value, show a custom budget's field and r
 		activeWorkspace: workspace({
 			maxDepth: 3,
 			backgroundCommands: false,
+			peers: false,
 			treeTurns: 400,
 			treeCostUsd: false,
 		}),
 	});
 	expect(element(markup, "subagents-workspace-depth-input")).toContain('value="3"');
 	expect(element(markup, "subagents-workspace-background-off")).toContain('aria-selected="true"');
+	expect(element(markup, "subagents-workspace-peers-off")).toContain('aria-selected="true"');
 	expect(element(markup, "subagents-workspace-tree-turns-custom")).toContain(
 		'aria-selected="true"',
 	);
 	expect(element(markup, "subagents-workspace-tree-turns-input")).toContain('value="400"');
 	expect(element(markup, "subagents-workspace-tree-cost-off")).toContain('aria-selected="true"');
-	for (const id of ["depth", "background", "tree-turns", "tree-cost"])
+	for (const id of ["depth", "background", "peers", "tree-turns", "tree-cost"])
 		expect(element(markup, `subagents-workspace-${id}-row`)).toContain('data-changed="true"');
 	expect(markup).toContain('data-testid="settings-reset-subagents-workspace-tree-turns"');
 });

@@ -50,6 +50,9 @@ import type {
 	OpenBranchReview,
 	OpenPrResult,
 	PackageInstallResult,
+	PeerLink,
+	PeerNotify,
+	PeerOutcome,
 	PiPackageResourceType,
 	PiPackageScope,
 	PiPackagesCatalog,
@@ -178,7 +181,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 155;
+export const PROTOCOL_VERSION = 156;
+export const PEER_CHATS_PROTOCOL_VERSION = 156;
 export const SUBAGENT_QUESTIONS_PROTOCOL_VERSION = 155;
 export const REVIEW_LOOP_PROTOCOL_VERSION = 154;
 export const PLAN_DECISION_PROTOCOL_VERSION = 153;
@@ -635,6 +639,7 @@ export const WS_METHODS = {
 	subagentStart: "subagent.start",
 	subagentDecidePlan: "subagent.decidePlan",
 	subagentRespond: "subagent.respond",
+	sessionSetPeerNotify: "session.setPeerNotify",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
 	modelDefault: "model.default",
@@ -806,6 +811,71 @@ export function isSubagentCompletionMessage(
 }
 
 export const SUBAGENT_QUESTION_CUSTOM_TYPE = "subagent-question";
+
+export const PEER_TASK_CUSTOM_TYPE = "peer-task";
+
+/** v156: a task the spawner sent its peer chat; it opens the peer's run like a user prompt. */
+export interface PeerTaskDetails {
+	spawnerSessionId: string;
+	spawnerTitle?: string;
+	roleName: string;
+	task: string;
+}
+
+export interface PeerTaskMessage extends WireCustomMessage<PeerTaskDetails> {
+	customType: typeof PEER_TASK_CUSTOM_TYPE;
+	details: PeerTaskDetails;
+}
+
+export function isPeerTaskMessage(message: unknown): message is PeerTaskMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PEER_TASK_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PeerTaskDetails> | undefined;
+	return (
+		typeof details?.spawnerSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.task === "string"
+	);
+}
+
+export const PEER_REPORT_CUSTOM_TYPE = "peer-report";
+
+/** v156: what a peer chat reported to its spawner under its Notify policy. */
+export interface PeerReportDetails {
+	peerSessionId: string;
+	roleName: string;
+	title: string;
+	outcome: PeerOutcome;
+	delivery?: CompletionDelivery;
+}
+
+export interface PeerReportMessage extends WireCustomMessage<PeerReportDetails> {
+	customType: typeof PEER_REPORT_CUSTOM_TYPE;
+	details: PeerReportDetails;
+}
+
+const PEER_OUTCOMES: readonly PeerOutcome[] = [
+	"completed",
+	"failed",
+	"length",
+	"interrupted",
+	"stopped",
+	"needs-user",
+];
+
+export function isPeerReportMessage(message: unknown): message is PeerReportMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PEER_REPORT_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PeerReportDetails> | undefined;
+	return (
+		typeof details?.peerSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.title === "string" &&
+		PEER_OUTCOMES.some((outcome) => outcome === details.outcome)
+	);
+}
 
 export const SUBAGENT_USER_RUN_CUSTOM_TYPE = "subagent-user-run";
 
@@ -1616,6 +1686,10 @@ export interface WsMethodMap {
 		};
 		result: Ack;
 	};
+	"session.setPeerNotify": {
+		params: { workspaceId: string; sessionId: string; notify: PeerNotify };
+		result: { peerOf: PeerLink };
+	};
 	"subagent.decidePlan": {
 		params: {
 			workspaceId: string;
@@ -1907,6 +1981,7 @@ export type WsErrorCode =
 	| "SUBAGENT_REFUSED"
 	| "SUBAGENT_NOT_READY"
 	| "QUESTION_CLOSED"
+	| "PEER_ORPHANED"
 	| "PLAN_DECIDED"
 	| "PLAN_NOT_FOUND"
 	| "RESOURCE_UNAVAILABLE"

@@ -38,6 +38,7 @@ type CeilingSettings = Pick<
 	| "subagentAccess"
 	| "subagentMaxDepth"
 	| "subagentBackgroundCommands"
+	| "subagentPeers"
 	| "subagentTreeTurns"
 	| "subagentTreeTurnsMax"
 	| "subagentTreeCostUsd"
@@ -80,6 +81,12 @@ export function resolveSubagentCeiling(
 			typeof config.subagentBackgroundCommands === "boolean"
 				? config.subagentBackgroundCommands
 				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		),
+		peers: field(
+			"peers",
+			typeof config.subagentPeers === "boolean"
+				? config.subagentPeers
+				: DEFAULT_CONFIG.subagentPeers,
 		),
 		treeTurns,
 		treeTurnsMax: Math.max(

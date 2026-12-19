@@ -461,8 +461,9 @@ re-opened transcripts provider-valid.
     quietly finished.
 
     State ids come from Pi's active session-entry chain: run/interruption from the latest run-opening
-    entry — a user entry, or a `chat-handoff` custom message (a continued chat's first turn has no user
-    entry; other custom messages such as tool responses never open a run) — completion from the decisive
+    entry — a user entry, or a `chat-handoff` or `peer-task` custom message (a continued chat's first turn
+    and a peer's tasks have no user entry; other custom messages such as tool responses never open a run) —
+    completion from the decisive
     assistant entry, questions/dialogs from their interaction ids. A question
     needs input from the live mailbox; without a live phase, an attached session reads it from the
     transcript only as an acknowledged call (repair ack), while disk state still reads an unanswered
@@ -1735,19 +1736,24 @@ re-opened transcripts provider-valid.
   plus workspace override; manager owns live-session activation timing) and the concurrency seams
   **`setSubagentConcurrencyResolver`** + **`refreshSubagentConcurrency`** (same split; `delegation` owns
   applying the limit to its cached services), **`setSubagentCeilingResolver`** (the live ceiling every
-  spawn reads; no refresh is needed), **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
+  spawn reads; `refreshSubagentTools` re-applies peer chats' rights after a ceiling change),
+  **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
   live), **`setSubagentModelSettingsResolver`** and **`setSubagentChecksResolver`** (the Settings models and
   the project's checks, read at every spawn), **`setPlanWriteObserver`** (a subagent's plan write, for
   Artifacts attribution) and **`setSubagentOutcomeHook`** + `SubagentOutcomeHook` / `FindingsReport` (the
   host's review-loop filing: workspace id → the `FindingsContract` of [[module-pi-subagents]] Review loops,
-  or none; unset or none, a reviewer's report stays prose);
+  or none; unset or none, a reviewer's report stays prose), **`setPeerHost`** (the host's `PeerHost`, handed
+  to every chat owner created after it is set; unset, `relation: "peer"` is refused) with the peer surface of
+  Peer chats below (`livePeerChat`, `peerRunOutcome`, `peerLastText`, `setPeerNotify`, `peerSummaries`,
+  `peerStateOf`, `reportsOutcome`, `recordPeerReport`, `PeerLinkRecord`, and the pi-subagents `PeerHost`
+  types re-exported for the host);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer and no outcome hook, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer, no outcome hook and no peer host, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
@@ -2189,6 +2195,47 @@ planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behin
 - **`aside`** appends a non-waking decision. Non-waking notices go through `appendHostNoticeToSession`:
   pi holds them while a turn streams, and the host refuses one while the chat reloads its resources or
   waits on a recoverable question (a notice there would break the tail-only restart repair).
+
+**Peer chats** (`peerChats.ts`, sub-step 5). A peer is an ordinary chat of the workspace that another chat
+started ([[module-pi-subagents]] Peers); the host's `PeerHost` creates it, and this module keeps its rights
+and its link.
+
+- **The link.** `createSession({ peer, title })` appends a `thinkrail/peer-link` custom entry
+  (`PeerLinkRecord`: `spawnerSessionId`, `roleName`, `notify`, the frozen `NodeProfile`, `orphaned?`) and the
+  title before the chat's first entry, so the chat is a peer from creation: `session.created` already carries
+  `peerOf`. `readPeerLink` reads the latest such entry from the whole transcript — the live
+  `SessionManager`'s entries at prepare, the full file at a disk snapshot's load (`DiskSessionSnapshot.peer`),
+  never the projected run entries the cache keeps — and a malformed one keeps the chat a peer with the
+  narrowest rights (read-only, no spawns, no asking, orphaned). Summaries, state records (live, listed and
+  disk) and the state push carry `peerOf` (`wirePeerLink`); a state change of a peer republishes its
+  spawner's resources.
+- **Rights, re-applied on every attach and reload, fail closed.** `peerCeiling(profile, ceiling)` lowers the
+  frozen profile to the workspace's live ceiling (access, ask, background commands, spawn depth by the
+  peer's depth). `applyPeerTools` ends every tool-activation path — `applySubagentTools`, the review, spec,
+  registry and extension appliers, so the post-reload chain and registration both finish with it — and keeps
+  only what `peerAllowsTool` grants: the spawn tools and `answer_subagent` with spawn depth, `ask_parent`
+  with `ask: parent`, the interactive tools (`ask_user_question`) only with `ask: user`, `background_command`
+  only with background commands, everything else for `edit`, and for `read-only` / `verify` only the read-only
+  tools, `skill_search`, `bash` and the meta tools `set_title`, `workspace_status`, `present_files` (so no
+  MCP, edits or workspace tools). Lowering waits for a streaming run to settle; raising comes back at the
+  next reload or attach. Two hooks load with the peer's chat from its link: `peerToolGuard` blocks a call to
+  any tool the live rights exclude whatever re-activated it, and `createProfileBashGuard` holds a read-only or
+  verify peer's bash to read-only commands (and its frozen checks). The chat's subagents owner gets the
+  peer as its `peer` node.
+- **Budget of a parent-started run.** When a `peer-task` message starts in the peer (`onCustomMessageStart`),
+  its frozen `budget` arms for that run: at the turn cap a hidden `thinkrail/peer-budget` steer to wrap up,
+  then a stop at the next turn start (`peerTurnBudget`), and the minute cap through `armTimeLimit`; the stop
+  marks the run's outcome `interrupted`, not a user stop. A run the user starts is uncapped.
+- **Outcome and status.** `peerRunOutcome` maps the settled run (`stop` → completed, `error` → failed with its
+  message, `length`, `aborted` → stopped or interrupted) with the last assistant text; `livePeerChat` gives
+  the link, policy, title and state; `peerStateOf` maps a state to working / needs-you / idle.
+- **Policy, orphaning, index.** `setPeerNotify` (behind an attach) appends a new link with the policy and
+  republishes; an orphaned link refuses with `PEER_ORPHANED`. Deleting a chat orphans its indexed peers —
+  live ones get an orphaned link at once, disk ones through a serialized `SessionManager.open` append — so
+  they keep their cap and report to no one. The workspace's peers are indexed from links seen at prepare and
+  in listings; `peerSummaries` scans the workspace once per host life before it reads them, and the spawner's
+  `SessionResources.peers` lists them oldest first with the last report the host recorded
+  (`recordPeerReport`).
 
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
 `stopAllSubagents`, `startUserSubagent`, `decidePlan` and `setSessionResourcesPublisher` are public only

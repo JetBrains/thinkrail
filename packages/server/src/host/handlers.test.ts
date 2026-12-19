@@ -2901,6 +2901,7 @@ test("resource handlers scope every read/control to a registered workspace and a
 			subagents: [],
 			mcpServers: [],
 			history: { commands: none, subagents: none },
+			peers: [],
 		});
 		expect(
 			await handleRequest(

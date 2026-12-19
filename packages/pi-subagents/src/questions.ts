@@ -91,12 +91,19 @@ type QuestionPatch = Partial<Omit<SubagentQuestion, "holderSessionId">> & {
 	holderSessionId?: string | undefined;
 };
 
+/** Where a question from a session that is not a delegation child (a peer chat) goes up to. */
+export interface QuestionOrigin {
+	parentSessionId: string;
+	roleName: string;
+}
+
 export interface QuestionBook {
 	ask(
 		childSessionId: string,
 		ask: QuestionAsk,
 		route: QuestionRoute,
 		signal: AbortSignal,
+		origin?: QuestionOrigin,
 	): Promise<string>;
 	answer(questionId: string, holderSessionId: string, reply: ParentReply): string;
 	respond(questionId: string, reply: UserReply, options?: { override?: boolean }): void;
@@ -278,8 +285,10 @@ function createQuestionBook(service: DelegationService): QuestionBook {
 	};
 
 	return {
-		ask(childSessionId, ask, route, signal) {
-			const { path, rootSessionId } = lineage(childSessionId);
+		ask(childSessionId, ask, route, signal, origin) {
+			const { path, rootSessionId } = origin
+				? { path: [origin.roleName], rootSessionId: origin.parentSessionId }
+				: lineage(childSessionId);
 			const id = `q_${randomUUID()}`;
 			const question: SubagentQuestion = Object.freeze({
 				id,
@@ -313,7 +322,8 @@ function createQuestionBook(service: DelegationService): QuestionBook {
 				changed(entry);
 				if (route === "user") toUser(entry);
 				else {
-					const parent = service.findChild(childSessionId)?.record.parentSessionId;
+					const parent =
+						origin?.parentSessionId ?? service.findChild(childSessionId)?.record.parentSessionId;
 					if (parent === undefined) noAnswer(entry);
 					else toHolder(entry, parent);
 				}

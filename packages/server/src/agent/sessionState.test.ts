@@ -380,6 +380,11 @@ describe.each([false, true])("deriveSessionState (cached projection: %s)", (comp
 		).toEqual({ completionId: "completion:a1", outcome: "cancelled" });
 		expect(
 			deriveSessionState(
+				inputs({ entries: [custom("t1", "peer-task", null), assistant("a2", "stop", "t1")] }),
+			),
+		).toMatchObject({ runId: "t1", completion: { completionId: "completion:a2" } });
+		expect(
+			deriveSessionState(
 				inputs({
 					entries: [
 						user(),

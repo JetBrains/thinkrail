@@ -186,6 +186,7 @@ describe("config defaults", () => {
 			subagentAccess: "edit",
 			subagentMaxDepth: 2,
 			subagentBackgroundCommands: true,
+			subagentPeers: true,
 			subagentTreeTurns: 200,
 			subagentTreeTurnsMax: 600,
 			subagentTreeCostUsd: null,
@@ -242,6 +243,8 @@ describe("config defaults", () => {
 		expect(isSubagentCeilingValue("access", null)).toBe(false);
 		expect(isSubagentCeilingValue("maxDepth", 4)).toBe(true);
 		expect(isSubagentCeilingValue("backgroundCommands", "yes")).toBe(false);
+		expect(isSubagentCeilingValue("peers", false)).toBe(true);
+		expect(isSubagentCeilingValue("peers", "off")).toBe(false);
 		expect(isSubagentCeilingValue("treeTurns", false)).toBe(true);
 		expect(isSubagentCeilingValue("treeTurns", null)).toBe(false);
 		expect(isSubagentCeilingValue("treeTurns", 300)).toBe(true);

@@ -67,6 +67,8 @@ import {
 	isControlMessage,
 	isLineWidth,
 	isLocalePreference,
+	isPeerReportMessage,
+	isPeerTaskMessage,
 	isPlanDecisionMessage,
 	isProjectsFolder,
 	isPullRequestFilter,
@@ -461,6 +463,7 @@ export type TabOpenFocus = "content" | "none";
 
 export interface LayoutOpenOptions {
 	targetGroupId?: string;
+	afterChat?: string;
 	activate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 	countNavigation?: boolean;
@@ -476,6 +479,7 @@ export type LayoutIntent =
 			tab: EditorTab;
 			intent: TabIntent;
 			targetGroupId?: string;
+			afterChat?: string;
 			activate?: boolean;
 			claimPreview?: boolean;
 			navigation?: CenterNavigationStamp | null;
@@ -1042,6 +1046,35 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					],
 				};
 			}
+			if (isPeerTaskMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "peerTask",
+							id: randomUuid(),
+							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isPeerReportMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "peerReport",
+							id: randomUuid(),
+							details: event.message.details,
+							text: customMessageText(event.message.content),
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
 			if (event.message.role !== "assistant" || !rt.currentAssistantId) return rt;
 			const id = rt.currentAssistantId;
 			const turn: ChatTurn = { kind: "assistant", id, message: event.message, streaming: false };
@@ -1391,6 +1424,7 @@ interface AppState {
 	subagentAccess: SubagentAccess;
 	subagentMaxDepth: number;
 	subagentBackgroundCommands: boolean;
+	subagentPeers: boolean;
 	subagentTreeTurns: number | null;
 	subagentTreeTurnsMax: number;
 	subagentTreeCostUsd: number | null;
@@ -1906,6 +1940,10 @@ function configPatch(config: AppConfig) {
 			typeof config.subagentBackgroundCommands === "boolean"
 				? config.subagentBackgroundCommands
 				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentPeers:
+			typeof config.subagentPeers === "boolean"
+				? config.subagentPeers
+				: DEFAULT_CONFIG.subagentPeers,
 		subagentTreeTurns: isSubagentTreeTurns(config.subagentTreeTurns)
 			? config.subagentTreeTurns
 			: DEFAULT_CONFIG.subagentTreeTurns,
@@ -2210,6 +2248,7 @@ function appendLayoutIntent(intents: LayoutIntent[], input: LayoutIntentInput): 
 function layoutOpenIntentFields(options: LayoutOpenOptions) {
 	return {
 		...(options.targetGroupId ? { targetGroupId: options.targetGroupId } : {}),
+		...(options.afterChat ? { afterChat: options.afterChat } : {}),
 		...(options.activate === false ? { activate: false } : {}),
 		...(Object.hasOwn(options, "navigation") ? { navigation: options.navigation } : {}),
 		...(options.countNavigation !== undefined ? { countNavigation: options.countNavigation } : {}),
@@ -3017,6 +3056,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentAccess: DEFAULT_CONFIG.subagentAccess,
 	subagentMaxDepth: DEFAULT_CONFIG.subagentMaxDepth,
 	subagentBackgroundCommands: DEFAULT_CONFIG.subagentBackgroundCommands,
+	subagentPeers: DEFAULT_CONFIG.subagentPeers,
 	subagentTreeTurns: DEFAULT_CONFIG.subagentTreeTurns,
 	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
 	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,

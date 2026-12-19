@@ -18,6 +18,7 @@ import type {
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	isControlMessage,
+	isPeerNotify,
 	isPlanDecision,
 	isReviewOverrideAction,
 	isSpeechModel,
@@ -92,6 +93,7 @@ import {
 	saveCustomEndpoint,
 	sendReviewFixToSession,
 	setModelContextWindow,
+	setPeerNotify,
 	setSessionModel,
 	setSessionThinkingLevel,
 	startUserSubagent,
@@ -852,6 +854,15 @@ function subagentRespondParams(params: unknown): WsParams<"subagent.respond"> {
 	)
 		throw new Error("Invalid answer");
 	return { workspaceId, sessionId, questionId, response, ...(override ? { override } : {}) };
+}
+
+function peerNotifyParams(params: unknown): WsParams<"session.setPeerNotify"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid notify policy");
+	const { notify, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (!isPeerNotify(notify)) throw new Error("Invalid notify policy");
+	return { workspaceId, sessionId, notify };
 }
 
 const RESERVED_PLAN_DECISIONS = new Set(["isolated", "best-of"]);
@@ -1646,7 +1657,11 @@ const handlers: WsHandlers = {
 		refreshSubagentConcurrency(p.id);
 		return workspace;
 	},
-	"workspace.setSubagentCeiling": (p) => setWorkspaceSubagentCeiling(p.id, p.patch),
+	"workspace.setSubagentCeiling": (p) => {
+		const workspace = setWorkspaceSubagentCeiling(p.id, p.patch);
+		refreshSubagentTools(p.id);
+		return workspace;
+	},
 	"workspace.setDiffBase": (p) => {
 		return setWorkspaceDiffBase(p.id, p.ref);
 	},
@@ -1851,6 +1866,12 @@ const handlers: WsHandlers = {
 		const { workspaceId, sessionId, ...request } = subagentRespondParams(params);
 		await respondToSubagentQuestion(workspaceId, sessionId, resourceCwd(workspaceId), request);
 		return { ok: true } as const;
+	},
+	"session.setPeerNotify": async (params) => {
+		const { workspaceId, sessionId, notify } = peerNotifyParams(params);
+		return {
+			peerOf: await setPeerNotify(workspaceId, resourceCwd(workspaceId), sessionId, notify),
+		};
 	},
 	"subagent.decidePlan": (params) => {
 		const { workspaceId, sessionId, ...request } = planDecisionParams(params);
@@ -2239,6 +2260,7 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"subagent.start",
 	"subagent.decidePlan",
 	"subagent.respond",
+	"session.setPeerNotify",
 	"terminal.reserve",
 	"terminal.attach",
 ]);

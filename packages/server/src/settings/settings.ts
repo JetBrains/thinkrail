@@ -86,6 +86,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	subagentAccess: true,
 	subagentMaxDepth: true,
 	subagentBackgroundCommands: true,
+	subagentPeers: true,
 	subagentTreeTurns: true,
 	subagentTreeTurnsMax: true,
 	subagentTreeCostUsd: true,
@@ -129,6 +130,7 @@ const SUBAGENT_CEILING_RULES: {
 		(value) => typeof value === "boolean",
 		"subagentBackgroundCommands must be a boolean",
 	],
+	subagentPeers: [(value) => typeof value === "boolean", "subagentPeers must be a boolean"],
 	subagentTreeTurns: [
 		isSubagentTreeTurns,
 		"subagentTreeTurns must be a whole number from 1 to 10000, or null",

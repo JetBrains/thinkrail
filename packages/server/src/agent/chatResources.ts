@@ -28,7 +28,7 @@ import {
 	pageResources,
 	recordResource,
 } from "../resourceHistory";
-import { withSessionResources } from "./agentSessionManager";
+import { peerSummaries, withSessionResources } from "./agentSessionManager";
 import { commandPortsFor } from "./commandPorts";
 import {
 	childCommandServices,
@@ -296,7 +296,8 @@ export function getSessionResources(
 	sessionId: string,
 	cwd: string,
 ): Promise<SessionResources> {
-	return withSessionResources(workspaceId, sessionId, cwd, (commands) => {
+	return withSessionResources(workspaceId, sessionId, cwd, async (commands) => {
+		const peers = await peerSummaries(workspaceId, cwd, sessionId);
 		const command = commandHistory(workspaceId, sessionId, commands);
 		const subagent = subagentHistory(workspaceId, sessionId);
 		const runs = delegationRuns(command, subagent);
@@ -319,6 +320,7 @@ export function getSessionResources(
 				commands: tallyResources(ownFinished),
 				subagents: tallyResources(subagent.finished),
 			},
+			peers,
 		};
 	});
 }

@@ -6,6 +6,8 @@ import {
 	completionDelivery,
 	type GitDiffScope,
 	type GitFileChange,
+	type PeerReportDetails,
+	type PeerTaskDetails,
 	type PlanDecisionDetails,
 	type ReviewFixDetails,
 	readSubagentPlan,
@@ -84,6 +86,8 @@ export type ChatRow =
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
 	| { kind: "continuationRequest"; id: string; details: ContinueInWorkspaceRequestDetails }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails }
+	| { kind: "peerTask"; id: string; details: PeerTaskDetails }
+	| { kind: "peerReport"; id: string; details: PeerReportDetails; text: string }
 	| ({ kind: "tool"; id: string } & ToolCallData)
 	| {
 			kind: "activity";
@@ -158,9 +162,11 @@ export function opensRound(turn: ChatTurn): boolean {
 		case "reviewFix":
 		case "continuationRequest":
 		case "handoff":
+		case "peerTask":
 			return true;
 		case "backgroundCommandCompletion":
 		case "subagentCompletion":
+		case "peerReport":
 			return completionDelivery(turn.details) !== "run";
 		case "planDecision":
 			return turn.details.decision === "here";
@@ -438,6 +444,12 @@ export function deriveRows(
 					break;
 				case "handoff":
 					rows.push({ kind: "handoff", id: turn.id, details: turn.details });
+					break;
+				case "peerTask":
+					rows.push({ kind: "peerTask", id: turn.id, details: turn.details });
+					break;
+				case "peerReport":
+					rows.push({ kind: "peerReport", id: turn.id, details: turn.details, text: turn.text });
 					break;
 			}
 		}

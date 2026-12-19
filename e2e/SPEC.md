@@ -272,6 +272,18 @@ the docked question back, and the card's answer is sent as `subagent.respond`; t
 dock. Its PNGs under `e2e/screenshots/subagent-questions/` are review evidence. `subagent-questions.live`
 (`@agent`) runs real workers: one that asks its parent gets the chat's `answer_subagent` reply and reports
 with it, and a user-started `@worker` that asks the user docks its question, and the card's answer reaches it.
+`peer-chats.spec.ts` (no agent) seeds a spawner chat (with a `peer-report` it already received) and, once
+it is open, a peer chat whose transcript carries the `thinkrail/peer-link` entry (the fixture's `customEntry`)
+and its `peer-task`, then pushes the peer's `session.created` through the routed socket: the real host
+attaches the peer, its tab opens unselected right after the spawner's with the peer glyph titled "Peer of
+Release prep", the header's lineage chip reads "Peer of Release prep · Reports: Auto", the report row
+unfolds without its resume hint, a second browser context's chip follows a When stuck pick made in the first
+(`session.setPeerNotify`), the spawner's Resources lists the peer under Peers, a reload keeps the tab, the
+glyph and the policy (read from the transcript), Open parent chat returns to the spawner, and the closed
+peer's history row has its badge. Its PNGs under `e2e/screenshots/peer-chats/` are review evidence.
+`peer-chats.live` (`@agent`) runs real peers: a chat starts a worker peer that opens beside it, its Auto
+report reaches the chat, the user talks to the peer and the next report reaches the chat too; a read-only
+scout peer told to create a file has no write tool and its guarded bash is blocked, so no file appears.
 `plan-card.spec.ts` (no agent) seeds a chat whose transcript holds a user's planner run and two `Agent`
 planner results, writes their plan files into the fixture repository with a known mtime, and answers
 `subagent.decidePlan` and `session.resources` at the wire seam: the user's plan waits ("Written 2h ago", the

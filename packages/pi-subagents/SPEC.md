@@ -45,9 +45,11 @@ choice was settled: the decision log below.
   the pure-pi ceiling), `readOnlyTools?` (the embedder's extra read-only tool names),
   `readOnlyBashGuard?` (the injected service's children load `createReadOnlyBashGuard`; absent or false,
   read-only subagents get no bash), `findingsContract?()` (the embedder's `FindingsContract` for `report:
-  findings` agents, read at each spawn and resume; Review loops below; absent = none) and `node?`
+  findings` agents, read at each spawn and resume; Review loops below; absent = none), `node?`
   (`SubagentNode`: set only for the owner a child loads — its session id, frozen profile, depth, ledger id
-  and run signal; Nesting below).
+  and run signal; Nesting below), `peerHost?` (`PeerHost`, the embedder's peer chats; absent =
+  `relation: "peer"` is refused as unavailable; Peers below) and `peer?` (`PeerNode`: set only for the owner
+  of a peer chat — its spawner, role and frozen profile, which cap what it starts).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
   `startForUser({ agent, task, model? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -100,9 +102,16 @@ choice was settled: the decision log below.
 - Child tools for the embedder's child base set (Plan file and Clone below): `createPlanTool({ planDir,
   onWritten? })` with the `SubagentPlan` / `PlanWrite` / `PlanToolOptions` types, and `createCloneRepoTool(options?)` with
   its pure URL check `cloneRepoUrlViolation(url)` and `CloneRepoToolOptions`.
+- Peers (Peers below): `PeerHost` (`start`, `send`, `status`, `onOutcome`), `PeerStart`, `PeerTask`,
+  `PeerStatus`, `PeerReport`, `PeerReportDetails`, `PeerNode`, `PeerNotify` / `PEER_NOTIFY_POLICIES`,
+  `PeerOutcome`, `PeerState`, `PEER_REPORT_MESSAGE` (`peer-report`), `MAX_PEER_REPORT_CHARS` and
+  `peerReportText`; for an embedder that enforces a peer's rights itself, `createProfileBashGuard(profileOf)`
+  (the read-only bash guard keyed by a session's profile; `createReadOnlyBashGuard` is it over child
+  records), `armTimeLimit` and `BACKGROUND_COMMAND_TOOL`.
 - Questions (Questions below): `questionBookFor(service)` → `QuestionBook` (`ask`, `answer`, `respond`,
   `forwardFrom`, `attachHolder`, `setUserChannel`, `get`, `questionsOf`, `awaitingUser`, `inSubtree`,
   `watchWaiting`, `subscribe`), `SubagentQuestion`, `SubagentQuestionDetails`, `UserChannel`, `UserReply`,
+  `QuestionOrigin`,
   `QuestionAsk` / `QuestionRoute` / `QuestionState` / `QuestionAnswerer`, `SubagentQuestionError` (`code`:
   `closed` | `unknown`), `SUBAGENT_QUESTION_MESSAGE` (`subagent-question`), `NO_ANSWER_TEXT`,
   `MAX_QUESTION_OPTIONS`, and from Capabilities `ASK_TOOLS` and `ANSWER_SUBAGENT_TOOL`.
@@ -113,7 +122,7 @@ choice was settled: the decision log below.
 
 | Tool | Behavior |
 | --- | --- |
-| `Agent({ subagent_type?, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes?, thoroughness?, resume?, tree_budget_turns? })` | The capability parameters, their refusals and the fork origin are under Capabilities below; `thoroughness` under Presets; a call with none of them behaves as before, its preset clamped to the allowance. `subagent_type` is required unless `resume` sends one of the caller's own children back (Nesting below); `tree_budget_turns` raises the request's budget. The schema is the same at every depth, so it stays cache-stable. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → the definition's tier (Model tiers) → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
+| `Agent({ subagent_type?, task, model?, run_in_background?, relation?, access?, spawn_depth?, spawn_agents?, background_commands?, max_turns?, max_minutes?, thoroughness?, resume?, tree_budget_turns?, notify_parent? })` | `relation: "peer"` with `notify_parent` starts a peer chat instead (Peers below), and `resume` and a pull also reach the caller's peers. The capability parameters, their refusals and the fork origin are under Capabilities below; `thoroughness` under Presets; a call with none of them behaves as before, its preset clamped to the allowance. `subagent_type` is required unless `resume` sends one of the caller's own children back (Nesting below); `tree_budget_turns` raises the request's budget. The schema is the same at every depth, so it stays cache-stable. Snapshots definitions before each parent model turn (editable mid-session), then maps the named one plus the optional invocation model to `SessionOptions` and spawns via `createChild` + `runQueued`; the description and execution closure use that same snapshot, so a mid-session edit cannot make advertised model policy disagree with execution. Model precedence is definition pin → invocation model → the definition's tier (Model tiers) → live parent; a definition pin silently wins over a supplied invocation value, and the available-agent description advertises each definition's model pin or call/parent selection and any explicit thinking policy before use. The description also states that subagents cannot call MCP tools — children never load an MCP engine (the curated child set has none, in pi and in ThinkRail), so the parent calls them itself and passes results in the task — and that a background report arrives on its own, so the model ends its turn to wait instead of polling or sleeping. Foreground: awaits the outcome and rides the tool signal; `error` outcomes throw (tool error, reason-first) — and the error tool result **still carries the run's final `details`**: pi replaces a thrown tool error's result with `{content, details: {}}`, so the extension stashes the outcome details by `toolCallId` before throwing and re-injects them via a `tool_result` hook override (the stash is swept on `turn_end` — after finalization — and on `session_shutdown`, so a turn aborted before tool finalization cannot strand entries); a failed run's card keeps its child session id and the transcript stays openable (PR #304 review finding). Background: **never rides the parent turn's abort signal** (a detached run survives a parent abort — core-spec semantics, test-pinned); records `info.detached` so an embedder's resource summaries can tell it from a foreground run; returns `{childSessionId}` text immediately; the terminal outcome becomes a `subagent-completion` custom message delivered once under Result delivery below. Live `onUpdate` details flow to `partialResult` (REPLACE). Results bounded to 50k chars — the full text stays in the child transcript. |
 | `write_plan({ content })`, `clone_repo({ url })` | Child-only tools a definition opts into by listing them (Plan file and Clone under Presets). |
 | `ask_parent` / `ask_user({ question, options?, context?, approval? })` | The one question tool of a child whose `ask` is `parent` / `user` (none for `ask: none`); at most 4 options. Fixed text and schema, registered once per child, so it is cache-stable. Waits inside the call for the answer (Questions below). |
 | `answer_subagent({ question_id, answer? \| forward? \| decline? })` | A parent's reply to a question it holds; exactly one of the three. Granted with the spawn tools (`spawn.depth > 0`) and registered by every owner. Lineage-checked: only the holder answers. |
@@ -286,9 +295,10 @@ opaque `ChildInfo.profile`, which the core stores and never reads.
   the user's settings). Do not retry with a higher value; use <limit> or do the step yourself.` before
   any child exists; silently clamping a call would let the model believe it holds access it lacks. The
   preset's own defaults were not asked for, so they are lowered silently. A call may grant more than the
-  preset, up to the allowance. The reserved `relation: "peer"` and `access: "isolated"` are in the
-  schema and refused as not available in this version; `ask` is not a call parameter, so a child asks as its
-  preset allows within the allowance.
+  preset, up to the allowance. The reserved `access: "isolated"` is in the schema and refused as not
+  available in this version; `relation: "peer"` is a peer chat (Peers below), refused as not available in
+  this host without a `PeerHost`; `ask` is not a call parameter, so a child asks as its preset allows within
+  the allowance.
 - **Tools derive from the profile** (`deriveTools`), failing closed. `read-only` and `verify` keep only
   the definition's tools that are in `READ_ONLY_TOOLS` (read, grep, find, ls, the spec read tools, the web
   read tools) or the embedder's `readOnlyTools`, plus `bash` when the read-only bash guard is bound;
@@ -517,9 +527,55 @@ record and the book is in-memory (the latest 512 closed questions are kept, open
   `SubagentQuestionError("closed")`.
 - **User runs.** A user-started node whose preset asks its parent asks the user (`ask: user` in its frozen
   profile, when the allowance allows it), since the chat never asked for it.
+- **Peers.** A peer chat's `ask_parent` passes a `QuestionOrigin`, since a peer is not a delegation child:
+  its spawner holds the question and is its root (Peers above).
 - **Stop, budget, restart.** Stopping the child (the user, the ledger's 125 % stop, a subtree stop) aborts
   the wait and marks the question `cancelled`. Nothing survives a host restart; the embedder archives the
   question with its run.
+
+## Peers
+
+A peer is a visible chat of the embedder's, not a hidden child (sub-step 5, user-settled 2026-12-18 with the
+design's defaults and one change: peers start peers). The package owns the request, the rights and the
+reports' delivery; the embedder owns the chat through its `PeerHost` (`start`, `send`, `status`,
+`onOutcome`). Without one, `relation: "peer"` is refused: `Refused: relation "peer" is not available in this
+host…`.
+
+- **Who may start one.** A chat — the user's or a peer chat — never a subagent (`Refused: a subagent cannot
+  start a peer chat; only a chat can…`), and only while the ceiling's `peers` is on (`peer chats are off, set
+  by the user's settings`; the allowance line ends `relation peer allowed | off` for an owner with a host).
+  The request takes the `Agent` path's checks (`subagent_type`, enabled, the allowance's agent list,
+  model-invocable) and is always detached, so `run_in_background` is ignored.
+- **Rights ≤ the spawner, depth bounded.** The peer's profile is the preset ∩ the spawner's allowance and the
+  call's capability fields, exactly as for a child (refused above, clamped from the preset), with relation
+  `worker` (a peer starts fresh; a definition's `relations` does not apply) and `depth` = the spawner's depth +
+  1: the user's chat is depth 0, its peer 1, a peer's peer 2. Each peer hop is one level of the ceiling's depth,
+  so a peer may start anything only while its own frozen `spawn.depth > 0` (refused as set by your parent) and
+  the new peer's depth fits the live ceiling (refused as set by the user's settings); a peer's own subagents
+  sit below it the same way, so a chain of peers and subagents never exceeds the ceiling below the user's chat.
+  The profile is frozen and handed to `PeerHost.start` with its role, title (`Worker: <task's first line>`),
+  task, brief, notify policy and model (the mapping's pin → invocation → tier, else the host's choice).
+- **The brief.** The first message's text (`peerBrief`): `Task from "<spawner title>":`, the task, one fixed
+  paragraph saying it is a visible peer chat the user may write to and that each run's final message is
+  reported back, then `## Your role: <name>` with the definition body. A resume's text is `peerTaskText`.
+- **A peer chat's owner** gets `peer` (`PeerNode`): its allowance is `childAllowance(frozen profile, ceiling,
+  its depth)`, so its subagents, its user runs (`@agent`) and its peers stay within its rights; `relation:
+  auto` still forks from it (it is a chat). With `ask: parent` it registers `ask_parent`, which asks the
+  spawner through the question book with a `QuestionOrigin` (holder = the spawner, path = the role, root = the
+  spawner); the spawner answers with `answer_subagent` and a forward from a chat goes to the user. `ask: user`
+  leaves the embedder's own question tool, `ask: none` neither.
+- **Reports.** `onOutcome(spawner, listener)` is subscribed by every chat owner at `session_start` and closed
+  on dispose. A `PeerReport` (`outcome`, the text, `wakes`) joins the held-item batch of results and
+  questions: a `peer-report` message (`PeerReportDetails` with `delivery`; the text bounded to 10k by
+  `peerReportText`, ending with the resume hint) at the next step, an idle spawner woken unless `wakes` is
+  false (a user Stop, or a peer waiting for the user). Which outcomes are reported is the embedder's notify
+  policy.
+- **Resume and pull.** `Agent({ resume: <peer id>, task })` reaches a peer the caller started (`status` returns
+  it) and sends the task (`PeerHost.send`, which the embedder queues behind a running run); capability, model,
+  relation and budget fields are refused on it. `get_subagent_result(<peer id>)` reads `status` — working,
+  waiting for the user or idle, the policy and the last message — and drops that peer's held reports.
+- **Not subagents.** Peers are no ledger's spend, no per-request cap's count, no review loop's round and no
+  child of the delegation core: subtree and Stop all never reach them, and they outlive the spawner's run.
 
 ## Review loops
 
@@ -603,6 +659,11 @@ child and waking the parent of a finished one, a user or budget stop cancelling 
 question reaching its joining parent and climbing with its path, the cache-stable question tool granted only
 by `ask`, a user run asking the user, the wait reported to the time limit; the clock's pause is pinned under
 fake timers in `timeLimit.test.ts`),
+peers through public Pi sessions on the faux provider and a fake `PeerHost` (`peers.test.ts`: refused without
+the seam, a frozen profile within the allowance with the brief, refused and advertised off by the ceiling,
+reports waking an idle spawner and a user stop appended, resume sending a task and a pull reading the state, a
+peer starting a peer one level deeper and refused at the depth limit, a subagent refused, a peer's
+`ask_parent` answered by its spawner),
 nesting through public Pi sessions on the faux provider (`nesting.test.ts`: join before settle and a
 cancellation while joining, the ledger's wrap-up steer, chat notice and 125 % stop, the budget raise capped
 at its maximum, resuming only one's own child, refusals naming their source, no spawn tools at the depth
@@ -738,3 +799,11 @@ commit/CI gate.
     extension dependency, a questionnaire a parent cannot fill in, and a hidden child hanging on it), steering
     the question into the parent or polling a mailbox (the held-item path already delivers exactly once), and
     a question card only in an embedder's resource view (no attention, no notification).
+17. **Peers are visible chats of the embedder** (2026-12-18, user-settled; sub-step 5 with the design's
+    defaults and one change). `relation: "peer"` asks the embedder's `PeerHost` for a real chat the user talks
+    to, with a frozen profile capped by the spawner exactly like a child's, reports delivered on the
+    held-item path and resumes as new tasks. Peers may start peers (the user's change); subagents may not, and
+    each peer hop counts as one level of the ceiling's depth, so chains stay within it. Rejected: a `listed`
+    delegation child (its storage lies outside chat sessions, it would need a new index and it would stop with
+    its parent — [[module-pi-delegation]] decision 34), only top-level chats starting peers (the design's
+    default, superseded by the answers), and a separate depth budget for peers (two ceilings for one tree).

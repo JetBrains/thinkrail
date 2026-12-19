@@ -5,6 +5,8 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	ExtUiRequest,
 	ImageContent,
+	PeerReportDetails,
+	PeerTaskDetails,
 	PlanDecisionDetails,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
@@ -67,6 +69,14 @@ export type ChatTurn =
 			timestamp: number;
 	  }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails; timestamp: number }
+	| { kind: "peerTask"; id: string; details: PeerTaskDetails; timestamp: number }
+	| {
+			kind: "peerReport";
+			id: string;
+			details: PeerReportDetails;
+			text: string;
+			timestamp: number;
+	  }
 	| {
 			kind: "retry";
 			id: string;

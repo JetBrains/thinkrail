@@ -602,3 +602,10 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
     directories (a reader would need the whole path), a host cap counted per tree (it grows with fan-out),
     lending a parent's slot to its children (deadlock), background grandchildren that outlive their child,
     and `session_shutdown` to parent-owned children (decision #32 keeps owners' per-child state).
+34. **Peers are host chats, not `listed` children** (2026-12-18, sub-step 5 of the subagent-capabilities
+    task). A peer chat ([[module-pi-subagents]] Peers) is an ordinary chat the embedder creates through its
+    own chat path and links to its spawner with an entry in the peer's own transcript; the core neither
+    creates, records nor stops it. Rejected: `visibility: "listed"` (its storage sits outside chat sessions,
+    every listing would need a new index, and a parent's subtree stop and teardown would end a chat the user
+    is talking to), and a `parentSession` header on the chat (usage reconciliation would read it as a fork and
+    skip its spend).

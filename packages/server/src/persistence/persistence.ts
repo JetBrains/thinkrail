@@ -812,6 +812,8 @@ export function loadConfig(): AppConfig {
 			typeof value.subagentBackgroundCommands === "boolean"
 				? value.subagentBackgroundCommands
 				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentPeers:
+			typeof value.subagentPeers === "boolean" ? value.subagentPeers : DEFAULT_CONFIG.subagentPeers,
 		subagentTreeTurns: isSubagentTreeTurns(value.subagentTreeTurns)
 			? value.subagentTreeTurns
 			: DEFAULT_CONFIG.subagentTreeTurns,

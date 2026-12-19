@@ -64,6 +64,7 @@ export function SubagentsSettings() {
 		useShallow((state) => ({
 			subagentMaxDepth: state.subagentMaxDepth,
 			subagentBackgroundCommands: state.subagentBackgroundCommands,
+			subagentPeers: state.subagentPeers,
 			subagentTreeTurns: state.subagentTreeTurns,
 			subagentTreeTurnsMax: state.subagentTreeTurnsMax,
 			subagentTreeCostUsd: state.subagentTreeCostUsd,
@@ -76,6 +77,7 @@ export function SubagentsSettings() {
 			"subagentBackgroundCommands",
 			"settings.subagents.limitsFailed",
 		),
+		subagentPeers: useConfigReset("subagentPeers", "settings.subagents.limitsFailed"),
 		subagentTreeTurns: useConfigReset("subagentTreeTurns", "settings.subagents.limitsFailed"),
 		subagentTreeTurnsMax: useConfigReset("subagentTreeTurnsMax", "settings.subagents.limitsFailed"),
 		subagentTreeCostUsd: useConfigReset("subagentTreeCostUsd", "settings.subagents.limitsFailed"),

@@ -5,6 +5,8 @@ import {
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isPeerReportMessage,
+	isPeerTaskMessage,
 	isPlanDecisionMessage,
 	isRetriedAttempt,
 	isSubagentCompletionMessage,
@@ -137,6 +139,23 @@ export function messagesToRuntime(
 				kind: "handoff",
 				id: turnId,
 				details: message.details,
+				timestamp: message.timestamp,
+			});
+		} else if (isPeerTaskMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "peerTask",
+				id: turnId,
+				details: message.details,
+				timestamp: message.timestamp,
+			});
+		} else if (isPeerReportMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "peerReport",
+				id: turnId,
+				details: message.details,
+				text: customMessageText(message.content),
 				timestamp: message.timestamp,
 			});
 		}

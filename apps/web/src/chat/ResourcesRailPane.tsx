@@ -8,10 +8,13 @@ import {
 	selectAttentionCenterTab,
 	selectChatTitle,
 	selectSessionState,
+	selectWorkspaceById,
+	toast,
 	useAppStore,
 } from "@/store";
-import { watchMcpWorkspace } from "@/transport";
+import { errorText, getTransport, watchMcpWorkspace } from "@/transport";
 import { useMcpServerUsage } from "./mcpServerCalls";
+import { openWorkspace } from "./openWorkspace";
 import {
 	mcpResourceId,
 	type NodeChoices,
@@ -76,6 +79,20 @@ export default function ResourcesRailPane({
 			openResourceTab(workspaceId, { sessionId, ...target }, intent),
 		[workspaceId, sessionId],
 	);
+	const openPeer = useCallback(
+		(peerSessionId: string) => {
+			const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+			if (projectId) void openWorkspace({ workspaceId, projectId, sessionId: peerSessionId });
+		},
+		[workspaceId],
+	);
+	const stopPeer = useCallback(
+		(peerSessionId: string) =>
+			void getTransport()
+				.request("session.abort", { sessionId: peerSessionId })
+				.catch((err: unknown) => toast.error(errorText(err), t("resources.peers.stopFailed"))),
+		[t],
+	);
 
 	if (!resources.visible) {
 		return (
@@ -131,6 +148,9 @@ export default function ResourcesRailPane({
 				onSetMcpEnabled={resources.setMcpEnabled}
 				onReconnectMcp={resources.reconnectMcp}
 				preview={preview}
+				peers={resources.projection?.snapshot?.peers}
+				onOpenPeer={openPeer}
+				onStopPeer={stopPeer}
 			/>
 			<StopAllSubagentsDialog
 				open={stopAllOpen}

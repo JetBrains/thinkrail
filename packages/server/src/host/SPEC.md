@@ -30,8 +30,42 @@ being removed, and delegates to agent's `decidePlan` with the worktree, acknowle
 decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
 `subagent.respond` (v155) validates the chat's ids the same way, a `q_<uuid>` question id, a present
 `response` and `override` only as `true`, and delegates to agent's `respondToSubagentQuestion` with the
-worktree; it is a `CHAT_RESOURCE_DOORS` member as well.
+worktree; it is a `CHAT_RESOURCE_DOORS` member as well. `session.setPeerNotify` (v156) validates the chat's
+ids the same way and a `PeerNotify`, and delegates to agent's `setPeerNotify` with the worktree; it is a
+`CHAT_RESOURCE_DOORS` member too. `workspace.setSubagentCeiling` and a settings change of a ceiling field
+(`subagentAccess`, `subagentMaxDepth`, `subagentBackgroundCommands`, `subagentPeers`) call
+`refreshSubagentTools`, so peer chats' rights follow the ceiling.
 Wire shape and gate: [[module-contracts]].
+
+## Peer chats
+
+`peerChats.ts` is ThinkRail's `PeerHost` ([[module-pi-subagents]] Peers), installed at boot with agent's
+`setPeerHost` (reset on stop). Rights, the link and the run budget are agent's ([[submodule-server-agent]]
+Peer chats); this file creates chats, sends tasks and decides what reaches the spawner.
+
+- **`start`** refuses a spawner in a chat without a project (`Refused: relation "peer" needs a project…`),
+  then creates the chat through `startChatSession` in the spawner's workspace with the link and title, on the
+  request's model (a settled model matching it) or the spawner's live model and thinking, and sends the brief
+  as a `peer-task` host message (`PeerTaskDetails`), acknowledged like a send (`ackSend` over
+  `runObservation`, internal, a 1.5 s window: a refusal surfaces, a run does not block the `Agent` call).
+- **`send`** checks `status`, then sends the next `peer-task` the same way: queued behind a running run,
+  prompting an idle chat (agent's `sendHostMessageToSession`).
+- **`status`** attaches the peer when needed and answers only for a live, unorphaned peer of that spawner in
+  its workspace: working / needs-you / idle, its policy, title and last message.
+- **Notify policy, host-side.** `observePeerEvent` (from the session publisher) turns a peer's
+  `agent_settled` into its outcome and reports it when `reportsOutcome(notify, outcome)`: Auto reports every
+  outcome, When stuck only failed, length, interrupted and needs-user, Off nothing; a user Stop is reported
+  without waking. `observePeerState` (from the state publisher) reports a new needs-input once per
+  interaction id, without waking: the spawner cannot answer for the user. An orphaned link reports nothing.
+- **Delivery.** A report is recorded as the peer's last (`recordPeerReport`) and handed to the spawner's
+  `onOutcome` listeners; with none it is queued and an unloaded spawner is reattached
+  (`ensureSessionAttached`), whose owner drains the queue at `session_start` (a macrotask later) and wakes
+  by the standard rules.
+
+`peerChats.test.ts` drives real chats on the faux provider through the host: a read-only peer's tools and
+guarded bash, an edit peer capped by a lowered ceiling, the three policies, a report reattaching an unloaded
+spawner, the frozen turn budget on a spawner's run but not on the user's, orphaning, and the link and
+constraints read back after a restart and a reload.
 
 ## Review loops
 

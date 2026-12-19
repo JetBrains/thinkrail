@@ -776,6 +776,10 @@ const ChatTranscript = forwardRef<
 				);
 			},
 			openWorkspace,
+			openChat: (chatSessionId) => {
+				const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+				if (projectId) void openWorkspace({ workspaceId, projectId, sessionId: chatSessionId });
+			},
 			WorkspaceName: LiveWorkspaceName,
 		}),
 		[

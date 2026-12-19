@@ -46,6 +46,8 @@ export interface ChatActions {
 	retryContinuation?: ((details: ContinueInWorkspaceRequestDetails) => void) | undefined;
 	openHandoffSource?: ((details: ChatHandoffDetails) => void) | undefined;
 	openWorkspace?: ((target: WorkspaceChatTarget) => void) | undefined;
+	/** Opens another chat of this workspace, such as a peer chat or the chat that started this peer. */
+	openChat?: ((sessionId: string) => void) | undefined;
 	WorkspaceName?: ComponentType<{ workspaceId: string; fallback: string }> | undefined;
 }
 

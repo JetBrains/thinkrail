@@ -45,6 +45,8 @@ import {
 	type FindingsContract,
 	type FindingsReport,
 	isNodeProfile,
+	type PeerHost,
+	type PeerNode,
 	type PlanWrite,
 	questionBookFor,
 	type Subagents,
@@ -156,7 +158,14 @@ export function setSubagentOutcomeHook(hook: SubagentOutcomeHook | null): void {
 	outcomeHook = hook;
 }
 
-function subagentCeiling(workspaceId: string): Ceiling {
+let peerHost: PeerHost | null = null;
+
+/** The host's peer chats; absent, `relation: "peer"` is refused as unavailable. */
+export function setPeerHost(host: PeerHost | null): void {
+	peerHost = host;
+}
+
+export function subagentCeilingFor(workspaceId: string): Ceiling {
 	const resolved = ceilingResolver?.(workspaceId);
 	const treeTurns = resolved ? resolved.treeTurns : DEFAULT_CONFIG.subagentTreeTurns;
 	const treeCostUsd = resolved ? resolved.treeCostUsd : DEFAULT_CONFIG.subagentTreeCostUsd;
@@ -164,6 +173,7 @@ function subagentCeiling(workspaceId: string): Ceiling {
 		access: resolved?.access ?? DEFAULT_CONFIG.subagentAccess,
 		depth: resolved?.maxDepth ?? DEFAULT_CONFIG.subagentMaxDepth,
 		backgroundCommands: resolved?.backgroundCommands ?? DEFAULT_CONFIG.subagentBackgroundCommands,
+		peers: resolved?.peers ?? DEFAULT_CONFIG.subagentPeers,
 		tree: {
 			...(treeTurns !== null
 				? {
@@ -283,7 +293,7 @@ function ownerOptions(
 	return {
 		delegationRoot: delegationRootDir(),
 		scope: workspaceId,
-		ceiling: () => subagentCeiling(workspaceId),
+		ceiling: () => subagentCeilingFor(workspaceId),
 		readOnlyTools: [SKILL_SEARCH_TOOL],
 		readOnlyBashGuard: true,
 		checks: () => checksResolver?.(workspaceId) ?? [],
@@ -434,6 +444,7 @@ export function subagentsFor(
 	isEnabled: () => boolean,
 	canDeliverCompletion: () => boolean,
 	isAgentEnabled: (name: string) => boolean,
+	peer?: PeerNode,
 ): Subagents {
 	return createSubagents({
 		...ownerOptions(workspaceId, (ctx) => ctx.sessionManager.getSessionId()),
@@ -441,6 +452,8 @@ export function subagentsFor(
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
+		...(peerHost ? { peerHost } : {}),
+		...(peer ? { peer } : {}),
 	});
 }
 

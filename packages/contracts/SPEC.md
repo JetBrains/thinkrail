@@ -511,7 +511,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   force subagents on/off, while absence inherits the host's `AppConfig.subagentsEnabled` default;
   optional **`Workspace.subagentMaxConcurrentOverride`** likewise overrides `AppConfig.subagentMaxConcurrent`;
   optional **`Workspace.subagentCeilingOverride`** (`SubagentCeilingOverride`, v149) overrides the subagent
-  ceiling field by field — `access`, `maxDepth`, `backgroundCommands`, `treeTurns`, `treeCostUsd`, where
+  ceiling field by field — `access`, `maxDepth`, `backgroundCommands`, `peers` (v156), `treeTurns`, `treeCostUsd`, where
   `false` turns a tree budget off — and may be higher than the global settings (user-settled); an absent
   field follows global, and `SubagentCeiling` is the resolved value with `null` for an off budget;
   "does it have specs?" is **not** a field — it's the lazy `project.hasSpecs` query, since it's a full-tree
@@ -729,7 +729,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
-  subagentAccess, subagentMaxDepth, subagentBackgroundCommands, subagentTreeTurns, subagentTreeTurnsMax,
+  subagentAccess, subagentMaxDepth, subagentBackgroundCommands, subagentPeers, subagentTreeTurns, subagentTreeTurnsMax,
   subagentTreeCostUsd, subagentHostMaxConcurrent, subagentStrongestModel, subagentFastModel,
   subagentAdvisorModel, jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
   onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
@@ -784,7 +784,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "verify" | "edit"`, ordered
   `SUBAGENT_ACCESS_LEVELS`, default `edit` — the most any subagent may do; a request for more is refused;
   `verify`, read-only plus the project's check commands, joins at v151 and an older host refuses it), `subagentMaxDepth` (`SUBAGENT_DEPTH` 1–4, default 2),
-  `subagentBackgroundCommands` (default `true`), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
+  `subagentBackgroundCommands` (default `true`), `subagentPeers` (v156, default `true`: chats may start peer
+  chats), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
   default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
   default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
   `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16, global only — runs across the
@@ -950,6 +951,23 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   parent gave. A question that no longer takes that reply fails with **`QUESTION_CLOSED`**; an unknown chat
   or question with `RESOURCE_UNAVAILABLE`. A parent's held question is a **`SUBAGENT_QUESTION_CUSTOM_TYPE`**
   (`subagent-question`) message in its transcript.
+  **Peer chats (v156, `PEER_CHATS_PROTOCOL_VERSION`).** A chat another chat started as its peer
+  ([[module-pi-subagents]] Peers) carries **`peerOf: PeerLink`** on its `SessionSummary` and
+  `SessionStateRecord` (`spawnerSessionId`, `roleName`, `notify` — a **`PeerNotify`** `auto` | `stuck` | `off`,
+  **`PEER_NOTIFY_POLICIES`**, checked by **`isPeerNotify`** — `access`, the peer's effective file access, and
+  `orphaned: true` once the spawner is deleted, which also reads `notify: "off"`); a `session.created` with it
+  is how a client learns a peer appeared. **`session.setPeerNotify({workspaceId, sessionId, notify}) →
+  {peerOf}`** changes the policy; an orphaned peer fails with **`PEER_ORPHANED`**, anything else unknown with
+  `RESOURCE_UNAVAILABLE`. A spawner's **`SessionResources.peers?: PeerResourceSummary[]`** lists its peers
+  (`sessionId`, `roleName`, `title`, `state` — a **`PeerState`** `working` | `needs-you` | `idle` — `notify`,
+  and `lastReport` `{outcome, text, at}`). The peer's run-opening task is a **`PEER_TASK_CUSTOM_TYPE`**
+  (`peer-task`) message whose **`PeerTaskDetails`** (`spawnerSessionId`, optional `spawnerTitle`,
+  `roleName`, `task`) validate through **`isPeerTaskMessage`**; what it reports is a
+  **`PEER_REPORT_CUSTOM_TYPE`** (`peer-report`) message in the spawner whose **`PeerReportDetails`**
+  (`peerSessionId`, `roleName`, `title`, `outcome` — a **`PeerOutcome`** `completed` | `failed` | `length` |
+  `interrupted` | `stopped` | `needs-user` — and `delivery`) validate through **`isPeerReportMessage`**.
+  `AppConfig.subagentPeers` (default true) and the workspace's `SubagentCeilingOverride.peers` resolve to
+  `SubagentCeiling.peers`. All of it is optional, so an older client ignores it; no legacy projection.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text

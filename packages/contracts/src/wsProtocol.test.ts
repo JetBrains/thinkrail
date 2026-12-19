@@ -3,12 +3,14 @@ import {
 	type BackgroundCommandSummary,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	isPeerNotify,
 	isProjectsFolder,
 	isReviewOverrideAction,
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isWorktreeDirectory,
+	type PeerResourceSummary,
 	type PlanDecisionDetails,
 	RECENT_MODELS_LIMIT,
 	type ReviewComment,
@@ -70,6 +72,8 @@ import {
 	isCacheWarmingMode,
 	isCustomEndpointId,
 	isModelContextWindow,
+	isPeerReportMessage,
+	isPeerTaskMessage,
 	isPlanDecisionMessage,
 	isSharedModelContextTarget,
 	isSubagentUserRunMessage,
@@ -90,6 +94,9 @@ import {
 	ONBOARDING_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	opensChatRound,
+	PEER_CHATS_PROTOCOL_VERSION,
+	PEER_REPORT_CUSTOM_TYPE,
+	PEER_TASK_CUSTOM_TYPE,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PLAN_DECISION_CUSTOM_TYPE,
 	PLAN_DECISION_PROTOCOL_VERSION,
@@ -1288,4 +1295,53 @@ test("subagent questions are pinned to v155: the needs-input arm, the respond me
 		questions: [question],
 	};
 	expect(summary.questions?.[0]?.path.join(" › ")).toBe("worker › scout");
+});
+
+test("peer chats are pinned to v156: the link, the notify method, the task and report messages and the Peers rows", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(156);
+	expect(PEER_CHATS_PROTOCOL_VERSION).toBe(156);
+	expect(WS_METHODS.sessionSetPeerNotify).toBe("session.setPeerNotify");
+	const params: WsMethodMap["session.setPeerNotify"]["params"] = {
+		workspaceId: "w",
+		sessionId: "peer",
+		notify: "stuck",
+	};
+	const result: WsMethodMap["session.setPeerNotify"]["result"] = {
+		peerOf: { spawnerSessionId: "s", roleName: "worker", notify: "stuck", access: "edit" },
+	};
+	expect([params.notify, result.peerOf.notify]).toEqual(["stuck", "stuck"]);
+	expect(["auto", "stuck", "off"].every(isPeerNotify)).toBe(true);
+	expect(isPeerNotify("wake")).toBe(false);
+	const code: WsErrorCode = "PEER_ORPHANED";
+	expect(code).toBe("PEER_ORPHANED");
+	expect(
+		isPeerTaskMessage({
+			role: "custom",
+			customType: PEER_TASK_CUSTOM_TYPE,
+			details: { spawnerSessionId: "s", roleName: "worker", task: "Fix it" },
+		}),
+	).toBe(true);
+	expect(
+		isPeerReportMessage({
+			role: "custom",
+			customType: PEER_REPORT_CUSTOM_TYPE,
+			details: { peerSessionId: "p", roleName: "worker", title: "Fix", outcome: "needs-user" },
+		}),
+	).toBe(true);
+	expect(
+		isPeerReportMessage({
+			role: "custom",
+			customType: PEER_REPORT_CUSTOM_TYPE,
+			details: { peerSessionId: "p", roleName: "worker", title: "Fix", outcome: "done" },
+		}),
+	).toBe(false);
+	const row: PeerResourceSummary = {
+		sessionId: "p",
+		roleName: "worker",
+		title: "Fix",
+		state: "needs-you",
+		notify: "auto",
+		lastReport: { outcome: "completed", text: "Done", at: 1 },
+	};
+	expect(row.lastReport?.outcome).toBe("completed");
 });

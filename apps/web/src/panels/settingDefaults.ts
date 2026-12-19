@@ -40,6 +40,7 @@ export type ValueConfigKey = Extract<
 	| "subagentAccess"
 	| "subagentMaxDepth"
 	| "subagentBackgroundCommands"
+	| "subagentPeers"
 	| "subagentTreeTurns"
 	| "subagentTreeTurnsMax"
 	| "subagentTreeCostUsd"

@@ -299,7 +299,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   so acceptance does not count twice. A slow completion is discarded when newer navigation overtakes it.
   Preview identity is workspace-local per center group: `preview` replaces that group's slot and `keep`
   promotes one-way. A coalesced preview→keep gesture carries `claimPreview` on its single final intent, so no
-  intermediate state persists; a keep after a landed preview promotes that existing placement in place.
+  intermediate state persists; a keep after a landed preview promotes that existing placement in place. An open
+  may carry `afterChat` (a chat session id, `LayoutOpenOptions`): when that chat's tab is placed in the center,
+  the new tab lands in its group right after it (a peer chat beside its spawner).
   Arrangement-agnostic opens enter the store, but only shell layout integration resolves them against that
   workspace's last focus and commits local placement. Reopening an existing canonical resource changes
   attention only unless non-identity metadata changed. A late chat-title event may repair cache/history
@@ -449,7 +451,8 @@ roster's catalog reads ([[submodule-web-panels]]).
     `selectUnnamedChatFirstPrompts` collects it for the workspace's unnamed chat *and plan* tabs by session
     id, and `selectRecordFirstPrompts` for every reported session — the search palette's chat rows, read
     through `useShallow` so a streamed delta does not rebuild the palette. The record's `title` likewise
-    leads **`selectKnownChatTitle`** (the palette's chat name): when the host sends it, it wins — `""` reads
+    leads **`selectKnownChatTitle`** (the palette's chat name; `selectPeerSpawnerTitle` names a peer's spawner
+    with it, and `selectPeerOf` reads a record's `peerOf`, v156): when the host sends it, it wins — `""` reads
     as unnamed, so a stale tab name or history row cannot outlive a rename or clear that happened while
     this client was away — and only a record from an older host without the field falls back to the named
     layout tab, then the history row. **`selectChatPersisted`** says whether a chat has a session file

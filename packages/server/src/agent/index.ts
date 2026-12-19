@@ -1,3 +1,10 @@
+export type {
+	PeerHost,
+	PeerReport,
+	PeerStart,
+	PeerStatus,
+	PeerTask,
+} from "pi-subagents";
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
 export { readCacheWarmingSetting, writeCacheWarmingMode } from "./cacheWarming";
@@ -30,6 +37,7 @@ export {
 	refreshSubagentConcurrency,
 	runReviewSubagent,
 	type SubagentOutcomeHook,
+	setPeerHost,
 	setPlanWriteObserver,
 	setSubagentCeilingResolver,
 	setSubagentChecksResolver,
@@ -97,6 +105,12 @@ export {
 export { piDefaultModelRef, preferredDefaultModel } from "./modelDefaults";
 export { setModelsFilePublisher } from "./modelsFile";
 export * from "./oneshot";
+export {
+	type PeerLinkRecord,
+	peerStateOf,
+	recordPeerReport,
+	reportsOutcome,
+} from "./peerChats";
 export {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,

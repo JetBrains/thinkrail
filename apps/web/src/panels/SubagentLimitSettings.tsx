@@ -22,6 +22,7 @@ export type SubagentLimits = Pick<
 	AppConfig,
 	| "subagentMaxDepth"
 	| "subagentBackgroundCommands"
+	| "subagentPeers"
 	| "subagentTreeTurns"
 	| "subagentTreeTurnsMax"
 	| "subagentTreeCostUsd"
@@ -82,6 +83,19 @@ export function SubagentLimitRows({
 						onCheckedChange={(subagentBackgroundCommands) =>
 							void onChange({ subagentBackgroundCommands })
 						}
+					/>
+				}
+			/>
+			<SettingsRow
+				{...settingProps(t, SETTING.subagentsPeers)}
+				reset={resets.subagentPeers}
+				control={
+					<Switch
+						checked={limits.subagentPeers}
+						label={t("settings.subagents.peersGlobally")}
+						testId="subagents-peers-global-toggle"
+						tabIndex={0}
+						onCheckedChange={(subagentPeers) => void onChange({ subagentPeers })}
 					/>
 				}
 			/>
@@ -186,6 +200,7 @@ export function SubagentWorkspaceLimitRows({
 	const background = isSubagentCeilingValue("backgroundCommands", override.backgroundCommands)
 		? override.backgroundCommands
 		: undefined;
+	const peers = isSubagentCeilingValue("peers", override.peers) ? override.peers : undefined;
 	const treeTurns = isSubagentCeilingValue("treeTurns", override.treeTurns)
 		? override.treeTurns
 		: undefined;
@@ -202,6 +217,9 @@ export function SubagentWorkspaceLimitRows({
 		limits.subagentBackgroundCommands
 			? "settings.subagents.globalStateOn"
 			: "settings.subagents.globalStateOff",
+	);
+	const peersState = t(
+		limits.subagentPeers ? "settings.subagents.globalStateOn" : "settings.subagents.globalStateOff",
 	);
 	return (
 		<>
@@ -274,6 +292,45 @@ export function SubagentWorkspaceLimitRows({
 						onSelect={(next) =>
 							onChange({ backgroundCommands: next === "global" ? null : next === "on" })
 						}
+					/>
+				}
+			/>
+			<SettingsRow
+				{...settingProps(t, SETTING.subagentsWorkspacePeers)}
+				testId="subagents-workspace-peers-row"
+				description={
+					!enabled
+						? offLine
+						: peers === undefined
+							? t("settings.subagents.workspacePeersFollows", { state: peersState })
+							: overridden
+				}
+				reset={reset(peers !== undefined, { peers: null })}
+				control={
+					<SettingsChoice<BackgroundChoice>
+						label={t("settings.subagents.workspacePeersLabel", { name })}
+						testId="subagents-workspace-peers-toggle"
+						cost="cheap"
+						disabled={!enabled}
+						value={peers === undefined ? "global" : peers ? "on" : "off"}
+						options={[
+							{
+								id: "global",
+								label: t("settings.subagents.source.useGlobal"),
+								testId: "subagents-workspace-peers-global",
+							},
+							{
+								id: "on",
+								label: t("settings.subagents.overrideOn"),
+								testId: "subagents-workspace-peers-on",
+							},
+							{
+								id: "off",
+								label: t("settings.subagents.overrideOff"),
+								testId: "subagents-workspace-peers-off",
+							},
+						]}
+						onSelect={(next) => onChange({ peers: next === "global" ? null : next === "on" })}
 					/>
 				}
 			/>

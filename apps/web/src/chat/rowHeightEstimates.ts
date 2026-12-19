@@ -214,6 +214,10 @@ export function estimateChatRowHeight(
 			return 72;
 		case "handoff":
 			return clampHeight(56 + wrappedLines(row.details.summary) * PROSE_LINE_HEIGHT);
+		case "peerTask":
+			return clampHeight(56 + wrappedLines(row.details.task) * PROSE_LINE_HEIGHT);
+		case "peerReport":
+			return 40;
 		case "tool":
 			return estimateToolHeight(row, registry, activityRow);
 		case "activity":

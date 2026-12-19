@@ -56,6 +56,7 @@ import { FileChip } from "./FileChip";
 import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
+import { PeerReportRow, PeerTaskCard } from "./PeerTurns";
 import { PlanDecisionTurn } from "./PlanCard";
 import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
@@ -171,6 +172,10 @@ function ChatTurnViewImpl({
 			return <ContinuationRequestCard details={row.details} />;
 		case "handoff":
 			return <HandoffCard details={row.details} />;
+		case "peerTask":
+			return <PeerTaskCard details={row.details} />;
+		case "peerReport":
+			return <PeerReportRow id={row.id} details={row.details} text={row.text} />;
 		case "tool":
 			return <ToolRow row={row} workspaceRoot={workspaceRoot} onOpenFile={onOpenFile} />;
 		case "activity":

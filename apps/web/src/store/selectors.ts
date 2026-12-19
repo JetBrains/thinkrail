@@ -23,6 +23,7 @@ import {
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
 	openSubagentQuestion,
+	type PeerLink,
 	PLAN_DECISION_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
@@ -1574,6 +1575,30 @@ export function selectKnownChatTitle(
 	}
 	const closed = state.closedChatsByWorkspace[workspaceId] ?? [];
 	return closed.find((chat) => chat.sessionId === sessionId)?.title ?? null;
+}
+
+export function selectPeerOf(
+	state: SessionStateProjection,
+	workspaceId: string,
+	sessionId: string,
+): PeerLink | undefined {
+	return state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.peerOf;
+}
+
+export function selectPeerSpawnerTitle(
+	t: Translator,
+	state: Parameters<typeof selectKnownChatTitle>[0] & ChatFirstPromptState,
+	workspaceId: string,
+	sessionId: string,
+): string {
+	const peerOf = selectPeerOf(state, workspaceId, sessionId);
+	if (!peerOf) return "";
+	const spawner = peerOf.spawnerSessionId;
+	return chatDisplayName(
+		t,
+		selectKnownChatTitle(state, workspaceId, spawner) ?? "",
+		selectChatFirstPrompt(state, workspaceId, spawner),
+	);
 }
 
 export function selectReportedFirstPrompt(

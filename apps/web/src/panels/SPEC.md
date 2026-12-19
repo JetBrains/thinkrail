@@ -1501,14 +1501,15 @@ a project picker, the prompt hero, and the reused
   Changed while set, Resets to global, and is disabled while the workspace's subagents are off, like the
   limit. From `SUBAGENT_NESTING_PROTOCOL_VERSION` (`SubagentLimitSettings.tsx`, passed in as
   `SubagentSettings`' gated `limitRows` / `workspaceLimitRows`) the Global group continues with **Depth**
-  (number 1–4, levels), **Background commands** (switch), **Budget per request** (turns 1–10000; empty =
+  (number 1–4, levels), **Background commands** (switch), **Peer chats** (switch, `subagentPeers`, from
+  `PEER_CHATS_PROTOCOL_VERSION`), **Budget per request** (turns 1–10000; empty =
   off, placeholder Off), **Budget maximum** (turns the chat may raise it to), **Cost cap per request**
   (dollars 0.01–10000 with two decimals; empty = no cap) and **At once across all chats** (1–64, global
   only — no workspace row), each Reset to its `DEFAULT_CONFIG` value through `useConfigReset`. The workspace
   group continues with overrides of the fields `Workspace.subagentCeilingOverride` holds, all through
   `workspace.setSubagentCeiling`: **Subagent depth in this workspace** (number, empty follows global,
   placeholder = the global depth), **Background commands for subagents in this workspace** (Use global / On
-  / Off), **Subagent budget per request in this workspace** (Use global / Off / Custom — Custom writes the
+  / Off), **Peer chats in this workspace** (Use global / On / Off, the override's `peers`, v156), **Subagent budget per request in this workspace** (Use global / Off / Custom — Custom writes the
   global budget, or 200 when it is off, and shows a turns field) and **Subagent cost cap per request in this
   workspace** (Use global / No cap / Custom with a dollar field). While following, each names the global
   value; an override says it applies even when it allows more. Each is Changed while set, Resets to global

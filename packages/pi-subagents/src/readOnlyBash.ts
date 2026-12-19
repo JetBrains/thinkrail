@@ -369,10 +369,17 @@ export function readOnlyBashError(violation: string, checks?: readonly string[])
 export function createReadOnlyBashGuard(
 	findChild: (sessionId: string) => ChildHandle | undefined,
 ): ExtensionFactory {
+	return createProfileBashGuard((sessionId) => findChild(sessionId)?.record.info.profile);
+}
+
+/** The read-only bash guard keyed by a session's profile, for sessions that are not delegation children. */
+export function createProfileBashGuard(
+	profileOf: (sessionId: string) => unknown,
+): ExtensionFactory {
 	return (pi) => {
 		pi.on("tool_call", (event, ctx) => {
 			if (!isToolCallEventType("bash", event)) return undefined;
-			const profile = findChild(ctx.sessionManager.getSessionId())?.record.info.profile;
+			const profile = profileOf(ctx.sessionManager.getSessionId());
 			if (!isCapabilityProfile(profile) || profile.access === "edit") return undefined;
 			const checks =
 				profile.access === "verify"

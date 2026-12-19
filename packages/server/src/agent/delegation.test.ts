@@ -1486,6 +1486,7 @@ test("the host ceiling reaches every spawn: refusals, clamped presets and the re
 		access: "read-only",
 		maxDepth: 3,
 		backgroundCommands: true,
+		peers: true,
 		treeTurns: 200,
 		treeTurnsMax: 600,
 		treeCostUsd: null,

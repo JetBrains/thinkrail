@@ -20,6 +20,8 @@ export interface Ceiling {
 	access: Access;
 	depth: number;
 	backgroundCommands: boolean;
+	/** Whether a chat may start peer chats (`relation: "peer"`); absent = off. */
+	peers?: boolean;
 	ask?: Ask;
 	turns?: number;
 	minutes?: number;

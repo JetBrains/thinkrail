@@ -23,7 +23,7 @@ mock.module("../../transport", () => ({
 }));
 
 const { chatTabId, useAppStore } = await import("../../store");
-const { hydrateChatResource, useWorkspaceChatCatalogReconciliation } = await import(
+const { hydrateChatResource, placePeerChat, useWorkspaceChatCatalogReconciliation } = await import(
 	"./chatReconciliation"
 );
 const { openChatInTab } = await import("../../panels/openChat");
@@ -422,4 +422,44 @@ test("a kept resource's install lists its chat in history under the transcript's
 	expect(useAppStore.getState().closedChatsByWorkspace[workspaceId]).toEqual([
 		expect.objectContaining({ sessionId: "closed", title: "closed" }),
 	]);
+});
+
+function peerSummary(sessionId: string, spawnerSessionId: string): SessionSummary {
+	return {
+		...summary(sessionId),
+		title: `${sessionId} peer`,
+		peerOf: { spawnerSessionId, roleName: "worker", notify: "auto", access: "edit" },
+	};
+}
+
+test("a new peer opens unselected right after its spawner's tab", async () => {
+	useAppStore.setState({ layoutIntents: [] });
+	const placed = placePeerChat(peerSummary("peer", "kept"));
+	expect(transcripts.map((read) => read.sessionId)).toEqual(["peer"]);
+	await act(async () =>
+		transcripts[0]?.resolve({
+			result: { summary: peerSummary("peer", "kept"), messages: [] },
+			syncedTick: 0,
+		}),
+	);
+	expect(await placed).toBe(true);
+	const intents = useAppStore.getState().layoutIntents.filter((intent) => intent.kind === "open");
+	expect(intents).toEqual([
+		expect.objectContaining({
+			tab: expect.objectContaining({ kind: "chat", sessionId: "peer" }),
+			activate: false,
+			afterChat: "kept",
+		}),
+	]);
+	expect(useAppStore.getState().activeTabByWorkspace[workspaceId]).toBe(
+		chatTabId(workspaceId, "kept"),
+	);
+});
+
+test("a peer whose spawner is not placed here, or an ordinary chat, stays in history", async () => {
+	useAppStore.setState({ layoutIntents: [] });
+	expect(await placePeerChat(peerSummary("peer", "todo"))).toBe(false);
+	expect(await placePeerChat(summary("other"))).toBe(false);
+	expect(transcripts).toEqual([]);
+	expect(useAppStore.getState().layoutIntents).toEqual([]);
 });

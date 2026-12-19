@@ -72,6 +72,8 @@ Adopted:
 - **Render defensively:** `DelegationRunDetails` arrives as untyped `result.details` — narrow via
   `readRunDetails` (childSessionId/status/task present), never trust the shape; fall back to `args`
   (`subagent_type`, `task`) before the first update lands.
+- A `relation: "peer"` call's result carries `details.peer` (`sessionId`, `title`, …) instead of run details:
+  the card shows the result text and an **Open peer chat** action through `ChatActions.openChat`.
 - `partialResult` is **REPLACE** — every snapshot is complete; nothing accumulates renderer-side.
 - Tool names `Agent` / `get_subagent_result` must match the `pi-subagents` capability exactly {D} the
   name is the join key.

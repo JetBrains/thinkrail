@@ -457,6 +457,13 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   know), and the pruning surfaces only when *Review turn* is clicked — as the review tab's scope-aware
   `UNKNOWN_COMMIT` notice.
 
+- `peerTask` / `peerReport` — a **peer chat**'s two messages (v156, [[module-contracts]] Peer chats):
+  `PeerTaskCard` (`PeerTurns.tsx`) is the task the spawner sent the peer, "Task from “<parent>”" over the task as
+  Markdown with **Open parent chat**; it opens a round like the user's prompt (the host counts it as
+  run-opening). `PeerReportRow` is a report in the spawner: one line — peer glyph · Peer · role · title · outcome
+  (warning colour for failed and needs-user) · **Open chat** — with the report under a fold (`peerReportBody`
+  strips the header line and the resume hint the agent reads); it opens a round unless its `delivery` is `run`,
+  like a background result. Both open chats through `ChatActions.openChat` (`openWorkspace` in this workspace).
 - `continuationRequest` / `handoff` — the two host-authored cards of **Continue in workspace**
   (`isContinueInWorkspaceRequestMessage` / `isChatHandoffMessage`, both open a round like `reviewFix`):
   `ContinuationRequestCard` names the target project and shows the operation's host-owned phase from
@@ -914,6 +921,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   passes `ChatView`. Plus `openSubagentTranscript(childSessionId)` — the subagent
   cards' transcript link (no provider → the cards hide the action) — and the optional
   `prefillComposer(text)`, a user run's result row's Hand to chat (absent → no action).
+  Plus the optional `openChat(sessionId)`, which opens another chat of this workspace through
+  `openWorkspace` — a peer's Agent card, a peer report, a peer task's parent (absent → no action).
   Plus `openWorkspace({ workspaceId, projectId, sessionId? }, gone?)` (`openWorkspace.ts`), the one way
   a card opens another workspace's chat: the `start_workspace` card, Continue in workspace's Open and
   follow, and the handoff's source. A workspace the store holds is activated under its own project while
@@ -1566,7 +1575,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
   the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
   `components` `CountBadge` footnote after the label: the row's accessible name reads "<label> · <badge
-  label>" ("Insights · 3 findings to look at", `badgedName`). *Superseded (2026-12):* header links, the
+  label>" ("Insights · 3 findings to look at", `badgedName`). A peer chat's header shows its **lineage chip**
+  (`PeerLineageChip`, built by `usePeerLineage` from the state record's `peerOf`) before the cost: peer glyph ·
+  "Peer of ‹parent›" ("Peer of a deleted chat" when orphaned) · "Reports: Auto" ▾; its menu holds the Notify
+  policy as radio items (Auto / When stuck / Off with one hint each, `session.setPeerNotify`, disabled while
+  pending or orphaned, a toast on failure) and **Open parent chat**. The policy converges through the state
+  push, so every client's chip follows. *Superseded (2026-12):* header links, the
   Resources button and the Skills pill side by side in the row. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its Skills row opens the Skills
   manager; the presentational **`SkillsButton`** pill remains `NewWorkspaceDialog`'s trigger), and **`SkillsDialog`** (the **Skills manager**: a catalog
@@ -2534,6 +2548,8 @@ selection, which follows the workspace's active center tab while that is one of 
 tabs (the same attention read) and otherwise stays on the last row picked; rows and the MCP bar's chips
 open resource tabs (click/`Enter` preview, double-click keep), the bar's switch and Reconnect reach
 `useChatResources`' `setMcpEnabled` / `reconnectMcp`, and its own `StopAllSubagentsDialog` returns focus to the roster.
+The snapshot's `peers` feed the roster's **Peers** section: a row opens that chat (`openWorkspace`), not a
+resource tab, and its Stop is `session.abort` on the peer — its current run only, never part of Stop all.
 The pane also owns the delegation tree's per-node open/closed choices (`NodeChoices`, pruned with
 `pruneNodeChoices` over `rosterNodeDefaults` like the section choices). The dialog names every live subagent
 at any depth; once one was started by another subagent or the subagents run commands it says so — «Stops 3
@@ -2605,7 +2621,7 @@ The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`Resourc
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
 `McpUsage` type) and `store` (the chat's turns, for `useMcpServerUsage`), `ChatResourcesCard` →
-`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls`, `ResourceTab` → the transcript pane,
+`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls` and `openWorkspace`, `ResourceTab` → the transcript pane,
 the question strip (→ `store`, `transport`, `resourceTabs`) and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
 data: one open target at a time, read through `useCommandLog` (the command's output), its own
 `subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
@@ -2706,7 +2722,8 @@ Unknown custom messages retain their existing behavior.
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
   **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
   **`SubagentQuestionDock.tsx`** and **`SubagentQuestionStrip.tsx`** (a child's question in the dock and on its
-  resource tab, both answering through `subagent.respond`),
+  resource tab, both answering through `subagent.respond`), **`usePeerLineage.tsx`** (a peer chat's lineage chip:
+  the spawner's title, `session.setPeerNotify` and Open parent),
   **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
   snapshot, and Open in Review),
   **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,

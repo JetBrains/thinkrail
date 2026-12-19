@@ -12,6 +12,7 @@ import {
 	KEYBINDINGS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
+	PEER_CHATS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
@@ -226,6 +227,14 @@ export const SETTING = {
 		keywords: ["subagents", "background commands", "dev server"],
 		requiresProtocolVersion: SUBAGENT_NESTING_PROTOCOL_VERSION,
 	},
+	subagentsPeers: {
+		id: "subagents-peers",
+		section: SettingsSection.Subagents,
+		label: "settings.subagents.peers",
+		description: "settings.subagents.peersDescription",
+		keywords: ["subagents", "peer chats", "visible chat"],
+		requiresProtocolVersion: PEER_CHATS_PROTOCOL_VERSION,
+	},
 	subagentsTreeTurns: {
 		id: "subagents-tree-turns",
 		section: SettingsSection.Subagents,
@@ -329,6 +338,14 @@ export const SETTING = {
 		label: "settings.catalog.subagentsWorkspaceBackground.label",
 		keywords: ["subagents", "background commands", "this workspace"],
 		requiresProtocolVersion: SUBAGENT_NESTING_PROTOCOL_VERSION,
+		when: inWorkspace,
+	},
+	subagentsWorkspacePeers: {
+		id: "subagents-workspace-peers",
+		section: SettingsSection.Subagents,
+		label: "settings.catalog.subagentsWorkspacePeers.label",
+		keywords: ["subagents", "peer chats", "this workspace"],
+		requiresProtocolVersion: PEER_CHATS_PROTOCOL_VERSION,
 		when: inWorkspace,
 	},
 	subagentsWorkspaceTreeTurns: {

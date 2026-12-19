@@ -25,7 +25,7 @@ import type {
 	ToolResultMessage,
 	UserMessage,
 } from "@earendil-works/pi-ai";
-import type { ProviderAuthKind, ProviderWarning } from "./domain";
+import type { PeerLink, ProviderAuthKind, ProviderWarning } from "./domain";
 
 const NON_EXECUTABLE_TOOL_CALL_STOP_REASONS: ReadonlySet<string> = new Set([
 	"error",
@@ -289,6 +289,8 @@ export interface SessionSummary {
 	lastSettlement?: AgentSettlement | null;
 	queue?: SessionQueueState;
 	state?: SessionState;
+	/** v156: the chat is a peer another chat started. */
+	peerOf?: PeerLink;
 }
 
 export type SlashCommandSource = "extension" | "prompt" | "skill";

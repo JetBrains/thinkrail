@@ -9,6 +9,8 @@ export interface SessionStateRecord {
 	state: SessionState;
 	title?: string;
 	firstPrompt?: string;
+	/** v156: the chat is a peer another chat started. */
+	peerOf?: PeerLink;
 }
 
 export const FIRST_PROMPT_MAX_LENGTH = 200;
@@ -176,6 +178,8 @@ export interface SubagentCeilingOverride {
 	access?: SubagentAccess;
 	maxDepth?: number;
 	backgroundCommands?: boolean;
+	/** v156: whether a chat may start peer chats. */
+	peers?: boolean;
 	/** `false` = no tree turn budget in this workspace. */
 	treeTurns?: number | false;
 	/** `false` = no tree dollar budget in this workspace. */
@@ -187,6 +191,7 @@ export interface SubagentCeiling {
 	access: SubagentAccess;
 	maxDepth: number;
 	backgroundCommands: boolean;
+	peers: boolean;
 	treeTurns: number | null;
 	/** The most the top-level chat may raise `treeTurns` to; never below it. */
 	treeTurnsMax: number;
@@ -882,6 +887,50 @@ export interface SubagentQuestionSummary {
 	answeredAt?: number;
 }
 
+/** v156: when a peer chat reports to the chat that started it. */
+export type PeerNotify = "auto" | "stuck" | "off";
+
+export const PEER_NOTIFY_POLICIES = [
+	"auto",
+	"stuck",
+	"off",
+] as const satisfies readonly PeerNotify[];
+
+export function isPeerNotify(value: unknown): value is PeerNotify {
+	return PEER_NOTIFY_POLICIES.some((policy) => policy === value);
+}
+
+/** v156: a peer chat's link to the chat that started it (its spawner), read from its own transcript. */
+export interface PeerLink {
+	spawnerSessionId: string;
+	roleName: string;
+	notify: PeerNotify;
+	/** The peer's effective file access: its frozen profile under the workspace's ceiling. */
+	access: SubagentAccess;
+	/** The spawner was deleted: nothing is reported, the rights cap stays. */
+	orphaned?: true;
+}
+
+/** What a peer's report says happened; `needs-user` is a question waiting in the peer's own chat. */
+export type PeerOutcome =
+	| "completed"
+	| "failed"
+	| "length"
+	| "interrupted"
+	| "stopped"
+	| "needs-user";
+
+export type PeerState = "working" | "needs-you" | "idle";
+
+export interface PeerResourceSummary {
+	sessionId: string;
+	roleName: string;
+	title: string;
+	state: PeerState;
+	notify: PeerNotify;
+	lastReport?: { outcome: PeerOutcome; text: string; at: number };
+}
+
 export type ResourceRecord =
 	| { kind: "command"; summary: BackgroundCommandSummary }
 	| { kind: "subagent"; summary: SubagentResourceSummary };
@@ -1055,6 +1104,8 @@ export interface SessionResources {
 	sessionId: string;
 	commands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
+	/** v156: the peer chats this chat started, oldest first; absent from an older host. */
+	peers?: PeerResourceSummary[];
 	/** Absent on hosts without MCP support (`MCP_PROTOCOL_VERSION`). */
 	mcpServers?: McpServerResourceSummary[];
 	/** Every finished record of this chat by outcome; absent before `RESOURCE_HISTORY_PROTOCOL_VERSION`. */
@@ -1949,6 +2000,8 @@ export interface AppConfig extends ThemePreference {
 	subagentMaxDepth: number;
 	/** Whether subagents may run background commands; theirs stop when the subagent's run ends. */
 	subagentBackgroundCommands: boolean;
+	/** v156: whether a chat may start peer chats, visible chats the user talks to. */
+	subagentPeers: boolean;
 	/** Turns one user request may spend across its subagent tree; `null` = no limit. */
 	subagentTreeTurns: number | null;
 	/** The most a parent may raise a tree's turn budget to. */
@@ -2549,6 +2602,7 @@ const SUBAGENT_CEILING_FIELDS = {
 	access: isSubagentAccess,
 	maxDepth: isSubagentDepth,
 	backgroundCommands: (value: unknown) => typeof value === "boolean",
+	peers: (value: unknown) => typeof value === "boolean",
 	treeTurns: (value: unknown) => value === false || isSubagentTreeTurnsMax(value),
 	treeCostUsd: (value: unknown) => value === false || isSubagentTreeCostUsd(value),
 } satisfies { [K in keyof Required<SubagentCeilingOverride>]: (value: unknown) => boolean };
@@ -2557,6 +2611,7 @@ export const SUBAGENT_CEILING_OVERRIDE_KEYS = [
 	"access",
 	"maxDepth",
 	"backgroundCommands",
+	"peers",
 	"treeTurns",
 	"treeCostUsd",
 ] as const satisfies readonly (keyof SubagentCeilingOverride)[];
@@ -2606,6 +2661,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	subagentAccess: "edit",
 	subagentMaxDepth: SUBAGENT_DEPTH.default,
 	subagentBackgroundCommands: true,
+	subagentPeers: true,
 	subagentTreeTurns: SUBAGENT_TREE_TURNS.default,
 	subagentTreeTurnsMax: SUBAGENT_TREE_TURNS.maxDefault,
 	subagentTreeCostUsd: null,

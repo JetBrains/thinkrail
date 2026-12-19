@@ -16,6 +16,7 @@ import {
 import type {
 	BackgroundCommandSummary,
 	McpServerResourceSummary,
+	PeerResourceSummary,
 	SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
@@ -493,6 +494,39 @@ test("a subagent asking the user needs you: a warning question glyph, live order
 	expect(rowHtml(roster, "waiting")).toContain("Asking parent: Which database?");
 	const card = renderCard({ subagents: [asking] });
 	expect(rowHtml(card, "asking")).toContain('data-state="needs-you"');
+});
+
+test("the Peers section lists role, title, state and last report under the work, and never joins Stop all", () => {
+	const peers: PeerResourceSummary[] = [
+		{
+			sessionId: "peer-1",
+			roleName: "worker",
+			title: "Fix <the> docs",
+			state: "needs-you",
+			notify: "auto",
+			lastReport: { outcome: "completed", text: "Docs fixed\nmore", at: NOW },
+		},
+		{ sessionId: "peer-2", roleName: "scout", title: "Map", state: "idle", notify: "off" },
+	];
+	const html = renderRoster(<resources.ResourcesRoster {...rosterProps} peers={peers} />);
+	expect(html).not.toContain('data-testid="resources-empty"');
+	expect(html).not.toContain('data-testid="resources-stop-all"');
+	const section = html.slice(html.indexOf('data-testid="resources-peers"'));
+	expect(section).toContain("Peers");
+	expect(section).toContain('data-session-id="peer-1"');
+	expect(section).toContain('data-state="needs-you"');
+	expect(section).toContain("Fix &lt;the&gt; docs");
+	expect(section).toContain("needs you");
+	expect(section).toContain(">Last report: Docs fixed</span>");
+	expect(section).toContain('aria-label="worker: Fix &lt;the&gt; docs, needs you"');
+	const idle = section.slice(section.indexOf('data-session-id="peer-2"'));
+	expect(idle).not.toContain('data-testid="resources-peer-stop"');
+	expect(section.slice(0, section.indexOf('data-session-id="peer-2"'))).toContain(
+		'data-testid="resources-peer-stop"',
+	);
+	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
+		"resources-peers",
+	);
 });
 
 test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {

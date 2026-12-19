@@ -2153,7 +2153,7 @@ test("a call above the allowance is refused before any child exists", async () =
 			"background_commands true exceeds this agent's allowance (false, set by the user's settings)",
 		);
 		expect(await refused({ relation: "peer" })).toContain(
-			'relation "peer" is not available in this version',
+			'relation "peer" is not available in this host',
 		);
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {

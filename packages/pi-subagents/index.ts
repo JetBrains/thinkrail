@@ -50,6 +50,22 @@ export {
 	type TierRequest,
 } from "./src/modelTiers";
 export {
+	MAX_PEER_REPORT_CHARS,
+	PEER_NOTIFY_POLICIES,
+	PEER_REPORT_MESSAGE,
+	type PeerHost,
+	type PeerNode,
+	type PeerNotify,
+	type PeerOutcome,
+	type PeerReport,
+	type PeerReportDetails,
+	type PeerStart,
+	type PeerState,
+	type PeerStatus,
+	type PeerTask,
+	peerReportText,
+} from "./src/peers";
+export {
 	createPlanTool,
 	type PlanToolOptions,
 	type PlanWrite,
@@ -62,6 +78,7 @@ export {
 	ANSWER_SUBAGENT_TOOL,
 	ASK_TOOLS,
 	type Ask,
+	BACKGROUND_COMMAND_TOOL,
 	type CapabilityProfile,
 	type Ceiling,
 	childAllowance,
@@ -82,6 +99,7 @@ export {
 	type QuestionAsk,
 	type QuestionBook,
 	type QuestionErrorCode,
+	type QuestionOrigin,
 	type QuestionRoute,
 	type QuestionState,
 	questionBookFor,
@@ -92,7 +110,12 @@ export {
 	type UserChannel,
 	type UserReply,
 } from "./src/questions";
-export { createReadOnlyBashGuard, readOnlyCommandViolation } from "./src/readOnlyBash";
+export {
+	createProfileBashGuard,
+	createReadOnlyBashGuard,
+	readOnlyCommandViolation,
+} from "./src/readOnlyBash";
 export type { SubagentReviewLoop } from "./src/reviewLoop";
+export { armTimeLimit } from "./src/timeLimit";
 
 export default createSubagentsExtension();
