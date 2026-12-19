@@ -38,6 +38,7 @@ import {
 	settleChangeArtifacts,
 	startTodoReview,
 	todoReviewAutoCycles,
+	todoReviewShas,
 } from "../todos";
 import { recordWorkspaceActivity } from "../workspaces";
 import { ackSend } from "./ackSend";
@@ -149,7 +150,7 @@ export type VerdictOutcome =
 	| { kind: "approve-blocked"; openFindings: number }
 	| { kind: "changes"; canAutoFix: boolean; findings?: ReviewFixComment[] };
 
-export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): string {
+function verdictDetails(result: PlanReviewResult, outcome: VerdictOutcome): string {
 	const list = outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
 	const findings =
 		list.length > 0
@@ -163,22 +164,35 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 					.join("\n")}`
 			: "";
 	const rationale = result.summary ? `\n\n${result.summary}` : "";
+	return `${rationale}${findings}`;
+}
+
+export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): string {
+	const details = verdictDetails(result, outcome);
 	if (outcome.kind === "approved") {
-		return `Review verdict: APPROVE — step "${result.itemTitle}".${rationale}${findings}`;
+		return `Review verdict: APPROVE — step "${result.itemTitle}".${details}`;
 	}
 	if (outcome.kind === "approve-blocked") {
 		const n = outcome.openFindings;
 		return (
 			`Review verdict: APPROVE — step "${result.itemTitle}" — but it is NOT settled: ` +
 			`${n} earlier finding${n === 1 ? "" : "s"} on this step ${n === 1 ? "is" : "are"} still open in Review. ` +
-			`Resolve each one you actually addressed with resolve_comment, then request_review again.${rationale}${findings}`
+			`Resolve each one you actually addressed with resolve_comment, then request_review again.${details}`
 		);
 	}
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
 		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
 		: "The automatic fix rounds are spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
-	return `${head} ${next}${rationale}${findings}`;
+	return `${head} ${next}${details}`;
+}
+
+/** The worker-facing text when the fix for a joined detached run was already queued to its chat. */
+function composeQueuedFixText(result: PlanReviewResult, outcome: VerdictOutcome): string {
+	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
+	const next =
+		"The fix request for these findings has already been sent to this chat — wait for that message and follow it instead of fixing again.";
+	return `${head} ${next}${verdictDetails(result, outcome)}`;
 }
 
 /** File a reviewer finding into the Review tab (an inline comment when it anchors, else review-level).
@@ -521,26 +535,38 @@ async function runReview(
 
 type ReviewOutcomeMessage = { result: PlanReviewResult; text: string };
 
-const inFlightOutcomes = new Map<string, Promise<ReviewOutcomeMessage>>();
-const outcomeKey = (sessionId: string, itemId: string): string =>
-	JSON.stringify([sessionId, itemId]);
-
-function composeOutcome(result: PlanReviewResult, outcome: VerdictOutcome): ReviewOutcomeMessage {
-	const blocked =
-		outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
-	const findings =
-		outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
-	return { result: { ...result, findings, ...blocked }, text: composeText(result, outcome) };
-}
-
 interface InFlightOutcome {
 	readonly promise: Promise<ReviewOutcomeMessage>;
+	/** True when the run queues its fix to the worker chat itself (the detached path). */
+	readonly deliverFix: boolean;
+	/** The run's start-time change-set snapshot; unset until the run stamps its pending mark. */
+	shas: readonly string[] | undefined;
 	resolve: (outcome: ReviewOutcomeMessage) => void;
 	reject: (error: unknown) => void;
 }
 
+const inFlightOutcomes = new Map<string, InFlightOutcome>();
+const outcomeKey = (sessionId: string, itemId: string): string =>
+	JSON.stringify([sessionId, itemId]);
+
+function composeOutcome(
+	result: PlanReviewResult,
+	outcome: VerdictOutcome,
+	deliverFix: boolean,
+): ReviewOutcomeMessage {
+	const blocked =
+		outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
+	const findings =
+		outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
+	const text =
+		deliverFix && outcome.kind === "changes" && outcome.canAutoFix
+			? composeQueuedFixText(result, outcome)
+			: composeText(result, outcome);
+	return { result: { ...result, findings, ...blocked }, text };
+}
+
 /** Track the run under the item's claim so a second `request_review` joins it instead of failing. */
-function publishInFlightOutcome(key: string): InFlightOutcome {
+function publishInFlightOutcome(key: string, deliverFix: boolean): InFlightOutcome {
 	let resolve!: InFlightOutcome["resolve"];
 	let reject!: InFlightOutcome["reject"];
 	const promise = new Promise<ReviewOutcomeMessage>((res, rej) => {
@@ -548,8 +574,17 @@ function publishInFlightOutcome(key: string): InFlightOutcome {
 		reject = rej;
 	});
 	promise.catch(() => {});
-	inFlightOutcomes.set(key, promise);
-	return { promise, resolve, reject };
+	const entry: InFlightOutcome = { promise, deliverFix, shas: undefined, resolve, reject };
+	inFlightOutcomes.set(key, entry);
+	return entry;
+}
+
+function sameShas(left: readonly string[], right: readonly string[]): boolean {
+	return left.length === right.length && left.every((sha, index) => sha === right[index]);
+}
+
+function abortReason(signal: AbortSignal): unknown {
+	return signal.reason ?? new Error("The review was cancelled.");
 }
 
 function awaitInFlight(
@@ -557,10 +592,9 @@ function awaitInFlight(
 	signal: AbortSignal | undefined,
 ): Promise<ReviewOutcomeMessage> {
 	if (!signal) return promise;
-	if (signal.aborted)
-		return Promise.reject(signal.reason ?? new Error("The review was cancelled."));
+	if (signal.aborted) return Promise.reject(abortReason(signal));
 	return new Promise<ReviewOutcomeMessage>((resolve, reject) => {
-		const abort = () => reject(signal.reason ?? new Error("The review was cancelled."));
+		const abort = () => reject(abortReason(signal));
 		signal.addEventListener("abort", abort, { once: true });
 		promise.then(
 			(value) => {
@@ -575,6 +609,14 @@ function awaitInFlight(
 	});
 }
 
+function cancelFailedReview(params: ReviewParams): void {
+	try {
+		cancelTodoReview(params);
+	} catch (cleanupError) {
+		log.warn(`review cancel failed (${params.sessionId}/${params.id})`, cleanupError);
+	}
+}
+
 async function handleRequestReview(
 	sessionId: string,
 	itemId: string,
@@ -584,35 +626,49 @@ async function handleRequestReview(
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
 	const key = outcomeKey(sessionId, itemId);
-	if (!claimItemReview(sessionId, itemId)) {
-		// The auto re-review claims the item as soon as the worker re-marks the step done; join it and
-		// hand back its verdict instead of failing the worker's instructed request_review call.
-		const active = inFlightOutcomes.get(key);
-		if (!active) throw new Error("This step is already being reviewed.");
-		return awaitInFlight(active, signal);
-	}
 	const params = { workspaceId, sessionId, id: itemId };
-	const deferred = publishInFlightOutcome(key);
-	try {
-		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
-		await settleChangeArtifacts(workspaceId);
-		const { pkg, reviewedSha } = startTodoReview(params);
-		const composed = await onPlanChain(workspaceId, sessionId, async () => {
-			const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
-			const outcome = await recordVerdict(params, result, reviewedSha, false);
-			return composeOutcome(result, outcome);
-		});
-		deferred.resolve(composed);
-		return composed;
-	} catch (err) {
-		cancelTodoReview(params);
-		deferred.reject(err);
-		throw err;
-	} finally {
-		inFlightOutcomes.delete(key);
-		releaseItemReview(sessionId, itemId);
+	for (;;) {
+		if (signal?.aborted) throw abortReason(signal);
+		if (!claimItemReview(sessionId, itemId)) {
+			// The auto re-review (or a button review) holds the item: join that run when it covers the
+			// requested change set, else wait for it and review the newer delta.
+			const active = inFlightOutcomes.get(key);
+			if (!active) throw new Error("This step is already being reviewed.");
+			await settleChangeArtifacts(workspaceId);
+			if (active.shas && !sameShas(todoReviewShas(params), active.shas)) {
+				await awaitInFlight(active.promise, signal).catch(() => {});
+				continue;
+			}
+			return awaitInFlight(active.promise, signal);
+		}
+		const entry = publishInFlightOutcome(key, false);
+		let value: ReviewOutcomeMessage | undefined;
+		let failure: unknown;
+		let failed = false;
+		try {
+			// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
+			await settleChangeArtifacts(workspaceId);
+			const { pkg, reviewedSha, shas } = startTodoReview(params);
+			entry.shas = shas;
+			value = await onPlanChain(workspaceId, sessionId, async () => {
+				const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
+				const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
+				const outcome = await recordVerdict(params, result, reviewedSha, false);
+				return composeOutcome(result, outcome, false);
+			});
+		} catch (err) {
+			failed = true;
+			failure = err;
+			cancelFailedReview(params);
+		} finally {
+			inFlightOutcomes.delete(key);
+			releaseItemReview(sessionId, itemId);
+		}
+		if (failed) entry.reject(failure);
+		else entry.resolve(value as ReviewOutcomeMessage);
 		await publishReview(workspaceId).catch(() => {});
+		if (failed) throw failure;
+		return value as ReviewOutcomeMessage;
 	}
 }
 
@@ -626,33 +682,47 @@ export function startPlanReview(
 ): boolean {
 	if (itemReviewActive(sessionId, itemId)) return false;
 	const params = { workspaceId, sessionId, id: itemId };
-	const { pkg, reviewedSha } = startTodoReview(params);
+	const { pkg, reviewedSha, shas } = startTodoReview(params);
 	const key = outcomeKey(sessionId, itemId);
-	const deferred = publishInFlightOutcome(key);
-	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async () => {
-		let itemTitle = itemId;
-		try {
-			itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
-			const outcome = await recordVerdict(params, result, reviewedSha, true);
-			deferred.resolve(composeOutcome(result, outcome));
-		} catch (err) {
-			cancelTodoReview(params);
-			deferred.reject(err);
-			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
-			reviewFailedPublisher({
-				workspaceId,
-				sessionId,
-				itemId,
-				itemTitle,
-				message: err instanceof Error ? err.message : String(err),
-			});
-			throw err;
-		} finally {
+	const entry = publishInFlightOutcome(key, true);
+	entry.shas = shas;
+	let value: ReviewOutcomeMessage | undefined;
+	let failure: unknown;
+	let failed = false;
+	const started = enqueuePlanReview(
+		workspaceId,
+		sessionId,
+		itemId,
+		async () => {
+			let itemTitle = itemId;
+			try {
+				itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
+				const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
+				const outcome = await recordVerdict(params, result, reviewedSha, true);
+				value = composeOutcome(result, outcome, true);
+			} catch (err) {
+				failed = true;
+				failure = err;
+				cancelFailedReview(params);
+				// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
+				reviewFailedPublisher({
+					workspaceId,
+					sessionId,
+					itemId,
+					itemTitle,
+					message: err instanceof Error ? err.message : String(err),
+				});
+				throw err;
+			}
+		},
+		() => {
+			// Runs with the queue's claim release, so a retry or a joined waiter never sees a stale claim.
 			inFlightOutcomes.delete(key);
-			await publishReview(workspaceId).catch(() => {});
-		}
-	});
+			if (failed) entry.reject(failure);
+			else entry.resolve(value as ReviewOutcomeMessage);
+			void publishReview(workspaceId).catch(() => {});
+		},
+	);
 	if (!started) {
 		inFlightOutcomes.delete(key);
 		return false;

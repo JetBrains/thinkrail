@@ -1400,6 +1400,182 @@ test("a request_review that joined a failed in-flight review rejects and leaves 
 	expect(retried).toBe(true);
 });
 
+test("a request_review joining a detached run that queued a fix tells the worker to wait for it", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	await settle(sessionId, id);
+	const finding = (await getReviewSnapshot(WS)).comments.find((c) => c.origin?.todoId === id);
+	await reviews.resolveCommentFromAgent(sessionId, finding?.id ?? "");
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	const gate = Promise.withResolvers<void>();
+	await maybeAutoReReview(WS, sessionId, async () => {
+		await gate.promise;
+		return { childSessionId: "child", status: "completed" as const, finalText: requestChanges };
+	});
+	expect(itemReviewActive(sessionId, id)).toBe(true);
+
+	installRequestReviewSeam(async () => {
+		throw new Error("a second review must not start");
+	});
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	const pending = createRequestReviewTool().execute(
+		"tc",
+		{ itemId: id } as never,
+		undefined,
+		undefined,
+		ctx,
+	);
+	gate.resolve();
+	const out = await pending;
+	const first = out.content[0];
+	const text = first && first.type === "text" ? first.text : "";
+	expect(text).toContain("already been sent to this chat");
+	expect(text).not.toContain("Fix each finding below NOW");
+	expect(out.details).toMatchObject({ verdict: "request_changes" });
+	await settle(sessionId, id);
+});
+
+test("a request_review joining a run on an older change set waits and reviews the new delta", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	const gate = Promise.withResolvers<void>();
+	let runs = 0;
+	const runner: ReviewRunner = async () => {
+		runs += 1;
+		if (runs === 1) await gate.promise;
+		return { childSessionId: "child", status: "completed" as const, finalText: approve };
+	};
+
+	expect(startPlanReview(WS, sessionId, id, runner)).toBe(true);
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	installRequestReviewSeam(runner);
+	const ctx = {
+		sessionManager: { getSessionId: () => sessionId },
+	} as unknown as ExtensionToolContext;
+	const settled = spyOn(todos, "settleChangeArtifacts");
+	let joined = false;
+	settled.mockImplementation(async () => {
+		joined = true;
+	});
+	const pending = createRequestReviewTool().execute(
+		"tc",
+		{ itemId: id } as never,
+		undefined,
+		undefined,
+		ctx,
+	);
+	try {
+		while (!joined) await Bun.sleep(2);
+		gate.resolve();
+		const out = await pending;
+		expect(runs).toBe(2);
+		expect(todoReviewRecord(ref)?.reviewedShas).toContain("sha2");
+		expect(out.details).toMatchObject({ verdict: "approve" });
+	} finally {
+		gate.resolve();
+		settled.mockRestore();
+	}
+	await settle(sessionId, id);
+});
+
+test("a joined request_review rejects with the run's error even when cancellation fails", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	await settle(sessionId, id);
+	const finding = (await getReviewSnapshot(WS)).comments.find((c) => c.origin?.todoId === id);
+	await reviews.resolveCommentFromAgent(sessionId, finding?.id ?? "");
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+	const gate = Promise.withResolvers<void>();
+	await maybeAutoReReview(WS, sessionId, async () => {
+		await gate.promise;
+		throw new Error("The review subagent did not complete (aborted).");
+	});
+	installRequestReviewSeam(verdictRunner(approve));
+	const cancelSpy = spyOn(todos, "cancelTodoReview").mockImplementation(() => {
+		throw new Error("review sidecar unwritable");
+	});
+	try {
+		const ctx = {
+			sessionManager: { getSessionId: () => sessionId },
+		} as unknown as ExtensionToolContext;
+		const joined = createRequestReviewTool().execute(
+			"tc",
+			{ itemId: id } as never,
+			undefined,
+			undefined,
+			ctx,
+		);
+		gate.resolve();
+		await expect(joined).rejects.toThrow(/did not complete/);
+	} finally {
+		cancelSpy.mockRestore();
+	}
+	await settle(sessionId, id);
+	expect(itemReviewActive(sessionId, id)).toBe(false);
+});
+
+test("a failed detached review releases its claim before publication completes", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const publication = Promise.withResolvers<void>();
+	let publications = 0;
+	const publishSpy = spyOn(reviews, "publishReview").mockImplementation(() => {
+		publications += 1;
+		return publications === 1 ? publication.promise : Promise.resolve();
+	});
+	try {
+		expect(
+			startPlanReview(WS, sessionId, id, async () => {
+				throw new Error("The review subagent did not complete (aborted).");
+			}),
+		).toBe(true);
+		while (itemReviewActive(sessionId, id)) await Bun.sleep(2);
+
+		let retried = false;
+		installRequestReviewSeam(verdictRunner(approve, () => (retried = true)));
+		const ctx = {
+			sessionManager: { getSessionId: () => sessionId },
+		} as unknown as ExtensionToolContext;
+		const out = await createRequestReviewTool().execute(
+			"tc",
+			{ itemId: id } as never,
+			undefined,
+			undefined,
+			ctx,
+		);
+		expect(retried).toBe(true);
+		expect(out.details).toMatchObject({ verdict: "approve" });
+	} finally {
+		publication.resolve();
+		publishSpy.mockRestore();
+	}
+});
+
 test("itemTitleOf labels a Review-All adopted commit with its subject, not the commit:<sha> id", async () => {
 	// A commit no plan item owns is surfaced only as a wire-only adoptedCommits entry; the review result
 	// card / detached-failure toast must name its subject, so itemTitleOf has to look there too.

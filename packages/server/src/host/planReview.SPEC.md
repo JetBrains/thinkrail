@@ -181,7 +181,11 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   per-item claim keeps two verdicts from racing onto one record. A `request_review` tool call that
   finds its own step claimed (typically the automatic re-review `maybeAutoReReview` started as the
   worker re-marked it done) joins that run and returns its composed verdict rather than throwing
-  "already being reviewed"; only a claim with no tracked run is refused.
+  "already being reviewed"; only a claim with no tracked run is refused. The join is only valid for
+  the same change set: after `settleChangeArtifacts`, a newer commit than the run's start-time snapshot
+  makes the call wait for release and review the new delta. A joined detached run whose fix was already
+  queued to the chat returns the verdict with "wait for that message" text, keeping one actionable
+  delivery, and the queue releases the claim and the tracked outcome together before publication.
 
 ## Boundary
 

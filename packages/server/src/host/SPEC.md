@@ -544,7 +544,14 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `request_review` tool call that finds its own step claimed — the usual case being the automatic
   re-review started when the worker re-marked the step done — joins that in-flight run instead and
   returns its composed verdict, so the worker's instructed follow-up call never fails with "already
-  being reviewed"; a failed joined run rejects the call and leaves the step retryable. `todo.reviewAll` reports `{ total }` — the count it actually started — and `alreadyRunning`
+  being reviewed". Joining requires the same change set: after the reconciliation barrier the tool
+  compares the item's commits with the run's start-time snapshot and, when a newer commit landed, waits
+  for the run to release and reviews the new delta instead of returning a verdict on the older
+  revision. A joined detached run that already queued its fix to the chat tells the worker to wait for
+  that message instead of fixing again (one actionable delivery). A failed joined run rejects the call
+  with the run's error — cancellation cleanup failures are logged, never allowed to strand waiters —
+  and leaves the step retryable. The queue owns the claim release and the in-flight outcome together,
+  before publication or waiters are exposed, so a retry never sees a stale claim. `todo.reviewAll` reports `{ total }` — the count it actually started — and `alreadyRunning`
   only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
   injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
   record → deliver path without a provider.
