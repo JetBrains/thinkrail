@@ -552,6 +552,7 @@ export const SettingsSection = {
 	Voice: "voice",
 	Artifacts: "artifacts",
 	Subagents: "subagents",
+	Agents: "agents",
 	Text: "text",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];

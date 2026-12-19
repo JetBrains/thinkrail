@@ -91,7 +91,17 @@ choice was settled: the decision log below.
   (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `SubagentStartError` (`code`: `refused` |
   `not-ready`, the refusal text as its message) and `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
-  `BUILTIN_AGENTS`.
+  `BUILTIN_AGENTS`; the one parser `inspectAgentDefinition(markdown, source?, filePath?)` →
+  `AgentInspection` (`definition?`, `problems: AgentProblem[]` — `code` (`AgentProblemCode`), `key`,
+  `value`, English `message`), `parseAgentDefinition` being its `definition`; `agentDefinitionDirs(options)`
+  (`AgentDefinitionDir`, the folders in trust order), `listAgentDefinitions(files: AgentFile[])` →
+  `AgentListing[]` (every definition with its problems and `shadowedBy`), `MAX_AGENT_FILE_BYTES` and
+  `TOO_LARGE_PROBLEM` (Authoring below).
+- Authoring (Authoring below): `AgentDraft`, `AGENT_NAME_PATTERN`, `agentNameProblem`, `draftOf`,
+  `normalizeDraft`, `formatAgentDefinition(draft, existing?)`, `authorAgentDefinition(draft, existing?)` →
+  `AgentAuthoring`, `describeAgentSchema()`, `AGENT_TEMPLATES`, `translateClaudeAgent(markdown, fileName?)`
+  → `ClaudeAgentImport` (`DroppedField`), and `previewSubagent(definition, options)` → `SubagentPreview`
+  (`PreviewOptions`, `PreviewModel`, `LoweredField`, `LoweredValue`).
 - Mapping: `toSpawnMapping`, `resolveModelRef`, `buildChildSystemPrompt`, `RECURSION_GUARD_TOOLS` (an
   alias of `SUBAGENT_TOOLS`, kept for embedders that read the old name).
 - Capabilities: the `CapabilityProfile` / `NodeProfile` / `Ceiling` / `Allowance` types (with `Access`,
@@ -197,7 +207,10 @@ committing, git-read stays open. User-authored definitions keep the community `.
 (`max_turns` is `budget.turns`), the model keys `model_tier` (`fast` | `strongest`), `model_vendor`
 (`other`) and `max_per_request`, `model_invocable` (`false` makes an agent user-only: User runs
 below; any other value leaves it model-invocable) and `report: findings` (the embedder files the agent's
-findings: Review loops below; any other value is ignored). An invalid capability value takes the most restrictive setting
+findings: Review loops below; any other value is ignored). `inspectAgentDefinition` reports each such value
+as a problem (`invalid-value`, or `reserved-value` for `peer` / `isolated`) saying what happens instead, and
+`no-frontmatter` / `missing-name` / `missing-description` / `missing-prompt` for a file that cannot load. A
+file over 256 KiB (`MAX_AGENT_FILE_BYTES`) is skipped like a malformed one. An invalid capability value takes the most restrictive setting
 (`worker`, `read-only`, `none`, depth 0, background off, `relations: [worker]`; the reserved
 `peer`/`isolated` count as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
 are ignored, like `max_turns`. A definition without
@@ -212,6 +225,50 @@ material, reachable, unmitigated findings attributed to the named target. It mus
 findings, complete the target, deduplicate by root cause, check up to 5 claims from the request
 (Verified / Refuted / Unverifiable with evidence, running the checks where it can), and end with one
 explicit verdict; GitHub review and thread semantics stay outside this portable role.
+
+## Authoring
+
+The agent editor's half of definitions (ThinkRail's Settings › Agents; user-settled 2026-12-18, step 6 of
+the editor design). One parser and one writer, so what the editor saves is what discovery loads.
+
+- **Listing.** `listAgentDefinitions` takes the files of `agentDefinitionDirs` in trust order (an embedder
+  reads them with its own file rules) and returns the built-ins, then every file — a file that cannot load
+  keeps its frontmatter name or file name and its problems, and never claims a name; a loading one that
+  loses to an earlier same-named definition carries `shadowedBy`. `discoverAgentDefinitions` is that listing's
+  winners over the same folders.
+- **Writing.** `formatAgentDefinition(draft, existing?)` writes the known keys in a fixed order (lists
+  comma-separated, a scalar quoted when it would otherwise read differently, newlines in the description
+  folded); over an existing text it rewrites each known key in place — the first occurrence, with a
+  top-level key's indented or `- ` continuation lines, later duplicates dropped — keeps every other line,
+  comment and key in its order and the file's line ending, and appends new keys at the end. The body is the
+  draft's prompt. `authorAgentDefinition` normalizes the draft (`normalizeDraft`: trimmed text, deduplicated
+  lists, the defaults `modelInvocable: true`, `inheritProjectContext: false`, `extensions: false` dropped),
+  formats it, inspects the text and adds a `round-trip` problem for every key whose value reads back
+  differently without a parser problem of its own; a writer refuses to save while any problem remains.
+- **Names.** A new or renamed agent's name matches `AGENT_NAME_PATTERN` (`^[a-z0-9][a-z0-9-]{0,63}$`,
+  `agentNameProblem`); existing files keep whatever name they have.
+- **Templates** (`AGENT_TEMPLATES`, decision 12's specialists): debugger (worker, edit, asks its parent,
+  starts scouts, background commands, 60 turns / 20 minutes, thinking high), security-auditor (read-only,
+  never asks, starts scouts, 40 / 15, strongest tier), docs-writer (edit inferred from its tools, no bash,
+  asks its parent, 30 / 10, the parent's model) and test-runner (verify, never asks, 20 / 10, fast tier).
+- **Claude Code import** (`translateClaudeAgent`, a one-time copy): `name` (lowercased into the name rule,
+  else the file name), `description` (folded to one line), the body, `tools` (Read → read, Grep → grep, Glob
+  → find, LS → ls, Edit and MultiEdit → edit, Write → write, Bash → bash, WebFetch → fetch_content, WebSearch
+  → web_search; Task / Agent → `spawn_depth: 1` with any agent), `disallowedTools` (subtracted from the
+  listed tools, or from all of them when none are listed), `model` (haiku → fast tier, opus → strongest,
+  inherit → the parent's, sonnet → the parent's with a note, anything else pinned), `permissionMode: plan` →
+  read-only, `maxTurns`, `skills`. Dropped with a reason: `mcp__*` tools, other tools, `mcpServers`,
+  `hooks`, `memory`, `background`, `color`, `isolation` (until isolated access exists), other permission
+  modes and any unknown key. It reads the subset of YAML those files use (quoted and block scalars, flow and
+  block lists).
+- **Preview.** `previewSubagent(definition, { ceiling, availableModels, parent?, tierModel?,
+  readOnlyTools?, guardedBash? })` is what a chat starting the agent would get: the preset at depth 0
+  clamped to `rootAllowance(ceiling)`, each lowered field (`lowered`: from → to; the root allowance's limits
+  are all the settings'; background commands count only when the ceiling turns them off — when a lowered
+  access takes them away, the access is what was lowered), the tools through the same derivation as the mapping (`definitionTools`), the
+  model (a pin resolved like The mapping's, with `missing` / `ambiguous`; a tier through the embedder's
+  `tierModel` or `pickTierModel`, with its note; else the parent's), the thinking and whether the ceiling
+  allows peer chats.
 
 ## The mapping (policy, not mechanism)
 
@@ -636,7 +693,11 @@ inference, fail-closed parsing and tool derivation, verify between read-only and
 the relations refusal and thoroughness scaling (`profile.test.ts`), the read-only command allowlist, the
 checks with their no-option rule, `gh`/`glab` api GET reads and the guard (`readOnlyBash.test.ts`), the
 vendor table over Bedrock / Vertex / OpenRouter ids and the tier picks (`modelTiers.test.ts`), the plan
-file (`planArtifact.test.ts`), the clone URL guard and argv (`cloneRepo.test.ts`), the presets on the
+file (`planArtifact.test.ts`), the clone URL guard and argv (`cloneRepo.test.ts`), every key's format →
+inspect round-trip, unknown keys and comments kept in place, the parser's problems, the name rule, the
+templates and the preview's clamp, tools and models (`authoring.test.ts`), the Claude Code translation and
+what it drops (`claudeImport.test.ts`), the problems, the listing's shadowed and invalid files and the size
+cap (`definitions.test.ts`), the presets on the
 faux provider (`presets.test.ts`: a fourth advisor refused and the next prompt starting over, a reviewer
 fork refused, the planner forking from the chat and starting as a worker below it with one plan file,
 thoroughness in the task and the turn cap, the tiers and the vendor note, a verify reviewer running a
@@ -807,3 +868,11 @@ commit/CI gate.
     delegation child (its storage lies outside chat sessions, it would need a new index and it would stop with
     its parent — [[module-pi-delegation]] decision 34), only top-level chats starting peers (the design's
     default, superseded by the answers), and a separate depth budget for peers (two ceilings for one tree).
+18. **The user edits agents in ThinkRail's Settings** (2026-12-18, user-settled; step 6 of the editor
+    design with its answers). One parser reports problems instead of a silent skip, one writer keeps
+    unknown keys and refuses a value that would not read back, the specialists ship as templates, and a
+    Claude Code agent is translated once with what does not carry over listed. A built-in is customized by
+    duplicating it under a new name (decision 6 stands: no file shadows a built-in). Rejected: a second
+    parser in the editor (the two would drift), rewriting the whole file (it loses other tools' keys and
+    comments), shadowing a built-in with a same-named file (the "repo ships `Explore.md`" attack), and
+    syncing `.claude/agents` continuously (two sources of one agent).

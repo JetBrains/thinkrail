@@ -366,7 +366,7 @@ export const SETTING = {
 	},
 	subagentRoles: {
 		id: "subagent-roles",
-		section: SettingsSection.Subagents,
+		section: SettingsSection.Agents,
 		label: "settings.subagents.available",
 		description: "settings.subagents.availableDescription",
 		keywords: ["agents", "roles", "disable", "model", "scout", "worker", "reviewer"],

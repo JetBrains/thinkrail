@@ -9,6 +9,7 @@ import {
 	isSettledRemovalDays,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
+	isSubagentName,
 	isWorktreeDirectory,
 	type PeerResourceSummary,
 	type PlanDecisionDetails,
@@ -21,6 +22,8 @@ import {
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
 	type SubagentCatalogEntry,
+	type SubagentDefinitionEntry,
+	type SubagentPreview,
 	type SubagentQuestionSummary,
 	type SubagentResourceSummary,
 	WORKSPACE_VIEW_ROUTE,
@@ -134,6 +137,7 @@ import {
 	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_EDITOR_PROTOCOL_VERSION,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_QUESTION_CUSTOM_TYPE,
@@ -1344,4 +1348,70 @@ test("peer chats are pinned to v156: the link, the notify method, the task and r
 		lastReport: { outcome: "completed", text: "Done", at: 1 },
 	};
 	expect(row.lastReport?.outcome).toBe("completed");
+});
+
+test("the agent editor is pinned to v157: its methods, errors, entries and preview", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(157);
+	expect(SUBAGENT_EDITOR_PROTOCOL_VERSION).toBe(157);
+	expect([
+		WS_METHODS.subagentList,
+		WS_METHODS.subagentDefinitions,
+		WS_METHODS.subagentGet,
+		WS_METHODS.subagentInspect,
+		WS_METHODS.subagentSave,
+		WS_METHODS.subagentDelete,
+		WS_METHODS.subagentGenerate,
+		WS_METHODS.subagentStarters,
+		WS_METHODS.subagentReveal,
+	]).toEqual([
+		"subagent.list",
+		"subagent.definitions",
+		"subagent.get",
+		"subagent.inspect",
+		"subagent.save",
+		"subagent.delete",
+		"subagent.generate",
+		"subagent.starters",
+		"subagent.reveal",
+	]);
+	const codes: WsErrorCode[] = [
+		"AGENT_EXISTS",
+		"AGENT_CHANGED_ON_DISK",
+		"AGENT_INVALID",
+		"AGENT_PATH_UNSAFE",
+	];
+	expect(codes).toHaveLength(4);
+	const save: WsMethodMap["subagent.save"]["params"] = {
+		workspaceId: "w",
+		scope: "project",
+		draft: { name: "debugger", description: "d", systemPrompt: "p", access: "edit" },
+		path: "/w/.pi/agents/debugger.md",
+		expectedVersion: "abc",
+	};
+	expect(save.draft.access).toBe("edit");
+	const entry: SubagentDefinitionEntry = {
+		name: "scout",
+		description: "d",
+		source: "project",
+		path: "/w/.pi/agents/scout.md",
+		status: "shadowed",
+		shadowedBy: "builtin",
+		problems: [],
+	};
+	const legacy: SubagentCatalogEntry = entry;
+	expect(legacy.name).toBe("scout");
+	const preview: SubagentPreview = {
+		relation: "worker",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
+		spawnAgents: "all",
+		backgroundCommands: false,
+		lowered: [{ field: "access", from: "edit", to: "read-only" }],
+		model: { kind: "tier", tier: "fast", model: { provider: "anthropic", id: "claude-haiku-4-5" } },
+		peers: true,
+	};
+	expect(preview.lowered[0]?.field).toBe("access");
+	expect(["debugger", "a", "test-runner-2"].every(isSubagentName)).toBe(true);
+	expect(["", "-x", "Upper", "a.md", "x".repeat(65)].some(isSubagentName)).toBe(false);
 });

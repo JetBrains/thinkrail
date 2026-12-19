@@ -30,6 +30,7 @@ import {
 } from "@/settingsKit";
 import { SettingsSection, selectInstalledExtensions, useAppStore } from "@/store";
 import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
+import { AgentsSettings } from "./AgentsSettings";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
@@ -83,6 +84,8 @@ function sectionContent(section: SettingsSection, injected: SectionContent): Rea
 			return <ProvidersSettings />;
 		case SettingsSection.Subagents:
 			return <SubagentsSettings />;
+		case SettingsSection.Agents:
+			return <AgentsSettings />;
 		case SettingsSection.Mcp:
 			return <McpSettings />;
 		case SettingsSection.Templates:

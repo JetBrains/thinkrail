@@ -1957,6 +1957,152 @@ export interface SubagentCatalogEntry {
 	maxMinutes?: number;
 }
 
+export type SubagentAsk = "none" | "parent" | "user";
+export type SubagentModelTier = "fast" | "strongest";
+export type SubagentFileScope = "personal" | "project";
+export type SubagentSource = "builtin" | SubagentFileScope;
+
+/** v157: an agent definition as the editor edits it — every frontmatter key and the prompt (the body). */
+export interface SubagentDraft {
+	name: string;
+	description: string;
+	systemPrompt: string;
+	tools?: string[];
+	model?: string;
+	modelTier?: SubagentModelTier;
+	modelVendor?: "other";
+	thinking?: ThinkingLevel;
+	relation?: SubagentRelation | "auto";
+	relations?: SubagentRelation[];
+	access?: SubagentAccess;
+	ask?: SubagentAsk;
+	spawnDepth?: number;
+	spawnAgents?: "all" | string[];
+	backgroundCommands?: boolean;
+	maxTurns?: number;
+	maxMinutes?: number;
+	maxPerRequest?: number;
+	modelInvocable?: boolean;
+	report?: "findings";
+	inheritProjectContext?: boolean;
+	skills?: string[];
+	extensions?: boolean;
+}
+
+export type SubagentProblemCode =
+	| "no-frontmatter"
+	| "missing-name"
+	| "missing-description"
+	| "missing-prompt"
+	| "invalid-value"
+	| "reserved-value"
+	| "too-large"
+	| "unreadable"
+	| "name-format"
+	| "name-taken"
+	| "round-trip";
+
+/** v157: why a definition cannot load, or a value it ignores; `message` is the host's English text. */
+export interface SubagentProblem {
+	code: SubagentProblemCode;
+	key?: string;
+	value?: string;
+	message: string;
+}
+
+/** `active` loads; `shadowed` loses to a same-named definition; `invalid` cannot load; `untrusted` waits for project trust. */
+export type SubagentDefinitionStatus = "active" | "shadowed" | "invalid" | "untrusted";
+
+export interface SubagentDefinitionEntry extends SubagentCatalogEntry {
+	/** The file; absent for a built-in. */
+	path?: string;
+	status: SubagentDefinitionStatus;
+	shadowedBy?: SubagentSource;
+	problems: SubagentProblem[];
+}
+
+export interface SubagentDefinitions {
+	agents: SubagentDefinitionEntry[];
+	personalDir: string;
+	/** `.pi/agents` of the active workspace; absent without one. */
+	projectDir?: string;
+	projectTrusted: boolean;
+}
+
+export interface SubagentDefinitionFile {
+	source: SubagentSource;
+	path?: string;
+	/** Absent when the file cannot be read as a definition. */
+	draft?: SubagentDraft;
+	/** The file's SHA-256, for `expectedVersion`; absent for a built-in. */
+	version?: string;
+	problems: SubagentProblem[];
+}
+
+/** The settings field a value was lowered by, as the Agent call names it. */
+export type SubagentLimitField =
+	| "access"
+	| "ask"
+	| "spawn_depth"
+	| "spawn_agents"
+	| "background_commands"
+	| "max_turns"
+	| "max_minutes";
+
+export interface SubagentModelRef {
+	provider: string;
+	id: string;
+}
+
+export type SubagentPreviewModel =
+	| { kind: "pinned"; ref: string; model?: SubagentModelRef; problem?: "missing" | "ambiguous" }
+	| {
+			kind: "tier";
+			tier: SubagentModelTier;
+			vendor?: "other";
+			model?: SubagentModelRef;
+			note?: string;
+	  }
+	| { kind: "parent" };
+
+/** v157: what the agent gets when a chat starts it under the live ceiling. */
+export interface SubagentPreview {
+	relation: SubagentRelation;
+	access: SubagentAccess;
+	ask: SubagentAsk;
+	spawnDepth: number;
+	spawnAgents: "all" | string[];
+	backgroundCommands: boolean;
+	maxTurns?: number;
+	maxMinutes?: number;
+	lowered: { field: SubagentLimitField; from: string; to: string }[];
+	/** Absent = the default tools. */
+	tools?: string[];
+	model: SubagentPreviewModel;
+	thinking?: ThinkingLevel;
+	peers: boolean;
+}
+
+export interface SubagentInspection {
+	problems: SubagentProblem[];
+	/** Absent while the draft cannot load. */
+	preview?: SubagentPreview;
+}
+
+export interface SubagentImportCandidate {
+	path: string;
+	/** Where the Claude Code file was found: the project's `.claude/agents` or the user's. */
+	origin: SubagentFileScope;
+	draft?: SubagentDraft;
+	dropped: { key: string; reason: string }[];
+	problems: SubagentProblem[];
+}
+
+export interface SubagentStarters {
+	templates: SubagentDraft[];
+	imports: SubagentImportCandidate[];
+}
+
 export interface AppConfig extends ThemePreference {
 	analyticsEnabled: boolean;
 	analyticsConsentConfirmed: boolean;
@@ -2528,6 +2674,11 @@ export const SUBAGENT_ACCESS_LEVELS = [
 
 export function isSubagentAccess(value: unknown): value is SubagentAccess {
 	return SUBAGENT_ACCESS_LEVELS.some((level) => level === value);
+}
+
+/** A new or renamed agent's name: 1–64 lowercase letters, digits and hyphens, not starting with a hyphen. */
+export function isSubagentName(value: string): boolean {
+	return /^[a-z0-9][a-z0-9-]{0,63}$/.test(value);
 }
 
 function isWholeIn(value: unknown, range: { min: number; max: number }): value is number {

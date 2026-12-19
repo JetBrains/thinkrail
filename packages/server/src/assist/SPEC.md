@@ -15,7 +15,7 @@ task service." Each task owns its prompt, output parsing/guards, and graceful-de
 blocks or crashes its caller. The current task drafts a completed plan's summary when the agent wrote
 none. Naming chats and workspaces is **not** an assist task: the main agent names them through
 `set_title` (see [[submodule-server-agent]]), because every helper-model naming scheme produced names
-users wanted to fix. PR descriptions are the second task. The tasks are a **library
+users wanted to fix. PR descriptions are the second task, agent definitions for the agent editor the third. The tasks are a **library
 surface** — no wire method; consumers are host-side flows.
 
 ## Boundary
@@ -38,8 +38,17 @@ surface** — no wire method; consumers are host-side flows.
     best-effort terms. With a `template` the draft keeps the template's headings and checklist and fills
     their bodies; `toPrDescription(raw)` is the output guard (strip a code fence, clamp length, `null` when
     empty).
+  - `draftAgentDefinition(input)` → the text of an agent definition file drafted from the user's
+    description for the agent editor's Generate, or `null` on the same best-effort terms. The caller builds
+    the input (`{ description, schema, allowance, agents, tools, examples }` — pi-subagents' key list, the
+    live ceiling, the existing agents, the tool names and two templates as examples); it is one call on the
+    **default** tier (a definition needs judgement, not the cheap model), 3000 tokens, 60 s.
+    `toAgentDefinitionText(raw)` is the guard (strip a code fence and any preamble before the first `---`,
+    clamp length, `null` without a closed frontmatter block). The host parses the result and returns it
+    unsaved; a `null` is the one place the caller reports an error, since the user asked for the draft.
 - **Public surface (barrel):** `setOneShotRunner`, `suggestPlanSummary`, `toPlanSummary`,
-  `suggestPrDescription`, `toPrDescription`, `OneShotRunner`, `PlanSummaryStep`, `PrDescriptionInput`.
+  `suggestPrDescription`, `toPrDescription`, `draftAgentDefinition`, `toAgentDefinitionText`,
+  `OneShotRunner`, `PlanSummaryStep`, `PrDescriptionInput`, `AgentDraftInput`.
 - **Allowed deps:** `agent` (the `completeOnce`/`OneShotRequest`/`OneShotResult` primitive, via its
   barrel); Node.
 - **Forbidden:** `host`; **`@earendil-works/pi-ai` / `pi-coding-agent` directly** (model access + dispatch

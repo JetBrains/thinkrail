@@ -1,7 +1,7 @@
 import { RiRefreshLine } from "@remixicon/react";
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { Switch } from "@thinkrail/ui/switch";
@@ -14,7 +14,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
-import { ACCESS_LABEL } from "./SubagentSettings";
+import { capabilityLine, tierText } from "./agentDraft";
 import { SETTING } from "./settingsCatalog";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
@@ -23,43 +23,6 @@ const SOURCE: Record<SubagentCatalogEntry["source"], MessageKey> = {
 	personal: "settings.subagents.source.personal",
 	project: "settings.subagents.source.project",
 };
-
-function relationText(t: Translator, entry: SubagentCatalogEntry): string[] {
-	if (entry.relation === "fork") return [t("settings.subagents.forks")];
-	if (entry.relation === "auto") return [t("settings.subagents.forksFromChat")];
-	const workerOnly = entry.relations?.length === 1 && entry.relations[0] === "worker";
-	return workerOnly ? [t("settings.subagents.workerOnly")] : [];
-}
-
-function tierText(t: Translator, entry: SubagentCatalogEntry): string | null {
-	if (entry.modelTier === "fast") return t("settings.subagents.tierFast");
-	if (entry.modelTier === undefined && entry.modelVendor === undefined) return null;
-	return t(
-		entry.modelVendor === "other"
-			? "settings.subagents.tierStrongestOther"
-			: "settings.subagents.tierStrongest",
-	);
-}
-
-function capabilityLine(t: Translator, entry: SubagentCatalogEntry): string | null {
-	if (entry.access === undefined) return null;
-	const depth = entry.spawnDepth ?? 0;
-	return [
-		...relationText(t, entry),
-		t(ACCESS_LABEL[entry.access]),
-		depth === 0
-			? t("settings.subagents.spawnsNone")
-			: t("settings.subagents.spawns", { count: depth }),
-		t(
-			entry.backgroundCommands
-				? "settings.subagents.backgroundOn"
-				: "settings.subagents.backgroundOff",
-		),
-		...(entry.maxPerRequest !== undefined
-			? [t("settings.subagents.perRequest", { count: entry.maxPerRequest })]
-			: []),
-	].join(" · ");
-}
 
 export function AgentCatalogRows({
 	catalog,

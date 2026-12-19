@@ -13,8 +13,16 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 - **Settings › Providers** — OAuth sign-ins and API keys via `pi` auth, JetBrains AI (the `air`
   CLI), and **Custom servers** (any OpenAI-compatible server such as LiteLLM, Ollama, LM Studio,
   vLLM, sglang, or llama.cpp, saved into `pi`'s `models.json` with a **Find models** probe).
-- **Settings › Subagents** — built-in, personal, and trusted project subagent roles with model
-  policies, per-role enable switches, delegation defaults, and concurrency limits.
+- **Settings › Subagents** — the limits every subagent runs under: on/off globally and per
+  workspace, concurrency, access, depth, background commands, peer chats, the per-request budget,
+  the fast/strongest/advisor models and the project's checks.
+- **Settings › Agents** — the agents subagents run as, grouped Built in / Personal / This project,
+  each with an on/off switch and a status (shadowed, can't load, project not trusted); **New agent**
+  creates one blank, from a template (debugger, security-auditor, docs-writer, test-runner), generated
+  from a description, or imported once from Claude Code's `.claude/agents`. The editor has one field per
+  definition key and shows the **Effective capabilities** your Subagents settings allow; built-ins are
+  read-only — duplicate one under a new name to customize it. Personal agents live in
+  `~/.pi/agent/agents/`, project agents in the repository's `.pi/agents/`.
 - **Settings › Extensions** — an **Installed** tab listing built-in ThinkRail extensions (e.g.
   hint mode, web access, Insights), community ThinkRail extensions and `pi` packages (user or repo
   scope) in one list, problems and updates pinned under **Needs attention**, a details view per

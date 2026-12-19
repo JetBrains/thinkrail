@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { SessionOptions } from "pi-delegation";
 import type { AgentDefinition } from "./definitions";
@@ -8,6 +9,7 @@ import {
 	type Ask,
 	type CapabilityProfile,
 	clampToAllowance,
+	type DerivedTools,
 	definitionProfile,
 	deriveTools,
 	inferAccess,
@@ -23,7 +25,7 @@ const PARENT_MODEL_ALIASES = new Set(["inherit", "parent", "default"]);
 const LISTED_MODELS_LIMIT = 20;
 
 type ModelRef = Pick<Model<string>, "provider" | "id">;
-type ModelMatch =
+export type ModelMatch =
 	| { model: ModelRef }
 	| { reason: "missing" }
 	| { reason: "ambiguous"; candidates: ModelRef[] };
@@ -132,6 +134,32 @@ function matchModelRef(ref: string, available: readonly ModelRef[]): ModelMatch 
 		if (candidates.length > 0) return pickCandidate(candidates);
 	}
 	return { reason: "missing" };
+}
+
+export function matchReference(
+	modelRef: string,
+	available: readonly ModelRef[],
+): { match: ModelMatch; lookupRef: string; suffixThinking?: ThinkingLevel } {
+	const match = matchModelRef(modelRef, available);
+	const colon = modelRef.lastIndexOf(":");
+	const suffix = modelRef.slice(colon + 1);
+	if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
+		const lookupRef = modelRef.slice(0, colon);
+		return { match: matchModelRef(lookupRef, available), lookupRef, suffixThinking: suffix };
+	}
+	return { match, lookupRef: modelRef };
+}
+
+export function definitionTools(
+	definition: AgentDefinition,
+	profile: CapabilityProfile,
+	options: { readOnlyTools?: readonly string[]; guardedBash?: boolean } = {},
+): DerivedTools {
+	return deriveTools(profile, definition.tools, {
+		keepBase: definition.access === undefined && profile.access === inferAccess(definition.tools),
+		...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
+		...(options.guardedBash !== undefined ? { guardedBash: options.guardedBash } : {}),
+	});
 }
 
 export function resolveModelRef(ref: string, available: readonly ModelRef[]): ModelRef | undefined {
@@ -266,15 +294,10 @@ export function toSpawnMapping(
 			: options.model;
 	const modelRef = definition.model ?? invocationRef;
 	if (modelRef !== undefined) {
-		let lookupRef = modelRef;
-		let match = matchModelRef(lookupRef, options.availableModels);
+		const { match, lookupRef, suffixThinking } = matchReference(modelRef, options.availableModels);
+		thinkingLevel ??= suffixThinking;
 		const colon = modelRef.lastIndexOf(":");
 		const suffix = modelRef.slice(colon + 1);
-		if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
-			lookupRef = modelRef.slice(0, colon);
-			match = matchModelRef(lookupRef, options.availableModels);
-			thinkingLevel ??= suffix;
-		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
 			const reason =
@@ -297,11 +320,7 @@ export function toSpawnMapping(
 		}
 		model = match.model;
 	} else model = options.tierModel?.();
-	const { tools, excludeTools } = deriveTools(profile, definition.tools, {
-		keepBase: definition.access === undefined && profile.access === inferAccess(definition.tools),
-		...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
-		...(options.guardedBash !== undefined ? { guardedBash: options.guardedBash } : {}),
-	});
+	const { tools, excludeTools } = definitionTools(definition, profile, options);
 	return {
 		session: {
 			systemPrompt: buildChildSystemPrompt(

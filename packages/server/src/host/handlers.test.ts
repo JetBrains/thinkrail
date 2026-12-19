@@ -27,6 +27,9 @@ import type {
 	SessionStateRecord,
 	SlashCommandInfo,
 	SubagentCatalogEntry,
+	SubagentDefinitionFile,
+	SubagentDefinitions,
+	SubagentInspection,
 	Template,
 	TemplateInfo,
 	WireModel,
@@ -58,9 +61,11 @@ import {
 	setSessionManagerFactory,
 	setSessionProjectResolver,
 	setSessionStatePublisher,
+	setSubagentCeilingResolver,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
 import { reconcileArtifacts } from "../artifacts";
+import { setOneShotRunner } from "../assist";
 import { serverExtensions } from "../extensions";
 import {
 	configureSurveySource,
@@ -93,6 +98,7 @@ import {
 	workspaceCreationHandoff,
 } from "./handlers";
 import { withChangeLock } from "./reviewLock";
+import { resolveSubagentCeiling } from "./subagentPolicy";
 
 const CTX = { clientKey: "test-client" };
 
@@ -3187,5 +3193,240 @@ test("subagent.setEnabled retains unknown names and rejects malformed payloads w
 		expect(published).toEqual([]);
 	} finally {
 		setSettingsPublisher(null);
+	}
+});
+
+function agentDefinition(dir: string, name: string, extra = ""): string {
+	mkdirSync(dir, { recursive: true });
+	const path = join(dir, `${name}.md`);
+	writeFileSync(
+		path,
+		`---\nname: ${name}\ndescription: ${name} description\n${extra}---\nBe ${name}.\n`,
+	);
+	return path;
+}
+
+function oneWorkspace(): void {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{ id: "w1", projectId: "p1", name: "Default", worktreePath: repo, createdAt: 1 },
+		]),
+	);
+}
+
+test("subagent.definitions lists every file with its status; save, get, rename and delete go through the editor", async () => {
+	const personalDir = join(dataDir, "pi", "agents");
+	agentDefinition(personalDir, "deploy");
+	agentDefinition(join(repo, ".pi", "agents"), "deploy");
+	agentDefinition(join(repo, ".pi", "agents"), "local");
+	writeFileSync(join(repo, ".pi", "agents", "broken.md"), "---\nname: broken\n---\n");
+	oneWorkspace();
+	const definitions = async () =>
+		(await handleRequest(
+			"subagent.definitions",
+			{ workspaceId: "w1" },
+			CTX,
+		)) as SubagentDefinitions;
+	const statuses = async () =>
+		Object.fromEntries(
+			(await definitions()).agents
+				.filter((entry) => entry.source !== "builtin")
+				.map((entry) => [`${entry.source}:${entry.name}`, entry.status]),
+		);
+	expect(await statuses()).toEqual({
+		"personal:deploy": "active",
+		"project:broken": "invalid",
+		"project:deploy": "untrusted",
+		"project:local": "untrusted",
+	});
+	expect((await definitions()).projectTrusted).toBe(false);
+	await handleRequest("project.setTrust", { id: "p1", trusted: true, resources: true }, CTX);
+	expect(await statuses()).toEqual({
+		"personal:deploy": "active",
+		"project:broken": "invalid",
+		"project:deploy": "shadowed",
+		"project:local": "active",
+	});
+	const listed = await definitions();
+	expect(listed.personalDir).toBe(personalDir);
+	expect(listed.projectDir).toBe(join(repo, ".pi", "agents"));
+	expect(listed.agents.find((entry) => entry.name === "broken")?.problems[0]?.code).toBe(
+		"missing-description",
+	);
+
+	const draft = { name: "helper", description: "Helps", systemPrompt: "You help." };
+	const saved = (await handleRequest(
+		"subagent.save",
+		{ scope: "personal", draft: { ...draft, access: "read-only" } },
+		CTX,
+	)) as { path: string; version: string };
+	expect(saved.path).toBe(join(personalDir, "helper.md"));
+	const read = (await handleRequest(
+		"subagent.get",
+		{ path: saved.path },
+		CTX,
+	)) as SubagentDefinitionFile;
+	expect(read).toMatchObject({ source: "personal", version: saved.version, problems: [] });
+	expect(read.draft).toEqual({ ...draft, access: "read-only" });
+	const builtin = (await handleRequest(
+		"subagent.get",
+		{ name: "scout" },
+		CTX,
+	)) as SubagentDefinitionFile;
+	expect(builtin.source).toBe("builtin");
+	expect(builtin.draft?.modelTier).toBe("fast");
+
+	updateConfig({ disabledSubagents: ["helper", "other"] });
+	const renamed = (await handleRequest(
+		"subagent.save",
+		{
+			scope: "personal",
+			path: saved.path,
+			expectedVersion: saved.version,
+			draft: { ...draft, name: "aide" },
+		},
+		CTX,
+	)) as { path: string; version: string };
+	expect(renamed.path).toBe(join(personalDir, "aide.md"));
+	expect(getConfig().disabledSubagents).toEqual(["aide", "other"]);
+	await expect(
+		handleRequest(
+			"subagent.save",
+			{ scope: "personal", path: renamed.path, expectedVersion: saved.version, draft },
+			CTX,
+		),
+	).rejects.toMatchObject({ code: "AGENT_CHANGED_ON_DISK" });
+	await expect(
+		handleRequest("subagent.save", { scope: "personal", draft: { ...draft, name: "worker" } }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_EXISTS" });
+	for (const bad of [
+		undefined,
+		null,
+		{ name: "x" },
+		{ ...draft, tools: "read" },
+		{ ...draft, maxTurns: "5" },
+	])
+		await expect(
+			handleRequest("subagent.save", { scope: "personal", draft: bad }, CTX),
+		).rejects.toMatchObject({ code: "AGENT_INVALID" });
+	await expect(
+		handleRequest("subagent.save", { scope: "global", draft }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+	await expect(
+		handleRequest("subagent.get", { path: join(repo, "README.md") }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+	await expect(
+		handleRequest("subagent.reveal", { path: join(repo, ".pi", "agents", "local.md") }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+
+	const project = (await handleRequest(
+		"subagent.save",
+		{ workspaceId: "w1", scope: "project", draft: { ...draft, name: "team-helper" } },
+		CTX,
+	)) as { path: string; version: string };
+	expect(project.path).toBe(join(repo, ".pi", "agents", "team-helper.md"));
+	await handleRequest(
+		"subagent.delete",
+		{ workspaceId: "w1", path: project.path, expectedVersion: project.version },
+		CTX,
+	);
+	expect(existsSync(project.path)).toBe(false);
+});
+
+test("subagent.inspect previews against the live ceiling and reports the draft's problems", async () => {
+	const priorOffline = process.env.PI_OFFLINE;
+	process.env.PI_OFFLINE = "1";
+	configurePiRuntime(
+		await ModelRuntime.create({
+			credentials: new InMemoryCredentialStore(),
+			modelsPath: null,
+			allowModelNetwork: false,
+		}),
+	);
+	oneWorkspace();
+	updateConfig({ subagentAccess: "read-only", subagentBackgroundCommands: false });
+	setSubagentCeilingResolver((workspaceId) =>
+		resolveSubagentCeiling(
+			getConfig(),
+			workspaceId === undefined ? undefined : getWorkspace(workspaceId),
+		),
+	);
+	try {
+		const draft = {
+			name: "fixer",
+			description: "Fixes",
+			systemPrompt: "Fix it.",
+			access: "edit",
+			backgroundCommands: true,
+			spawnDepth: 1,
+			spawnAgents: ["scout"],
+			modelTier: "fast",
+		};
+		const inspected = (await handleRequest(
+			"subagent.inspect",
+			{ workspaceId: "w1", draft },
+			CTX,
+		)) as SubagentInspection;
+		expect(inspected.problems).toEqual([]);
+		expect(inspected.preview).toMatchObject({
+			access: "read-only",
+			backgroundCommands: false,
+			spawnDepth: 1,
+			model: { kind: "tier", tier: "fast" },
+			peers: true,
+		});
+		expect(inspected.preview?.lowered.map((value) => value.field)).toEqual([
+			"access",
+			"background_commands",
+		]);
+		expect(inspected.preview?.tools).toContain("skill_search");
+		const invalid = (await handleRequest(
+			"subagent.inspect",
+			{ draft: { ...draft, maxTurns: 0, systemPrompt: "" } },
+			CTX,
+		)) as SubagentInspection;
+		expect(invalid.preview).toBeUndefined();
+		expect(invalid.problems.map((problem) => problem.code)).toEqual(["missing-prompt"]);
+	} finally {
+		setSubagentCeilingResolver(null);
+		configurePiRuntime(null);
+		if (priorOffline === undefined) delete process.env.PI_OFFLINE;
+		else process.env.PI_OFFLINE = priorOffline;
+	}
+});
+
+test("subagent.generate drafts through one completion and returns it unsaved with its problems", async () => {
+	const prompts: string[] = [];
+	setOneShotRunner(async (req) => {
+		prompts.push(req.prompt);
+		return {
+			text: "---\nname: scout\ndescription: Finds flaky tests\naccess: isolated\n---\nYou find flaky tests.",
+			model: { provider: "p", id: "m" },
+		};
+	});
+	try {
+		const generated = (await handleRequest(
+			"subagent.generate",
+			{ description: "Find flaky tests" },
+			CTX,
+		)) as { draft?: { name: string; access?: string }; problems: { code: string }[] };
+		expect(generated.draft).toMatchObject({ name: "scout", access: "read-only" });
+		expect(generated.problems.map((problem) => problem.code)).toEqual([
+			"reserved-value",
+			"name-taken",
+		]);
+		expect(prompts).toHaveLength(1);
+		expect(prompts[0]).toContain("Find flaky tests");
+		expect(prompts[0]).toContain("name: debugger");
+		expect(existsSync(join(dataDir, "pi", "agents", "scout.md"))).toBe(false);
+		setOneShotRunner(async () => {
+			throw new Error("no-model");
+		});
+		await expect(
+			handleRequest("subagent.generate", { description: "Anything" }, CTX),
+		).rejects.toThrow("No draft came back");
+	} finally {
+		setOneShotRunner(null);
 	}
 });

@@ -1223,7 +1223,12 @@ re-opened transcripts provider-valid.
     `definitionProfile` (relation — `auto` kept as such —, access, spawn depth, background commands), its
     preset policy (model tier and vendor, per-request cap, allowed relations) and `modelInvocable: false` for a
     user-only agent; without a cwd it never loads project definitions
-    ([[submodule-server-host]] supplies the trusted worktree).
+    ([[submodule-server-host]] supplies the trusted worktree). `subagentCatalogEntry(definition)` is that
+    projection for one definition (the agent editor's listing reuses it), and
+    `previewSubagentDefinition(definition, { workspaceId?, parent? })` is the editor's Effective capabilities:
+    pi-subagents' `previewSubagent` under the same ceiling (`subagentCeilingFor`; the resolver receives
+    `undefined` for the global settings), the runtime's settled models, the tier settings' resolver,
+    `skill_search` as an extra read-only tool and the guarded bash — exactly what a spawn from a chat uses.
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +
     `get_subagent_result` through pi's active-tool API: idle sessions update synchronously, streaming

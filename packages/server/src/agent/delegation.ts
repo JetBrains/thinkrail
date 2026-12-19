@@ -103,10 +103,11 @@ export function setSubagentConcurrencyResolver(
 	concurrencyResolver = resolver;
 }
 
-let ceilingResolver: ((workspaceId: string) => SubagentCeiling) | null = null;
+let ceilingResolver: ((workspaceId: string | undefined) => SubagentCeiling) | null = null;
 
+/** The ceiling of a workspace, or the global settings' for `undefined`. */
 export function setSubagentCeilingResolver(
-	resolver: ((workspaceId: string) => SubagentCeiling) | null,
+	resolver: ((workspaceId: string | undefined) => SubagentCeiling) | null,
 ): void {
 	ceilingResolver = resolver;
 }
@@ -119,7 +120,7 @@ export function setSubagentModelSettingsResolver(
 	modelSettingsResolver = resolver;
 }
 
-function modelSettings(): SubagentModelSettings {
+export function modelSettings(): SubagentModelSettings {
 	return (
 		modelSettingsResolver?.() ?? {
 			subagentStrongestModel: DEFAULT_CONFIG.subagentStrongestModel,
@@ -165,7 +166,7 @@ export function setPeerHost(host: PeerHost | null): void {
 	peerHost = host;
 }
 
-export function subagentCeilingFor(workspaceId: string): Ceiling {
+export function subagentCeilingFor(workspaceId: string | undefined): Ceiling {
 	const resolved = ceilingResolver?.(workspaceId);
 	const treeTurns = resolved ? resolved.treeTurns : DEFAULT_CONFIG.subagentTreeTurns;
 	const treeCostUsd = resolved ? resolved.treeCostUsd : DEFAULT_CONFIG.subagentTreeCostUsd;

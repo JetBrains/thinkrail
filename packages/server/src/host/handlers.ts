@@ -407,6 +407,17 @@ import {
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
+import {
+	deleteSubagentDefinition,
+	generateSubagentDraft,
+	getSubagentDefinition,
+	inspectSubagentDraft,
+	revealSubagent,
+	saveSubagentDefinition,
+	subagentDefinitions,
+	subagentDraftParam,
+	subagentStarters,
+} from "./subagentEditor";
 import { taskObservation } from "./taskAnalytics";
 import { resolveTerminalPaths } from "./terminalPaths";
 import {
@@ -1573,6 +1584,18 @@ const handlers: WsHandlers = {
 		);
 		return listSubagentCatalog(ws.worktreePath, admission.piResourceTrusted);
 	},
+	"subagent.definitions": (p) => subagentDefinitions(p?.workspaceId),
+	"subagent.get": (p) => getSubagentDefinition(p),
+	"subagent.inspect": (p) => inspectSubagentDraft({ ...p, draft: subagentDraftParam(p?.draft) }),
+	"subagent.save": (p) => {
+		if (p?.scope !== "personal" && p?.scope !== "project")
+			throw new CodedError("AGENT_PATH_UNSAFE", "An agent is personal or the project's");
+		return saveSubagentDefinition({ ...p, draft: subagentDraftParam(p.draft) });
+	},
+	"subagent.delete": (p) => deleteSubagentDefinition(p),
+	"subagent.generate": (p) => generateSubagentDraft(p),
+	"subagent.starters": (p) => subagentStarters(p?.workspaceId),
+	"subagent.reveal": (p) => revealSubagent(p?.path),
 	"extension.list": () => listExtensionCatalog(new Set(getConfig().disabledExtensions)),
 	"extension.query": (p) => extensionQueries.query(p),
 	"packages.list": (p) => packagesList(p),

@@ -195,7 +195,8 @@ Each test removes the skills, templates, `AGENTS.md` and
 ## Chat resource controls
 
 `subagent-settings.spec.ts` exercises Settings → Subagents through the real host: existing global and
-workspace delegation/concurrency controls, phone containment, and global role switches. Holding the
+workspace delegation/concurrency controls, phone containment, and global role switches (in Settings →
+Agents since the editor). Holding the
 client's own `settings.changed` push proves a role switch renders only the authoritative push; reload
 proves persistence. One two-window test holds the peer's pushes so it switches a different role off from
 the same stale snapshot; both windows then converge with both roles off.
@@ -205,6 +206,16 @@ launch rejection and ongoing completion delivery; these no-agent browser probes 
 The presets test sets Read and run checks globally and per workspace, picks the advisor's same-provider
 policy in the UI and a fast model over the wire (shown by name though no provider serves it), and edits
 the project's checks, each converging in a second window, surviving a reload and resetting.
+
+`agents-editor.spec.ts` (no agent) drives Settings → Agents against the real host and real files: a
+template becomes a personal agent, an edit is read back from disk and Delete removes it; a value the
+Subagents settings lower carries the badge that opens that setting; a file changed on disk meanwhile is caught
+(Reload shows it, Overwrite keeps the unknown keys); a built-in is read-only and Duplicate makes a personal
+copy while its switch still works; a Claude Code agent in the isolated home's `.claude/agents` imports with
+its left-out fields listed; a project agent saves into the untrusted fixture with the notice, lists as not
+trusted and opens in a tab. It also writes the editor's screenshots. `agents-editor.live.spec.ts` (`@agent`)
+generates an agent from a description with the real model, saves it read-only and has the chat start it:
+the child completes and the file it was told to create does not exist.
 
 `subagent-presets.live.spec.ts` (`@agent`) proves the presets against real providers: three advisors fork
 the chat (checked against a fourth that is refused) on another vendor's model when one is connected, a

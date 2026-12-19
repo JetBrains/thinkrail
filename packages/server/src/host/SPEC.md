@@ -37,6 +37,24 @@ ids the same way and a `PeerNotify`, and delegates to agent's `setPeerNotify` wi
 `refreshSubagentTools`, so peer chats' rights follow the ceiling.
 Wire shape and gate: [[module-contracts]].
 
+## Agent editor
+
+`subagentEditor.ts` composes the v157 `subagent.*` editor methods: it resolves an optional `workspaceId` to
+the worktree and its pi-resource trust (as `subagent.list` does), reads and writes through
+[[submodule-server-subagentfiles]] and maps listings to `SubagentDefinitionEntry`s with agent's
+`subagentCatalogEntry` (status: `invalid` when the file cannot load, else `untrusted` for a project file
+without trust, else `shadowed`, else `active`). `subagent.inspect` formats the draft over the file it
+replaces and, when it loads, asks agent's `previewSubagentDefinition` with the workspace's ceiling (the
+global settings' without one) and the new-chat model as the parent for tier vendor preference.
+`subagent.save` moves a renamed agent's `disabledSubagents` entry to its new name through settings'
+`updateConfig`; saving into an untrusted project is allowed (the client says it will not load yet).
+`subagent.generate` passes the description, the ceiling as text, the loaded agents and subagentFiles'
+generation context to assist's `draftAgentDefinition` and returns the parsed draft unsaved, with a
+`name-taken` problem when the name is already used; no draft is an error. `subagent.starters` reads the
+templates and Claude Code files (`CLAUDE_CONFIG_DIR`, else `~/.claude`). `subagent.reveal` reveals the
+personal folder or one of its files only; project files open in the editor through the client. Every
+handler validates the draft field by field (`subagentDraftParam`, `AGENT_INVALID`) and a save's scope.
+
 ## Peer chats
 
 `peerChats.ts` is ThinkRail's `PeerHost` ([[module-pi-subagents]] Peers), installed at boot with agent's

@@ -9,6 +9,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useModelCatalog } from "@/chat/useModelCatalog";
 import { useSettingsDialogContainer } from "@/settingsKit";
 import {
+	SettingsSection,
 	selectActiveRepoProject,
 	selectActiveWorkspace,
 	selectPickerModels,
@@ -17,7 +18,6 @@ import {
 	workspaceName,
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
-import { AvailableAgents } from "./AvailableAgents";
 import { SubagentChecksGroup } from "./SubagentChecksSettings";
 import { SubagentLimitRows, SubagentWorkspaceLimitRows } from "./SubagentLimitSettings";
 import { SubagentModelGroup } from "./SubagentModelSettings";
@@ -191,7 +191,7 @@ export function SubagentsSettings() {
 					<SubagentChecksGroup project={activeProject} onChange={setCheckCommands} />
 				) : null
 			}
-			roster={<AvailableAgents />}
+			onManageAgents={() => useAppStore.getState().openSettings(SettingsSection.Agents)}
 		/>
 	);
 }

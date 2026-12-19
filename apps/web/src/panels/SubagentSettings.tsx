@@ -1,3 +1,4 @@
+import { RiArrowRightSLine } from "@remixicon/react";
 import {
 	isSubagentAccess,
 	isSubagentMaxConcurrent,
@@ -15,14 +16,18 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Switch } from "@thinkrail/ui/switch";
+import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import {
+	SETTINGS_ROW_FOCUS,
+	SETTINGS_ROW_INSET,
 	SettingsChoice,
 	SettingsGroup,
 	SettingsNumberField,
 	SettingsPage,
 	type SettingsReset,
 	SettingsRow,
+	useSettingsRowStop,
 } from "@/settingsKit";
 import { workspaceName } from "../store";
 import { SETTING, settingProps } from "./settingsCatalog";
@@ -41,6 +46,34 @@ const ACCESS_DESCRIPTION: Record<SubagentAccess, MessageKey> = {
 	verify: "settings.subagents.accessVerifyDescription",
 	edit: "settings.subagents.accessEditDescription",
 };
+
+const MANAGE_AGENTS = "subagents-manage-agents";
+
+function ManageAgentsLink({ onOpen }: { onOpen: () => void }) {
+	const t = useT();
+	const stop = useSettingsRowStop(MANAGE_AGENTS);
+	return (
+		<button
+			type="button"
+			{...stop}
+			data-testid={MANAGE_AGENTS}
+			className={cn(
+				"flex items-center justify-between gap-8 rounded-sm py-8 text-left transition-colors hover:bg-control-bg-hovered",
+				SETTINGS_ROW_INSET,
+				SETTINGS_ROW_FOCUS,
+			)}
+			onClick={onOpen}
+		>
+			<span className="flex min-w-0 flex-col gap-2">
+				<span className="tr-text-ui text-text-default">{t("settings.subagents.manageAgents")}</span>
+				<span className="tr-text-metadata text-text-muted">
+					{t("settings.subagents.manageAgentsHint")}
+				</span>
+			</span>
+			<RiArrowRightSLine aria-hidden className="size-16 shrink-0 text-text-muted" />
+		</button>
+	);
+}
 
 export function SubagentSettings({
 	protocolVersion,
@@ -61,7 +94,7 @@ export function SubagentSettings({
 	workspaceLimitRows,
 	models,
 	project,
-	roster,
+	onManageAgents,
 }: {
 	protocolVersion: number | null;
 	globalEnabled: boolean;
@@ -85,7 +118,8 @@ export function SubagentSettings({
 	models?: ReactNode;
 	/** v151 group after the workspace one: the active project's checks. */
 	project?: ReactNode;
-	roster?: ReactNode;
+	/** v127: the row that opens Settings › Agents, where the roster and the editor live. */
+	onManageAgents?: (() => void) | undefined;
 }) {
 	const t = useT();
 	if (protocolVersion === null || protocolVersion < SUBAGENT_SETTINGS_PROTOCOL_VERSION) {
@@ -310,7 +344,9 @@ export function SubagentSettings({
 				</SettingsGroup>
 			) : null}
 			{presetsSupported ? project : null}
-			{protocolVersion >= SUBAGENT_CATALOG_PROTOCOL_VERSION ? roster : null}
+			{protocolVersion >= SUBAGENT_CATALOG_PROTOCOL_VERSION && onManageAgents ? (
+				<ManageAgentsLink onOpen={onManageAgents} />
+			) : null}
 		</SettingsPage>
 	);
 }

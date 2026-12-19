@@ -1,6 +1,22 @@
 import { createSubagentsExtension } from "./src/extension";
 
+export {
+	AGENT_NAME_PATTERN,
+	type AgentAuthoring,
+	type AgentDraft,
+	agentNameProblem,
+	authorAgentDefinition,
+	describeAgentSchema,
+	draftOf,
+	formatAgentDefinition,
+	normalizeDraft,
+} from "./src/authoring";
 export { BUILTIN_AGENTS } from "./src/builtins";
+export {
+	type ClaudeAgentImport,
+	type DroppedField,
+	translateClaudeAgent,
+} from "./src/claudeImport";
 export {
 	type CloneRepoToolOptions,
 	cloneRepoUrlViolation,
@@ -8,9 +24,21 @@ export {
 } from "./src/cloneRepo";
 export {
 	type AgentDefinition,
+	type AgentDefinitionDir,
+	type AgentFile,
+	type AgentFileSource,
+	type AgentInspection,
+	type AgentListing,
+	type AgentProblem,
+	type AgentProblemCode,
+	agentDefinitionDirs,
 	type DiscoverOptions,
 	discoverAgentDefinitions,
+	inspectAgentDefinition,
+	listAgentDefinitions,
+	MAX_AGENT_FILE_BYTES,
 	parseAgentDefinition,
+	TOO_LARGE_PROBLEM,
 } from "./src/definitions";
 export {
 	type CompletionDelivery,
@@ -72,6 +100,14 @@ export {
 	type SubagentPlan,
 } from "./src/planArtifact";
 export {
+	type LoweredField,
+	type LoweredValue,
+	type PreviewModel,
+	type PreviewOptions,
+	previewSubagent,
+	type SubagentPreview,
+} from "./src/preview";
+export {
 	type Access,
 	type AgentNames,
 	type Allowance,
@@ -116,6 +152,7 @@ export {
 	readOnlyCommandViolation,
 } from "./src/readOnlyBash";
 export type { SubagentReviewLoop } from "./src/reviewLoop";
+export { AGENT_TEMPLATES } from "./src/templates";
 export { armTimeLimit } from "./src/timeLimit";
 
 export default createSubagentsExtension();

@@ -96,7 +96,14 @@ import type {
 	SubagentCatalogEntry,
 	SubagentCeilingPatch,
 	SubagentCompletionDetails,
+	SubagentDefinitionFile,
+	SubagentDefinitions,
+	SubagentDraft,
+	SubagentFileScope,
+	SubagentInspection,
 	SubagentOverride,
+	SubagentProblem,
+	SubagentStarters,
 	SubagentUserRunDetails,
 	SurveyInvitationResponse,
 	SurveySubmitParams,
@@ -181,7 +188,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 156;
+export const PROTOCOL_VERSION = 157;
+export const SUBAGENT_EDITOR_PROTOCOL_VERSION = 157;
 export const PEER_CHATS_PROTOCOL_VERSION = 156;
 export const SUBAGENT_QUESTIONS_PROTOCOL_VERSION = 155;
 export const REVIEW_LOOP_PROTOCOL_VERSION = 154;
@@ -628,6 +636,14 @@ export const WS_METHODS = {
 	sessionActivityList: "session.activityList",
 	sessionGetMessages: "session.getMessages",
 	subagentList: "subagent.list",
+	subagentDefinitions: "subagent.definitions",
+	subagentGet: "subagent.get",
+	subagentInspect: "subagent.inspect",
+	subagentSave: "subagent.save",
+	subagentDelete: "subagent.delete",
+	subagentGenerate: "subagent.generate",
+	subagentStarters: "subagent.starters",
+	subagentReveal: "subagent.reveal",
 	subagentSetEnabled: "subagent.setEnabled",
 	subagentGetTranscript: "subagent.getTranscript",
 	sessionResources: "session.resources",
@@ -1710,6 +1726,49 @@ export interface WsMethodMap {
 		params: { workspaceId?: string };
 		result: SubagentCatalogEntry[];
 	};
+	"subagent.definitions": {
+		params: { workspaceId?: string };
+		result: SubagentDefinitions;
+	};
+	"subagent.get": {
+		/** A built-in by `name`, a file by `path`. */
+		params: { workspaceId?: string; name?: string; path?: string };
+		result: SubagentDefinitionFile;
+	};
+	"subagent.inspect": {
+		/** `path`: the file the draft will replace, whose other keys a save keeps. */
+		params: { workspaceId?: string; draft: SubagentDraft; path?: string };
+		result: SubagentInspection;
+	};
+	"subagent.save": {
+		params: {
+			workspaceId?: string;
+			scope: SubagentFileScope;
+			draft: SubagentDraft;
+			/** The file being edited; absent creates `<name>.md` and refuses an existing one. */
+			path?: string;
+			/** The version the editor read; a different file on disk fails with `AGENT_CHANGED_ON_DISK`. */
+			expectedVersion?: string;
+		};
+		result: { path: string; version: string; problems: SubagentProblem[] };
+	};
+	"subagent.delete": {
+		params: { workspaceId?: string; path: string; expectedVersion?: string };
+		result: Ack;
+	};
+	"subagent.generate": {
+		params: { workspaceId?: string; description: string };
+		result: { draft?: SubagentDraft; problems: SubagentProblem[] };
+	};
+	"subagent.starters": {
+		params: { workspaceId?: string };
+		result: SubagentStarters;
+	};
+	"subagent.reveal": {
+		/** A personal agent's file; absent = the personal agents folder. */
+		params: { path?: string };
+		result: Ack;
+	};
 	"subagent.getTranscript": {
 		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
 		result: { messages: TranscriptMessage[]; status?: DelegationRunStatus };
@@ -1982,6 +2041,10 @@ export type WsErrorCode =
 	| "SUBAGENT_NOT_READY"
 	| "QUESTION_CLOSED"
 	| "PEER_ORPHANED"
+	| "AGENT_EXISTS"
+	| "AGENT_CHANGED_ON_DISK"
+	| "AGENT_INVALID"
+	| "AGENT_PATH_UNSAFE"
 	| "PLAN_DECIDED"
 	| "PLAN_NOT_FOUND"
 	| "RESOURCE_UNAVAILABLE"

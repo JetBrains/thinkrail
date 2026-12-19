@@ -887,7 +887,7 @@ a project picker, the prompt hero, and the reused
   content pane. It stands near full height (the window less a `--space-24` margin) but grows no wider than
   the 220px nav plus the content column (`max-w-760`), since a wider page only stretches rows (user,
   2026-11-17). At `md`+ the tabs are a rail grouped **Agent** (Models, Providers, Subagents — the global
-  settings, this workspace's override and the available agent roles —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
+  settings and this workspace's override —, Agents — the agent roles and their editor —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
   **Interface** (Appearance, Text & fonts — fonts, custom fonts and both line widths —, Chat, Layout,
   Keyboard, Language, Voice input, Terminal) · **System** (Workspaces, Integrations, Notifications, Privacy,
   Updates). Integrations keeps section id `github`: today it is the GitHub CLI page
@@ -1528,22 +1528,70 @@ a project picker, the prompt hero, and the reused
   lines differ (never while a line exceeds `CHECK_COMMANDS`), and **Detect from package.json**, which sends
   `project.setCheckCommands({ commands: null })`; an empty list says how to add or detect them. It converges
   on `project.updated`, toasting a rejection.
-  From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
-  `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
-  group action): one row per definition `subagent.list` returns for the active repository workspace — name,
-  translated source, description, a capability line from a v149 host (fork when the definition forks — from
-  v151 also "forks from a chat, a worker below" for `auto` and "always a fresh worker" for a worker-only
-  definition —, access, how many levels of subagents it starts, background commands, a v151 per-request
-  cap — the definition's defaults), pinned raw model reference, else its v151 model tier (strongest, other
-  provider, or fast), else parent/invocation inheritance, explicit thinking effort — and a global
-  per-name switch (Changed while off; Reset re-enables). Disabled
-  definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
-  global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
-  Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust
-  change and each welcome; a context-keyed lifetime shows loading at once and discards superseded
-  responses. Loading, empty and retryable failure are explicit. A role switch sends one
-  `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
-  authoritative `settings.changed` state and toasts a rejection.
+  From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with a **Manage agents** link row
+  (`subagents-manage-agents`, `SubagentSettings`' `onManageAgents`) that opens the Agents section, where the
+  roster moved (user, 2026-12-18, step 6 of the agent editor design): Subagents keeps the limits.
+  **`AgentsSettings`** (the **Agents** section, right after Subagents, listed from
+  `SUBAGENT_CATALOG_PROTOCOL_VERSION`) holds the agent roles. Against a host older than
+  `SUBAGENT_EDITOR_PROTOCOL_VERSION` it is the plain roster, **Available agents** (`AvailableAgents.tsx`;
+  scope *All projects*, catalog id `subagent-roles`, Refresh as the group action): one row per definition
+  `subagent.list` returns for the active repository workspace — name, translated source, description, the
+  capability line (fork, "forks from a chat, a worker below" for `auto`, "always a fresh worker" for a
+  worker-only definition, access, levels of subagents, background commands, the per-request cap — the
+  definition's defaults), pinned model, else tier, else parent inheritance, explicit effort — and a global
+  per-name switch (Changed while off; Reset re-enables). `useSubagentCatalog` reads `subagent.list` on mount,
+  Refresh, workspace/trust change and each welcome; loading, empty and retryable failure are explicit.
+  From v157 the section is the **agent editor**, with section-local views like Extensions — the list, an
+  agent's page, a new agent, Generate and Import — each sub-view a `SettingsPage` with a ‹ Agents back row:
+  - **List** (`AgentsList.tsx`, props-driven): a toolbar row with **New agent ▾** (a menu: Blank, the
+    templates from `subagent.starters` under *From template*, Generate from description…, Import from Claude
+    Code… — a toolbar row rather than the page's header action, because a dropdown trigger that is itself a
+    row's stop opens on ↓ and traps the walk) and **Refresh**, then the groups **Built in**, **Personal**
+    (*All projects*) and **This project** (*This project*, only with a repository workspace; an info notice
+    while the project is not trusted), each file group naming its folder. A row (`SettingsList`) shows the name, a status chip — *Shadowed by
+    <group>*, *Can't load* (with the first problem instead of the capability line), *Project not trusted* —,
+    the description and the capability line, the per-name switch for active and untrusted entries (the name's
+    switch lives on the row that loads) and a chevron; its primary opens the agent. `subagent.definitions` is
+    read on mount, workspace/trust change, each welcome, window focus, Refresh and after a save or delete,
+    keeping the last list while a refresh runs.
+  - **An agent** (`AgentDetail.tsx`): `subagent.get` loads it. A file's header row holds its path, **Open
+    file** (a project file opens in a tab and closes Settings) or **Show in folder** (a personal file,
+    `subagent.reveal`), **Duplicate** and **Delete** (`ConfirmDialog`, with the version read). A built-in
+    is the same form read-only under a notice with **Duplicate to customize**: decision 6 stands, so a
+    built-in is customized by a copy under a new name, optionally switching the built-in off in the list. A
+    file that cannot load shows its path, problems, Open file and Delete only.
+  - **The form** (`AgentEditor.tsx`, props-driven): one field per frontmatter key — Name (the file name;
+    a new or renamed agent follows `isSubagentName` and may not take a built-in's or a taken name, checked as
+    you type), Description, Where (Personal / This project, new agents only), Starts as (worker / fork /
+    auto), Calls may choose (either / worker only / fork only — `relations`), Access (from its tools / read
+    only / read and run checks / edit; `isolated` stays out until it ships), Asks (never / its parent / you),
+    Starts subagents (levels, then any agent or only the chosen ones as toggle chips), Background commands,
+    Turns / Minutes / Runs per request, Model (the chat's / fast / strongest / a specific reference) with
+    Prefer another provider (tiers only) and Thinking (a menu), then an **Advanced** disclosure — Tools
+    (default, or toggle chips over the known tools and the definition's own), Skills, Project context,
+    Extension tools, The chat may start it (`model_invocable`), File findings in Review (`report`) — and the
+    Prompt. A peer is not a definition key: a chat may start any agent as a peer chat while the ceiling
+    allows it, which the panel below states. Each field shows the problems of its key from
+    `subagent.inspect`, worded by code.
+  - **Effective capabilities** (`EffectiveCapabilities.tsx`, props-driven): `subagent.inspect` (debounced
+    250 ms, the last answer kept while the next one runs) previews what a chat would start the agent with —
+    relation, access, asks, subagents, background commands, budget, tools, the resolved model, thinking and
+    whether a peer chat is allowed. A value the ceiling lowered carries **Lowered by your settings**: a button
+    to its Subagents row (`openSettings(Subagents, id)` — the workspace's override row when it set it, else
+    the global one) where Settings has one, else plain text.
+  - **Save / Revert** (a new agent: **Create agent** / **Discard**) end the page. Save is off while nothing
+    changed, a name is refused, a specific model is empty or the draft has problems; it sends
+    `subagent.save` with the version read, toasts, refreshes the list and shows the saved file (a rename's
+    new path). `AGENT_CHANGED_ON_DISK` shows a notice with **Reload** (the file as it is now) and
+    **Overwrite** (save without the version); other failures show their text. Saving into an untrusted
+    project is allowed, with a notice that the agent will not load until the project is trusted.
+  - **Generate** (`AgentStarters.tsx`): a description and **Generate** (`subagent.generate`, 90 s) open the
+    draft unsaved as a new agent, with the problems it came back with listed above the form. **Import**:
+    the Claude Code agents `subagent.starters` found (the project's and the user's), each with what it
+    leaves out; **Import** opens the translation as a new agent (the project's into This project) with
+    those fields listed.
+  `agentDraft.ts` is the pure half: grouping, the duplicate's `-copy` name, name issues, draft equality,
+  field parsing, the model choice, problem wording and the lowered value's setting id.
   The **shell-owned injected Layout section** (`shell/LayoutSettings`) has three groups. **Presets** is
   one `SettingsList` (`layout-presets`) of Balanced/Focus/Review and the named custom presets. A row's
   primary applies it on Enter or a click, through one "Apply this layout?" confirm (`layout-apply-confirm`),

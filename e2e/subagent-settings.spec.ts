@@ -17,6 +17,11 @@ async function openSubagentSettings(page: Page): Promise<void> {
 	await expect(page.getByTestId("settings-subagents")).toBeVisible();
 }
 
+async function openAgentSettings(page: Page): Promise<void> {
+	await openSettingsSection(page, "agents");
+	await expect(page.getByTestId("settings-agents")).toBeVisible();
+}
+
 function controls(page: Page) {
 	return {
 		global: page.getByTestId("subagents-global-toggle"),
@@ -116,7 +121,7 @@ async function restoreSubagentBaseline(page: Page): Promise<void> {
 
 async function enableAgentRoles(page: Page): Promise<void> {
 	await closeSettings(page);
-	await openSubagentSettings(page);
+	await openAgentSettings(page);
 	for (const name of ["scout", "worker"]) {
 		const toggle = page.getByTestId(`agent-toggle-${name}`);
 		if ((await toggle.getAttribute("data-active")) === "false") await toggle.click();
@@ -133,14 +138,15 @@ test("an agent switch renders only the authoritative push and persists across re
 		await openFixtureProject(page);
 		await enterDefaultWorkspace(page);
 		await enableAgentRoles(page);
-		const catalog = page.getByTestId("settings-agent-catalog");
-		await expect(catalog.getByTestId("agent-row-scout")).toContainText("Built-in");
-		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Personal");
-		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Parent model");
-		await expect(catalog.getByTestId("agent-capabilities-scout")).toHaveText(
+		const builtins = page.getByTestId("agents-group-builtin");
+		await expect(builtins.getByTestId("agent-row-scout")).toBeVisible();
+		await expect(
+			page.getByTestId("agents-group-personal").getByTestId("agent-row-echo"),
+		).toBeVisible();
+		await expect(builtins.getByTestId("agent-capabilities-scout")).toHaveText(
 			"Read only · Starts no subagents · No background commands",
 		);
-		await expect(catalog.getByTestId("agent-capabilities-worker")).toHaveText(
+		await expect(builtins.getByTestId("agent-capabilities-worker")).toHaveText(
 			"Edit · Starts subagents 1 level down · Background commands",
 		);
 		const toggle = page.getByTestId("agent-toggle-scout");
@@ -155,7 +161,7 @@ test("an agent switch renders only the authoritative push and persists across re
 
 		await page.reload();
 		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-		await openSubagentSettings(page);
+		await openAgentSettings(page);
 		await expect(toggle).toHaveAttribute("data-active", "false");
 	} finally {
 		release();
@@ -176,7 +182,7 @@ test("two windows disabling different roles from the same snapshot both converge
 		const peerHold = await installChannelHold(peer);
 		await peer.goto(page.url());
 		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-		await openSubagentSettings(peer);
+		await openAgentSettings(peer);
 		await expect(peer.getByTestId("agent-toggle-scout")).toHaveAttribute("data-active", "true");
 
 		const first = peerHold.arm("settings.changed");
@@ -221,7 +227,7 @@ test("agent availability controls are inaccessible while disconnected and return
 	});
 	try {
 		await openFixtureProject(page);
-		await openSubagentSettings(page);
+		await openAgentSettings(page);
 		const toggle = page.getByTestId("agent-toggle-scout");
 		const refresh = page.getByTestId("agents-refresh");
 		await expect(toggle).toBeEnabled();
@@ -234,12 +240,12 @@ test("agent availability controls are inaccessible while disconnected and return
 		);
 		await expect(toggle).toHaveCount(0);
 		await expect(refresh).toHaveCount(0);
-		await expect(page.getByTestId("settings-nav-subagents")).toHaveCount(0);
+		await expect(page.getByTestId("settings-nav-agents")).toHaveCount(0);
 	} finally {
 		offline = false;
 	}
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("settings-subagents")).toBeVisible();
+	await expect(page.getByTestId("settings-agents")).toBeVisible();
 	await expect(page.getByTestId("agent-toggle-scout")).toBeEnabled();
 	await expect(page.getByTestId("agents-refresh")).toBeEnabled();
 });

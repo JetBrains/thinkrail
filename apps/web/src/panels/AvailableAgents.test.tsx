@@ -189,18 +189,28 @@ const page = (protocolVersion: number) =>
 				onWorkspaceLimitChange={() => {}}
 				onGlobalAccessChange={() => {}}
 				onWorkspaceAccessChange={() => {}}
-				roster={<AvailableAgents />}
+				onManageAgents={() => {}}
 			/>
 		</TooltipProvider>,
 	);
 
-test("the Subagents page ends with the roster, with global scope and loading, only on capable hosts", () => {
+test("the Subagents page ends with a Manage agents row on hosts with the roster, which lives in Agents", () => {
 	const older = page(SUBAGENT_CATALOG_PROTOCOL_VERSION - 1);
 	expect(older).toContain('data-testid="subagents-global"');
-	expect(older).not.toContain("settings-agent-catalog");
+	expect(older).not.toContain("subagents-manage-agents");
 	const markup = page(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(markup.indexOf('data-testid="subagents-global"')).toBeLessThan(
-		markup.indexOf('data-testid="settings-agent-catalog"'),
+		markup.indexOf('data-testid="subagents-manage-agents"'),
+	);
+	expect(markup).toContain("Manage agents");
+	expect(markup).not.toContain("settings-agent-catalog");
+});
+
+test("the roster group keeps its global scope and loading state", () => {
+	const markup = renderToStaticMarkup(
+		<TooltipProvider>
+			<AvailableAgents />
+		</TooltipProvider>,
 	);
 	expect(markup).toMatch(/data-testid="settings-agent-catalog"[\s\S]*data-scope="allProjects"/);
 	expect(markup).toContain("ongoing work continues");

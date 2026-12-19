@@ -232,6 +232,44 @@ disabled entries included, never a prompt body or path; it takes no cwd
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
 
+## Agent editor (v157)
+
+`SUBAGENT_EDITOR_PROTOCOL_VERSION` (157) gates the Settings › Agents editor; `subagent.list` stays for older
+clients and the composer. **`SubagentDraft`** is a definition as edited — `name`, `description`,
+`systemPrompt` (the body) and every optional frontmatter key in camelCase (`tools`, `model`, `modelTier`,
+`modelVendor`, `thinking`, `relation`, `relations`, `access`, `ask` — a **`SubagentAsk`** —, `spawnDepth`,
+`spawnAgents`, `backgroundCommands`, `maxTurns`, `maxMinutes`, `maxPerRequest`, `modelInvocable`, `report`,
+`inheritProjectContext`, `skills`, `extensions`); **`isSubagentName`** is the rule for a new or renamed
+agent's name. A **`SubagentProblem`** (`code` — a `SubagentProblemCode` —, optional `key` / `value`, and the
+host's English `message`) is a value a definition cannot load with or ignores; the client words it by code.
+
+- `subagent.definitions({workspaceId?}) → SubagentDefinitions` — every definition (built-ins first, then
+  personal and project files, shadowed and invalid ones included) as **`SubagentDefinitionEntry`**: the
+  catalog entry plus `path` (absent for a built-in), `status` (**`SubagentDefinitionStatus`** `active` |
+  `shadowed` | `invalid` | `untrusted`), `shadowedBy` and `problems`; with `personalDir`, the workspace's
+  `projectDir` and `projectTrusted`.
+- `subagent.get({workspaceId?, name? | path?}) → SubagentDefinitionFile` — a built-in by name (no path or
+  version) or a file by path: `source`, `path`, `draft` when it loads, `version` (SHA-256) and problems.
+- `subagent.inspect({workspaceId?, draft, path?}) → SubagentInspection` — the draft's problems as it would
+  be saved over `path`, and while it loads a **`SubagentPreview`**: the effective relation, access, ask,
+  spawn depth and agents, background commands and budget a chat would start it with, `lowered` (each
+  `SubagentLimitField` the ceiling lowered, from → to), the derived `tools` (absent = the defaults), the
+  **`SubagentPreviewModel`** (`pinned` with the resolved `SubagentModelRef` or `missing` / `ambiguous`,
+  `tier` with the model and the vendor note, or `parent`), `thinking` and whether `peers` may start it.
+- `subagent.save({workspaceId?, scope, draft, path?, expectedVersion?}) → {path, version, problems}` —
+  creates `<name>.md` in the scope's folder without `path`, else rewrites that file (renaming it when the
+  name changed). Errors: **`AGENT_EXISTS`** (a file of that name, a built-in's name, or a project agent under
+  a personal name), **`AGENT_CHANGED_ON_DISK`** (the file is not the `expectedVersion` or is gone),
+  **`AGENT_INVALID`** (a malformed draft, a bad name, a value that would not read back, over 256 KiB) and
+  **`AGENT_PATH_UNSAFE`** (outside the agent folders or through a link).
+- `subagent.delete({workspaceId?, path, expectedVersion?}) → Ack`, with the same errors.
+- `subagent.generate({workspaceId?, description}) → {draft?, problems}` — an unsaved draft from one model
+  call; an error when no draft came back.
+- `subagent.starters({workspaceId?}) → SubagentStarters` — `templates` (drafts) and `imports`
+  (**`SubagentImportCandidate`**: the Claude Code file's `path`, `origin`, the translated `draft`, what is
+  `dropped` with a reason, and problems).
+- `subagent.reveal({path?}) → Ack` — the personal folder or one of its files; project files open in a tab.
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the

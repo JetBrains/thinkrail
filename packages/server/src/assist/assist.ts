@@ -211,3 +211,67 @@ export function toPrDescription(raw: string): string | null {
 		.trim();
 	return hasTitleContent(text) ? text : null;
 }
+
+const AGENT_DRAFT_SYSTEM =
+	"You write agent definition files for a coding assistant's subagents. Reply with the file only: " +
+	"frontmatter between two --- lines, then the agent's system prompt; no preamble and no code fence. " +
+	"Follow the SCHEMA exactly and set only keys the request calls for. Grant the least the task needs: " +
+	"read-only unless it must change files, no subagents or background commands unless it must start " +
+	"them, and never more than the ALLOWANCE. Pick a short kebab-case name that is not one of the " +
+	"EXISTING AGENTS. Write the prompt in the second person, concrete about the method and the report " +
+	"it returns, under ~250 words. The EXAMPLES show the expected shape.";
+
+const AGENT_DRAFT_TIMEOUT_MS = 60_000;
+const AGENT_DRAFT_MAX_TOKENS = 3000;
+const AGENT_DRAFT_MAX_LENGTH = 24_000;
+
+export interface AgentDraftInput {
+	description: string;
+	schema: string;
+	allowance: string;
+	agents: { name: string; description: string }[];
+	tools: string[];
+	examples: string[];
+}
+
+/**
+ * Draft an agent definition file from the user's description — best-effort, the default model,
+ * time-boxed. Returns the file text or `null` (never throws); the caller parses and shows it unsaved.
+ */
+export async function draftAgentDefinition(input: AgentDraftInput): Promise<string | null> {
+	const description = input.description.trim();
+	if (!description) return null;
+	const prompt = [
+		`REQUEST:\n${clip(description, 4000)}`,
+		`SCHEMA:\n${input.schema}`,
+		`ALLOWANCE (the most any agent gets):\n${input.allowance}`,
+		`EXISTING AGENTS:\n${input.agents.map((agent) => `- ${agent.name}: ${clip(agent.description, 200)}`).join("\n")}`,
+		`TOOLS:\n${input.tools.join(", ")}`,
+		`EXAMPLES:\n${input.examples.map((example) => clip(example, 4000)).join("\n\n")}`,
+	].join("\n\n");
+	try {
+		const { text } = await runOneShot({
+			system: AGENT_DRAFT_SYSTEM,
+			prompt,
+			tier: "default",
+			maxTokens: AGENT_DRAFT_MAX_TOKENS,
+			signal: AbortSignal.timeout(AGENT_DRAFT_TIMEOUT_MS),
+		});
+		return toAgentDefinitionText(text);
+	} catch {
+		return null;
+	}
+}
+
+export function toAgentDefinitionText(raw: string): string | null {
+	const text = raw
+		.trim()
+		.replace(/^```[a-z]*\n/i, "")
+		.replace(/\n```$/, "")
+		.trim()
+		.slice(0, AGENT_DRAFT_MAX_LENGTH);
+	const start = text.indexOf("---");
+	if (start < 0) return null;
+	const file = text.slice(start);
+	return /^---\r?\n[\s\S]*?\r?\n---/.test(file) ? `${file.trimEnd()}\n` : null;
+}

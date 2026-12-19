@@ -68,6 +68,7 @@ export {
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
 	isSubagentMaxConcurrent,
+	isSubagentName,
 	isSubagentTierModel,
 	isSubagentTreeCostUsd,
 	isSubagentTreeTurns,

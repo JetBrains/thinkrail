@@ -965,6 +965,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 	setSubagentHostMaxConcurrent(getConfig().subagentHostMaxConcurrent);
 	setSubagentCeilingResolver((workspaceId) => {
+		if (workspaceId === undefined) return resolveSubagentCeiling(getConfig(), undefined);
 		try {
 			return resolveSubagentCeiling(getConfig(), getWorkspace(workspaceId));
 		} catch {
