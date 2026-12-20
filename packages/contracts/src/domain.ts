@@ -908,14 +908,81 @@ export interface SubagentBatchRef {
 	label: string;
 }
 
-/** v159: one task run by several isolated workers side by side; B4 adds `parallel`. */
-export type SubagentBatchKind = "best-of";
+/**
+ * v159: one task run by several isolated workers side by side; v160 `parallel`: one change split into
+ * parts that each own their files, applied in order.
+ */
+export type SubagentBatchKind = "best-of" | "parallel";
 
 /** v159: the labels a batch hands out, in order; best-of shuffles which candidate gets which. */
 export const SUBAGENT_BATCH_LABELS = ["A", "B", "C", "D"] as const;
 
 /** v159: how many candidates a best-of batch runs. */
 export const BEST_OF_CANDIDATES = { min: 2, max: 4 } as const;
+
+/** v160: the model's tool that proposes a parallel batch; the user approves it on its card. */
+export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
+
+/** v160: how many parts a parallel batch has. */
+export const PARALLEL_PARTS = { min: 2, max: 4 } as const;
+
+/** v160: `delegate_parallel`'s arguments as the model sends them. */
+export interface DelegateParallelArgs {
+	goal: string;
+	contract: string;
+	parts: { title: string; subagent_type?: string; task: string; owns: string[]; model?: string }[];
+}
+
+/** v160: one proposed part as the user reviews it; `model` absent = the chat's own model. */
+export interface BreakdownPart {
+	label: string;
+	title: string;
+	agent: string;
+	task: string;
+	model?: string;
+	owns: string[];
+	/** How many files of the workspace it owns now. */
+	files: number;
+	turns?: number;
+}
+
+/** v160: two parts that would own the same files (up to five shown, `count` in all). */
+export interface BreakdownOverlap {
+	labels: [string, string];
+	files: string[];
+	count: number;
+}
+
+/** v160: the parts' turns against the request's subagent budget (`limit`, raisable to `max`). */
+export interface BreakdownBudget {
+	turns: number;
+	used: number;
+	limit?: number;
+	max?: number;
+}
+
+/** v160: the host's evaluation of a breakdown, with the user's edits applied. */
+export interface ParallelBreakdown {
+	goal: string;
+	contract: string;
+	parts: BreakdownPart[];
+	overlaps: BreakdownOverlap[];
+	budget: BreakdownBudget;
+}
+
+/** v160: a part the user kept and the globs it owns; parts left out are removed. */
+export interface BreakdownEdit {
+	label: string;
+	owns: string[];
+}
+
+/** v160: the breakdown card's response, which is also the tool result's `details`. */
+export interface BreakdownResponse {
+	decision: "approve" | "reject";
+	parts?: BreakdownEdit[];
+	reason?: string;
+	raiseTo?: number;
+}
 
 /**
  * v159: `preparing` while candidates are still being started (each worktree takes a while), `running`
@@ -972,8 +1039,16 @@ export interface SubagentBatchMember {
 	usage?: DelegationRunDetails["usage"];
 	durationMs?: number;
 	notes?: SubagentBatchNotes;
-	/** The winner whose changes were applied. */
+	/** The winner whose changes were applied; v160 parallel: a part that was applied. */
 	applied?: true;
+	/** v160 parallel: the part's title. */
+	title?: string;
+	/** v160 parallel: the globs it owns, frozen into its profile. */
+	owns?: string[];
+	/** v160 parallel: changed files it does not own (its bash is not fenced); applying it needs confirmation. */
+	outOfBounds?: string[];
+	/** v160 parallel: the start of its final report. */
+	report?: string;
 }
 
 /** v159: a host-owned batch of isolated runs of one chat; the Compare tab reads it whole. */
@@ -993,19 +1068,34 @@ export interface SubagentBatch {
 	checks: string[];
 	members: SubagentBatchMember[];
 	winner?: string;
-	/** The labels in the order the user applies them; parallel batches (B4) only. */
+	/** v160 parallel: the labels in the order they are applied. */
 	order?: string[];
 	/** The plan the batch implements, when it came from a plan card. */
 	plan?: { childSessionId: string; path: string };
+	/** v160 parallel: the contract every part's task carried word for word. */
+	contract?: string;
+	/** v160 parallel: the `delegate_parallel` call it came from. */
+	toolCallId?: string;
+	/** v160 parallel: the checks run in the chat's workspace once every part was applied. */
+	integration?: CheckRunResult[];
 	createdAt: number;
 }
 
-/** v159: what the chat records when the user applies a batch's winner; it never wakes the chat. */
+/**
+ * v159: what the chat records when the user applies a batch's winner; it never wakes the chat. v160
+ * parallel: the parts `applied` in order (empty = they are ready for the chat to apply) and the
+ * integration checks; it wakes the chat to integrate them.
+ */
 export interface SubagentBatchResultDetails {
 	batchId: string;
 	kind: SubagentBatchKind;
 	task: string;
-	winner: string;
+	/** best-of only. */
+	winner?: string;
+	/** v160 parallel only. */
+	applied?: string[];
+	appliedBy?: "user" | "agent";
+	integration?: { command: string; state: CheckRunState }[];
 	members: {
 		label: string;
 		roleName: string;
@@ -1016,6 +1106,9 @@ export interface SubagentBatchResultDetails {
 		removed?: number;
 		checksPassed: number;
 		checksRun: number;
+		title?: string;
+		childSessionId?: string;
+		outOfBounds?: number;
 	}[];
 }
 

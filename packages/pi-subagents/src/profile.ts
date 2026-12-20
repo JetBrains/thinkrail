@@ -33,6 +33,8 @@ export type NodeProfile = CapabilityProfile & {
 	readonly depth: number;
 	readonly ledgerId?: string;
 	readonly checks?: readonly string[];
+	/** A parallel part's globs: its edit and write stay inside them. */
+	readonly owns?: readonly string[];
 };
 
 export type AllowanceField =
@@ -535,11 +537,14 @@ export function isNodeProfile(value: unknown): value is NodeProfile {
 	const depth: unknown = Reflect.get(value, "depth");
 	const ledgerId: unknown = Reflect.get(value, "ledgerId");
 	const checks: unknown = Reflect.get(value, "checks");
+	const owns: unknown = Reflect.get(value, "owns");
+	const strings = (list: unknown) =>
+		list === undefined || (Array.isArray(list) && list.every((item) => typeof item === "string"));
 	return (
 		typeof depth === "number" &&
 		(ledgerId === undefined || typeof ledgerId === "string") &&
-		(checks === undefined ||
-			(Array.isArray(checks) && checks.every((check) => typeof check === "string")))
+		strings(checks) &&
+		strings(owns)
 	);
 }
 

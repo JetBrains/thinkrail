@@ -1174,6 +1174,7 @@ test("retained completion waits behind a closed gate, then repeated flush accept
 		isAgentEnabled: () => roleEnabled,
 	});
 	expect(Object.keys(owner).sort()).toEqual([
+		"checkBreakdown",
 		"dispose",
 		"extension",
 		"flushCompletions",

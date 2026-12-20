@@ -3,7 +3,7 @@ import { t } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useState } from "react";
 import { selectSupportsSubagentBatches, useAppStore } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
-import type { BatchAction } from "./batch";
+import type { BatchAction, PartsApplyOptions } from "./batch";
 import { openResourceTab } from "./resourceTabs";
 
 function failure(error: unknown): string {
@@ -74,6 +74,10 @@ export function useSubagentBatch(workspaceId: string, sessionId: string, batchId
 		discard: () => void run("discard", () => transport().request("subagentBatch.discard", ids)),
 		apply: (label: string, mode: "apply" | "markers") =>
 			run(mode, () => transport().request("subagentBatch.apply", { ...ids, label, mode })),
+		applyParts: (labels: string[] | "all", options: PartsApplyOptions) =>
+			run(options.mode, () =>
+				transport().request("subagentBatch.apply", { ...ids, labels, ...options }),
+			),
 		runChecks: (label?: string) =>
 			void run("checks", () =>
 				transport().request("subagentBatch.runChecks", {
@@ -93,7 +97,7 @@ export function useSubagentBatch(workspaceId: string, sessionId: string, batchId
 				childSessionId: member.childSessionId,
 				baseTree: isolated.baseTree,
 				headTree: isolated.headTree,
-				candidate: { label },
+				...(batch?.kind === "parallel" ? {} : { candidate: { label } }),
 			});
 			store.revealChanges(workspaceId);
 		},
@@ -120,7 +124,10 @@ export function useSubagentBatch(workspaceId: string, sessionId: string, batchId
 					sessionId,
 					resource: "subagent",
 					resourceId: childSessionId,
-					name: t("chat.batch.candidateName", { label }),
+					name:
+						batch?.kind === "parallel"
+							? t("chat.parallel.partName", { label })
+							: t("chat.batch.candidateName", { label }),
 				},
 				"preview",
 			);

@@ -1,8 +1,11 @@
 import type {
+	BreakdownEdit,
 	ChatContinuation,
 	ChatHandoffDetails,
 	ContinueInWorkspaceRequestDetails,
+	DelegateParallelArgs,
 	McpReadOutputResult,
+	ParallelBreakdown,
 	WireModel,
 } from "@thinkrail/contracts";
 import { type ComponentType, createContext, useContext } from "react";
@@ -31,8 +34,14 @@ export interface ChatActions {
 	mayClaimFocus: (toolCallId: string) => boolean;
 	landingChord: string;
 	openSubagentTranscript: (childSessionId: string, roleName?: string) => void;
-	/** Opens a best-of batch's Compare tab; `count` names it before the batch is read. */
-	openBatch?: ((batchId: string, count?: number) => void) | undefined;
+	/** Opens a batch's tab (Compare or Integration); `name` names it before the batch is read. */
+	openBatch?: ((batchId: string, name?: string) => void) | undefined;
+	/** v160: the host's evaluation of a `delegate_parallel` breakdown with the user's edits. */
+	checkBreakdown?:
+		| ((args: DelegateParallelArgs, edits?: BreakdownEdit[]) => Promise<ParallelBreakdown>)
+		| undefined;
+	/** v160: opens the Integration tab of the batch a `delegate_parallel` call started. */
+	openParallelBatch?: ((toolCallId: string) => void) | undefined;
 	prefillComposer?: ((text: string) => void) | undefined;
 	respondToTool: (toolCallId: string, response: unknown) => Promise<void>;
 	resultOpener: (target: ResultTarget) => (() => void) | undefined;

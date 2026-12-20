@@ -62,10 +62,13 @@ export {
 	type UserRunBatch,
 	type UserRunRequest,
 } from "./src/extension";
+export { globProblem, matchesGlob } from "./src/glob";
 export {
 	type AgentApplyRequest,
 	APPLY_CHANGES_TOOL,
 	createIsolationGuard,
+	type IsolatedBatch,
+	type IsolatedBatchHandle,
 	type IsolatedWorkspace,
 	type IsolationProvider,
 	type IsolationRequest,
@@ -88,6 +91,26 @@ export {
 	type TierChoice,
 	type TierRequest,
 } from "./src/modelTiers";
+export {
+	type BreakdownApprover,
+	type BreakdownBudget,
+	type BreakdownEdit,
+	type BreakdownOutcome,
+	type BreakdownOverlap,
+	type BreakdownPart,
+	type BreakdownResponse,
+	DELEGATE_PARALLEL_TOOL,
+	findOverlaps,
+	outOfBounds,
+	PARALLEL_LABELS,
+	PARALLEL_PARTS,
+	type ParallelBreakdown,
+	type ParallelInput,
+	type ParallelPartInput,
+	parallelAvailable,
+	readBreakdownResponse,
+	readParallelInput,
+} from "./src/parallel";
 export {
 	MAX_PEER_REPORT_CHARS,
 	PEER_NOTIFY_POLICIES,

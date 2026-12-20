@@ -8,7 +8,7 @@ import { useNow } from "@/components/useNow";
 import { resourceTabName } from "@/lib";
 import { SettingsSection, selectChatTitle, selectLayoutTabPreview, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
-import { SubagentBatchPane } from "./batch";
+import { IntegrationPane, SubagentBatchPane } from "./batch";
 import { McpServerDetail } from "./McpServerDetail";
 import { RunModelLabel } from "./ModelEffortLabel";
 import {
@@ -77,6 +77,19 @@ function BatchTabBody({ workspaceId, tab }: { workspaceId: string; tab: Resource
 			</p>
 		) : (
 			<p className="text-text-muted tr-text-metadata">{t("resources.inspector.loading")}</p>
+		);
+	if (batch.batch.kind === "parallel")
+		return (
+			<IntegrationPane
+				batch={batch.batch}
+				pending={batch.pending}
+				error={batch.error}
+				onApply={batch.applyParts}
+				onStop={batch.stop}
+				onDiscard={batch.discard}
+				onReview={batch.review}
+				onOpenTranscript={batch.openTranscript}
+			/>
 		);
 	return (
 		<SubagentBatchPane
@@ -152,7 +165,9 @@ export default function ResourceTabBody({
 			return (
 				<div className="flex items-center gap-8 border-border-muted border-t pt-8 tr-text-metadata">
 					<span className="min-w-0 truncate text-text-muted">
-						{t("resources.batch.memberOf", { label: batch.label })}
+						{batch.kind === "parallel"
+							? t("resources.batch.partOf", { label: batch.label })
+							: t("resources.batch.memberOf", { label: batch.label })}
 					</span>
 					<span className="flex-1" />
 					<Button
@@ -168,7 +183,7 @@ export default function ResourceTabBody({
 							)
 						}
 					>
-						{t("chat.batch.open")}
+						{batch.kind === "parallel" ? t("chat.parallel.open") : t("chat.batch.open")}
 					</Button>
 				</div>
 			);

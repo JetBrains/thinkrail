@@ -49,12 +49,14 @@ choice was settled: the decision log below.
   (`SubagentNode`: set only for the owner a child loads — its session id, frozen profile, depth, ledger id
   and run signal; Nesting below), `peerHost?` (`PeerHost`, the embedder's peer chats; absent =
   `relation: "peer"` is refused as unavailable; Peers below), `peer?` (`PeerNode`: set only for the owner
-  of a peer chat — its spawner, role and frozen profile, which cap what it starts) and `isolation?`
+  of a peer chat — its spawner, role and frozen profile, which cap what it starts), `isolation?`
   (`IsolationProvider`, the embedder's isolated workspaces; absent = `access: "isolated"` is refused;
-  Isolation below).
+  Isolation below) and `approveBreakdown?` (`BreakdownApprover`, the embedder's breakdown card for
+  `delegate_parallel`; absent = the session's `ctx.ui.confirm`; Parallel parts below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
-  `startForUser({ agent, task, model?, access?, batch? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  `startForUser({ agent, task, model?, access?, batch? })` (User runs below), `checkBreakdown(input,
+  edits?)` (Parallel parts below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -128,11 +130,18 @@ choice was settled: the decision log below.
   `QuestionAsk` / `QuestionRoute` / `QuestionState` / `QuestionAnswerer`, `SubagentQuestionError` (`code`:
   `closed` | `unknown`), `SUBAGENT_QUESTION_MESSAGE` (`subagent-question`), `NO_ANSWER_TEXT`,
   `MAX_QUESTION_OPTIONS`, and from Capabilities `ASK_TOOLS` and `ANSWER_SUBAGENT_TOOL`.
-- Isolation (Isolation below): `IsolationProvider` (`prepare`, `agentMayApply?`, `applyForAgent?`),
-  `IsolationRequest`, `IsolatedWorkspace` (`cwd`, `bind`, `settle`, `abandon`, `resume?`),
-  `AgentApplyRequest`, `APPLY_CHANGES_TOOL`, `createIsolationGuard(findChild)` (a tool-less `tool_call` hook
-  for the embedder's child base set) and its pure check `writesInside(path, cwd)`; from Capabilities
-  `ACCESS_LEVELS` and `writes(access)`.
+- Isolation (Isolation below): `IsolationProvider` (`prepare`, `agentMayApply?`, `applyForAgent?`,
+  `batchRefusal?`, `openBatch?`), `IsolationRequest` (with `batch?` for a parallel part), `IsolatedWorkspace`
+  (`cwd`, `bind`, `settle`, `abandon`, `resume?`), `IsolatedBatch`, `IsolatedBatchHandle` (`refused`,
+  `stopped`), `AgentApplyRequest`, `APPLY_CHANGES_TOOL`, `createIsolationGuard(findChild)` (a tool-less
+  `tool_call` hook for the embedder's child base set) and its pure check `writesInside(path, cwd)`; from
+  Capabilities `ACCESS_LEVELS` and `writes(access)`.
+- Parallel parts (Parallel parts below): `DELEGATE_PARALLEL_TOOL`, `PARALLEL_PARTS`, `PARALLEL_LABELS`,
+  `ParallelInput` / `ParallelPartInput`, `ParallelBreakdown` (`BreakdownPart`, `BreakdownOverlap`,
+  `BreakdownBudget`), `BreakdownEdit`, `BreakdownResponse`, `BreakdownOutcome`, `BreakdownApprover`, the pure
+  `readParallelInput`, `readBreakdownResponse`, `findOverlaps`, `outOfBounds`, `parallelAvailable(ceiling)`
+  (whether a top-level chat is offered the tool: depth > 0 and access `isolated` or wider), and the glob
+  matcher's `matchesGlob` and `globProblem`.
 - Model tiers: `modelVendor(model)`, `pickTierModel(request, available)` and the `ModelTier` /
   `ModelVendorPreference` / `TierRequest` / `TierChoice` / `TierCandidate` types.
 
@@ -144,7 +153,8 @@ choice was settled: the decision log below.
 | `write_plan({ content })`, `clone_repo({ url })` | Child-only tools a definition opts into by listing them (Plan file and Clone under Presets). |
 | `ask_parent` / `ask_user({ question, options?, context?, approval? })` | The one question tool of a child whose `ask` is `parent` / `user` (none for `ask: none`); at most 4 options. Fixed text and schema, registered once per child, so it is cache-stable. Waits inside the call for the answer (Questions below). |
 | `answer_subagent({ question_id, answer? \| forward? \| decline? })` | A parent's reply to a question it holds; exactly one of the three. Granted with the spawn tools (`spawn.depth > 0`) and registered by every owner. Lineage-checked: only the holder answers. |
-| `apply_subagent_changes({ session_id })` | A top-level chat's way to apply its isolated child's clean changes itself, active only while the provider's `agentMayApply()` answers true (re-read at `session_start` and each `turn_end`; an embedder may switch it at once — Isolation below). |
+| `apply_subagent_changes({ session_id })` | A top-level chat's way to apply its isolated child's clean changes itself — or, given a `delegate_parallel` batch id, every part in order — active only while the provider's `agentMayApply()` answers true (re-read at `session_start` and each `turn_end`; an embedder may switch it at once — Isolation below). |
+| `delegate_parallel({ goal, contract, parts: [{ title, subagent_type?, task, owns, model? }] })` | A top-level chat splits one change into 2–4 parts that isolated workers implement at once; the user approves the breakdown first (Parallel parts below). Offered only with an isolation provider and a ceiling that spawns (`depth > 0`) at `isolated` or above; fixed text and schema. |
 | `/agent <name> <task>` (command) | The pure-pi door to a user run (User runs below): starts the named agent detached and notifies its id or the refusal. Registered by a top-level owner only. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
@@ -674,8 +684,9 @@ step 8 of the editor design with its answers). The package owns the spawn path; 
   the environment block, whose working directory is the workspace): change files only there and leave them
   uncommitted.
 - **Guard.** `createIsolationGuard(findChild)` blocks an isolated child's `edit` and `write` whose path,
-  resolved like pi's tools (`~`, `@`, relative to the cwd) and with links followed, lands outside its cwd.
-  `bash` is not fenced: isolation is coordination, not a sandbox.
+  resolved like pi's tools (`~`, `@`, relative to the cwd) and with links followed, lands outside its cwd,
+  and for a parallel part outside the globs it owns (Parallel parts). `bash` is not fenced: isolation is
+  coordination, not a sandbox.
 - **Nesting.** A child whose own access is `isolated` prepares no workspace for its children: its allowance
   caps them at `isolated`, so they run in its workspace (the core's owned-child projection hands them its
   cwd) under the same guard. A spawner with `edit` that starts an isolated child gets a fresh workspace.
@@ -690,6 +701,50 @@ step 8 of the editor design with its answers). The package owns the spawn path; 
 - **Without a provider** (pure pi) an effective `isolated` profile is refused before any child exists:
   `Refused: access "isolated" is not available in this host. Do not retry with it; use "read-only",
   "verify" or "edit".`
+
+## Parallel parts
+
+`delegate_parallel` is design B4 (user-settled 2026-12-18): **the model proposes, the user approves**. One
+evaluator (`planBreakdown`) serves the tool and the embedder's card (`checkBreakdown`), so both see the same
+breakdown.
+
+- **Evaluation.** The input is read fail-closed (`readParallelInput`: a goal, a contract, 2–4 parts each with
+  a title, a task and at least one relative glob; `globProblem` refuses absolute, `..`, bracket/brace and
+  whole-workspace globs). Each part's agent (default `worker`) must be enabled, inside the allowance's agent
+  list, model-invocable and an editing preset; its profile is the preset ∩ the allowance with the call
+  `{ relation: "worker", access: "isolated" }`, so the usual refusals apply; its model and turn budget come
+  from The mapping. Parts are labelled A–D by position. The user's edits (`BreakdownEdit`: the kept parts in
+  order, each with its globs; removing parts down to fewer than two is refused) replace the proposal's
+  owns. The provider's `batchRefusal` answers the fan-out and free-workspace limits. **Overlaps** are found by
+  expanding every part's globs against the base file list (`listBaseFiles`: `git ls-files --cached --others
+  --exclude-standard` in the spawner's cwd, i.e. what the snapshot holds), plus the same glob in two parts and
+  a literal path one part names that another's globs match (new files the base lacks). The **budget** is the
+  parts' turns against the request ledger (turns used, its limit and the maximum it may be raised to).
+- **Approval.** Nothing spawns before it. `approveBreakdown(ctx, toolCallId, breakdown, signal)` returns the
+  response (`{ decision, parts?, reason?, raiseTo? }`), a deferral (the user typed instead: the tool returns
+  the pending marker `{ kind: "ack" }` and ends the turn) or abandonment. Without an approver, a breakdown
+  with overlaps is refused and the session's `ctx.ui.confirm` asks (no edits); without a UI it is refused.
+  An approval is evaluated again with its edits and refused (as the tool's text) if parts still overlap; a
+  `raiseTo` raises the request's budget through the `tree_budget_turns` path (≤ its maximum). The tool
+  result's `details` is the response itself.
+- **Execution.** The approved parts start one at a time in the background (each worktree copy takes a
+  while) as depth-1 children of the chat, charged to the request's ledger: `spawnNode` with origin `part`,
+  `info.batch = { id, kind: "parallel", label }` and `createdBy: "tool:delegate_parallel"`; an isolated
+  workspace prepared with `baseKey` = the batch id (one snapshot) and `batch: { id, label }`; the profile
+  freezes `owns`. Each task is `partTask`: the title, the goal and the contract **word for word**, the part's
+  files and its siblings', then its own task. Parts ask their parent as their preset allows (questions work
+  as for any child).
+- **Ownership.** `createIsolationGuard` also blocks an isolated child's `edit`/`write` whose workspace-relative
+  target (links followed) no owned glob matches. Bash is not fenced; the embedder flags changed files outside
+  `owns` (`outOfBounds`) when a part settles.
+- **The embedder's batch.** With `openBatch`, the provider records the approved batch and returns a handle;
+  a part that cannot start is reported with `refused(label, reason)`, and `stopped()` skips the rest. The
+  parts' completions are then **not delivered one by one** (no push, no wake; a pull still reads them): the
+  embedder owns the batch's result. Without `openBatch`, each part's report is delivered under Result
+  delivery like any background child.
+- **Glob matcher** (`glob.ts`, no dependency): workspace-relative `/` paths; `**` spans folders (`**/x`,
+  `a/**/b`, `a/**`), `*` and `?` stay within one, a trailing `/` owns a folder, and a glob without wildcards
+  owns that path and everything below it.
 
 ## Review loops
 
@@ -773,7 +828,13 @@ no delivered result, with `batchTreeBudget`'s cap), the time limit under fake ti
 worktree section and cwd in their prompt and the settle note on each report; the guard refusing a write
 outside; a failed creation abandoning the workspace and the refusal without a provider; a nested child
 working in its parent's workspace and a settled-away child not resumed; the apply tool following
-`agentMayApply` at start and after a turn), the access order and the isolated ceiling (`profile.test.ts`),
+`agentMayApply` at start and after a turn), parallel parts on the faux provider and a fake provider
+(`parallel.test.ts`: the glob matcher and its problems, overlaps from base files, shared globs and literals,
+nothing spawned before approval and a rejection's text, an overlap shown to the approver and an approval that
+keeps it refused, approved parts started one at a time from one base with `owns` frozen, the contract and
+goal in every task, `info.batch`, no delivered completion and the guard blocking a write outside `owns`, the
+tool offered only with a provider and an isolated-or-wider spawning ceiling, `checkBreakdown` with edits),
+the access order and the isolated ceiling (`profile.test.ts`),
 questions through public Pi sessions on the faux provider (`questions.test.ts`: a background child's
 question waking its idle parent and the answer reaching it at once, a foreground child's `Agent` call
 yielding while the child finishes in the background, a parent Stop after a yield keeping the child and
@@ -949,3 +1010,11 @@ commit/CI gate.
     teardown (a child runs again and every run's report must say what changed), fencing bash (a shell cannot
     be fenced by path; this is coordination, not a sandbox) and running an isolated agent in the shared
     workspace when no provider exists (it would write where the user asked it not to).
+20. **Parallel parts are proposed by the model and approved by the user** (2026-12-18, user-settled; design
+    B4). `delegate_parallel` evaluates the breakdown once for the tool and the card, nothing spawns before
+    approval, each part is an isolated worker on one snapshot with its globs frozen and guarded, and the
+    embedder owns the batch's apply and its one result. Rejected: comparing glob strings alone (`src/**/*.ts` and
+    `src/*.ts` overlap only through real files), an integrator agent, swarms and a DAG engine (not shipped),
+    delivering every part's report on its own when the embedder owns the batch (the chat would act on parts
+    before they are applied), fencing bash (a shell cannot be fenced by path; strays are flagged instead), a
+    glob dependency (three wildcards need forty lines).

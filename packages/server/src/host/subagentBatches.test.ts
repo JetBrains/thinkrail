@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
+	DELEGATE_PARALLEL_TOOL,
 	isSubagentBatchMessage,
 	type SubagentBatch,
 	type TranscriptMessage,
@@ -29,7 +30,10 @@ import {
 	createSession,
 	disposeAllSessions,
 	getSessionResources,
+	promptSession,
 	readChildTranscript,
+	refreshSubagentTools,
+	respondToTool,
 	sessionTranscriptMessages,
 	setSessionManagerFactory,
 	setSkillAdmissionResolver,
@@ -42,10 +46,12 @@ import { resetConfigCache, updateConfig } from "../settings";
 import { subagentWorktreeOf } from "../workspaces";
 import {
 	applyBatchWinner,
+	applyParallel,
 	batchViews,
 	blindTranscript,
 	discardBatch,
 	getSubagentBatch,
+	listSubagentBatches,
 	revealBatch,
 	shuffleLabels,
 	startBatchNotes,
@@ -326,7 +332,7 @@ test("a conflicting winner writes and discards nothing; Discard batch then drops
 		(member) => subagentWorktreeOf(member.childSessionId ?? "")?.worktreePath ?? "",
 	);
 	expect(paths.every((path) => existsSync(path))).toBe(true);
-	const discarded = await discardBatch("ws1", sessionId, started.id);
+	const discarded = await discardBatch("ws1", sessionId, started.id, repo);
 	expect(discarded.state).toBe("discarded");
 	expect(discarded.members.map((member) => member.isolated?.state)).toEqual([
 		"discarded",
@@ -388,4 +394,229 @@ test("after a restart, running members are interrupted and unstarted ones never 
 	expect(swept?.members.map((member) => member.status)).toEqual(["interrupted", "aborted"]);
 	expect(swept?.members[0]?.checks).toEqual([]);
 	expect(swept?.members[0]?.notes).toEqual({ state: "failed" });
+});
+
+type Step = Parameters<typeof faux.setResponses>[0][number];
+
+/** The chat answers from its queue; each part works by its label, from its own worktree. */
+function parallel(chat: Step[], work: Record<string, Step[]>): void {
+	const turns = new Map<string, number>();
+	const route: FauxResponseFactory = (context, options, state, model) => {
+		const text = JSON.stringify(context.messages);
+		const label = /You implement part ([A-D])/.exec(text)?.[1];
+		const queue = label ? work[label] : chat;
+		const key = label ? workingDirectory(context) : "chat";
+		const turn = turns.get(key) ?? 0;
+		turns.set(key, turn + 1);
+		const next = label ? queue?.[turn] : chat.shift();
+		if (!next) return fauxAssistantMessage(label ? `PART_${label}_DONE` : "CHAT_IDLE");
+		return typeof next === "function" ? next(context, options, state, model) : next;
+	};
+	faux.setResponses(Array.from({ length: 30 }, () => route));
+}
+
+const PROPOSAL = {
+	goal: "Add an API and a UI",
+	contract: "The API returns `{ ok: true }`; the UI shows it.",
+	parts: [
+		{ title: "API", task: "Write the API.", owns: ["api/**", "done.txt"] },
+		{ title: "UI", task: "Write the UI.", owns: ["ui/**"] },
+	],
+};
+
+async function approveCall(sessionId: string, toolCallId: string): Promise<void> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await respondToTool(sessionId, toolCallId, { decision: "approve" });
+			return;
+		} catch (error) {
+			if (attempt > 500 || !/not awaiting|Unknown tool call/.test(String(error))) throw error;
+			await Bun.sleep(20);
+		}
+	}
+}
+
+async function settledParallel(sessionId: string): Promise<SubagentBatch> {
+	return waitFor(() =>
+		listSubagentBatches("ws1", sessionId).find(
+			(batch) => batch.kind === "parallel" && batch.state === "settled",
+		),
+	);
+}
+
+test("a parallel batch: approved on its card, parts in their worktrees, ordered apply with out-of-bounds confirmation, integration checks and a waking result", async () => {
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	parallel(
+		[
+			fauxAssistantMessage(fauxToolCall(DELEGATE_PARALLEL_TOOL, PROPOSAL, { id: "call-par-1" })),
+			fauxAssistantMessage("WAITING_FOR_PARTS"),
+			fauxAssistantMessage("INTEGRATING"),
+		],
+		{
+			A: [
+				fauxAssistantMessage([
+					fauxToolCall("write", { path: "api/a.txt", content: "api\n" }),
+					fauxToolCall("write", { path: "done.txt", content: "yes\n" }),
+				]),
+			],
+			B: [
+				fauxAssistantMessage([
+					fauxToolCall("write", { path: "ui/b.txt", content: "ui\n" }),
+					fauxToolCall("write", { path: "a.txt", content: "blocked\n" }),
+					fauxToolCall("bash", { command: "printf 'stray\\n' > stray.txt" }),
+				]),
+			],
+		},
+	);
+	const prompted = promptSession(sessionId, "Build it in parallel.");
+	await approveCall(sessionId, "call-par-1");
+	await prompted;
+	const batch = await settledParallel(sessionId);
+	expect(batch).toMatchObject({
+		kind: "parallel",
+		task: PROPOSAL.goal,
+		contract: PROPOSAL.contract,
+		toolCallId: "call-par-1",
+		order: ["A", "B"],
+		blind: false,
+		checks: [CHECK],
+	});
+	const [a, b] = batch.members;
+	expect(a).toMatchObject({ title: "API", owns: ["api/**", "done.txt"], status: "completed" });
+	expect(a?.outOfBounds).toBeUndefined();
+	expect(a?.report).toBe("PART_A_DONE");
+	expect(b?.outOfBounds).toEqual(["stray.txt"]);
+	expect(b?.changes?.map((change) => change.path).sort()).toEqual(["stray.txt", "ui/b.txt"]);
+	const worktrees = [a, b].map((member) => subagentWorktreeOf(member?.childSessionId ?? ""));
+	expect(worktrees[0]?.baseCommit).toBe(worktrees[1]?.baseCommit ?? "");
+	const resources = await getSessionResources("ws1", sessionId, repo);
+	expect(
+		resources.subagents
+			.map((run) => run.batch)
+			.sort((x, y) => (x?.label ?? "").localeCompare(y?.label ?? "")),
+	).toEqual([
+		{ id: batch.id, kind: "parallel", label: "A" },
+		{ id: batch.id, kind: "parallel", label: "B" },
+	]);
+	expect(sessionTranscriptMessages(sessionId).some(isSubagentBatchMessage)).toBe(false);
+	expect(existsSync(join(repo, "api", "a.txt"))).toBe(false);
+
+	const first = await applyParallel(
+		"ws1",
+		sessionId,
+		batch.id,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "user" },
+		repo,
+	);
+	expect(first.applied).toEqual(["A"]);
+	expect(first.stopped).toEqual({ label: "B", reason: "out-of-bounds" });
+	expect(first.batch.state).toBe("settled");
+	expect(readFileSync(join(repo, "api", "a.txt"), "utf8")).toBe("api\n");
+	expect(existsSync(join(repo, "ui", "b.txt"))).toBe(false);
+
+	const second = await applyParallel(
+		"ws1",
+		sessionId,
+		batch.id,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: true, by: "user" },
+		repo,
+	);
+	expect(second.applied).toEqual(["B"]);
+	expect(second.batch.state).toBe("applied");
+	expect(readFileSync(join(repo, "stray.txt"), "utf8")).toBe("stray\n");
+	const result = await waitFor(() =>
+		sessionTranscriptMessages(sessionId).find(isSubagentBatchMessage),
+	);
+	expect(result.details).toMatchObject({
+		batchId: batch.id,
+		kind: "parallel",
+		applied: ["A", "B"],
+		appliedBy: "user",
+		integration: [{ command: CHECK, state: "passed" }],
+	});
+	expect(result.details.members.map((member) => [member.label, member.outOfBounds])).toEqual([
+		["A", undefined],
+		["B", 1],
+	]);
+	expect(String(result.content)).toContain('add an "Integrate parts" step');
+	expect(String(result.content)).toContain("PART_B_DONE");
+	expect(getSubagentBatch("ws1", sessionId, batch.id).integration).toMatchObject([
+		{ command: CHECK, state: "passed" },
+	]);
+	await waitFor(() =>
+		sessionTranscriptMessages(sessionId).some(
+			(message) =>
+				message.role === "assistant" && JSON.stringify(message.content).includes("INTEGRATING"),
+		)
+			? true
+			: undefined,
+	);
+	git("checkout", "--", ".");
+	for (const path of ["api", "ui", "done.txt", "stray.txt"])
+		rmSync(join(repo, path), { recursive: true, force: true });
+});
+
+test("with the chat allowed to apply, a settled batch wakes it; Apply all stops at the first conflict; the agent applies a batch only by its id", async () => {
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const proposal = {
+		...PROPOSAL,
+		parts: [
+			{ title: "Text", task: "Change a.txt.", owns: ["a.txt"] },
+			{ title: "UI", task: "Write the UI.", owns: ["ui/**"] },
+		],
+	};
+	parallel(
+		[
+			fauxAssistantMessage(fauxToolCall(DELEGATE_PARALLEL_TOOL, proposal, { id: "call-par-2" })),
+			fauxAssistantMessage("WAITING_FOR_PARTS"),
+			fauxAssistantMessage("READY_NOTED"),
+		],
+		{
+			A: [fauxAssistantMessage(fauxToolCall("write", { path: "a.txt", content: "one\nA\n" }))],
+			B: [fauxAssistantMessage(fauxToolCall("write", { path: "ui/b.txt", content: "ui\n" }))],
+		},
+	);
+	updateConfig({ subagentIsolatedAgentApply: true });
+	refreshSubagentTools("ws1");
+	const prompted = promptSession(sessionId, "Split it.");
+	await approveCall(sessionId, "call-par-2");
+	await prompted;
+	const batch = await settledParallel(sessionId);
+	const ready = await waitFor(() =>
+		sessionTranscriptMessages(sessionId).find(isSubagentBatchMessage),
+	);
+	expect(ready.details).toMatchObject({ batchId: batch.id, kind: "parallel", applied: [] });
+	expect(String(ready.content)).toContain(`apply_subagent_changes and session_id "${batch.id}"`);
+	writeFileSync(join(repo, "a.txt"), "one\nUSER\n");
+	const stopped = await applyParallel(
+		"ws1",
+		sessionId,
+		batch.id,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "user" },
+		repo,
+	);
+	expect(stopped.applied).toEqual([]);
+	expect(stopped.stopped).toEqual({ label: "A", reason: "conflict" });
+	expect(stopped.batch.members[0]?.isolated).toMatchObject({
+		state: "conflict",
+		conflicts: ["a.txt"],
+	});
+	expect(stopped.batch.members[1]?.applied).toBeUndefined();
+	expect(existsSync(join(repo, "ui", "b.txt"))).toBe(false);
+	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\nUSER\n");
+
+	const member = batch.members[1]?.childSessionId ?? "";
+	await expect(
+		subagentIsolation.applyForAgent("ws1", { spawnerSessionId: sessionId, childSessionId: member }),
+	).rejects.toThrow(`apply the batch with session_id "${batch.id}"`);
+	const text = await subagentIsolation.applyForAgent("ws1", {
+		spawnerSessionId: sessionId,
+		childSessionId: batch.id,
+	});
+	expect(text).toContain("Stopped at part A: its changes conflict with your workspace in a.txt");
+	updateConfig({ subagentIsolatedAgentApply: false });
+	refreshSubagentTools("ws1");
+	const discarded = await discardBatch("ws1", sessionId, batch.id, repo);
+	expect(discarded.state).toBe("discarded");
+	git("checkout", "--", ".");
 });

@@ -22,7 +22,16 @@ import {
 	subagentWorktreeSummary,
 	sweepSubagentWorktrees,
 } from "../workspaces";
-import { noteBatchMemberSettled } from "./subagentBatches";
+import {
+	applyParallel,
+	batchOfMember,
+	noteBatchMemberSettled,
+	noteParallelBound,
+	noteParallelPreparing,
+	openParallelBatch,
+	parallelBatchOf,
+	parallelBatchRefusal,
+} from "./subagentBatches";
 
 const NO_PROJECT =
 	'Refused: access "isolated" needs a project, and this chat has none. Do not retry with it; use "edit" or do the step yourself.';
@@ -59,6 +68,8 @@ export const subagentIsolation: SubagentIsolation = {
 	async prepare(request) {
 		const workspace = getWorkspace(request.workspaceId);
 		if (isChatWorkspace(workspace)) throw new Error(NO_PROJECT);
+		const part = request.batch;
+		if (part) noteParallelPreparing(part.id, part.label);
 		const record = await prepareSubagentWorktree({
 			workspaceId: workspace.id,
 			targetPath: request.parentCwd,
@@ -75,6 +86,7 @@ export const subagentIsolation: SubagentIsolation = {
 			cwd: record.worktreePath,
 			bind: (childSessionId) => {
 				bindSubagentWorktree(record.id, childSessionId);
+				if (part) noteParallelBound(part.id, part.label, childSessionId, record.baseTree);
 				publish(record);
 			},
 			settle: async (outcome) => {
@@ -97,7 +109,18 @@ export const subagentIsolation: SubagentIsolation = {
 	},
 	agentMayApply: (workspaceId) =>
 		getConfig().subagentIsolatedAgentApply === true && !isChatWorkspace(getWorkspace(workspaceId)),
+	batchRefusal: (workspaceId, { size }) => parallelBatchRefusal(workspaceId, size),
+	openBatch: (workspaceId, batch) => openParallelBatch(workspaceId, batch),
 	async applyForAgent(workspaceId, { spawnerSessionId, childSessionId }) {
+		const batch = parallelBatchOf(workspaceId, spawnerSessionId, childSessionId);
+		if (batch) return applyBatchForAgent(workspaceId, spawnerSessionId, batch.id);
+		const owner = batchOfMember(childSessionId);
+		if (owner)
+			throw new Error(
+				owner.kind === "parallel"
+					? `Refused: ${childSessionId} is part ${owner.members.find((member) => member.childSessionId === childSessionId)?.label ?? ""} of the parallel batch ${owner.id}; apply the batch with session_id "${owner.id}", so its parts land in order.`
+					: `Refused: ${childSessionId} is a candidate of a best-of batch; the user picks and applies the winner. Do not retry.`,
+			);
 		const record = subagentWorktreeOf(childSessionId);
 		if (
 			!record ||
@@ -127,6 +150,38 @@ export const subagentIsolation: SubagentIsolation = {
 		);
 	},
 };
+
+async function applyBatchForAgent(
+	workspaceId: string,
+	sessionId: string,
+	batchId: string,
+): Promise<string> {
+	if (getConfig().subagentIsolatedAgentApply !== true)
+		throw new Error(
+			"Refused: the user applies isolated subagents' changes (their settings). Tell the user the parts are ready to review; do not retry.",
+		);
+	const result = await applyParallel(
+		workspaceId,
+		sessionId,
+		batchId,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "agent" },
+		getWorkspace(workspaceId).worktreePath,
+	);
+	const applied =
+		result.applied.length > 0
+			? `Applied ${result.applied.join(", ")} to your workspace in order.`
+			: "Nothing was applied.";
+	const member = result.batch.members.find(
+		(candidate) => candidate.label === result.stopped?.label,
+	);
+	if (result.stopped?.reason === "out-of-bounds")
+		return `${applied} Stopped at part ${result.stopped.label}: it changed files it does not own (${(member?.outOfBounds ?? []).join(", ")}), so the user confirms it in the batch tab. Tell them; do not retry.`;
+	if (result.stopped?.reason === "conflict")
+		return `${applied} Stopped at part ${result.stopped.label}: its changes conflict with your workspace in ${(member?.isolated?.conflicts ?? []).join(", ")}. The user resolves conflicts; tell them, and do not retry.`;
+	return result.batch.state === "applied"
+		? `${applied} The integration checks are running; their results arrive as a message, then integrate the parts.`
+		: applied;
+}
 
 function ownRecord(workspaceId: string, parentSessionId: string, childSessionId: string): Record {
 	const record = subagentWorktreeOf(childSessionId);

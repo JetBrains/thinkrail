@@ -877,7 +877,8 @@ re-opened transcripts provider-valid.
     late responses. The mailbox is **tool-agnostic**: every entry is keyed by `toolCallId`, the response is
     an opaque value, and the only tool knowledge the host holds is the enabled registry extensions'
     `interactiveTools` map (`extensions/interactive`) — which names wait for a person, and how a late
-    response reads to the model. `ask_user_question` is the first client ([[module-pi-ask-user-question]]
+    response reads to the model — plus the host's own `HOST_INTERACTIVE_TOOLS`, merged after the registry's.
+    `ask_user_question` is the first client ([[module-pi-ask-user-question]]
     composed by [[module-ext-ask-user-question]]):
     - The package owns the schema, validation, the `message_end` normalizer that keeps the first ask as
       the response's sole tool call, the sequential `execute` and the result envelope.
@@ -903,6 +904,13 @@ re-opened transcripts provider-valid.
       card and its answer channel paired: an installed terminal questionnaire must not replace execution
       with `ui.input` while the web client renders our card. Its other tools, commands and hooks stay
       available.
+
+    **`delegate_parallel`** ([[module-pi-subagents]] Parallel parts) is the host's own interactive tool:
+    `breakdownApprover(waiters)` is the owner's `approveBreakdown` — it announces the call (`expect`) once the
+    breakdown is evaluated, waits for the card's `BreakdownResponse` (validated by `readBreakdownResponse`, the
+    same object returned so the persistence proof holds), turns a supersede into the pending marker and a
+    dispose into abandonment. Its `describeResponse` serves the restart path: a rejection is passed on, an
+    approval tells the model nothing started and to call again with the kept parts (the user confirms again).
 
     An eligible live call is **sequential and blocking**: after validation its `execute` waits for
     `session.respondToTool`, then returns the person's real response through the tool's own envelope as
@@ -1212,13 +1220,15 @@ re-opened transcripts provider-valid.
     attachment's `view()`, the `headless` extension, completion gated on its run being live and the root chat
     usable; an `isolated` profile writes too, so it gets one as well (`writes(access)`), running in its
     worktree with ports not remapped. **Isolation** (step 8): the host injects **`setSubagentIsolation`**
-    (`SubagentIsolation`: `prepare`, `agentMayApply`, `applyForAgent`, `summaries`); while set, every owner gets
+    (`SubagentIsolation`: `prepare`, `agentMayApply`, `applyForAgent`, `summaries`, and for design B4
+    `batchRefusal` and `openBatch`); while set, every owner gets
     pi-subagents' `isolation` provider for its workspace (the root chat resolved from the spawner's record) and
     the base set adds `createIsolationGuard`, so an isolated child's edit and write stay in its cwd. The
     Resources snapshot and history pages overlay each subagent summary with `isolated` from `summaries`
     (read live, so an apply after the run shows at once). `applySubagentTools` also activates pi-subagents'
-    `apply_subagent_changes` while subagents are on and `isolatedAgentApply(workspaceId)` answers true, so
-    `refreshSubagentTools` switches it with the setting at once. That service's running commands are stopped at the child's `run-terminal` (stopped, not
+    `apply_subagent_changes` while subagents are on and `isolatedAgentApply(workspaceId)` answers true, and
+    `delegate_parallel` while subagents are on, the owner registered it and `parallelAvailable` answers true
+    for the workspace's ceiling, so `refreshSubagentTools` switches both with the settings at once. That service's running commands are stopped at the child's `run-terminal` (stopped, not
     interrupted: a command lives as long as the run that started it) and the service is disposed on the
     attachment's `close`; it is archived under the root chat with `ownerSessionId` and feeds the port tracker
     under the child's id while publishing the root chat. Every lifecycle event is keyed by its
@@ -2162,6 +2172,8 @@ workspace ceiling, its own ledger, detached — and its completion rides the cha
 `SUBAGENT_NOT_READY` (`startForUserCoded`, shared with plan decisions). A summary whose child was created with
 `info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
 definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
+`checkParallelBreakdown(workspaceId, sessionId, args, edits, cwd)` (v160) is the breakdown card's
+evaluation through the same gate and the owner's `checkBreakdown`, with the same error mapping.
 
 **Subagent questions** (`subagentQuestions.ts`, sub-step 4). Each workspace service's question book
 ([[module-pi-subagents]] Questions) gets the host's **user channel** when the service is created

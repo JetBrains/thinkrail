@@ -747,17 +747,41 @@ const ChatTranscript = forwardRef<
 			mayClaimFocus,
 			landingChord,
 			openSubagentTranscript,
-			openBatch: (batchId, count) =>
+			openBatch: (batchId, name) =>
 				openResourceTab(
 					workspaceId,
-					{
-						sessionId,
-						resource: "batch",
-						resourceId: batchId,
-						name: count === undefined ? "" : t("chat.batch.title", { count }),
-					},
+					{ sessionId, resource: "batch", resourceId: batchId, name: name ?? "" },
 					"preview",
 				),
+			checkBreakdown: (args, edits) =>
+				getTransport().request("subagentBatch.checkBreakdown", {
+					workspaceId,
+					sessionId,
+					args,
+					...(edits ? { edits } : {}),
+				}),
+			openParallelBatch: (toolCallId) => {
+				void getTransport()
+					.request("subagentBatch.list", { workspaceId, sessionId })
+					.then((batches) => {
+						const batch = batches.find((candidate) => candidate.toolCallId === toolCallId);
+						if (!batch) {
+							toast.error(t("chat.parallel.notStarted"));
+							return;
+						}
+						openResourceTab(
+							workspaceId,
+							{
+								sessionId,
+								resource: "batch",
+								resourceId: batch.id,
+								name: t("chat.parallel.title", { count: batch.members.length }),
+							},
+							"preview",
+						);
+					})
+					.catch((err: unknown) => toast.error(errorText(err), t("chat.parallel.openFailed")));
+			},
 			prefillComposer,
 			respondToTool: (toolCallId: string, response: unknown) =>
 				respondToTool(sessionId, toolCallId, response),

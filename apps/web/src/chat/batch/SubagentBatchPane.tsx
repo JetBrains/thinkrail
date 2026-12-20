@@ -87,7 +87,7 @@ const COLUMNS: Record<number, string> = {
 	4: "grid-cols-4",
 };
 
-function stateLabel(t: Translator, state: CandidateState): string {
+export function stateLabel(t: Translator, state: CandidateState): string {
 	switch (state) {
 		case "waiting":
 			return t("chat.batch.state.waiting");
@@ -174,7 +174,7 @@ function CheckGlyph({ check }: { check: CheckRunResult }) {
 	}
 }
 
-function CheckRow({ check, environment }: { check: CheckRunResult; environment: boolean }) {
+export function CheckRow({ check, environment }: { check: CheckRunResult; environment: boolean }) {
 	const t = useT();
 	const label = `${check.command}: ${checkStateLabel(t, check)}`;
 	const row = (
@@ -554,14 +554,16 @@ function FileMatrix({ batch }: { batch: SubagentBatch }) {
 	);
 }
 
-function DiscardBatchDialog({
+export function DiscardBatchDialog({
 	open,
 	onOpenChange,
 	onConfirm,
+	description,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	onConfirm: () => void;
+	description?: string;
 }) {
 	const t = useT();
 	return (
@@ -569,7 +571,7 @@ function DiscardBatchDialog({
 			<DialogContent size="xs" role="alertdialog" hideClose data-testid="batch-discard-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("chat.batch.discardTitle")}</DialogTitle>
-					<DialogDescription>{t("chat.batch.discardDescription")}</DialogDescription>
+					<DialogDescription>{description ?? t("chat.batch.discardDescription")}</DialogDescription>
 				</DialogHeader>
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>

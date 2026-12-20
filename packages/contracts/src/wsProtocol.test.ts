@@ -2,8 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
 	type BackgroundCommandSummary,
 	BEST_OF_CANDIDATES,
+	type BreakdownResponse,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	DELEGATE_PARALLEL_TOOL,
 	type GitDiffScope,
 	isPeerNotify,
 	isProjectsFolder,
@@ -16,6 +18,8 @@ import {
 	isUnappliedIsolated,
 	isWorktreeDirectory,
 	normalizeIsolatedCopyPaths,
+	PARALLEL_PARTS,
+	type ParallelBreakdown,
 	type PeerResourceSummary,
 	PLAN_DECISIONS,
 	type PlanDecisionDetails,
@@ -153,6 +157,7 @@ import {
 	SUBAGENT_EDITOR_PROTOCOL_VERSION,
 	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_NESTING_PROTOCOL_VERSION,
+	SUBAGENT_PARALLEL_PROTOCOL_VERSION,
 	SUBAGENT_PRESETS_PROTOCOL_VERSION,
 	SUBAGENT_QUESTION_CUSTOM_TYPE,
 	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
@@ -1577,4 +1582,83 @@ test("best-of batches are pinned to v159: methods, channel, errors, plan decisio
 		false,
 	);
 	expect(opensChatRound(result)).toBe(false);
+});
+
+test("parallel batches are pinned to v160: the tool, the breakdown, ordered apply and the waking result", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(160);
+	expect(SUBAGENT_PARALLEL_PROTOCOL_VERSION).toBe(160);
+	expect(DELEGATE_PARALLEL_TOOL).toBe("delegate_parallel");
+	expect(PARALLEL_PARTS).toEqual({ min: 2, max: 4 });
+	expect(WS_METHODS.subagentBatchCheckBreakdown).toBe("subagentBatch.checkBreakdown");
+	const breakdown: ParallelBreakdown = {
+		goal: "g",
+		contract: "c",
+		parts: [{ label: "A", title: "API", agent: "worker", task: "t", owns: ["src/**"], files: 3 }],
+		overlaps: [{ labels: ["A", "B"], files: ["src/a.ts"], count: 1 }],
+		budget: { turns: 160, used: 0, limit: 100, max: 400 },
+	};
+	const response: BreakdownResponse = {
+		decision: "approve",
+		parts: [{ label: "A", owns: ["src/api/**"] }],
+		raiseTo: 160,
+	};
+	expect(response.parts?.[0]?.label).toBe(breakdown.parts[0]?.label);
+	const apply: WsMethodMap["subagentBatch.apply"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		batchId: "p1",
+		labels: "all",
+		confirmOutOfBounds: true,
+	};
+	expect(apply.labels).toBe("all");
+	const batch: SubagentBatch = {
+		id: "p1",
+		kind: "parallel",
+		workspaceId: "w",
+		sessionId: "s",
+		task: "g",
+		agent: "worker",
+		state: "settled",
+		blind: false,
+		checks: [],
+		order: ["A", "B"],
+		contract: "c",
+		toolCallId: "call-1",
+		members: [
+			{
+				label: "A",
+				roleName: "worker",
+				status: "completed",
+				checks: [],
+				title: "API",
+				owns: ["src/api/**"],
+				outOfBounds: ["src/shared.ts"],
+			},
+		],
+		createdAt: 1,
+	};
+	expect(batch.members[0]?.outOfBounds).toEqual(["src/shared.ts"]);
+	const result = {
+		role: "custom",
+		customType: SUBAGENT_BATCH_CUSTOM_TYPE,
+		content: "Applied A, B.",
+		display: true,
+		details: {
+			batchId: "p1",
+			kind: "parallel",
+			task: "g",
+			applied: ["A"],
+			appliedBy: "user",
+			integration: [{ command: "bun test", state: "passed" }],
+			members: [
+				{ label: "A", roleName: "worker", status: "completed", checksPassed: 0, checksRun: 0 },
+			],
+		},
+		timestamp: 3,
+	};
+	expect(isSubagentBatchMessage(result)).toBe(true);
+	expect(
+		isSubagentBatchMessage({ ...result, details: { ...result.details, applied: undefined } }),
+	).toBe(false);
+	expect(opensChatRound(result)).toBe(true);
 });

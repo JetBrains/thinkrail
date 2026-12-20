@@ -482,11 +482,17 @@ function SkillInvocationCard({
 }
 
 function BatchResultRow({ details }: { details: SubagentBatchResultDetails }) {
+	const t = useT();
 	const openBatch = useChatActions()?.openBatch;
+	const count = details.members.length;
+	const name =
+		details.kind === "parallel"
+			? t("chat.parallel.title", { count })
+			: t("chat.batch.title", { count });
 	return (
 		<BatchResultTurn
 			details={details}
-			onOpen={openBatch ? () => openBatch(details.batchId, details.members.length) : undefined}
+			onOpen={openBatch ? () => openBatch(details.batchId, name) : undefined}
 		/>
 	);
 }

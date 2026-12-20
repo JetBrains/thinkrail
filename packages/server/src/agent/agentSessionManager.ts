@@ -76,11 +76,14 @@ import {
 	APPLY_CHANGES_TOOL,
 	armTimeLimit,
 	createProfileBashGuard,
+	DELEGATE_PARALLEL_TOOL,
 	type NodeProfile,
+	parallelAvailable,
 	SUBAGENT_TOOLS,
 	type Subagents,
 } from "pi-subagents";
 import {
+	type InteractiveTools,
 	interactiveTools,
 	registryExtensionName,
 	serverExtensions,
@@ -197,9 +200,11 @@ import { SKILL_SEARCH_TOOL } from "./skillCatalog";
 import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
 	assessRespondability,
+	breakdownApprover,
 	buildToolResponseMessage,
 	createToolResponseWaiters,
 	describeToolResponse,
+	HOST_INTERACTIVE_TOOLS,
 	hasPendingToolResult,
 	RESPONDABILITY_ERRORS,
 	type ToolResponseWaiters,
@@ -599,9 +604,9 @@ function stateFromEntry(entry: Entry): SessionState {
 	return state;
 }
 
-function enabledInteractiveTools() {
+function enabledInteractiveTools(): InteractiveTools {
 	const disabled = disabledExtensions();
-	return interactiveTools((name) => disabled.has(name));
+	return new Map([...interactiveTools((name) => disabled.has(name)), ...HOST_INTERACTIVE_TOOLS]);
 }
 
 export function isInteractiveToolEnabled(toolName: string): boolean {
@@ -1022,15 +1027,25 @@ function isSubagentTool(name: string): boolean {
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
-		.filter((name) => !isSubagentTool(name) && name !== APPLY_CHANGES_TOOL);
+		.filter(
+			(name) =>
+				!isSubagentTool(name) && name !== APPLY_CHANGES_TOOL && name !== DELEGATE_PARALLEL_TOOL,
+		);
 	const enabled = subagentsEnabled(entry.workspaceId);
-	const applies =
+	const offered = (name: string) => entry.session.getToolDefinition(name) !== undefined;
+	const applies = enabled && isolatedAgentApply(entry.workspaceId) && offered(APPLY_CHANGES_TOOL);
+	const parallel =
 		enabled &&
-		isolatedAgentApply(entry.workspaceId) &&
-		entry.session.getToolDefinition(APPLY_CHANGES_TOOL) !== undefined;
+		offered(DELEGATE_PARALLEL_TOOL) &&
+		parallelAvailable(subagentCeilingFor(entry.workspaceId));
 	entry.session.setActiveToolsByName(
 		enabled
-			? [...withoutSubagents, ...PARENT_SUBAGENT_TOOLS, ...(applies ? [APPLY_CHANGES_TOOL] : [])]
+			? [
+					...withoutSubagents,
+					...PARENT_SUBAGENT_TOOLS,
+					...(applies ? [APPLY_CHANGES_TOOL] : []),
+					...(parallel ? [DELEGATE_PARALLEL_TOOL] : []),
+				]
 			: withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;
@@ -1992,6 +2007,7 @@ async function createParentSessionInternal(
 		() => subagentsEnabled(workspaceId),
 		() => sessions.get(sessionId)?.subagents === subagents && canDeliverCompletion(),
 		subagentEnabled,
+		breakdownApprover(toolResponseWaiters),
 		peerLink
 			? {
 					spawnerSessionId: peerLink.spawnerSessionId,

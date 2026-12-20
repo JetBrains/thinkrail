@@ -305,7 +305,7 @@ only").
 task run by 2–4 blind isolated candidates (**`BEST_OF_CANDIDATES`**), labelled from
 **`SUBAGENT_BATCH_LABELS`** (`A`–`D`, shuffled over the candidates).
 
-- **`SubagentBatch`** — `id`, `kind` (**`SubagentBatchKind`**: `best-of`; B4 adds `parallel`),
+- **`SubagentBatch`** — `id`, `kind` (**`SubagentBatchKind`**: `best-of`; v160 adds `parallel`),
   `workspaceId`, `sessionId`, `task`, `agent`, `state` (**`SubagentBatchState`**: `preparing` → `running` →
   `settled` → `applied` | `discarded`), `blind` (models withheld everywhere until Reveal or Apply), `baseTree`
   (the one snapshot every member started from), `checks` (the project check commands run per member),
@@ -335,6 +335,34 @@ task run by 2–4 blind isolated candidates (**`BEST_OF_CANDIDATES`**), labelled
   round opener; **`SubagentBatchResultDetails`** (`batchId`, `kind`, `task`, `winner`, and per member
   `label`, `roleName`, `model`, `status`, `files` / `added` / `removed`, `checksPassed`, `checksRun`) validate
   through **`isSubagentBatchMessage`**.
+
+## Parallel batches (v160)
+
+`SUBAGENT_PARALLEL_PROTOCOL_VERSION` (160) gates design B4 ([[submodule-server-host-subagent-batches]],
+[[module-pi-subagents]] Parallel parts): the model's **`DELEGATE_PARALLEL_TOOL`** (`delegate_parallel`,
+**`DelegateParallelArgs`**: `goal`, `contract`, 2–4 (**`PARALLEL_PARTS`**) parts of `title`, `subagent_type?`,
+`task`, `owns` globs, `model?`) proposes a split the user approves on its card.
+
+- **Breakdown:** **`ParallelBreakdown`** — `goal`, `contract`, `parts` (**`BreakdownPart`**: `label` A–D,
+  `title`, `agent`, `task`, `model?` (absent = the chat's), `owns`, `files` owned now, `turns?`), `overlaps`
+  (**`BreakdownOverlap`**: two `labels`, up to five `files`, `count`) and `budget` (**`BreakdownBudget`**:
+  the parts' `turns`, the request's `used`, `limit?`, `max?`). `subagentBatch.checkBreakdown({workspaceId,
+  sessionId, args, edits?}) → ParallelBreakdown` evaluates it as the tool would; refusals are
+  `SUBAGENT_REFUSED`, an owner not ready `SUBAGENT_NOT_READY`.
+- **Response:** **`BreakdownResponse`** `{ decision: "approve" | "reject", parts?: BreakdownEdit[], reason?,
+  raiseTo? }` through `session.respondToTool`; **`BreakdownEdit`** is a kept part's `label` and `owns` (absent
+  parts are removed). It is also the tool result's `details`.
+- **Batch:** `SubagentBatchKind` gains `parallel`. A parallel `SubagentBatch` carries `order` (the apply
+  order), `contract`, `toolCallId` and, once applied, `integration` (`CheckRunResult[]` run in the chat's
+  workspace); never blind. Its members add `title`, `owns`, `outOfBounds` (changed files outside `owns`) and
+  `report` (the start of the final report).
+- **Apply:** `subagentBatch.apply` takes `labels: string[] | "all"` (and `confirmOutOfBounds`) for a parallel
+  batch instead of `label`: parts in order, each onto a fresh workspace snapshot, stopping at the first
+  conflict or an unconfirmed out-of-bounds part.
+- **Result:** `SubagentBatchResultDetails` gains `applied` (labels, empty = ready for the chat to apply),
+  `appliedBy`, `integration` (`command`, `state`) and per member `title`, `childSessionId`, `outOfBounds`;
+  `winner` becomes best-of only. A parallel `subagent-batch` message wakes the chat, so `opensChatRound`
+  answers true for it.
 
 ## Chat attachments (v129)
 

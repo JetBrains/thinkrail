@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type ExtensionFactory, isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import type { ChildHandle, RunOutcome } from "pi-delegation";
-import { isCapabilityProfile } from "./profile";
+import { ownsPath } from "./glob";
+import { isNodeProfile } from "./profile";
 
 export interface IsolationRequest {
 	parentSessionId: string;
@@ -12,6 +13,8 @@ export interface IsolationRequest {
 	signal?: AbortSignal;
 	/** Spawns that share a key (one tool batch of one spawner) start from one snapshot of its workspace. */
 	baseKey?: string;
+	/** A part of a parallel batch the embedder opened (`openBatch`). */
+	batch?: { id: string; label: string };
 }
 
 /** An isolated child's own workspace, prepared before the child exists. */
@@ -32,6 +35,28 @@ export interface AgentApplyRequest {
 	childSessionId: string;
 }
 
+/** An approved parallel batch (`delegate_parallel`): its parts start one at a time in this order. */
+export interface IsolatedBatch {
+	id: string;
+	parentSessionId: string;
+	toolCallId: string;
+	goal: string;
+	contract: string;
+	parts: {
+		label: string;
+		title: string;
+		roleName: string;
+		owns: readonly string[];
+		model?: string;
+	}[];
+}
+
+/** The embedder's side of an open batch: a part that could not start, and whether to start the rest. */
+export interface IsolatedBatchHandle {
+	refused(label: string, reason: string): void;
+	stopped(): boolean;
+}
+
 /**
  * The embedder's isolated workspaces; without one, `access: "isolated"` is refused. With
  * `applyForAgent`, a top-level chat gets `apply_subagent_changes` while `agentMayApply()` answers true
@@ -41,6 +66,10 @@ export interface IsolationProvider {
 	prepare(request: IsolationRequest): Promise<IsolatedWorkspace>;
 	agentMayApply?(): boolean;
 	applyForAgent?(request: AgentApplyRequest): Promise<string>;
+	/** Why `size` parallel parts cannot start now (fan-out, free workspaces); undefined = they can. */
+	batchRefusal?(request: { parentSessionId: string; size: number }): string | undefined;
+	/** Records an approved parallel batch; the embedder then owns its one result, so parts are not delivered one by one. */
+	openBatch?(batch: IsolatedBatch): IsolatedBatchHandle;
 }
 
 export const APPLY_CHANGES_TOOL = "apply_subagent_changes";
@@ -82,7 +111,18 @@ function isolationError(path: string, cwd: string): string {
 	return `Blocked: you work in your own worktree (${cwd}) and may change files only there; ${path} is outside it. Do not retry with this path; use a path inside your worktree.`;
 }
 
-/** A tool-less `tool_call` hook: an isolated child's edit and write stay inside its own cwd. */
+function ownershipError(path: string, owns: readonly string[]): string {
+	return `Blocked: you own only ${owns.join(", ")}; ${path} belongs to another part or to your parent's integration. Do not retry it or change it another way; say in your report what it needs, or ask your parent.`;
+}
+
+/** The workspace-relative path a write lands on, with links followed. */
+function relativeTarget(path: string, cwd: string): string {
+	return relative(realish(cwd), realish(target(path, cwd)))
+		.split(sep)
+		.join("/");
+}
+
+/** A tool-less `tool_call` hook: an isolated child's edit and write stay inside its own cwd and, for a parallel part, inside the globs it owns. */
 export function createIsolationGuard(
 	findChild: (sessionId: string) => ChildHandle | undefined,
 ): ExtensionFactory {
@@ -94,9 +134,12 @@ export function createIsolationGuard(
 					: undefined;
 			if (path === undefined) return undefined;
 			const profile = findChild(ctx.sessionManager.getSessionId())?.record.info.profile;
-			if (!isCapabilityProfile(profile) || profile.access !== "isolated") return undefined;
-			if (typeof path === "string" && writesInside(path, ctx.cwd)) return undefined;
-			return { block: true, reason: isolationError(String(path), ctx.cwd) };
+			if (!isNodeProfile(profile) || profile.access !== "isolated") return undefined;
+			if (typeof path !== "string" || !writesInside(path, ctx.cwd))
+				return { block: true, reason: isolationError(String(path), ctx.cwd) };
+			const owns = profile.owns;
+			if (owns === undefined || ownsPath(owns, relativeTarget(path, ctx.cwd))) return undefined;
+			return { block: true, reason: ownershipError(path, owns) };
 		});
 	};
 }

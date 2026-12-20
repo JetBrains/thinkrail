@@ -4,6 +4,7 @@ import {
 	BEST_OF_CANDIDATES,
 	type CheckRunResult,
 	isUnappliedIsolated,
+	PARALLEL_PARTS,
 	SUBAGENT_BATCH_CUSTOM_TYPE,
 	SUBAGENT_BATCH_LABELS,
 	type SubagentBatch,
@@ -18,9 +19,13 @@ import type { RunOutcome } from "pi-delegation";
 import {
 	appendHostNoticeToSession,
 	decidePlanForBatch,
+	type IsolatedBatch,
+	type IsolatedBatchHandle,
+	outOfBounds,
 	publishSessionResourcesChanged,
 	runReviewSubagent,
 	type SubagentBatchView,
+	sendHostMessageToSession,
 	startUserSubagent,
 	stopSubagent,
 	withSessionResources,
@@ -48,6 +53,9 @@ const log = logger("subagent-batches");
 
 const CHANGES_LIMIT = 500;
 const NOTES_LIMIT = 4000;
+const REPORT_LIMIT = 2000;
+const RESULT_LIMIT = 20_000;
+const CHECK_TAIL = 1500;
 const LIVE_STATUSES = new Set<SubagentBatchMember["status"]>(["pending", "preparing", "running"]);
 
 export interface BestOfRequest {
@@ -59,7 +67,7 @@ export interface BestOfRequest {
 }
 
 type Worktree = NonNullable<ReturnType<typeof subagentWorktreeOf>>;
-type Settled = Pick<RunOutcome, "status" | "errorMessage"> & {
+type Settled = Pick<RunOutcome, "status" | "errorMessage" | "finalText"> & {
 	details: Pick<RunOutcome["details"], "usage" | "durationMs" | "model">;
 };
 
@@ -73,6 +81,7 @@ const launches = new Map<string, { stopped: boolean }>();
 const early = new Map<string, Settled>();
 const checkRuns = new Map<string, AbortController>();
 const noteRuns = new Map<string, AbortController>();
+const integrationRuns = new Map<string, AbortController>();
 
 function batchLimit(message: string): CodedError<"BATCH_LIMIT"> {
 	return new CodedError("BATCH_LIMIT", message);
@@ -167,23 +176,30 @@ function reservedSlots(workspaceId: string): number {
 		.filter((member) => member.status === "pending" || member.status === "preparing").length;
 }
 
-function refuseOverLimit(workspace: Workspace, size: number): void {
+function batchRoom(
+	workspace: Workspace,
+	most: number,
+): { fanOut: number; free: number; max: number } {
 	const config = getConfig();
-	const fanOut = Math.min(
-		BEST_OF_CANDIDATES.max,
-		resolveSubagentMaxConcurrent(config.subagentMaxConcurrent, workspace),
-	);
+	const kept = subagentWorktreeRecords({ workspaceId: workspace.id }).filter(
+		isUnappliedIsolated,
+	).length;
+	return {
+		fanOut: Math.min(most, resolveSubagentMaxConcurrent(config.subagentMaxConcurrent, workspace)),
+		free: Math.max(0, config.subagentIsolatedMax - kept - reservedSlots(workspace.id)),
+		max: config.subagentIsolatedMax,
+	};
+}
+
+function refuseOverLimit(workspace: Workspace, size: number): void {
+	const { fanOut, free, max } = batchRoom(workspace, BEST_OF_CANDIDATES.max);
 	if (size > fanOut)
 		throw batchLimit(
 			`Best of ${size} runs ${size} subagents at once, but this workspace runs at most ${fanOut}.`,
 		);
-	const kept = subagentWorktreeRecords({ workspaceId: workspace.id }).filter(
-		isUnappliedIsolated,
-	).length;
-	const free = config.subagentIsolatedMax - kept - reservedSlots(workspace.id);
 	if (size > free)
 		throw batchLimit(
-			`Best of ${size} needs ${size} isolated worktrees, but this workspace has ${Math.max(0, free)} of ${config.subagentIsolatedMax} free. Apply or discard isolated changes first.`,
+			`Best of ${size} needs ${size} isolated worktrees, but this workspace has ${free} of ${max} free. Apply or discard isolated changes first.`,
 		);
 }
 
@@ -373,7 +389,8 @@ async function recordSettled(
 					return undefined;
 				})
 			: [];
-	const batch = updateMember(batchId, label, (member) => {
+	const was = find(batchId)?.state;
+	const batch = updateMember(batchId, label, (member, owner) => {
 		member.status = outcome.status;
 		member.usage = { ...outcome.details.usage };
 		member.durationMs = outcome.details.durationMs;
@@ -381,9 +398,19 @@ async function recordSettled(
 		if (outcome.status === "error" && outcome.errorMessage) member.error = outcome.errorMessage;
 		member.isolated = subagentWorktreeSummary(worktree);
 		if (changes) member.changes = changes;
+		if (owner.kind !== "parallel") return;
+		const stray = outOfBounds(
+			member.owns ?? [],
+			(changes ?? []).map((change) => change.path),
+		);
+		if (stray.length > 0) member.outOfBounds = stray;
+		else delete member.outOfBounds;
+		if (outcome.finalText) member.report = outcome.finalText.slice(0, REPORT_LIMIT);
 	});
 	publish(batch);
-	if (batch && batch.checks.length > 0 && worktree.state === "ready") startChecks(batch, label);
+	if (!batch) return;
+	if (batch.kind === "parallel") noteParallelSettled(batch, was);
+	else if (batch.checks.length > 0 && worktree.state === "ready") startChecks(batch, label);
 }
 
 function checkKey(batchId: string, label: string): string {
@@ -431,7 +458,7 @@ function dropUnfinishedRuns(member: SubagentBatchMember): void {
 }
 
 function abortRuns(batchId: string): void {
-	for (const runs of [checkRuns, noteRuns])
+	for (const runs of [checkRuns, noteRuns, integrationRuns])
 		for (const [key, controller] of runs)
 			if (key.startsWith(`${batchId}:`)) {
 				controller.abort();
@@ -648,6 +675,7 @@ export async function applyBatchWinner(
 	cwd: string,
 ): Promise<SubagentBatch> {
 	const batch = ownBatch(workspaceId, sessionId, batchId);
+	if (batch.kind !== "best-of") throw unavailable("Apply a parallel batch's parts in order.");
 	if (batch.state === "applied" || batch.state === "discarded")
 		throw unavailable("This batch is already decided.");
 	if (isLive(batch))
@@ -699,6 +727,7 @@ export async function discardBatch(
 	workspaceId: string,
 	sessionId: string,
 	batchId: string,
+	cwd: string,
 ): Promise<SubagentBatch> {
 	const batch = ownBatch(workspaceId, sessionId, batchId);
 	if (batch.state === "applied" || batch.state === "discarded")
@@ -709,6 +738,10 @@ export async function discardBatch(
 		const record = worktreeRecordOf(member);
 		if (!record || !isUnappliedIsolated(subagentWorktreeSummary(record))) continue;
 		await discardSubagentWorktree(record.id);
+	}
+	if (batch.members.some((member) => member.applied)) {
+		const finished = await finishParallel(batchId, "user", cwd);
+		return projectBatch(finished ?? batch);
 	}
 	const discarded = update(batchId, (stored) => {
 		stored.state = "discarded";
@@ -757,6 +790,7 @@ export function removeSubagentBatches(filter: { workspaceId: string; sessionId?:
 		if (removed) {
 			const launch = launches.get(batch.id);
 			if (launch) launch.stopped = true;
+			launches.delete(batch.id);
 			abortRuns(batch.id);
 		}
 		return !removed;
@@ -776,7 +810,371 @@ export function sweepSubagentBatches(): void {
 			const isolated = liveIsolated(member);
 			if (isolated) member.isolated = isolated;
 		}
+		if (batch.integration)
+			batch.integration = batch.integration.filter(
+				(check) => check.state !== "queued" && check.state !== "running",
+			);
 		settleState(batch);
 	}
 	saveSubagentBatches(batches);
+}
+
+export function parallelBatchRefusal(workspaceId: string, size: number): string | undefined {
+	const workspace = getWorkspace(workspaceId);
+	if (isChatWorkspace(workspace))
+		return "Refused: parallel parts need a project, and this chat has none. Do not retry; do the work yourself or with Agent.";
+	const { fanOut, free, max } = batchRoom(workspace, PARALLEL_PARTS.max);
+	if (size > fanOut)
+		return `Refused: ${size} parts would run at once, but this workspace runs at most ${fanOut} subagents at a time. Do not retry with more; use at most ${fanOut} parts.`;
+	if (size > free)
+		return `Refused: ${size} parts need ${size} isolated worktrees, but this workspace has ${free} of ${max} free. Do not retry as is: ask the user to apply or discard isolated changes, or use fewer parts.`;
+	return undefined;
+}
+
+export function openParallelBatch(workspaceId: string, opened: IsolatedBatch): IsolatedBatchHandle {
+	const workspace = getWorkspace(workspaceId);
+	const batch: SubagentBatch = {
+		id: opened.id,
+		kind: "parallel",
+		workspaceId,
+		sessionId: opened.parentSessionId,
+		task: opened.goal,
+		agent: opened.parts[0]?.roleName ?? "worker",
+		state: "preparing",
+		blind: false,
+		checks: projectCheckCommands(workspace.projectId),
+		members: opened.parts.map((part) => ({
+			label: part.label,
+			title: part.title,
+			roleName: part.roleName,
+			owns: [...part.owns],
+			...(part.model ? { model: part.model } : {}),
+			status: "pending",
+			checks: [],
+		})),
+		order: opened.parts.map((part) => part.label),
+		contract: opened.contract,
+		toolCallId: opened.toolCallId,
+		createdAt: Date.now(),
+	};
+	saveSubagentBatches([...loadSubagentBatches(), batch]);
+	const launch = { stopped: false };
+	launches.set(batch.id, launch);
+	publish(batch);
+	return {
+		refused: (label, reason) => {
+			const was = find(batch.id)?.state;
+			const next = updateMember(batch.id, label, (member) => {
+				member.status = launch.stopped ? "aborted" : "refused";
+				member.error = reason;
+			});
+			publish(next);
+			if (next) noteParallelSettled(next, was);
+		},
+		stopped: () => launch.stopped,
+	};
+}
+
+export function noteParallelPreparing(batchId: string, label: string): void {
+	publish(
+		updateMember(batchId, label, (member) => {
+			if (member.status === "pending") member.status = "preparing";
+		}),
+	);
+}
+
+export function noteParallelBound(
+	batchId: string,
+	label: string,
+	childSessionId: string,
+	baseTree: string | undefined,
+): void {
+	publish(
+		updateMember(batchId, label, (member, owner) => {
+			member.childSessionId = childSessionId;
+			member.status = "running";
+			if (!owner.baseTree && baseTree) owner.baseTree = baseTree;
+		}),
+	);
+}
+
+function pendingParts(batch: SubagentBatch): SubagentBatchMember[] {
+	return orderedMembers(batch).filter((member) => {
+		if (member.applied) return false;
+		const record = worktreeRecordOf(member);
+		const summary = record ? subagentWorktreeSummary(record) : undefined;
+		return isUnappliedIsolated(summary) && (summary?.files ?? 0) > 0;
+	});
+}
+
+function orderedMembers(batch: SubagentBatch): SubagentBatchMember[] {
+	const order = batch.order ?? batch.members.map((member) => member.label);
+	return order.flatMap((label) => batch.members.filter((member) => member.label === label));
+}
+
+function noteParallelSettled(batch: SubagentBatch, was: SubagentBatch["state"] | undefined): void {
+	if (batch.state !== "preparing") launches.delete(batch.id);
+	if (was === "settled" || batch.state !== "settled") return;
+	if (getConfig().subagentIsolatedAgentApply !== true || pendingParts(batch).length === 0) return;
+	const details = { ...parallelDetails(batch, "agent"), applied: [] };
+	void postToChat(batch, parallelReadyText(batch), details);
+}
+
+function partLine(member: SubagentBatchMember): string {
+	const isolated = liveIsolated(member);
+	const size =
+		isolated?.files !== undefined && isolated.files > 0
+			? `${isolated.files} file${isolated.files === 1 ? "" : "s"}, +${isolated.added ?? 0} −${isolated.removed ?? 0}`
+			: "no changes";
+	const stray = member.outOfBounds?.length
+		? `; changed files it does not own: ${member.outOfBounds.slice(0, 10).join(", ")}`
+		: "";
+	return `- ${member.label} "${member.title ?? member.label}" (${member.roleName}, ${member.status}${member.childSessionId ? `, ${member.childSessionId}` : ""}): ${size}; owns ${(member.owns ?? []).join(", ")}${stray}`;
+}
+
+function reportsText(batch: SubagentBatch): string {
+	return orderedMembers(batch)
+		.map(
+			(member) =>
+				`### ${member.label} — ${member.title ?? member.label}\n\n${member.report ?? member.error ?? "(no report)"}`,
+		)
+		.join("\n\n");
+}
+
+function parallelReadyText(batch: SubagentBatch): string {
+	const text = `Every part of the parallel batch ${batch.id} has finished; nothing is in your workspace yet.
+
+Goal: ${batch.task}
+
+${orderedMembers(batch).map(partLine).join("\n")}
+
+Apply them in order with apply_subagent_changes and session_id "${batch.id}" (a part that changed files it does not own needs the user, and a conflict stops there), or leave it to the user. After they are applied you get the integration checks.
+
+Reports (read a full one with get_subagent_result):
+
+${reportsText(batch)}`;
+	return text.slice(0, RESULT_LIMIT);
+}
+
+function integrationLine(check: CheckRunResult): string {
+	if (check.state === "passed") return `- \`${check.command}\` passed`;
+	const tail = check.output ? `:\n\n\`\`\`\n${check.output.slice(-CHECK_TAIL)}\n\`\`\`` : "";
+	return `- \`${check.command}\` ${check.state}${tail}`;
+}
+
+function parallelResultText(batch: SubagentBatch, by: "user" | "agent"): string {
+	const applied = orderedMembers(batch).filter((member) => member.applied);
+	const skipped = orderedMembers(batch).filter(
+		(member) => !member.applied && (member.isolated?.files ?? 0) > 0,
+	);
+	const who = by === "agent" ? "You applied" : "The user applied";
+	const checks = batch.integration?.length
+		? `Integration checks in your workspace:\n${batch.integration.map(integrationLine).join("\n")}`
+		: "The project has no check commands, so no integration checks ran.";
+	const text = `${who} the parallel parts of this change to your workspace in order: ${applied.map((member) => `${member.label} "${member.title ?? member.label}"`).join(", ")}. The changes are uncommitted.${skipped.length > 0 ? ` Not applied (discarded): ${skipped.map((member) => member.label).join(", ")}.` : ""}
+
+Goal: ${batch.task}
+
+Contract:
+${batch.contract ?? ""}
+
+${orderedMembers(batch).map(partLine).join("\n")}
+
+${checks}
+
+Now integrate the parts: add an "Integrate parts" step to your TODO list, check that they fit together under the contract, write the glue no single part could (wiring, imports, registrations, shared types), fix what the checks report and run them again.
+
+Reports:
+
+${reportsText(batch)}`;
+	return text.slice(0, RESULT_LIMIT);
+}
+
+function parallelDetails(batch: SubagentBatch, by: "user" | "agent"): SubagentBatchResultDetails {
+	return {
+		batchId: batch.id,
+		kind: batch.kind,
+		task: batch.task,
+		applied: orderedMembers(batch)
+			.filter((member) => member.applied)
+			.map((member) => member.label),
+		appliedBy: by,
+		...(batch.integration
+			? {
+					integration: batch.integration.map((check) => ({
+						command: check.command,
+						state: check.state,
+					})),
+				}
+			: {}),
+		members: orderedMembers(batch).map((member) => {
+			const isolated = liveIsolated(member);
+			return {
+				label: member.label,
+				roleName: member.roleName,
+				...(member.model ? { model: member.model } : {}),
+				status: member.status,
+				...(isolated?.files !== undefined ? { files: isolated.files } : {}),
+				...(isolated?.added !== undefined ? { added: isolated.added } : {}),
+				...(isolated?.removed !== undefined ? { removed: isolated.removed } : {}),
+				checksPassed: 0,
+				checksRun: 0,
+				...(member.title ? { title: member.title } : {}),
+				...(member.childSessionId ? { childSessionId: member.childSessionId } : {}),
+				...(member.outOfBounds?.length ? { outOfBounds: member.outOfBounds.length } : {}),
+			};
+		}),
+	};
+}
+
+async function postToChat(
+	batch: SubagentBatch,
+	text: string,
+	details: SubagentBatchResultDetails,
+): Promise<void> {
+	const workspace = getWorkspace(batch.workspaceId);
+	await withSessionResources(batch.workspaceId, batch.sessionId, workspace.worktreePath, () =>
+		sendHostMessageToSession(batch.sessionId, SUBAGENT_BATCH_CUSTOM_TYPE, text, details),
+	).catch((error) => log.warn(`could not tell batch ${batch.id}'s chat about it`, error));
+}
+
+async function finishParallel(
+	batchId: string,
+	by: "user" | "agent",
+	cwd: string,
+): Promise<SubagentBatch | undefined> {
+	for (const member of find(batchId)?.members ?? []) {
+		const record = worktreeRecordOf(member);
+		if (member.applied || !record || !isUnappliedIsolated(subagentWorktreeSummary(record)))
+			continue;
+		await discardSubagentWorktree(record.id).catch((error) =>
+			log.warn(`could not discard batch ${batchId} part ${member.label}`, error),
+		);
+	}
+	const finished = update(batchId, (stored) => {
+		stored.state = "applied";
+		stored.integration = stored.checks.map((command) => ({ command, state: "queued" }));
+		for (const member of stored.members) {
+			dropUnfinishedRuns(member);
+			const live = liveIsolated(member);
+			if (live) member.isolated = live;
+			else if (member.isolated && !member.applied)
+				member.isolated = { ...member.isolated, state: "discarded" };
+		}
+	});
+	publish(finished);
+	if (!finished) return undefined;
+	void runIntegration(finished, by, cwd);
+	return finished;
+}
+
+async function runIntegration(
+	batch: SubagentBatch,
+	by: "user" | "agent",
+	cwd: string,
+): Promise<void> {
+	if (batch.checks.length > 0) {
+		const key = `${batch.id}:integration`;
+		const controller = new AbortController();
+		integrationRuns.set(key, controller);
+		await runChecks({
+			queueKey: batch.workspaceId,
+			cwd,
+			commands: batch.checks,
+			signal: controller.signal,
+			onUpdate: (results) => {
+				if (controller.signal.aborted) return;
+				publish(
+					update(batch.id, (stored) => {
+						stored.integration = results;
+					}),
+				);
+			},
+		}).catch((error) => log.warn(`integration checks of batch ${batch.id} failed`, error));
+		if (integrationRuns.get(key) !== controller) return;
+		integrationRuns.delete(key);
+	}
+	const done = find(batch.id);
+	if (done) await postToChat(done, parallelResultText(done, by), parallelDetails(done, by));
+}
+
+export interface ParallelApplyRequest {
+	labels: string[] | "all";
+	mode: "apply" | "markers";
+	confirmOutOfBounds: boolean;
+	by: "user" | "agent";
+}
+
+export interface ParallelApplied {
+	batch: SubagentBatch;
+	applied: string[];
+	stopped?: { label: string; reason: "conflict" | "out-of-bounds" };
+}
+
+export async function applyParallel(
+	workspaceId: string,
+	sessionId: string,
+	batchId: string,
+	request: ParallelApplyRequest,
+	cwd: string,
+): Promise<ParallelApplied> {
+	const batch = ownBatch(workspaceId, sessionId, batchId);
+	if (batch.kind !== "parallel") throw unavailable("Only a parallel batch applies parts in order.");
+	if (batch.state === "applied" || batch.state === "discarded")
+		throw unavailable("This batch is already decided.");
+	if (isLive(batch)) throw unavailable("Stop the batch or wait for its parts before applying.");
+	const wanted = request.labels === "all" ? undefined : new Set(request.labels);
+	const targets = pendingParts(batch).filter((member) => !wanted || wanted.has(member.label));
+	const applied: string[] = [];
+	let stopped: ParallelApplied["stopped"];
+	for (const member of targets) {
+		const record = worktreeRecordOf(member);
+		if (!record) continue;
+		if (member.outOfBounds?.length && !request.confirmOutOfBounds) {
+			stopped = { label: member.label, reason: "out-of-bounds" };
+			break;
+		}
+		const result = await applySubagentWorktree(record.id, request.mode, request.by);
+		const done = result.state === "applied";
+		publish(
+			updateMember(batchId, member.label, (stored) => {
+				stored.isolated = subagentWorktreeSummary(result);
+				if (done) stored.applied = true;
+			}),
+		);
+		if (!done) {
+			stopped = { label: member.label, reason: "conflict" };
+			break;
+		}
+		applied.push(member.label);
+	}
+	const current = find(batchId) ?? batch;
+	const finished =
+		!stopped &&
+		current.members.some((member) => member.applied) &&
+		pendingParts(current).length === 0
+			? await finishParallel(batchId, request.by, cwd)
+			: undefined;
+	return {
+		batch: projectBatch(finished ?? current),
+		applied,
+		...(stopped ? { stopped } : {}),
+	};
+}
+
+export function parallelBatchOf(
+	workspaceId: string,
+	sessionId: string,
+	id: string,
+): SubagentBatch | undefined {
+	const batch = find(id);
+	return batch?.kind === "parallel" &&
+		batch.workspaceId === workspaceId &&
+		batch.sessionId === sessionId
+		? batch
+		: undefined;
+}
+
+export function batchOfMember(childSessionId: string): SubagentBatch | undefined {
+	return memberOf(childSessionId)?.batch;
 }

@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import type {
 	Ack,
+	BreakdownEdit,
+	DelegateParallelArgs,
 	OpenBranchReview,
 	Project,
 	ReviewComment,
@@ -32,6 +34,7 @@ import {
 	admissionContextFor,
 	applyPiResourceTrust,
 	cancelMcpProbe,
+	checkParallelBreakdown,
 	clampThinkingForModel,
 	clearQueueSession,
 	compactSession,
@@ -411,6 +414,7 @@ import {
 } from "./settledLifecycle";
 import {
 	applyBatchWinner,
+	applyParallel,
 	type BestOfRequest,
 	blindTranscript,
 	discardBatch,
@@ -940,7 +944,7 @@ function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 	};
 }
 
-const BATCH_ID = /^b_[0-9a-f]{12}$/;
+const BATCH_ID = /^[bp]_[0-9a-f]{12}$/;
 
 function batchParams(params: unknown): { workspaceId: string; sessionId: string; batchId: string } {
 	if (!params || typeof params !== "object" || Array.isArray(params))
@@ -954,6 +958,40 @@ function batchParams(params: unknown): { workspaceId: string; sessionId: string;
 
 function nonEmptyString(value: unknown): value is string {
 	return typeof value === "string" && value.trim() !== "";
+}
+
+function stringList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function breakdownParams(params: unknown): {
+	workspaceId: string;
+	sessionId: string;
+	args: DelegateParallelArgs;
+	edits?: BreakdownEdit[];
+} {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid breakdown request");
+	const { args, edits, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	const validEdits =
+		edits === undefined ||
+		(Array.isArray(edits) &&
+			edits.every(
+				(edit: unknown) =>
+					!!edit &&
+					typeof edit === "object" &&
+					typeof (edit as BreakdownEdit).label === "string" &&
+					stringList((edit as BreakdownEdit).owns),
+			));
+	if (!args || typeof args !== "object" || Array.isArray(args) || !validEdits)
+		throw new Error("Invalid breakdown request");
+	return {
+		workspaceId,
+		sessionId,
+		args: args as DelegateParallelArgs,
+		...(edits !== undefined ? { edits: edits as BreakdownEdit[] } : {}),
+	};
 }
 
 function bestOfParams(params: unknown): { workspaceId: string; sessionId: string } & BestOfRequest {
@@ -2067,24 +2105,46 @@ const handlers: WsHandlers = {
 		const p = batchParams(params);
 		return revealBatch(p.workspaceId, p.sessionId, p.batchId);
 	},
-	"subagentBatch.apply": (params) => {
-		const { label, mode, ...ids } = (params ?? {}) as Record<string, unknown>;
-		if (!nonEmptyString(label) || (mode !== undefined && mode !== "apply" && mode !== "markers"))
+	"subagentBatch.apply": async (params) => {
+		const { label, labels, mode, confirmOutOfBounds, ...ids } = (params ?? {}) as Record<
+			string,
+			unknown
+		>;
+		const validLabels = labels === undefined || labels === "all" || stringList(labels);
+		if (
+			(label !== undefined && !nonEmptyString(label)) ||
+			!validLabels ||
+			(label === undefined) === (labels === undefined) ||
+			(mode !== undefined && mode !== "apply" && mode !== "markers") ||
+			(confirmOutOfBounds !== undefined && typeof confirmOutOfBounds !== "boolean")
+		)
 			throw new Error("Invalid batch request");
 		const p = batchParams(ids);
 		assertWorkspaceAcceptsInput(p.workspaceId);
-		return applyBatchWinner(
+		const cwd = resourceCwd(p.workspaceId);
+		if (labels === undefined && typeof label === "string" && p.batchId.startsWith("b_"))
+			return applyBatchWinner(p.workspaceId, p.sessionId, p.batchId, label, mode ?? "apply", cwd);
+		const applied = await applyParallel(
 			p.workspaceId,
 			p.sessionId,
 			p.batchId,
-			label,
-			mode ?? "apply",
-			resourceCwd(p.workspaceId),
+			{
+				labels: typeof label === "string" ? [label] : (labels as string[] | "all"),
+				mode: mode ?? "apply",
+				confirmOutOfBounds: confirmOutOfBounds === true,
+				by: "user",
+			},
+			cwd,
 		);
+		return applied.batch;
 	},
 	"subagentBatch.discard": (params) => {
 		const p = batchParams(params);
-		return discardBatch(p.workspaceId, p.sessionId, p.batchId);
+		return discardBatch(p.workspaceId, p.sessionId, p.batchId, resourceCwd(p.workspaceId));
+	},
+	"subagentBatch.checkBreakdown": (params) => {
+		const { workspaceId, sessionId, args, edits } = breakdownParams(params);
+		return checkParallelBreakdown(workspaceId, sessionId, args, edits, resourceCwd(workspaceId));
 	},
 	"subagentBatch.stop": (params) => {
 		const p = batchParams(params);
@@ -2432,6 +2492,7 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"subagentBatch.reviewNotes",
 	"subagentBatch.apply",
 	"subagentBatch.discard",
+	"subagentBatch.checkBreakdown",
 	"change.revert",
 	"change.undo",
 	"pr.preview",
@@ -2474,6 +2535,7 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"subagentBatch.reviewNotes",
 	"subagentBatch.apply",
 	"subagentBatch.stop",
+	"subagentBatch.checkBreakdown",
 	"session.setPeerNotify",
 	"terminal.reserve",
 	"terminal.attach",

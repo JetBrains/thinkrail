@@ -1,4 +1,6 @@
 export type {
+	IsolatedBatch,
+	IsolatedBatchHandle,
 	PeerHost,
 	PeerReport,
 	PeerStart,
@@ -6,6 +8,7 @@ export type {
 	PeerTask,
 	UserRunRequest,
 } from "pi-subagents";
+export { outOfBounds } from "pi-subagents";
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
 export { readCacheWarmingSetting, writeCacheWarmingMode } from "./cacheWarming";
@@ -203,7 +206,7 @@ export {
 	type TitleToolHost,
 } from "./titleTool";
 export * from "./toolResponses";
-export { startUserSubagent } from "./userSubagent";
+export { checkParallelBreakdown, startUserSubagent } from "./userSubagent";
 export * from "./webUiContext";
 export {
 	START_WORKSPACE_TOOL_NAME,

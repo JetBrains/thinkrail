@@ -8,6 +8,11 @@ export {
 	type BestOfStart,
 } from "./BestOfDialog";
 export {
+	IntegrationPane,
+	type IntegrationPaneProps,
+	type PartsApplyOptions,
+} from "./IntegrationPane";
+export {
 	type BatchAction,
 	SubagentBatchPane,
 	type SubagentBatchPaneProps,

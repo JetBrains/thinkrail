@@ -11,8 +11,10 @@ import type {
 	BackgroundCommandOutputResult,
 	BranchList,
 	BranchStatus,
+	BreakdownEdit,
 	ChangeReceipt,
 	CompletionDelivery,
+	DelegateParallelArgs,
 	DelegationRunStatus,
 	DetectedAccount,
 	DiffStats,
@@ -50,6 +52,7 @@ import type {
 	OpenBranchReview,
 	OpenPrResult,
 	PackageInstallResult,
+	ParallelBreakdown,
 	PeerLink,
 	PeerNotify,
 	PeerOutcome,
@@ -191,7 +194,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 159;
+export const PROTOCOL_VERSION = 160;
+export const SUBAGENT_PARALLEL_PROTOCOL_VERSION = 160;
 export const SUBAGENT_BATCH_PROTOCOL_VERSION = 159;
 export const SUBAGENT_ISOLATED_PROTOCOL_VERSION = 158;
 export const SUBAGENT_EDITOR_PROTOCOL_VERSION = 157;
@@ -673,6 +677,7 @@ export const WS_METHODS = {
 	subagentBatchApply: "subagentBatch.apply",
 	subagentBatchDiscard: "subagentBatch.discard",
 	subagentBatchStop: "subagentBatch.stop",
+	subagentBatchCheckBreakdown: "subagentBatch.checkBreakdown",
 	sessionSetPeerNotify: "session.setPeerNotify",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
@@ -945,9 +950,9 @@ export function isSubagentBatchMessage(message: unknown): message is SubagentBat
 	const details = m.details as Partial<SubagentBatchResultDetails> | undefined;
 	return (
 		typeof details?.batchId === "string" &&
-		details.kind === "best-of" &&
+		((details.kind === "best-of" && typeof details.winner === "string") ||
+			(details.kind === "parallel" && Array.isArray(details.applied))) &&
 		typeof details.task === "string" &&
-		typeof details.winner === "string" &&
 		Array.isArray(details.members) &&
 		details.members.every(
 			(member) =>
@@ -1076,6 +1081,7 @@ export function opensChatRound(message: unknown): boolean {
 	if (isBackgroundCommandCompletionMessage(message) || isSubagentCompletionMessage(message))
 		return completionDelivery(message.details) !== "run";
 	if (isPlanDecisionMessage(message)) return message.details.decision === "here";
+	if (isSubagentBatchMessage(message)) return message.details.kind === "parallel";
 	return (
 		isTodoReviewFixMessage(message) ||
 		isContinueInWorkspaceRequestMessage(message) ||
@@ -1838,16 +1844,34 @@ export interface WsMethodMap {
 	/**
 	 * v159: apply one member's changes (revealing the batch), then discard the rest; a conflict writes
 	 * nothing and discards nothing (the member's `isolated.state` is `conflict`), `markers` writes it anyway.
+	 * v160 parallel: `labels` (or `"all"`) applies those parts in order onto the workspace, stopping at the
+	 * first conflict; a part with out-of-bounds files needs `confirmOutOfBounds`. Once nothing is left to
+	 * apply, the integration checks run and the chat is woken to integrate the parts.
 	 */
 	"subagentBatch.apply": {
 		params: {
 			workspaceId: string;
 			sessionId: string;
 			batchId: string;
-			label: string;
+			label?: string;
+			labels?: string[] | "all";
 			mode?: "apply" | "markers";
+			confirmOutOfBounds?: boolean;
 		};
 		result: SubagentBatch;
+	};
+	/**
+	 * v160: evaluate a `delegate_parallel` breakdown as the tool would before approval — each part's agent,
+	 * model, turns and owned files, the overlaps and the budget — with the user's `edits` applied.
+	 */
+	"subagentBatch.checkBreakdown": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			args: DelegateParallelArgs;
+			edits?: BreakdownEdit[];
+		};
+		result: ParallelBreakdown;
 	};
 	"subagentBatch.discard": {
 		params: { workspaceId: string; sessionId: string; batchId: string };

@@ -375,7 +375,17 @@ with **Open compare**. The compact card (user-run card) shows the state without 
   "Candidate B of a best-of batch" and Open compare instead of `IsolatedChanges` (`useIsolatedChanges`
   offers no controls for a batch member, so nothing applies one candidate outside the batch). The chat's
   `subagent-batch` message is a **`batchResult`** turn — an aside like `userAgentRun`, never a round
-  opener — rendered by `batch`'s `BatchResultTurn` with Open compare (`ChatActions.openBatch`).
+  opener — rendered by `batch`'s `BatchResultTurn` with Open compare (`ChatActions.openBatch(batchId, name)`,
+  the caller naming the tab).
+- **Parallel parts** (design B4, v160; presentation in [[submodule-web-chat-tools-subagent]] Breakdown card
+  and [[submodule-web-chat-batch]] Integration tab). `ChatTranscript`'s actions add `checkBreakdown`
+  (`subagentBatch.checkBreakdown` for the card's evaluation) and `openParallelBatch(toolCallId)` (lists the
+  chat's batches, opens the one with that `toolCallId` as "Parallel · N parts"). A `parallel` batch tab
+  renders `IntegrationPane` over the same `useSubagentBatch`, whose `applyParts(labels | "all", { mode,
+  confirmOutOfBounds })` sends the ordered apply; a part's Review changes uses the plain `isolated` scope (no
+  `candidate`), its transcript tab reads "Part A", and its own resource tab says "Part A of a parallel batch"
+  with Open integration. A parallel `subagent-batch` message wakes the chat, so its `batchResult` turn opens
+  a round (`isAsideTurn` is false for it).
 - **Review loop strip** (`ReviewLoopStrip.tsx`, design B2) — any run whose details carry `reviewLoop`
   ([[module-contracts]] Review loops) shows one under its card: in the `Agent` card's body (its collapsed
   summary adds "review round 1 of 3") and under the background result row. One line: "Round 1 of 3 · 5
@@ -2665,7 +2675,7 @@ integration hook and passed into its read-only view; the module never loads xter
 **Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
 (`{ sessionId, resource: command | subagent | mcp | batch, resourceId }`, [[submodule-web-shell-layout]];
 a `batch` tab is a best-of batch's Compare tab, `batch`'s `SubagentBatchPane` over `useSubagentBatch`, *Best
-of N*):
+of N*, or a parallel batch's Integration tab, `IntegrationPane`, *Parallel parts*):
 `resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
 focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
 `CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;

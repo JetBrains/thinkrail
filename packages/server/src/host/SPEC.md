@@ -133,8 +133,11 @@ only (start, checks, notes, apply, discard), refuse input while the workspace is
 apply), and are `CHAT_RESOURCE_DOORS` for the ones that start or change runs. Every change is pushed whole,
 blind-projected, as `subagentBatch.changed` to v159 sockets of the workspace, and republishes the chat's
 `session.resourcesChanged`; boot installs agent's `setSubagentBatchViews` and sweeps batches after the
-isolated sweep; `session.delete` and the workspace archive drop their batches. The design, limits, blind
-rules and decisions: [[submodule-server-host-subagent-batches]].
+isolated sweep; `session.delete` and the workspace archive drop their batches. Parallel batches (design B4,
+v160, `p_<12 hex>`) are opened by the chat's approved `delegate_parallel` through `subagentIsolation`'s
+`openBatch` / `batchRefusal`; `subagentBatch.apply` applies their parts in order (`labels`), and
+`subagentBatch.checkBreakdown` (repository-only, a chat resource door) evaluates a breakdown for its card. The
+design, limits, blind rules and decisions: [[submodule-server-host-subagent-batches]].
 
 ## Review loops
 

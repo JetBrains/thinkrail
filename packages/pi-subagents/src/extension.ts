@@ -27,6 +27,7 @@ import { type AgentDefinition, discoverAgentDefinitions, MAX_MINUTES_LIMIT } fro
 import {
 	APPLY_CHANGES_TOOL,
 	createIsolationGuard,
+	type IsolatedBatchHandle,
 	type IsolatedWorkspace,
 	type IsolationProvider,
 } from "./isolation";
@@ -40,6 +41,26 @@ import {
 } from "./ledger";
 import { toSpawnMapping } from "./mapping";
 import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } from "./modelTiers";
+import {
+	type BreakdownApprover,
+	type BreakdownEdit,
+	type BreakdownOutcome,
+	type BreakdownPart,
+	type BreakdownResponse,
+	breakdownText,
+	DELEGATE_PARALLEL_TOOL,
+	editedParts,
+	findOverlaps,
+	listBaseFiles,
+	ownedCount,
+	PARALLEL_DESCRIPTION,
+	PARALLEL_LABELS,
+	PARALLEL_PARAMETERS,
+	type ParallelBreakdown,
+	parallelAvailable,
+	partTask,
+	readParallelInput,
+} from "./parallel";
 import {
 	PEER_NOTIFY_POLICIES,
 	PEER_REPORT_MESSAGE,
@@ -188,6 +209,48 @@ export class SubagentStartError extends Error {
 
 const NOT_READY = "This chat cannot start a subagent right now; try again once it has loaded.";
 
+const PARALLEL_BATCH_KIND = "parallel";
+
+const CREATED_BY = {
+	tool: "tool:Agent",
+	user: USER_RUN_CREATED_BY,
+	part: `tool:${DELEGATE_PARALLEL_TOOL}`,
+} as const;
+
+const BREAKDOWN_PENDING_TEXT =
+	"The breakdown is shown to the user. This turn ends here; their decision (or their own reply) arrives as the next user message. Do not start any part until it arrives.";
+
+function rejectedText(reason: string | undefined): string {
+	const why = reason?.trim();
+	return `The user rejected the breakdown${why ? `: ${why}` : "."} Nothing was started. Do not propose the same parts again; ${why ? "address what they said" : "ask the user how to proceed, or do the work another way"}.`;
+}
+
+function overlapPairs(breakdown: ParallelBreakdown): string {
+	return breakdown.overlaps
+		.map((overlap) => `${overlap.labels.join(" and ")} (${overlap.files.join(", ")})`)
+		.join("; ");
+}
+
+function overlapText(breakdown: ParallelBreakdown): string {
+	return `Nothing was started: parts still own the same files — ${overlapPairs(breakdown)}. Call ${DELEGATE_PARALLEL_TOOL} again so that no file belongs to two parts.`;
+}
+
+function startedText(
+	breakdown: ParallelBreakdown,
+	batchId: string,
+	held: boolean,
+	agentApplies: boolean,
+	raisedTo: number | undefined,
+): string {
+	const parts = breakdown.parts.map((part) => `${part.label} "${part.title}"`).join(", ");
+	const raised =
+		raisedTo !== undefined ? ` The request's subagent turn budget is now ${raisedTo}.` : "";
+	const reports = held
+		? `Their reports do not arrive one by one: once every part has finished, the user applies them in order${agentApplies ? ` (or you do, with ${APPLY_CHANGES_TOOL} and session_id "${batchId}")` : ""}, and you then get one message with each part's report and the integration checks, to integrate the parts.`
+		: "Each part's report is delivered to you when it finishes; its changes stay in its own worktree until they are applied.";
+	return `The user approved ${breakdown.parts.length} parts as batch ${batchId}: ${parts}. They start one at a time, each in its own worktree.${raised} ${reports} Answer their questions when they ask; otherwise end your turn to wait.`;
+}
+
 const MAX_RESULT_CHARS = 50_000;
 
 export interface SubagentsExtensionOptions {
@@ -213,6 +276,8 @@ export interface SubagentsExtensionOptions {
 	peer?: PeerNode;
 	/** The embedder's isolated workspaces; absent = `access: "isolated"` is refused. */
 	isolation?: IsolationProvider;
+	/** The embedder's breakdown card for `delegate_parallel`; absent = the session's `ctx.ui.confirm`. */
+	approveBreakdown?: BreakdownApprover;
 }
 
 export interface SubagentNode {
@@ -227,6 +292,8 @@ export interface Subagents {
 	extension: ExtensionFactory;
 	flushCompletions(options?: { atTurnEnd?: boolean }): void;
 	startForUser(request: UserRunRequest): Promise<{ childSessionId: string }>;
+	/** Evaluates a `delegate_parallel` breakdown (with the user's edits) as the tool would before approval. */
+	checkBreakdown(input: unknown, edits?: readonly BreakdownEdit[]): Promise<ParallelBreakdown>;
 	dispose(): void;
 }
 
@@ -485,7 +552,14 @@ type SpawnOrigin =
 			signal: AbortSignal | undefined;
 			onUpdate: RunUpdate | undefined;
 	  }
-	| { kind: "user"; leaf: string | null; batch?: UserRunBatch | undefined };
+	| { kind: "user"; leaf: string | null; batch?: UserRunBatch | undefined }
+	| {
+			kind: "part";
+			toolCallId: string;
+			batch: { id: string; label: string };
+			owns: readonly string[];
+			delivered: boolean;
+	  };
 
 interface SpawnInput {
 	ctx: ExtensionContext;
@@ -564,7 +638,10 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let detachHolder: (() => void) | undefined;
 	let dialogCtx: ExtensionContext | undefined;
 	let userLauncher:
-		| { launch(request: UserRunRequest): Promise<{ childSessionId: string }> }
+		| {
+				launch(request: UserRunRequest): Promise<{ childSessionId: string }>;
+				check(input: unknown, edits?: readonly BreakdownEdit[]): Promise<ParallelBreakdown>;
+		  }
 		| undefined;
 	const batchLedgers = new Map<string, { id: string; live: number }>();
 
@@ -885,6 +962,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			erroredRunDetails.clear();
 			registerAgentTool(ctx);
 			syncApplyTool();
+			syncParallelTool();
 			const runContinues =
 				event.message.role === "assistant" && event.message.stopReason === "toolUse";
 			turnEnd = eligibleTurn(event, ctx) ? { runContinues } : undefined;
@@ -1452,6 +1530,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				depth: baseDepth + 1,
 				...(ledgerId !== undefined ? { ledgerId } : {}),
 				...(checks !== undefined ? { checks } : {}),
+				...(origin.kind === "part" ? { owns: Object.freeze([...origin.owns]) } : {}),
 			});
 			let { mapping, note } = mapDefinition(ctx, definition, profile, input.model, checks);
 			const review = claimReview(service, definition, ledgerId ?? randomUUID());
@@ -1486,6 +1565,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 								: origin.batch
 									? { baseKey: origin.batch.id }
 									: {}),
+							...(origin.kind === "part" ? { batch: origin.batch } : {}),
 						})
 					: undefined;
 				if (workspace)
@@ -1504,9 +1584,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 								sessionId: parentSessionId,
 								sessionManager: ctx.sessionManager,
 								cut:
-									origin.kind === "tool"
-										? { kind: "before-tool-call", toolCallId: origin.toolCallId }
-										: { kind: "at-entry", entryId: origin.leaf },
+									origin.kind === "user"
+										? { kind: "at-entry", entryId: origin.leaf }
+										: { kind: "before-tool-call", toolCallId: origin.toolCallId },
 							})
 						: undefined;
 				child = await service.createChild({
@@ -1514,7 +1594,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 					visibility: "hidden",
 					...(history ? { origin: { kind: "fork-captured", history } } : {}),
 					info: {
-						createdBy: origin.kind === "tool" ? "tool:Agent" : USER_RUN_CREATED_BY,
+						createdBy: CREATED_BY[origin.kind],
 						roleName: definition.name,
 						roleSource: definition.source,
 						...(input.background ? { detached: true } : {}),
@@ -1527,7 +1607,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 										label: origin.batch.label,
 									},
 								}
-							: {}),
+							: origin.kind === "part"
+								? { batch: { ...origin.batch, kind: PARALLEL_BATCH_KIND } }
+								: {}),
 					},
 					...(workspace ? { workspace: { cwd: workspace.cwd } } : {}),
 					session: mapping.session,
@@ -1568,7 +1650,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				origin.kind === "tool" ? origin.onUpdate : undefined,
 				origin.kind === "user" ? "user" : undefined,
 				review,
-				origin.kind !== "user" || origin.batch === undefined,
+				origin.kind === "part"
+					? origin.delivered
+					: origin.kind !== "user" || origin.batch === undefined,
 			);
 			return { child, launched, note };
 		}
@@ -1683,7 +1767,303 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			}
 		}
 
-		const launcher = { launch: (request: UserRunRequest) => launchForUser(request, liveCtx) };
+		interface PartPlan {
+			part: BreakdownPart;
+			definition: AgentDefinition;
+			model: string | undefined;
+		}
+
+		function breakdownBudget(parts: readonly BreakdownPart[]): ParallelBreakdown["budget"] {
+			const turns = parts.reduce((sum, part) => sum + (part.turns ?? 0), 0);
+			const book = ledger && !ledgerStale ? ledger.book : undefined;
+			const state = book && ledger ? book.state(ledger.id) : undefined;
+			if (state)
+				return {
+					turns,
+					used: state.turns,
+					...(state.turnLimit !== undefined ? { limit: state.turnLimit } : {}),
+					...(state.turnsMax !== undefined ? { max: state.turnsMax } : {}),
+				};
+			const tree = ceilingNow().tree ?? {};
+			return {
+				turns,
+				used: 0,
+				...(tree.turns !== undefined ? { limit: tree.turns } : {}),
+				...(tree.turns !== undefined && tree.turnsMax !== undefined
+					? { max: Math.max(tree.turns, tree.turnsMax) }
+					: {}),
+			};
+		}
+
+		async function planBreakdown(
+			ctx: ExtensionContext,
+			value: unknown,
+			edits?: readonly BreakdownEdit[],
+		): Promise<{ breakdown: ParallelBreakdown; plans: PartPlan[] }> {
+			if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
+			const allowance = allowanceNow();
+			const provider = options.isolation;
+			if (!provider) throw new Error(isolationUnavailable(allowance));
+			const input = readParallelInput(value);
+			if (typeof input === "string")
+				throw new Error(
+					`Refused: ${input}. Fix the breakdown and call ${DELEGATE_PARALLEL_TOOL} again.`,
+				);
+			const definitions = discoverFor(ctx);
+			const proposed: PartPlan[] = input.parts.map((part, index) => {
+				const name = part.subagent_type ?? "worker";
+				if (!isAgentEnabled(name)) throw new Error(agentDisabled(name));
+				const outside = spawnRefusal(name, allowance);
+				if (outside) throw new Error(outside);
+				const definition = definitions.find((d) => d.name === name);
+				if (!definition) throw new Error(`Unknown subagent type "${name}".`);
+				if (definition.modelInvocable === false) throw new Error(userOnlyRefusal(name));
+				if (!writes(definitionProfile(definition, baseDepth).access))
+					throw new Error(
+						`Refused: "${name}" does not change files; a part needs an agent that edits, such as "worker". Do not retry with it.`,
+					);
+				const resolved = resolveProfile(
+					definitionProfile(definition, baseDepth),
+					{ relation: "worker", access: "isolated" },
+					allowance,
+					{
+						name,
+						...(definition.relations !== undefined ? { relations: definition.relations } : {}),
+					},
+				);
+				if ("refusal" in resolved) throw new Error(resolved.refusal);
+				const { mapping } = mapDefinition(
+					ctx,
+					definition,
+					{ ...resolved.effective, depth: baseDepth + 1 },
+					part.model,
+					undefined,
+				);
+				const model = mapping.session.model;
+				const label = PARALLEL_LABELS[index] ?? String(index + 1);
+				return {
+					definition,
+					model: part.model,
+					part: {
+						label,
+						title: part.title,
+						agent: name,
+						task: part.task,
+						...(model ? { model: `${model.provider}/${model.id}` } : {}),
+						owns: part.owns,
+						files: 0,
+						...(mapping.maxTurns !== undefined ? { turns: mapping.maxTurns } : {}),
+					},
+				};
+			});
+			const kept = editedParts(
+				proposed.map((plan) => ({ ...plan, label: plan.part.label, owns: plan.part.owns })),
+				edits,
+			);
+			if (typeof kept === "string") throw new Error(`Refused: ${kept}.`);
+			const limit = provider.batchRefusal?.({
+				parentSessionId: ctx.sessionManager.getSessionId(),
+				size: kept.length,
+			});
+			if (limit) throw new Error(limit);
+			const files = await listBaseFiles(ctx.cwd);
+			const plans = kept.map(({ owns, label: _label, ...plan }) => ({
+				...plan,
+				part: { ...plan.part, owns, files: ownedCount(owns, files) },
+			}));
+			const parts = plans.map((plan) => plan.part);
+			return {
+				plans,
+				breakdown: {
+					goal: input.goal,
+					contract: input.contract,
+					parts,
+					overlaps: findOverlaps(parts, files),
+					budget: breakdownBudget(parts),
+				},
+			};
+		}
+
+		async function approveBreakdown(
+			ctx: ExtensionContext,
+			toolCallId: string,
+			breakdown: ParallelBreakdown,
+			signal: AbortSignal | undefined,
+		): Promise<BreakdownOutcome> {
+			if (options.approveBreakdown)
+				return options.approveBreakdown(ctx, toolCallId, breakdown, signal);
+			if (breakdown.overlaps.length > 0)
+				throw new Error(
+					`Refused: parts own the same files — ${overlapPairs(breakdown)}. Call ${DELEGATE_PARALLEL_TOOL} again so that no file belongs to two parts.`,
+				);
+			if (!ctx.hasUI)
+				throw new Error(
+					`Refused: nobody can approve a breakdown in this session (it has no UI). Do not retry; use Agent or do the work yourself.`,
+				);
+			const approved = await ctx.ui.confirm(
+				`Run ${breakdown.parts.length} parts in parallel?`,
+				breakdownText(breakdown),
+				signal ? { signal } : undefined,
+			);
+			return { kind: "response", response: { decision: approved ? "approve" : "reject" } };
+		}
+
+		async function launchParts(
+			ctx: ExtensionContext,
+			plans: readonly PartPlan[],
+			breakdown: ParallelBreakdown,
+			batch: { id: string; toolCallId: string; ledgerId: string | undefined },
+			handle: IsolatedBatchHandle | undefined,
+		): Promise<void> {
+			for (const { part, definition, model } of plans) {
+				if (closed) return;
+				if (handle?.stopped()) {
+					handle.refused(part.label, "The batch was stopped before this part started.");
+					continue;
+				}
+				try {
+					await spawnNode({
+						ctx: liveCtx ?? ctx,
+						definition,
+						task: partTask(breakdown, part, breakdown.parts),
+						request: { relation: "worker", access: "isolated" },
+						model,
+						ledgerId: batch.ledgerId,
+						allowance: allowanceNow(),
+						background: true,
+						origin: {
+							kind: "part",
+							toolCallId: batch.toolCallId,
+							batch: { id: batch.id, label: part.label },
+							owns: part.owns,
+							delivered: handle === undefined,
+						},
+					});
+				} catch (error) {
+					handle?.refused(part.label, error instanceof Error ? error.message : String(error));
+				}
+			}
+		}
+
+		const offersParallel = !node && !peer && options.isolation !== undefined;
+
+		function syncParallelTool(): void {
+			if (!offersParallel) return;
+			const on = isEnabled() && parallelAvailable(ceilingNow());
+			const active = pi.getActiveTools();
+			const has = active.includes(DELEGATE_PARALLEL_TOOL);
+			if (on && !has) pi.setActiveTools([...active, DELEGATE_PARALLEL_TOOL]);
+			else if (!on && has)
+				pi.setActiveTools(active.filter((name) => name !== DELEGATE_PARALLEL_TOOL));
+		}
+
+		function registerParallelTool(): void {
+			if (!offersParallel) return;
+			pi.registerTool({
+				name: DELEGATE_PARALLEL_TOOL,
+				label: "Delegate in parallel",
+				description: PARALLEL_DESCRIPTION,
+				parameters: PARALLEL_PARAMETERS,
+				async execute(toolCallId, params, signal, _onUpdate, ctx) {
+					const service = serviceFor(ctx);
+					const ledgerId = ledgerFor(service);
+					const { breakdown } = await planBreakdown(ctx, params);
+					const outcome = await approveBreakdown(ctx, toolCallId, breakdown, signal);
+					if (outcome.kind === "deferred")
+						return {
+							content: [{ type: "text", text: BREAKDOWN_PENDING_TEXT }],
+							details: { kind: "ack" },
+							terminate: true,
+						};
+					if (outcome.kind === "abandoned")
+						return {
+							content: [
+								{
+									type: "text",
+									text: "Nothing was started: the chat closed before the user decided.",
+								},
+							],
+							details: { decision: "reject" } satisfies BreakdownResponse,
+							terminate: true,
+						};
+					const response = outcome.response;
+					const answer = (text: string) => ({
+						content: [{ type: "text" as const, text }],
+						details: response,
+					});
+					if (response.decision === "reject") return answer(rejectedText(response.reason));
+					let approved: Awaited<ReturnType<typeof planBreakdown>>;
+					try {
+						approved = await planBreakdown(ctx, params, response.parts);
+					} catch (error) {
+						return answer(
+							`The user approved the breakdown, but it cannot start: ${error instanceof Error ? error.message : String(error)}`,
+						);
+					}
+					if (approved.breakdown.overlaps.length > 0)
+						return answer(overlapText(approved.breakdown));
+					if (response.raiseTo !== undefined)
+						try {
+							raiseBudget(service, ledgerId, response.raiseTo);
+						} catch (error) {
+							return answer(error instanceof Error ? error.message : String(error));
+						}
+					const batchId = `p_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+					const provider = options.isolation;
+					const handle = provider?.openBatch?.({
+						id: batchId,
+						parentSessionId: ctx.sessionManager.getSessionId(),
+						toolCallId,
+						goal: approved.breakdown.goal,
+						contract: approved.breakdown.contract,
+						parts: approved.plans.map(({ part }) => ({
+							label: part.label,
+							title: part.title,
+							roleName: part.agent,
+							owns: part.owns,
+							...(part.model ? { model: part.model } : {}),
+						})),
+					});
+					void launchParts(
+						ctx,
+						approved.plans,
+						approved.breakdown,
+						{ id: batchId, toolCallId, ledgerId },
+						handle,
+					);
+					return answer(
+						startedText(
+							approved.breakdown,
+							batchId,
+							handle !== undefined,
+							provider?.agentMayApply?.() === true,
+							response.raiseTo,
+						),
+					);
+				},
+			});
+		}
+
+		async function checkBreakdownFor(
+			input: unknown,
+			edits?: readonly BreakdownEdit[],
+		): Promise<ParallelBreakdown> {
+			const ctx = liveCtx;
+			if (!ctx || !offersParallel) throw new SubagentStartError("not-ready", NOT_READY);
+			try {
+				return (await planBreakdown(ctx, input, edits)).breakdown;
+			} catch (error) {
+				throw new SubagentStartError(
+					"refused",
+					error instanceof Error ? error.message : String(error),
+				);
+			}
+		}
+
+		const launcher = {
+			launch: (request: UserRunRequest) => launchForUser(request, liveCtx),
+			check: checkBreakdownFor,
+		};
 
 		if (!node)
 			pi.registerCommand("agent", {
@@ -2044,10 +2424,11 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 				name: APPLY_CHANGES_TOOL,
 				label: "Apply subagent changes",
 				description:
-					'Apply the changes one of your isolated subagents (access "isolated") made in its own worktree to your workspace. Only changes that merge cleanly are applied; when they conflict with your workspace, nothing is written and the user resolves the conflict: tell the user instead of retrying.',
+					'Apply the changes one of your isolated subagents (access "isolated") made in its own worktree to your workspace, or every part of a finished delegate_parallel batch in order. Only changes that merge cleanly are applied; when they conflict with your workspace, nothing is written and the user resolves the conflict: tell the user instead of retrying.',
 				parameters: Type.Object({
 					session_id: Type.String({
-						description: "The session id of your isolated subagent whose run has finished",
+						description:
+							"The session id of your isolated subagent whose run has finished, or the id of a delegate_parallel batch",
 					}),
 				}),
 				async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -2090,6 +2471,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 			registerAgentTool(sessionCtx);
 			registerQuestionTools();
 			registerApplyTool();
+			registerParallelTool();
 			pi.registerTool({
 				name: "get_subagent_result",
 				label: "Get subagent result",
@@ -2176,6 +2558,7 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 				);
 			}
 			syncApplyTool();
+			syncParallelTool();
 			flushCompletions();
 		});
 
@@ -2282,5 +2665,14 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 		return bound.launch(request);
 	}
 
-	return { extension, flushCompletions, startForUser, dispose };
+	async function checkBreakdown(
+		input: unknown,
+		edits?: readonly BreakdownEdit[],
+	): Promise<ParallelBreakdown> {
+		const bound = userLauncher;
+		if (closed || !bound) throw new SubagentStartError("not-ready", NOT_READY);
+		return bound.check(input, edits);
+	}
+
+	return { extension, flushCompletions, startForUser, checkBreakdown, dispose };
 }

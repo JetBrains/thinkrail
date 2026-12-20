@@ -39,6 +39,7 @@ import {
 } from "pi-delegation";
 import {
 	type AgentApplyRequest,
+	type BreakdownApprover,
 	type Ceiling,
 	createCloneRepoTool,
 	createIsolationGuard,
@@ -47,6 +48,8 @@ import {
 	createSubagents,
 	type FindingsContract,
 	type FindingsReport,
+	type IsolatedBatch,
+	type IsolatedBatchHandle,
 	type IsolatedWorkspace,
 	type IsolationProvider,
 	type IsolationRequest,
@@ -180,6 +183,13 @@ export interface SubagentIsolation {
 	): Promise<IsolatedWorkspace>;
 	agentMayApply(workspaceId: string): boolean;
 	applyForAgent(workspaceId: string, request: AgentApplyRequest): Promise<string>;
+	/** Why a parallel batch of `size` parts cannot start in this chat now; undefined = it can. */
+	batchRefusal(
+		workspaceId: string,
+		request: { rootSessionId: string; size: number },
+	): string | undefined;
+	/** Records an approved `delegate_parallel` batch of a top-level chat. */
+	openBatch(workspaceId: string, batch: IsolatedBatch): IsolatedBatchHandle;
 	/** The isolated state of a chat's subagents, by child session id. */
 	summaries(
 		workspaceId: string,
@@ -222,6 +232,9 @@ function isolationProvider(workspaceId: string): IsolationProvider | undefined {
 		},
 		agentMayApply: () => impl.agentMayApply(workspaceId),
 		applyForAgent: (request) => impl.applyForAgent(workspaceId, request),
+		batchRefusal: ({ parentSessionId, size }) =>
+			impl.batchRefusal(workspaceId, { rootSessionId: parentSessionId, size }),
+		openBatch: (batch) => impl.openBatch(workspaceId, batch),
 	};
 }
 
@@ -516,6 +529,7 @@ export function subagentsFor(
 	isEnabled: () => boolean,
 	canDeliverCompletion: () => boolean,
 	isAgentEnabled: (name: string) => boolean,
+	approveBreakdown: BreakdownApprover,
 	peer?: PeerNode,
 ): Subagents {
 	return createSubagents({
@@ -524,6 +538,7 @@ export function subagentsFor(
 		isEnabled,
 		canDeliverCompletion,
 		isAgentEnabled,
+		approveBreakdown,
 		...(peerHost ? { peerHost } : {}),
 		...(peer ? { peer } : {}),
 	});

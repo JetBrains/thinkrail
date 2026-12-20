@@ -330,6 +330,18 @@ Discard and changes nothing, and Apply on the other lands it (Applied B, no more
 the project and runs `/best-of` with two candidates on a one-line edit: both finish blind with the check
 passed and the workspace untouched; Apply on the leader writes its change, discards the other worktree,
 reveals the models and records the batch result in the chat.
+`parallel-writes.spec.ts` (no agent) seeds chats whose `delegate_parallel` call is pending (the restart
+marker, so the host awaits it) or approved, and answers `subagentBatch.checkBreakdown`, `.list`, `.get`,
+`.apply` and `session.respondToTool` at the wire seam: the pending card shows the contract, four parts, two
+overlaps, the over-budget projection and a disabled Approve; Edit removes the overlapping part, the host is
+asked again with the edits and Approve and raise budget sends them with `raiseTo`. The approved card opens the
+Integration tab: rows in apply order with a stray part flagged; Apply all asks to confirm the stray, stops
+at the conflicting part with the conflict dialog, Resolve… applies it with markers and Apply the rest lands
+the last part and shows the integration checks. Its PNGs under `e2e/screenshots/parallel-writes/` are review
+evidence. `parallel-writes.live.spec.ts` (`@agent`) commits two one-line files and a `grep` check, has the
+chat propose two parts that own one file each, approves the card, waits for both parts in their worktrees
+(the workspace untouched), applies all from the Integration tab, and sees both changes land, the check pass,
+the parallel result row and the chat's reply to it.
 `review-loop.spec.ts` (no agent) seeds a chat whose transcript holds a reviewer's `Agent` result (round 1)
 and a background result (round 2) with `reviewLoop` details, writes the workspace's review with their loop
 findings (fixed, dismissed with a reason, escalated with a question, open) into the lane's data dir, and

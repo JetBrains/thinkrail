@@ -2,7 +2,7 @@
 id: submodule-server-host-subagent-batches
 type: submodule-design
 status: active
-title: subagent batches — best-of-N in isolated worktrees, compared blind
+title: subagent batches — best-of-N compared blind, and parallel parts applied in order
 parent: submodule-server-host
 depends-on: [submodule-server-host, module-contracts, module-pi-subagents, submodule-server-workspaces]
 references: [submodule-server-agent, submodule-server-git, submodule-server-projects, submodule-web-chat-batch]
@@ -12,11 +12,12 @@ tags: [host, subagents]
 ## Responsibility
 
 Run one task as several candidates side by side and let the user apply the best (design B3, user-settled
-2026-12-18; every candidate uses the chat's model unless the user picks another). The host owns the batch:
-its record, its candidates' launches, their checks and notes, the blind projection, and Apply winner.
-Files: `subagentBatches.ts` (the batch) and `checkRuns.ts` (project checks in a worktree). The record is
-`SubagentBatch` ([[module-contracts]] Subagent batches), shaped so the parallel batch of design B4 extends
-it (`kind: "parallel"`, `order`, per-member ownership and out-of-bounds files).
+2026-12-18; every candidate uses the chat's model unless the user picks another), and run one change as
+parts that each own their files, applied in order and integrated by the chat (design B4, Parallel below).
+The host owns the batch: its record, its candidates' launches, their checks and notes, the blind
+projection, Apply winner, and a parallel batch's ordered apply, integration checks and result. Files:
+`subagentBatches.ts` (the batch) and `checkRuns.ts` (project checks in a worktree). The record is
+`SubagentBatch` ([[module-contracts]] Subagent batches, Parallel batches).
 
 ## Start
 
@@ -72,13 +73,58 @@ chat-applies setting. `subagentBatch.discard` (settled only) discards every unap
 `subagentBatch.stop` stops launching and stops every running member (they settle `aborted`, still
 applicable). Deleting the chat or archiving its workspace drops its batches with the worktrees.
 
+## Parallel
+
+The chat's model proposes a breakdown with `delegate_parallel` and the user approves it on its card
+([[module-pi-subagents]] Parallel parts, [[submodule-web-chat-batch]]); the parts are the chat's own depth-1
+children, so pi-subagents starts them (one at a time) and the host only records and applies.
+
+- **Open.** `parallelBatchRefusal` answers the evaluation: a chat without a project, more parts than the
+  workspace runs at once (its subagent concurrency, at most 4) or than its free isolated worktrees (as for
+  best-of) — refused as the tool's text. `openParallelBatch` saves a `parallel` batch as `preparing` (the
+  goal as `task`, the `contract`, the `toolCallId`, `order` = the approved labels, each part's `title`,
+  `owns` and model, `checks` = the project's check list for integration) and hands back the handle: a part
+  that did not start becomes `refused` (or `aborted` once the batch was stopped), and `stopped()` follows
+  Stop batch. The part's worktree marks it `preparing` (`IsolationRequest.batch`) and its `bind` links the
+  child (`running`, the base tree), so its settle and its Resources row find the batch.
+- **Settle.** As for best-of, plus: `outOfBounds` = the changed files (base → head) its `owns` do not match
+  (`outOfBounds`, pi-subagents' matcher through agent), and `report` = the first 2,000 characters of its final
+  text. No per-part checks run. When the batch settles with something to apply and the chat may apply
+  (`subagentIsolatedAgentApply`), the chat gets a **waking** `subagent-batch` message (`applied: []`): every
+  part's line and report, and that it may apply the batch with `apply_subagent_changes` and the batch id.
+- **Apply in order** (`applyParallel`, the user's `subagentBatch.apply` with `labels` or `"all"`, or the chat's
+  `apply_subagent_changes(<batch id>)` when the setting allows): the parts left (not applied, with changes, in
+  `order`) go one by one through `workspaces`' isolated apply — a fresh snapshot of the workspace, merge-tree,
+  then the working tree — and it stops at the first conflict (the member's `conflict` summary; the tab opens
+  the isolated conflict dialog, whose markers apply that part alone) or at a part with `outOfBounds` files
+  that is not confirmed (`confirmOutOfBounds`; the chat can never confirm). A chat's apply of one part's own
+  session id is refused toward the batch id, so parts land in order.
+- **Finish.** Once nothing is left to apply (or Discard drops the rest after some were applied), the rest's
+  worktrees are discarded, the batch is `applied`, and the project's checks run **in the chat's workspace**
+  (`integration`, through `checkRuns`, serial per workspace). Then the chat gets one **waking**
+  `subagent-batch` message (`sendHostMessageToSession`): who applied what in order, each part's line
+  (status, size, owns, strays), the integration checks with a failing one's output tail, the advice to add an
+  "Integrate parts" TODO step and write the glue no part could, and the parts' reports (20,000 characters at
+  most).
+
 ## Restart
 
 `sweepSubagentBatches` runs after the isolated sweep: a running member becomes `interrupted` (its
 worktree is kept and applicable), a member that never started becomes `aborted`, unfinished checks are
-dropped (Run checks again), running notes fail, and the batch settles. Batches of removed workspaces go.
+dropped (Run checks again; a parallel batch's unfinished integration checks too, and its result is then not
+posted), running notes fail, and the batch settles. Batches of removed workspaces go.
 
 ## Verification
+
+Parallel (`subagentBatches.test.ts`, real chats on faux): the chat's `delegate_parallel` approved through the
+tool-response mailbox, both parts in their worktrees from one base with their labels in Resources, a write
+outside `owns` blocked and a bash stray flagged `outOfBounds`, nothing in the workspace before apply, Apply
+all stopping at the unconfirmed stray after applying the first part, the confirmed rest applied, the
+integration check passing in the workspace and the waking result (applied order, strays, the integrate
+advice, the reports) followed by the chat's turn; with the chat allowed to apply, the settled batch waking it
+with the ready message (`applied: []`, the batch id to apply); Apply all stopping at a conflict with nothing
+after it written, a part's own id refused to the chat's apply and the batch id stopping at the conflict.
+
 
 `subagentBatches.test.ts` drives real chats on the faux provider with real git worktrees: two candidates
 share one base, labels follow the injected random source, models are withheld from the projection, the
@@ -89,6 +135,14 @@ and free-slot limits answer `BATCH_LIMIT`; the restart sweep. `checkRuns.test.ts
 timeout, the 8 KB tail, the per-workspace queue and abort.
 
 ## Decisions
+
+- **Parallel parts are the chat's children, the batch the host's.** pi-subagents spawns them (they charge the
+  request's ledger and ask the chat), the host records them through the isolation seam and owns their one
+  result; their own completions are not delivered, so the chat acts on parts only after they are applied.
+- **Strays need the user.** Bash is not fenced, so a part may change files it does not own; applying it needs
+  the user's confirmation and the chat's apply stops there.
+- **Integration checks run once, in the workspace, after the last part.** Checks per part would test half a
+  change.
 
 - **Candidates start one at a time.** Parallel copy-on-write measured no faster, and a later candidate
   starting later is shown rather than hidden.

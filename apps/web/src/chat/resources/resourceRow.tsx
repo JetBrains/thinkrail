@@ -33,7 +33,7 @@ import { PortChip } from "./ports";
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
 
-/** v159: a best-of batch in the roster: a row of its own that holds its candidates. */
+/** v159: a batch in the roster (best-of, v160 parallel): a row of its own that holds its members. */
 export interface BatchGroup {
 	id: string;
 	kind: SubagentBatchKind;
@@ -216,17 +216,29 @@ export function resourceOpenTarget(resource: RosterResource, t?: Translator): Re
 			};
 }
 
+function firstLine(text: string): string {
+	return text.trim().split("\n", 1)[0] ?? "";
+}
+
 export function resourceName(t: Translator, resource: RosterResource): string {
 	if (resource.kind === "batch")
-		return t("resources.batch.name", { count: resource.summary.members.length });
+		return resource.summary.kind === "parallel"
+			? t("resources.batch.parallelName", { count: resource.summary.members.length })
+			: t("resources.batch.name", { count: resource.summary.members.length });
 	if (resource.kind === "command") return resource.summary.name;
 	const batch = resource.summary.batch;
-	if (batch) return t("resources.batch.candidate", { label: batch.label });
+	if (batch)
+		return batch.kind === "parallel"
+			? t("resources.batch.part", { label: batch.label })
+			: t("resources.batch.candidate", { label: batch.label });
 	return resource.summary.roleName ?? t("resources.subagent.defaultName");
 }
 
 export function resourceActivity(t: Translator, resource: RosterResource): string {
-	if (resource.kind === "batch") return resource.summary.task.trim().split("\n", 1)[0] ?? "";
+	if (resource.kind === "batch")
+		return resource.summary.kind === "parallel"
+			? resource.summary.members.map((member) => firstLine(member.task)).join(" · ")
+			: firstLine(resource.summary.task);
 	if (resource.kind === "command") return resource.summary.command;
 	const question =
 		subagentState(resource.summary.status) === "working"
