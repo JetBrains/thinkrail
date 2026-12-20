@@ -41,6 +41,7 @@ import {
 	setSubagentIsolation,
 	settleSessionsForShutdown,
 } from "../agent";
+import { removeWorkspaceDelegation } from "../agent/delegation";
 import { loadSubagentBatches, saveSubagentBatches } from "../persistence";
 import { resetConfigCache, updateConfig } from "../settings";
 import { subagentWorktreeOf } from "../workspaces";
@@ -91,6 +92,7 @@ beforeAll(async () => {
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	process.env.PI_OFFLINE = "1";
 	mkdirSync(join(root, "data"), { recursive: true });
+	removeWorkspaceDelegation("ws1");
 	mkdirSync(repo);
 	git("init", "-b", "main");
 	git("config", "user.email", "t@thinkrail.test");
@@ -144,6 +146,7 @@ afterAll(async () => {
 	setSkillAdmissionResolver(() => admissionContextFor(undefined));
 	await settleSessionsForShutdown();
 	disposeAllSessions();
+	removeWorkspaceDelegation("ws1");
 	configurePiRuntime(null);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 	for (const [key, value] of [

@@ -45,6 +45,22 @@ function write(path: string, text: string): void {
 	writeFileSync(path, text);
 }
 
+function copyOnWriteIn(dir: string): boolean {
+	const flags =
+		process.platform === "darwin"
+			? ["-c"]
+			: process.platform === "linux"
+				? ["--reflink=always"]
+				: null;
+	if (!flags) return false;
+	const probe = join(dir, "cow-probe");
+	writeFileSync(probe, "x");
+	const copied = Bun.spawnSync(["cp", ...flags, probe, `${probe}-copy`]).success;
+	rmSync(probe, { force: true });
+	rmSync(`${probe}-copy`, { force: true });
+	return copied;
+}
+
 beforeEach(() => {
 	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-isolated-")));
 	process.env.THINKRAIL_DATA_DIR = dataDir;
@@ -125,10 +141,13 @@ test("a dirty parent's worktree is the base, its index untouched; the worktree i
 	);
 	expect(run(repo, "rev-parse", `${prepared.baseCommit}^`)).toBe(run(repo, "rev-parse", "HEAD"));
 	expect(existsSync(join(prepared.worktreePath, ".thinkrail", "context", ".gitignore"))).toBe(true);
-	if (process.platform === "darwin" || process.platform === "linux") {
+	if (copyOnWriteIn(dataDir)) {
 		expect(readFileSync(join(prepared.worktreePath, ".env"), "utf8")).toBe("SECRET=1\n");
 		expect(existsSync(join(prepared.worktreePath, "node_modules", "pkg", "index.js"))).toBe(true);
 		expect(prepared.dependencies).toBeUndefined();
+	} else {
+		expect(existsSync(join(prepared.worktreePath, ".env"))).toBe(false);
+		expect(prepared.dependencies).toBe("missing");
 	}
 	expect(loadProjects()[0]?.isolatedCopyPaths?.sort()).toEqual([".env", "node_modules"]);
 	expect(await listExistingWorktrees("p1")).toEqual([]);
