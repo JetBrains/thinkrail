@@ -400,15 +400,6 @@ function lookupItem(workspaceId: string, id: string, plan: StoredPlan): StoredIt
 	};
 }
 
-export async function itemTitleOf(
-	workspaceId: string,
-	sessionId: string,
-	id: string,
-): Promise<string> {
-	await settleChangeArtifacts(workspaceId);
-	return lookupItem(workspaceId, id, storeFor(workspaceId, sessionId).read())?.title ?? id;
-}
-
 function reviewableItem(
 	{ workspaceId, sessionId, id }: ItemRef,
 	root = getWorkspace(workspaceId).worktreePath,

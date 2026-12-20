@@ -133,6 +133,7 @@ test("an adopted commit is reviewable by its commit:<sha> id and settles like an
 	const started = startTodoReview({ workspaceId: "w1", sessionId: SESSION, id });
 	expect(started.pkg).toContain(sha.slice(0, 12));
 	expect(started.reviewedSha).toBe(sha);
+	expect(started.itemTitle).toBe("feat: loose work");
 
 	const reviewing = await listTodos({ workspaceId: "w1", sessionId: SESSION });
 	expect(reviewing.adoptedCommits?.[0]?.review?.reviewing).toBe(true);

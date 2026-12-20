@@ -653,6 +653,31 @@ test.each([false, true])(
 	},
 );
 
+test.each([false, true])("replay first live fix (dropped: %p)", async (dropped) => {
+	const { id, sha } = committed();
+	setAutoCycles(repo, SESSION, id, 1);
+	// A prior completion in the same millisecond must not suppress first-live proof.
+	const completedAt = Date.now();
+	if (dropped) spyOn(Date, "now").mockReturnValue(completedAt);
+	putReviewRecord(repo, SESSION, id, {
+		state: "changes_requested",
+		reviewedShas: [sha],
+		at: new Date().toISOString(),
+		fix: dropped ? { ...fix, completedAt } : fix,
+	});
+	if (dropped) dropReviewRecord(repo, SESSION, id);
+	write("foreign.ts");
+	await tool(id, "in_progress");
+	write("fix.ts");
+	const attempts = failRenames(reviewsFile());
+	const completed = await tool(id, "done");
+	expect(attempts()).toBe(2);
+	mock.restore();
+	expect(states(completed)).toMatchObject([{ id, needsFollowUp: true }]);
+	expect(record(id)).toBeUndefined();
+	expect(meta().droppedWatermarks?.[id]?.fix?.completedAt).toBeNumber();
+});
+
 test("a paused delta gets one check after a failed verification-only follow-up", async () => {
 	const { id, ref } = await openFix();
 	await tool(id, "done");
@@ -689,7 +714,10 @@ test.each(["current", "legacy", "dropped", "interrupted"])("first live delta: %s
 	await reconcileChangeArtifacts(store, repo, SESSION, async () => ["fix.ts"]);
 	if (kind === "interrupted") {
 		mock.restore();
+		const attempts = failRenames(reviewsFile());
 		expect(await tool(id, "pending")).toEqual([]);
+		expect(attempts()).toBe(2);
+		mock.restore();
 		expect(meta().droppedWatermarks?.[id]?.fix).toEqual(fix);
 		expect(await tool(id, "done")).toEqual([id]);
 	}
@@ -1012,6 +1040,26 @@ test.each(["recovered", "unreadable"])(
 		queue.release();
 		expect(await completed).toEqual(kind === "recovered" ? [id] : []);
 		expect(windows()).toEqual(kind === "recovered" ? {} : before);
+	},
+);
+
+test.each(["observation", "drain", "recheck"])(
+	"a failed plan read at %s cannot prune a window without tool details",
+	async (phase) => {
+		const id = add("step");
+		await tool(id, "in_progress");
+		const before = windows();
+		using queue = holdQueue();
+		if (phase === "observation") failReads(store.file);
+		const completed = observe(toolEnd);
+		if (phase === "drain") failReads(store.file);
+		if (phase === "recheck") {
+			store.remove(id);
+			failReads(store.file, (n) => n > 1);
+		}
+		queue.release();
+		expect(await completed).toEqual([]);
+		expect(windows()).toEqual(before);
 	},
 );
 

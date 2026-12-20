@@ -203,12 +203,17 @@ export class TodoStore {
 	}
 
 	read(): TodoPlan {
-		if (!existsSync(this.file)) return { todos: [], groups: [] };
+		return this.tryRead() ?? { todos: [], groups: [] };
+	}
+
+	/** Reconciliation needs a confirmed snapshot before it can prune missing items. */
+	tryRead(): TodoPlan | undefined {
+		if (!existsSync(this.file)) return undefined;
 		let parsed: unknown;
 		try {
 			parsed = JSON.parse(readFileSync(this.file, "utf8"));
 		} catch {
-			return { todos: [], groups: [] };
+			return undefined;
 		}
 		const file = parsed as Partial<TodoFile> | null;
 		const todos = Array.isArray(file?.todos)

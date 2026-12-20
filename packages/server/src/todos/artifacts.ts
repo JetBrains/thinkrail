@@ -137,7 +137,6 @@ export function maybeAttachChangeArtifacts(
 	event?: PiEvent,
 ): Promise<string[]> {
 	let windowless: string[] = [];
-	let missingPlan = false;
 	try {
 		const root = getWorkspace(workspaceId).worktreePath;
 		const store = new TodoStore(root, sessionId);
@@ -145,13 +144,9 @@ export function maybeAttachChangeArtifacts(
 			event?.type === "tool_execution_end" && event.toolName === "todo_update" && !event.isError
 				? event.result?.details
 				: undefined;
-		// TodoStore returns an empty plan on I/O failure. Never lose a tool-observed reopen.
-		let items = flatten(store.read());
-		if (!items.length) items = flatten(store.read());
-		if (!items.length && details?.todo) {
-			missingPlan = true;
-			items = [details.todo, ...(details.paused ?? [])];
-		}
+		const plan = store.tryRead() ?? store.tryRead();
+		const items = plan ? flatten(plan) : [];
+		if (!plan && details?.todo) items.push(details.todo, ...(details.paused ?? []));
 		const active = items.find((item) => item.status === "in_progress");
 		for (const { id, status } of items) observeWindow(root, sessionId, id, status);
 		const capture = dirtyPaths(workspaceId);
@@ -205,7 +200,7 @@ export function maybeAttachChangeArtifacts(
 		log.warn(`todo work-window capture skipped (${workspaceId}/${sessionId})`);
 	}
 	return enqueueTodoMutation(workspaceId, async () => {
-		const completed = await runReconcile(workspaceId, sessionId, undefined, missingPlan);
+		const completed = await runReconcile(workspaceId, sessionId);
 		return [...new Set([...completed, ...windowless])];
 	});
 }
@@ -224,7 +219,6 @@ export async function runReconcile(
 	workspaceId: string,
 	sessionId: string,
 	onlyId?: string,
-	requireNonemptyPlan = false,
 ): Promise<string[]> {
 	const completed: string[] = [];
 	try {
@@ -242,7 +236,6 @@ export async function runReconcile(
 			(head) => listCommitsSince(workspaceId, head),
 			(id) => completed.push(id),
 			onlyId,
-			requireNonemptyPlan,
 		);
 	} catch {
 		log.warn(`todo change-artifacts skipped (${workspaceId}/${sessionId})`);
@@ -303,14 +296,12 @@ export async function reconcileChangeArtifacts(
 	windowCommits?: WindowCommits,
 	onCompletion?: (id: string) => void,
 	onlyId?: string,
-	requireNonemptyPlan = false,
 ): Promise<void> {
-	const plan = store.read();
+	const plan = store.tryRead();
+	if (!plan) return;
 	const items = flatten(plan);
-	// After a partial tool observation, another empty read cannot authorize orphan pruning.
-	if (requireNonemptyPlan && !items.length) return;
 	let planFingerprint = JSON.stringify(plan);
-	const planUnchanged = (): boolean => JSON.stringify(store.read()) === planFingerprint;
+	const planUnchanged = (): boolean => JSON.stringify(store.tryRead()) === planFingerprint;
 	const windows = readWindows(root, sessionId);
 	let persisted = JSON.stringify(windows);
 	const unchanged = (): boolean =>

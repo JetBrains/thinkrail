@@ -133,8 +133,6 @@ function replaceSupersededReview(params: ReviewParams, runner: ReviewRunner): vo
 	);
 }
 
-export { itemTitleOf } from "../todos";
-
 function agentPath(path: string): string {
 	return path.replaceAll("\\", "/");
 }

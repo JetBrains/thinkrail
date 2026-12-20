@@ -15,7 +15,8 @@ dir), read and written by read-modify-write. The
 file is the source of truth; the store holds no mutable state, so every method re-reads and stale reads
 are impossible (the agent's in-session writes and the UI's edits converge on the same file). Robust by
 construction: a missing or corrupt file reads as an empty list, and unknown/invalid fields are dropped on
-read (`sanitize`), so a hand-edited file never crashes a session.
+read (`sanitize`), so a hand-edited file never crashes a session. `tryRead()` returns `undefined`
+instead of the empty fallback when the file is missing, unreadable or invalid JSON.
 
 **Artifacts.** An item may carry `artifacts` — links to what the work produced: `kind: "file" | "change" |
 "spec" | "commit"`, an optional `label`, and per kind either a worktree-relative `path`

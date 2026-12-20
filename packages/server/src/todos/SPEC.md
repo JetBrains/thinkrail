@@ -43,9 +43,9 @@ host (the chat-plan UX this feeds: [[submodule-web-chat]]'s "Chat TODO plan").
 `host/server.ts` tees `isTodoToolEnd` off the session event stream and fires
 `maybeAttachChangeArtifacts(workspaceId, sessionId, event)` off the publish path. Before enqueueing,
 observe the fresh plan: invalidate paused owners, classify windowless completions, then capture
-starts synchronously even behind older work. Retry an empty read; fall back to a successful
-`todo_update`'s `todo` and `paused` observations. Still reconcile from a fresh plan at queue drain;
-if that read is also empty, leave windows intact rather than pruning from partial results.
+starts synchronously even behind older work. Retry a failed read; fall back to a successful
+`todo_update`'s `todo` and `paused` observations. Reconcile and recheck with `TodoStore.tryRead()`:
+only a confirmed plan, even an empty one, authorizes orphan pruning.
 Never open late from the queue. Persist wire starts
 as owners without a Git baseline until pause/demotion, removal, completion or takeover by a successful
 `todo_update` with matching `details.startedId` (direct calls without an event assume a tool start).
@@ -291,9 +291,11 @@ sidecar reads once (retry exhausted done classification within the observation);
 receipts and preflight failures. Replay missed pauses, reopens, consumed edges and deferred failed-review
 cancellations by session/item against fresh state, even after unchanged done, until persisted or
 consumed by another write. Never sample later dirt on a missed pause. Retry review maintenance writes
-once with the same snapshot, not starts or verdicts. Replay unwritten `completedAt` only against
-the matching fix round and finding ids, including on eligibility reads. Log persistent failures without
-blocking capture, suppressing completed ids or skipping siblings; boot skips unreadable sessions.
+once with the same snapshot, not starts or verdicts. Replay unwritten `completedAt` and the
+first-live watermark transition independently, only against the matching fix round and finding ids,
+including on eligibility reads. An interrupted seal preserves first-live proof without stamping
+verification. Log persistent failures without blocking capture, suppressing completed ids
+or skipping siblings; boot skips unreadable sessions.
 
 The same `listTodos` decoration pass ships `TodoItem.review` (state, `revision` = commit count,
 `unreviewedShas` = commits appended since the watermark — the "changed since review" delta the UI

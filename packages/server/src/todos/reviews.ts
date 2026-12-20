@@ -169,7 +169,12 @@ function readDiskFile(path: string): ReviewsFile {
 // Replay missed transitions, never an old sidecar snapshot. Every writer reads synchronously first.
 type Transition = "open" | "done" | "reopenedDone" | "defer" | "cancel";
 const unwritten = new PendingEdits<Transition>();
-const completions = new PendingEdits<{ round: string; completedAt: number }>();
+const completions = new PendingEdits<{
+	round: string;
+	completedAt?: number;
+	reviewedCommitOnly: boolean;
+	dropped: boolean;
+}>();
 
 function fixRound(file: ReviewsFile, id: string, fix: NonNullable<ReviewWatermark["fix"]>) {
 	return JSON.stringify([
@@ -184,12 +189,29 @@ function readFile(root: string, sessionId: string): ReviewsFile {
 	const path = reviewsPath(root, sessionId);
 	const file = readDiskFile(path);
 	unwritten.replay(path, (id, transition) => applyTransition(file, id, transition));
-	completions.replay(path, (id, { round, completedAt }) => {
-		const fix = (file.items[id] ?? file.droppedWatermarks?.[id])?.fix;
-		if (!fix || fixRound(file, id, fix) !== round || (fix.completedAt ?? 0) >= completedAt)
-			return false;
-		fix.completedAt = completedAt;
-		return true;
+	completions.replay(path, (id, { round, completedAt, reviewedCommitOnly, dropped }) => {
+		const record = file.items[id];
+		const watermark = record ?? file.droppedWatermarks?.[id];
+		const fix = watermark?.fix;
+		if (!fix || fixRound(file, id, fix) !== round) return false;
+		// First-live proof survives a pause or a completion in the same millisecond.
+		let changed = false;
+		if (
+			completedAt !== undefined &&
+			(fix.completedAt === undefined || fix.completedAt < completedAt)
+		) {
+			fix.completedAt = completedAt;
+			changed = true;
+		}
+		if (reviewedCommitOnly && watermark.liveFingerprint === undefined) {
+			watermark.liveFingerprint = NO_LIVE_PATHS;
+			changed = true;
+		}
+		if (record && dropped) {
+			discardVerdict(file, id, record);
+			changed = true;
+		}
+		return changed;
 	});
 	return file;
 }
@@ -425,24 +447,27 @@ export function finishReviewWindow(
 	const record = file.items[id];
 	const pending = file.pending?.[id];
 	const watermark = record ?? file.droppedWatermarks?.[id];
-	const fix = watermark?.fix;
 	let changed = unwritten.has(path);
 	if (seal.firstLive && watermark && watermark.liveFingerprint === undefined) {
 		watermark.liveFingerprint = NO_LIVE_PATHS;
 		changed = true;
 	}
-	if (closed && fix && (file.autoCycles?.[id] ?? 0) > 0) {
-		fix.completedAt = Date.now();
-		completions.remember(path, id, {
-			round: fixRound(file, id, fix),
-			completedAt: fix.completedAt,
-		});
-		changed = true;
-	}
+	const completedAt = Date.now();
 	const fingerprint =
 		(closed || seal.paths.length) && (record || pending) ? liveFingerprint(root, item) : null;
 	if (record && liveIdentity(record.liveFingerprint, fingerprint) === "changed") {
 		discardVerdict(file, id, record);
+		changed = true;
+	}
+	if ((closed || seal.firstLive) && watermark?.fix && (file.autoCycles?.[id] ?? 0) > 0) {
+		const { fix } = watermark;
+		if (closed) fix.completedAt = completedAt;
+		completions.remember(path, id, {
+			round: fixRound(file, id, fix),
+			...(fix.completedAt !== undefined && { completedAt: fix.completedAt }),
+			reviewedCommitOnly: watermark.liveFingerprint === NO_LIVE_PATHS,
+			dropped: !file.items[id],
+		});
 		changed = true;
 	}
 	if (pending && liveIdentity(pending.liveFingerprint, fingerprint) === "changed") {
