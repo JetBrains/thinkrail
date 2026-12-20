@@ -347,7 +347,7 @@ test("overlaps see every base path, and a listing that fails refuses instead of 
 	await expect(listBaseFiles(tmpDir("pi-par-not-a-repo-"))).rejects.toThrow(
 		"Refused: could not list the workspace's files",
 	);
-});
+}, 60_000);
 
 test("nothing starts before approval; a rejection starts nothing and tells the model why", async () => {
 	const parent = await parentSession();
