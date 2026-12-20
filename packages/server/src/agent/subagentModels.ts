@@ -85,15 +85,16 @@ export function resolveSubagentModel(
 	settings: SubagentModelSettings,
 ): TierChoice | undefined {
 	let wanted = request;
+	let pool = available;
 	if (request.agent === ADVISOR_AGENT) {
 		const advisor = chosen(settings.subagentAdvisorModel, available);
 		if (advisor) return { model: ref(advisor) };
 		const { vendor: _vendor, ...rest } = request;
-		wanted = {
-			...rest,
-			tier: "strongest",
-			...(settings.subagentAdvisorModel === "strongest-same-provider" ? {} : { vendor: "other" }),
-		};
+		const sameProvider = settings.subagentAdvisorModel === "strongest-same-provider";
+		wanted = { ...rest, tier: "strongest", ...(sameProvider ? {} : { vendor: "other" }) };
+		const provider = request.parent?.provider;
+		if (sameProvider && provider !== undefined)
+			pool = available.filter((model) => model.provider === provider);
 	}
 	const tier = wanted.tier ?? "strongest";
 	const parent = wanted.parent;
@@ -102,12 +103,12 @@ export function resolveSubagentModel(
 	const accept = (model: TierCandidate) => !other || modelVendor(model) !== parentVendor;
 	const pick = chosen(
 		tier === "fast" ? settings.subagentFastModel : settings.subagentStrongestModel,
-		available,
+		pool,
 	);
 	if (pick && accept(pick)) return { model: ref(pick) };
-	const auto = autoTier(tier, available, parent, accept);
+	const auto = autoTier(tier, pool, parent, accept);
 	if (auto) return { model: ref(auto) };
-	const ranked = pickTierModel({ ...wanted, tier }, available);
+	const ranked = pickTierModel({ ...wanted, tier }, pool);
 	if (!other || !ranked?.note) return ranked;
 	const fallback = pick ?? autoTier(tier, available, parent, () => true) ?? ranked.model;
 	return {

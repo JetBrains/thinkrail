@@ -70,8 +70,13 @@ class FakePeerHost implements PeerHost {
 	readonly sent: { spawner: string; peer: string; task: PeerTask }[] = [];
 	readonly listeners = new Map<string, (report: PeerReport) => void>();
 	readonly peers = new Map<string, PeerStatus & { spawner: string }>();
+	failNext = false;
 
 	async start(request: PeerStart): Promise<{ sessionId: string; title: string }> {
+		if (this.failNext) {
+			this.failNext = false;
+			throw new Error("PEER_HOST_DOWN");
+		}
 		this.started.push(request);
 		const sessionId = `peer-${this.started.length}`;
 		this.peers.set(sessionId, {
@@ -413,6 +418,37 @@ test("resume sends the peer another task; a pull reads its state and last messag
 	expect(await callAgent(chat, { resume: "peer-9", task: "x" })).toContain(
 		"Unknown subagent session peer-9",
 	);
+});
+
+test("peer starts and resumes count toward the preset's per-request cap; a failed start gives its claim back", async () => {
+	const chat = await chatSession();
+	const advisor = (task: string) =>
+		fauxToolCall("Agent", { subagent_type: "advisor", task, relation: "peer" });
+	const capped =
+		'Refused: "advisor" may run at most 3 times per user request, and this request has used them all.';
+	chatFaux.setResponses([
+		fauxAssistantMessage([advisor("One."), advisor("Two."), advisor("Three."), advisor("Four.")]),
+		fauxAssistantMessage(fauxToolCall("Agent", { resume: "peer-1", task: "Again." })),
+		fauxAssistantMessage("CHAT_DONE"),
+	]);
+	await chat.prompt("Ask the advisors.");
+	const first = toolResults(chat);
+	expect(first.filter((text) => text.startsWith("Started peer chat"))).toHaveLength(3);
+	expect(first.filter((text) => text.startsWith(capped))).toHaveLength(2);
+	expect(host.started).toHaveLength(3);
+	expect(host.sent).toEqual([]);
+
+	host.failNext = true;
+	chatFaux.setResponses([
+		fauxAssistantMessage(advisor("Fails.")),
+		fauxAssistantMessage([advisor("One."), advisor("Two."), advisor("Three.")]),
+		fauxAssistantMessage("CHAT_DONE"),
+	]);
+	await chat.prompt("Ask again.");
+	const second = toolResults(chat).slice(first.length);
+	expect(second[0]).toContain("PEER_HOST_DOWN");
+	expect(second.slice(1).every((text) => text.startsWith("Started peer chat"))).toBe(true);
+	expect(host.started).toHaveLength(6);
 });
 
 test("a peer starts a peer one level deeper with no spawns left; at the depth limit it is refused", async () => {

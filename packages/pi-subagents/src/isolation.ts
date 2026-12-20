@@ -51,10 +51,10 @@ export interface IsolatedBatch {
 	}[];
 }
 
-/** The embedder's side of an open batch: a part that could not start, and whether to start the rest. */
+/** The embedder's side of an open batch: a part that could not start, and its Stop (aborted = start no more parts). */
 export interface IsolatedBatchHandle {
 	refused(label: string, reason: string): void;
-	stopped(): boolean;
+	readonly signal: AbortSignal;
 }
 
 /**

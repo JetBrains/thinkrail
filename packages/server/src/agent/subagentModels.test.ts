@@ -109,6 +109,35 @@ test("the advisor follows its own setting: other provider, same provider, or one
 	).toEqual({ model: { provider: "anthropic", id: "claude-haiku-4-5" } });
 });
 
+test("the advisor on the same provider never leaves it: chosen strongest, flagship and price fallback alike", () => {
+	const settings: SubagentModelSettings = {
+		...AUTO,
+		subagentAdvisorModel: "strongest-same-provider",
+	};
+	const request = {
+		agent: "advisor",
+		tier: "strongest" as const,
+		vendor: "other" as const,
+		parent: { provider: "anthropic", id: "claude-haiku-4-5" },
+	};
+	expect(resolveSubagentModel(request, [HAIKU, GPT], settings)).toEqual({
+		model: { provider: "anthropic", id: "claude-haiku-4-5" },
+	});
+	expect(
+		resolveSubagentModel(request, [HAIKU, GPT], {
+			...settings,
+			subagentStrongestModel: wire("openai", "gpt-6.2-sol"),
+		}),
+	).toEqual({ model: { provider: "anthropic", id: "claude-haiku-4-5" } });
+	expect(resolveSubagentModel(request, [HAIKU, GPT, BEDROCK], settings)).toEqual({
+		model: { provider: "anthropic", id: "claude-haiku-4-5" },
+	});
+	expect(resolveSubagentModel(request, [GPT], settings)).toBeUndefined();
+	expect(resolveSubagentModel(request, [HAIKU, OPUS, GPT], settings)).toEqual({
+		model: { provider: "anthropic", id: "claude-opus-5-5" },
+	});
+});
+
 test("without a listed flagship or cheap model the price heuristic decides", () => {
 	const custom = [candidate("acme", "acme-large", 9), candidate("acme", "acme-small", 0.1, false)];
 	const parent = { provider: "acme", id: "acme-large" };

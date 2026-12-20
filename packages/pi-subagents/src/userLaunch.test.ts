@@ -29,6 +29,7 @@ import {
 	createSubagentsExtension,
 	type IsolationProvider,
 	type IsolationRequest,
+	type NodeProfile,
 	SUBAGENT_COMPLETION_MESSAGE,
 	SUBAGENT_USER_RUN_MESSAGE,
 	SubagentStartError,
@@ -447,6 +448,57 @@ test("unknown, disabled and empty requests are refused before any child exists; 
 	await expect(closedOwner.startForUser({ agent: "helper", task: "Go." })).rejects.toMatchObject({
 		code: "not-ready",
 	});
+});
+
+test("a peer chat's user run passes its admission: its spawn depth, the live ceiling and its agent list", async () => {
+	ceiling = { ...DEFAULT_CEILING, depth: 2 };
+	const peerChat = async (profile: Pick<NodeProfile, "depth" | "spawn">) => {
+		const owner = createSubagents({
+			service,
+			ceiling: () => ceiling,
+			peer: {
+				spawnerSessionId: "chat",
+				roleName: "lead",
+				profile: {
+					relation: "worker",
+					access: "edit",
+					ask: "none",
+					backgroundCommands: false,
+					budget: {},
+					...profile,
+				},
+			},
+		});
+		owners.push(owner);
+		return { chat: await chatSession(owner.extension), owner };
+	};
+	const start = (owner: Subagents, agent: string) =>
+		owner.startForUser({ agent, task: "Go." }).then(
+			({ childSessionId }) => childSessionId,
+			(error: unknown) =>
+				error instanceof SubagentStartError ? `${error.code}: ${error.message}` : "other",
+		);
+	const deep = await peerChat({ depth: 2, spawn: { depth: 0, agents: [] } });
+	expect(await start(deep.owner, "helper")).toBe(
+		"refused: This chat cannot start subagents: the chat that started it allowed it none.",
+	);
+	expect(service.childrenOf(deep.chat.sessionId)).toHaveLength(0);
+
+	const listed = await peerChat({ depth: 1, spawn: { depth: 1, agents: ["auditor"] } });
+	expect(await start(listed.owner, "helper")).toBe(
+		'refused: This chat cannot start "helper": the chat that started it allowed only "auditor".',
+	);
+	childFaux.setResponses([fauxAssistantMessage("AUDITED")]);
+	parentFaux.setResponses([fauxAssistantMessage("NOTED")]);
+	const audit = await start(listed.owner, "auditor");
+	expect(child(audit).record.info.profile).toMatchObject({ depth: 2, spawn: { depth: 0 } });
+	await waitFor(() => outcomes.has(audit));
+	await waitFor(() => !listed.chat.isStreaming && parentFaux.getPendingResponseCount() === 0);
+	ceiling = { ...DEFAULT_CEILING, depth: 1 };
+	expect(await start(listed.owner, "auditor")).toBe(
+		"refused: This chat cannot start subagents: a subagent here would sit 2 levels below the main chat, deeper than your settings allow (1).",
+	);
+	expect(service.childrenOf(listed.chat.sessionId)).toHaveLength(1);
 });
 
 test("a fork starts at the last settled leaf: no in-flight turn and no signed thinking", async () => {

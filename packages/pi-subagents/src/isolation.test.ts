@@ -76,11 +76,13 @@ let missingCwd: boolean;
 let settleFailure: string | undefined;
 let mayApply: boolean;
 let applied: { spawnerSessionId: string; childSessionId: string }[];
+let holds: (Promise<void> | undefined)[];
 const liveParents = new Map<string, AgentSession>();
 const sessions: AgentSession[] = [];
 
 const provider: IsolationProvider = {
 	prepare: async (request) => {
+		await holds.shift();
 		const dir = missingCwd ? join(tmpDir("pi-iso-gone-"), "gone") : tmpDir("pi-iso-worktree-");
 		const record: Prepared = { request, cwd: dir, bound: [], settled: [], abandoned: false };
 		prepared.push(record);
@@ -156,6 +158,7 @@ beforeEach(() => {
 	settleFailure = undefined;
 	mayApply = false;
 	applied = [];
+	holds = [];
 	faux.setResponses([]);
 });
 
@@ -226,6 +229,14 @@ function childResults(sessionFile: string): string[] {
 
 type FauxContext = Parameters<FauxResponseFactory>[0];
 
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (!predicate()) {
+		if (Date.now() > deadline) throw new Error("timed out");
+		await Bun.sleep(5);
+	}
+}
+
 const isolatedWorker = (task: string) =>
 	fauxToolCall("Agent", { subagent_type: "worker", task, access: "isolated" });
 
@@ -274,6 +285,33 @@ test("an isolated worker edits in its own workspace, and its settle note joins t
 		"WROTE\n\nChanges are in its own worktree (1 file, +1 −0), not in your workspace yet.",
 		"WROTE\n\nChanges are in its own worktree (1 file, +1 −0), not in your workspace yet.",
 	]);
+});
+
+test("a worker whose workspace is ready after the tree budget ran out is refused, disposed and abandoned", async () => {
+	ceiling = { ...ceiling, tree: { turns: 1, turnsMax: 1 } };
+	holds = [
+		undefined,
+		(async () => {
+			await waitFor(() => prepared[0]?.settled.length === 1);
+			await Bun.sleep(20);
+		})(),
+	];
+	const parent = await parentSession();
+	faux.setResponses([
+		fauxAssistantMessage([isolatedWorker("Write a."), isolatedWorker("Write b.")]),
+		fauxAssistantMessage("A_DONE"),
+		fauxAssistantMessage("A_WRAPPED"),
+		fauxAssistantMessage("PARENT_DONE"),
+		fauxAssistantMessage("NEVER"),
+	]);
+	await parent.prompt("Delegate two isolated writes on a one-turn budget.");
+	const [first, second] = prepared;
+	expect(first?.settled.map((outcome) => outcome.details.abortReason)).toEqual(["budget"]);
+	expect(second).toMatchObject({ bound: [], abandoned: true });
+	expect(service.childrenOf(parent.sessionId)).toHaveLength(1);
+	expect(toolResults(parent)[1]).toMatch(
+		/^Refused: this request's subagent budget is used up \(2 of 1 turns, set by the user's settings\)/,
+	);
 });
 
 test("a settle that throws is reported, not swallowed", async () => {

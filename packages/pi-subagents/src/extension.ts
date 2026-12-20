@@ -77,7 +77,9 @@ import {
 } from "./peers";
 import { createPlanTool, planWrittenBy, type SubagentPlan } from "./planArtifact";
 import {
+	type AgentNames,
 	type Allowance,
+	type AllowanceSource,
 	ANSWER_SUBAGENT_TOOL,
 	ASK_TOOLS,
 	type CapabilityProfile,
@@ -208,6 +210,8 @@ export class SubagentStartError extends Error {
 }
 
 const NOT_READY = "This chat cannot start a subagent right now; try again once it has loaded.";
+
+const PART_STOPPED = "The batch was stopped before this part started.";
 
 const PARALLEL_BATCH_KIND = "parallel";
 
@@ -381,8 +385,31 @@ const PEER_ISOLATED =
 const PEERS_OFF =
 	'Refused: relation "peer" exceeds this agent\'s allowance (peer chats are off, set by the user\'s settings). Do not retry with it; use relation "worker" or "fork".';
 
-function peerDepthRefusal(depth: number, setBy: "your parent" | "the user's settings"): string {
-	return `Refused: a peer chat started here would sit ${depth} levels below the user's chat, beyond this agent's spawn depth (set by ${setBy}). Do not retry with relation "peer"; do the step yourself.`;
+function depthRefusal(
+	what: "a subagent" | "a peer chat",
+	depth: number,
+	setBy: AllowanceSource,
+): string {
+	const by = setBy === "parent" ? "your parent" : "the user's settings";
+	const retry = what === "a peer chat" ? ' with relation "peer"' : "";
+	return `Refused: ${what} started here would sit ${depth} levels below the user's chat, beyond this agent's spawn depth (set by ${by}). Do not retry${retry}; do the step yourself.`;
+}
+
+function userAdmissionRefusal(
+	name: string,
+	limit: AllowanceSource | undefined,
+	depth: number,
+	ceilingDepth: number,
+	agents: AgentNames,
+): string | undefined {
+	if (limit === "parent")
+		return "This chat cannot start subagents: the chat that started it allowed it none.";
+	if (limit === "settings")
+		return `This chat cannot start subagents: a subagent here would sit ${depth} level${depth === 1 ? "" : "s"} below the main chat, deeper than your settings allow (${ceilingDepth}).`;
+	if (agents === "all" || agents.includes(name)) return undefined;
+	const allowed =
+		agents.length === 0 ? "it none" : `only ${agents.map((a) => `"${a}"`).join(", ")}`;
+	return `This chat cannot start "${name}": the chat that started it allowed ${allowed}.`;
 }
 
 const PEERS_DESCRIPTION = `relation "peer" starts a visible chat in the user's workspace instead of a hidden subagent; subagent_type
@@ -559,6 +586,7 @@ type SpawnOrigin =
 			batch: { id: string; label: string };
 			owns: readonly string[];
 			delivered: boolean;
+			signal: AbortSignal | undefined;
 	  };
 
 interface SpawnInput {
@@ -946,6 +974,18 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				: peer
 					? childAllowance(peer.profile, ceilingNow(), peer.profile.depth)
 					: rootAllowance(ceilingNow());
+		const depthLimit = (): AllowanceSource | undefined => {
+			const own = node?.profile ?? peer?.profile;
+			if (own && own.spawn.depth <= 0) return "parent";
+			return baseDepth + 1 > ceilingNow().depth ? "settings" : undefined;
+		};
+		const admissionRefusal = (name: string, allowance: Allowance, byUser: boolean) => {
+			const limit = depthLimit();
+			const depth = baseDepth + 1;
+			if (byUser)
+				return userAdmissionRefusal(name, limit, depth, ceilingNow().depth, allowance.agents);
+			return limit ? depthRefusal("a subagent", depth, limit) : spawnRefusal(name, allowance);
+		};
 		const derive: DeriveToolsOptions = {
 			...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
 			guardedBash: options.service === undefined || options.readOnlyBashGuard === true,
@@ -1387,13 +1427,13 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			},
 			request: ProfileRequest,
 			allowance: Allowance,
+			service: DelegationService,
+			ledgerId: string | undefined,
 		) {
-			const ceiling = ceilingNow();
-			if (ceiling.peers !== true) throw new Error(PEERS_OFF);
+			if (ceilingNow().peers !== true) throw new Error(PEERS_OFF);
 			const depth = baseDepth + 1;
-			if (peer && peer.profile.spawn.depth <= 0)
-				throw new Error(peerDepthRefusal(depth, "your parent"));
-			if (depth > ceiling.depth) throw new Error(peerDepthRefusal(depth, "the user's settings"));
+			const limit = depthLimit();
+			if (limit) throw new Error(depthRefusal("a peer chat", depth, limit));
 			if (request.access === "isolated") throw new Error(PEER_ISOLATED);
 			const resolved = resolveProfile(
 				scaleBudget(definitionProfile(definition, baseDepth), params.thoroughness),
@@ -1420,18 +1460,25 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			const thinkingLevel = mapping.session.thinkingLevel;
 			const notify = params.notify ?? "auto";
 			const from = spawnerTitle(ctx);
-			const started = await host.start({
-				spawnerSessionId: ctx.sessionManager.getSessionId(),
-				...(from ? { spawnerTitle: from } : {}),
-				roleName: definition.name,
-				title: peerTitle(definition.name, params.task),
-				task: params.task,
-				brief: peerBrief(from, definition.name, params.task, definition.systemPrompt),
-				profile,
-				notify,
-				...(model ? { model: { provider: model.provider, id: model.id } } : {}),
-				...(thinkingLevel ? { thinkingLevel } : {}),
-			});
+			const releaseRun = claimRun(service, ledgerId, definition);
+			let started: { sessionId: string; title: string };
+			try {
+				started = await host.start({
+					spawnerSessionId: ctx.sessionManager.getSessionId(),
+					...(from ? { spawnerTitle: from } : {}),
+					roleName: definition.name,
+					title: peerTitle(definition.name, params.task),
+					task: params.task,
+					brief: peerBrief(from, definition.name, params.task, definition.systemPrompt),
+					profile,
+					notify,
+					...(model ? { model: { provider: model.provider, id: model.id } } : {}),
+					...(thinkingLevel ? { thinkingLevel } : {}),
+				});
+			} catch (error) {
+				releaseRun();
+				throw error;
+			}
 			return {
 				content: [
 					{
@@ -1454,6 +1501,9 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			ctx: ExtensionContext,
 			peerSessionId: string,
 			params: { task: string; max_turns?: number | undefined; max_minutes?: number | undefined },
+			service: DelegationService,
+			ledgerId: string | undefined,
+			definitions: readonly AgentDefinition[],
 		) {
 			const host = options.peerHost;
 			const spawnerSessionId = ctx.sessionManager.getSessionId();
@@ -1463,13 +1513,24 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				throw new Error(
 					"resume keeps a peer chat's own budget; drop max_turns and max_minutes and retry.",
 				);
+			const releaseRun = claimRun(
+				service,
+				ledgerId,
+				definitions.find((d) => d.name === status.roleName),
+			);
 			dropPeerReports(peerSessionId);
 			const from = spawnerTitle(ctx);
-			const { queued } = await host.send(spawnerSessionId, peerSessionId, {
-				task: params.task,
-				text: peerTaskText(from, params.task),
-				...(from ? { spawnerTitle: from } : {}),
-			});
+			let queued: boolean;
+			try {
+				({ queued } = await host.send(spawnerSessionId, peerSessionId, {
+					task: params.task,
+					text: peerTaskText(from, params.task),
+					...(from ? { spawnerTitle: from } : {}),
+				}));
+			} catch (error) {
+				releaseRun();
+				throw error;
+			}
 			return {
 				content: [
 					{
@@ -1503,11 +1564,25 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			return () => book.releaseRun(ledgerId, definition.name);
 		}
 
+		function launchRefusal(
+			service: DelegationService,
+			name: string,
+			ledgerId: string | undefined,
+			origin: SpawnOrigin,
+		): string | undefined {
+			if (!isEnabled()) return "Subagents are disabled in this session.";
+			if (!isAgentEnabled(name)) return agentDisabled(name);
+			if (origin.kind === "part" && origin.signal?.aborted) return PART_STOPPED;
+			return budgetRefusal(service, ledgerId);
+		}
+
 		async function spawnNode(
 			input: SpawnInput,
 		): Promise<{ child: ChildHandle; launched: Launched; note: string | undefined }> {
 			const { ctx, definition, ledgerId, origin } = input;
 			const service = serviceFor(ctx);
+			const admission = admissionRefusal(definition.name, input.allowance, origin.kind === "user");
+			if (admission) throw new Error(admission);
 			const resolved = resolveProfile(
 				scaleBudget(definitionProfile(definition, node?.depth ?? 0), input.thoroughness),
 				input.request,
@@ -1563,7 +1638,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 							parentSessionId,
 							parentCwd: ctx.cwd,
 							roleName: definition.name,
-							...(origin.kind === "tool" && origin.signal ? { signal: origin.signal } : {}),
+							...(origin.kind !== "user" && origin.signal ? { signal: origin.signal } : {}),
 							...(origin.kind === "tool"
 								? { baseKey: `${parentSessionId}:${turnIndex}` }
 								: origin.batch
@@ -1623,23 +1698,19 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				await workspace?.abandon().catch(() => {});
 				throw error;
 			}
+			const refusal = launchRefusal(service, definition.name, ledgerId, origin);
+			if (refusal) {
+				release();
+				await child.dispose();
+				await workspace?.abandon().catch(() => {});
+				throw new Error(refusal);
+			}
 			if (workspace) {
 				workspace.bind(child.sessionId);
 				isolated.set(child.sessionId, workspace);
 			}
 			if (ledgerId !== undefined) ledgerBookFor(service).assign(child.sessionId, ledgerId);
 			if (review) review.loops.join(child.sessionId, review.round.loopId);
-
-			const enabled = isEnabled();
-			if (!enabled || !isAgentEnabled(definition.name)) {
-				release();
-				isolated.delete(child.sessionId);
-				await child.dispose();
-				await workspace?.abandon().catch(() => {});
-				throw new Error(
-					enabled ? agentDisabled(definition.name) : "Subagents are disabled in this session.",
-				);
-			}
 
 			const launched = launch(
 				child,
@@ -1921,8 +1992,8 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 		): Promise<void> {
 			for (const { part, definition, model } of plans) {
 				if (closed) return;
-				if (handle?.stopped()) {
-					handle.refused(part.label, "The batch was stopped before this part started.");
+				if (handle?.signal.aborted) {
+					handle.refused(part.label, PART_STOPPED);
 					continue;
 				}
 				try {
@@ -1941,10 +2012,12 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 							batch: { id: batch.id, label: part.label },
 							owns: part.owns,
 							delivered: handle === undefined,
+							signal: handle?.signal,
 						},
 					});
 				} catch (error) {
-					handle?.refused(part.label, error instanceof Error ? error.message : String(error));
+					const reason = error instanceof Error ? error.message : String(error);
+					handle?.refused(part.label, handle.signal.aborted ? PART_STOPPED : reason);
 				}
 			}
 		}
@@ -2266,7 +2339,14 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 								? found
 								: undefined;
 						if (!child && offersPeers) {
-							const resumed = await resumePeer(ctx, params.resume, params);
+							const resumed = await resumePeer(
+								ctx,
+								params.resume,
+								params,
+								service,
+								ledgerId,
+								definitions,
+							);
 							if (resumed) return resumed;
 						}
 						if (!child)
@@ -2380,6 +2460,8 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 							},
 							capabilities,
 							allowance,
+							service,
+							ledgerId,
 						);
 					const { child, launched, note } = await spawnNode({
 						ctx,

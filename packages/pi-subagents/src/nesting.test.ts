@@ -421,6 +421,32 @@ test("a lowered ceiling refuses resuming a child started with more authority, na
 	);
 });
 
+test("a child's spawn is admitted against the live ceiling: lowered mid-run, it is refused before any child exists", async () => {
+	const parent = await parentSession();
+	let leadSaw = "";
+	parentFaux.setResponses([
+		fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "lead", task: "Lead it." })),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	leadFaux.setResponses([
+		() => {
+			ceiling = { ...DEFAULT_CEILING, depth: 1 };
+			return fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "digger", task: "Dig." }));
+		},
+		(context) => {
+			leadSaw = textOfContext(context);
+			return fauxAssistantMessage("LEAD_DONE");
+		},
+	]);
+	diggerFaux.setResponses([fauxAssistantMessage("NEVER_DUG")]);
+	await parent.prompt("Go.");
+	const lead = onlyChild(parent.sessionId);
+	expect(leadSaw).toContain(
+		"Refused: a subagent started here would sit 2 levels below the user's chat, beyond this agent's spawn depth (set by the user's settings). Do not retry; do the step yourself.",
+	);
+	expect(service.childrenOf(lead.sessionId)).toHaveLength(0);
+});
+
 test("a grandchild at the depth limit gets no spawn tools", async () => {
 	const parent = await parentSession();
 	let diggerTools: string[] = [];

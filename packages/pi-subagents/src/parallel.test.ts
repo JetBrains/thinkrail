@@ -73,11 +73,17 @@ let opened: IsolatedBatch[];
 let refused: { label: string; reason: string }[];
 let asked: ParallelBreakdown[];
 let decide: (breakdown: ParallelBreakdown) => BreakdownOutcome;
+let preparing: IsolationRequest[];
+let abandoned: string[];
+let holdPrepare: Promise<void> | undefined;
+let batchStop: AbortController;
 const liveParents = new Map<string, AgentSession>();
 const sessions: AgentSession[] = [];
 
 const provider: IsolationProvider = {
 	prepare: async (request) => {
+		preparing.push(request);
+		await holdPrepare;
 		const dir = tmpDir("pi-par-worktree-");
 		mkdirSync(join(dir, "src", "api"), { recursive: true });
 		mkdirSync(join(dir, "src", "ui"), { recursive: true });
@@ -86,14 +92,16 @@ const provider: IsolationProvider = {
 			cwd: dir,
 			bind: () => {},
 			settle: async () => undefined,
-			abandon: async () => {},
+			abandon: async () => {
+				abandoned.push(dir);
+			},
 		};
 	},
 	openBatch: (batch) => {
 		opened.push(batch);
 		return {
 			refused: (label, reason) => refused.push({ label, reason }),
-			stopped: () => false,
+			signal: batchStop.signal,
 		};
 	},
 };
@@ -148,6 +156,10 @@ beforeEach(() => {
 	opened = [];
 	refused = [];
 	asked = [];
+	preparing = [];
+	abandoned = [];
+	holdPrepare = undefined;
+	batchStop = new AbortController();
 	decide = () => ({ kind: "response", response: { decision: "approve" } });
 	faux.setResponses([]);
 });
@@ -409,6 +421,29 @@ test("approved parts start one at a time in their own worktrees from one base, o
 	expect(toolResults(parent)[0]).toContain(`The user approved 2 parts as batch ${batch.id}`);
 	expect(toolResults(parent)[0]).toContain("The request's subagent turn budget is now 160.");
 	expect(parent.messages.some((message) => message.role === "custom")).toBe(false);
+});
+
+test("Stop batch while a part prepares: its workspace is abandoned, no child starts and the rest are skipped", async () => {
+	const parent = await parentSession();
+	let release = () => {};
+	holdPrepare = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	faux.setResponses([fauxAssistantMessage(parallelCall()), fauxAssistantMessage("PARENT_DONE")]);
+	await parent.prompt("Build it in parallel.");
+	for (let attempt = 0; preparing.length === 0 && attempt < 400; attempt++) await Bun.sleep(5);
+	expect(preparing[0]?.signal).toBe(batchStop.signal);
+	batchStop.abort();
+	release();
+	for (let attempt = 0; refused.length < 2 && attempt < 400; attempt++) await Bun.sleep(5);
+	const stopped = "The batch was stopped before this part started.";
+	expect(refused).toEqual([
+		{ label: "A", reason: stopped },
+		{ label: "B", reason: stopped },
+	]);
+	expect(preparing).toHaveLength(1);
+	expect(abandoned).toEqual(prepared.map((p) => p.cwd));
+	expect(service.childrenOf(parent.sessionId)).toHaveLength(0);
 });
 
 test("the tool is offered only with an isolation provider and an allowance that spawns isolated work", async () => {

@@ -78,7 +78,7 @@ export function setSubagentBatchPublisher(fn: ((batch: SubagentBatch) => void) |
 	publisher = fn ?? (() => {});
 }
 
-const launches = new Map<string, { stopped: boolean }>();
+const launches = new Map<string, AbortController>();
 const early = new Map<string, Settled>();
 const checkRuns = new Map<string, AbortController>();
 const noteRuns = new Map<string, AbortController>();
@@ -284,7 +284,7 @@ export async function startBestOf(
 }
 
 async function launchMembers(batchId: string, cwd: string): Promise<void> {
-	const launch = { stopped: false };
+	const launch = new AbortController();
 	launches.set(batchId, launch);
 	try {
 		const labels = find(batchId)?.members.map((member) => member.label) ?? [];
@@ -292,7 +292,7 @@ async function launchMembers(batchId: string, cwd: string): Promise<void> {
 			const batch = find(batchId);
 			const member = batch?.members.find((candidate) => candidate.label === label);
 			if (!batch || !member || member.status !== "pending") continue;
-			if (launch.stopped) {
+			if (launch.signal.aborted) {
 				publish(
 					updateMember(batchId, label, (stored) => {
 						stored.status = "aborted";
@@ -339,7 +339,7 @@ async function launchMembers(batchId: string, cwd: string): Promise<void> {
 			const settled = early.get(childSessionId);
 			early.delete(childSessionId);
 			if (settled && worktree) await recordSettled(batchId, label, worktree, settled);
-			if (launch.stopped)
+			if (launch.signal.aborted)
 				await stopSubagent(batch.workspaceId, batch.sessionId, childSessionId, cwd).catch(() => {});
 		}
 	} finally {
@@ -603,8 +603,7 @@ export async function stopBatch(
 	cwd: string,
 ): Promise<SubagentBatch> {
 	const batch = ownBatch(workspaceId, sessionId, batchId);
-	const launch = launches.get(batchId);
-	if (launch) launch.stopped = true;
+	launches.get(batchId)?.abort();
 	for (const member of batch.members)
 		if (member.status === "running" && member.childSessionId)
 			await stopSubagent(workspaceId, sessionId, member.childSessionId, cwd).catch((error) =>
@@ -791,8 +790,7 @@ export function removeSubagentBatches(filter: { workspaceId: string; sessionId?:
 			batch.workspaceId === filter.workspaceId &&
 			(filter.sessionId === undefined || batch.sessionId === filter.sessionId);
 		if (removed) {
-			const launch = launches.get(batch.id);
-			if (launch) launch.stopped = true;
+			launches.get(batch.id)?.abort();
 			launches.delete(batch.id);
 			abortRuns(batch.id);
 		}
@@ -861,20 +859,20 @@ export function openParallelBatch(workspaceId: string, opened: IsolatedBatch): I
 		createdAt: Date.now(),
 	};
 	saveSubagentBatches([...loadSubagentBatches(), batch]);
-	const launch = { stopped: false };
+	const launch = new AbortController();
 	launches.set(batch.id, launch);
 	publish(batch);
 	return {
 		refused: (label, reason) => {
 			const was = find(batch.id)?.state;
 			const next = updateMember(batch.id, label, (member) => {
-				member.status = launch.stopped ? "aborted" : "refused";
+				member.status = launch.signal.aborted ? "aborted" : "refused";
 				member.error = reason;
 			});
 			publish(next);
 			if (next) noteParallelSettled(next, was);
 		},
-		stopped: () => launch.stopped,
+		signal: launch.signal,
 	};
 }
 

@@ -72,7 +72,8 @@ given one `subagent-batch` message (`appendHostNoticeToSession`, never waking): 
 candidate's model, status, size and checks, and the task. Apply is always the user's: it ignores the
 chat-applies setting. `subagentBatch.discard` (settled only) discards every unapplied worktree;
 `subagentBatch.stop` stops launching and stops every running member (they settle `aborted`, still
-applicable). Deleting the chat or archiving its workspace drops its batches with the worktrees.
+applicable); a parallel part still preparing ends `aborted` without starting (Parallel › Open). Deleting
+the chat or archiving its workspace drops its batches with the worktrees.
 
 ## Parallel
 
@@ -85,9 +86,11 @@ children, so pi-subagents starts them (one at a time) and the host only records 
   best-of) — refused as the tool's text. `openParallelBatch` saves a `parallel` batch as `preparing` (the
   goal as `task`, the `contract`, the `toolCallId`, `order` = the approved labels, each part's `title`,
   `owns` and model, `checks` = the project's check list for integration) and hands back the handle: a part
-  that did not start becomes `refused` (or `aborted` once the batch was stopped), and `stopped()` follows
-  Stop batch. The part's worktree marks it `preparing` (`IsolationRequest.batch`) and its `bind` links the
-  child (`running`, the base tree), so its settle and its Resources row find the batch.
+  that did not start becomes `refused` (or `aborted` once the batch was stopped), and its `signal` is
+  aborted by Stop batch: pi-subagents skips the parts not started, cancels the preparing part's worktree
+  setup with it and rechecks it before launch, so a part stopped while preparing never runs (its worktree
+  abandoned, the part `aborted`). The part's worktree marks it `preparing` (`IsolationRequest.batch`) and
+  its `bind` links the child (`running`, the base tree), so its settle and its Resources row find the batch.
 - **Settle.** As for best-of, plus: `outOfBounds` = the changed files (base → head) its `owns` do not match
   (`outOfBounds`, pi-subagents' matcher through agent), and `report` = the first 2,000 characters of its final
   text. No per-part checks run. When the batch settles with something to apply and the chat may apply
@@ -124,7 +127,8 @@ all stopping at the unconfirmed stray after applying the first part, the confirm
 integration check passing in the workspace and the waking result (applied order, strays, the integrate
 advice, the reports) followed by the chat's turn; with the chat allowed to apply, the settled batch waking it
 with the ready message (`applied: []`, the batch id to apply); Apply all stopping at a conflict with nothing
-after it written, a part's own id refused to the chat's apply and the batch id stopping at the conflict.
+after it written, a part's own id refused to the chat's apply and the batch id stopping at the conflict; Stop
+batch aborting the handle's signal, so parts still preparing or pending end `aborted`.
 
 
 `subagentBatches.test.ts` drives real chats on the faux provider with real git worktrees: two candidates

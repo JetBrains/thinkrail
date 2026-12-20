@@ -53,10 +53,13 @@ import {
 	discardBatch,
 	getSubagentBatch,
 	listSubagentBatches,
+	noteParallelPreparing,
+	openParallelBatch,
 	revealBatch,
 	shuffleLabels,
 	startBatchNotes,
 	startBestOf,
+	stopBatch,
 	sweepSubagentBatches,
 } from "./subagentBatches";
 import { subagentIsolation } from "./subagentIsolation";
@@ -397,6 +400,33 @@ test("after a restart, running members are interrupted and unstarted ones never 
 	expect(swept?.members.map((member) => member.status)).toEqual(["interrupted", "aborted"]);
 	expect(swept?.members[0]?.checks).toEqual([]);
 	expect(swept?.members[0]?.notes).toEqual({ state: "failed" });
+});
+
+test("Stop batch aborts a parallel batch's signal, so a part still preparing and the rest end aborted", async () => {
+	const handle = openParallelBatch("ws1", {
+		id: "p_stopped",
+		parentSessionId: "chat-stop",
+		toolCallId: "call-stop",
+		goal: "Stop it",
+		contract: "None.",
+		parts: [
+			{ label: "A", title: "API", roleName: "worker", owns: ["api/**"] },
+			{ label: "B", title: "UI", roleName: "worker", owns: ["ui/**"] },
+		],
+	});
+	noteParallelPreparing("p_stopped", "A");
+	expect(handle.signal.aborted).toBe(false);
+	await stopBatch("ws1", "chat-stop", "p_stopped", repo);
+	expect(handle.signal.aborted).toBe(true);
+	handle.refused("A", "The batch was stopped before this part started.");
+	handle.refused("B", "The batch was stopped before this part started.");
+	const stopped = getSubagentBatch("ws1", "chat-stop", "p_stopped");
+	expect(stopped.state).toBe("settled");
+	expect(stopped.members.map((member) => [member.status, member.childSessionId])).toEqual([
+		["aborted", undefined],
+		["aborted", undefined],
+	]);
+	saveSubagentBatches(loadSubagentBatches().filter((batch) => batch.id !== "p_stopped"));
 });
 
 type Step = Parameters<typeof faux.setResponses>[0][number];

@@ -133,7 +133,7 @@ choice was settled: the decision log below.
 - Isolation (Isolation below): `IsolationProvider` (`prepare`, `agentMayApply?`, `applyForAgent?`,
   `batchRefusal?`, `openBatch?`), `IsolationRequest` (with `batch?` for a parallel part), `IsolatedWorkspace`
   (`cwd`, `bind`, `settle`, `abandon`, `resume?`), `IsolatedBatch`, `IsolatedBatchHandle` (`refused`,
-  `stopped`), `AgentApplyRequest`, `APPLY_CHANGES_TOOL`, `createIsolationGuard(findChild)` (a tool-less
+  `signal`), `AgentApplyRequest`, `APPLY_CHANGES_TOOL`, `createIsolationGuard(findChild)` (a tool-less
   `tool_call` hook for the embedder's child base set) and its pure check `writesInside(path, cwd)`; from
   Capabilities `ACCESS_LEVELS` and `writes(access)`.
 - Parallel parts (Parallel parts below): `DELEGATE_PARALLEL_TOOL`, `PARALLEL_PARTS`, `PARALLEL_LABELS`,
@@ -449,9 +449,9 @@ The built-in roster (round 8, from the agent-types research; user-settled 2026-1
   deeper level (`definitionProfile(definition, spawnerDepth)`). **`relations`** is the set a call may
   choose; a call outside it is refused before any child exists: `Refused: relation "fork" is not available
   for "reviewer" (it allows only "worker"; a worker starts with a clean context). Do not retry…`.
-- **`max_per_request: n`** counts spawns and resumes of that type in the request's ledger (Nesting), so a
-  worker's advisors count against the chat's three; at the cap the call is refused before any child
-  exists, and the next user prompt opens a new ledger.
+- **`max_per_request: n`** counts spawns and resumes of that type in the request's ledger (Nesting), peer
+  starts and resumes included (Peers), so a worker's advisors count against the chat's three; at the cap
+  the call is refused before any child exists, and the next user prompt opens a new ledger.
 - **`thoroughness`** (`quick` | `medium` | `very thorough`) scales the preset's turn and minute budget ×½
   / ×1 / ×2 before the allowance clamps it silently; an explicit `max_turns` / `max_minutes` wins and is
   still checked against the allowance. It appends one line to the task message (never the system
@@ -499,6 +499,16 @@ A child spawns through its own retained owner (`subagentsChildAttachment`): the 
 `depth` and `ledgerId`, and `Agent` / `get_subagent_result` are lineage-checked against that child as
 parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-delegation]] Nesting).
 
+- **Admission.** Before anything is claimed or prepared, `spawnNode` admits every origin — the `Agent`
+  tool, a user run, a parallel part — against the spawner itself: its own frozen `spawn.depth > 0` (a chat's
+  own is the ceiling), the new child's depth within the live ceiling, and the allowance's agent list. The
+  tool's refusals name their source (`Refused: a subagent started here would sit <n> levels below the user's
+  chat, beyond this agent's spawn depth (set by your parent | the user's settings)…`, or the spawn_agents
+  refusal); a user run's are worded for the user (`This chat cannot start subagents: the chat that started
+  it allowed it none.`, `…deeper than your settings allow (<n>).`, `This chat cannot start "<name>": the
+  chat that started it allowed only …`). `model_invocable: false` is not part of admission, so a user-only
+  agent stays startable by the user wherever the list allows it.
+
 - **Join before settle.** A child's background subagents must not outlive its run. At
   `agent_before_settle` the child's owner, while any of its background runs is live, awaits the first to
   settle, or a question from its subtree to arrive (or the run signal from the attachment — Pi's
@@ -514,8 +524,9 @@ parent. The core keeps storage flat and cascades stop and teardown ([[module-pi-
   it, and background children keep the ledger of the turn that started them. One lifecycle subscription per
   service adds each node's run turns and cost. Limits are read live from `ceiling().tree`: `turns` (`null` /
   absent = off), `turnsMax`, `costUsd`. At 100 % of either limit new spawns and resumes charged to it are
-  refused, every running node in it is steered to wrap up, and the top-level chat — the ledger's owner, not
-  the node that crossed it — gets one `subagent-budget` notice through its delivery path (never waking it;
+  refused — a spawn is checked again right before launch, after its asynchronous preparation, since the
+  hard stop below reaches only children already queued or running — every running node in it is steered
+  to wrap up, and the top-level chat — the ledger's owner, not the node that crossed it — gets one `subagent-budget` notice through its delivery path (never waking it;
   it reads the notice at its next step or with the next result). At 125 % the ledger's live nodes are
   stopped with reason `budget` (the subtree stop covers the rest).
 - **Raise and resume.** Only the top-level chat raises the turn budget, with `tree_budget_turns`, up to
@@ -533,11 +544,12 @@ The user starts an agent directly (ThinkRail's `@name task` in the composer, pur
 the `Agent` tool with origin `user`, and never asks the chat's model for a turn (user-settled 2026-12,
 design A).
 
-- **Profile.** The preset ∩ `rootAllowance(ceiling)` with no call values, so every limit is clamped
-  silently; refusals (unknown or disabled agent, subagents off, an empty task, a spawn failure) reject
-  with `SubagentStartError("refused", text)` before any child exists; an owner that is disposed or has no
-  live session context rejects `not-ready`. The child is recorded with `info.createdBy: "user"`
-  (`USER_RUN_CREATED_BY`), depth 1, always detached.
+- **Profile.** The preset ∩ the owner's allowance (`rootAllowance(ceiling)` for the user's chat, a peer
+  chat's own for a peer) with no call values, so every limit is clamped silently; refusals (unknown or
+  disabled agent, subagents off, an empty task, Admission under Nesting, a spawn failure) reject with
+  `SubagentStartError("refused", text)` before any child exists; an owner that is disposed or has no live
+  session context rejects `not-ready`. The child is recorded with `info.createdBy: "user"`
+  (`USER_RUN_CREATED_BY`), one level below the owner, always detached.
 - **Own ledger.** Each launch opens its own tree ledger (closed when its run settles), so neither the
   chat's request budget nor its per-request caps refuse it; a budget notice still goes to the chat.
 - **Fork at the last settled leaf.** A fork (or `auto` at depth 0) captures the chat with an `at-entry` cut:
@@ -631,8 +643,9 @@ host…`.
   start a peer chat; only a chat can…`), and only while the ceiling's `peers` is on (`peer chats are off, set
   by the user's settings`; the allowance line ends `relation peer allowed | off` for an owner with a host).
   The request takes the `Agent` path's checks (`subagent_type`, enabled, the allowance's agent list,
-  model-invocable) and is always detached, so `run_in_background` is ignored. A peer works in the user's
-  workspace, so `access: "isolated"` is refused for it and an isolated preset or ceiling lowers it to `verify`.
+  model-invocable) and a preset's `max_per_request`: a start and a resume each claim one run on the
+  spawner's request ledger, given back when `PeerHost.start` / `send` fails; it is always detached, so
+  `run_in_background` is ignored. A peer works in the user's workspace, so `access: "isolated"` is refused for it and an isolated preset or ceiling lowers it to `verify`.
 - **Rights ≤ the spawner, depth bounded.** The peer's profile is the preset ∩ the spawner's allowance and the
   call's capability fields, exactly as for a child (refused above, clamped from the preset), with relation
   `worker` (a peer starts fresh; a definition's `relations` does not apply) and `depth` = the spawner's depth +
@@ -661,8 +674,9 @@ host…`.
   it) and sends the task (`PeerHost.send`, which the embedder queues behind a running run); capability, model,
   relation and budget fields are refused on it. `get_subagent_result(<peer id>)` reads `status` — working,
   waiting for the user or idle, the policy and the last message — and drops that peer's held reports.
-- **Not subagents.** Peers are no ledger's spend, no per-request cap's count, no review loop's round and no
-  child of the delegation core: subtree and Stop all never reach them, and they outlive the spawner's run.
+- **Not subagents.** Peers are no ledger's spend (their own turn budget is separate; only the per-request cap
+  above counts them), no review loop's round and no child of the delegation core: subtree and Stop all
+  never reach them, and they outlive the spawner's run.
 
 ## Isolation
 
@@ -674,8 +688,10 @@ step 8 of the editor design with its answers). The package owns the spawn path; 
 - **Prepare, bind, settle.** For a profile whose effective access is `isolated`, `spawnNode` calls
   `prepare({ parentSessionId, parentCwd, roleName, signal?, baseKey? })` after the claims and before
   `createChild` (a refusal or failure releases them), creates the child with the core's
-  `workspace: { cwd }`, then `bind(childSessionId)`. A failed creation calls `abandon()`. `baseKey` is the
-  spawner's session and turn, so the calls of one tool batch share one base, and a user run's batch id
+  `workspace: { cwd }`, then `bind(childSessionId)`. A failed creation calls `abandon()`. Between creation
+  and `bind` one pre-launch gate rechecks what the asynchronous preparation may have outlived — subagents
+  and the agent still enabled, a part's batch not stopped, the ledger not used up — and a refusal releases
+  the claims, disposes the child and calls `abandon()`. `baseKey` is the spawner's session and turn, so the calls of one tool batch share one base, and a user run's batch id
   (User runs › Batches), so a best-of batch's candidates do. At each run's
   end `settle(outcome)` runs before the result is delivered, and its note is appended to every form of the
   report — the foreground result, the completion and a pull — through the review-loop report path, ahead
@@ -739,9 +755,11 @@ breakdown.
   target (links followed) no owned glob matches. Bash is not fenced; the embedder flags changed files outside
   `owns` (`outOfBounds`) when a part settles.
 - **The embedder's batch.** With `openBatch`, the provider records the approved batch and returns a handle;
-  a part that cannot start is reported with `refused(label, reason)`, and `stopped()` skips the rest. The
-  parts' completions are then **not delivered one by one** (no push, no wake; a pull still reads them): the
-  embedder owns the batch's result. Without `openBatch`, each part's report is delivered under Result
+  a part that cannot start is reported with `refused(label, reason)`, and its `signal` is the batch's Stop:
+  aborted, it skips the rest, cancels the preparing part's `prepare` (its `signal`) and is rechecked by the
+  pre-launch gate, so a part stopped while preparing never starts and is refused with `The batch was stopped
+  before this part started.` The parts' completions are then **not delivered one by one** (no push, no
+  wake; a pull still reads them): the embedder owns the batch's result. Without `openBatch`, each part's report is delivered under Result
   delivery like any background child.
 - **Glob matcher** (`glob.ts`, no dependency): workspace-relative `/` paths; `**` spans folders (`**/x`,
   `a/**/b`, `a/**`), `*` and `?` stay within one, a trailing `/` owns a folder, and a glob without wildcards
@@ -821,21 +839,23 @@ the loop's rounds refusing a resume and a new request starting a new loop, no in
 a contract, a user's reviewer reporting with the note to a pull as well, a nested reviewer reported as not
 top-level), user runs on the faux provider (`userLaunch.test.ts`: started idle and
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
-agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
-without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
+agent refused through `Agent` and on resume, refusals and not-ready, a peer chat's run admitted by its spawn
+depth, the live ceiling and its agent list (a user-only agent on the list started), a fork cut at the last
+settled leaf without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
 `/agent` in pure pi, and a batch's members sharing one base key and one ledger with no launch message and
 no delivered result, with `batchTreeBudget`'s cap), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
 (`isolation.test.ts`: two isolated workers of one batch in their own workspaces with one base key, the
 worktree section and cwd in their prompt and the settle note on each report; a throwing settle reported in
 the note; the guard refusing a write
-outside; a failed creation abandoning the workspace and the refusal without a provider; a nested child
+outside; a worker whose workspace is ready after the budget ran out refused, disposed and abandoned; a failed
+creation abandoning the workspace and the refusal without a provider; a nested child
 working in its parent's workspace and a settled-away child not resumed; the apply tool following
 `agentMayApply` at start and after a turn), parallel parts on the faux provider and a fake provider
 (`parallel.test.ts`: the glob matcher and its problems, overlaps from base files, shared globs and literals,
 nothing spawned before approval and a rejection's text, an overlap shown to the approver and an approval that
 keeps it refused, approved parts started one at a time from one base with `owns` frozen, the contract and
-goal in every task, `info.batch`, no delivered completion and the guard blocking a write outside `owns`, the
-tool offered only with a provider and an isolated-or-wider spawning ceiling, `checkBreakdown` with edits),
+goal in every task, `info.batch`, no delivered completion and the guard blocking a write outside `owns`,
+Stop batch while a part prepares abandoning its workspace and starting nothing, the tool offered only with a provider and an isolated-or-wider spawning ceiling, `checkBreakdown` with edits),
 the access order and the isolated ceiling (`profile.test.ts`),
 questions through public Pi sessions on the faux provider (`questions.test.ts`: a background child's
 question waking its idle parent and the answer reaching it at once, a foreground child's `Agent` call
@@ -848,13 +868,14 @@ by `ask`, a user run asking the user, the wait reported to the time limit; the c
 fake timers in `timeLimit.test.ts`),
 peers through public Pi sessions on the faux provider and a fake `PeerHost` (`peers.test.ts`: refused without
 the seam, a frozen profile within the allowance with the brief, refused and advertised off by the ceiling,
-reports waking an idle spawner and a user stop appended, resume sending a task and a pull reading the state, a
+reports waking an idle spawner and a user stop appended, resume sending a task and a pull reading the state,
+starts and resumes counted against `max_per_request` with a failed start giving its claim back, a
 peer starting a peer one level deeper and refused at the depth limit, a subagent refused, a peer's
 `ask_parent` answered by its spawner),
 nesting through public Pi sessions on the faux provider (`nesting.test.ts`: join before settle and a
 cancellation while joining, the ledger's wrap-up steer, chat notice and 125 % stop, the budget raise capped
-at its maximum, resuming only one's own child, refusals naming their source, no spawn tools at the depth
-limit),
+at its maximum, resuming only one's own child, refusals naming their source, a spawn refused under a ceiling
+lowered mid-run, no spawn tools at the depth limit),
 and through public Pi sessions the stable description with the allowance last, refusals before any
 child exists, the fork cut excluding the in-flight tool batch, and a blocked mutating bash in a
 read-only child; they also pin literal-ID/suffix precedence, informal-name tiers, the

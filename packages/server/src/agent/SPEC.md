@@ -1204,9 +1204,11 @@ re-opened transcripts provider-valid.
     (frozen into a `verify` child's profile by pi-subagents); `modelTier()` is `subagentModels`'
     `resolveSubagentModel` over the root chat's available models and the Settings models read through
     `setSubagentModelSettingsResolver` — the advisor follows `subagentAdvisorModel` (a chosen model, or the
-    strongest of another / the same provider), a tier takes its chosen model, then the per-provider flagship
-    (`PI_DEFAULT_MODEL_PER_PROVIDER`) or the newest `CHEAP_MODELS` match, the spawner's provider first,
-    then pi-subagents' price heuristic; `other` skips the spawner's vendor (`modelVendor`, so Bedrock's
+    strongest of another / the same provider — the same provider confines the chosen strongest model, the
+    flagship and the price fallback to the spawner's provider and keeps the spawner's model when none is
+    there, so a fork's history never reaches another provider), a tier takes its chosen model, then the
+    per-provider flagship (`PI_DEFAULT_MODEL_PER_PROVIDER`) or the newest `CHEAP_MODELS` match, the
+    spawner's provider first, then pi-subagents' price heuristic; `other` skips the spawner's vendor (`modelVendor`, so Bedrock's
     Claude is Anthropic) and falls back to it with the note. The child base set adds pi-subagents'
     `write_plan` with the plan folder `<worktree>/.thinkrail/context/plans` (`PLAN_DIR`) of the **root chat's**
     cwd (`liveParentContext(root)`, so an isolated child's plan lands in the workspace, not its own
