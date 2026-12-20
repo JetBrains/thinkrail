@@ -11,6 +11,7 @@ import {
 	type PlanDecisionDetails,
 	type ReviewFixDetails,
 	readSubagentPlan,
+	type SubagentBatchResultDetails,
 	type SubagentCompletionDetails,
 	type SubagentUserRunDetails,
 	type ThinkingLevel,
@@ -83,6 +84,7 @@ export type ChatRow =
 			completion?: SubagentCompletionDetails;
 	  }
 	| { kind: "planDecision"; id: string; details: PlanDecisionDetails }
+	| { kind: "batchResult"; id: string; details: SubagentBatchResultDetails }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
 	| { kind: "continuationRequest"; id: string; details: ContinueInWorkspaceRequestDetails }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails }
@@ -435,6 +437,9 @@ export function deriveRows(
 				}
 				case "planDecision":
 					rows.push({ kind: "planDecision", id: turn.id, details: turn.details });
+					break;
+				case "batchResult":
+					rows.push({ kind: "batchResult", id: turn.id, details: turn.details });
 					break;
 				case "reviewFix":
 					rows.push({ kind: "reviewFix", id: turn.id, details: turn.details, text: turn.text });

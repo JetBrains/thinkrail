@@ -318,6 +318,18 @@ sends. Its PNGs under `e2e/screenshots/resources-isolated/` are review evidence.
 worker's edit stays out of the workspace (the file is unchanged after the run) and the Resources snapshot
 reports one changed file; the card's Apply brings the change; a second isolated edit of a line the user then
 changes in the workspace opens the conflict dialog on Apply, writes nothing, and Discard drops the run.
+`best-of.spec.ts` (no agent) answers `subagentBatch.*`, `session.resources` and `git.status` at the wire seam,
+pushes `subagentBatch.changed`, and gives the fixture project two check commands on the frames that carry it:
+`/best-of <task>` opens the dialog (the task, worker, three candidates, both checks, the turn budget), Start
+sends two candidates and one check and opens the Compare tab preparing; the pushed settled batch shows two
+blind columns, the leader, the likely-environment flag, a check's output, the four-file matrix, Review
+changes on the `isolated` scope labelled Candidate B, the Resources row "Best of 2" with its candidates
+nested, and Reveal shows the models; Apply on a conflicting candidate opens the conflict dialog without
+Discard and changes nothing, and Apply on the other lands it (Applied B, no more actions). Its PNGs under
+`e2e/screenshots/best-of/` are review evidence. `best-of.live.spec.ts` (`@agent`) sets a `grep` check on
+the project and runs `/best-of` with two candidates on a one-line edit: both finish blind with the check
+passed and the workspace untouched; Apply on the leader writes its change, discards the other worktree,
+reveals the models and records the batch result in the chat.
 `review-loop.spec.ts` (no agent) seeds a chat whose transcript holds a reviewer's `Agent` result (round 1)
 and a background result (round 2) with `reviewLoop` details, writes the workspace's review with their loop
 findings (fixed, dismissed with a reason, escalated with a question, open) into the lane's data dir, and

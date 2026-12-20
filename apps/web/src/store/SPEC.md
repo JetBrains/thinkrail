@@ -1103,8 +1103,11 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   `selectSupportsServerFallbackRepair` (the `SERVER_FALLBACK_PROTOCOL_VERSION` gate for the chat's
   rejected-fallbacks repair); `selectSupportsAgentInvocation` (the `SUBAGENT_USER_RUN_PROTOCOL_VERSION`
   gate for `@agent`), `selectSupportsPlanDecisions` (the `PLAN_DECISION_PROTOCOL_VERSION` gate for the plan
-  card's actions) and `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's
-  `subagentsOverride`, else the global `subagentsEnabled`);
+  card's actions), `selectSupportsSubagentBatches` / `supportsSubagentBatches` (the
+  `SUBAGENT_BATCH_PROTOCOL_VERSION` gate for best-of), `selectWorkspaceCheckCommands(state, workspaceId)`
+  (the workspace's project's check commands, the best-of dialog's checks) and
+  `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's `subagentsOverride`, else the global
+  `subagentsEnabled`);
   `toast` (the fire-from-anywhere helper),
   `Toast` (type), the prompt-image draft model `newPromptImagesState` + `PromptImagesState` /
   `PromptImage` / `PromptImageError` (`chat`'s `usePromptImages` shares it for dialog-local drafts), web-local frame/workspace-view/attention selectors and atomic actions, resource render-state types

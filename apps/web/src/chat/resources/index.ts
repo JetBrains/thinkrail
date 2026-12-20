@@ -9,6 +9,7 @@ export {
 	type IsolatedApplyMode,
 	IsolatedChanges,
 	type IsolatedChangesProps,
+	IsolatedConflictDialog,
 	type IsolatedPending,
 } from "./isolated";
 export { type McpUsage, mcpResourceId } from "./mcpRow";

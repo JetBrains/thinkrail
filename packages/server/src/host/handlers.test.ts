@@ -2964,7 +2964,7 @@ test("resource handlers scope every read/control to a registered workspace and a
 		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
 		await expect(
 			handleRequest("subagent.decidePlan", { ...plan, decision: "best-of" }, CTX),
-		).rejects.toThrow('The plan decision "best-of" is not available in this version');
+		).rejects.toThrow('The plan decision "best-of" starts a batch: use subagentBatch.startBestOf');
 		await expect(
 			handleRequest(
 				"subagent.decidePlan",
@@ -2990,6 +2990,36 @@ test("resource handlers scope every read/control to a registered workspace and a
 		await expect(handleRequest("subagent.discardChanges", isolated, CTX)).rejects.toMatchObject({
 			code: "ISOLATED_UNAVAILABLE",
 		});
+		const batch = { ...scope, batchId: "b_0123456789ab" };
+		for (const method of [
+			"subagentBatch.get",
+			"subagentBatch.reveal",
+			"subagentBatch.stop",
+		] as const)
+			await expect(handleRequest(method, batch, CTX)).rejects.toMatchObject({
+				code: "BATCH_NOT_FOUND",
+			});
+		for (const params of [
+			{ ...batch, batchId: "../b" },
+			{ ...batch, extra: true },
+		])
+			await expect(handleRequest("subagentBatch.get", params, CTX)).rejects.toThrow(
+				/Invalid (?:batch request|resource ids)/,
+			);
+		await expect(
+			handleRequest("subagentBatch.apply", { ...batch, label: "A", mode: "undo" }, CTX),
+		).rejects.toThrow("Invalid batch request");
+		const bestOf = { ...scope, agent: "worker", task: "Go.", candidates: [{}, {}], checks: [] };
+		for (const params of [
+			{ ...bestOf, agent: "" },
+			{ ...bestOf, task: undefined },
+			{ ...bestOf, candidates: [{ model: "" }, {}] },
+			{ ...bestOf, checks: [""] },
+			{ ...bestOf, plan: { childSessionId: "../x", planPath: "/tmp/p.md" } },
+		])
+			await expect(handleRequest("subagentBatch.startBestOf", params, CTX)).rejects.toThrow(
+				"Invalid best-of request",
+			);
 		for (const params of [
 			{ ...plan, decision: "later" },
 			{ ...plan, decision: "here", model: "anthropic/claude" },

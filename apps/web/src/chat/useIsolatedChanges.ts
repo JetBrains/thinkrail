@@ -113,7 +113,7 @@ export function useIsolatedChanges(workspaceId: string, sessionId: string): Isol
 				)[0],
 			controlsFor: (summary) => {
 				const isolated = summary.isolated;
-				if (!supported || !isolated) return undefined;
+				if (!supported || !isolated || summary.batch) return undefined;
 				const id = summary.childSessionId;
 				return {
 					summary: isolated,

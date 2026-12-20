@@ -666,6 +666,7 @@ export interface ReviewSubagentRun {
  * session), await its run, and dispose it. The child runs with OUR reviewer role (systemPrompt + tool set)
  * plus the reviewer profile — project context files + child extensions (spec tools) — so it follows
  * repository guidance, and returns its final text; the host parses the structured verdict from it.
+ * `cwd` runs it in another worktree (a best-of candidate's) instead of the parent's.
  * See submodule-server-host-plan-review.
  */
 export async function runReviewSubagent(
@@ -679,11 +680,13 @@ export async function runReviewSubagent(
 		thinkingLevel?: ThinkingLevel;
 	},
 	signal?: AbortSignal,
+	cwd?: string,
 ): Promise<ReviewSubagentRun> {
 	const child = await delegationServiceFor(workspaceId).createChild({
 		parent: parentSessionId,
 		info: { createdBy: "tool:request_review", roleName: "plan-reviewer" },
 		visibility: "hidden",
+		...(cwd ? { workspace: { cwd } } : {}),
 		session: {
 			systemPrompt: role.systemPrompt,
 			tools: role.tools,

@@ -54,7 +54,7 @@ export interface LayoutExtensionTab {
 	params: Readonly<Record<string, string>>;
 }
 
-export type LayoutResourceKind = "command" | "subagent" | "mcp";
+export type LayoutResourceKind = "command" | "subagent" | "mcp" | "batch";
 
 export interface LayoutResourceTab {
 	kind: "resource";

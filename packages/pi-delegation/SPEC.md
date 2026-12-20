@@ -456,7 +456,8 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
 7. **`ChildInfo`** groups descriptive metadata (user round) — the "metadata, never behavior"
    boundary is structural; its opaque `profile` is consumer-owned (pi-subagents freezes a child's
    effective capabilities there and reads them back, for example from its read-only bash guard), and
-   the core stores it with the frozen info without reading it; role label **inlined** as `roleName`/`roleSource` (no nested object for
+   the core stores it with the frozen info without reading it, like the consumer's `batch` grouping
+   (`{ id, kind, label }`, pi-subagents' best-of candidates); role label **inlined** as `roleName`/`roleSource` (no nested object for
    two strings; mirrors `DelegationRunDetails`); `roleSource` an open string (the
    builtin/personal/project taxonomy is the subagents layer's vocabulary).
 8. **One id, eagerly created**: a run *is* a child session; the child exists from `createChild`

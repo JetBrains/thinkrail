@@ -43,6 +43,7 @@ import {
 	type SessionState,
 	type SessionStateRecord,
 	type SpecGraphNode,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
 	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
 	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	type SubagentResourceSummary,
@@ -285,6 +286,25 @@ export function selectSupportsIsolated(state: ProtocolState): boolean {
 	return (
 		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_ISOLATED_PROTOCOL_VERSION
 	);
+}
+
+export function supportsSubagentBatches(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= SUBAGENT_BATCH_PROTOCOL_VERSION;
+}
+
+export function selectSupportsSubagentBatches(state: ProtocolState): boolean {
+	return supportsSubagentBatches(state.protocolVersion);
+}
+
+const NO_CHECKS: readonly string[] = [];
+
+/** The check commands of the project a workspace belongs to (none until the project is seeded). */
+export function selectWorkspaceCheckCommands(
+	state: ActiveWorkspaceState & { projects: readonly Project[] },
+	workspaceId: string,
+): readonly string[] {
+	const projectId = selectWorkspaceById(state, workspaceId)?.projectId;
+	return state.projects.find((project) => project.id === projectId)?.checkCommands ?? NO_CHECKS;
 }
 
 export function selectSubagentsEnabledFor(

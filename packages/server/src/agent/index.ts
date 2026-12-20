@@ -4,6 +4,7 @@ export type {
 	PeerStart,
 	PeerStatus,
 	PeerTask,
+	UserRunRequest,
 } from "pi-subagents";
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
@@ -13,7 +14,9 @@ export {
 	getSessionResources,
 	publishSessionResourcesChanged,
 	readBackgroundCommandOutput,
+	type SubagentBatchView,
 	setSessionResourcesPublisher,
+	setSubagentBatchViews,
 	stopAllSubagents,
 	stopBackgroundCommand,
 	stopSubagent,
@@ -186,7 +189,12 @@ export {
 	previewSubagentDefinition,
 	subagentCatalogEntry,
 } from "./subagentCatalog";
-export { decidePlan, type PlanDecisionRequest, type PlanDelivery } from "./subagentPlans";
+export {
+	decidePlan,
+	decidePlanForBatch,
+	type PlanDecisionRequest,
+	type PlanDelivery,
+} from "./subagentPlans";
 export { respondToSubagentQuestion } from "./subagentQuestions";
 export {
 	SET_TITLE_TOOL_NAME,

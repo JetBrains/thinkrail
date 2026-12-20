@@ -52,6 +52,7 @@ import {
 	type ResourcesStaleness,
 	ROSTER_LIST,
 	ROSTER_TREE_LIST,
+	type RosterResource,
 	resourceName,
 	resourceOpenTarget,
 	resourceState,
@@ -101,6 +102,8 @@ export interface ResourcesRosterProps {
 	onRetry: () => void;
 	onStopCommand: (commandId: string) => void;
 	onStopSubagent: (childSessionId: string) => void;
+	/** v159: stops a best-of batch's candidates from its row. */
+	onStopBatch?: ((batchId: string) => void) | undefined;
 	onStopAll: () => void;
 	mcpServers?: McpServerResourceSummary[] | null;
 	mcpUsage?: Readonly<Record<string, McpUsage>> | undefined;
@@ -138,11 +141,16 @@ interface Category {
 	fullTally: ResourceTally;
 }
 
+function records(nodes: readonly TreeNode[]): Resource[] {
+	return nodes.flatMap((node) => (node.resource.kind === "batch" ? [] : [node.resource]));
+}
+
 function settledOf(nodes: readonly TreeNode[], tallied: (node: TreeNode) => boolean): Resource[] {
-	return nodes
-		.flatMap((node) => [node, ...descendants(node)])
-		.filter((node) => tallied(node) && !isLiveState(resourceState(node.resource)))
-		.map((node) => node.resource);
+	return records(
+		nodes
+			.flatMap((node) => [node, ...descendants(node)])
+			.filter((node) => tallied(node) && !isLiveState(resourceState(node.resource))),
+	);
 }
 
 function category(
@@ -172,7 +180,7 @@ function category(
 	const above = expanded ? [] : pinnedRows(finishedRoots, roots, pinned);
 	const tally = hiddenTally(
 		foldTally,
-		tallyResources(above.filter((row) => tallied(row.node)).map((row) => row.node.resource)),
+		tallyResources(records(above.filter((row) => tallied(row.node)).map((row) => row.node))),
 	);
 	return {
 		kind,
@@ -281,10 +289,11 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const visible = groups.flatMap(visibleRows);
 	const selectedId = props.selectedId;
 
-	const stopFor = (resource: Resource) =>
-		resource.kind === "command"
-			? props.onStopCommand(resource.summary.id)
-			: props.onStopSubagent(resource.summary.childSessionId);
+	const stopFor = (resource: RosterResource) => {
+		if (resource.kind === "batch") props.onStopBatch?.(resource.summary.id);
+		else if (resource.kind === "command") props.onStopCommand(resource.summary.id);
+		else props.onStopSubagent(resource.summary.childSessionId);
+	};
 
 	const openRow = (id: string, target: ResourceOpenTarget, intent: ResourceOpenIntent) => {
 		props.onSelect(id);
@@ -329,7 +338,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 	const row = (treeRow: TreeRow) => {
 		const { node } = treeRow;
 		const { resource, id } = node;
-		const target = resourceOpenTarget(resource);
+		const target = resourceOpenTarget(resource, t);
 		return (
 			<ResourceRow
 				key={actionKey(resource)}
@@ -360,7 +369,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 				onSelect={() => openRow(id, target, "preview")}
 				onKeep={() => openRow(id, target, "keep")}
 				onStop={() => stopFor(resource)}
-				wrapTrigger={previewOn(resource, target)}
+				wrapTrigger={resource.kind === "batch" ? undefined : previewOn(resource, target)}
 			/>
 		);
 	};

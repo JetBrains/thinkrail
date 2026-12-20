@@ -109,21 +109,24 @@ export interface IsolatedChangesProps {
 	onDiscard: () => Promise<void>;
 }
 
-function ConflictDialog({
+interface IsolatedConflictDialogProps {
+	summary: SubagentIsolatedSummary;
+	open: boolean;
+	busy: boolean;
+	onOpenChange: (open: boolean) => void;
+	onMarkers: () => void;
+	/** Absent: no Discard changes (a best-of candidate is discarded with its batch). */
+	onDiscard?: (() => void) | undefined;
+}
+
+export function IsolatedConflictDialog({
 	summary,
 	open,
 	busy,
 	onOpenChange,
 	onMarkers,
 	onDiscard,
-}: {
-	summary: SubagentIsolatedSummary;
-	open: boolean;
-	busy: boolean;
-	onOpenChange: (open: boolean) => void;
-	onMarkers: () => void;
-	onDiscard: () => void;
-}) {
+}: IsolatedConflictDialogProps) {
 	const t = useT();
 	const files = summary.conflicts ?? [];
 	return (
@@ -149,15 +152,17 @@ function ConflictDialog({
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						{t("resources.isolated.conflictLater")}
 					</Button>
-					<Button
-						variant="outline"
-						tone="danger"
-						disabled={busy}
-						data-testid="isolated-conflict-discard"
-						onClick={onDiscard}
-					>
-						{t("resources.isolated.conflictDiscard")}
-					</Button>
+					{onDiscard ? (
+						<Button
+							variant="outline"
+							tone="danger"
+							disabled={busy}
+							data-testid="isolated-conflict-discard"
+							onClick={onDiscard}
+						>
+							{t("resources.isolated.conflictDiscard")}
+						</Button>
+					) : null}
 					<Button
 						variant="primary"
 						disabled={busy}
@@ -363,7 +368,7 @@ export function IsolatedChanges({
 					{error}
 				</p>
 			) : null}
-			<ConflictDialog
+			<IsolatedConflictDialog
 				summary={summary}
 				open={conflictOpen && conflicted}
 				busy={busy}

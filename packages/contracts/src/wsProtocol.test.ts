@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	type BackgroundCommandSummary,
+	BEST_OF_CANDIDATES,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	type GitDiffScope,
@@ -25,8 +26,10 @@ import {
 	readSubagentReviewLoop,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
+	SUBAGENT_BATCH_LABELS,
 	SUBAGENT_ISOLATED_MAX,
 	SUBAGENT_MAX_CONCURRENT,
+	type SubagentBatch,
 	type SubagentCatalogEntry,
 	type SubagentDefinitionEntry,
 	type SubagentIsolatedSummary,
@@ -86,6 +89,7 @@ import {
 	isPeerTaskMessage,
 	isPlanDecisionMessage,
 	isSharedModelContextTarget,
+	isSubagentBatchMessage,
 	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
 	isToolResponsePending,
@@ -141,6 +145,8 @@ import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
+	SUBAGENT_BATCH_CUSTOM_TYPE,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
 	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
@@ -1188,7 +1194,7 @@ test("plan decisions are pinned to v153: the decide method, the decision message
 		timestamp: 2,
 	};
 	expect(isPlanDecisionMessage(message)).toBe(true);
-	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "best-of" } })).toBe(
+	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "later" } })).toBe(
 		false,
 	);
 	expect(opensChatRound(message)).toBe(false);
@@ -1480,4 +1486,95 @@ test("isolated access is pinned to v158: its methods, errors, scope, summary and
 	]);
 	for (const bad of [["../x"], ["/abs"], ["a\nb"], "x"])
 		expect(normalizeIsolatedCopyPaths(bad)).toBeNull();
+});
+
+test("best-of batches are pinned to v159: methods, channel, errors, plan decision and the result message", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(159);
+	expect(SUBAGENT_BATCH_PROTOCOL_VERSION).toBe(159);
+	expect([
+		WS_METHODS.subagentBatchStartBestOf,
+		WS_METHODS.subagentBatchGet,
+		WS_METHODS.subagentBatchList,
+		WS_METHODS.subagentBatchRunChecks,
+		WS_METHODS.subagentBatchReviewNotes,
+		WS_METHODS.subagentBatchReveal,
+		WS_METHODS.subagentBatchApply,
+		WS_METHODS.subagentBatchDiscard,
+		WS_METHODS.subagentBatchStop,
+	]).toEqual([
+		"subagentBatch.startBestOf",
+		"subagentBatch.get",
+		"subagentBatch.list",
+		"subagentBatch.runChecks",
+		"subagentBatch.reviewNotes",
+		"subagentBatch.reveal",
+		"subagentBatch.apply",
+		"subagentBatch.discard",
+		"subagentBatch.stop",
+	]);
+	expect(WS_CHANNELS.subagentBatchChanged).toBe("subagentBatch.changed");
+	const codes: WsErrorCode[] = ["BATCH_LIMIT", "BATCH_NOT_FOUND"];
+	expect(codes).toHaveLength(2);
+	expect(PLAN_DECISIONS).toContain("best-of");
+	expect(SUBAGENT_BATCH_LABELS).toEqual(["A", "B", "C", "D"]);
+	expect(BEST_OF_CANDIDATES).toEqual({ min: 2, max: 4 });
+	const batch: SubagentBatch = {
+		id: "b1",
+		kind: "best-of",
+		workspaceId: "w",
+		sessionId: "s",
+		task: "t",
+		agent: "worker",
+		state: "settled",
+		blind: true,
+		checks: ["bun test"],
+		members: [
+			{
+				label: "A",
+				roleName: "worker",
+				status: "completed",
+				checks: [{ command: "bun test", state: "passed", durationMs: 10 }],
+			},
+		],
+		createdAt: 1,
+	};
+	expect(batch.members[0]?.model).toBeUndefined();
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "t",
+		status: "running",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		batch: { id: "b1", kind: "best-of", label: "A" },
+	};
+	expect(summary.batch?.label).toBe("A");
+	const scope: GitDiffScope = {
+		kind: "isolated",
+		childSessionId: "c",
+		baseTree: "a",
+		headTree: "b",
+		candidate: { label: "B", against: "A" },
+	};
+	expect(scope.kind).toBe("isolated");
+	const result = {
+		role: "custom",
+		customType: SUBAGENT_BATCH_CUSTOM_TYPE,
+		content: "Applied B.",
+		display: true,
+		details: {
+			batchId: "b1",
+			kind: "best-of",
+			task: "t",
+			winner: "B",
+			members: [
+				{ label: "B", roleName: "worker", status: "completed", checksPassed: 1, checksRun: 1 },
+			],
+		},
+		timestamp: 3,
+	};
+	expect(isSubagentBatchMessage(result)).toBe(true);
+	expect(isSubagentBatchMessage({ ...result, details: { ...result.details, members: [{}] } })).toBe(
+		false,
+	);
+	expect(opensChatRound(result)).toBe(false);
 });

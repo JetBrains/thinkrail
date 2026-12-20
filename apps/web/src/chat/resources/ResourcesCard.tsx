@@ -28,12 +28,12 @@ import {
 	actionKey,
 	CARD_LIST,
 	isLiveState,
-	type Resource,
 	type ResourceActions,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourceRow,
 	type ResourcesStaleness,
+	type RosterResource,
 	resourceName,
 	resourceOpenTarget,
 	resourceState,
@@ -95,6 +95,7 @@ export interface ResourcesCardProps {
 	onOpenMcpSettings: () => void;
 	onStopCommand: (commandId: string) => void;
 	onStopSubagent: (childSessionId: string) => void;
+	onStopBatch?: ((batchId: string) => void) | undefined;
 }
 
 interface ColumnModel {
@@ -195,10 +196,11 @@ function CardTools({
 
 export function ResourcesCard(props: ResourcesCardProps) {
 	const t = useT();
-	const stop = (resource: Resource) =>
-		resource.kind === "command"
-			? props.onStopCommand(resource.summary.id)
-			: props.onStopSubagent(resource.summary.childSessionId);
+	const stop = (resource: RosterResource) => {
+		if (resource.kind === "batch") props.onStopBatch?.(resource.summary.id);
+		else if (resource.kind === "command") props.onStopCommand(resource.summary.id);
+		else props.onStopSubagent(resource.summary.childSessionId);
+	};
 	const { preview } = props;
 	const previewOn = (subject: ResourceDetailSubject, target: ResourceOpenTarget) =>
 		preview
@@ -216,7 +218,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 			: undefined;
 	const row = (node: TreeNode) => {
 		const { resource } = node;
-		const target = resourceOpenTarget(resource);
+		const target = resourceOpenTarget(resource, t);
 		const hidden = descendants(node).length;
 		return (
 			<ResourceRow
@@ -231,7 +233,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 				onSelect={() => props.onOpen(target, "preview")}
 				onKeep={() => props.onOpen(target, "keep")}
 				onStop={() => stop(resource)}
-				wrapTrigger={previewOn(resource, target)}
+				wrapTrigger={resource.kind === "batch" ? undefined : previewOn(resource, target)}
 			/>
 		);
 	};

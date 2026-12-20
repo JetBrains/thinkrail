@@ -9,6 +9,7 @@ import {
 	isPeerTaskMessage,
 	isPlanDecisionMessage,
 	isRetriedAttempt,
+	isSubagentBatchMessage,
 	isSubagentCompletionMessage,
 	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
@@ -112,6 +113,14 @@ export function messagesToRuntime(
 				message.details;
 			turns.push({
 				kind: "planDecision",
+				id: turnId,
+				details: message.details,
+				timestamp: message.timestamp,
+			});
+		} else if (isSubagentBatchMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "batchResult",
 				id: turnId,
 				details: message.details,
 				timestamp: message.timestamp,

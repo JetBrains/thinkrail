@@ -22,6 +22,7 @@ import {
 	subagentWorktreeSummary,
 	sweepSubagentWorktrees,
 } from "../workspaces";
+import { noteBatchMemberSettled } from "./subagentBatches";
 
 const NO_PROJECT =
 	'Refused: access "isolated" needs a project, and this chat has none. Do not retry with it; use "edit" or do the step yourself.';
@@ -76,9 +77,10 @@ export const subagentIsolation: SubagentIsolation = {
 				bindSubagentWorktree(record.id, childSessionId);
 				publish(record);
 			},
-			settle: async () => {
+			settle: async (outcome) => {
 				const settled = await settleSubagentWorktree(record.id);
 				publish(settled);
+				await noteBatchMemberSettled(settled, outcome);
 				return settledNote(settled, workspace.id);
 			},
 			abandon: () => abandonSubagentWorktree(record.id),

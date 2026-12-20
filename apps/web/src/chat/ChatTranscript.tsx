@@ -53,6 +53,7 @@ import {
 import { deriveMessageActions } from "./messageActions";
 import { openWorkspace } from "./openWorkspace";
 import { usePendingExtUi } from "./pendingExtUi";
+import { openResourceTab } from "./resourceTabs";
 import { estimateChatRowHeights, readActivityRowHeight } from "./rowHeightEstimates";
 import {
 	type ChatRow,
@@ -746,6 +747,17 @@ const ChatTranscript = forwardRef<
 			mayClaimFocus,
 			landingChord,
 			openSubagentTranscript,
+			openBatch: (batchId, count) =>
+				openResourceTab(
+					workspaceId,
+					{
+						sessionId,
+						resource: "batch",
+						resourceId: batchId,
+						name: count === undefined ? "" : t("chat.batch.title", { count }),
+					},
+					"preview",
+				),
 			prefillComposer,
 			respondToTool: (toolCallId: string, response: unknown) =>
 				respondToTool(sessionId, toolCallId, response),

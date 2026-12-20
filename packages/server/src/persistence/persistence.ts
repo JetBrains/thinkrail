@@ -48,6 +48,7 @@ import {
 	type Project,
 	type PullRequestFilter,
 	type SessionCompletion,
+	type SubagentBatch,
 	type SubagentIsolatedState,
 	type TurnChangeSet,
 	type WireModel,
@@ -684,6 +685,27 @@ export function loadSubagentWorktrees(): SubagentWorktreeRecord[] {
 
 export function saveSubagentWorktrees(records: SubagentWorktreeRecord[]): void {
 	writeJsonAtomic("subagent-worktrees.json", records);
+}
+
+function isSubagentBatch(value: unknown): value is SubagentBatch {
+	if (!isRecord(value)) return false;
+	const batch = value as Record<string, unknown>;
+	return (
+		["id", "workspaceId", "sessionId", "task", "agent", "state"].every(
+			(key) => typeof batch[key] === "string",
+		) &&
+		Array.isArray(batch.members) &&
+		batch.members.every((member) => isRecord(member) && typeof member.label === "string")
+	);
+}
+
+/** Best-of batches with their members' models (`host`'s subagent batches); the wire hides models while blind. */
+export function loadSubagentBatches(): SubagentBatch[] {
+	return readJson<unknown[]>("subagent-batches.json", [], Array.isArray).filter(isSubagentBatch);
+}
+
+export function saveSubagentBatches(batches: SubagentBatch[]): void {
+	writeJsonAtomic("subagent-batches.json", batches);
 }
 
 export interface PersistedMutedRepeat {

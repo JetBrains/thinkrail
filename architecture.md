@@ -359,7 +359,9 @@ dependency. This keeps test process drivers outside both launchers and the serve
     rights re-applied at every attach and reload, its outcomes reported by a host-side Notify policy, never a
     delegation child (so Stop all and teardown never reach it), and the isolation provider: `workspaces`'
     hidden git worktrees composed by `host` (no `agent` → `workspaces` edge), reviewed in Changes and applied
-    by a three-way `merge-tree` into the working tree. The same core supports independent resource owners with explicit execution
+    by a three-way `merge-tree` into the working tree. A best-of batch is the host's too: user runs that share
+    one base and one ledger and deliver nothing (`pi-subagents`' user-run `batch`), compared blind and applied
+    by the user in a Compare tab ([[submodule-server-host-subagent-batches]]). The same core supports independent resource owners with explicit execution
     context and immutable captured-history forks for durable orchestrators; it never fabricates a parent
     chat or acquires scheduling/storage policy. Contract, semantics, and the full decision log:
     [[module-pi-delegation]], [[module-pi-subagents]], and [[submodule-server-agent]].

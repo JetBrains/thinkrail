@@ -14,6 +14,7 @@ function isUnansweredResult(turn: ChatTurn | undefined): boolean {
 export function isAsideTurn(turn: ChatTurn): boolean {
 	return (
 		turn.kind === "userAgentRun" ||
+		turn.kind === "batchResult" ||
 		(turn.kind === "planDecision" && turn.details.decision !== "here")
 	);
 }

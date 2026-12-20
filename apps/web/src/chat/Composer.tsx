@@ -90,7 +90,7 @@ import {
 	type ModelEffortPickerHandle,
 	type ModelSelection,
 } from "./ModelEffortPicker";
-import { isModelCommand, parseModelCommand } from "./nativeCommands";
+import { isModelCommand, parseBestOfCommand, parseModelCommand } from "./nativeCommands";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -403,6 +403,8 @@ interface ComposerProps {
 		  ) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>)
 		| undefined;
 	onOpenAgentSettings?: (() => void) | undefined;
+	/** `/best-of [task]` opens the best-of dialog with the task instead of sending. */
+	onBestOf?: ((task: string) => void) | undefined;
 	recentPrompts: string[];
 	models: WireModel[];
 	modelsRefreshing: boolean;
@@ -471,6 +473,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		agents = null,
 		onStartAgent,
 		onOpenAgentSettings,
+		onBestOf,
 		recentPrompts,
 		models,
 		modelsRefreshing,
@@ -708,6 +711,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		const modelQuery = parseModelCommand(text);
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
+			return;
+		}
+		const bestOfTask = onBestOf ? parseBestOfCommand(text) : null;
+		if (bestOfTask !== null && onBestOf) {
+			replaceDraft("");
+			onBestOf(bestOfTask);
 			return;
 		}
 		dispatch((upload) =>

@@ -805,11 +805,11 @@ export function readSubagentPlan(details: unknown): SubagentPlan | undefined {
 		: undefined;
 }
 
-export const PLAN_DECISIONS = ["here", "worker", "isolated", "aside"] as const;
+export const PLAN_DECISIONS = ["here", "worker", "isolated", "best-of", "aside"] as const;
 
 /**
  * v153: implement the plan in the chat, hand it to a worker subagent, or set it aside; v158 `isolated`
- * hands it to a worker in its own worktree.
+ * hands it to a worker in its own worktree; v159 `best-of` hands it to a best-of batch.
  */
 export type PlanDecision = (typeof PLAN_DECISIONS)[number];
 
@@ -827,6 +827,8 @@ export interface PlanDecisionDetails {
 	workerSessionId?: string;
 	/** `worker` / `isolated` only: the model the user chose for it; absent = the worker's default. */
 	model?: string;
+	/** v159 `best-of` only: the batch implementing it. */
+	batchId?: string;
 }
 
 /** v152: what the chat records when the user starts a subagent from the composer. */
@@ -895,6 +897,126 @@ export interface SubagentResourceSummary {
 	questions?: SubagentQuestionSummary[];
 	/** v158: the run works in its own worktree; absent = it works in the chat's workspace. */
 	isolated?: SubagentIsolatedSummary;
+	/** v159: the run is a member of a batch, under its label; absent = a run of its own. */
+	batch?: SubagentBatchRef;
+}
+
+/** v159: which batch a run belongs to and its label there (`A`–`D` for best-of). */
+export interface SubagentBatchRef {
+	id: string;
+	kind: SubagentBatchKind;
+	label: string;
+}
+
+/** v159: one task run by several isolated workers side by side; B4 adds `parallel`. */
+export type SubagentBatchKind = "best-of";
+
+/** v159: the labels a batch hands out, in order; best-of shuffles which candidate gets which. */
+export const SUBAGENT_BATCH_LABELS = ["A", "B", "C", "D"] as const;
+
+/** v159: how many candidates a best-of batch runs. */
+export const BEST_OF_CANDIDATES = { min: 2, max: 4 } as const;
+
+/**
+ * v159: `preparing` while candidates are still being started (each worktree takes a while), `running`
+ * once all started and one still works, `settled` when none works, then `applied` (the winner landed and
+ * the rest were discarded) or `discarded`.
+ */
+export type SubagentBatchState = "preparing" | "running" | "settled" | "applied" | "discarded";
+
+/**
+ * v159: a member's run. `pending` waits for its turn to start, `preparing` gets its worktree, `refused`
+ * never started (`error` says why), `interrupted` was cut off by a host restart (still applicable).
+ */
+export type SubagentBatchMemberStatus =
+	| "pending"
+	| "preparing"
+	| "running"
+	| "completed"
+	| "error"
+	| "aborted"
+	| "interrupted"
+	| "refused";
+
+/** v159: a project check run in a member's worktree; `timeout` = it ran past the limit. */
+export type CheckRunState = "queued" | "running" | "passed" | "failed" | "timeout" | "error";
+
+export interface CheckRunResult {
+	command: string;
+	state: CheckRunState;
+	/** The output's last 8 KB (stdout and stderr together); `truncated` when more was cut. */
+	output?: string;
+	truncated?: true;
+	durationMs?: number;
+}
+
+/** v159: one reviewer's notes on one member's change, never comparing it with the others. */
+export interface SubagentBatchNotes {
+	state: "running" | "ready" | "failed";
+	text?: string;
+}
+
+export interface SubagentBatchMember {
+	label: string;
+	childSessionId?: string;
+	roleName: string;
+	/** The model it ran on; withheld while the batch is blind. */
+	model?: string;
+	status: SubagentBatchMemberStatus;
+	error?: string;
+	/** Its worktree's changes, as the Resources summary carries them. */
+	isolated?: SubagentIsolatedSummary;
+	/** The changed files, base → head (at most 500). */
+	changes?: GitFileChange[];
+	checks: CheckRunResult[];
+	usage?: DelegationRunDetails["usage"];
+	durationMs?: number;
+	notes?: SubagentBatchNotes;
+	/** The winner whose changes were applied. */
+	applied?: true;
+}
+
+/** v159: a host-owned batch of isolated runs of one chat; the Compare tab reads it whole. */
+export interface SubagentBatch {
+	id: string;
+	kind: SubagentBatchKind;
+	workspaceId: string;
+	sessionId: string;
+	task: string;
+	agent: string;
+	state: SubagentBatchState;
+	/** Models stay hidden (here, in Resources and in transcripts) until the user reveals them or applies. */
+	blind: boolean;
+	/** The snapshot every member started from. */
+	baseTree?: string;
+	/** The project check commands run in each member's worktree when it settles. */
+	checks: string[];
+	members: SubagentBatchMember[];
+	winner?: string;
+	/** The labels in the order the user applies them; parallel batches (B4) only. */
+	order?: string[];
+	/** The plan the batch implements, when it came from a plan card. */
+	plan?: { childSessionId: string; path: string };
+	createdAt: number;
+}
+
+/** v159: what the chat records when the user applies a batch's winner; it never wakes the chat. */
+export interface SubagentBatchResultDetails {
+	batchId: string;
+	kind: SubagentBatchKind;
+	task: string;
+	winner: string;
+	members: {
+		label: string;
+		roleName: string;
+		model?: string;
+		status: SubagentBatchMemberStatus;
+		files?: number;
+		added?: number;
+		removed?: number;
+		checksPassed: number;
+		checksRun: number;
+	}[];
 }
 
 /**
@@ -1571,8 +1693,17 @@ export type GitDiffScope =
 	| { kind: "commit"; sha: string }
 	| { kind: "pinned"; baseRef: string }
 	| { kind: "turn"; id: string; baseTree: string; headTree: string; startedAt: number }
-	/** v158: an isolated subagent's changes, its base snapshot ↔ its latest one. */
-	| { kind: "isolated"; childSessionId: string; baseTree: string; headTree: string };
+	/**
+	 * v158: an isolated subagent's changes, its base snapshot ↔ its latest one; v159 `candidate` names a
+	 * best-of candidate (`against`: another candidate's head is the base, an A ↔ B diff).
+	 */
+	| {
+			kind: "isolated";
+			childSessionId: string;
+			baseTree: string;
+			headTree: string;
+			candidate?: { label: string; against?: string };
+	  };
 
 export interface TurnChangeSet {
 	id: string;

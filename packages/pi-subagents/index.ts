@@ -41,6 +41,7 @@ export {
 	TOO_LARGE_PROBLEM,
 } from "./src/definitions";
 export {
+	batchTreeBudget,
 	type CompletionDelivery,
 	createSubagents,
 	createSubagentsExtension,
@@ -58,6 +59,7 @@ export {
 	type SubagentUserRunDetails,
 	subagentsChildAttachment,
 	USER_RUN_CREATED_BY,
+	type UserRunBatch,
 	type UserRunRequest,
 } from "./src/extension";
 export {

@@ -31,6 +31,8 @@ export interface ChatActions {
 	mayClaimFocus: (toolCallId: string) => boolean;
 	landingChord: string;
 	openSubagentTranscript: (childSessionId: string, roleName?: string) => void;
+	/** Opens a best-of batch's Compare tab; `count` names it before the batch is read. */
+	openBatch?: ((batchId: string, count?: number) => void) | undefined;
 	prefillComposer?: ((text: string) => void) | undefined;
 	respondToTool: (toolCallId: string, response: unknown) => Promise<void>;
 	resultOpener: (target: ResultTarget) => (() => void) | undefined;

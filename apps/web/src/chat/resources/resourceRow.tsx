@@ -21,6 +21,7 @@ import {
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceRecordId,
+	type SubagentBatchKind,
 	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { type Translator, useT } from "@thinkrail/locales/react";
@@ -32,7 +33,17 @@ import { PortChip } from "./ports";
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
 
+/** v159: a best-of batch in the roster: a row of its own that holds its candidates. */
+export interface BatchGroup {
+	id: string;
+	kind: SubagentBatchKind;
+	task: string;
+	members: readonly SubagentResourceSummary[];
+}
+
 export type Resource = ResourceRecord;
+
+export type RosterResource = Resource | { kind: "batch"; summary: BatchGroup };
 
 export type ResourcesStaleness = "disconnected" | "refreshFailed" | "unavailable" | "refreshing";
 
@@ -56,10 +67,40 @@ export function resourceTarget(resource: Resource): ResourceTarget {
 		: { kind: "subagent", childSessionId: resource.summary.childSessionId };
 }
 
-export const resourceId: (resource: Resource) => string = resourceRecordId;
+export function resourceId(resource: RosterResource): string {
+	return resource.kind === "batch" ? `batch:${resource.summary.id}` : resourceRecordId(resource);
+}
 
-export function actionKey(resource: Resource): string {
-	return `${resource.kind}:${resourceId(resource)}`;
+export function actionKey(resource: RosterResource): string {
+	return resource.kind === "batch"
+		? resourceId(resource)
+		: `${resource.kind}:${resourceId(resource)}`;
+}
+
+/** The roster's rows for the chat's batches: one per batch id among its subagents, holding its members. */
+export function batchGroups(subagents: readonly SubagentResourceSummary[]): BatchGroup[] {
+	const groups = new Map<string, BatchGroup>();
+	for (const summary of subagents) {
+		const batch = summary.batch;
+		if (!batch) continue;
+		const group = groups.get(batch.id);
+		if (group) group.members = [...group.members, summary];
+		else
+			groups.set(batch.id, {
+				id: batch.id,
+				kind: batch.kind,
+				task: summary.task,
+				members: [summary],
+			});
+	}
+	return [...groups.values()];
+}
+
+function batchState(group: BatchGroup): ResourceState {
+	const states = group.members.map((summary) => resourceState({ kind: "subagent", summary }));
+	if (states.includes("needs-you")) return "needs-you";
+	if (states.some(isLiveState)) return "working";
+	return states.every((state) => state === "interrupted") ? "interrupted" : "done";
 }
 
 export function commandState(
@@ -88,7 +129,8 @@ export function subagentState(status: DelegationRunStatus): ResourceState {
 	}
 }
 
-export function resourceState(resource: Resource): ResourceState {
+export function resourceState(resource: RosterResource): ResourceState {
+	if (resource.kind === "batch") return batchState(resource.summary);
 	if (resource.summary.interrupted) return "interrupted";
 	if (resource.kind === "command")
 		return commandState(resource.summary.status, resource.summary.exitCode);
@@ -102,15 +144,31 @@ export function isLiveState(state: ResourceState): boolean {
 	return state === "working" || state === "needs-you" || state === "queued" || state === "stopping";
 }
 
-export function livePorts(resource: Resource): readonly CommandPort[] {
+export function livePorts(resource: RosterResource): readonly CommandPort[] {
 	if (resource.kind !== "command" || !isLiveState(resourceState(resource))) return [];
 	return resource.summary.ports ?? [];
 }
 
-export function startedAt(resource: Resource): number {
+export function startedAt(resource: RosterResource): number {
+	if (resource.kind === "batch")
+		return Math.min(...resource.summary.members.map((summary) => Date.parse(summary.createdAt)));
 	return resource.kind === "command"
 		? resource.summary.startedAt
 		: Date.parse(resource.summary.createdAt);
+}
+
+function finishedAt(resource: RosterResource): number | undefined {
+	if (resource.kind !== "batch") return resource.summary.finishedAt;
+	const ends = resource.summary.members.flatMap((summary) =>
+		summary.finishedAt === undefined ? [] : [summary.finishedAt],
+	);
+	return ends.length > 0 ? Math.max(...ends) : undefined;
+}
+
+function historyCursor(resource: RosterResource) {
+	if (resource.kind !== "batch") return resourceHistoryCursor(resource);
+	const at = finishedAt(resource) ?? startedAt(resource);
+	return { at: Number.isFinite(at) ? at : 0, id: resourceId(resource) };
 }
 
 export function toResources(
@@ -124,41 +182,51 @@ export function toResources(
 }
 
 /** Oldest start first, regardless of live state, so a row never jumps when it starts or stops. */
-export function sortLive(resources: readonly Resource[]): Resource[] {
+export function sortLive<T extends RosterResource>(resources: readonly T[]): T[] {
 	return resources.slice().sort((a, b) => startedAt(a) - startedAt(b));
 }
 
-export function sortSettled(resources: readonly Resource[]): Resource[] {
+export function sortSettled<T extends RosterResource>(resources: readonly T[]): T[] {
 	return resources
 		.slice()
-		.sort((a, b) => compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)));
+		.sort((a, b) => compareResourceHistory(historyCursor(a), historyCursor(b)));
 }
 
 export type ResourceOpenIntent = "preview" | "keep";
 
 export interface ResourceOpenTarget {
-	resource: "command" | "subagent" | "mcp";
+	resource: "command" | "subagent" | "mcp" | "batch";
 	resourceId: string;
 	name?: string | undefined;
 }
 
-export function resourceOpenTarget(resource: Resource): ResourceOpenTarget {
+export function resourceOpenTarget(resource: RosterResource, t?: Translator): ResourceOpenTarget {
+	if (resource.kind === "batch")
+		return {
+			resource: "batch",
+			resourceId: resource.summary.id,
+			name: t ? resourceName(t, resource) : undefined,
+		};
 	return resource.kind === "command"
 		? { resource: "command", resourceId: resource.summary.id, name: resource.summary.name }
 		: {
 				resource: "subagent",
 				resourceId: resource.summary.childSessionId,
-				name: resource.summary.roleName,
+				name: t && resource.summary.batch ? resourceName(t, resource) : resource.summary.roleName,
 			};
 }
 
-export function resourceName(t: Translator, resource: Resource): string {
-	return resource.kind === "command"
-		? resource.summary.name
-		: (resource.summary.roleName ?? t("resources.subagent.defaultName"));
+export function resourceName(t: Translator, resource: RosterResource): string {
+	if (resource.kind === "batch")
+		return t("resources.batch.name", { count: resource.summary.members.length });
+	if (resource.kind === "command") return resource.summary.name;
+	const batch = resource.summary.batch;
+	if (batch) return t("resources.batch.candidate", { label: batch.label });
+	return resource.summary.roleName ?? t("resources.subagent.defaultName");
 }
 
-export function resourceActivity(t: Translator, resource: Resource): string {
+export function resourceActivity(t: Translator, resource: RosterResource): string {
+	if (resource.kind === "batch") return resource.summary.task.trim().split("\n", 1)[0] ?? "";
 	if (resource.kind === "command") return resource.summary.command;
 	const question =
 		subagentState(resource.summary.status) === "working"
@@ -170,7 +238,11 @@ export function resourceActivity(t: Translator, resource: Resource): string {
 		: t("resources.question.asksParent", { question: question.question });
 }
 
-export function stateLabel(t: Translator, state: ResourceState, kind: Resource["kind"]): string {
+export function stateLabel(
+	t: Translator,
+	state: ResourceState,
+	kind: RosterResource["kind"],
+): string {
 	switch (state) {
 		case "working":
 			return kind === "command" ? t("resources.state.running") : t("resources.state.working");
@@ -202,7 +274,7 @@ export function formatElapsed(t: Translator, ms: number): string {
 		: t("resources.elapsed.hoursMinutes", { hours, minutes: rest });
 }
 
-function runMs(resource: Resource, now: number): number | null {
+function runMs(resource: RosterResource, now: number): number | null {
 	const state = resourceState(resource);
 	if (state === "queued") return null;
 	if (isLiveState(state)) {
@@ -210,11 +282,17 @@ function runMs(resource: Resource, now: number): number | null {
 		return Number.isFinite(start) ? now - start : null;
 	}
 	if (resource.kind === "subagent") return resource.summary.durationMs ?? null;
+	if (resource.kind === "batch") {
+		const durations = resource.summary.members.flatMap((summary) =>
+			summary.durationMs === undefined ? [] : [summary.durationMs],
+		);
+		return durations.length > 0 ? Math.max(...durations) : null;
+	}
 	const { startedAt: start, finishedAt: end } = resource.summary;
 	return end === undefined ? null : end - start;
 }
 
-export function elapsedLabel(t: Translator, resource: Resource, now: number): string | null {
+export function elapsedLabel(t: Translator, resource: RosterResource, now: number): string | null {
 	const ms = runMs(resource, now);
 	return ms === null ? null : formatElapsed(t, ms);
 }
@@ -400,7 +478,7 @@ export interface DescendantPill {
 }
 
 export interface ResourceRowProps {
-	resource: Resource;
+	resource: RosterResource;
 	now: number;
 	authoritative: boolean;
 	action: ResourceAction | undefined;
@@ -432,7 +510,7 @@ function PillBadge({ pill }: { pill: DescendantPill }) {
 	);
 }
 
-function pillLabel(t: Translator, pill: DescendantPill, kind: Resource["kind"]): string {
+function pillLabel(t: Translator, pill: DescendantPill, kind: RosterResource["kind"]): string {
 	return pill.worst
 		? t("resources.tree.hiddenWorst", {
 				count: pill.hidden,
@@ -484,7 +562,10 @@ export function ResourceRow({
 	const activity = resourceActivity(t, resource);
 	const elapsed = elapsedLabel(t, resource, now);
 	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
-	const byYou = resource.kind === "subagent" && resource.summary.startedBy === "user";
+	const byYou =
+		resource.kind === "subagent" &&
+		resource.summary.startedBy === "user" &&
+		resource.summary.batch === undefined;
 	const isolated = resource.kind === "subagent" ? resource.summary.isolated : undefined;
 	const baseLabel = accessibleName(
 		t,
@@ -597,9 +678,9 @@ export function ResourceRow({
 		</span>
 	) : null;
 	const dataAttributes = {
-		"data-testid": resource.kind === "command" ? "resource-command" : "resource-subagent",
+		"data-testid": `resource-${resource.kind}`,
 		"data-resource-id": id,
-		"data-status": resource.summary.status,
+		"data-status": resource.kind === "batch" ? undefined : resource.summary.status,
 		"data-state": state,
 	};
 

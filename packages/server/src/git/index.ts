@@ -60,6 +60,7 @@ export {
 	snapshotCommit,
 	supportsTreeMerge,
 	treeDiffStats,
+	treeFileChanges,
 	updateRef,
 } from "./mergeTrees";
 export { assertSafeRef, isSafeRef, remoteNameOf, remoteTrackingRef } from "./refs";

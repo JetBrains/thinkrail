@@ -416,6 +416,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   ours, theirs)`** → `{ tree, conflicts }` — `git merge-tree --write-tree --name-only --no-messages -z
   --merge-base=<base>`, exit 1 read as conflicts (the tree then holds conflict markers), anything else
   thrown; **`treeDiffStats(repo, from, to)`** (`--numstat`, binary files counted as files);
+  **`treeFileChanges(repo, from, to, limit)`** (each changed file's status and line counts, binary files
+  without counts, the first `limit` — a best-of candidate's file list);
   **`applyTreeDiff(worktree, from, to)`** — `git diff --binary --full-index` piped to `git apply -` in the
   worktree: the working tree only, never the index, all hunks or none; **`supportsTreeMerge()`** (git ≥ 2.40,
   probed once) and **`GitTooOldError`** (`CodedError("ISOLATED_GIT_TOO_OLD")`). *Decided:* an older git
@@ -435,7 +437,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
   `canonicalPath`, `resolveListedCommit`, `prefetchBranch`, `countPushDivergence`, `listRemotes`, `remoteNameOf`,
   `snapshotWorktree`, `ignoredPaths`, `snapshotCommit`, `SnapshotCommit`, `updateRef`, `mergeCommits`,
-  `treeDiffStats`, `applyTreeDiff`, `supportsTreeMerge`, `GitTooOldError`.
+  `treeDiffStats`, `treeFileChanges`, `applyTreeDiff`, `supportsTreeMerge`, `GitTooOldError`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);
   `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can

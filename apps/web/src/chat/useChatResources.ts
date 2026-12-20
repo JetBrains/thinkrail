@@ -27,6 +27,7 @@ import {
 	selectSupportsMcp,
 	supportsChatResources,
 	supportsResourceHistory,
+	supportsSubagentBatches,
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
@@ -168,6 +169,7 @@ export function createChatResourceControls(
 		state: () => ResourceStore;
 		stopCommand: (id: string) => Promise<unknown>;
 		stopSubagent: (id: string) => Promise<unknown>;
+		stopBatch?: (batchId: string) => Promise<unknown>;
 		stopAll: () => Promise<unknown>;
 		setMcpEnabled: (name: string, enabled: boolean) => Promise<unknown>;
 		reconnectMcp: (name: string) => Promise<unknown>;
@@ -217,6 +219,14 @@ export function createChatResourceControls(
 			);
 			if (child && isActiveSubagent(child) && !actions.all?.pending)
 				void run(`subagent:${id}`, () => deps.stopSubagent(id));
+		},
+		stopBatch: (batchId: string) => {
+			const stopBatch = deps.stopBatch;
+			const live = selectChatResourceProjection(deps.state(), scope)?.snapshot?.subagents.some(
+				(item) => item.batch?.id === batchId && isActiveSubagent(item),
+			);
+			if (stopBatch && live && !actions.all?.pending)
+				void run(`batch:${batchId}`, () => stopBatch(batchId));
 		},
 		stopAll: () => {
 			if (
@@ -318,6 +328,12 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 					parentSessionId: sessionId,
 					childSessionId,
 				}),
+			...(supportsSubagentBatches(protocol)
+				? {
+						stopBatch: (batchId: string) =>
+							transport.request("subagentBatch.stop", { ...scope, batchId }),
+					}
+				: {}),
 			stopAll: () =>
 				transport.request("subagent.stopAll", { workspaceId, parentSessionId: sessionId }),
 			setMcpEnabled: (name, enabled) =>
@@ -354,6 +370,7 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		retry: useCallback(() => sync.current?.refresh(), []),
 		stopCommand: useCallback((id: string) => controls.current?.stopCommand(id), []),
 		stopSubagent: useCallback((id: string) => controls.current?.stopSubagent(id), []),
+		stopBatch: useCallback((batchId: string) => controls.current?.stopBatch(batchId), []),
 		stopAll: useCallback(() => controls.current?.stopAll(), []),
 		setMcpEnabled: useCallback(
 			(name: string, enabled: boolean) => controls.current?.setMcpEnabled(name, enabled),

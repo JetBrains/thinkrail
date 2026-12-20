@@ -51,6 +51,7 @@ export function usePlanCards({
 	chatModel,
 	models,
 	onOpenFile,
+	bestOf,
 }: {
 	workspaceId: string;
 	sessionId: string;
@@ -60,6 +61,7 @@ export function usePlanCards({
 	chatModel: WireModel | null;
 	models: readonly WireModel[];
 	onOpenFile: ((path: string) => void) | undefined;
+	bestOf?: PlanCards["bestOf"];
 }): PlanCards {
 	const supported = useAppStore(selectSupportsPlanDecisions);
 	const isolated = useAppStore(
@@ -95,6 +97,7 @@ export function usePlanCards({
 			},
 			...(onOpenFile ? { edit: onOpenFile } : {}),
 			...(supported ? { decide } : {}),
+			...(supported && bestOf ? { bestOf } : {}),
 			...(supported && workerEntry
 				? {
 						worker: {
@@ -118,6 +121,7 @@ export function usePlanCards({
 			chatModel,
 			models,
 			isolated,
+			bestOf,
 		],
 	);
 }

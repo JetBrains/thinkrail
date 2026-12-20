@@ -23,9 +23,12 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createDelegationService, type DelegationService, type RunOutcome } from "pi-delegation";
 import {
+	batchTreeBudget,
 	type Ceiling,
 	createSubagents,
 	createSubagentsExtension,
+	type IsolationProvider,
+	type IsolationRequest,
 	SUBAGENT_COMPLETION_MESSAGE,
 	SUBAGENT_USER_RUN_MESSAGE,
 	SubagentStartError,
@@ -322,6 +325,68 @@ test("each user run spends its own ledger, so an exhausted request budget does n
 	expect(new Set(ledgers).size).toBe(3);
 	expect(outcomes.get(first.childSessionId)?.status).toBe("completed");
 	expect(outcomes.get(second.childSessionId)?.status).toBe("completed");
+});
+
+test("a batch's members share one base and one ledger, start without a notice and deliver nothing to the chat", async () => {
+	ceiling = { ...DEFAULT_CEILING, tree: { turns: 10, turnsMax: 50 } };
+	const prepared: IsolationRequest[] = [];
+	const settled: string[] = [];
+	const isolation: IsolationProvider = {
+		prepare: async (request) => {
+			prepared.push(request);
+			let bound = "";
+			return {
+				cwd: tmpDir("pi-subagents-batch-"),
+				bind: (id) => {
+					bound = id;
+				},
+				settle: async () => {
+					settled.push(bound);
+					return undefined;
+				},
+				abandon: async () => {},
+			};
+		},
+	};
+	const owner = createSubagents({ service, ceiling: () => ceiling, isolation });
+	owners.push(owner);
+	const chat = await chatSession(owner.extension);
+	const base = parentFaux.state.callCount;
+	childFaux.setResponses([fauxAssistantMessage("A_DONE"), fauxAssistantMessage("B_DONE")]);
+	const batch = { id: "batch-1", kind: "best-of", size: 2 };
+	const [a, b] = [
+		await owner.startForUser({
+			agent: "helper",
+			task: "Same task.",
+			access: "isolated",
+			batch: { ...batch, label: "A" },
+		}),
+		await owner.startForUser({
+			agent: "helper",
+			task: "Same task.",
+			access: "isolated",
+			batch: { ...batch, label: "B" },
+		}),
+	];
+	await waitFor(() => settled.length === 2);
+	expect(prepared.map((request) => request.baseKey)).toEqual(["batch-1", "batch-1"]);
+	expect(child(a.childSessionId).record.info).toMatchObject({
+		createdBy: USER_RUN_CREATED_BY,
+		batch: { id: "batch-1", kind: "best-of", label: "A" },
+		profile: { access: "isolated" },
+	});
+	const ledgerOf = (id: string) => Reflect.get(Object(child(id).record.info.profile), "ledgerId");
+	expect(ledgerOf(a.childSessionId)).toBe(ledgerOf(b.childSessionId));
+	await Bun.sleep(30);
+	expect(customMessages(chat, SUBAGENT_USER_RUN_MESSAGE)).toHaveLength(0);
+	expect(customMessages(chat, SUBAGENT_COMPLETION_MESSAGE)).toHaveLength(0);
+	expect(parentFaux.state.callCount).toBe(base);
+	expect(batchTreeBudget({ turns: 10, turnsMax: 50 }, 2, 30)).toEqual({ turns: 50, turnsMax: 50 });
+	expect(batchTreeBudget({ turns: 200, turnsMax: 600 }, 3, 80)).toEqual({
+		turns: 240,
+		turnsMax: 600,
+	});
+	expect(batchTreeBudget({}, 3, 80)).toEqual({});
 });
 
 test("model_invocable: false hides an agent from Agent and refuses it there, while the user may start it", async () => {

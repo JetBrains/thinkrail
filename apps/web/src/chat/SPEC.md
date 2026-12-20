@@ -343,7 +343,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   started waits for them ("Waiting for your decision"; the host did not wake the chat); a plan the chat's
   model asked for offers the same actions without the line. **In a worktree** (v158, a chat with a
   project; `PlanWorker.isolated`) decides `isolated`: the worker, on the model chosen in the split button's
-  menu, implements the plan in its own worktree. Best of N stays hidden until B3 exists. The compact card (user-run card) shows the state without actions, so one
+  menu, implements the plan in its own worktree. **Best of N…** (v159, `PlanCards.bestOf`) opens the best-of
+dialog with the plan as its task (*Best of N* below); the decision then reads "Handed to a best-of batch"
+with **Open compare**. The compact card (user-run card) shows the state without actions, so one
   plan never carries two sets of buttons. It is presentational: `PlanCardsContext` (`PlanCards`:
   `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
   supplied by `ChatView` through **`usePlanCards.ts`**; without the context (a subagent transcript) the card
@@ -357,6 +359,23 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   `subagent.applyChanges` / `subagent.discardChanges`, keeps each run's pending action and localized error
   (`ISOLATED_TARGET_CHANGED` worded), and offers nothing on an older host or without a fresh snapshot; the
   resource tab calls the same hook. Without the context (a subagent transcript) the card shows no block.
+- **Best of N** (design B3, v159; presentation in [[submodule-web-chat-batch]]). `useBestOf.ts` (an
+  integration file) decides where it is offered — a v159 host, a chat with a project, subagents on and an
+  agent whose access is `edit` or `isolated` in the catalog `useAgentInvocation` reads — and holds the open
+  dialog: the composer's native `/best-of [task]` (in the slash menu only then; `best-of` is a native name,
+  so no template takes it) and the plan card's **Best of N…** open `batch`'s `BestOfDialog` with the chat's model, starred
+  and recent models and the project's check commands (`selectWorkspaceCheckCommands`). Start sends
+  `subagentBatch.startBestOf` (a plan by its ids; the plan's decision is noted optimistically), closes the
+  dialog and keeps the batch's **Compare tab** open (`openResourceTab`, kind `batch`). `useSubagentBatch.ts`
+  (an integration file, used by `ResourceTab`) reads one batch (`subagentBatch.get`, again on reconnect),
+  follows `subagentBatch.changed`, sends Reveal, Stop, Discard, Apply (resolving with the batch so a conflict
+  opens the dialog), Run checks and Reviewer notes with one pending action and a localized error
+  (`BATCH_NOT_FOUND`, `ISOLATED_TARGET_CHANGED`), and turns Review changes and Compare into the Changes
+  `isolated` scope with `candidate` (`setDiffScope` + `revealChanges`). A member's own resource tab shows
+  "Candidate B of a best-of batch" and Open compare instead of `IsolatedChanges` (`useIsolatedChanges`
+  offers no controls for a batch member, so nothing applies one candidate outside the batch). The chat's
+  `subagent-batch` message is a **`batchResult`** turn — an aside like `userAgentRun`, never a round
+  opener — rendered by `batch`'s `BatchResultTurn` with Open compare (`ChatActions.openBatch`).
 - **Review loop strip** (`ReviewLoopStrip.tsx`, design B2) — any run whose details carry `reviewLoop`
   ([[module-contracts]] Review loops) shows one under its card: in the `Agent` card's body (its collapsed
   summary adds "review round 1 of 3") and under the background result row. One line: "Round 1 of 3 · 5
@@ -2185,7 +2204,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   transport rejection keeps the durable title unchanged and surfaces as an in-chat error. The command is
   hidden against a host older than the session-rename feature constant. It is the keyboard path to the same
   domain mutation as the shell's tab/history controls—never a separate title source—and automatic generation
-  has no ChatView spinner or transcript row.
+  has no ChatView spinner or transcript row. **`/best-of [task]`** (v159, *Best of N*) is native too: shown
+  only where best-of is offered, it opens the best-of dialog with the task instead of sending, and clears
+  the composer.
 - **Save-as-template + template management** (`TemplateEditorDialog.tsx`; `HistoryOverlay`'s save action;
   `panels/TemplatesSettings.tsx`) — one shared create/edit surface for prompt-template files, reused by two
   entry points that never talk to each other: the Settings → Prompt templates panel (list + New/Edit/Delete, see
@@ -2625,7 +2646,9 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
+The dependency edges are `ChatView`/`ResourceTab`/`turns` → `batch` (its barrel), `batch` → `resources`
+(`IsolatedConflictDialog`), `useBestOf`/`useSubagentBatch` → `store`, `transport` and `resourceTabs`, and
+`ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
 `store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
@@ -2640,7 +2663,9 @@ child stays props-only and imports no sibling tool implementation; it receives t
 integration hook and passed into its read-only view; the module never loads xterm.
 
 **Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
-(`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
+(`{ sessionId, resource: command | subagent | mcp | batch, resourceId }`, [[submodule-web-shell-layout]];
+a `batch` tab is a best-of batch's Compare tab, `batch`'s `SubagentBatchPane` over `useSubagentBatch`, *Best
+of N*):
 `resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
 focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
 `CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;
@@ -2737,6 +2762,8 @@ Unknown custom messages retain their existing behavior.
   **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
   snapshot, and Open in Review),
   **`useIsolatedChanges.ts`** (isolated runs' Apply / Discard / Review and their pending state),
+  **`useBestOf.ts`** (where best-of is offered, the open dialog and `subagentBatch.startBestOf`),
+  **`useSubagentBatch.ts`** (one batch for its Compare tab: the read, `subagentBatch.changed` and its actions),
   **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,
   `subagent.decidePlan` with its localized refusals and the optimistic `notePlanDecision`, and the worker
   menu's budget and models),

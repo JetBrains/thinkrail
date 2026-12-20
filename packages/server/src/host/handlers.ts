@@ -410,6 +410,20 @@ import {
 	stampTerminalActivity,
 } from "./settledLifecycle";
 import {
+	applyBatchWinner,
+	type BestOfRequest,
+	blindTranscript,
+	discardBatch,
+	getSubagentBatch,
+	listSubagentBatches,
+	removeSubagentBatches,
+	revealBatch,
+	runBatchChecks,
+	startBatchNotes,
+	startBestOf,
+	stopBatch,
+} from "./subagentBatches";
+import {
 	deleteSubagentDefinition,
 	generateSubagentDraft,
 	getSubagentDefinition,
@@ -468,6 +482,7 @@ async function archiveTeardown(ws: Workspace, reclaim: boolean): Promise<void> {
 	try {
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
 		await removeIsolatedWorktrees({ workspaceId: ws.id });
+		removeSubagentBatches({ workspaceId: ws.id });
 		await settleChangeArtifacts(ws.id);
 		if (reclaim) await reclaimWorktree(ws);
 	} catch {
@@ -890,7 +905,7 @@ function peerNotifyParams(params: unknown): WsParams<"session.setPeerNotify"> {
 	return { workspaceId, sessionId, notify };
 }
 
-const RESERVED_PLAN_DECISIONS = new Set(["best-of"]);
+const BATCH_PLAN_DECISIONS = new Set(["best-of"]);
 
 function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 	if (!params || typeof params !== "object" || Array.isArray(params))
@@ -901,8 +916,10 @@ function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 		"sessionId",
 		"childSessionId",
 	]);
-	if (typeof decision === "string" && RESERVED_PLAN_DECISIONS.has(decision))
-		throw new Error(`The plan decision "${decision}" is not available in this version`);
+	if (typeof decision === "string" && BATCH_PLAN_DECISIONS.has(decision))
+		throw new Error(
+			`The plan decision "${decision}" starts a batch: use subagentBatch.startBestOf`,
+		);
 	if (
 		typeof planPath !== "string" ||
 		planPath === "" ||
@@ -920,6 +937,70 @@ function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
 		planPath,
 		decision,
 		...(model === undefined ? {} : { model }),
+	};
+}
+
+const BATCH_ID = /^b_[0-9a-f]{12}$/;
+
+function batchParams(params: unknown): { workspaceId: string; sessionId: string; batchId: string } {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid batch request");
+	const { batchId, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (typeof batchId !== "string" || !BATCH_ID.test(batchId))
+		throw new Error("Invalid batch request");
+	return { workspaceId, sessionId, batchId };
+}
+
+function nonEmptyString(value: unknown): value is string {
+	return typeof value === "string" && value.trim() !== "";
+}
+
+function bestOfParams(params: unknown): { workspaceId: string; sessionId: string } & BestOfRequest {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid best-of request");
+	const { agent, task, plan, candidates, checks, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	const planRef = plan as { childSessionId?: unknown; planPath?: unknown } | undefined;
+	if (
+		!nonEmptyString(agent) ||
+		(task !== undefined && typeof task !== "string") ||
+		(plan !== undefined &&
+			(!planRef ||
+				typeof planRef !== "object" ||
+				typeof planRef.childSessionId !== "string" ||
+				!isPiSessionId(planRef.childSessionId) ||
+				!nonEmptyString(planRef.planPath))) ||
+		(plan === undefined && !nonEmptyString(task)) ||
+		!Array.isArray(candidates) ||
+		!candidates.every(
+			(candidate) =>
+				!!candidate &&
+				typeof candidate === "object" &&
+				((candidate as { model?: unknown }).model === undefined ||
+					nonEmptyString((candidate as { model?: unknown }).model)),
+		) ||
+		!Array.isArray(checks) ||
+		!checks.every(nonEmptyString)
+	)
+		throw new Error("Invalid best-of request");
+	return {
+		workspaceId,
+		sessionId,
+		agent,
+		...(typeof task === "string" ? { task } : {}),
+		...(planRef
+			? {
+					plan: {
+						childSessionId: planRef.childSessionId as string,
+						planPath: planRef.planPath as string,
+					},
+				}
+			: {}),
+		candidates: (candidates as { model?: string }[]).map((candidate) =>
+			candidate.model ? { model: candidate.model } : {},
+		),
+		checks: [...new Set(checks as string[])],
 	};
 }
 
@@ -1769,6 +1850,7 @@ const handlers: WsHandlers = {
 		await deleteSession(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
 		await removeSessionTodoWindows(p);
 		await removeIsolatedWorktrees({ workspaceId: p.workspaceId, rootSessionId: p.sessionId });
+		removeSubagentBatches({ workspaceId: p.workspaceId, sessionId: p.sessionId });
 		return { ok: true } as const;
 	},
 	"session.rename": async (p) => {
@@ -1955,7 +2037,58 @@ const handlers: WsHandlers = {
 		await ensureSessionAttached(p.parentSessionId, p.workspaceId, workspace.worktreePath).catch(
 			() => false,
 		);
-		return readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
+		const transcript = readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
+		return { ...transcript, messages: blindTranscript(p.childSessionId, transcript.messages) };
+	},
+	"subagentBatch.startBestOf": (params) => {
+		const { workspaceId, sessionId, ...request } = bestOfParams(params);
+		assertWorkspaceAcceptsInput(workspaceId);
+		return startBestOf(workspaceId, sessionId, request, resourceCwd(workspaceId));
+	},
+	"subagentBatch.get": (params) => {
+		const p = batchParams(params);
+		return getSubagentBatch(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.list": (params) => {
+		const p = resourceParams(params, ["workspaceId", "sessionId"]);
+		return listSubagentBatches(p.workspaceId, p.sessionId);
+	},
+	"subagentBatch.runChecks": (params) => {
+		const { label, ...ids } = (params ?? {}) as Record<string, unknown>;
+		if (label !== undefined && typeof label !== "string") throw new Error("Invalid batch request");
+		const p = batchParams(ids);
+		return runBatchChecks(p.workspaceId, p.sessionId, p.batchId, label);
+	},
+	"subagentBatch.reviewNotes": (params) => {
+		const p = batchParams(params);
+		return startBatchNotes(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.reveal": (params) => {
+		const p = batchParams(params);
+		return revealBatch(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.apply": (params) => {
+		const { label, mode, ...ids } = (params ?? {}) as Record<string, unknown>;
+		if (!nonEmptyString(label) || (mode !== undefined && mode !== "apply" && mode !== "markers"))
+			throw new Error("Invalid batch request");
+		const p = batchParams(ids);
+		assertWorkspaceAcceptsInput(p.workspaceId);
+		return applyBatchWinner(
+			p.workspaceId,
+			p.sessionId,
+			p.batchId,
+			label,
+			mode ?? "apply",
+			resourceCwd(p.workspaceId),
+		);
+	},
+	"subagentBatch.discard": (params) => {
+		const p = batchParams(params);
+		return discardBatch(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.stop": (params) => {
+		const p = batchParams(params);
+		return stopBatch(p.workspaceId, p.sessionId, p.batchId, resourceCwd(p.workspaceId));
 	},
 	"session.extUiReply": (params) => {
 		resolveExtUi(params.response);
@@ -2294,6 +2427,11 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"workspace.setDiffBase",
 	"subagent.applyChanges",
 	"subagent.discardChanges",
+	"subagentBatch.startBestOf",
+	"subagentBatch.runChecks",
+	"subagentBatch.reviewNotes",
+	"subagentBatch.apply",
+	"subagentBatch.discard",
 	"change.revert",
 	"change.undo",
 	"pr.preview",
@@ -2332,6 +2470,10 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"subagent.start",
 	"subagent.decidePlan",
 	"subagent.respond",
+	"subagentBatch.startBestOf",
+	"subagentBatch.reviewNotes",
+	"subagentBatch.apply",
+	"subagentBatch.stop",
 	"session.setPeerNotify",
 	"terminal.reserve",
 	"terminal.attach",

@@ -54,7 +54,7 @@ choice was settled: the decision log below.
   Isolation below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
-  `startForUser({ agent, task, model?, access? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  `startForUser({ agent, task, model?, access?, batch? })` (User runs below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -90,8 +90,9 @@ choice was settled: the decision log below.
 - Review loops: `FindingsContract` (`instruction`, `rounds()`, `onReport(report)`), `FindingsReport` and
   `SubagentReviewLoop` (`id`, `round`, `rounds`, `costs`).
 - User runs: `SUBAGENT_USER_RUN_MESSAGE` (`subagent-user-run`) with `SubagentUserRunDetails`
-  (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `SubagentStartError` (`code`: `refused` |
-  `not-ready`, the refusal text as its message) and `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
+  (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `UserRunBatch` and `batchTreeBudget` (Batches
+  below), `SubagentStartError` (`code`: `refused` | `not-ready`, the refusal text as its message) and
+  `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
   `BUILTIN_AGENTS`; the one parser `inspectAgentDefinition(markdown, source?, filePath?)` →
   `AgentInspection` (`definition?`, `problems: AgentProblem[]` — `code` (`AgentProblemCode`), `key`,
@@ -542,6 +543,15 @@ design A).
   `resume` (`Refused: "<name>" can only be started by the user …`); only user runs start it.
 - **`model`** (a model reference) is the run's invocation model under The mapping's precedence, so a pinned
   definition still wins; the embedder uses it for a worker the user hands a plan to.
+- **Batches** (design B3, best-of-N). A request with `batch: { id, kind, label, size }` (`UserRunBatch`) is
+  one member of an embedder's batch: the child records `info.batch` (`{ id, kind, label }`), an isolated
+  member's `prepare` gets `baseKey: id`, so every member starts from one snapshot, and the members share
+  one ledger — opened by the first, closed when the last running one settles — whose turn budget is
+  `batchTreeBudget`: `size` × the preset's `max_turns`, capped at the tree's `turnsMax` (a budget that is
+  off stays off). A member posts no `subagent-user-run` message and its completion is never delivered to
+  the chat (no push, no wake; a pull still reads it): the embedder owns the batch's one result, from the
+  isolated settle it observes. The embedder starts members one at a time, since each prepares a worktree;
+  a member that settles before the next starts may close the ledger early, and the next opens a fresh one.
 - **A plan waits for the user.** A user run whose result carries a plan never wakes the chat: its
   completion goes out like a user-stopped one (`appended`, or `run` when it joins a run already going) and
   its text ends with `The plan is in <path>. The user decides what happens to it: do not start implementing
@@ -655,7 +665,8 @@ step 8 of the editor design with its answers). The package owns the spawn path; 
   `prepare({ parentSessionId, parentCwd, roleName, signal?, baseKey? })` after the claims and before
   `createChild` (a refusal or failure releases them), creates the child with the core's
   `workspace: { cwd }`, then `bind(childSessionId)`. A failed creation calls `abandon()`. `baseKey` is the
-  spawner's session and turn, so the calls of one tool batch (best-of-N) share one base. At each run's
+  spawner's session and turn, so the calls of one tool batch share one base, and a user run's batch id
+  (User runs › Batches), so a best-of batch's candidates do. At each run's
   end `settle(outcome)` runs before the result is delivered, and its note is appended to every form of the
   report — the foreground result, the completion and a pull — through the review-loop report path, ahead
   of a findings note.
@@ -756,7 +767,8 @@ top-level), user runs on the faux provider (`userLaunch.test.ts`: started idle a
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
 agent refused through `Agent` and on resume, refusals and not-ready, a fork cut at the last settled leaf
 without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
-and `/agent` in pure pi), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
+`/agent` in pure pi, and a batch's members sharing one base key and one ledger with no launch message and
+no delivered result, with `batchTreeBudget`'s cap), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
 (`isolation.test.ts`: two isolated workers of one batch in their own workspaces with one base key, the
 worktree section and cwd in their prompt and the settle note on each report; the guard refusing a write
 outside; a failed creation abandoning the workspace and the refusal without a provider; a nested child

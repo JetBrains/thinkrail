@@ -101,6 +101,63 @@ function asideText(details: PlanDecisionDetails): string {
 	return `The user set the plan from the planner (${details.childSessionId}) aside. Do not implement it unless they ask you to.`;
 }
 
+function claimPlan(
+	sessionId: string,
+	request: Pick<PlanDecisionRequest, "childSessionId" | "planPath" | "decision">,
+	cwd: string,
+): { decided: PlanDecisionDetails; release: () => void } {
+	const messages = sessionTranscriptMessages(sessionId);
+	const plan = recordedPlan(messages, request);
+	if (!plan || !insidePlanDir(cwd, plan.path))
+		throw new CodedError("PLAN_NOT_FOUND", "This chat has no such plan.");
+	const key = planDecisionKey(plan.path, plan.writtenAt);
+	const claim = `${sessionId}\n${key}`;
+	if (claimed.has(claim) || decidedIn(messages, key))
+		throw new CodedError("PLAN_DECIDED", "This plan has already been decided.");
+	claimed.add(claim);
+	return {
+		decided: {
+			childSessionId: request.childSessionId,
+			planPath: plan.path,
+			writtenAt: plan.writtenAt,
+			decision: request.decision,
+		},
+		release: () => claimed.delete(claim),
+	};
+}
+
+function batchText(details: PlanDecisionDetails): string {
+	return `The user handed the plan from the planner (${details.childSessionId}) to a best-of batch (${details.batchId}): several candidates implement it in their own worktrees, and the user compares them and applies one. Do not implement the plan yourself.`;
+}
+
+/** Hands a plan to a batch the caller starts with its task; the decision is recorded once it exists. */
+export function decidePlanForBatch(
+	workspaceId: string,
+	sessionId: string,
+	request: Pick<PlanDecisionRequest, "childSessionId" | "planPath">,
+	cwd: string,
+	start: (task: string) => Promise<string>,
+): Promise<PlanDecisionDetails> {
+	return withSessionResources(workspaceId, sessionId, cwd, async () => {
+		const { decided, release } = claimPlan(sessionId, { ...request, decision: "best-of" }, cwd);
+		let batchId: string;
+		try {
+			batchId = await start(workerTask(readPlan(decided.planPath)));
+		} catch (error) {
+			release();
+			throw error;
+		}
+		const handed: PlanDecisionDetails = { ...decided, batchId };
+		await appendHostNoticeToSession(
+			sessionId,
+			PLAN_DECISION_CUSTOM_TYPE,
+			batchText(handed),
+			handed,
+		);
+		return handed;
+	});
+}
+
 export function decidePlan(
 	workspaceId: string,
 	sessionId: string,
@@ -109,25 +166,10 @@ export function decidePlan(
 	deliver: PlanDelivery = (send) => send(),
 ): Promise<PlanDecisionDetails> {
 	return withSessionResources(workspaceId, sessionId, cwd, async (_commands, subagents) => {
-		const messages = sessionTranscriptMessages(sessionId);
-		const plan = recordedPlan(messages, request);
-		if (!plan || !insidePlanDir(cwd, plan.path))
-			throw new CodedError("PLAN_NOT_FOUND", "This chat has no such plan.");
-		const key = planDecisionKey(plan.path, plan.writtenAt);
-		const claim = `${sessionId}\n${key}`;
-		if (claimed.has(claim) || decidedIn(messages, key))
-			throw new CodedError("PLAN_DECIDED", "This plan has already been decided.");
-		claimed.add(claim);
-		const release = () => claimed.delete(claim);
-		const decided: PlanDecisionDetails = {
-			childSessionId: request.childSessionId,
-			planPath: plan.path,
-			writtenAt: plan.writtenAt,
-			decision: request.decision,
-		};
+		const { decided, release } = claimPlan(sessionId, request, cwd);
 		let started = false;
 		try {
-			const text = readPlan(plan.path);
+			const text = readPlan(decided.planPath);
 			if (request.decision === "here") {
 				await deliver((stage) =>
 					sendHostMessageToSession(

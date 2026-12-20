@@ -78,6 +78,7 @@ import {
 	isSettleIdleDays,
 	isSubagentAccess,
 	isSubagentAdvisorModel,
+	isSubagentBatchMessage,
 	isSubagentCompletionMessage,
 	isSubagentDepth,
 	isSubagentHostMaxConcurrent,
@@ -334,7 +335,7 @@ export interface ResourceTab {
 	workspaceId: string;
 	name: string;
 	sessionId: string;
-	resource: "command" | "subagent" | "mcp";
+	resource: "command" | "subagent" | "mcp" | "batch";
 	resourceId: string;
 }
 export type EditorTab =
@@ -1000,6 +1001,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							kind: "planDecision",
 							id: randomUuid(),
 							details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isSubagentBatchMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "batchResult",
+							id: randomUuid(),
+							details: event.message.details,
 							timestamp: event.message.timestamp,
 						},
 					],

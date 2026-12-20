@@ -8,7 +8,7 @@ import type {
 import type { Translator } from "@thinkrail/locales/react";
 import { VIRTUALIZED_DIFF_LINES } from "@thinkrail/resource-renderers";
 import { extendFolderChain, startFolderChain } from "@thinkrail/ui/folder-chains";
-import { ancestorPaths, tupleKey, turnTimeLabel } from "../lib";
+import { ancestorPaths, candidateScopeLabel, tupleKey, turnTimeLabel } from "../lib";
 
 export function statusNameClass(status: GitFileStatus): string {
 	switch (status) {
@@ -48,7 +48,8 @@ export function scopeKey(scope: GitDiffScope): string {
 	if (scope.kind === "commit") return `commit:${scope.sha}`;
 	if (scope.kind === "pinned") return `pinned:${scope.baseRef}`;
 	if (scope.kind === "turn") return `turn:${scope.id}`;
-	if (scope.kind === "isolated") return `isolated:${scope.childSessionId}:${scope.headTree}`;
+	if (scope.kind === "isolated")
+		return `isolated:${scope.childSessionId}:${scope.baseTree}:${scope.headTree}`;
 	return scope.kind;
 }
 
@@ -109,7 +110,8 @@ export function scopeLabel(
 	if (scope.kind === "branch") return t("changes.scope.all");
 	if (scope.kind === "uncommitted") return t("changes.scope.uncommitted");
 	if (scope.kind === "pinned") return scope.baseRef.slice(0, 7);
-	if (scope.kind === "isolated") return t("changes.scope.isolated");
+	if (scope.kind === "isolated")
+		return scope.candidate ? candidateScopeLabel(t, scope.candidate) : t("changes.scope.isolated");
 	if (scope.kind === "turn") {
 		const latest = turns.at(-1);
 		return latest && latest.id === scope.id
@@ -133,7 +135,10 @@ export function scopeTitle(
 			? t("changes.scope.turnTitle", { time })
 			: t("changes.scope.turnTitleFiles", { time, count: files });
 	}
-	if (scope.kind === "isolated") return t("changes.scope.isolatedTitle");
+	if (scope.kind === "isolated")
+		return scope.candidate
+			? candidateScopeLabel(t, scope.candidate)
+			: t("changes.scope.isolatedTitle");
 	if (scope.kind !== "commit") return t("changes.scope.title", { label: scopeLabel(t, scope) });
 	const known = commits.find((c) => c.sha === scope.sha);
 	return known?.subject ? `${known.shortSha} · ${known.subject}` : scopeLabel(t, scope, commits);

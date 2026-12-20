@@ -299,6 +299,43 @@ only").
   `false`: only the user applies; `true` lets the chat apply clean merges itself, shown as applied by the
   agent). `PlanDecision` gains `isolated` (Plan decisions above).
 
+## Subagent batches (v159)
+
+`SUBAGENT_BATCH_PROTOCOL_VERSION` (159) gates best-of-N ([[submodule-server-host-subagent-batches]]): one
+task run by 2–4 blind isolated candidates (**`BEST_OF_CANDIDATES`**), labelled from
+**`SUBAGENT_BATCH_LABELS`** (`A`–`D`, shuffled over the candidates).
+
+- **`SubagentBatch`** — `id`, `kind` (**`SubagentBatchKind`**: `best-of`; B4 adds `parallel`),
+  `workspaceId`, `sessionId`, `task`, `agent`, `state` (**`SubagentBatchState`**: `preparing` → `running` →
+  `settled` → `applied` | `discarded`), `blind` (models withheld everywhere until Reveal or Apply), `baseTree`
+  (the one snapshot every member started from), `checks` (the project check commands run per member),
+  `members`, `winner?`, `order?` (the labels in apply order; parallel batches only), `plan?` (`childSessionId`,
+  `path`) and `createdAt`. A **`SubagentBatchMember`** is `label`, `childSessionId?`, `roleName`, `model?`
+  (absent while blind), `status` (**`SubagentBatchMemberStatus`**: `pending` | `preparing` | `running` |
+  `completed` | `error` | `aborted` | `interrupted` | `refused`, with `error`), `isolated?`
+  (`SubagentIsolatedSummary`), `changes?` (`GitFileChange[]`, base → head, at most 500), `checks`
+  (**`CheckRunResult`**: `command`, `state` — **`CheckRunState`** `queued` | `running` | `passed` | `failed` |
+  `timeout` | `error` —, `output` (the last 8 KB), `truncated`, `durationMs`), `usage?` (the run's usage),
+  `durationMs?`, `notes?` (**`SubagentBatchNotes`**: `running` | `ready` with `text` | `failed`) and `applied?`.
+- **Methods:** `subagentBatch.startBestOf({workspaceId, sessionId, agent, task? | plan?, candidates:
+  {model?}[], checks}) → SubagentBatch` (a plan is recorded as its `best-of` decision; `PLAN_DECIDED` /
+  `PLAN_NOT_FOUND` as for `subagent.decidePlan`), `subagentBatch.get({…, batchId})`, `subagentBatch.list({workspaceId,
+  sessionId}) → SubagentBatch[]`, `subagentBatch.runChecks({…, label?})`, `subagentBatch.reviewNotes`,
+  `subagentBatch.reveal`, `subagentBatch.apply({…, label, mode?: apply | markers})` (a conflict answers the
+  member's `isolated.state: "conflict"` and discards nothing), `subagentBatch.discard` and
+  `subagentBatch.stop`, each answering the batch. Errors: **`BATCH_LIMIT`** (more candidates than the
+  workspace runs at once or has isolated slots for) and **`BATCH_NOT_FOUND`**; `ISOLATED_UNAVAILABLE` for a
+  chat without a project or a state that cannot take the action.
+- **Broadcast `subagentBatch.changed`** — the whole batch, blind-projected, to v159 sockets of its workspace.
+- **`SubagentResourceSummary.batch?: SubagentBatchRef`** (`id`, `kind`, `label`) marks a member in Resources;
+  a blind member's summary carries no `model` or `thinkingLevel`.
+- **`GitDiffScope` `isolated`** gains `candidate?: { label, against? }`: the candidate it reviews, or with
+  `against` the A ↔ B difference (its `baseTree` is the other candidate's head).
+- **`SUBAGENT_BATCH_CUSTOM_TYPE`** (`subagent-batch`) — the chat's record of an applied winner, never a
+  round opener; **`SubagentBatchResultDetails`** (`batchId`, `kind`, `task`, `winner`, and per member
+  `label`, `roleName`, `model`, `status`, `files` / `added` / `removed`, `checksPassed`, `checksRun`) validate
+  through **`isSubagentBatchMessage`**.
+
 ## Chat attachments (v129)
 
 `CHAT_ATTACHMENTS_PROTOCOL_VERSION` (129) gates the host's attachment doors ([[submodule-server-host]]); the
@@ -987,13 +1024,13 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `SubagentCompletionDetails` and in its `Agent` / `get_subagent_result` result details; **`readSubagentPlan`**
   is the one defensive reader. `subagent.decidePlan({workspaceId, sessionId, childSessionId, planPath,
   decision, model?}) → PlanDecisionDetails` records the user's one decision on a plan of that chat:
-  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `isolated` (v158) | `aside`,
-  checked by **`isPlanDecision`**; `best-of` is reserved for a later step and refused by the host, not in
-  the type), `model` (a `provider/id`) only with `worker` / `isolated`. It fails with **`PLAN_DECIDED`** (a decision
+  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `isolated` (v158) | `best-of`
+  (v159) | `aside`, checked by **`isPlanDecision`**; `best-of` is recorded by `subagentBatch.startBestOf`
+  and refused here), `model` (a `provider/id`) only with `worker` / `isolated`. It fails with **`PLAN_DECIDED`** (a decision
   for that plan exists or is in flight), **`PLAN_NOT_FOUND`** (no such plan in the chat, or its file is
   gone) or the `subagent.start` codes for a worker. The chat records a **`PLAN_DECISION_CUSTOM_TYPE`**
   (`plan-decision`) message whose **`PlanDecisionDetails`** (`childSessionId`, `planPath`, `writtenAt`,
-  `decision`, and for `worker` `workerSessionId` and the chosen `model`) validate through
+  `decision`, for `worker` `workerSessionId` and the chosen `model`, for `best-of` (v159) `batchId`) validate through
   **`isPlanDecisionMessage`**; only `here` opens a chat round (`opensChatRound`), as it wakes the chat.
   **`planDecisionKey(path, writtenAt)`** names one plan as written — the same file rewritten later is
   another plan with its own decision — and is the key host and client both match decisions by.

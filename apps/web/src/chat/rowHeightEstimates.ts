@@ -203,6 +203,7 @@ export function estimateChatRowHeight(
 					(row.completion ? PLAN_CARD_HEIGHT : 0),
 			);
 		case "planDecision":
+		case "batchResult":
 			return 40;
 		case "reviewFix":
 			return clampHeight(

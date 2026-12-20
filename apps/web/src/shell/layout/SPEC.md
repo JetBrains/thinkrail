@@ -32,10 +32,11 @@ id + name + extension + panel + the panel's `titleKey` + flat string `params`, n
 in the center only, is never preview-eligible, opens once per (extension, panel, params) per workspace,
 and shows a generic tab icon — layout never reads the extension registry. A `resource` tab is one chat
 resource's detail ([[submodule-web-chat]] *Resource tabs*); its record is kind + id + name + `sessionId` +
-`resource` (`command` | `subagent` | `mcp`) + `resourceId`, nothing cached. Its `name` is display text
+`resource` (`command` | `subagent` | `mcp` | `batch` — v159, a best-of batch's Compare tab, its id the batch
+id) + `resourceId`, nothing cached. Its `name` is display text
 kept in memory only: `layoutState` persists it empty (an unnamed command's name is its command line, which
 can carry a secret), and `resourceTabName` renders an empty one as the kind's localized fallback (Command,
-Subagent) or the MCP server's name — never a baked translation (review finding, 2026-12). It lives in the center only,
+Subagent, Compare) or the MCP server's name — never a baked translation (review finding, 2026-12). It lives in the center only,
 is preview-eligible like file and diff tabs, opens once per (session, resource, id), and its icon follows the
 resource kind. A kept resource tab **survives closing its chat tab** (it hydrates that chat's runtime alone,
 [[submodule-web-chat]] *Resource tabs*) and is pruned with its session — when the chat is deleted or the host

@@ -166,6 +166,7 @@ export type ChatResourcesCardData = Pick<
 	| "onOpenMcpSettings"
 	| "onStopCommand"
 	| "onStopSubagent"
+	| "onStopBatch"
 >;
 
 interface ShownCardProps {

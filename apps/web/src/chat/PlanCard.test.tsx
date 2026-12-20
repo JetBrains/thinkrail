@@ -361,3 +361,28 @@ test("each action asks the host for its decision; Edit opens the plan file; a re
 		);
 	});
 });
+
+test("Best of N… opens the dialog with the plan; a best-of decision opens its Compare tab", async () => {
+	const opened: { childSessionId: string; plan: SubagentPlan }[] = [];
+	expect(html(cards())).not.toContain('data-testid="plan-card-best-of"');
+	const offered = cards({ bestOf: (target) => opened.push(target) });
+	expect(html(offered)).toContain("Best of N…");
+	await mounted(withCards(offered, <PlanCard run={run} />), async (container) => {
+		await click(container, "plan-card-best-of");
+	});
+	expect(opened).toEqual([{ childSessionId: "planner-1", plan }]);
+
+	const actions = { openBatch: () => {} } as unknown as ChatActions;
+	const decidedBatch = renderToStaticMarkup(
+		<ChatActionsContext.Provider value={actions}>
+			{withCards(
+				cards({ decisionOf: () => ({ ...decided("best-of"), batchId: "b_000000000001" }) }),
+				<PlanCard run={run} />,
+			)}
+		</ChatActionsContext.Provider>,
+	);
+	expect(decidedBatch).toContain('data-state="best-of"');
+	expect(decidedBatch).toContain("Handed to a best-of batch");
+	expect(decidedBatch).toContain('data-testid="plan-card-batch"');
+	expect(decidedBatch).not.toContain('data-testid="plan-card-best-of"');
+});

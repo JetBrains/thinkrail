@@ -2152,8 +2152,9 @@ removes that exact entry through the normal teardown path, rather than leaving a
 advertised as live.
 A restarted host has no control handles or retained command output to reconstruct from history.
 
-**User runs** (`userSubagent.ts`, design A). `startUserSubagent(workspaceId, sessionId, { agent, task },
-cwd)` serves `subagent.start`: the same membership gate as the resource controls (`withSessionResources`,
+**User runs** (`userSubagent.ts`, design A). `startUserSubagent(workspaceId, sessionId, request, cwd)`
+(a pi-subagents `UserRunRequest`: `{ agent, task }` from `subagent.start`; the host's best-of batches add
+`model`, `access: "isolated"` and `batch`) serves `subagent.start`: the same membership gate as the resource controls (`withSessionResources`,
 which hands its operation the chat's command service and its retained `Subagents` owner) and then the
 owner's `startForUser`, so the child is started by [[module-pi-subagents]] User runs — no chat turn, the
 workspace ceiling, its own ledger, detached — and its completion rides the chat's ordinary delivery gate.
@@ -2211,6 +2212,10 @@ planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behin
   plan.` plus the plan, on `model` when given) and then appends a non-waking decision naming the worker;
   **`isolated`** (v158) does the same with the run's `access: "isolated"`, so the worker implements the plan in
   its own worktree and the decision says the user applies its changes.
+- **`best-of`** (v159) is not a `decidePlan` decision: `decidePlanForBatch(workspaceId, sessionId,
+  { childSessionId, planPath }, cwd, start)` claims and reads the plan the same way, hands its worker task to
+  the host's `start` (which creates the batch and answers its id; a throw releases the claim) and appends a
+  non-waking decision with `decision: "best-of"` and the `batchId`.
 - **`aside`** appends a non-waking decision. Non-waking notices go through `appendHostNoticeToSession`:
   pi holds them while a turn streams, and the host refuses one while the chat reloads its resources or
   waits on a recoverable question (a notice there would break the tail-only restart repair).
@@ -2257,9 +2262,15 @@ and its link.
   `SessionResources.peers` lists them oldest first with the last report the host recorded
   (`recordPeerReport`).
 
+**Batch views** (v159). The host's `setSubagentBatchViews((workspaceId, rootSessionId) → Map<child id,
+{ batch, blind }>)` is read at every Resources snapshot and history page: a batch member's summary gains
+`batch` (`SubagentBatchRef`), and a blind one loses `model` and `thinkingLevel` — after the archive, so the
+archive keeps them for the reveal. `runReviewSubagent` takes an optional `cwd` (the core's `workspace`), so
+a best-of candidate's reviewer reads that candidate's worktree.
+
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
-`stopAllSubagents`, `startUserSubagent`, `decidePlan` and `setSessionResourcesPublisher` are public only
-through this module's barrel.
+`stopAllSubagents`, `startUserSubagent`, `decidePlan`, `decidePlanForBatch`, `setSessionResourcesPublisher`
+and `setSubagentBatchViews` are public only through this module's barrel.
 `stopBackgroundCommand` acknowledges before settlement, so a test that stops a command waits for `stopped`
 before it ends, and a test publisher (process-global) ignores other chats' notices and keeps any read it
 starts handled: a late `stopped` notice once reached the next test's publisher, whose rejected read became

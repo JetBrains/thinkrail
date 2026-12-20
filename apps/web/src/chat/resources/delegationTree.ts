@@ -4,10 +4,12 @@ import {
 	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import {
+	batchGroups,
 	isLiveState,
 	type Resource,
 	type ResourceOpenTarget,
 	type ResourceState,
+	type RosterResource,
 	resourceId,
 	resourceOpenTarget,
 	resourceState,
@@ -18,7 +20,7 @@ import {
 import { type SectionChoice, sectionOpen } from "./SectionHeader";
 
 export interface TreeNode {
-	resource: Resource;
+	resource: RosterResource;
 	id: string;
 	level: number;
 	parent: TreeNode | null;
@@ -49,7 +51,7 @@ const ROLLUP: readonly (ResourceState | "live")[] = [
 
 function ordered(nodes: TreeNode[]): TreeNode[] {
 	const byResource = new Map(nodes.map((node) => [node.resource, node]));
-	const pick = (resources: Resource[]) =>
+	const pick = (resources: RosterResource[]) =>
 		resources.flatMap((resource) => byResource.get(resource) ?? []);
 	return [
 		...pick(sortLive(nodes.filter((node) => node.live).map((node) => node.resource))),
@@ -57,9 +59,21 @@ function ordered(nodes: TreeNode[]): TreeNode[] {
 	];
 }
 
-/** Nests subagents and the commands they started under their parent; a record whose parent is not held sits at level 1. */
+function treeParentId(resource: RosterResource): string | undefined {
+	if (resource.kind === "batch") return undefined;
+	const batch = resource.kind === "subagent" ? resource.summary.batch : undefined;
+	return batch ? `batch:${batch.id}` : resourceParentId(resource);
+}
+
+/**
+ * Nests subagents and the commands they started under their parent, and a batch's members under a row
+ * of its own; a record whose parent is not held sits at level 1.
+ */
 export function buildDelegationTree(resources: readonly Resource[]): TreeNode[] {
-	const nodes = resources.map(
+	const groups = batchGroups(
+		resources.flatMap((resource) => (resource.kind === "subagent" ? [resource.summary] : [])),
+	).map((summary): RosterResource => ({ kind: "batch", summary }));
+	const nodes = [...groups, ...resources].map(
 		(resource): TreeNode => ({
 			resource,
 			id: resourceId(resource),
@@ -70,17 +84,17 @@ export function buildDelegationTree(resources: readonly Resource[]): TreeNode[] 
 		}),
 	);
 	const subagents = new Map(
-		nodes.filter((node) => node.resource.kind === "subagent").map((node) => [node.id, node]),
+		nodes.filter((node) => node.resource.kind !== "command").map((node) => [node.id, node]),
 	);
 	const parentOf = (node: TreeNode): TreeNode | null => {
-		const parentId = resourceParentId(node.resource);
+		const parentId = treeParentId(node.resource);
 		const parent = parentId === undefined ? undefined : subagents.get(parentId);
 		if (!parent) return null;
 		const seen = new Set<TreeNode>([node]);
 		for (let up: TreeNode | undefined = parent; up; ) {
 			if (seen.has(up)) return null;
 			seen.add(up);
-			const next = resourceParentId(up.resource);
+			const next = treeParentId(up.resource);
 			up = next === undefined ? undefined : subagents.get(next);
 		}
 		return parent;
@@ -110,7 +124,7 @@ export function liveDescendants(node: TreeNode): { subagents: number; commands: 
 	for (const child of descendants(node)) {
 		if (!isLiveState(resourceState(child.resource))) continue;
 		if (child.resource.kind === "subagent") subagents++;
-		else commands++;
+		else if (child.resource.kind === "command") commands++;
 	}
 	return { subagents, commands };
 }

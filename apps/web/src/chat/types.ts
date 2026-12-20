@@ -9,6 +9,7 @@ import type {
 	PeerTaskDetails,
 	PlanDecisionDetails,
 	ReviewFixDetails,
+	SubagentBatchResultDetails,
 	SubagentCompletionDetails,
 	SubagentUserRunDetails,
 	WireUserMessage,
@@ -61,6 +62,7 @@ export type ChatTurn =
 			pending?: true;
 	  }
 	| { kind: "planDecision"; id: string; details: PlanDecisionDetails; timestamp: number }
+	| { kind: "batchResult"; id: string; details: SubagentBatchResultDetails; timestamp: number }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string; timestamp: number }
 	| {
 			kind: "continuationRequest";

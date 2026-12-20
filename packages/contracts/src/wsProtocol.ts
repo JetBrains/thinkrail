@@ -93,6 +93,8 @@ import type {
 	SessionStateRecord,
 	SettledRemovalResult,
 	SpecGraphSnapshot,
+	SubagentBatch,
+	SubagentBatchResultDetails,
 	SubagentCatalogEntry,
 	SubagentCeilingPatch,
 	SubagentCompletionDetails,
@@ -189,7 +191,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 158;
+export const PROTOCOL_VERSION = 159;
+export const SUBAGENT_BATCH_PROTOCOL_VERSION = 159;
 export const SUBAGENT_ISOLATED_PROTOCOL_VERSION = 158;
 export const SUBAGENT_EDITOR_PROTOCOL_VERSION = 157;
 export const PEER_CHATS_PROTOCOL_VERSION = 156;
@@ -661,6 +664,15 @@ export const WS_METHODS = {
 	subagentApplyChanges: "subagent.applyChanges",
 	subagentDiscardChanges: "subagent.discardChanges",
 	subagentRespond: "subagent.respond",
+	subagentBatchStartBestOf: "subagentBatch.startBestOf",
+	subagentBatchGet: "subagentBatch.get",
+	subagentBatchList: "subagentBatch.list",
+	subagentBatchRunChecks: "subagentBatch.runChecks",
+	subagentBatchReviewNotes: "subagentBatch.reviewNotes",
+	subagentBatchReveal: "subagentBatch.reveal",
+	subagentBatchApply: "subagentBatch.apply",
+	subagentBatchDiscard: "subagentBatch.discard",
+	subagentBatchStop: "subagentBatch.stop",
 	sessionSetPeerNotify: "session.setPeerNotify",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
@@ -743,6 +755,7 @@ export const WS_CHANNELS = {
 	sessionCreated: "session.created",
 	sessionDeleted: "session.deleted",
 	sessionResourcesChanged: "session.resourcesChanged",
+	subagentBatchChanged: "subagentBatch.changed",
 	sessionState: "session.state",
 	providerLogin: "provider.login",
 	providerChanged: "provider.changed",
@@ -918,6 +931,34 @@ export function isSubagentUserRunMessage(message: unknown): message is SubagentU
 	);
 }
 
+export const SUBAGENT_BATCH_CUSTOM_TYPE = "subagent-batch";
+
+export interface SubagentBatchMessage extends WireCustomMessage<SubagentBatchResultDetails> {
+	customType: typeof SUBAGENT_BATCH_CUSTOM_TYPE;
+	details: SubagentBatchResultDetails;
+}
+
+export function isSubagentBatchMessage(message: unknown): message is SubagentBatchMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== SUBAGENT_BATCH_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<SubagentBatchResultDetails> | undefined;
+	return (
+		typeof details?.batchId === "string" &&
+		details.kind === "best-of" &&
+		typeof details.task === "string" &&
+		typeof details.winner === "string" &&
+		Array.isArray(details.members) &&
+		details.members.every(
+			(member) =>
+				typeof member?.label === "string" &&
+				typeof member.roleName === "string" &&
+				typeof member.checksPassed === "number" &&
+				typeof member.checksRun === "number",
+		)
+	);
+}
+
 export const PLAN_DECISION_CUSTOM_TYPE = "plan-decision";
 
 export interface PlanDecisionMessage extends WireCustomMessage<PlanDecisionDetails> {
@@ -936,7 +977,8 @@ export function isPlanDecisionMessage(message: unknown): message is PlanDecision
 		typeof details.writtenAt === "number" &&
 		isPlanDecision(details.decision) &&
 		(details.workerSessionId === undefined || typeof details.workerSessionId === "string") &&
-		(details.model === undefined || typeof details.model === "string")
+		(details.model === undefined || typeof details.model === "string") &&
+		(details.batchId === undefined || typeof details.batchId === "string")
 	);
 }
 
@@ -1753,6 +1795,68 @@ export interface WsMethodMap {
 		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
 		result: Ack;
 	};
+	/**
+	 * v159: run one task as 2–4 blind isolated candidates of one agent from one base. `task` or `plan` (a
+	 * plan of this chat, read fresh and recorded as its `best-of` decision); one `candidates` entry per
+	 * candidate, its `model` a `provider/id` (absent = the agent's default); `checks` are project check
+	 * commands run in each candidate's worktree when it settles.
+	 */
+	"subagentBatch.startBestOf": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			agent: string;
+			task?: string;
+			plan?: { childSessionId: string; planPath: string };
+			candidates: { model?: string }[];
+			checks: string[];
+		};
+		result: SubagentBatch;
+	};
+	"subagentBatch.get": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.list": {
+		params: { workspaceId: string; sessionId: string };
+		result: SubagentBatch[];
+	};
+	/** v159: run the batch's checks again, in one member's worktree or every settled one's. */
+	"subagentBatch.runChecks": {
+		params: { workspaceId: string; sessionId: string; batchId: string; label?: string };
+		result: SubagentBatch;
+	};
+	/** v159: one reviewer per settled member writes notes on its change alone. */
+	"subagentBatch.reviewNotes": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.reveal": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	/**
+	 * v159: apply one member's changes (revealing the batch), then discard the rest; a conflict writes
+	 * nothing and discards nothing (the member's `isolated.state` is `conflict`), `markers` writes it anyway.
+	 */
+	"subagentBatch.apply": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			batchId: string;
+			label: string;
+			mode?: "apply" | "markers";
+		};
+		result: SubagentBatch;
+	};
+	"subagentBatch.discard": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.stop": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
 	"subagent.setEnabled": {
 		params: { name: string; enabled: boolean };
 		result: Ack;
@@ -2085,6 +2189,8 @@ export type WsErrorCode =
 	| "ISOLATED_UNAVAILABLE"
 	| "ISOLATED_TARGET_CHANGED"
 	| "ISOLATED_GIT_TOO_OLD"
+	| "BATCH_LIMIT"
+	| "BATCH_NOT_FOUND"
 	| "RESOURCE_UNAVAILABLE"
 	| "STALE_VIEW"
 	| "SCOPE_IMMUTABLE"

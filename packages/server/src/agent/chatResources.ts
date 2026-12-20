@@ -15,7 +15,7 @@ import {
 	resourceRecordId,
 	resourceRuns,
 	type SessionResources,
-	type SubagentIsolatedSummary,
+	type SubagentBatchRef,
 	type SubagentResourceSummary,
 	tallyResources,
 } from "@thinkrail/contracts";
@@ -47,6 +47,24 @@ export function setSessionResourcesPublisher(fn: typeof publish): void {
 }
 export function publishSessionResourcesChanged(workspaceId: string, sessionId: string): void {
 	publish({ workspaceId, sessionId });
+}
+
+/** A batch member as its chat's Resources show it; `blind` withholds its model. */
+export interface SubagentBatchView {
+	batch: SubagentBatchRef;
+	blind: boolean;
+}
+
+type BatchViews = (
+	workspaceId: string,
+	rootSessionId: string,
+) => ReadonlyMap<string, SubagentBatchView>;
+
+let batchViews: BatchViews = () => new Map();
+
+/** The host's batches, read at every Resources snapshot; `null` restores none. */
+export function setSubagentBatchViews(fn: BatchViews | null): void {
+	batchViews = fn ?? (() => new Map());
 }
 
 function unavailable(): CodedError {
@@ -243,14 +261,27 @@ function commandSummaries(records: readonly ResourceRecord[]): BackgroundCommand
 	return records.flatMap((record) => (record.kind === "command" ? [record.summary] : []));
 }
 
+function asBatchMember(
+	summary: SubagentResourceSummary,
+	view: SubagentBatchView | undefined,
+): SubagentResourceSummary {
+	if (!view) return summary;
+	if (!view.blind) return { ...summary, batch: view.batch };
+	const { model: _model, thinkingLevel: _thinking, ...hidden } = summary;
+	return { ...hidden, batch: view.batch };
+}
+
 function subagentSummaries(
 	records: readonly ResourceRecord[],
-	isolated: ReadonlyMap<string, SubagentIsolatedSummary>,
+	scope: { workspaceId: string; sessionId: string },
 ): SubagentResourceSummary[] {
+	const isolated = isolatedSummaries(scope.workspaceId, scope.sessionId);
+	const batches = batchViews(scope.workspaceId, scope.sessionId);
 	return records.flatMap((record) => {
 		if (record.kind !== "subagent") return [];
 		const own = isolated.get(record.summary.childSessionId);
-		return [own ? { ...record.summary, isolated: own } : record.summary];
+		const summary = own ? { ...record.summary, isolated: own } : record.summary;
+		return [asBatchMember(summary, batches.get(summary.childSessionId))];
 	});
 }
 
@@ -323,7 +354,7 @@ export function getSessionResources(
 				...ownFinished.slice(0, RESOURCE_HISTORY_PAGE_LIMIT),
 				...held,
 			]),
-			subagents: subagentSummaries(held, isolatedSummaries(workspaceId, sessionId)),
+			subagents: subagentSummaries(held, { workspaceId, sessionId }),
 			mcpServers: mcpResourceSummaries(sessionId),
 			history: {
 				commands: tallyResources(ownFinished),
@@ -358,7 +389,7 @@ export function getResourceHistoryPage(
 		const records = page.runs.flatMap((run) => run.records);
 		return {
 			kind: "subagent",
-			items: subagentSummaries(records, isolatedSummaries(workspaceId, sessionId)),
+			items: subagentSummaries(records, { workspaceId, sessionId }),
 			commands: commandSummaries(records),
 			hasMore: page.hasMore,
 		};

@@ -31,7 +31,7 @@ type LayoutDiffScopeInput =
 	| { kind: "commit"; sha: string }
 	| { kind: "pinned"; baseRef: string }
 	| { kind: "turn"; id: string }
-	| { kind: "isolated"; childSessionId: string; headTree: string };
+	| { kind: "isolated"; childSessionId: string; baseTree: string; headTree: string };
 
 type LayoutResourceIdentityInput =
 	| { kind: "file"; path: string }
@@ -72,7 +72,7 @@ function layoutScopeReference(scope: LayoutDiffScopeInput): string {
 		case "turn":
 			return scope.id;
 		case "isolated":
-			return `${scope.childSessionId}:${scope.headTree}`;
+			return `${scope.childSessionId}:${scope.baseTree}:${scope.headTree}`;
 		default:
 			return "";
 	}

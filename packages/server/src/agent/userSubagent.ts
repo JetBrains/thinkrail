@@ -20,7 +20,7 @@ export async function startForUserCoded(
 export function startUserSubagent(
 	workspaceId: string,
 	sessionId: string,
-	request: { agent: string; task: string },
+	request: UserRunRequest,
 	cwd: string,
 ): Promise<{ childSessionId: string }> {
 	return withSessionResources(workspaceId, sessionId, cwd, (_commands, subagents) =>

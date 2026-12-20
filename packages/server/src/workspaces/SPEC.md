@@ -66,7 +66,8 @@ common git dir, the worktree path, base and head commits and trees, the stats, c
   workspace already keeps `limit` unapplied worktrees (`Refused: … Ask the user to apply or discard them; do
   not retry.`). The **base** is a snapshot of the target worktree — HEAD plus tracked edits and untracked,
   non-ignored files, the index untouched — committed on HEAD (`git`'s `snapshotCommit`); prepares that share
-  a `baseKey` (one tool batch) share one base (the latest 64 keys). `git worktree add --detach` runs from the
+  a `baseKey` (one tool batch, or a best-of batch's candidates: the batch id) share one base (the latest 64
+  keys). `git worktree add --detach` runs from the
   common git dir with hooks pointed at the empty hooks dir, so no `post-checkout` runs; the ref
   `refs/thinkrail/isolated/<id>` keeps the commits from gc and no branch is created. The worktree's
   `.thinkrail/context` is seeded self-ignoring, so an artifact the child writes there never rides an apply.

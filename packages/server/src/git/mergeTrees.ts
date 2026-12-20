@@ -1,3 +1,4 @@
+import type { GitFileChange } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { gitAsync, gitAsyncBytes, nonInteractiveGitEnv } from "./gitExec";
 import { snapshotWorktree } from "./snapshot";
@@ -133,6 +134,52 @@ export async function treeDiffStats(
 		stats.removed += Number(removed) || 0;
 	}
 	return stats;
+}
+
+const NAME_STATUS: Readonly<Record<string, GitFileChange["status"]>> = {
+	A: "added",
+	D: "deleted",
+};
+
+/** The files that differ between two trees, with their line counts (binary files carry none). */
+export async function treeFileChanges(
+	repoPath: string,
+	from: string,
+	to: string,
+	limit: number,
+): Promise<GitFileChange[]> {
+	const args = ["--no-renames", "--end-of-options", from, to, "--"];
+	const [names, numstat] = await Promise.all([
+		gitAsync(repoPath, ["diff", "--name-status", "-z", ...args], {
+			timeoutMs: MERGE_TIMEOUT_MS,
+			raw: true,
+		}),
+		gitAsync(repoPath, ["diff", "--numstat", "-z", ...args], {
+			timeoutMs: MERGE_TIMEOUT_MS,
+			raw: true,
+		}),
+	]);
+	if (!names.ok || !numstat.ok)
+		throw new Error(`Could not list the changes: ${(names.err || numstat.err).trim()}`);
+	const counts = new Map<string, { added?: number; removed?: number }>();
+	for (const row of numstat.out.split("\0")) {
+		const [added, removed, path] = row.split("\t");
+		if (added === undefined || removed === undefined || !path) continue;
+		counts.set(path, added === "-" ? {} : { added: Number(added), removed: Number(removed) });
+	}
+	const fields = names.out.split("\0");
+	const changes: GitFileChange[] = [];
+	for (let index = 0; index + 1 < fields.length && changes.length < limit; index += 2) {
+		const status = fields[index];
+		const path = fields[index + 1];
+		if (!status || !path) continue;
+		changes.push({
+			path,
+			status: NAME_STATUS[status.charAt(0)] ?? "modified",
+			...counts.get(path),
+		});
+	}
+	return changes;
 }
 
 export async function applyTreeDiff(worktreePath: string, from: string, to: string): Promise<void> {

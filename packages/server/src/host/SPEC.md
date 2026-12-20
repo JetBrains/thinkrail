@@ -25,8 +25,8 @@ to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host inje
 task, and delegates to agent's `startUserSubagent` with the workspace's worktree; it is one of the
 `CHAT_RESOURCE_DOORS`. `subagent.decidePlan` (v153) validates the chat and planner ids the same way, a
 non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker` or `isolated` (v158); it
-refuses the reserved `best-of` by name ("not available in this version"), refuses input while the workspace is
-being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
+refuses `best-of` by name (a batch starts through `subagentBatch.startBestOf`, Subagent batches below),
+refuses input while the workspace is being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
 decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
 `subagent.respond` (v155) validates the chat's ids the same way, a `q_<uuid>` question id, a present
 `response` and `override` only as `true`, and delegates to agent's `respondToSubagentQuestion` with the
@@ -106,7 +106,9 @@ imports `workspaces` (step 8 of the editor design, v158).
   being removed) and `subagent.discardChanges` find the record by child id and require its workspace and
   root chat (`ISOLATED_UNAVAILABLE` otherwise); `project.setIsolatedCopyPaths` / `project.setSetupCommand`
   take repository projects only. `subagent.decidePlan` accepts `isolated` (with an optional `model`, like
-  `worker`); `best-of` stays refused by name.
+  `worker`); `best-of` is refused there by name, since it starts a batch.
+- **Batches.** The settle hands every run's outcome to the subagent batches (Subagent batches below), which
+  ignore runs that are not batch members.
 - **Cleanup.** `session.delete` removes the chat's isolated worktrees after the session; the archive
   teardown removes the workspace's before reclaiming its worktree; `workspace.removalCheck` reports
   `isolatedUnapplied`, and `removeSettledWorkspace` keeps a workspace that still holds unapplied changes
@@ -120,6 +122,19 @@ imports `workspaces` (step 8 of the editor design, v158).
 note, the Resources snapshot carries the stats, the chat applies with `apply_subagent_changes` once the
 setting is on (`appliedBy: "agent"`), Undo restores the file, and switching the setting off removes the tool;
 an isolated planner's `write_plan` lands in the chat's workspace, not in its worktree.
+
+## Subagent batches
+
+`subagentBatches.ts` and `checkRuns.ts` run best-of-N (design B3, v159): a host-owned, persisted batch of
+2–4 blind isolated candidates of one agent from one base, their project checks per worktree, optional
+per-candidate reviewer notes, Reveal, Apply winner (then discard the rest), Stop and Discard; the
+`subagentBatch.*` handlers validate the chat's ids and a `b_<12 hex>` batch id, take repository projects
+only (start, checks, notes, apply, discard), refuse input while the workspace is being removed (start,
+apply), and are `CHAT_RESOURCE_DOORS` for the ones that start or change runs. Every change is pushed whole,
+blind-projected, as `subagentBatch.changed` to v159 sockets of the workspace, and republishes the chat's
+`session.resourcesChanged`; boot installs agent's `setSubagentBatchViews` and sweeps batches after the
+isolated sweep; `session.delete` and the workspace archive drop their batches. The design, limits, blind
+rules and decisions: [[submodule-server-host-subagent-batches]].
 
 ## Review loops
 

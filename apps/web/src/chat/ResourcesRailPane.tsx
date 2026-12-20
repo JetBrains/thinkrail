@@ -142,6 +142,7 @@ export default function ResourcesRailPane({
 				onRetry={resources.retry}
 				onStopCommand={resources.stopCommand}
 				onStopSubagent={resources.stopSubagent}
+				onStopBatch={resources.stopBatch}
 				onStopAll={() => setStopAllOpen(true)}
 				mcpUsage={mcpUsage}
 				onOpenMcpSettings={() => useAppStore.getState().openSettings(SettingsSection.Mcp)}

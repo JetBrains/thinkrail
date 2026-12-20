@@ -28,6 +28,7 @@ import {
 	PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
 	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	USER_FONTS_ROUTE,
@@ -95,6 +96,7 @@ import {
 	setSessionStatePublisher,
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
+	setSubagentBatchViews,
 	setSubagentCeilingResolver,
 	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
@@ -280,6 +282,7 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
+import { batchViews, setSubagentBatchPublisher, sweepSubagentBatches } from "./subagentBatches";
 import { subagentIsolation, sweepIsolatedWorktrees } from "./subagentIsolation";
 import {
 	resolveSubagentCeiling,
@@ -571,6 +574,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.sessionCreated);
 				ws.subscribe(WS_CHANNELS.sessionDeleted);
 				ws.subscribe(WS_CHANNELS.sessionResourcesChanged);
+				if (ws.data.protocolVersion >= SUBAGENT_BATCH_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.subagentBatchChanged);
 				ws.subscribe(WS_CHANNELS.sessionState);
 				ws.subscribe(WS_CHANNELS.providerLogin);
 				ws.subscribe(WS_CHANNELS.providerChanged);
@@ -988,7 +993,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPlanWriteObserver(creditArtifactWrite);
 	setPeerHost(peerChatHost);
 	setSubagentIsolation(subagentIsolation);
-	void sweepIsolatedWorktrees().catch((err) => log.warn("sweeping isolated worktrees failed", err));
+	setSubagentBatchViews(batchViews);
+	void sweepIsolatedWorktrees()
+		.catch((err) => log.warn("sweeping isolated worktrees failed", err))
+		.then(sweepSubagentBatches)
+		.catch((err) => log.warn("sweeping subagent batches failed", err));
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1239,6 +1248,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			workspaceId: payload.workspaceId,
 		});
 	});
+	setSubagentBatchPublisher((batch) => {
+		publishScoped(WS_CHANNELS.subagentBatchChanged, batch, { workspaceId: batch.workspaceId });
+	});
 
 	const turnTracker = new TurnTracker((sessionId) => {
 		const workspaceId = getSessionWorkspaceId(sessionId);
@@ -1453,6 +1465,7 @@ function restoreSeamDefaults(): void {
 	setPlanWriteObserver(null);
 	setPeerHost(null);
 	setSubagentIsolation(null);
+	setSubagentBatchViews(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);
@@ -1486,6 +1499,7 @@ function restoreSeamDefaults(): void {
 	setMcpLoginPublisher(() => {});
 	setMcpStatusPublisher(() => {});
 	setSessionResourcesPublisher(() => {});
+	setSubagentBatchPublisher(null);
 	setTurnPublisher(() => {});
 	setArtifactsPublisher(null);
 	setSessionPublisher(() => {});

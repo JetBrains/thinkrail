@@ -3223,7 +3223,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   offers no revert or keep controls. A pruned snapshot is rejected like a rewritten commit. The
   `isolated` scope (v158) — an isolated subagent's base and latest snapshot trees, set by the chat's
   **Review changes** (`setDiffScope` + `revealChanges`) — reads the same way and is labelled *Agent
-  worktree*; the menu lists no such row, so leaving it is choosing another scope. The menu's other
+  worktree*; a best-of candidate's (v159, `candidate`) is labelled *Candidate B*, and an A ↔ B comparison
+  (`candidate.against`, its base the other candidate's head) *A ↔ B* (`candidateScopeLabel`, shared with the
+  tab name); a scope's key carries both trees, so B's review and A ↔ B are two scopes. The menu lists no such
+  row, so leaving it is choosing another scope. The menu's other
   contents load
   **lazily on each open**, never on panel mount: `git.listCommits` for the commit rows (subject +
   `shortSha · author · relative time`) and a `git.status` probe under the uncommitted scope, which is what

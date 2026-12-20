@@ -1,5 +1,6 @@
 import {
 	RiArrowRightLine as ArrowRight,
+	RiScales3Line as BestOf,
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
 	RiCheckboxCircleLine as Decided,
@@ -61,6 +62,8 @@ export interface PlanCards {
 	edit?: ((path: string) => void) | undefined;
 	decide?: ((request: PlanDecisionRequest) => Promise<void>) | undefined;
 	worker?: PlanWorker | undefined;
+	/** v159: opens the best-of dialog with the plan as its task. */
+	bestOf?: ((run: { childSessionId: string; plan: SubagentPlan }) => void) | undefined;
 }
 
 export const PlanCardsContext = createContext<PlanCards | null>(null);
@@ -102,6 +105,8 @@ function decisionText(t: Translator, decision: PlanDecisionDetails): string {
 			return t("chat.planCard.decided.worker");
 		case "isolated":
 			return t("chat.planCard.decided.isolated");
+		case "best-of":
+			return t("chat.planCard.decided.bestOf");
 		case "aside":
 			return t("chat.planCard.decided.aside");
 	}
@@ -259,6 +264,8 @@ export function PlanCard({ run, compact = false }: { run: PlanRun; compact?: boo
 		);
 	};
 	const workerSessionId = decision?.workerSessionId;
+	const batchId = decision?.batchId;
+	const openBatch = actions?.openBatch;
 	return (
 		<div
 			data-testid="plan-card"
@@ -310,6 +317,15 @@ export function PlanCard({ run, compact = false }: { run: PlanRun; compact?: boo
 							{t("tools.agent.openTranscript")}
 						</InlineButton>
 					) : null}
+					{batchId && openBatch ? (
+						<InlineButton
+							iconLeft={BestOf}
+							data-testid="plan-card-batch"
+							onClick={() => openBatch(batchId)}
+						>
+							{t("chat.batch.open")}
+						</InlineButton>
+					) : null}
 				</p>
 			) : waiting ? (
 				<p data-testid="plan-card-waiting" className="text-primary tr-text-metadata">
@@ -338,6 +354,20 @@ export function PlanCard({ run, compact = false }: { run: PlanRun; compact?: boo
 									pending={pending}
 									onStart={(model, isolated) => choose(isolated ? "isolated" : "worker", model)}
 								/>
+							) : null}
+							{cards?.bestOf ? (
+								<Button
+									variant="outline"
+									size="m"
+									iconLeft={BestOf}
+									disabled={busy}
+									data-testid="plan-card-best-of"
+									onClick={() =>
+										cards.bestOf?.({ childSessionId: run.childSessionId, plan: run.plan })
+									}
+								>
+									{t("chat.planCard.bestOf")}
+								</Button>
 							) : null}
 						</>
 					) : null}
@@ -384,6 +414,8 @@ function decisionTurnText(t: Translator, decision: PlanDecisionDetails): string 
 			return t("chat.turn.planDecision.worker");
 		case "isolated":
 			return t("chat.turn.planDecision.isolated");
+		case "best-of":
+			return t("chat.turn.planDecision.bestOf");
 		case "aside":
 			return t("chat.turn.planDecision.aside");
 	}

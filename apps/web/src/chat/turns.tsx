@@ -20,6 +20,7 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	GitDiffScope,
 	ReviewFixDetails,
+	SubagentBatchResultDetails,
 	WireImage,
 	WireUserMessage,
 } from "@thinkrail/contracts";
@@ -46,6 +47,7 @@ import {
 } from "./assistantFailure";
 import { AssistantMarkdown } from "./assistantLinks";
 import { BackgroundCommandResult, SubagentResult } from "./BackgroundResult";
+import { BatchResultTurn } from "./batch";
 import { useChatActions } from "./ChatActions";
 import { ChatImage } from "./ChatImage";
 import { CopyButton } from "./CopyButton";
@@ -166,6 +168,8 @@ function ChatTurnViewImpl({
 			return <UserAgentRunTurn details={row.details} completion={row.completion} />;
 		case "planDecision":
 			return <PlanDecisionTurn details={row.details} />;
+		case "batchResult":
+			return <BatchResultRow details={row.details} />;
 		case "reviewFix":
 			return <ReviewFixCard id={row.id} details={row.details} />;
 		case "continuationRequest":
@@ -474,6 +478,16 @@ function SkillInvocationCard({
 				</div>
 			) : null}
 		</div>
+	);
+}
+
+function BatchResultRow({ details }: { details: SubagentBatchResultDetails }) {
+	const openBatch = useChatActions()?.openBatch;
+	return (
+		<BatchResultTurn
+			details={details}
+			onOpen={openBatch ? () => openBatch(details.batchId, details.members.length) : undefined}
+		/>
 	);
 }
 

@@ -1,4 +1,4 @@
-import { RiRobot2Line } from "@remixicon/react";
+import { RiRobot2Line, RiScales3Line } from "@remixicon/react";
 import type { SubagentResourceSummary } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -8,6 +8,7 @@ import { useNow } from "@/components/useNow";
 import { resourceTabName } from "@/lib";
 import { SettingsSection, selectChatTitle, selectLayoutTabPreview, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
+import { SubagentBatchPane } from "./batch";
 import { McpServerDetail } from "./McpServerDetail";
 import { RunModelLabel } from "./ModelEffortLabel";
 import {
@@ -29,6 +30,7 @@ import { SubagentQuestionStrip } from "./SubagentQuestionStrip";
 import { SubagentTranscriptPane } from "./SubagentTranscriptPane";
 import { useChatResources, useCommandLog } from "./useChatResources";
 import { useIsolatedChanges } from "./useIsolatedChanges";
+import { useSubagentBatch } from "./useSubagentBatch";
 import "./tools/register";
 
 const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable="true"]';
@@ -60,7 +62,38 @@ function findSubject(
 			const server = groups.mcpServers?.find((candidate) => candidate.name === tab.resourceId);
 			return server ? { kind: "mcp", server } : null;
 		}
+		case "batch":
+			return null;
 	}
+}
+
+function BatchTabBody({ workspaceId, tab }: { workspaceId: string; tab: ResourceTabView }) {
+	const t = useT();
+	const batch = useSubagentBatch(workspaceId, tab.sessionId, tab.resourceId);
+	if (!batch.batch)
+		return batch.loadError ? (
+			<p role="alert" data-testid="batch-unavailable" className="text-feedback-error tr-text-ui">
+				{batch.loadError}
+			</p>
+		) : (
+			<p className="text-text-muted tr-text-metadata">{t("resources.inspector.loading")}</p>
+		);
+	return (
+		<SubagentBatchPane
+			batch={batch.batch}
+			pending={batch.pending}
+			error={batch.error}
+			onReveal={batch.reveal}
+			onStop={batch.stop}
+			onDiscard={batch.discard}
+			onApply={batch.apply}
+			onRunChecks={batch.runChecks}
+			onReviewNotes={batch.reviewNotes}
+			onReview={batch.review}
+			onCompare={batch.compare}
+			onOpenTranscript={batch.openTranscript}
+		/>
+	);
 }
 
 function lineageOf(
@@ -114,6 +147,31 @@ export default function ResourceTabBody({
 	const resources = useChatResources(workspaceId, tab.sessionId);
 	const isolatedChanges = useIsolatedChanges(workspaceId, tab.sessionId);
 	const renderSubagentIsolated = (summary: SubagentResourceSummary) => {
+		const batch = summary.batch;
+		if (batch)
+			return (
+				<div className="flex items-center gap-8 border-border-muted border-t pt-8 tr-text-metadata">
+					<span className="min-w-0 truncate text-text-muted">
+						{t("resources.batch.memberOf", { label: batch.label })}
+					</span>
+					<span className="flex-1" />
+					<Button
+						variant="ghost"
+						size="m"
+						iconLeft={RiScales3Line}
+						data-testid="resource-open-batch"
+						onClick={() =>
+							openResourceTab(
+								workspaceId,
+								{ sessionId: tab.sessionId, resource: "batch", resourceId: batch.id },
+								"preview",
+							)
+						}
+					>
+						{t("chat.batch.open")}
+					</Button>
+				</div>
+			);
 		const controls = isolatedChanges.controlsFor(summary);
 		return controls ? <IsolatedChanges variant="header" {...controls} /> : null;
 	};
@@ -175,7 +233,9 @@ export default function ResourceTabBody({
 	) : null;
 
 	const body =
-		subject?.kind === "command" || awaitingLog ? (
+		tab.resource === "batch" ? (
+			<BatchTabBody workspaceId={workspaceId} tab={tab} />
+		) : subject?.kind === "command" || awaitingLog ? (
 			<CommandLogView
 				{...commandLog}
 				onRetry={commandLog.retry}

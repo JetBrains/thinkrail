@@ -58,6 +58,7 @@ import {
 	wsErrorCode,
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
+import { BestOfDialog } from "./batch";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
@@ -106,6 +107,7 @@ import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
 import { type UserAgentRuns, UserAgentRunsContext } from "./UserAgentRun";
 import { useAgentInvocation } from "./useAgentInvocation";
+import { type BestOfPlan, useBestOf } from "./useBestOf";
 import { useChatResources } from "./useChatResources";
 import { IsolatedChangesContext, useIsolatedChanges } from "./useIsolatedChanges";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
@@ -312,6 +314,26 @@ export default function ChatView({
 		() => [...favoriteModels, ...recentModels],
 		[favoriteModels, recentModels],
 	);
+	const bestOf = useBestOf({
+		workspaceId,
+		sessionId,
+		catalog: agents.catalog,
+		menu: agents.menu,
+		chatModel: currentModel,
+		models: workerModels,
+	});
+	const openBestOf = bestOf.open;
+	const bestOfPlan = useMemo(
+		() =>
+			openBestOf
+				? (run: BestOfPlan) => openBestOf({ kind: "plan", path: run.plan.path }, run)
+				: undefined,
+		[openBestOf],
+	);
+	const bestOfTask = useMemo(
+		() => (openBestOf ? (task: string) => openBestOf({ kind: "task", task }) : undefined),
+		[openBestOf],
+	);
 	const planCards = usePlanCards({
 		workspaceId,
 		sessionId,
@@ -321,6 +343,7 @@ export default function ChatView({
 		chatModel: currentModel,
 		models: workerModels,
 		onOpenFile,
+		bestOf: bestOfPlan,
 	});
 	const reviewLoops = useReviewLoops(workspaceId);
 	const isolatedChanges = useIsolatedChanges(workspaceId, sessionId);
@@ -402,6 +425,7 @@ export default function ChatView({
 		onOpenMcpSettings: openMcpSettings,
 		onStopCommand: resources.stopCommand,
 		onStopSubagent: resources.stopSubagent,
+		onStopBatch: resources.stopBatch,
 	};
 
 	const resourcesActive = resources.authoritative
@@ -500,8 +524,9 @@ export default function ChatView({
 				],
 				canRenameChat,
 				routesAgentCommand,
+				bestOfTask !== undefined,
 			),
-		[canRenameChat, commands, t, templates, routesAgentCommand],
+		[canRenameChat, commands, t, templates, routesAgentCommand, bestOfTask],
 	);
 
 	useEffect(() => {
@@ -963,6 +988,7 @@ export default function ChatView({
 			agents={agents.menu}
 			onStartAgent={agents.start}
 			onOpenAgentSettings={agents.openSettings}
+			onBestOf={bestOfTask}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -1173,6 +1199,7 @@ export default function ChatView({
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
 			</div>
+			{bestOf.dialog ? <BestOfDialog {...bestOf.dialog} /> : null}
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {

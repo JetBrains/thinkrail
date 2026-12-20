@@ -19,6 +19,8 @@ export interface ChildInfo {
 	detached?: boolean;
 	/** Consumer-owned capability record; the core stores it with the frozen info and never reads it. */
 	profile?: unknown;
+	/** Consumer-owned grouping of sibling runs (a best-of batch); stored with the info, never read. */
+	batch?: { id: string; kind: string; label: string };
 }
 
 export interface SessionOptions {

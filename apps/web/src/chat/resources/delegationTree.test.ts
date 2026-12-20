@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { BackgroundCommandSummary, SubagentResourceSummary } from "@thinkrail/contracts";
+import { t } from "@thinkrail/locales/react";
 import {
 	buildDelegationTree,
 	liveDescendants,
@@ -12,7 +13,13 @@ import {
 	type TreeNode,
 	treeRows,
 } from "./delegationTree";
-import { type Resource, toResources } from "./resourceRow";
+import {
+	type Resource,
+	resourceActivity,
+	resourceName,
+	resourceOpenTarget,
+	toResources,
+} from "./resourceRow";
 
 const subagent = (
 	childSessionId: string,
@@ -234,4 +241,33 @@ test("ancestors run outermost first and stop at a parent the client no longer ho
 	expect(resourceAncestors(held[0] as Resource, [])).toEqual([
 		{ resource: "subagent", resourceId: "worker" },
 	]);
+});
+
+test("a best-of batch's candidates nest under one row of their own, named for the batch", () => {
+	const batch = (label: string) => ({ id: "b_000000000001", kind: "best-of" as const, label });
+	const roots = buildDelegationTree(
+		toResources(
+			[],
+			[
+				subagent("cand-a", 10, { batch: batch("A"), task: "Fix it.\nDetails" }),
+				subagent("cand-b", 12, { batch: batch("B"), task: "Fix it.\nDetails", ...done(60) }),
+				subagent("solo", 11),
+			],
+		),
+	);
+	const group = roots.find((node) => node.resource.kind === "batch");
+	expect(group?.id).toBe("batch:b_000000000001");
+	expect(group?.children.map((node) => node.id)).toEqual(["cand-a", "cand-b"]);
+	expect(group?.live).toBe(true);
+	expect(roots.map((node) => node.id)).toEqual(["batch:b_000000000001", "solo"]);
+	if (group?.resource.kind !== "batch") throw new Error("no batch row");
+	expect(resourceName(t, group.resource)).toBe("Best of 2");
+	expect(resourceActivity(t, group.resource)).toBe("Fix it.");
+	expect(resourceName(t, group.children[0]?.resource as Resource)).toBe("Candidate A");
+	expect(resourceOpenTarget(group.resource, t)).toEqual({
+		resource: "batch",
+		resourceId: "b_000000000001",
+		name: "Best of 2",
+	});
+	expect(liveDescendants(group)).toEqual({ subagents: 1, commands: 0 });
 });

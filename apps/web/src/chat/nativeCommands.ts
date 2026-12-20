@@ -7,6 +7,7 @@ import { type PreparedChatTitle, prepareChatTitle } from "./chatTitle";
 const COMPACT_NAME = "compact";
 const NAME_NAME = "name";
 const MODEL_NAME = "model";
+const BEST_OF_NAME = "best-of";
 
 export function compactSubmissionError(
 	hasDraftImages: boolean,
@@ -52,13 +53,34 @@ export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] =
 			origin: "top-level",
 		},
 	},
+	{
+		name: BEST_OF_NAME,
+		description: t("chat.commands.bestOfDescription"),
+		source: "builtin",
+		sourceInfo: {
+			path: "<builtin:best-of>",
+			source: "pi",
+			scope: "temporary",
+			origin: "top-level",
+		},
+	},
 ];
 
 /** A slash name ThinkRail handles itself, so a template of that name never runs when typed. */
 export function isNativeCommandName(name: string): boolean {
 	return (
-		name === COMPACT_NAME || name === NAME_NAME || name === MODEL_NAME || name === AGENT_COMMAND
+		name === COMPACT_NAME ||
+		name === NAME_NAME ||
+		name === MODEL_NAME ||
+		name === BEST_OF_NAME ||
+		name === AGENT_COMMAND
 	);
+}
+
+/** `/best-of [task]` → the task to open the best-of dialog with; `null` for anything else. */
+export function parseBestOfCommand(text: string): string | null {
+	if (text === `/${BEST_OF_NAME}`) return "";
+	return text.startsWith(`/${BEST_OF_NAME} `) ? text.slice(BEST_OF_NAME.length + 2).trim() : null;
 }
 
 export function isModelCommand(command: Pick<SlashCommandItem, "name" | "source">): boolean {
@@ -113,9 +135,13 @@ export function mergeNativeChatCommands(
 	commands: readonly SlashCommandInfo[],
 	supportsSessionRename = false,
 	routesAgentCommand = false,
+	offersBestOf = false,
 ): SlashCommandItem[] {
-	const all = nativeChatCommands(t);
-	const native = supportsSessionRename ? all : all.filter((command) => command.name !== NAME_NAME);
+	const native = nativeChatCommands(t).filter(
+		(command) =>
+			(supportsSessionRename || command.name !== NAME_NAME) &&
+			(offersBestOf || command.name !== BEST_OF_NAME),
+	);
 	const reserved = new Set([
 		...native.map((command) => command.name),
 		...(routesAgentCommand ? [AGENT_COMMAND] : []),

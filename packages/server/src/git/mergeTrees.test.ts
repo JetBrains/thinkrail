@@ -8,6 +8,7 @@ import {
 	snapshotCommit,
 	supportsTreeMerge,
 	treeDiffStats,
+	treeFileChanges,
 	updateRef,
 } from "./mergeTrees";
 
@@ -86,6 +87,11 @@ test("a tree diff is written into the working tree as a patch, binary files incl
 		added: 1,
 		removed: 0,
 	});
+	expect(await treeFileChanges(repo, base.tree, head.tree, 10)).toEqual([
+		{ path: "a.txt", status: "modified", added: 1, removed: 0 },
+		{ path: "blob.bin", status: "added" },
+	]);
+	expect(await treeFileChanges(repo, base.tree, head.tree, 1)).toHaveLength(1);
 	await applyTreeDiff(repo, base.tree, head.tree);
 	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo\nthree\nfour\n");
 	expect([...readFileSync(join(repo, "blob.bin"))]).toEqual([0, 1, 2, 255, 0, 3]);

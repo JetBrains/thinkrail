@@ -36,6 +36,7 @@ import {
 	type LedgerBook,
 	type LedgerState,
 	ledgerBookFor,
+	type TreeBudget,
 } from "./ledger";
 import { toSpawnMapping } from "./mapping";
 import { pickTierModel, type TierCandidate, type TierChoice, type TierRequest } from "./modelTiers";
@@ -148,6 +149,29 @@ export interface UserRunRequest {
 	model?: string;
 	/** A call value for the run's access, checked against the user's ceiling like a model's call. */
 	access?: "isolated";
+	/** A member of an embedder's batch: no launch notice, no delivered result, one shared ledger and base. */
+	batch?: UserRunBatch;
+}
+
+/**
+ * The batch a user run belongs to (a best-of candidate). Its id is the isolated base key; its members
+ * share one ledger whose turn budget is `size` × the preset's turns, capped at the tree maximum.
+ */
+export interface UserRunBatch {
+	id: string;
+	kind: string;
+	label: string;
+	size: number;
+}
+
+/** A batch's tree budget: `size` runs of `turns` each, never above what the user lets a tree raise to. */
+export function batchTreeBudget(
+	tree: TreeBudget,
+	size: number,
+	turns: number | undefined,
+): TreeBudget {
+	if (tree.turns === undefined || turns === undefined) return tree;
+	return { ...tree, turns: Math.min(size * turns, Math.max(tree.turnsMax ?? 0, tree.turns)) };
 }
 
 export type SubagentStartErrorCode = "refused" | "not-ready";
@@ -461,7 +485,7 @@ type SpawnOrigin =
 			signal: AbortSignal | undefined;
 			onUpdate: RunUpdate | undefined;
 	  }
-	| { kind: "user"; leaf: string | null };
+	| { kind: "user"; leaf: string | null; batch?: UserRunBatch | undefined };
 
 interface SpawnInput {
 	ctx: ExtensionContext;
@@ -542,6 +566,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let userLauncher:
 		| { launch(request: UserRunRequest): Promise<{ childSessionId: string }> }
 		| undefined;
+	const batchLedgers = new Map<string, { id: string; live: number }>();
 
 	function closeLedger(): void {
 		if (ledger && !options.node) ledger.book.close(ledger.id);
@@ -1093,6 +1118,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			onUpdate: RunUpdate | undefined,
 			startedBy?: "user",
 			review?: Review,
+			delivered = true,
 		): Launched {
 			let dequeued = false;
 			let disarmTimeLimit: (() => void) | undefined;
@@ -1123,7 +1149,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			void run.then(settleTimeLimit, settleTimeLimit);
 			const report = reportRun(child, roleName, startedBy, review, run);
 			if (background) {
-				trackBackground(child, roleName, run, report, startedBy);
+				if (delivered) trackBackground(child, roleName, run, report, startedBy);
 				return { run, report, detach: () => {} };
 			}
 			let yieldTo: (question: SubagentQuestion) => void = () => {};
@@ -1455,7 +1481,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 							parentCwd: ctx.cwd,
 							roleName: definition.name,
 							...(origin.kind === "tool" && origin.signal ? { signal: origin.signal } : {}),
-							...(origin.kind === "tool" ? { baseKey: `${parentSessionId}:${turnIndex}` } : {}),
+							...(origin.kind === "tool"
+								? { baseKey: `${parentSessionId}:${turnIndex}` }
+								: origin.batch
+									? { baseKey: origin.batch.id }
+									: {}),
 						})
 					: undefined;
 				if (workspace)
@@ -1489,6 +1519,15 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						roleSource: definition.source,
 						...(input.background ? { detached: true } : {}),
 						profile,
+						...(origin.kind === "user" && origin.batch
+							? {
+									batch: {
+										id: origin.batch.id,
+										kind: origin.batch.kind,
+										label: origin.batch.label,
+									},
+								}
+							: {}),
 					},
 					...(workspace ? { workspace: { cwd: workspace.cwd } } : {}),
 					session: mapping.session,
@@ -1529,6 +1568,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				origin.kind === "tool" ? origin.onUpdate : undefined,
 				origin.kind === "user" ? "user" : undefined,
 				review,
+				origin.kind !== "user" || origin.batch === undefined,
 			);
 			return { child, launched, note };
 		}
@@ -1543,8 +1583,41 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			return ctx.isIdle() ? ctx.sessionManager.getLeafId() : settledLeaf;
 		}
 
+		function openUserLedger(
+			book: LedgerBook,
+			definition: AgentDefinition,
+			batch: UserRunBatch | undefined,
+		): { ledgerId: string; release: () => void } {
+			if (!batch) {
+				const ledgerId = book.open(() => ceilingNow().tree ?? {}, budgetReached);
+				return { ledgerId, release: () => book.close(ledgerId) };
+			}
+			let shared = batchLedgers.get(batch.id);
+			if (!shared) {
+				const turns = definitionProfile(definition).budget.turns;
+				shared = {
+					id: book.open(
+						() => batchTreeBudget(ceilingNow().tree ?? {}, batch.size, turns),
+						budgetReached,
+					),
+					live: 0,
+				};
+				batchLedgers.set(batch.id, shared);
+			}
+			const held = shared;
+			held.live++;
+			return {
+				ledgerId: held.id,
+				release: () => {
+					if (--held.live > 0) return;
+					if (batchLedgers.get(batch.id) === held) batchLedgers.delete(batch.id);
+					book.close(held.id);
+				},
+			};
+		}
+
 		async function launchForUser(
-			{ agent, task, model, access }: UserRunRequest,
+			{ agent, task, model, access, batch }: UserRunRequest,
 			ctx: ExtensionContext | undefined,
 		): Promise<{ childSessionId: string }> {
 			let service: DelegationService;
@@ -1563,9 +1636,13 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				if (!isAgentEnabled(agent)) throw new Error(agentDisabled(agent));
 				const definition = discoverFor(ctx).find((d) => d.name === agent);
 				if (!definition) throw new Error(`Unknown subagent type "${agent}".`);
-				const book = ledgerBookFor(service);
-				const ledgerId = book.open(() => ceilingNow().tree ?? {}, budgetReached);
-				const closeLedger = () => book.close(ledgerId);
+				if (batch && !(batch.id && batch.label && Number.isInteger(batch.size) && batch.size > 0))
+					throw new Error("Invalid batch.");
+				const { ledgerId, release: closeLedger } = openUserLedger(
+					ledgerBookFor(service),
+					definition,
+					batch,
+				);
 				let spawned: Awaited<ReturnType<typeof spawnNode>>;
 				try {
 					spawned = await spawnNode({
@@ -1577,13 +1654,14 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 						ledgerId,
 						allowance: allowanceNow(),
 						background: true,
-						origin: { kind: "user", leaf },
+						origin: { kind: "user", leaf, batch },
 					});
 				} catch (error) {
 					closeLedger();
 					throw error;
 				}
 				void spawned.launched.run.then(closeLedger, closeLedger);
+				if (batch) return { childSessionId: spawned.child.sessionId };
 				const details: SubagentUserRunDetails = {
 					childSessionId: spawned.child.sessionId,
 					roleName: definition.name,

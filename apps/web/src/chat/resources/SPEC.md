@@ -36,10 +36,11 @@ subagent reads the same in the chat as in the roster's history.
   a slot the parent fills. The bubbles that open the card, its open/highlight/pin state, where it floats
   or docks, the per-server call tallies (`McpUsage`) and the pane that mounts the roster are the parent
   chat's (`IslandBubbles`, `ChatResourcesCard`, `ResourcesRailPane`, [[submodule-web-chat]]).
-  A row asks to open with a `ResourceOpenTarget` (`command` | `subagent` | `mcp`, the id and name the
+  A row asks to open with a `ResourceOpenTarget` (`command` | `subagent` | `mcp` | `batch`, the id and name the
   parent's resource tab needs) and a `ResourceOpenIntent` (`preview` | `keep`). `mcpResourceId` names an MCP server's roster id
   (`mcp:<name>`), so the parent can match its open resource tab to a row.
 - **Public surface:** `IsolatedChanges`, `IsolatedChangesProps`, `IsolatedApplyMode`, `IsolatedPending`,
+  `IsolatedConflictDialog`,
   `ResourcesCard`, `ResourcesCardProps`, `ResourcesCardColumn`,
   `ResourcesCardPlacement`, `McpUsage`, `ResourcesRoster`,
   `RosterSection`, `SectionChoice`, `SectionChoices`, `rosterSectionDefaults`, `pruneSectionChoices`,
@@ -120,6 +121,17 @@ subagent's command appears only under its owner, so one row per id keeps selecti
 *Rejected:* listing child commands in Commands too with a "via worker" mark (mockup P8) — two rows for one
 id. Counts: *subagents* counts every live node at any depth (section header, bubble, divider chip, Stop all),
 *commands* only the chat's own, `+N` the hidden descendant rows.
+
+**Best-of batches** (design B3, v159). Summaries carrying the same `batch` id gather under one synthetic
+row of their own (`RosterResource`'s `batch` kind, `batchGroups`, built in `buildDelegationTree`): named
+"Best of N", the task's first line as its activity, live while any candidate is, else done (interrupted
+only when all were), its elapsed time the longest candidate's. Its candidates nest under it as "Candidate
+A"…, without the "by you" chip (the batch is the user's) and with their isolated mark; the card shows the
+row with its `+N` pill like any parent. It opens the batch's Compare tab (`batch` target) and its Stop is
+the parent's `onStopBatch` — `subagentBatch.stop` behind the controls' `batch:<id>` action — never a
+subtree stop; it has no hover preview. Tallies and the Subagents counts still count candidates, never the
+batch row. The isolated conflict dialog is also exported (`IsolatedConflictDialog`, its Discard optional)
+for the Compare tab.
 
 **Result rows and the detail header** keep glyph + colour + word — the kind glyph with a status dot, the
 state word in the success/error colours, an exit badge — because each stands alone rather than in a list to
