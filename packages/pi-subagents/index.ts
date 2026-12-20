@@ -47,6 +47,7 @@ export {
 	createSubagentsExtension,
 	type FindingsContract,
 	type FindingsReport,
+	type OwnerNotice,
 	SUBAGENT_BUDGET_MESSAGE,
 	SUBAGENT_COMPLETION_MESSAGE,
 	SUBAGENT_USER_RUN_MESSAGE,

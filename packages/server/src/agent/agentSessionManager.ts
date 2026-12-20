@@ -3466,6 +3466,15 @@ export async function sendHostMessageToSession(
 	}
 }
 
+/** Refuses as `appendHostNoticeToSession` would: a caller checks this before work its notice records. */
+export function assertHostNoticeReady(sessionId: string): void {
+	const entry = mustGetEntry(sessionId);
+	if (entry.reloadRunning)
+		throw new Error("The chat is reloading its resources — try again in a moment.");
+	if (entry.toolResponseWaiters.hasRecoverableCall())
+		throw new Error("Answer the chat's open question first, then try again.");
+}
+
 /** A host-authored custom message the agent reads at its next step; it never starts a turn and waits for a running turn to end. */
 export async function appendHostNoticeToSession(
 	sessionId: string,
@@ -3473,11 +3482,8 @@ export async function appendHostNoticeToSession(
 	content: string,
 	details: unknown,
 ): Promise<void> {
+	assertHostNoticeReady(sessionId);
 	const entry = mustGetEntry(sessionId);
-	if (entry.reloadRunning)
-		throw new Error("The chat is reloading its resources — try again in a moment.");
-	if (entry.toolResponseWaiters.hasRecoverableCall())
-		throw new Error("Answer the chat's open question first, then try again.");
 	await entry.session.sendCustomMessage(
 		{ customType, content, display: true, details },
 		{ triggerTurn: false },

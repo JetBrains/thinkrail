@@ -35,6 +35,7 @@ import {
 	decidePlan,
 	disposeAllSessions,
 	getSessionResources,
+	getSessionState,
 	promptSession,
 	readChildTranscript,
 	refreshSubagentTools,
@@ -970,6 +971,99 @@ test("Apply and Discard decide a batch once: of concurrent Applies one winner la
 	expect(readFileSync(join(repo, "race-two", "y.txt"), "utf8")).toBe("B\n");
 	await integrated(sessionId);
 	removeFromRepo("race-one", "race-two");
+});
+
+const QUESTION_CALL = "batch-question";
+
+async function askUser(sessionId: string): Promise<void> {
+	const question = {
+		questions: [
+			{
+				question: "Keep going?",
+				header: "Go on",
+				options: [
+					{ label: "Yes", description: "Keep going" },
+					{ label: "No", description: "Stop here" },
+				],
+			},
+		],
+	};
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("ask_user_question", question, { id: QUESTION_CALL })),
+		fauxAssistantMessage("ANSWERED"),
+	]);
+	const prompting = promptSession(sessionId, "Ask me first.");
+	prompting.catch(() => {});
+	await waitFor(() => (getSessionState(sessionId).needsInput !== null ? true : undefined));
+}
+
+async function answerUser(sessionId: string): Promise<void> {
+	await respondToTool(sessionId, QUESTION_CALL, {
+		cancelled: false,
+		answers: [{ questionIndex: 0, question: "Keep going?", kind: "option", answer: "Yes" }],
+	});
+	await waitFor(() => (getSessionState(sessionId).needsInput === null ? true : undefined));
+}
+
+test("Best of N from a plan while the chat waits on its question records no batch, and the plan stays open", async () => {
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("write_plan", { content: "# Plan\n\n1. Mark a.txt." })),
+		fauxAssistantMessage("PLAN_READY"),
+	]);
+	const planner = await startUserSubagent(
+		"ws1",
+		sessionId,
+		{ agent: "planner", task: "Plan it." },
+		repo,
+	);
+	const completion = await waitFor(() =>
+		sessionTranscriptMessages(sessionId).find(isSubagentCompletionMessage),
+	);
+	const plan = {
+		childSessionId: planner.childSessionId,
+		planPath: completion.details.plan?.path ?? "",
+	};
+	const before = loadSubagentBatches().length;
+	await askUser(sessionId);
+	await expect(
+		startBestOf(
+			"ws1",
+			sessionId,
+			{ agent: "worker", plan, candidates: [{}, {}], checks: [] },
+			repo,
+		),
+	).rejects.toThrow("Answer the chat's open question first");
+	expect(loadSubagentBatches()).toHaveLength(before);
+	await answerUser(sessionId);
+	const aside = await decidePlan("ws1", sessionId, { ...plan, decision: "aside" }, repo);
+	expect(aside.decision).toBe("aside");
+	rmSync(plan.planPath, { force: true });
+});
+
+test("Apply while the chat waits on its question writes nothing; once answered, the winner lands and the chat records it", async () => {
+	updateConfig({ subagentIsolatedMax: 32 });
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const children = {
+		A: await isolatedRun(sessionId, { "asked-a.txt": "A\n" }),
+		B: await isolatedRun(sessionId, { "asked-b.txt": "B\n" }),
+	};
+	const id = "b_0000000asked";
+	saveSubagentBatches([...loadSubagentBatches(), bestOfBatch(id, sessionId, children)]);
+	await askUser(sessionId);
+	await expect(applyBatchWinner("ws1", sessionId, id, "A", "apply", repo)).rejects.toThrow(
+		"Answer the chat's open question first",
+	);
+	expect(existsSync(join(repo, "asked-a.txt"))).toBe(false);
+	expect(getSubagentBatch("ws1", sessionId, id)).toMatchObject({ state: "settled", blind: true });
+	await answerUser(sessionId);
+	const applied = await applyBatchWinner("ws1", sessionId, id, "A", "apply", repo);
+	expect(applied).toMatchObject({ state: "applied", winner: "A" });
+	const result = await waitFor(() =>
+		sessionTranscriptMessages(sessionId).find(isSubagentBatchMessage),
+	);
+	expect(result.details).toMatchObject({ batchId: id, winner: "A" });
+	removeFromRepo("asked-a.txt");
 });
 
 test("Discard rest after a stop marks the part it dropped discarded", async () => {

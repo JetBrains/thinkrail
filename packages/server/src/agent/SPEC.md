@@ -2219,23 +2219,32 @@ planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behin
 - **One decision per plan** (`planDecisionKey`): a `plan-decision` message for it in the transcript, or a
   decision claimed in this process and not yet landed (a held notice, a queued follow-up), refuses with
   `PLAN_DECIDED`. The claim is taken synchronously before any await and released when the send fails, when
-  the queued follow-up is dropped, or when a worker could not start; once a worker started, it stays.
+  the queued follow-up is dropped, or when a worker or batch could not start; once one started, it stays.
+- **The decision never diverges from the handoff.** Before a worker, isolated worker or batch starts,
+  `assertHostNoticeReady` refuses as a non-waking notice would (the chat reloading its resources, or
+  waiting on its open question), so nothing starts and the plan stays open. Once the handoff started, its
+  decision goes through the chat's subagent owner (`Subagents.notify`, [[module-pi-subagents]]), the queue
+  its `subagent-user-run` message uses, which cannot fail: a question or reload that begins while an
+  isolated worktree is prepared only delays the notice to the chat's next delivery point. (Appending it
+  after the start once told a chat with an open question to answer and retry while the worker ran, and the
+  retry was then refused as decided.)
 - **Read fresh.** The plan file is read at the decision (the user's edits count), inline and capped at 100k
   characters, because `.thinkrail/context` is ignored and would be absent from an isolated base.
 - **`here`** sends a waking `plan-decision` through `sendHostMessageToSession` (a follow-up while the chat
   streams), telling the chat to write the plan into its TODO plan with `todo_write` and work the steps, so
   PlanPane, per-step commits and Check it apply unchanged; `deliver` lets the handler ack it like a send.
 - **`worker`** starts the `worker` preset through `startForUserCoded` (a user run: `Implement this approved
-  plan.` plus the plan, on `model` when given) and then appends a non-waking decision naming the worker;
+  plan.` plus the plan, on `model` when given) and then queues a non-waking decision naming the worker;
   **`isolated`** (v158) does the same with the run's `access: "isolated"`, so the worker implements the plan in
   its own worktree and the decision says the user applies its changes.
 - **`best-of`** (v159) is not a `decidePlan` decision: `decidePlanForBatch(workspaceId, sessionId,
   { childSessionId, planPath }, cwd, start)` claims and reads the plan the same way, hands its worker task to
-  the host's `start` (which creates the batch and answers its id; a throw releases the claim) and appends a
+  the host's `start` (which creates the batch and answers its id; a throw releases the claim) and queues a
   non-waking decision with `decision: "best-of"` and the `batchId`.
-- **`aside`** appends a non-waking decision. Non-waking notices go through `appendHostNoticeToSession`:
-  pi holds them while a turn streams, and the host refuses one while the chat reloads its resources or
-  waits on a recoverable question (a notice there would break the tail-only restart repair).
+- **`aside`** appends a non-waking decision through `appendHostNoticeToSession`: pi holds it while a turn
+  streams, and the host refuses it while the chat reloads its resources or waits on a recoverable question
+  (a notice there would break the tail-only restart repair); nothing precedes it, so a refusal leaves the
+  plan open. The owner's notice queue honours the same gate (`canDeliverCompletion`).
 
 **Peer chats** (`peerChats.ts`, sub-step 5). A peer is an ordinary chat of the workspace that another chat
 started ([[module-pi-subagents]] Peers); the host's `PeerHost` creates it, and this module keeps its rights

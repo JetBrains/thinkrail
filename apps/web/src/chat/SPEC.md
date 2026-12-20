@@ -348,8 +348,9 @@ dialog with the plan as its task (*Best of N* below); the decision then reads "H
 with **Open compare**. The compact card (user-run card) shows the state without actions, so one
   plan never carries two sets of buttons. It is presentational: `PlanCardsContext` (`PlanCards`:
   `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
-  supplied by `ChatView` through **`usePlanCards.ts`**; without the context (a subagent transcript) the card
-  shows the plan read-only.
+  supplied by `ChatView` through **`usePlanCards.ts`**, whose `subagent.decidePlan` waits
+  `SUBAGENT_LAUNCH_TIMEOUT_MS` like `@agent`, since **In a worktree** answers after the worktree's setup;
+  without the context (a subagent transcript) the card shows the plan read-only.
 - **Isolated changes** (step 8, v158) — a run whose Resources summary carries `isolated` shows `resources`'
   `IsolatedChanges` under the `Agent` card's body (`variant="card"`) and in its resource tab's header (the
   header's `renderSubagentIsolated` slot): its size and state, Review changes (sets the Changes panel's
@@ -364,7 +365,8 @@ with **Open compare**. The compact card (user-run card) shows the state without 
   agent whose access is `edit` or `isolated` in the catalog `useAgentInvocation` reads — and holds the open
   dialog: the composer's native `/best-of [task]` (in the slash menu only then; `best-of` is a native name,
   so no template takes it) and the plan card's **Best of N…** open `batch`'s `BestOfDialog` with the chat's model, starred
-  and recent models and the project's check commands (`selectWorkspaceCheckCommands`). Start sends
+  and recent models, the project's check commands (`selectWorkspaceCheckCommands`) and each agent's model
+  pin (the catalog's `model`, named after a matching model when one is listed). Start sends
   `subagentBatch.startBestOf` (a plan by its ids; the plan's decision is noted optimistically), closes the
   dialog and keeps the batch's **Compare tab** open (`openResourceTab`, kind `batch`). `useSubagentBatch.ts`
   (an integration file, used by `ResourceTab`) reads one batch (`subagentBatch.get`, again on reconnect),
@@ -1447,7 +1449,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   row with a **Settings** link (Settings › Subagents) instead of agents; no match → files only; an empty task
   disables Start; attachments → the error chip, nothing sent; a refusal → the chip with the host's text, draft
   kept; an unknown `@name` → an ordinary prompt. While the start is pending the composer refuses another
-  submit (no upload hold, so no "Uploading" chip). The accepted result arms the transcript's follow
+  submit (no upload hold, so no "Uploading" chip). `subagent.start` answers once the child exists — for an
+  isolated agent, after its worktree and setup — so it waits `SUBAGENT_LAUNCH_TIMEOUT_MS` ([[module-contracts]],
+  the host's preparation deadlines), not the transport's 60 s: a timed-out start kept the draft while the run
+  went on, and a resubmit started it twice. The accepted result arms the transcript's follow
   (`armImmediateTurn`) and adds the optimistic `userAgentRun` turn.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`

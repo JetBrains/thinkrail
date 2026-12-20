@@ -1179,6 +1179,7 @@ test("retained completion waits behind a closed gate, then repeated flush accept
 		"dispose",
 		"extension",
 		"flushCompletions",
+		"notify",
 		"startForUser",
 	]);
 	const session = await makeSession(undefined, service, owner.extension);

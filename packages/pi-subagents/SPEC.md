@@ -56,7 +56,12 @@ choice was settled: the decision log below.
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
   `startForUser({ agent, task, model?, access?, batch? })` and `checkForUser({ agent, access? })` (User runs
-  below), `checkBreakdown(input, edits?)` (Parallel parts below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  below), `checkBreakdown(input, edits?)` (Parallel parts below), `notify(notice)` and synchronous
+  `dispose()`. `notify` takes an embedder's non-waking message (`OwnerNotice`: `customType`, `content`,
+  `details`) into the owner's notice queue — the one the budget and `subagent-user-run` messages use —
+  so it lands at once when the parent is idle and `canDeliverCompletion` allows, otherwise at the next
+  delivery point, and is dropped on disposal; it never throws, so an embedder can record work it already
+  started (ThinkRail's plan decisions and best-of results). Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -851,8 +856,9 @@ agent refused through `Agent` and on resume, refusals and not-ready, `checkForUs
 the provider and the agent without a child, a peer chat's run admitted by its spawn
 depth, the live ceiling and its agent list (a user-only agent on the list started), a fork cut at the last
 settled leaf without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
-`/agent` in pure pi, and a batch's members sharing one base key and one ledger with no launch message and
-no delivered result, with `batchTreeBudget`'s cap), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
+`/agent` in pure pi, a batch's members sharing one base key and one ledger with no launch message and
+no delivered result, with `batchTreeBudget`'s cap, and an embedder's `notify` held while the gate is shut,
+landing without a turn once it opens and dropped after disposal), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
 (`isolation.test.ts`: two isolated workers of one batch in their own workspaces with one base key, the
 worktree section and cwd in their prompt and the settle note on each report; a throwing settle reported in
 the note; the guard refusing a write

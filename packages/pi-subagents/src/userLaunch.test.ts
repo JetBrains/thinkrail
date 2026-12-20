@@ -291,6 +291,36 @@ test("a working chat: the run starts at once, and its report is held until the c
 	});
 });
 
+test("an embedder's notice waits for the delivery gate, lands without a turn, and is dropped with the owner", async () => {
+	let open = false;
+	const owner = createSubagents({
+		service,
+		ceiling: () => ceiling,
+		canDeliverCompletion: () => open,
+	});
+	owners.push(owner);
+	const chat = await chatSession(owner.extension);
+	const base = parentFaux.state.callCount;
+	owner.notify({ customType: "embedder-notice", content: "DECIDED", details: { n: 1 } });
+	await Bun.sleep(20);
+	expect(customMessages(chat, "embedder-notice")).toHaveLength(0);
+	open = true;
+	owner.flushCompletions();
+	await waitFor(() => customMessages(chat, "embedder-notice").length === 1);
+	expect(customMessages(chat, "embedder-notice")[0]).toMatchObject({
+		display: true,
+		content: "DECIDED",
+		details: { n: 1 },
+	});
+	expect(chat.isStreaming).toBe(false);
+	expect(parentFaux.state.callCount).toBe(base);
+	owner.dispose();
+	owner.notify({ customType: "embedder-notice", content: "LATE", details: {} });
+	owner.flushCompletions();
+	await Bun.sleep(20);
+	expect(customMessages(chat, "embedder-notice")).toHaveLength(1);
+});
+
 test("each user run spends its own ledger, so an exhausted request budget does not refuse it", async () => {
 	ceiling = { ...DEFAULT_CEILING, tree: { turns: 2, turnsMax: 2 } };
 	const { chat, owner } = await ownedChat();

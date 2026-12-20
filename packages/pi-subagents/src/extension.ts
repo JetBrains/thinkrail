@@ -302,6 +302,8 @@ export interface Subagents {
 	checkForUser(request: UserRunAdmission): Promise<void>;
 	/** Evaluates a `delegate_parallel` breakdown (with the user's edits) as the tool would before approval. */
 	checkBreakdown(input: unknown, edits?: readonly BreakdownEdit[]): Promise<ParallelBreakdown>;
+	/** The embedder's non-waking notice to the parent, held and delivered with the owner's own notices. */
+	notify(notice: OwnerNotice): void;
 	dispose(): void;
 }
 
@@ -554,7 +556,7 @@ interface HeldCompletion {
 	report: RunReport | undefined;
 }
 
-interface Notice {
+export interface OwnerNotice {
 	customType: string;
 	content: string;
 	details: unknown;
@@ -657,7 +659,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	const deliveredQuestions = new Set<string>();
 	const foreground = new Set<ForegroundRun>();
 	const runReports = new Map<string, Promise<RunReport | undefined>>();
-	const notices: Notice[] = [];
+	const notices: OwnerNotice[] = [];
 	const peerReports: PeerReport[] = [];
 	let detachPeers: (() => void) | undefined;
 	const liveBackground = new Set<Promise<void>>();
@@ -2807,5 +2809,19 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 		return bound.check(input, edits);
 	}
 
-	return { extension, flushCompletions, startForUser, checkForUser, checkBreakdown, dispose };
+	function notify(notice: OwnerNotice): void {
+		if (closed) return;
+		notices.push(notice);
+		flushCompletions();
+	}
+
+	return {
+		extension,
+		flushCompletions,
+		startForUser,
+		checkForUser,
+		checkBreakdown,
+		notify,
+		dispose,
+	};
 }

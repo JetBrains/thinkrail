@@ -20,13 +20,15 @@ import {
 import {
 	createSession,
 	disposeAllSessions,
+	getSessionState,
 	promptSession,
+	respondToTool,
 	setSessionManagerFactory,
 	setSkillAdmissionResolver,
 	settleSessionsForShutdown,
 } from "./agentSessionManager";
 import { getSessionResources } from "./chatResources";
-import { PLAN_DIR } from "./delegation";
+import { PLAN_DIR, type SubagentIsolation, setSubagentIsolation } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
 import { decidePlan } from "./subagentPlans";
@@ -288,4 +290,120 @@ test("Set aside records the decision without a turn; an unknown plan or a delete
 	script({ chat: [fauxAssistantMessage("OK")] });
 	await promptSession(gone.sessionId, "Carry on.");
 	expect(decisions(gone.sessionId)).toHaveLength(0);
+});
+
+const QUESTION = {
+	questions: [
+		{
+			question: "Keep going?",
+			header: "Go on",
+			options: [
+				{ label: "Yes", description: "Keep going" },
+				{ label: "No", description: "Stop here" },
+			],
+		},
+	],
+};
+const ANSWER = {
+	cancelled: false,
+	answers: [{ questionIndex: 0, question: "Keep going?", kind: "option", answer: "Yes" }],
+};
+
+async function askUser(sessionId: string): Promise<void> {
+	const prompting = promptSession(sessionId, "Ask me first.");
+	prompting.catch(() => {});
+	await waitFor(() => getSessionState(sessionId).needsInput !== null);
+}
+
+test("With worker while the chat waits on its question refuses before any worker starts, and the plan stays open", async () => {
+	const p = await plannedChat();
+	const toolCallId = "plan-question-before";
+	script({
+		chat: [
+			fauxAssistantMessage(fauxToolCall("ask_user_question", QUESTION, { id: toolCallId })),
+			fauxAssistantMessage("ANSWERED"),
+		],
+		worker: [fauxAssistantMessage("WORKER_DONE")],
+	});
+	await askUser(p.sessionId);
+	const request = {
+		childSessionId: p.childSessionId,
+		planPath: p.plan.path,
+		decision: "worker" as const,
+	};
+	await expect(decidePlan(p.workspaceId, p.sessionId, request, p.cwd)).rejects.toThrow(
+		"Answer the chat's open question first",
+	);
+	const workers = async () =>
+		(await getSessionResources(p.workspaceId, p.sessionId, p.cwd)).subagents.filter(
+			(run) => run.roleName === "worker",
+		);
+	expect(await workers()).toHaveLength(0);
+	expect(messagesOf(p.sessionId).filter(isSubagentUserRunMessage)).toHaveLength(1);
+	await respondToTool(p.sessionId, toolCallId, ANSWER);
+	await waitFor(() => getSessionState(p.sessionId).needsInput === null);
+	const decided = await decidePlan(p.workspaceId, p.sessionId, request, p.cwd);
+	expect(decided.workerSessionId).toBeDefined();
+	expect(await workers()).toHaveLength(1);
+	await waitFor(() => decisions(p.sessionId).length === 1);
+	expect(decisions(p.sessionId)[0]?.details).toEqual(decided);
+});
+
+test("a question the chat opens while the worktree is prepared delays the decision's notice, never the handoff", async () => {
+	const prepared = Promise.withResolvers<void>();
+	const preparing = Promise.withResolvers<void>();
+	const isolation: SubagentIsolation = {
+		prepare: async () => {
+			preparing.resolve();
+			await prepared.promise;
+			return {
+				cwd: mkdtempSync(join(root, "isolated-")),
+				bind: () => {},
+				settle: async () => undefined,
+				abandon: async () => {},
+			};
+		},
+		agentMayApply: () => false,
+		applyForAgent: async () => "",
+		batchRefusal: () => undefined,
+		openBatch: () => {
+			throw new Error("no batches here");
+		},
+		summaries: () => new Map(),
+	};
+	setSubagentIsolation(isolation);
+	try {
+		const p = await plannedChat();
+		const toolCallId = "plan-question-during";
+		script({
+			chat: [
+				fauxAssistantMessage(fauxToolCall("ask_user_question", QUESTION, { id: toolCallId })),
+				fauxAssistantMessage("ANSWERED"),
+				fauxAssistantMessage("SAW_WORKER_REPORT"),
+			],
+			worker: [fauxAssistantMessage("WORKER_DONE")],
+		});
+		const request = {
+			childSessionId: p.childSessionId,
+			planPath: p.plan.path,
+			decision: "isolated" as const,
+		};
+		const deciding = decidePlan(p.workspaceId, p.sessionId, request, p.cwd);
+		deciding.catch(() => {});
+		await preparing.promise;
+		await askUser(p.sessionId);
+		prepared.resolve();
+		const decided = await deciding;
+		expect(decided).toMatchObject({ decision: "isolated" });
+		expect(decided.workerSessionId).toBeDefined();
+		expect(decisions(p.sessionId)).toHaveLength(0);
+		await expect(
+			decidePlan(p.workspaceId, p.sessionId, { ...request, decision: "aside" }, p.cwd),
+		).rejects.toMatchObject({ code: "PLAN_DECIDED" });
+		await respondToTool(p.sessionId, toolCallId, ANSWER);
+		await waitFor(() => decisions(p.sessionId).length === 1);
+		expect(decisions(p.sessionId)[0]?.details).toEqual(decided);
+	} finally {
+		setSubagentIsolation(null);
+	}
 });

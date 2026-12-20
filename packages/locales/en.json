@@ -260,6 +260,7 @@
 	"chat.bestOf.description": "Several candidates implement the same task side by side, each in its own worktree. You compare them, then apply one.",
 	"chat.bestOf.noAgents": "No agent that edits files is available.",
 	"chat.bestOf.noChecks": "This project has no check commands. Add them in Settings › Subagents to rank the candidates by them.",
+	"chat.bestOf.pinnedModel": "{{model}} (pinned by {{agent}})",
 	"chat.bestOf.plan": "Implements the plan",
 	"chat.bestOf.preparing": "Each candidate's worktree is prepared in turn (dependencies are copied first), so the last one starts later.",
 	"chat.bestOf.start_one": "Start {{count}} candidate",

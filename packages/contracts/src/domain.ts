@@ -2796,6 +2796,16 @@ export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
 /** The client's wait for one `workspace.removeSettled`: its checks plus up to three slow git steps. */
 export const SETTLED_REMOVAL_TIMEOUT_MS = 4 * SLOW_GIT_TIMEOUT_MS;
 
+/** The host's deadline for copying one dependency folder into an isolated subagent's worktree. */
+export const ISOLATED_COPY_TIMEOUT_MS = 10 * 60_000;
+
+/** The host's deadline for the project's setup command in an isolated worktree it could not copy into. */
+export const ISOLATED_SETUP_TIMEOUT_MS = 15 * 60_000;
+
+/** The client's wait for a user launch that may prepare an isolated worktree first (`subagent.start`, `subagent.decidePlan`). */
+export const SUBAGENT_LAUNCH_TIMEOUT_MS =
+	ISOLATED_COPY_TIMEOUT_MS + ISOLATED_SETUP_TIMEOUT_MS + SLOW_GIT_TIMEOUT_MS;
+
 export const SYSTEM_LOCALE_PREFERENCE = "system";
 
 export function isLocalePreference(value: unknown): value is string {

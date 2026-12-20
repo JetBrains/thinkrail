@@ -18,7 +18,7 @@ import {
 import { CodedError } from "@thinkrail/shared/codedError";
 import type { RunOutcome } from "pi-delegation";
 import {
-	appendHostNoticeToSession,
+	assertHostNoticeReady,
 	checkUserSubagent,
 	decidePlanForBatch,
 	type IsolatedBatch,
@@ -671,13 +671,12 @@ ${details.task}`;
 
 async function recordResult(batch: SubagentBatch, winner: string, cwd: string): Promise<void> {
 	const details = resultDetails(batch, winner);
-	await withSessionResources(batch.workspaceId, batch.sessionId, cwd, () =>
-		appendHostNoticeToSession(
-			batch.sessionId,
-			SUBAGENT_BATCH_CUSTOM_TYPE,
-			resultText(details),
+	await withSessionResources(batch.workspaceId, batch.sessionId, cwd, (_commands, subagents) =>
+		subagents.notify({
+			customType: SUBAGENT_BATCH_CUSTOM_TYPE,
+			content: resultText(details),
 			details,
-		),
+		}),
 	).catch((error) => log.warn(`could not record batch ${batch.id}'s result in its chat`, error));
 }
 
@@ -711,6 +710,7 @@ async function applyWinner(
 	const member = batch.members.find((candidate) => candidate.label === label);
 	const record = member ? worktreeRecordOf(member) : undefined;
 	if (!member || !record) throw unavailable("This candidate has no changes to apply.");
+	await withSessionResources(workspaceId, sessionId, cwd, () => assertHostNoticeReady(sessionId));
 	publish(
 		update(batchId, (stored) => {
 			stored.blind = false;

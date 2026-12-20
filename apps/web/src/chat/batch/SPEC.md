@@ -40,7 +40,9 @@ the host owns the batch ([[submodule-server-host-subagent-batches]]).
 where it is offered: a v159 host, a chat with a project, subagents on, an agent that edits files). It asks
 for the task — or names the plan, read fresh by the host — the agent (default `worker`, only agents whose
 access is `edit` or `isolated`), how many candidates (2–4, default 3), a model per candidate (default the
-chat's model, then starred and recent ones; "Candidate 1…N", never A–D, since labels are shuffled), and
+chat's model, then starred and recent ones; "Candidate 1…N", never A–D, since labels are shuffled; an agent
+that pins its model (`BestOfAgent.model`) shows the pin, disabled, on every candidate and sends no model,
+since the host runs the pin whatever the request names), and
 which project checks rank them (all on; none configured says where to add them). It shows the budget
 ("Up to N × 80 turns", the agent's `max_turns`) and that worktrees are prepared in turn, so the last
 candidate starts later. A refusal (`BATCH_LIMIT`, a decided plan) stays in the dialog as the host's text.

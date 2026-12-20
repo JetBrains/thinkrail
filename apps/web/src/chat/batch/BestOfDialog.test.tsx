@@ -140,3 +140,39 @@ test("a refused start shows the host's reason and keeps the dialog", async () =>
 		},
 	);
 });
+
+test("an agent that pins its model shows it fixed for every candidate and sends no model the pin would override", async () => {
+	const pinned = props({
+		agents: [
+			{ name: "worker", maxTurns: 80 },
+			{ name: "fixer", maxTurns: 40, model: { ref: "openai/gpt-5", name: "GPT-5" } },
+		],
+		defaultAgent: "fixer",
+	});
+	const markup = html(<BestOfForm {...pinned} />);
+	expect(markup.match(/data-testid="best-of-model"/g)).toHaveLength(3);
+	expect(markup.match(/GPT-5 \(pinned by fixer\)/g)).toHaveLength(3);
+	expect(markup).not.toContain("Claude Sonnet");
+	expect(markup.match(/data-testid="best-of-model"[^>]*disabled/g)).toHaveLength(3);
+	const starts: BestOfStart[] = [];
+	await mounted(
+		<BestOfForm
+			{...pinned}
+			onStart={async (start) => {
+				starts.push(start);
+			}}
+		/>,
+		async (container) => {
+			await click(container, '[data-testid="best-of-count-2"]');
+			await click(container, '[data-testid="best-of-start"]');
+		},
+	);
+	expect(starts).toEqual([
+		{
+			agent: "fixer",
+			task: "Make the flaky test stable.",
+			candidates: [{}, {}],
+			checks: ["bun test", "bun run lint"],
+		},
+	]);
+});

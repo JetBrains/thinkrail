@@ -3,6 +3,8 @@ import { type Dirent, existsSync, lstatSync, mkdirSync, readdirSync } from "node
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+	ISOLATED_COPY_TIMEOUT_MS,
+	ISOLATED_SETUP_TIMEOUT_MS,
 	isUnappliedIsolated,
 	type Project,
 	type SubagentIsolatedSummary,
@@ -41,8 +43,6 @@ const log = logger("subagent-worktrees");
 
 const REF_PREFIX = "refs/thinkrail/isolated/";
 const SHARED_BASES = 64;
-const COPY_TIMEOUT_MS = 10 * 60_000;
-const SETUP_TIMEOUT_MS = 15 * 60_000;
 const SETUP_IDLE_MS = 5 * 60_000;
 const SEED_DEPTH = 3;
 const SKIPPED_DIRS = new Set([".git", "node_modules", ".thinkrail"]);
@@ -228,7 +228,7 @@ async function cloneIntoWorktree(
 		const target = join(to, path);
 		mkdirSync(dirname(target), { recursive: true });
 		const run = await runBounded([...clone, join(from, path), target], {
-			timeoutMs: COPY_TIMEOUT_MS,
+			timeoutMs: ISOLATED_COPY_TIMEOUT_MS,
 			...(signal ? { signal } : {}),
 		});
 		if (!run.ok) {
@@ -250,7 +250,7 @@ function shellArgv(command: string): string[] {
 async function runSetup(cwd: string, command: string, signal?: AbortSignal): Promise<boolean> {
 	const run = await runBounded(shellArgv(command), {
 		cwd,
-		timeoutMs: SETUP_TIMEOUT_MS,
+		timeoutMs: ISOLATED_SETUP_TIMEOUT_MS,
 		idleTimeoutMs: SETUP_IDLE_MS,
 		...(signal ? { signal } : {}),
 	});

@@ -1045,7 +1045,12 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **User runs (v152, `SUBAGENT_USER_RUN_PROTOCOL_VERSION`).** `subagent.start({workspaceId, sessionId,
   agent, task}) → {childSessionId}` starts a detached child of the chat for the user with no turn by the
   chat's model ([[module-pi-subagents]] User runs); it fails with `SUBAGENT_REFUSED` (the refusal text as
-  the error message), `SUBAGENT_NOT_READY` or the usual `RESOURCE_UNAVAILABLE`. At launch the chat records a
+  the error message), `SUBAGENT_NOT_READY` or the usual `RESOURCE_UNAVAILABLE`. It answers once the child
+  exists, so an isolated agent's answer waits for its worktree: the client waits
+  **`SUBAGENT_LAUNCH_TIMEOUT_MS`** for it and for `subagent.decidePlan` — the host's
+  **`ISOLATED_COPY_TIMEOUT_MS`** (one dependency folder's copy-on-write copy) plus
+  **`ISOLATED_SETUP_TIMEOUT_MS`** (the project's setup command when nothing could be copied) plus one
+  `SLOW_GIT_TIMEOUT_MS` — so a slow setup never reads as a failed launch the user would resubmit. At launch the chat records a
   **`SUBAGENT_USER_RUN_CUSTOM_TYPE`** (`subagent-user-run`) message whose **`SubagentUserRunDetails`**
   (`childSessionId`, `roleName`, `task`) validate through **`isSubagentUserRunMessage`**; it never opens a
   chat round (`opensChatRound`). The run's summary and completion carry the optional `startedBy: "user"`

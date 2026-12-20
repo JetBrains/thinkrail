@@ -76,9 +76,11 @@ common git dir, the worktree path, base and head commits and trees, the stats, c
 - **Dependencies.** The project's `isolatedCopyPaths` — seeded at the first prepare with the git-ignored
   `node_modules` folders down to 3 levels and the ignored `.env*` files of the target (walking past `.git`,
   `node_modules` and `.thinkrail`) — are copied **copy-on-write** (`cp -c -R` on macOS's APFS, `cp -R
-  --reflink=always` on Linux), never symlinked, and never over something the checkout already has. When a
+  --reflink=always` on Linux, each within contracts' `ISOLATED_COPY_TIMEOUT_MS`), never symlinked, and never
+  over something the checkout already has. When a
   copy fails (no copy-on-write, a file it cannot read) its partial copies are removed and the project's setup
-  command runs in the worktree (the user's shell, 15 minutes, 5 of silence; trusted projects only, the host
+  command runs in the worktree (the user's shell, `ISOLATED_SETUP_TIMEOUT_MS` = 15 minutes, 5 of silence —
+  the deadlines the client's `SUBAGENT_LAUNCH_TIMEOUT_MS` covers; trusted projects only, the host
   passes `""` otherwise); without one, or when it fails, the record says `dependencies: "missing"`. Measured
   on this repository (1.2 GB, 75k files in the root `node_modules` plus 30 nested ones): see the step-8
   report.

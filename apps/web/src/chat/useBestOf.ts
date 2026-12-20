@@ -23,6 +23,11 @@ function modelOf(model: WireModel): BestOfModel {
 	return { ref: `${model.provider}/${model.id}`, name: model.name };
 }
 
+function pinnedModel(pin: string, models: readonly WireModel[]): BestOfModel {
+	const known = models.find((model) => `${model.provider}/${model.id}` === pin || model.id === pin);
+	return { ref: pin, name: known?.name ?? pin };
+}
+
 function startError(error: unknown): Error {
 	const code = wsErrorCode(error);
 	if (code === "PLAN_DECIDED") return new Error(t("chat.planCard.alreadyDecided"));
@@ -61,8 +66,12 @@ export function useBestOf({
 						(entry.access === "edit" || entry.access === "isolated") &&
 						menu?.agents.some((choice) => choice.name === entry.name),
 				)
-				.map((entry) => ({ name: entry.name, maxTurns: entry.maxTurns })),
-		[catalog, menu],
+				.map((entry) => ({
+					name: entry.name,
+					maxTurns: entry.maxTurns,
+					...(entry.model ? { model: pinnedModel(entry.model, models) } : {}),
+				})),
+		[catalog, menu, models],
 	);
 	const available = supported && menu?.enabled === true && agents.length > 0;
 	const open = useCallback(

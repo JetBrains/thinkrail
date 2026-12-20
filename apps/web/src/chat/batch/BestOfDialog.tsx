@@ -30,6 +30,8 @@ import { type ReactNode, useState } from "react";
 export interface BestOfAgent {
 	name: string;
 	maxTurns?: number | undefined;
+	/** The agent's own model pin, which every candidate runs on whatever the request names. */
+	model?: BestOfModel | undefined;
 }
 
 export interface BestOfModel {
@@ -77,6 +79,47 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 	);
 }
 
+function CandidateRow({ index, children }: { index: number; children: ReactNode }) {
+	const t = useT();
+	return (
+		<div className="flex min-w-0 items-center gap-8 tr-text-ui">
+			<span className="w-96 shrink-0 text-text-muted">
+				{t("chat.bestOf.candidate", { index: index + 1 })}
+			</span>
+			{children}
+		</div>
+	);
+}
+
+function PinnedModel({
+	index,
+	agent,
+	model,
+}: {
+	index: number;
+	agent: string;
+	model: BestOfModel;
+}) {
+	const t = useT();
+	return (
+		<CandidateRow index={index}>
+			<Button
+				variant="outline"
+				size="m"
+				disabled
+				data-testid="best-of-model"
+				data-index={index}
+				data-model={model.ref}
+				className="min-w-0 flex-1"
+			>
+				<span className="min-w-0 truncate">
+					{t("chat.bestOf.pinnedModel", { model: model.name, agent })}
+				</span>
+			</Button>
+		</CandidateRow>
+	);
+}
+
 function ModelMenu({
 	index,
 	chosen,
@@ -101,10 +144,7 @@ function ModelMenu({
 	];
 	const shown = options.find((option) => option.ref === chosen) ?? options[0];
 	return (
-		<div className="flex min-w-0 items-center gap-8 tr-text-ui">
-			<span className="w-96 shrink-0 text-text-muted">
-				{t("chat.bestOf.candidate", { index: index + 1 })}
-			</span>
+		<CandidateRow index={index}>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button
@@ -136,7 +176,7 @@ function ModelMenu({
 					))}
 				</DropdownMenuContent>
 			</DropdownMenu>
-		</div>
+		</CandidateRow>
 	);
 }
 
@@ -162,8 +202,11 @@ export function BestOfForm({
 	const [selectedChecks, setSelectedChecks] = useState<readonly string[]>(checks);
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const maxTurns = agents.find((candidate) => candidate.name === agent)?.maxTurns;
-	const modelOf = (index: number) => (index in chosen ? chosen[index] : chatModel?.ref);
+	const selected = agents.find((candidate) => candidate.name === agent);
+	const maxTurns = selected?.maxTurns;
+	const pinned = selected?.model;
+	const modelOf = (index: number) =>
+		pinned ? undefined : index in chosen ? chosen[index] : chatModel?.ref;
 	const ready = !pending && agents.length > 0 && (source.kind === "plan" || task.trim() !== "");
 
 	const start = () => {
@@ -269,22 +312,26 @@ export function BestOfForm({
 						))}
 					</fieldset>
 					<div className="flex min-w-0 flex-col gap-4">
-						{SLOTS.slice(0, count).map((slot, index) => (
-							<ModelMenu
-								key={slot}
-								index={index}
-								chosen={modelOf(index)}
-								chatModel={chatModel}
-								models={models}
-								onChoose={(ref) =>
-									setChosen((current) => {
-										const next = [...current];
-										next[index] = ref;
-										return next;
-									})
-								}
-							/>
-						))}
+						{SLOTS.slice(0, count).map((slot, index) =>
+							pinned ? (
+								<PinnedModel key={slot} index={index} agent={agent} model={pinned} />
+							) : (
+								<ModelMenu
+									key={slot}
+									index={index}
+									chosen={modelOf(index)}
+									chatModel={chatModel}
+									models={models}
+									onChoose={(ref) =>
+										setChosen((current) => {
+											const next = [...current];
+											next[index] = ref;
+											return next;
+										})
+									}
+								/>
+							),
+						)}
 					</div>
 					<p className="text-text-muted tr-text-metadata">{t("chat.bestOf.blindHint")}</p>
 				</Row>

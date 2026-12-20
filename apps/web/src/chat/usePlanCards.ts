@@ -1,6 +1,7 @@
 import {
 	type PlanDecisionDetails,
 	planDecisionKey,
+	SUBAGENT_LAUNCH_TIMEOUT_MS,
 	type SubagentCatalogEntry,
 	type SubagentPlan,
 	type WireModel,
@@ -77,7 +78,11 @@ export function usePlanCards({
 	const decide = useCallback(
 		(request: PlanDecisionRequest) =>
 			getTransport()
-				.request("subagent.decidePlan", { workspaceId, sessionId, ...request })
+				.request(
+					"subagent.decidePlan",
+					{ workspaceId, sessionId, ...request },
+					{ timeoutMs: SUBAGENT_LAUNCH_TIMEOUT_MS },
+				)
 				.then(
 					(details) => useAppStore.getState().notePlanDecision(sessionId, details),
 					(error: unknown) => {

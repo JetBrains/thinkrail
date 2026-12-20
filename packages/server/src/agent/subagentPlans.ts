@@ -13,6 +13,7 @@ import {
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	appendHostNoticeToSession,
+	assertHostNoticeReady,
 	type StageInput,
 	sendHostMessageToSession,
 	sessionTranscriptMessages,
@@ -138,22 +139,23 @@ export function decidePlanForBatch(
 	cwd: string,
 	start: (task: string) => Promise<string>,
 ): Promise<PlanDecisionDetails> {
-	return withSessionResources(workspaceId, sessionId, cwd, async () => {
+	return withSessionResources(workspaceId, sessionId, cwd, async (_commands, subagents) => {
 		const { decided, release } = claimPlan(sessionId, { ...request, decision: "best-of" }, cwd);
 		let batchId: string;
 		try {
-			batchId = await start(workerTask(readPlan(decided.planPath)));
+			const task = workerTask(readPlan(decided.planPath));
+			assertHostNoticeReady(sessionId);
+			batchId = await start(task);
 		} catch (error) {
 			release();
 			throw error;
 		}
 		const handed: PlanDecisionDetails = { ...decided, batchId };
-		await appendHostNoticeToSession(
-			sessionId,
-			PLAN_DECISION_CUSTOM_TYPE,
-			batchText(handed),
-			handed,
-		);
+		subagents.notify({
+			customType: PLAN_DECISION_CUSTOM_TYPE,
+			content: batchText(handed),
+			details: handed,
+		});
 		return handed;
 	});
 }
@@ -167,7 +169,8 @@ export function decidePlan(
 ): Promise<PlanDecisionDetails> {
 	return withSessionResources(workspaceId, sessionId, cwd, async (_commands, subagents) => {
 		const { decided, release } = claimPlan(sessionId, request, cwd);
-		let started = false;
+		const model = request.model;
+		let workerSessionId: string;
 		try {
 			const text = readPlan(decided.planPath);
 			if (request.decision === "here") {
@@ -194,29 +197,27 @@ export function decidePlan(
 				);
 				return decided;
 			}
-			const model = request.model;
-			const worker = await startForUserCoded(subagents, {
+			assertHostNoticeReady(sessionId);
+			({ childSessionId: workerSessionId } = await startForUserCoded(subagents, {
 				agent: WORKER_AGENT,
 				task: workerTask(text),
 				...(model ? { model } : {}),
 				...(request.decision === "isolated" ? { access: "isolated" as const } : {}),
-			});
-			started = true;
-			const handed: PlanDecisionDetails = {
-				...decided,
-				workerSessionId: worker.childSessionId,
-				...(model ? { model } : {}),
-			};
-			await appendHostNoticeToSession(
-				sessionId,
-				PLAN_DECISION_CUSTOM_TYPE,
-				handedText(handed),
-				handed,
-			);
-			return handed;
+			}));
 		} catch (error) {
-			if (!started) release();
+			release();
 			throw error;
 		}
+		const handed: PlanDecisionDetails = {
+			...decided,
+			workerSessionId,
+			...(model ? { model } : {}),
+		};
+		subagents.notify({
+			customType: PLAN_DECISION_CUSTOM_TYPE,
+			content: handedText(handed),
+			details: handed,
+		});
+		return handed;
 	});
 }

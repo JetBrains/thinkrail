@@ -1,4 +1,4 @@
-import type { SubagentCatalogEntry } from "@thinkrail/contracts";
+import { SUBAGENT_LAUNCH_TIMEOUT_MS, type SubagentCatalogEntry } from "@thinkrail/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
 	SettingsSection,
@@ -61,12 +61,11 @@ export function useAgentInvocation(
 	const start = useCallback(
 		async (invocation: AgentInvocation): Promise<ComposerSubmitDisposition> => {
 			try {
-				const { childSessionId } = await getTransport().request("subagent.start", {
-					workspaceId,
-					sessionId,
-					agent: invocation.agent,
-					task: invocation.task,
-				});
+				const { childSessionId } = await getTransport().request(
+					"subagent.start",
+					{ workspaceId, sessionId, agent: invocation.agent, task: invocation.task },
+					{ timeoutMs: SUBAGENT_LAUNCH_TIMEOUT_MS },
+				);
 				onStarted();
 				useAppStore.getState().addUserAgentRun(sessionId, {
 					childSessionId,

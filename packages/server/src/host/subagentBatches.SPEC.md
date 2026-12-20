@@ -38,8 +38,10 @@ capped at the tree maximum), no launch message and no delivered result. Sequenti
 measured copy-on-write cost (about 18 s per worktree on this repository, no faster in parallel); the
 Compare tab says a candidate is preparing. A refused member is `refused` with the reason and the rest go
 on. A plan (`plan: { childSessionId, planPath }`) goes through agent's `decidePlanForBatch`: the plan is
-claimed and read fresh, its text is the task (`.thinkrail/context` is absent from worktrees), and the chat
-records a non-waking `plan-decision` with `decision: "best-of"` and the batch id.
+claimed and read fresh, its text is the task (`.thinkrail/context` is absent from worktrees), a chat that
+could not take the decision's notice (reloading, or waiting on its open question) refuses before the batch
+is recorded, and the chat then gets a non-waking `plan-decision` with `decision: "best-of"` and the batch
+id through its subagent owner's notice queue (agent Plan decisions).
 
 ## Settle, checks, notes
 
@@ -73,12 +75,15 @@ hint; candidates may name themselves in their text. Blindness steers the compari
 Apply (best-of and parallel) and Discard are **one decision per batch**: they run one at a time per batch
 (`withBatchDecision`, `reviewLock`'s `createKeyedLock`) and check the batch's state inside, so of two
 concurrent Applies one lands and the other answers `This batch is already decided.`; a conflict or a stop
-returns and frees the batch for the next try. `subagentBatch.apply` needs a settled batch and a member with a worktree record; it reveals the batch, then
+returns and frees the batch for the next try. `subagentBatch.apply` needs a settled batch, a member with a worktree record and a chat that can take the
+result's notice (agent's `assertHostNoticeReady`: not reloading, no open question — else it refuses with
+nothing revealed or written); it reveals the batch, then
 applies through `workspaces`' isolated apply (`apply`, or `markers` after a conflict). A conflict writes
 nothing, discards nothing and answers the member's `conflict` summary, so the Compare tab opens the
 isolated conflict dialog; so does a `markers` apply while a conflicted file cannot hold markers (`unmarkable`). Only after a clean apply are the other members' worktrees discarded (a failure is
 logged and leaves that one), checks and notes stopped, the batch `applied` with its `winner`, and the chat
-given one `subagent-batch` message (`appendHostNoticeToSession`, never waking): the winner, each
+given one `subagent-batch` message through its subagent owner's notice queue (`Subagents.notify`, never
+waking, so a question opened during the apply delays it rather than dropping it): the winner, each
 candidate's model, status, size and checks, and the task. Apply is always the user's: it ignores the
 chat-applies setting. `subagentBatch.discard` (settled only) discards every unapplied worktree;
 `subagentBatch.stop` stops launching and stops every running member (they settle `aborted`, still
@@ -151,7 +156,9 @@ batch aborting the handle's signal, so parts still preparing or pending end `abo
 `subagentBatches.test.ts` drives real chats on the faux provider with real git worktrees: two candidates
 share one base, labels follow the injected random source, models are withheld from the projection, the
 Resources summaries and the transcript until Reveal, checks pass and fail per worktree, Apply lands the
-winner and discards the other with a non-waking result message; a conflicting winner writes and discards
+winner and discards the other with a non-waking result message; a chat waiting on its open question
+refuses Best of N from a plan (no batch, the plan still open) and Apply (nothing written) until answered;
+a conflicting winner writes and discards
 nothing and Discard batch then removes every worktree; reviewer notes run in each worktree and their bash
 cannot write there; the fan-out and free-slot limits answer `BATCH_LIMIT`; the restart sweep; Best of N from a
 planner's plan under a read-only ceiling refused with no batch and the plan still open. Without a model
