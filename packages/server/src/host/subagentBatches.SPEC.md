@@ -41,7 +41,8 @@ records a non-waking `plan-decision` with `decision: "best-of"` and the batch id
 
 The isolated settle (`subagentIsolation.settle`) hands each member's outcome to `noteBatchMemberSettled`:
 status, usage, duration, the model it really ran on, its worktree summary and its changed files
-(`git.treeFileChanges`, at most 500). An outcome that arrives before its launch returned is held until it
+(`git.treeFileChanges`, at most 500). A settle that could not record the worktree's changes still settles the
+member (its worktree `interrupted`, the failure as its `error`), so the batch never waits on it. An outcome that arrives before its launch returned is held until it
 does. A member settled `ready` runs the batch's checks in its worktree (`runChecks`): one command after
 another, **serial per workspace** (one queue per workspace id, so candidates never load the machine
 together), each through the user's shell with stdout and stderr together, a 10-minute limit, the last 8 KB
@@ -65,7 +66,7 @@ hint; candidates may name themselves in their text. Blindness steers the compari
 `subagentBatch.apply` needs a settled batch and a member with a worktree record; it reveals the batch, then
 applies through `workspaces`' isolated apply (`apply`, or `markers` after a conflict). A conflict writes
 nothing, discards nothing and answers the member's `conflict` summary, so the Compare tab opens the
-isolated conflict dialog. Only after a clean apply are the other members' worktrees discarded (a failure is
+isolated conflict dialog; so does a `markers` apply while a conflicted file cannot hold markers (`unmarkable`). Only after a clean apply are the other members' worktrees discarded (a failure is
 logged and leaves that one), checks and notes stopped, the batch `applied` with its `winner`, and the chat
 given one `subagent-batch` message (`appendHostNoticeToSession`, never waking): the winner, each
 candidate's model, status, size and checks, and the task. Apply is always the user's: it ignores the

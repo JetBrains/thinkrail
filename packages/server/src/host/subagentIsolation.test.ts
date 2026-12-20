@@ -20,6 +20,7 @@ import {
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { TranscriptMessage } from "@thinkrail/contracts";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import type { RunOutcome } from "pi-delegation";
 import {
 	admissionContextFor,
 	configurePiRuntime,
@@ -34,8 +35,14 @@ import {
 	settleSessionsForShutdown,
 } from "../agent";
 
+import { loadSubagentBatches, saveSubagentBatches } from "../persistence";
 import { resetConfigCache, updateConfig } from "../settings";
-import { applyIsolatedChanges, subagentIsolation } from "./subagentIsolation";
+import { subagentWorktreeOf } from "../workspaces";
+import {
+	applyIsolatedChanges,
+	discardIsolatedChanges,
+	subagentIsolation,
+} from "./subagentIsolation";
 
 const modelOf = (id: string) => ({
 	id,
@@ -265,4 +272,64 @@ test("an isolated child's plan lands in the chat's workspace, not in its worktre
 	const plan = join(repo, WORKSPACE_CONTEXT_DIR, "plans", `${planner?.childSessionId}.md`);
 	expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n1. Step\n");
 	expect(planner?.isolated?.files).toBe(0);
+});
+
+test("a settle whose snapshot fails keeps the worktree interrupted, settles its batch member and says so in the report", async () => {
+	const workspace = await subagentIsolation.prepare({
+		workspaceId: "ws1",
+		rootSessionId: "chat-unrecorded",
+		parentSessionId: "chat-unrecorded",
+		parentCwd: repo,
+		roleName: "worker",
+	});
+	const childSessionId = "child-unrecorded";
+	workspace.bind(childSessionId);
+	saveSubagentBatches([
+		...loadSubagentBatches(),
+		{
+			id: "batch-unrecorded",
+			kind: "best-of",
+			workspaceId: "ws1",
+			sessionId: "chat-unrecorded",
+			task: "Edit a.txt.",
+			agent: "worker",
+			state: "running",
+			blind: true,
+			checks: [],
+			members: [{ label: "A", roleName: "worker", status: "running", childSessionId, checks: [] }],
+			createdAt: 1,
+		},
+	]);
+	writeFileSync(join(workspace.cwd, "a.txt"), "one\nKEPT\n");
+	writeFileSync(join(workspace.cwd, ".git"), "gitdir: /nowhere/at/all\n");
+	const usage = {
+		input: 1,
+		output: 1,
+		cacheRead: 0,
+		cacheWrite: 0,
+		cost: 0,
+		turns: 1,
+		contextTokens: 0,
+	};
+	const outcome: RunOutcome = {
+		historyEntryId: null,
+		status: "completed",
+		finalText: "DONE",
+		details: { childSessionId, task: "Edit a.txt.", status: "completed", usage, durationMs: 5 },
+	};
+	const note = await workspace.settle(outcome);
+	expect(note).toContain("Could not record the changes in its worktree");
+	expect(note).toContain("resume it to record them again, or the user can discard them.");
+	expect(subagentWorktreeOf(childSessionId)?.state).toBe("interrupted");
+	expect(readFileSync(join(workspace.cwd, "a.txt"), "utf8")).toBe("one\nKEPT\n");
+	const batch = loadSubagentBatches().find((candidate) => candidate.id === "batch-unrecorded");
+	expect(batch?.state).toBe("settled");
+	expect(batch?.members[0]).toMatchObject({
+		status: "completed",
+		isolated: { state: "interrupted" },
+	});
+	expect(batch?.members[0]?.error).toContain("Could not record the changes in its worktree");
+	await discardIsolatedChanges("ws1", "chat-unrecorded", childSessionId);
+	expect(subagentWorktreeOf(childSessionId)).toBeUndefined();
+	expect(existsSync(workspace.cwd)).toBe(false);
 });

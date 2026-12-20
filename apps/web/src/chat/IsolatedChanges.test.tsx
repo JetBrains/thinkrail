@@ -7,7 +7,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IsolatedChanges, type IsolatedChangesProps } from "./resources";
-import { IsolatedRowBadge, isolatedAccessible } from "./resources/isolated";
+import { IsolatedConflictBody, IsolatedRowBadge, isolatedAccessible } from "./resources/isolated";
 import { AgentCard } from "./tools/subagent/AgentCard";
 import { type IsolatedChangesApi, IsolatedChangesContext } from "./useIsolatedChanges";
 
@@ -156,6 +156,38 @@ test("Apply, Review and Undo reach the parent; a pending action disables the res
 	const pending = html(<IsolatedChanges {...props({ pending: "apply", error: "Nope" })} />);
 	expect(pending).toMatch(/data-testid="isolated-discard"[^>]*disabled/);
 	expect(pending).toContain("Nope");
+});
+
+test("the conflict dialog names the files markers cannot hold and offers no markers while any remain", async () => {
+	const calls: string[] = [];
+	const dialog = (summary: SubagentIsolatedSummary) => (
+		<IsolatedConflictBody
+			summary={summary}
+			busy={false}
+			onOpenChange={() => {}}
+			onMarkers={() => calls.push("markers")}
+		/>
+	);
+	const conflict: SubagentIsolatedSummary = {
+		...ready,
+		state: "conflict",
+		conflicts: ["a.ts", "logo.png"],
+	};
+	await mounted(dialog({ ...conflict, unmarkable: ["logo.png"] }), async (container) => {
+		const unmarkable = container.querySelector('[data-testid="isolated-conflict-unmarkable"]');
+		expect(unmarkable?.textContent).toBe(t("resources.isolated.conflictUnmarkable", { count: 1 }));
+		const marked = [...container.querySelectorAll("[data-unmarkable]")].map(
+			(item) => item.textContent,
+		);
+		expect(marked).toEqual([`logo.png · ${t("resources.isolated.noMarkers")}`]);
+		const markers = container.querySelector('[data-testid="isolated-conflict-markers"]');
+		expect(markers?.hasAttribute("disabled")).toBe(true);
+	});
+	await mounted(dialog(conflict), async (container) => {
+		expect(container.querySelector('[data-testid="isolated-conflict-unmarkable"]')).toBeNull();
+		await click(container, "isolated-conflict-markers");
+	});
+	expect(calls).toEqual(["markers"]);
 });
 
 test("the Agent card shows the run's changes from the chat's isolated context", () => {

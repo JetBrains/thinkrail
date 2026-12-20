@@ -11,6 +11,7 @@ import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	applyTreeDiff,
+	commitTree,
 	GitTooOldError,
 	gitAsync,
 	ignoredPaths,
@@ -88,6 +89,7 @@ export function subagentWorktreeSummary(record: SubagentWorktreeRecord): Subagen
 		...(record.added !== undefined ? { added: record.added } : {}),
 		...(record.removed !== undefined ? { removed: record.removed } : {}),
 		...(record.conflicts?.length ? { conflicts: [...record.conflicts] } : {}),
+		...(record.unmarkable?.length ? { unmarkable: [...record.unmarkable] } : {}),
 		...(record.appliedBy ? { appliedBy: record.appliedBy } : {}),
 		...(record.worktreeRemoved ? { worktreeRemoved: true as const } : {}),
 		...(record.dependencies ? { dependencies: record.dependencies } : {}),
@@ -382,6 +384,7 @@ export function resumeSubagentWorktree(id: string): SubagentWorktreeRecord | und
 	return update(id, (record) => {
 		record.state = "working";
 		delete record.conflicts;
+		delete record.unmarkable;
 	});
 }
 
@@ -396,22 +399,33 @@ async function recordHead(
 				stored.worktreeRemoved = true;
 			} else stored.state = "lost";
 		});
-	const head = await snapshotCommit(
-		record.worktreePath,
-		"ThinkRail isolated subagent head",
-		record.baseCommit,
-	);
-	await updateRef(record.gitDir, refOf(record), head.commit);
-	const stats = await treeDiffStats(record.worktreePath, record.baseTree, head.tree);
-	return update(record.id, (stored) => {
-		stored.headCommit = head.commit;
-		stored.headTree = head.tree;
-		stored.files = stats.files;
-		stored.added = stats.added;
-		stored.removed = stats.removed;
-		stored.state = state;
-		delete stored.conflicts;
-	});
+	try {
+		const head = await snapshotCommit(
+			record.worktreePath,
+			"ThinkRail isolated subagent head",
+			record.baseCommit,
+		);
+		await updateRef(record.gitDir, refOf(record), head.commit);
+		const stats = await treeDiffStats(record.worktreePath, record.baseTree, head.tree);
+		return update(record.id, (stored) => {
+			stored.headCommit = head.commit;
+			stored.headTree = head.tree;
+			stored.files = stats.files;
+			stored.added = stats.added;
+			stored.removed = stats.removed;
+			stored.state = state;
+			delete stored.conflicts;
+			delete stored.unmarkable;
+		});
+	} catch (error) {
+		update(record.id, (stored) => {
+			stored.state = "interrupted";
+		});
+		throw new CodedError(
+			"ISOLATED_SETTLE_FAILED",
+			`Could not record the changes in its worktree: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
 }
 
 export function settleSubagentWorktree(id: string): Promise<SubagentWorktreeRecord | undefined> {
@@ -438,7 +452,11 @@ export function applySubagentWorktree(
 		serialized(id, async () => {
 			const record = findRecord(id);
 			if (!record) throw unavailable("These changes are gone.");
-			const allowed = mode === "undo" ? record.state === "applied" : APPLICABLE.has(record.state);
+			const undo = mode === "undo" ? record.applyDelta : undefined;
+			const allowed =
+				mode === "undo"
+					? record.state === "applied" && undo !== undefined
+					: APPLICABLE.has(record.state);
 			if (!allowed || !record.headCommit)
 				throw unavailable(
 					mode === "undo"
@@ -446,13 +464,12 @@ export function applySubagentWorktree(
 						: "These changes are not ready to apply.",
 				);
 			const head = record.headCommit;
+			const [mergeBase, theirs] = undo ? [undo.after, undo.before] : [record.baseCommit, head];
+			let delta: { before: string; after: string } | undefined;
 			for (let attempt = 0; ; attempt++) {
 				const current = await snapshotCommit(record.targetPath, "ThinkRail apply target");
-				const merge =
-					mode === "undo"
-						? await mergeCommits(record.targetPath, head, current.commit, record.baseCommit)
-						: await mergeCommits(record.targetPath, record.baseCommit, current.commit, head);
-				if (merge.conflicts.length > 0 && mode !== "markers") {
+				const merge = await mergeCommits(record.targetPath, mergeBase, current.commit, theirs);
+				if (merge.conflicts.length > 0 && (mode !== "markers" || merge.unmarkable.length > 0)) {
 					if (mode === "undo")
 						throw unavailable(
 							`Undo would conflict with later changes to ${merge.conflicts.join(", ")}.`,
@@ -460,6 +477,8 @@ export function applySubagentWorktree(
 					const conflicted = update(id, (stored) => {
 						stored.state = "conflict";
 						stored.conflicts = merge.conflicts;
+						if (merge.unmarkable.length > 0) stored.unmarkable = merge.unmarkable;
+						else delete stored.unmarkable;
 					});
 					if (!conflicted) throw unavailable("These changes are gone.");
 					return conflicted;
@@ -471,15 +490,29 @@ export function applySubagentWorktree(
 						"The workspace kept changing while the changes were being written; try again.",
 					);
 				}
+				if (!undo) {
+					const after = await commitTree(
+						record.gitDir,
+						merge.tree,
+						[current.commit, head],
+						"ThinkRail isolated apply",
+					);
+					await updateRef(record.gitDir, refOf(record), after);
+					delta = { before: current.commit, after };
+				}
 				await applyTreeDiff(record.targetPath, current.tree, merge.tree);
 				break;
 			}
-			if (mode === "undo") {
+			if (undo) {
 				const undone = update(id, (stored) => {
 					stored.state = "ready";
 					delete stored.appliedBy;
+					delete stored.applyDelta;
 				});
 				if (!undone) throw unavailable("These changes are gone.");
+				await updateRef(record.gitDir, refOf(record), head).catch((error) =>
+					log.warn(`could not move the ref of undone isolated worktree ${id}`, error),
+				);
 				return undone;
 			}
 			await removeWorktree(record).catch((error) =>
@@ -489,7 +522,9 @@ export function applySubagentWorktree(
 				stored.state = "applied";
 				stored.appliedBy = by;
 				stored.worktreeRemoved = true;
+				if (delta) stored.applyDelta = delta;
 				delete stored.conflicts;
+				delete stored.unmarkable;
 			});
 			if (!applied) throw unavailable("These changes are gone.");
 			return applied;

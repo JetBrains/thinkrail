@@ -97,7 +97,10 @@ imports `workspaces` (step 8 of the editor design, v158).
   run into `workspaces`' note — plus `Check its report, then apply them with apply_subagent_changes, or leave
   them for the user.` when the chat may apply (`subagentIsolatedAgentApply`, a top-level spawner, changed
   files) — abandons a never-created child, and refuses a resume once the changes were applied or the
-  worktree is gone (else marks it in use). Every state change publishes the root chat's
+  worktree is gone (else marks it in use). A settle whose snapshot fails (`ISOLATED_SETTLE_FAILED`, logged
+  under `subagent-isolation`) leaves the run `interrupted` with its worktree, still settles its batch member
+  (the failure as the member's `error`) and answers that the changes could not be recorded, stay in its
+  worktree, and need a resume or a discard. Every state change publishes the root chat's
   `session.resourcesChanged`.
 - **`applyForAgent`** answers only for the spawner's own isolated child and only while the setting is on; a
   conflict comes back as text for the model (`Nothing was written: … The user resolves conflicts`), never a
@@ -121,7 +124,9 @@ imports `workspaces` (step 8 of the editor design, v158).
 `access: "isolated"` edits only its worktree (a write into the workspace is blocked), its report carries the
 note, the Resources snapshot carries the stats, the chat applies with `apply_subagent_changes` once the
 setting is on (`appliedBy: "agent"`), Undo restores the file, and switching the setting off removes the tool;
-an isolated planner's `write_plan` lands in the chat's workspace, not in its worktree.
+an isolated planner's `write_plan` lands in the chat's workspace, not in its worktree; a settle whose snapshot
+fails leaves the run `interrupted`, its best-of member settled with the error, the note saying so, and Discard
+working.
 
 ## Subagent batches
 

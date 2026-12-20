@@ -109,9 +109,7 @@ export interface IsolatedChangesProps {
 	onDiscard: () => Promise<void>;
 }
 
-interface IsolatedConflictDialogProps {
-	summary: SubagentIsolatedSummary;
-	open: boolean;
+interface IsolatedConflictActions {
 	busy: boolean;
 	onOpenChange: (open: boolean) => void;
 	onMarkers: () => void;
@@ -119,59 +117,86 @@ interface IsolatedConflictDialogProps {
 	onDiscard?: (() => void) | undefined;
 }
 
-export function IsolatedConflictDialog({
+interface IsolatedConflictDialogProps extends IsolatedConflictActions {
+	summary: SubagentIsolatedSummary;
+	open: boolean;
+}
+
+export function IsolatedConflictBody({
 	summary,
-	open,
 	busy,
 	onOpenChange,
 	onMarkers,
 	onDiscard,
-}: IsolatedConflictDialogProps) {
+}: IsolatedConflictActions & { summary: SubagentIsolatedSummary }) {
 	const t = useT();
-	const files = summary.conflicts ?? [];
+	const unmarkable = new Set(summary.unmarkable);
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<>
+			<ul
+				data-testid="isolated-conflict-files"
+				className="flex max-h-[40vh] flex-col gap-2 overflow-auto tr-code-text-small text-text-default"
+			>
+				{(summary.conflicts ?? []).map((file) =>
+					unmarkable.has(file) ? (
+						<li key={file} className="truncate" title={file} data-unmarkable>
+							{file}
+							<span className="text-text-muted"> · {t("resources.isolated.noMarkers")}</span>
+						</li>
+					) : (
+						<li key={file} className="truncate" title={file}>
+							{file}
+						</li>
+					),
+				)}
+			</ul>
+			{unmarkable.size > 0 ? (
+				<p data-testid="isolated-conflict-unmarkable" className="text-text-muted tr-text-metadata">
+					{t("resources.isolated.conflictUnmarkable", { count: unmarkable.size })}
+				</p>
+			) : null}
+			<DialogFooter>
+				<Button variant="outline" onClick={() => onOpenChange(false)}>
+					{t("resources.isolated.conflictLater")}
+				</Button>
+				{onDiscard ? (
+					<Button
+						variant="outline"
+						tone="danger"
+						disabled={busy}
+						data-testid="isolated-conflict-discard"
+						onClick={onDiscard}
+					>
+						{t("resources.isolated.conflictDiscard")}
+					</Button>
+				) : null}
+				<Button
+					variant="primary"
+					disabled={busy || unmarkable.size > 0}
+					data-testid="isolated-conflict-markers"
+					onClick={onMarkers}
+				>
+					{t("resources.isolated.conflictMarkers")}
+				</Button>
+			</DialogFooter>
+		</>
+	);
+}
+
+export function IsolatedConflictDialog({ summary, open, ...actions }: IsolatedConflictDialogProps) {
+	const t = useT();
+	return (
+		<Dialog open={open} onOpenChange={actions.onOpenChange}>
 			<DialogContent size="md" hideClose data-testid="isolated-conflict-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("resources.isolated.conflictTitle")}</DialogTitle>
 					<DialogDescription>
-						{t("resources.isolated.conflictDescription", { count: files.length })}
+						{t("resources.isolated.conflictDescription", {
+							count: summary.conflicts?.length ?? 0,
+						})}
 					</DialogDescription>
 				</DialogHeader>
-				<ul
-					data-testid="isolated-conflict-files"
-					className="flex max-h-[40vh] flex-col gap-2 overflow-auto tr-code-text-small text-text-default"
-				>
-					{files.map((file) => (
-						<li key={file} className="truncate" title={file}>
-							{file}
-						</li>
-					))}
-				</ul>
-				<DialogFooter>
-					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						{t("resources.isolated.conflictLater")}
-					</Button>
-					{onDiscard ? (
-						<Button
-							variant="outline"
-							tone="danger"
-							disabled={busy}
-							data-testid="isolated-conflict-discard"
-							onClick={onDiscard}
-						>
-							{t("resources.isolated.conflictDiscard")}
-						</Button>
-					) : null}
-					<Button
-						variant="primary"
-						disabled={busy}
-						data-testid="isolated-conflict-markers"
-						onClick={onMarkers}
-					>
-						{t("resources.isolated.conflictMarkers")}
-					</Button>
-				</DialogFooter>
+				<IsolatedConflictBody summary={summary} {...actions} />
 			</DialogContent>
 		</Dialog>
 	);

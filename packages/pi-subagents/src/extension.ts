@@ -1118,7 +1118,11 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 				try {
 					const settled = await workspace?.settle(outcome);
 					if (settled) notes.push(settled);
-				} catch {}
+				} catch (error) {
+					notes.push(
+						`Its workspace could not be settled: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
 				let loop: SubagentReviewLoop | undefined;
 				if (review) {
 					loop = review.loops.settle(review.round, outcome.details.usage.cost);

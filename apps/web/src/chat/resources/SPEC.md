@@ -408,7 +408,9 @@ parent's `renderSubagentIsolated(summary)` slot, and the parent fills it (and th
 **Apply** (ready or interrupted with changes), **Resolve…** (conflict), **Undo** (applied) and **Discard**
 (any settled, unapplied state; confirmed by a dialog naming the file count), a "no dependencies installed"
 line and the parent's error. An Apply that answers `conflict` opens the **conflict dialog**: the files, then
-**Apply with conflict markers**, **Discard changes** or **Decide later**. A pending action disables the rest;
+**Apply with conflict markers**, **Discard changes** or **Decide later**. Files the summary lists as
+`unmarkable` carry *no markers* and a line on how to settle them, and markers are not offered while any
+remain (the host would write nothing). A pending action disables the rest;
 nothing is offered while the run is live. *Decided here:* the dialog opens only from the user's own Apply or
 Resolve…, never on a push, so an agent's conflicting apply never pops a dialog.
 

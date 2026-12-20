@@ -22,6 +22,7 @@ import {
 	prepareSubagentWorktree,
 	settleSubagentWorktree,
 	subagentWorktreeNote,
+	subagentWorktreeSummary,
 	sweepSubagentWorktrees,
 } from "./subagentWorktrees";
 import { listExistingWorktrees } from "./workspaces";
@@ -175,7 +176,7 @@ test("settle records the head and stats; a clean apply writes the working tree o
 	expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("# repo, meanwhile\n");
 	expect(run(repo, "diff", "--cached", "--name-only")).toBe("");
 	expect(existsSync(settled.worktreePath)).toBe(false);
-	expect(run(repo, "rev-parse", `refs/thinkrail/isolated/${settled.id}`)).toBe(
+	expect(run(repo, "rev-parse", `refs/thinkrail/isolated/${settled.id}^2`)).toBe(
 		settled.headCommit ?? "",
 	);
 	const undone = await applySubagentWorktree(settled.id, "undo", "user");
@@ -209,6 +210,73 @@ test("a conflict writes nothing and lists the files; markers write the merge; di
 	expect(loadSubagentWorktrees().map((record) => record.id)).toEqual([settled.id]);
 });
 
+test("markers write nothing while a conflicted file cannot hold them; the run stays in conflict with its worktree", async () => {
+	writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 2]));
+	run(repo, "add", "-A");
+	run(repo, "commit", "-m", "binary");
+	const settled = await readyWith((worktree) => {
+		writeFileSync(join(worktree, "blob.bin"), new Uint8Array([0, 1, 3]));
+		write(join(worktree, "a.txt"), "one\nCHILD\nthree\n");
+	});
+	writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 4]));
+	write(join(repo, "a.txt"), "one\nPARENT\nthree\n");
+	const conflicted = await applySubagentWorktree(settled.id, "apply", "user");
+	expect(conflicted).toMatchObject({
+		state: "conflict",
+		conflicts: ["a.txt", "blob.bin"],
+		unmarkable: ["blob.bin"],
+	});
+	const marked = await applySubagentWorktree(settled.id, "markers", "user");
+	expect(marked).toMatchObject({
+		state: "conflict",
+		conflicts: ["a.txt", "blob.bin"],
+		unmarkable: ["blob.bin"],
+	});
+	expect(marked.appliedBy).toBeUndefined();
+	expect(marked.worktreeRemoved).toBeUndefined();
+	expect(subagentWorktreeSummary(marked).unmarkable).toEqual(["blob.bin"]);
+	expect(existsSync(settled.worktreePath)).toBe(true);
+	expect([...readFileSync(join(repo, "blob.bin"))]).toEqual([0, 1, 4]);
+	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\nPARENT\nthree\n");
+
+	writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 2]));
+	const resolved = await applySubagentWorktree(settled.id, "markers", "user");
+	expect(resolved.state).toBe("applied");
+	expect(resolved.unmarkable).toBeUndefined();
+	expect([...readFileSync(join(repo, "blob.bin"))]).toEqual([0, 1, 3]);
+	expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("<<<<<<<");
+});
+
+test("Undo reverses only what Apply wrote, not a change the workspace already had", async () => {
+	const settled = await readyWith((worktree) => {
+		write(join(worktree, "same.txt"), "same\n");
+		write(join(worktree, "other.txt"), "other\n");
+		write(join(worktree, "a.txt"), "one\nTWO\nthree\n");
+	});
+	write(join(repo, "same.txt"), "same\n");
+	const applied = await applySubagentWorktree(settled.id, "apply", "user");
+	expect(applied.state).toBe("applied");
+	expect(readFileSync(join(repo, "other.txt"), "utf8")).toBe("other\n");
+	write(join(repo, "README.md"), "# repo, after\n");
+	const undone = await applySubagentWorktree(settled.id, "undo", "user");
+	expect(undone.state).toBe("ready");
+	expect(readFileSync(join(repo, "same.txt"), "utf8")).toBe("same\n");
+	expect(existsSync(join(repo, "other.txt"))).toBe(false);
+	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo\nthree\n");
+	expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("# repo, after\n");
+	expect(run(repo, "rev-parse", `refs/thinkrail/isolated/${settled.id}`)).toBe(
+		settled.headCommit ?? "",
+	);
+
+	const again = await applySubagentWorktree(settled.id, "apply", "user");
+	expect(again.state).toBe("applied");
+	write(join(repo, "other.txt"), "other, edited after Apply\n");
+	const refused = await applySubagentWorktree(settled.id, "undo", "user").catch((error) => error);
+	expect(errorCodeOf(refused)).toBe("ISOLATED_UNAVAILABLE");
+	expect(String(refused)).toContain("other.txt");
+	expect(readFileSync(join(repo, "other.txt"), "utf8")).toBe("other, edited after Apply\n");
+});
+
 posix(
 	"a workspace that keeps changing while the merge is written fails with ISOLATED_TARGET_CHANGED",
 	async () => {
@@ -232,6 +300,21 @@ posix(
 		expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo\nthree\n");
 	},
 );
+
+test("a settle whose snapshot fails leaves the run interrupted with its worktree, discardable", async () => {
+	const prepared = await prepareSubagentWorktree(request());
+	write(join(prepared.worktreePath, "a.txt"), "one\nKEPT\nthree\n");
+	writeFileSync(join(prepared.worktreePath, ".git"), "gitdir: /nowhere/at/all\n");
+	const failed = await settleSubagentWorktree(prepared.id).catch((error) => error);
+	expect(errorCodeOf(failed)).toBe("ISOLATED_SETTLE_FAILED");
+	const record = loadSubagentWorktrees().find((candidate) => candidate.id === prepared.id);
+	expect(record?.state).toBe("interrupted");
+	expect(record?.headCommit).toBeUndefined();
+	expect(readFileSync(join(prepared.worktreePath, "a.txt"), "utf8")).toBe("one\nKEPT\nthree\n");
+	await discardSubagentWorktree(prepared.id);
+	expect(existsSync(prepared.worktreePath)).toBe(false);
+	expect(loadSubagentWorktrees()).toEqual([]);
+});
 
 test("the limit refuses a spawn beyond the unapplied worktrees a workspace keeps", async () => {
 	await prepareSubagentWorktree(request({ limit: 1 }));

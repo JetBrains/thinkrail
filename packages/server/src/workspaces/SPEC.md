@@ -59,8 +59,8 @@ editor design with its answers). This module owns the worktree, its records and 
 `host/subagentIsolation.ts` composes it with `agent`'s seam, so `agent` never imports this module.
 Records live in `subagent-worktrees.json` (`persistence`' `SubagentWorktreeRecord`: ids, the chat at the
 top of the tree (`rootSessionId`), the spawner, the child once bound, the role, the target worktree and its
-common git dir, the worktree path, base and head commits and trees, the stats, conflicts, state,
-`appliedBy`, `worktreeRemoved`, `dependencies`).
+common git dir, the worktree path, base and head commits and trees, the stats, conflicts and the
+`unmarkable` ones, state, `appliedBy`, `applyDelta`, `worktreeRemoved`, `dependencies`).
 
 - **Prepare** (`prepareSubagentWorktree`). Refused on git older than 2.40 (`GitTooOldError`) and when the
   workspace already keeps `limit` unapplied worktrees (`Refused: … Ask the user to apply or discard them; do
@@ -84,17 +84,26 @@ common git dir, the worktree path, base and head commits and trees, the stats, c
   report.
 - **Settle** (`settleSubagentWorktree`, at the end of each run): the worktree's snapshot committed on the
   base becomes the head (the ref moves to it), with `files` / `added` / `removed` against the base; state
-  `ready`. `subagentWorktreeNote` is the spawner's note: `Changes are in its own worktree (5 files, +120
+  `ready`. When the snapshot, the ref or the stats fail (a git timeout), the run becomes `interrupted` — its
+  worktree and any earlier head kept, so Discard and a resume (which snapshots again) work — and the settle
+  throws `CodedError("ISOLATED_SETTLE_FAILED")`. `subagentWorktreeNote` is the spawner's note: `Changes are in its own worktree (5 files, +120
   −30), not in your workspace yet.`, `It changed no files in its own worktree.`, or that it is gone.
 - **Apply** (`applySubagentWorktree(id, mode, by)`, serialized per target and per record): a fresh snapshot
   commit of the target, then `merge-tree` with the base as merge base. `apply` writes nothing on a conflict —
-  state `conflict` with the files — and otherwise writes the merged tree's difference from the snapshot into
-  the target's working tree (`applyTreeDiff`: the index untouched). Right before writing the target is
-  snapshotted again; a change since means one more merge, a second one `ISOLATED_TARGET_CHANGED`. `markers`
-  writes a conflicting merge with its conflict markers. After an apply the worktree is removed
-  (`worktreeRemoved`), the ref and record stay (state `applied`, `appliedBy` `user` | `agent`) until the
-  chat is deleted, so **`undo`** can merge the reverse (head as base, the base as theirs) — a conflict there
-  is refused — and the run is `ready` again (re-appliable from its commits, no longer resumable).
+  state `conflict` with the files, and as `unmarkable` those Git cannot write markers into (`mergeCommits`:
+  binary, modify/delete, links, file/directory, renames) — and otherwise writes the merged tree's difference
+  from the snapshot into the target's working tree (`applyTreeDiff`: the index untouched). Right before
+  writing the target is snapshotted again; a change since means one more merge, a second one
+  `ISOLATED_TARGET_CHANGED`. `markers` writes a conflicting merge with its conflict markers — only when every
+  conflicted file can hold them; otherwise it writes nothing and the run stays `conflict` with its worktree,
+  so a best-of winner discards nothing. Apply records `applyDelta`: the snapshot it merged into and a commit
+  of the tree it wrote (parents: that snapshot and the head), and the ref moves to that commit, keeping all
+  three from gc. After an apply the worktree is removed (`worktreeRemoved`), the ref and record stay (state
+  `applied`, `appliedBy` `user` | `agent`) until the chat is deleted, so **`undo`** can reverse exactly what
+  Apply wrote (the written tree as base, the current workspace as ours, the pre-Apply snapshot as theirs),
+  never a change the workspace already had — a conflict there (a later edit to a file Apply wrote) is
+  refused — and the run is `ready` again (the ref back on the head; re-appliable from its commits, no longer
+  resumable).
 - **Discard** (`discardSubagentWorktree`) removes the worktree, the ref and the record; refused while the run
   works and for an applied run. `abandonSubagentWorktree` does the same for a child never created.
   `removeSubagentWorktrees({ workspaceId, rootSessionId? })` removes every state — the host calls it for a
@@ -108,7 +117,7 @@ common git dir, the worktree path, base and head commits and trees, the stats, c
   refuses one. Worktree and ref commands run against the common git dir, so a removed target worktree does
   not strand them.
 - **States:** `preparing` → `working` → `ready` | `conflict` → `applied` | (record gone on discard);
-  `interrupted`, `lost`. A resume marks the record `working` again (`resumeSubagentWorktree`) while its
+  `interrupted` (a restart mid-run, or a settle that could not record the head), `lost`. A resume marks the record `working` again (`resumeSubagentWorktree`) while its
   worktree exists.
 
 ## Boundary

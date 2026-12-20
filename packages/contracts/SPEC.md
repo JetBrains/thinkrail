@@ -280,18 +280,22 @@ only").
 
 - **`SubagentResourceSummary.isolated?: SubagentIsolatedSummary`** — `state` (**`SubagentIsolatedState`**:
   `preparing` → `working` → `ready` | `conflict` → `applied` | `discarded`; `interrupted` after a host
-  restart, still applicable; `lost` when the worktree vanished), the `baseTree` / `headTree` snapshots, the
-  change's `files` / `added` / `removed`, `conflicts` (the files, in `conflict`), `appliedBy` (`user` |
+  restart or a settle that could not record the run's head, its last recorded head still applicable and its
+  worktree discardable; `lost` when the worktree vanished), the `baseTree` / `headTree` snapshots, the
+  change's `files` / `added` / `removed`, `conflicts` (the files, in `conflict`), `unmarkable` (those of them
+  Git cannot write conflict markers into: binary, deleted on one side, links…), `appliedBy` (`user` |
   `agent`), `worktreeRemoved` (no resume) and `dependencies: "missing"`. **`isUnappliedIsolated`** is the
   one test for "changes nobody applied or discarded".
 - **`subagent.applyChanges({ workspaceId, parentSessionId, childSessionId, mode? }) → SubagentIsolatedSummary`**
   — `apply` (default) writes a clean three-way merge into the chat's worktree (the index untouched) and
   otherwise answers `state: "conflict"` with the files and writes nothing; `markers` writes the merge with
-  conflict markers; `undo` reverses an applied change. **`subagent.discardChanges`** (same ids) → `Ack`
+  conflict markers, or — while any conflicted file is `unmarkable` — writes nothing and answers `conflict`
+  again; `undo` reverses exactly what the apply wrote. **`subagent.discardChanges`** (same ids) → `Ack`
   removes the worktree and the changes. Errors: **`ISOLATED_UNAVAILABLE`** (no such isolated run of that
   chat, or a state that cannot take the action), **`ISOLATED_TARGET_CHANGED`** (the workspace kept
   changing while the merge was written) and **`ISOLATED_GIT_TOO_OLD`** (the host's git predates 2.40's
-  `merge-tree --merge-base`).
+  `merge-tree --merge-base`). **`ISOLATED_SETTLE_FAILED`** names a run's end the host could not record
+  (error tracking; it never answers a request).
 - **`GitDiffScope` `isolated`** reviews the run in Changes; **`WorkspaceRemovalCheck.isolatedUnapplied`**
   counts what removing a workspace would discard.
 - **Settings:** `AppConfig.subagentIsolatedMax` (`SUBAGENT_ISOLATED_MAX` 1–32, default 6: unapplied isolated

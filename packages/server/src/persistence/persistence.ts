@@ -655,8 +655,10 @@ export interface SubagentWorktreeRecord {
 	added?: number;
 	removed?: number;
 	conflicts?: string[];
+	unmarkable?: string[];
 	state: SubagentIsolatedState;
 	appliedBy?: "user" | "agent";
+	applyDelta?: { before: string; after: string };
 	worktreeRemoved?: true;
 	dependencies?: "missing";
 	createdAt: number;

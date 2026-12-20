@@ -1453,8 +1453,9 @@ test("isolated access is pinned to v158: its methods, errors, scope, summary and
 		"ISOLATED_UNAVAILABLE",
 		"ISOLATED_TARGET_CHANGED",
 		"ISOLATED_GIT_TOO_OLD",
+		"ISOLATED_SETTLE_FAILED",
 	];
-	expect(codes).toHaveLength(3);
+	expect(codes).toHaveLength(4);
 	const apply: WsMethodMap["subagent.applyChanges"]["params"] = {
 		workspaceId: "w",
 		parentSessionId: "s",
@@ -1476,7 +1477,8 @@ test("isolated access is pinned to v158: its methods, errors, scope, summary and
 		files: 5,
 		added: 120,
 		removed: 30,
-		conflicts: ["src/a.ts"],
+		conflicts: ["src/a.ts", "logo.png"],
+		unmarkable: ["logo.png"],
 	};
 	expect(isUnappliedIsolated(summary)).toBe(true);
 	expect(isUnappliedIsolated({ state: "applied", appliedBy: "agent" })).toBe(false);

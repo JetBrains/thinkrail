@@ -69,6 +69,7 @@ export interface BestOfRequest {
 type Worktree = NonNullable<ReturnType<typeof subagentWorktreeOf>>;
 type Settled = Pick<RunOutcome, "status" | "errorMessage" | "finalText"> & {
 	details: Pick<RunOutcome["details"], "usage" | "durationMs" | "model">;
+	unrecorded?: string;
 };
 
 let publisher: (batch: SubagentBatch) => void = () => {};
@@ -395,7 +396,9 @@ async function recordSettled(
 		member.usage = { ...outcome.details.usage };
 		member.durationMs = outcome.details.durationMs;
 		if (outcome.details.model) member.model = outcome.details.model;
-		if (outcome.status === "error" && outcome.errorMessage) member.error = outcome.errorMessage;
+		if (outcome.unrecorded) member.error = outcome.unrecorded;
+		else if (outcome.status === "error" && outcome.errorMessage)
+			member.error = outcome.errorMessage;
 		member.isolated = subagentWorktreeSummary(worktree);
 		if (changes) member.changes = changes;
 		if (owner.kind !== "parallel") return;

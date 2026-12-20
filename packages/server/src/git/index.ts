@@ -54,6 +54,7 @@ export { headBranchAt } from "./head";
 export { ignoredPaths } from "./ignored";
 export {
 	applyTreeDiff,
+	commitTree,
 	GitTooOldError,
 	mergeCommits,
 	type SnapshotCommit,

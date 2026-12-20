@@ -1114,8 +1114,9 @@ export interface SubagentBatchResultDetails {
 
 /**
  * v158: an isolated run's changes. `preparing` → `working` → `ready` | `conflict` → `applied` |
- * `discarded`; `interrupted` = the host stopped mid-run (its last state stays applicable); `lost` = the
- * worktree vanished before a head was recorded.
+ * `discarded`; `interrupted` = the host stopped mid-run or could not record the run's end (its worktree
+ * and its last recorded state stay; discardable, resumable); `lost` = the worktree vanished before a head
+ * was recorded.
  */
 export type SubagentIsolatedState =
 	| "preparing"
@@ -1137,6 +1138,7 @@ export interface SubagentIsolatedSummary {
 	removed?: number;
 	/** `conflict` only: the files that would not merge into the chat's workspace. */
 	conflicts?: string[];
+	unmarkable?: string[];
 	/** `applied` only: who applied it; `agent` = the chat itself, by the user's setting. */
 	appliedBy?: "user" | "agent";
 	/** The worktree is gone (applied, or an undone apply); the run cannot be resumed. */

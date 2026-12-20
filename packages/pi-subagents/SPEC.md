@@ -679,7 +679,8 @@ step 8 of the editor design with its answers). The package owns the spawn path; 
   (User runs › Batches), so a best-of batch's candidates do. At each run's
   end `settle(outcome)` runs before the result is delivered, and its note is appended to every form of the
   report — the foreground result, the completion and a pull — through the review-loop report path, ahead
-  of a findings note.
+  of a findings note. A `settle` that throws is never swallowed: the note becomes `Its workspace could not
+  be settled: <message>`.
 - **The system prompt** of an isolated child carries a `## Your worktree` section (before the checks and
   the environment block, whose working directory is the workspace): change files only there and leave them
   uncommitted.
@@ -825,7 +826,8 @@ without the in-flight prompt or signed thinking, the report held to the turn's e
 `/agent` in pure pi, and a batch's members sharing one base key and one ledger with no launch message and
 no delivered result, with `batchTreeBudget`'s cap), the time limit under fake timers (`timeLimit.test.ts`), isolation on the faux provider and a fake provider
 (`isolation.test.ts`: two isolated workers of one batch in their own workspaces with one base key, the
-worktree section and cwd in their prompt and the settle note on each report; the guard refusing a write
+worktree section and cwd in their prompt and the settle note on each report; a throwing settle reported in
+the note; the guard refusing a write
 outside; a failed creation abandoning the workspace and the refusal without a provider; a nested child
 working in its parent's workspace and a settled-away child not resumed; the apply tool following
 `agentMayApply` at start and after a turn), parallel parts on the faux provider and a fake provider

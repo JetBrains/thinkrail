@@ -73,6 +73,7 @@ let service: DelegationService;
 let ceiling: Ceiling;
 let prepared: Prepared[];
 let missingCwd: boolean;
+let settleFailure: string | undefined;
 let mayApply: boolean;
 let applied: { spawnerSessionId: string; childSessionId: string }[];
 const liveParents = new Map<string, AgentSession>();
@@ -88,6 +89,7 @@ const provider: IsolationProvider = {
 			bind: (id) => record.bound.push(id),
 			settle: async (outcome) => {
 				record.settled.push(outcome);
+				if (settleFailure) throw new Error(settleFailure);
 				return "Changes are in its own worktree (1 file, +1 −0), not in your workspace yet.";
 			},
 			abandon: async () => {
@@ -151,6 +153,7 @@ beforeEach(() => {
 	ceiling = { access: "edit", depth: 2, backgroundCommands: false };
 	prepared = [];
 	missingCwd = false;
+	settleFailure = undefined;
 	mayApply = false;
 	applied = [];
 	faux.setResponses([]);
@@ -271,6 +274,22 @@ test("an isolated worker edits in its own workspace, and its settle note joins t
 		"WROTE\n\nChanges are in its own worktree (1 file, +1 −0), not in your workspace yet.",
 		"WROTE\n\nChanges are in its own worktree (1 file, +1 −0), not in your workspace yet.",
 	]);
+});
+
+test("a settle that throws is reported, not swallowed", async () => {
+	settleFailure = "Could not snapshot the worktree";
+	const parent = await parentSession();
+	faux.setResponses([
+		fauxAssistantMessage(isolatedWorker("Write a.")),
+		fauxAssistantMessage(fauxToolCall("write", { path: "a.txt", content: "A\n" })),
+		fauxAssistantMessage("WROTE"),
+		fauxAssistantMessage("PARENT_DONE"),
+	]);
+	await parent.prompt("Delegate an isolated write.");
+	expect(prepared[0]?.settled.map((outcome) => outcome.status)).toEqual(["completed"]);
+	expect(toolResults(parent)[0]).toBe(
+		"WROTE\n\nIts workspace could not be settled: Could not snapshot the worktree",
+	);
 });
 
 test("the guard refuses an isolated child's write outside its workspace", async () => {

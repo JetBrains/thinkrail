@@ -2,6 +2,7 @@ import type { SubagentIsolatedSummary, WorkspaceRemovalCheck } from "@thinkrail/
 import { isUnappliedIsolated } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { publishSessionResourcesChanged, type SubagentIsolation } from "../agent";
+import { logger } from "../log";
 import { projectSetupCommand } from "../projects";
 import { getConfig } from "../settings";
 import {
@@ -33,6 +34,8 @@ import {
 	parallelBatchRefusal,
 } from "./subagentBatches";
 
+const log = logger("subagent-isolation");
+
 const NO_PROJECT =
 	'Refused: access "isolated" needs a project, and this chat has none. Do not retry with it; use "edit" or do the step yourself.';
 
@@ -54,6 +57,10 @@ function settledNote(record: Record | undefined, workspaceId: string): string {
 		!isChatWorkspace(getWorkspace(workspaceId))
 		? `${note} ${AGENT_APPLY_HINT}`
 		: note;
+}
+
+function unrecordedNote(failure: string): string {
+	return `${failure}. They stay in its worktree, not in your workspace: resume it to record them again, or the user can discard them.`;
 }
 
 function resumeRefusal(record: Record | undefined): string | undefined {
@@ -82,6 +89,10 @@ export const subagentIsolation: SubagentIsolation = {
 			...(request.signal ? { signal: request.signal } : {}),
 		});
 		publish(record);
+		const current = () =>
+			subagentWorktreeRecords({ workspaceId: workspace.id }).find(
+				(candidate) => candidate.id === record.id,
+			);
 		return {
 			cwd: record.worktreePath,
 			bind: (childSessionId) => {
@@ -90,17 +101,22 @@ export const subagentIsolation: SubagentIsolation = {
 				publish(record);
 			},
 			settle: async (outcome) => {
-				const settled = await settleSubagentWorktree(record.id);
+				let failure: string | undefined;
+				const settled = await settleSubagentWorktree(record.id).catch((error: unknown) => {
+					log.warn(`could not settle isolated worktree ${record.id}`, error);
+					failure = error instanceof Error ? error.message : String(error);
+					return current();
+				});
 				publish(settled);
-				await noteBatchMemberSettled(settled, outcome);
-				return settledNote(settled, workspace.id);
+				await noteBatchMemberSettled(
+					settled,
+					failure ? { ...outcome, unrecorded: failure } : outcome,
+				);
+				return failure ? unrecordedNote(failure) : settledNote(settled, workspace.id);
 			},
 			abandon: () => abandonSubagentWorktree(record.id),
 			resume: () => {
-				const current = subagentWorktreeRecords({ workspaceId: workspace.id }).find(
-					(candidate) => candidate.id === record.id,
-				);
-				const refusal = resumeRefusal(current);
+				const refusal = resumeRefusal(current());
 				if (refusal) return refusal;
 				publish(resumeSubagentWorktree(record.id));
 				return undefined;

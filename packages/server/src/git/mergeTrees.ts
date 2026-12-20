@@ -44,15 +44,15 @@ async function headCommit(worktreePath: string): Promise<string | null> {
 	return head.ok && OID.test(head.out) ? head.out : null;
 }
 
-async function commitTree(
+export async function commitTree(
 	repoPath: string,
 	tree: string,
-	parent: string | null,
+	parents: readonly string[],
 	message: string,
 ): Promise<string> {
 	const created = await gitAsync(
 		repoPath,
-		["commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", message],
+		["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", message],
 		{ env: { ...nonInteractiveGitEnv(), ...SNAPSHOT_IDENTITY }, timeoutMs: MERGE_TIMEOUT_MS },
 	);
 	if (!created.ok || !OID.test(created.out))
@@ -73,12 +73,58 @@ export async function snapshotCommit(
 	const tree = await snapshotWorktree(worktreePath);
 	if (!tree) throw new Error(`Could not snapshot ${worktreePath}`);
 	const base = parent ?? (await headCommit(worktreePath));
-	return { tree, commit: await commitTree(worktreePath, tree, base, message) };
+	return { tree, commit: await commitTree(worktreePath, tree, base ? [base] : [], message) };
 }
 
 export interface TreeMerge {
 	tree: string;
 	conflicts: string[];
+	unmarkable: string[];
+}
+
+const STAGE_ENTRY = /^(\d{6}) [0-9a-f]+ ([123])\t(.+)$/s;
+const REGULAR_FILE = /^100(644|755)$/;
+const CONTENT_CONFLICT = "CONFLICT (contents)";
+
+function conflictTypes(fields: readonly string[]): Map<string, string[]> {
+	const types = new Map<string, string[]>();
+	for (let index = 0; index < fields.length; ) {
+		const raw = fields[index] ?? "";
+		if (!/^\d+$/.test(raw)) break;
+		const count = Number(raw);
+		const paths = fields.slice(index + 1, index + 1 + count);
+		const type = fields[index + 1 + count] ?? "";
+		index += count + 3;
+		if (!type.startsWith("CONFLICT")) continue;
+		for (const path of paths) types.set(path, [...(types.get(path) ?? []), type]);
+	}
+	return types;
+}
+
+function readConflicts(fields: readonly string[]): Omit<TreeMerge, "tree"> {
+	const end = fields.indexOf("");
+	const entries = fields.slice(0, end === -1 ? fields.length : end);
+	const types = conflictTypes(end === -1 ? [] : fields.slice(end + 1));
+	const sides = new Map<string, Map<string, string>>();
+	for (const entry of entries) {
+		const match = STAGE_ENTRY.exec(entry);
+		if (!match?.[1] || !match[2] || !match[3]) continue;
+		const stages = sides.get(match[3]) ?? new Map<string, string>();
+		stages.set(match[2], match[1]);
+		sides.set(match[3], stages);
+	}
+	const conflicts = [...sides.keys()];
+	const markable = (path: string) => {
+		const stages = sides.get(path);
+		const pathTypes = types.get(path) ?? [];
+		return (
+			REGULAR_FILE.test(stages?.get("2") ?? "") &&
+			REGULAR_FILE.test(stages?.get("3") ?? "") &&
+			pathTypes.length > 0 &&
+			pathTypes.every((type) => type === CONTENT_CONFLICT)
+		);
+	};
+	return { conflicts, unmarkable: conflicts.filter((path) => !markable(path)) };
 }
 
 export async function mergeCommits(
@@ -90,22 +136,13 @@ export async function mergeCommits(
 	if (!(await supportsTreeMerge())) throw new GitTooOldError();
 	const merged = await gitAsync(
 		repoPath,
-		[
-			"merge-tree",
-			"--write-tree",
-			"--name-only",
-			"--no-messages",
-			"-z",
-			`--merge-base=${base}`,
-			ours,
-			theirs,
-		],
+		["merge-tree", "--write-tree", "--messages", "-z", `--merge-base=${base}`, ours, theirs],
 		{ timeoutMs: MERGE_TIMEOUT_MS, raw: true },
 	);
 	const [tree = "", ...rest] = merged.out.split("\0");
 	if (merged.failure || !OID.test(tree)) throw new Error(`Could not merge: ${merged.err.trim()}`);
-	const conflicts = merged.ok ? [] : [...new Set(rest.filter((path) => path !== ""))];
-	return { tree, conflicts };
+	if (merged.ok) return { tree, conflicts: [], unmarkable: [] };
+	return { tree, ...readConflicts(rest) };
 }
 
 export interface TreeStats {
@@ -186,7 +223,23 @@ export async function applyTreeDiff(worktreePath: string, from: string, to: stri
 	if (from === to) return;
 	const patch = await gitAsyncBytes(
 		worktreePath,
-		["diff", "--binary", "--full-index", "--no-renames", "--end-of-options", from, to, "--"],
+		[
+			"diff-tree",
+			"-r",
+			"-p",
+			"--binary",
+			"--full-index",
+			"--no-renames",
+			"--no-ext-diff",
+			"--no-textconv",
+			"--no-color",
+			"--src-prefix=a/",
+			"--dst-prefix=b/",
+			"--end-of-options",
+			from,
+			to,
+			"--",
+		],
 		{ timeoutMs: MERGE_TIMEOUT_MS },
 	);
 	if (!patch.ok) throw new Error(`Could not build the patch: ${patch.err}`);

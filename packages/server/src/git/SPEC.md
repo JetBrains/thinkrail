@@ -412,14 +412,22 @@ additions remain visible; the host never rewrites the user's repository or globa
 - **Owns (`mergeTrees.ts`, isolated subagents):** **`snapshotCommit(worktreePath, message, parent?)`** —
   `snapshotWorktree`'s tree committed with `commit-tree` on `parent` (HEAD when absent, none on an unborn
   HEAD) under a fixed ThinkRail identity, so it works without the user's identity and never touches the
-  index, HEAD or reflog; **`updateRef(repo, ref, oid | null)`** (null deletes); **`mergeCommits(repo, base,
-  ours, theirs)`** → `{ tree, conflicts }` — `git merge-tree --write-tree --name-only --no-messages -z
-  --merge-base=<base>`, exit 1 read as conflicts (the tree then holds conflict markers), anything else
-  thrown; **`treeDiffStats(repo, from, to)`** (`--numstat`, binary files counted as files);
+  index, HEAD or reflog; **`commitTree(repo, tree, parents, message)`** (the same identity, any parents —
+  `workspaces` records what an isolated Apply wrote with it); **`updateRef(repo, ref, oid | null)`** (null
+  deletes); **`mergeCommits(repo, base, ours, theirs)`** → `{ tree, conflicts, unmarkable }` — `git merge-tree
+  --write-tree --messages -z --merge-base=<base>`, exit 1 read as conflicts (the tree then holds conflict
+  markers where Git could write them), anything else thrown. `unmarkable` keeps the conflicts' types: a
+  conflicted path holds markers only when its stages 2 and 3 are regular files and every `CONFLICT` message
+  naming it is `CONFLICT (contents)`; a binary, modify/delete, symlink, file/directory, rename or submodule
+  conflict (or one with no message) is unmarkable; **`treeDiffStats(repo, from, to)`** (`--numstat`, binary files counted as files);
   **`treeFileChanges(repo, from, to, limit)`** (each changed file's status and line counts, binary files
   without counts, the first `limit` — a best-of candidate's file list);
-  **`applyTreeDiff(worktree, from, to)`** — `git diff --binary --full-index` piped to `git apply -` in the
-  worktree: the working tree only, never the index, all hunks or none; **`supportsTreeMerge()`** (git ≥ 2.40,
+  **`applyTreeDiff(worktree, from, to)`** — `git diff-tree -p --binary --full-index` piped to `git apply -` in
+  the worktree: the working tree only, never the index, all hunks or none. The patch is plumbing with
+  `--src-prefix=a/ --dst-prefix=b/ --no-renames --no-ext-diff --no-textconv --no-color`, so the user's
+  `diff.noprefix`, `diff.mnemonicPrefix`, `diff.external`, `diff.renames`, textconv drivers or colour can
+  never change the paths `apply`'s one stripped component lands on (with `diff.noprefix` a porcelain patch
+  wrote `src/done.txt` to `done.txt`); **`supportsTreeMerge()`** (git ≥ 2.40,
   probed once) and **`GitTooOldError`** (`CodedError("ISOLATED_GIT_TOO_OLD")`). *Decided:* an older git
   refuses isolated access by name rather than falling back to a scratch-index `apply --3way` — one merge
   engine, the one Changes and Apply agree on, and 2.40 shipped in 2023-03. Every command takes a worktree or a
@@ -436,7 +444,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   `resolveDiffRange`, `changedFileArgs`, `diffBaseRef`, `resolveCommitOid`, `DiffRange`, `isSafeRef`,
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
   `canonicalPath`, `resolveListedCommit`, `prefetchBranch`, `countPushDivergence`, `listRemotes`, `remoteNameOf`,
-  `snapshotWorktree`, `ignoredPaths`, `snapshotCommit`, `SnapshotCommit`, `updateRef`, `mergeCommits`,
+  `snapshotWorktree`, `ignoredPaths`, `snapshotCommit`, `SnapshotCommit`, `commitTree`, `updateRef`, `mergeCommits`,
   `treeDiffStats`, `treeFileChanges`, `applyTreeDiff`, `supportsTreeMerge`, `GitTooOldError`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);

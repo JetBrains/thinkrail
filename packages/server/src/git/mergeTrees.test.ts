@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,6 +20,8 @@ import {
 	treeFileChanges,
 	updateRef,
 } from "./mergeTrees";
+
+const posix = test.skipIf(process.platform === "win32");
 
 let repo: string;
 
@@ -33,8 +44,13 @@ beforeEach(() => {
 
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-async function variant(files: Record<string, string>, base: string): Promise<string> {
+async function variant(
+	files: Record<string, string>,
+	base: string,
+	edit?: () => void,
+): Promise<string> {
 	for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
+	edit?.();
 	const snapshot = await snapshotCommit(repo, "variant", base);
 	run("checkout", "--", ".");
 	run("clean", "-fdq");
@@ -72,7 +88,30 @@ test("a clean merge yields a tree; a conflicting one lists its files", async () 
 	expect(run("show", `${clean.tree}:b.txt`)).toBe("ours");
 	const conflict = await mergeCommits(repo, base, theirs, clashing);
 	expect(conflict.conflicts).toEqual(["a.txt"]);
+	expect(conflict.unmarkable).toEqual([]);
 	expect(run("show", `${conflict.tree}:a.txt`)).toContain("<<<<<<<");
+});
+
+posix("conflicts Git cannot write markers into are told apart from content conflicts", async () => {
+	writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 2]));
+	symlinkSync("a.txt", join(repo, "link"));
+	run("add", "-A");
+	run("commit", "-m", "more");
+	const base = run("rev-parse", "HEAD");
+	const ours = await variant({ "a.txt": "one\nOURS\nthree\n", "b.txt": "ours\n" }, base, () => {
+		writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 3]));
+		rmSync(join(repo, "link"));
+		symlinkSync("b.txt", join(repo, "link"));
+	});
+	const theirs = await variant({ "a.txt": "one\nTHEIRS\nthree\n" }, base, () => {
+		writeFileSync(join(repo, "blob.bin"), new Uint8Array([0, 1, 4]));
+		rmSync(join(repo, "b.txt"));
+		rmSync(join(repo, "link"));
+		symlinkSync("blob.bin", join(repo, "link"));
+	});
+	const merge = await mergeCommits(repo, base, ours, theirs);
+	expect(merge.conflicts.sort()).toEqual(["a.txt", "b.txt", "blob.bin", "link"]);
+	expect(merge.unmarkable.sort()).toEqual(["b.txt", "blob.bin", "link"]);
 });
 
 test("a tree diff is written into the working tree as a patch, binary files included, and counted", async () => {
@@ -96,4 +135,19 @@ test("a tree diff is written into the working tree as a patch, binary files incl
 	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\ntwo\nthree\nfour\n");
 	expect([...readFileSync(join(repo, "blob.bin"))]).toEqual([0, 1, 2, 255, 0, 3]);
 	expect(run("diff", "--cached", "--name-only")).toBe("");
+});
+
+test("the user's diff settings never change the paths a tree diff writes", async () => {
+	run("config", "diff.noprefix", "true");
+	run("config", "diff.mnemonicPrefix", "true");
+	run("config", "color.ui", "always");
+	run("config", "diff.external", "false");
+	const base = await snapshotCommit(repo, "base");
+	mkdirSync(join(repo, "src"));
+	writeFileSync(join(repo, "src", "done.txt"), "done\n");
+	const head = await snapshotCommit(repo, "head", base.commit);
+	run("clean", "-fdq");
+	await applyTreeDiff(repo, base.tree, head.tree);
+	expect(readFileSync(join(repo, "src", "done.txt"), "utf8")).toBe("done\n");
+	expect(existsSync(join(repo, "done.txt"))).toBe(false);
 });
