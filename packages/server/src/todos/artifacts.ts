@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { GitFileChange, PiEvent } from "@thinkrail/contracts";
 import { WORKSPACE_INTERNAL_DIR } from "@thinkrail/shared/paths";
-import { type Todo, type TodoArtifact, type TodoPlan, TodoStore } from "pi-todos/core";
+import {
+	type Todo,
+	type TodoArtifact,
+	type TodoPlan,
+	TodoStore,
+	type TodoUpdateResult,
+} from "pi-todos/core";
 import {
 	gitCommitPaths,
 	gitHeadSha,
@@ -13,18 +19,22 @@ import { logger } from "../log";
 import { getWorkspace } from "../workspaces";
 import {
 	type Baseline,
+	hasPendingWindowEdits,
 	markOtherSessionWindowsShared,
 	markSessionWindowsSharedOnRecovery,
+	newlyDirty,
 	observeWindow,
 	otherSessionWindows,
 	readWindows,
 	rememberWindow,
+	resumedPaths,
 	type Seal,
 	type Windows,
 	type WorkWindow,
 	writeWindows,
 } from "./baselines";
 import { finishReviewWindow, observeReviewStatuses } from "./reviews";
+import { retry } from "./sidecar";
 
 const log = logger("todos");
 
@@ -86,58 +96,39 @@ export function isReviewable(item: Todo): boolean {
 	);
 }
 
-export function pausedReviewPaths(workspaceId: string, items: Todo[]) {
-	return (id: string, base: Baseline) => {
+// A single tool end may pause one step and start another on the very same dirt.
+function dirtyPaths(workspaceId: string) {
+	let paths: string[] | undefined;
+	return () =>
+		(paths ??= retry(() => gitUncommittedPaths(workspaceId)).filter((p) => !isAppStatePath(p)));
+}
+
+export function pausedReviewPaths(workspaceId: string, items: Todo[], capture?: () => string[]) {
+	const read = capture ?? dirtyPaths(workspaceId);
+	return (id: string) => {
 		const item = items.find((t) => t.id === id);
-		if (base.shared || !item || !isReviewable(item)) return [];
-		return gitUncommittedPaths(workspaceId).filter(
-			(p) => !isAppStatePath(p) && !base.paths.includes(p),
-		);
+		if (!item || !isReviewable(item)) return [];
+		try {
+			return read();
+		} catch {
+			if (!capture) throw new Error("Cannot read worktree paths for this TODO update.");
+			log.warn(`todo paused paths unavailable (${workspaceId}/${id})`);
+			return "unknown" as const;
+		}
 	};
 }
 
-function openWindow(base: Baseline, previous?: WorkWindow): WorkWindow {
+function openWindow(
+	paths: string[],
+	head: string | null,
+	shared: boolean,
+	previous?: WorkWindow,
+): WorkWindow {
+	const base = { windowId: randomUUID(), paths, head, ...(shared && { shared }) };
 	const seal = previous?.seal;
-	const paused = previous?.paused?.filter((path) => base.paths.includes(path));
-	return { base, ...(seal && { seal }), ...(paused?.length && { paused }) };
-}
-
-function captureNewWorkWindow(
-	workspaceId: string,
-	root: string,
-	sessionId: string,
-	items: TodoPlan["todos"],
-	windows: Windows,
-	event?: PiEvent,
-): void {
-	const active = items.find((item) => item.status === "in_progress");
-	if (!active || windows[active.id]?.base) return;
-	if (
-		windows[active.id]?.wire &&
-		event &&
-		(event.type !== "tool_execution_end" ||
-			event.toolName !== "todo_update" ||
-			event.isError ||
-			event.result?.details?.startedId !== active.id)
-	)
-		return;
-	const shared = markOtherSessionWindowsShared(root, sessionId);
-	// A later targeted reconciliation might close the new window before the older ones.
-	const older = Object.values(windows).flatMap((w) => w.base ?? []);
-	for (const baseline of older) baseline.shared = true;
-	try {
-		const base = {
-			windowId: randomUUID(),
-			paths: gitUncommittedPaths(workspaceId).filter((path) => !isAppStatePath(path)),
-			head: gitHeadSha(workspaceId),
-			...(shared && { shared }),
-		};
-		windows[active.id] = openWindow(base, windows[active.id]);
-		writeWindows(root, sessionId, windows);
-	} catch (err) {
-		if (older.length) markSessionWindowsSharedOnRecovery(root, sessionId);
-		throw err;
-	}
+	const paused = resumedPaths(previous?.paused, paths);
+	const owner = paused === "unknown" ? { wire: true } : { base };
+	return { ...owner, ...(seal && { seal }), ...(paused?.length && { paused }) };
 }
 
 export function maybeAttachChangeArtifacts(
@@ -146,51 +137,75 @@ export function maybeAttachChangeArtifacts(
 	event?: PiEvent,
 ): Promise<string[]> {
 	let windowless: string[] = [];
+	let missingPlan = false;
 	try {
 		const root = getWorkspace(workspaceId).worktreePath;
-		const items = flatten(new TodoStore(root, sessionId).read());
-		for (const item of items) {
-			observeWindow(root, sessionId, item.id, item.status);
+		const store = new TodoStore(root, sessionId);
+		const details: (TodoUpdateResult & { startedId?: string }) | undefined =
+			event?.type === "tool_execution_end" && event.toolName === "todo_update" && !event.isError
+				? event.result?.details
+				: undefined;
+		// TodoStore returns an empty plan on I/O failure. Never lose a tool-observed reopen.
+		let items = flatten(store.read());
+		if (!items.length) items = flatten(store.read());
+		if (!items.length && details?.todo) {
+			missingPlan = true;
+			items = [details.todo, ...(details.paused ?? [])];
 		}
-		// Classify before consuming a done edge: a queued pass can close the window before ours.
-		let windows: Windows;
+		const active = items.find((item) => item.status === "in_progress");
+		for (const { id, status } of items) observeWindow(root, sessionId, id, status);
+		const capture = dirtyPaths(workspaceId);
+		let windows: Windows | undefined;
 		try {
-			const capture = pausedReviewPaths(workspaceId, items);
-			windows = readWindows(root, sessionId, (id, base) => {
-				try {
-					return capture(id, base);
-				} catch (err) {
-					log.warn(`todo paused paths unavailable (${sessionId}/${id})`, err);
-					return [];
-				}
-			});
+			windows = readWindows(root, sessionId, pausedReviewPaths(workspaceId, items, capture));
 		} catch (err) {
-			// An uncaptured step may finish before older windows in this same queue close.
-			if (items.some((item) => item.status === "in_progress")) {
+			if (active) {
 				markSessionWindowsSharedOnRecovery(root, sessionId);
 				markOtherSessionWindowsShared(root, sessionId);
 			}
-			observeReviewStatuses(
+			throw err;
+		} finally {
+			// Always observe reopens. Only consume windowless edges here: a queued closure
+			// consumes its own edge after the seal drains, even if classification failed.
+			windowless = observeReviewStatuses(
 				root,
 				sessionId,
-				items.filter((item) => item.status !== "done"),
+				items.filter(({ id, status }) => status !== "done" || (windows && !windows[id])),
 			);
-			throw err;
 		}
-		const targets = observeReviewStatuses(
-			root,
-			sessionId,
-			items.filter(
-				(item) => item.status !== "done" || !(windows[item.id]?.seal || windows[item.id]?.paused),
-			),
-		);
-		windowless = targets.filter((id) => !windows[id]?.base);
-		captureNewWorkWindow(workspaceId, root, sessionId, items, windows, event);
+		const current = active && windows[active.id];
+		if (
+			active &&
+			!current?.base &&
+			(!current?.wire || !event || details?.startedId === active.id)
+		) {
+			const shared = markOtherSessionWindowsShared(root, sessionId);
+			const older = Object.values(windows).flatMap((w) => w.base ?? []);
+			for (const baseline of older) baseline.shared = true;
+			try {
+				const paths = capture();
+				const head = retry(() => gitHeadSha(workspaceId));
+				windows[active.id] = openWindow(paths, head, shared, current);
+				writeWindows(root, sessionId, windows);
+			} catch (err) {
+				if (older.length) markSessionWindowsSharedOnRecovery(root, sessionId);
+				throw err;
+			}
+		}
+		// An idle queue would synchronously reread the same plan and windows. An active
+		// owner alone has nothing to drain. Never skip queued work or a failed write.
+		if (
+			!commitQueues.has(workspaceId) &&
+			!hasPendingWindowEdits(root, sessionId) &&
+			Object.keys(windows).every((id) => id === active?.id && !current?.seal)
+		) {
+			return Promise.resolve(windowless);
+		}
 	} catch {
 		log.warn(`todo work-window capture skipped (${workspaceId}/${sessionId})`);
 	}
 	return enqueueTodoMutation(workspaceId, async () => {
-		const completed = await runReconcile(workspaceId, sessionId);
+		const completed = await runReconcile(workspaceId, sessionId, undefined, missingPlan);
 		return [...new Set([...completed, ...windowless])];
 	});
 }
@@ -209,6 +224,7 @@ export async function runReconcile(
 	workspaceId: string,
 	sessionId: string,
 	onlyId?: string,
+	requireNonemptyPlan = false,
 ): Promise<string[]> {
 	const completed: string[] = [];
 	try {
@@ -226,6 +242,7 @@ export async function runReconcile(
 			(head) => listCommitsSince(workspaceId, head),
 			(id) => completed.push(id),
 			onlyId,
+			requireNonemptyPlan,
 		);
 	} catch {
 		log.warn(`todo change-artifacts skipped (${workspaceId}/${sessionId})`);
@@ -260,9 +277,8 @@ export type WindowCommits = (head: string | null) => Promise<{ sha: string; subj
 
 function mergeSealed(todo: Todo, seal: Seal, owned: Set<string>): TodoArtifact[] | undefined {
 	const existing = todo.artifacts ?? [];
-	const artifacts = existing.filter(
-		(a) => a.kind !== "change" || !a.path || !seal.removed.includes(a.path),
-	);
+	const removed = new Set(seal.removed);
+	const artifacts = existing.filter((a) => a.kind !== "change" || !a.path || !removed.has(a.path));
 	const kept = artifacts.length;
 	for (const { sha, label } of seal.commits) {
 		if (owned.has(sha)) continue;
@@ -287,8 +303,12 @@ export async function reconcileChangeArtifacts(
 	windowCommits?: WindowCommits,
 	onCompletion?: (id: string) => void,
 	onlyId?: string,
+	requireNonemptyPlan = false,
 ): Promise<void> {
 	const plan = store.read();
+	const items = flatten(plan);
+	// After a partial tool observation, another empty read cannot authorize orphan pruning.
+	if (requireNonemptyPlan && !items.length) return;
 	let planFingerprint = JSON.stringify(plan);
 	const planUnchanged = (): boolean => JSON.stringify(store.read()) === planFingerprint;
 	const windows = readWindows(root, sessionId);
@@ -305,7 +325,6 @@ export async function reconcileChangeArtifacts(
 	const currentChanged = async (): Promise<string[]> =>
 		(changed ??= (await getChangedPaths()).filter((p) => !isAppStatePath(p)));
 
-	const items = flatten(plan);
 	const owned = new Set(
 		items.flatMap((t) =>
 			(t.artifacts ?? []).flatMap((a) => (a.kind === "commit" && a.sha ? [a.sha] : [])),
@@ -324,25 +343,24 @@ export async function reconcileChangeArtifacts(
 	}
 	const closeSeal = (todo: Todo, seal: Seal): boolean => {
 		const window = windows[todo.id];
-		if (!window || !unchanged()) return false;
+		if (!window) return false;
 		const artifacts = mergeSealed(todo, seal, owned);
 		if (artifacts) {
-			if (!store.update(todo.id, { artifacts })) return false;
-			todo.artifacts = artifacts;
-			planFingerprint = JSON.stringify(store.read());
+			if (!unchanged()) return false;
+			const result = store.update(todo.id, { artifacts });
+			if (!result) return false;
+			// Compare the exact store result on flush, not a fresh read which could include drift.
+			delete todo.artifacts;
+			Object.assign(todo, result.todo);
+			planFingerprint = JSON.stringify(plan);
 		}
 		delete window.seal;
 		if (!window.base && !window.wire && !window.paused) delete windows[todo.id];
 		if (!flushWindows()) return false;
 		const done = todo.status === "done" && !window.base && !window.paused;
-		if (done) {
-			const liveTarget = seal.paths.length ? todo.id : undefined;
-			if (!seal.interrupted || observeReviewStatuses(root, sessionId, [todo], liveTarget).length)
-				onCompletion?.(todo.id);
-			if (seal.interrupted && !seal.paths.length) return true;
-		} else if (!seal.firstLive) return true;
+		if (done && !seal.interrupted) onCompletion?.(todo.id);
 		try {
-			finishReviewWindow(root, sessionId, todo, done ? seal : { ...seal, interrupted: true });
+			finishReviewWindow(root, sessionId, todo, seal, done, onCompletion);
 		} catch (err) {
 			log.warn(`todo review maintenance skipped (${sessionId}/${todo.id})`, err);
 		}
@@ -364,13 +382,12 @@ export async function reconcileChangeArtifacts(
 				const paths = await currentChanged();
 				if (!unchanged()) return;
 				const shared = markOtherSessionWindowsShared(root, sessionId);
-				const base = { windowId: randomUUID(), paths, head: getHead(), ...(shared && { shared }) };
-				windows[id] = openWindow(base, window);
+				windows[id] = openWindow(paths, getHead(), shared, window);
 				if (!flushWindows()) return;
 			}
 			continue;
 		}
-		if (!window) continue;
+		if (!window || paused === "unknown") continue;
 		if ((!base && !paused) || todo.status !== "done") {
 			if (!paused) {
 				delete windows[id];
@@ -380,7 +397,7 @@ export async function reconcileChangeArtifacts(
 		}
 		const now = await currentChanged();
 		if (!unchanged()) return;
-		const deltaPaths = base ? now.filter((path) => !base.paths.includes(path)) : [];
+		const deltaPaths = base ? newlyDirty(now, base) : [];
 		const exclusive = base && soleWindow && !base.shared && !otherSessionWindows(root, sessionId);
 		const commits: Seal["commits"] = [];
 		if (windowCommits && exclusive && base.head) {
@@ -391,7 +408,7 @@ export async function reconcileChangeArtifacts(
 			}
 		}
 		const committed =
-			commit && exclusive && deltaPaths.length > 0 && base.paths.every((p) => !now.includes(p))
+			commit && exclusive && deltaPaths.length > 0 && now.length === deltaPaths.length
 				? commit({
 						subject: (todo.commitSubject ?? todo.title).split(/[\r\n]/u, 1)[0] ?? "",
 						paths: deltaPaths,
@@ -402,23 +419,17 @@ export async function reconcileChangeArtifacts(
 			commits.push({ sha: committed.sha, label: todo.title });
 		}
 		const live = new Set(committed ? [] : now);
-		const paths = committed ? [] : [...deltaPaths];
-		for (const path of paused ?? []) {
-			if (live.has(path) && !paths.includes(path)) paths.push(path);
-		}
-		const removed =
-			commits.length || deltaPaths.length
-				? (todo.artifacts ?? []).flatMap((a) =>
-						a.kind === "change" && a.path && !live.has(a.path) ? [a.path] : [],
-					)
-				: [];
+		const paths = new Set(committed ? [] : deltaPaths);
+		for (const path of paused ?? []) if (live.has(path)) paths.add(path);
+		const ownedPaths = (todo.artifacts ?? []).flatMap((a) =>
+			a.kind === "change" && a.path ? [a.path] : [],
+		);
 		const seal: Seal = {
 			commits,
-			paths,
-			removed,
+			paths: [...paths],
+			removed: commits.length || deltaPaths.length ? ownedPaths.filter((p) => !live.has(p)) : [],
 			...(!base && { interrupted: true }),
-			...(paths.length &&
-				!todo.artifacts?.some((a) => a.kind === "change" && a.path) && { firstLive: true }),
+			...(paths.size && !ownedPaths.length && { firstLive: true }),
 		};
 		windows[id] = { seal };
 		let saved = false;

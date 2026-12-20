@@ -90,7 +90,8 @@ export async function itemFindings(p: ItemRef, includeHistory = false): Promise<
 }
 
 export async function itemFixFindings(p: ItemRef): Promise<ReviewComment[]> {
-	return (await itemFindings(p)).filter((c) => c.status === "draft");
+	const { comments } = await getReviewSnapshot(p.workspaceId);
+	return comments.filter((c) => c.status === "draft" && blocksItemApproval(p, c));
 }
 
 /** The approve gate's set — WIDER than the fix candidates: a `sent` finding the worker fixed without

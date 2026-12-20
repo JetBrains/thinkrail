@@ -10,12 +10,13 @@ export const RequestReviewSchema = Type.Object({
 	}),
 });
 
-const DESCRIPTION = `Request an independent, read-only review of a completed plan step's change set. Call this for an initial review when the step changed files. Follow the result's next action: fix, report, or wait. After an automatic fix the host re-reviews the completed step; do not call request_review for that follow-up.`;
+const DESCRIPTION =
+	"Request an independent, read-only initial review of a completed plan step that changed files. The host re-reviews automatic fixes.";
 
 const PROMPT_GUIDELINES = [
 	"For initial review, call request_review with the step's id after marking a step done that changed files.",
-	"Skip request_review for a step that changed no files — running checks, opening a PR, replying to a comment: it has no change set, so there is nothing to review and the tool refuses it.",
-	"Follow the next action stated in the tool result. When told to fix automatically, reopen the step, fix immediately without asking, resolve addressed comments with resolve_comment, then mark done. The host re-reviews automatically; do not call request_review for that follow-up. When told to stop and report or wait, do that instead.",
+	"Skip request_review for a step that changed no files (e.g. checks, opening a PR, replying to a comment).",
+	"Follow the next action in the result: fix, report, or wait. For an automatic fix, reopen the step, fix without asking, resolve addressed comments with resolve_comment, then mark done. Do not call request_review for that follow-up.",
 ];
 
 export interface RequestReviewOutcome {

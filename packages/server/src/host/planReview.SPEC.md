@@ -179,55 +179,27 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   from only the active tools' guidelines, dropping the tool also drops its guidance — no stale "always
   request_review" instruction survives a disable. It gates only the tool: the Review button
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
-- **The host owns follow-up after automatic fixes.** Only a done, reconciled revision triggers
-  `maybeAutoReReview`. The tool-end hook considers only ids whose work windows just closed as
-  done or whose deferred check just transitioned to done without a window. `todo.update` ends
-  paused or demoted windows, retaining provisional live paths for reviewable steps. Only those
-  still dirty at completion can add a delta. Only a review target closes its existing Git window on wire `done`;
-  ensure the chat is attached before scheduling after the mutation. Never review old artifacts
-  while the window remains unclosed. Re-check an outstanding delta even when the final window only
-  verified a fix (the worker may have reopened it before delivery released the claim). A summary
-  or unrelated edit never retries an unchanged failed review. Eligibility and claim are synchronous
-  after the artifact barrier: awaiting Git decoration between them could start a second review on
-  an obsolete snapshot. Revalidate eligibility on the successful automatic start snapshot before
-  consuming demand: an unreadable earlier probe or a reverted edit cannot dispatch a duplicate.
-  A fix that arrives
-  while delivery still owns the claim schedules one item-specific eligibility check after release,
-  not a retry for a tool waiting on reconciliation. If paused by then, retain only that check for
-  the next done edge, even without a window. Also retain the check if a delivered fix pauses before
-  its first completion. Revalidate the round, delta and verification normally: an edit to an owned
-  live path can qualify, but the pause and direct `done` alone cannot verify a fix.
-  Reopening a live-path step or changing its owned content invalidates an in-flight snapshot,
-  including an initial review when the step goes straight from done to pending.
-  A delivered round with findings also gets one follow-up without a file delta if the
-  worker resolved those findings and completed a reopened work window. Human resolution or dismissal
-  can remove the verdict but is neither a delta nor worker verification. Require actual agent resolutions,
-  no outstanding blockers, and consume this evidence before dispatch. A summary alone never qualifies.
-  Mark automatic origin on the pending snapshot, including a tool-won follow-up. Reopening invalidates
-  it even if verification alone changes and the step is done again before settlement. A commit beyond
-  the pending watermark (not the prior verdict's watermark) also supersedes it; explicit commit reviews
-  keep start-time semantics.
-  Drain artifact work and check pending immediately before spawning the child and again
-  when it settles (including failure). Recheck after the barrier under the review lock before recording
-  either verdict. Skip superseded children/results. On release recheck eligibility. If the step
-  is still open, its single replacement request survives until the next done transition, even before
-  the first fix round. Starting the replacement consumes that request, not a fix cycle.
-  Allow only one immediate replacement per explicit start or completed work window. If that too is
-  superseded, publish `review.failed` and retain demand until another start or completion, rather than
-  continuously paying for children on a changing file. Caller cancellation or an aborted child wins
-  over supersession, including during settlement. An immediate replacement queued behind another
-  step still honors the caller’s cancellation before dispatch.
-  The independent child gets prior findings for this session and step, including delivered findings archived by Clear and resolved or outdated anchors, as
-  historical evidence, not as open blockers. It verifies the fixes and checks for regressions.
-  A competing tool call returns a non-verdict `reviewStatus: pending`
-  immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
-  the claim it returns the sole verdict normally. After either a tool-won or detached automatic
-  verdict, even a sequential duplicate on that done revision returns `reviewStatus: completed`,
-  never a replay of the verdict or fix. If the receipt snapshot remains unreadable after retry,
-  fail the call rather than starting another review. The original instructions still apply. Failed and
-  blocked reviews do not stamp completion. For initial tool verdicts only, deduplicate on the same pi
-  assistant entry, plan session, step and revision; later intentional requests and buttons remain explicit.
-  Record `review_decided` only after persisting either verdict under the lock, not for discarded results.
+- **The host owns automatic follow-up.** After the artifact barrier, check only completed ids
+  (including deferred done edges; see [[submodule-server-todos]]) and claim synchronously. Never
+  dispatch with an unclosed window. Recheck a completion that raced fix delivery once on claim
+  release, not when a tool was merely awaiting reconciliation. Pauses preserve the check, not proof.
+  A positive round needs a new commit, changed live identity or a completed work window by which
+  the worker resolved the round's findings with no blockers. Human dismissal and summaries don't
+  qualify. Verify findings only at start; revalidate eligibility there before consuming evidence.
+  Include this step's prior findings (even resolved, outdated or delivered then archived) as history.
+- **Supersession.** Drain artifacts and check pending at dispatch, settlement (even failure) and
+  under the lock before recording. Reopening invalidates live and automatic reviews (including
+  tool-won ones); changed live bytes or new commits beyond an automatic snapshot also supersede it.
+  Explicit commit reviews retain their watermark. Discard superseded runs and recheck on release
+  or next done, even before round one. Allow one immediate replacement per start or completion;
+  further churn publishes `review.failed` and retains demand. Caller/child abort wins, including
+  during settlement or while a replacement queues. Emit `review_decided` only for persisted verdicts.
+- **Receipts are not verdicts.** A competing tool gets `pending` without joining or releasing the
+  claim. Check duplicate and start on one snapshot. Return `completed` for an automatic verdict on
+  this done revision or the same assistant entry's duplicate initial request; never replay a fix or
+  call `publishReview` for receipts alone. Unreadable snapshots fail closed; failures and blocked
+  approvals don't stamp completion. Results and failures use the start title (including adopted
+  commit subjects), never a per-child `listTodos` Git decoration.
 - **One review per plan at a time, one claim per step.** Both entry points serialize on the plan's chain
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
@@ -242,13 +214,13 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `onItemReviewReleased` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
-  `notifyExtUi`), `todos`, `reviews`, `settings`, `workspaces` (sidecar root + activity),
+  `notifyExtUi`), `todos`, `reviews`, `settings`, `workspaces` (activity),
   and host siblings `ackSend` / `reviewLock` / `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
   automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so
-  `planReviewQueue` — which has no imports at all — is where both sides read the in-flight state);
+  `planReviewQueue` — which has no agent dependency — is where both sides read the in-flight state);
   reaching into `todos/reviews.ts` or `reviews/*` internals past their barrels.
-- **Testing:** `planReview.test.ts` injects a stub runner through `startPlanReview`'s last parameter and
+- **Testing:** `planReview.test.ts` injects a stub runner through `startPlanReview` and
   drives the real record → file-findings → deliver path against a faux-model worker session, so the
   verdict semantics are covered with no provider. One integration test omits the stub so the real
   `runReviewSubagent` creates a delegated child (faux model, scripted verdict) and exercises child

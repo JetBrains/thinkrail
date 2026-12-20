@@ -1,15 +1,5 @@
-import { createHash } from "node:crypto";
-import {
-	type BigIntStats,
-	closeSync,
-	constants,
-	fstatSync,
-	lstatSync,
-	openSync,
-	readlinkSync,
-	readSync,
-	realpathSync,
-} from "node:fs";
+import { createHash, hash as hashBytes } from "node:crypto";
+import * as fs from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
 import type { Todo } from "pi-todos/core";
@@ -18,52 +8,51 @@ const MAX_PATHS = 512;
 const MAX_MIB = 32;
 const digests = new Map<string, { stamp: string; digest: string }>();
 
-function stamp(stat: BigIntStats): string {
+// Digest reads are synchronous; reuse one bounded buffer across the whole plan.
+const chunk = Buffer.allocUnsafe(64 * 1024);
+
+function stamp(stat: fs.BigIntStats): string {
 	return `${stat.dev}:${stat.ino}:${stat.mode}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
 }
 
-function fileDigest(path: string, stat: BigIntStats): string {
+function fileDigest(path: string, stat: fs.BigIntStats): string {
 	const version = stamp(stat);
 	const cached = digests.get(path);
 	if (cached?.stamp === version) return cached.digest;
-	const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+	const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+	const fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
 	try {
-		if (stamp(fstatSync(fd, { bigint: true })) !== version) throw new Error("File changed");
+		if (stamp(fs.fstatSync(fd, { bigint: true })) !== version) throw new Error("File changed");
 		const hash = createHash("sha256");
 		let remaining = Number(stat.size);
-		const chunk = Buffer.allocUnsafe(Math.min(remaining, 64 * 1024));
 		while (remaining) {
-			const count = readSync(fd, chunk, 0, Math.min(remaining, chunk.length), null);
+			const count = fs.readSync(fd, chunk, 0, Math.min(remaining, chunk.length), null);
 			if (!count) throw new Error("File truncated");
 			hash.update(chunk.subarray(0, count));
 			remaining -= count;
 		}
-		if (stamp(fstatSync(fd, { bigint: true })) !== version) throw new Error("File changed");
+		if (stamp(fs.fstatSync(fd, { bigint: true })) !== version) throw new Error("File changed");
 		const digest = hash.digest("hex");
 		if (digests.size >= 2 * MAX_PATHS) digests.clear();
 		digests.set(path, { stamp: version, digest });
 		return digest;
 	} finally {
-		closeSync(fd);
+		fs.closeSync(fd);
 	}
 }
 
-function liveEntry(base: string, abs: string): BigIntStats | undefined {
-	try {
-		return lstatSync(abs, { bigint: true, throwIfNoEntry: false });
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code !== "ENOTDIR") throw err;
-		// A regular file replacing a directory deletes its descendants. Don't infer that
-		// from ENOTDIR alone: a symlink to a file or a special entry can cause it too.
-		let parent = base;
-		for (const part of relative(base, dirname(abs)).split(sep)) {
-			parent = join(parent, part);
-			const stat = lstatSync(parent);
-			if (stat.isFile()) return undefined;
-			if (!stat.isDirectory()) break;
-		}
-		throw err;
+function liveEntry(base: string, abs: string): fs.BigIntStats | undefined {
+	// ENOENT can also mean a dangling ancestor link. Check each prefix before
+	// treating a missing entry or a directory replaced by a file as a deletion.
+	let parent = base;
+	for (const part of relative(base, abs).split(sep).slice(0, -1)) {
+		parent = join(parent, part);
+		const stat = fs.lstatSync(parent, { throwIfNoEntry: false });
+		if (!stat || stat.isFile()) return undefined;
+		if (!stat.isDirectory() || fs.lstatSync(join(parent, ".git"), { throwIfNoEntry: false }))
+			throw new Error("Unsafe review path");
 	}
+	return fs.lstatSync(abs, { bigint: true, throwIfNoEntry: false });
 }
 
 export const NO_LIVE_PATHS = "none";
@@ -88,7 +77,7 @@ export function liveFingerprint(root: string, item: Todo, retry = true): string 
 	}
 	if (!paths.size) return NO_LIVE_PATHS;
 	try {
-		const base = realpathSync(root);
+		const base = fs.realpathSync(root);
 		const hash = createHash("sha256");
 		let remaining = MAX_MIB * 1024 * 1024;
 		for (const path of [...paths].sort()) {
@@ -96,10 +85,10 @@ export function liveFingerprint(root: string, item: Todo, retry = true): string 
 			const abs = join(base, path);
 			const stat = liveEntry(base, abs);
 			hash.update(JSON.stringify(path));
-			if (stat && realpathSync(dirname(abs)) !== dirname(abs)) return null;
+			if (stat && fs.realpathSync(dirname(abs)) !== dirname(abs)) return null;
 			if (
 				!stat ||
-				(stat.isDirectory() && !lstatSync(join(abs, ".git"), { throwIfNoEntry: false }))
+				(stat.isDirectory() && !fs.lstatSync(join(abs, ".git"), { throwIfNoEntry: false }))
 			) {
 				hash.update("missing");
 				continue;
@@ -107,11 +96,8 @@ export function liveFingerprint(root: string, item: Todo, retry = true): string 
 			remaining -= Number(stat.size);
 			if (remaining < 0) return null;
 			if (stat.isSymbolicLink()) {
-				hash.update("120000").update(
-					createHash("sha256")
-						.update(readlinkSync(abs, { encoding: "buffer" }))
-						.digest(),
-				);
+				const target = fs.readlinkSync(abs, { encoding: "buffer" });
+				hash.update("120000").update(hashBytes("sha256", target, "buffer"));
 			} else if (stat.isFile()) {
 				hash.update(stat.mode & 0o100n ? "100755" : "100644").update(fileDigest(abs, stat));
 			} else return null;

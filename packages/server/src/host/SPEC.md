@@ -540,37 +540,16 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   it for the tool path — so Review All starts N steps but runs them serially and a tool request queues
   behind an in-flight button review of a different step. N concurrent provider streams is what the chain
   exists to prevent. The same module holds the per-item claim both entry points check, so a step already
-  under review refuses another button start; a redundant tool call returns a neutral wait receipt instead of failing or delivering the verdict twice.
-  `todo.reviewAll` skips reopened steps awaiting replacement without consuming their demand or
-  blocking other targets, including adopted commits. The batch checks `isDeferredReplacement` against the
-  listed status: an open step can finish during `listTodos` Git decoration before reconciliation attaches
-  its new commit. Conversely, a listed done step can reopen during decoration, so the batch also skips
-  `DeferredReplacementError` from each synchronous start. Both batch paths publish `review.failed`
-  per refused live snapshot and continue to the next item. Other start errors propagate. It reports `{ total }` — the count it actually started — and `alreadyRunning`
-  only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
-  injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
-  record → deliver path without a provider.
-  **Auto re-review** (`maybeAutoReReview`, tee'd off the reconcile hook on `isTodoToolEnd`): after a fix
-  lands and the worker re-marks the step done, consider only the work windows closed as done by that reconcile,
-  not all previously eligible items on every tool end. Among those, items with a delivered, not yet re-reviewed round
-  (`autoCycles > 0` — terminal is negative — not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
-  fresh commit or a live fingerprint change against the delivered round's watermark. The watermark
-  survives verdict removal: a human closing the last finding also resets the step to `unreviewed`,
-  which alone never proves a fix. A durable window closure reaches this check even if the subsequent
-  review-sidecar update failed after retry; compare against the prior record in that case. A completed
-  id alone cannot substitute for the round's persisted verification timestamp.
-  Without a file delta, a newly completed work window also qualifies once if this round's delivered
-  findings were resolved by the worker by completion and no non-stale agent findings remain open
-  (the same blocker predicate as approval).
-  A superseded pending review separately authorizes one replacement, even without a delivered round.
-  Check it on claim release and on the reopened item's next transition to done, including a direct
-  `pending` → `done` with no Git window. A delivered fix paused before completion also retains one
-  eligibility check, not verification. The tool-end hook and `todo.update` schedule only those targets.
-  Wire edits drop interrupted windows and reconcile only a review target's existing window on `done`;
-  ordinary edits and analytics never initiate Git writes. Reattach a closed chat before scheduling wire-triggered reviews; failed
-  attachment leaves the edit intact and consumes no replacement or fix evidence. Retain
-  demand until the next done snapshot starts. Tool and detached starts share this eligibility and
-  deduplication (see `planReview.SPEC.md`).
+  under review refuses another button start; a competing tool gets a wait receipt. `todo.reviewAll`
+  skips deferred replacements at listing and start (a step can finish or reopen during Git decoration).
+  Each child uses its snapshot title, not another listing. Both batches report snapshot refusals
+  individually and continue; other start failures propagate. Review All reports `{ total }` actually
+  started and `alreadyRunning` only when it started nothing while the chain is busy.
+  **Auto re-review** (`maybeAutoReReview`): the tool-end hook and `todo.update` schedule only newly
+  closed work windows and targeted windowless done edges. Wire completion reconciles existing review
+  windows, not ordinary edits; reattach the chat before scheduling or leave demand intact. Compare
+  against the delivered watermark even if closure maintenance failed or a verdict was removed.
+  Require a fresh delta, verified fix or outstanding replacement (see `planReview.SPEC.md`).
   An eligible item is **enqueued onto the plan's serial chain even when another review is already running**
   (a fix landing while Review All reviews a different step), and the per-item claim dedupes — it must not be
   dropped when the chain is busy, or a step fixed mid-review would stay `changes_requested` at

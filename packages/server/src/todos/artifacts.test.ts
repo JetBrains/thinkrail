@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -222,21 +222,15 @@ test("a rejected checkpoint never seals a newer window with the same HEAD and pa
 	const { store, root } = tempStore();
 	try {
 		const { id } = store.add({ title: "step" });
-		store.update(id, { status: "in_progress" });
-		await reconcileChangeArtifacts(store, root, SESSION, async () => []);
 		store.update(id, { status: "done" });
-		const newer = { [id]: { base: { paths: [], head: null, windowId: "newer" } } };
-		await reconcileChangeArtifacts(
-			store,
-			root,
-			SESSION,
-			async () => ["edit.ts"],
-			() => {
-				writeWindows(root, SESSION, newer);
-				return { sha: "old" };
-			},
-		);
-		expect(readWindows(root, SESSION)).toEqual(newer);
+		const window = (windowId: string) => ({ [id]: { base: { paths: [], head: null, windowId } } });
+		writeWindows(root, SESSION, window("old"));
+		const commit = () => {
+			writeWindows(root, SESSION, window("new"));
+			return { sha: "old" };
+		};
+		await reconcileChangeArtifacts(store, root, SESSION, async () => ["edit.ts"], commit);
+		expect(readWindows(root, SESSION)).toEqual(window("new"));
 		expect(store.get(id)?.artifacts).toBeUndefined();
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -576,15 +570,9 @@ test("overlapping done windows cannot commit, even after the first window closes
 		);
 		expect(readBaselines(root, SESSION)).toEqual(items);
 
-		await reconcileChangeArtifacts(
-			store,
-			root,
-			SESSION,
-			async () => ["a.ts", "b.ts"],
-			() => {
-				throw new Error("ambiguous delta must not be committed");
-			},
-		);
+		const commit = mock(() => ({ sha: "ambiguous" }));
+		await reconcileChangeArtifacts(store, root, SESSION, async () => ["a.ts", "b.ts"], commit);
+		expect(commit).not.toHaveBeenCalled();
 		expect(readBaselines(root, SESSION)).toEqual({});
 		for (const { id } of [first, second]) {
 			expect(store.get(id)?.artifacts?.map((a) => a.kind)).toEqual(["change", "change"]);

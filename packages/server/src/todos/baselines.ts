@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
 import type { TodoStatus } from "pi-todos/core";
-import { readOptional, readSidecar } from "./sidecar";
+import { PendingEdits, readOptional, readSidecar, strings, writeSidecar } from "./sidecar";
 
 const BASELINE_SUFFIX = ".baselines.json";
 const unwrittenShared = new Set<string>();
 const deletedSessions = new Set<string>();
-const unwritten = new Map<string, Map<string, WindowPatch>>();
+const unwritten = new PendingEdits<WindowPatch>();
 
 export interface Baseline {
 	paths: string[];
@@ -27,18 +27,18 @@ export interface Seal {
 export interface WorkWindow {
 	base?: Baseline;
 	wire?: boolean;
-	paused?: string[];
+	paused?: string[] | "unknown";
 	seal?: Seal;
 }
 
 export type Windows = Record<string, WorkWindow>;
-type PausePaths = (id: string, base: Baseline) => string[];
+type PausePaths = (id: string) => string[] | "unknown";
 
 interface WindowPatch {
 	remove?: WorkWindow;
 	restore?: WorkWindow;
 	checkpoint?: { original: WorkWindow; seal: Seal };
-	pause?: true | string[];
+	pause?: true | string[] | "unknown";
 	reopen?: boolean;
 	wire?: boolean;
 }
@@ -47,15 +47,11 @@ function baselinePath(root: string, sessionId: string): string {
 	return join(root, WORKSPACE_TODOS_DIR, `${sessionId}${BASELINE_SUFFIX}`);
 }
 
-function paths(raw: unknown): raw is string[] {
-	return Array.isArray(raw) && raw.every((p) => typeof p === "string");
-}
-
 function isBaseline(raw: unknown): raw is Baseline {
 	if (typeof raw !== "object" || raw === null) return false;
 	const o = raw as Record<string, unknown>;
 	return (
-		paths(o.paths) &&
+		strings(o.paths) &&
 		(o.head === null || typeof o.head === "string") &&
 		(o.windowId === undefined || typeof o.windowId === "string") &&
 		(o.shared === undefined || typeof o.shared === "boolean")
@@ -68,10 +64,10 @@ function isWindow(raw: unknown): raw is WorkWindow {
 	return (
 		(base === undefined || isBaseline(base)) &&
 		(wire === undefined || wire === true) &&
-		(paused === undefined || paths(paused)) &&
+		(paused === undefined || paused === "unknown" || strings(paused)) &&
 		(seal === undefined ||
-			(paths(seal?.paths) &&
-				paths(seal.removed) &&
+			(strings(seal?.paths) &&
+				strings(seal.removed) &&
 				Array.isArray(seal.commits) &&
 				seal.commits.every((c) => typeof c?.sha === "string" && typeof c.label === "string") &&
 				(seal.firstLive === undefined || seal.firstLive === true) &&
@@ -82,10 +78,10 @@ function isWindow(raw: unknown): raw is WorkWindow {
 
 function readDiskWindows(path: string): Windows {
 	const text = readSidecar(path);
-	if (text === undefined) return {};
+	if (!text) return {};
 	try {
 		const items: unknown = JSON.parse(text)?.items;
-		if (typeof items !== "object" || items === null) return {};
+		if (typeof items !== "object" || !items) return {};
 		const out: Windows = {};
 		for (const [id, value] of Object.entries(items)) {
 			if (isBaseline(value)) out[id] = { base: value };
@@ -97,6 +93,10 @@ function readDiskWindows(path: string): Windows {
 	}
 }
 
+export function hasPendingWindowEdits(root: string, sessionId: string): boolean {
+	return unwritten.has(baselinePath(root, sessionId));
+}
+
 export function rememberWindow(
 	root: string,
 	sessionId: string,
@@ -104,13 +104,11 @@ export function rememberWindow(
 	patch: WindowPatch,
 ): void {
 	const path = baselinePath(root, sessionId);
-	const changes = unwritten.get(path) ?? new Map<string, WindowPatch>();
-	const previous = changes.get(id);
+	const previous = unwritten.get(path)?.get(id);
 	const next = { ...previous, ...patch };
 	if (previous?.pause) next.pause = previous.pause;
 	if (patch.wire || patch.restore) delete next.remove;
-	changes.set(id, next);
-	unwritten.set(path, changes);
+	unwritten.remember(path, id, next);
 }
 
 export function observeWindow(
@@ -127,8 +125,21 @@ export function observeWindow(
 	});
 }
 
+export function newlyDirty(paths: string[], base: Baseline): string[] {
+	const before = new Set(base.paths);
+	return paths.filter((path) => !before.has(path));
+}
+
+export function resumedPaths(paused: WorkWindow["paused"], paths: string[]) {
+	if (!paused || !paths.length) return;
+	if (paused === "unknown") return paused;
+	const dirty = new Set(paths);
+	return paused.filter((path) => dirty.has(path));
+}
+
 function applyPatch(items: Windows, id: string, patch: WindowPatch, capture?: PausePaths): boolean {
 	const current = items[id];
+	if (!current && !patch.restore && !patch.wire) return false;
 	const next = { ...(patch.restore ?? current) };
 	const { checkpoint } = patch;
 	if (
@@ -143,12 +154,25 @@ function applyPatch(items: Windows, id: string, patch: WindowPatch, capture?: Pa
 		next.seal = checkpoint.seal;
 	}
 	if (patch.pause && next.base) {
-		if (patch.pause === true) patch.pause = capture?.(id, next.base) ?? [];
-		if (patch.pause.length) next.paused = [...new Set([...(next.paused ?? []), ...patch.pause])];
+		if (patch.pause === true) patch.pause = !next.base.shared && capture ? capture(id) : [];
+		if (!next.base.shared && patch.pause.length && next.paused !== "unknown") {
+			if (patch.pause === "unknown") next.paused = "unknown";
+			else {
+				const delta = newlyDirty(patch.pause, next.base);
+				if (delta.length) next.paused = [...new Set([...(next.paused ?? []), ...delta])];
+			}
+		}
 		delete next.base;
 	}
-	if (patch.reopen && next.seal) next.seal = { ...next.seal, interrupted: true };
+	if (patch.reopen && next.seal && !next.seal.interrupted)
+		next.seal = { ...next.seal, interrupted: true };
 	if (patch.wire && !next.base) next.wire = true;
+	if (patch.wire && next.paused && capture) {
+		const paths = capture(id);
+		const kept = paths === "unknown" ? paths : resumedPaths(next.paused, paths);
+		if (kept?.length) next.paused = kept;
+		else delete next.paused;
+	}
 	if (patch.wire === false) delete next.wire;
 	// Retry deletion only for the removed owner, never a replacement under the same id.
 	const removed =
@@ -158,7 +182,13 @@ function applyPatch(items: Windows, id: string, patch: WindowPatch, capture?: Pa
 			: JSON.stringify(next) === JSON.stringify(patch.remove));
 	if (!removed && (next.base || next.seal || next.wire || next.paused)) items[id] = next;
 	else delete items[id];
-	return JSON.stringify(current) !== JSON.stringify(items[id]);
+	const result = items[id];
+	return (
+		current?.base !== result?.base ||
+		current?.seal !== result?.seal ||
+		current?.wire !== result?.wire ||
+		current?.paused !== result?.paused
+	);
 }
 
 export function readWindows(root: string, sessionId: string, capture?: PausePaths): Windows {
@@ -167,25 +197,25 @@ export function readWindows(root: string, sessionId: string, capture?: PausePath
 	try {
 		items = readDiskWindows(path);
 	} catch (err) {
-		// Never sample later dirt for an interruption we could not classify.
-		for (const patch of unwritten.get(path)?.values() ?? [])
-			if (patch.pause === true) patch.pause = [];
+		// Freeze the dirt now; subtract the exclusive baseline only once it is readable.
+		const shared = hasSharedMarker(path) || hasSharedMarker(join(dirname(path), ".windows"));
+		for (const [id, patch] of unwritten.get(path) ?? [])
+			if (patch.pause === true) patch.pause = shared ? [] : (capture?.(id) ?? []);
 		throw err;
 	}
-	const shared = hasSharedMarker(path) || hasSharedMarker(join(dirname(path), ".windows"));
+	const patches = unwritten.get(path);
+	const hasBase =
+		Object.values(items).some((w) => w.base) ||
+		(patches && [...patches.values()].some((p) => p.restore?.base));
+	const shared =
+		hasBase && (hasSharedMarker(path) || hasSharedMarker(join(dirname(path), ".windows")));
 	if (deletedSessions.delete(path)) {
 		for (const [id, remove] of Object.entries(items))
 			rememberWindow(root, sessionId, id, { remove });
 	}
-	const changes = unwritten.get(path);
-	let dirty = false;
-	if (changes) {
-		for (const [id, patch] of changes) {
-			if (applyPatch(items, id, patch, shared ? undefined : capture)) dirty = true;
-			else changes.delete(id);
-		}
-		if (!dirty) unwritten.delete(path);
-	}
+	const dirty = unwritten.replay(path, (id, patch) =>
+		applyPatch(items, id, patch, shared ? undefined : capture),
+	);
 	if (shared) {
 		for (const { base } of Object.values(items)) if (base) base.shared = true;
 	}
@@ -200,8 +230,12 @@ export function readWindows(root: string, sessionId: string, capture?: PausePath
 }
 
 export function readBaselines(root: string, sessionId: string): Record<string, Baseline> {
+	return baselinesOf(readWindows(root, sessionId));
+}
+
+export function baselinesOf(windows: Windows): Record<string, Baseline> {
 	const out: Record<string, Baseline> = {};
-	for (const [id, { base }] of Object.entries(readWindows(root, sessionId))) {
+	for (const [id, { base }] of Object.entries(windows)) {
 		if (base) out[id] = base;
 	}
 	return out;
@@ -287,7 +321,7 @@ function otherOwners(root: string, sessionId: string): string[] | undefined {
 		if (dirname(path) === dir) owners.add(basename(path, BASELINE_SUFFIX));
 	}
 	const marker = join(dir, ".windows");
-	if (hasSharedMarker(marker)) {
+	if (unwrittenShared.has(marker) || names.includes(".windows.shared")) {
 		for (const owner of owners) markSessionWindowsSharedOnRecovery(root, owner);
 		clearSharedMarker(marker);
 	}
@@ -301,13 +335,15 @@ export function discardWindows(
 	items: Windows,
 	ids: string[],
 	capture?: PausePaths,
+	resume?: string,
 ): (() => void) | undefined {
 	const removed = Object.entries(items).filter(([id]) => ids.includes(id));
 	if (!removed.length) return;
 	const remaining = { ...items };
 	for (const [id] of removed) {
-		if (capture) applyPatch(remaining, id, { pause: true, reopen: true, wire: false }, capture);
-		else delete remaining[id];
+		if (!capture) delete remaining[id];
+		else if (id === resume) applyPatch(remaining, id, { reopen: true, wire: true }, capture);
+		else applyPatch(remaining, id, { pause: true, reopen: true, wire: false }, capture);
 	}
 	writeWindows(root, sessionId, remaining);
 	return () => {
@@ -336,15 +372,7 @@ export function removeSessionBaselines(root: string, sessionId: string): void {
 
 export function writeWindows(root: string, sessionId: string, items: Windows): void {
 	const path = baselinePath(root, sessionId);
-	if (Object.keys(items).length === 0) {
-		rmSync(path, { force: true });
-	} else {
-		const file = { version: 2, items };
-		mkdirSync(dirname(path), { recursive: true });
-		const tmp = `${path}.tmp`;
-		writeFileSync(tmp, `${JSON.stringify(file, null, "\t")}\n`, "utf8");
-		renameSync(tmp, path);
-	}
+	writeSidecar(path, Object.keys(items).length ? { version: 2, items } : undefined);
 	unwritten.delete(path);
 	deletedSessions.delete(path);
 	clearSharedMarker(path);
