@@ -2175,7 +2175,10 @@ workspace ceiling, its own ledger, detached — and its completion rides the cha
 `info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
 definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
 `checkParallelBreakdown(workspaceId, sessionId, args, edits, cwd)` (v160) is the breakdown card's
-evaluation through the same gate and the owner's `checkBreakdown`, with the same error mapping.
+evaluation through the same gate and the owner's `checkBreakdown`, with the same error mapping;
+`checkUserSubagent(workspaceId, sessionId, { agent, access? }, cwd)` is the owner's `checkForUser` the same
+way: a user run's refusal before anything starts, which the host's Best of N asks before it records a batch
+or a plan decision.
 
 **Subagent questions** (`subagentQuestions.ts`, sub-step 4). Each workspace service's question book
 ([[module-pi-subagents]] Questions) gets the host's **user channel** when the service is created
@@ -2280,10 +2283,12 @@ and its link.
 { batch, blind }>)` is read at every Resources snapshot and history page: a batch member's summary gains
 `batch` (`SubagentBatchRef`), and a blind one loses `model` and `thinkingLevel` — after the archive, so the
 archive keeps them for the reveal. `runReviewSubagent` takes an optional `cwd` (the core's `workspace`), so
-a best-of candidate's reviewer reads that candidate's worktree.
+a best-of candidate's reviewer reads that candidate's worktree, and `readOnly`, which records a read-only
+`info.profile` (depth 1, no spawns, no questions) so the read-only bash guard holds its bash; plan review
+passes neither and keeps running its checks.
 
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
-`stopAllSubagents`, `startUserSubagent`, `decidePlan`, `decidePlanForBatch`, `setSessionResourcesPublisher`
+`stopAllSubagents`, `startUserSubagent`, `checkUserSubagent`, `decidePlan`, `decidePlanForBatch`, `setSessionResourcesPublisher`
 and `setSubagentBatchViews` are public only through this module's barrel.
 `stopBackgroundCommand` acknowledges before settlement, so a test that stops a command waits for `stopped`
 before it ends, and a test publisher (process-global) ignores other chats' notices and keeps any read it

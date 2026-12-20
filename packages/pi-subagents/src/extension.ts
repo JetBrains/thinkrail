@@ -176,6 +176,8 @@ export interface UserRunRequest {
 	batch?: UserRunBatch;
 }
 
+export type UserRunAdmission = Pick<UserRunRequest, "agent" | "access">;
+
 /**
  * The batch a user run belongs to (a best-of candidate). Its id is the isolated base key; its members
  * share one ledger whose turn budget is `size` × the preset's turns, capped at the tree maximum.
@@ -296,6 +298,8 @@ export interface Subagents {
 	extension: ExtensionFactory;
 	flushCompletions(options?: { atTurnEnd?: boolean }): void;
 	startForUser(request: UserRunRequest): Promise<{ childSessionId: string }>;
+	/** Refuses as `startForUser` would, before any child or workspace exists. */
+	checkForUser(request: UserRunAdmission): Promise<void>;
 	/** Evaluates a `delegate_parallel` breakdown (with the user's edits) as the tool would before approval. */
 	checkBreakdown(input: unknown, edits?: readonly BreakdownEdit[]): Promise<ParallelBreakdown>;
 	dispose(): void;
@@ -668,6 +672,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 	let userLauncher:
 		| {
 				launch(request: UserRunRequest): Promise<{ childSessionId: string }>;
+				admit(request: UserRunAdmission): void;
 				check(input: unknown, edits?: readonly BreakdownEdit[]): Promise<ParallelBreakdown>;
 		  }
 		| undefined;
@@ -1576,35 +1581,53 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			return budgetRefusal(service, ledgerId);
 		}
 
-		async function spawnNode(
-			input: SpawnInput,
-		): Promise<{ child: ChildHandle; launched: Launched; note: string | undefined }> {
-			const { ctx, definition, ledgerId, origin } = input;
-			const service = serviceFor(ctx);
-			const admission = admissionRefusal(definition.name, input.allowance, origin.kind === "user");
+		function admittedProfile(
+			definition: AgentDefinition,
+			request: ProfileRequest,
+			allowance: Allowance,
+			byUser: boolean,
+			thoroughness?: Thoroughness,
+		): CapabilityProfile {
+			const admission = admissionRefusal(definition.name, allowance, byUser);
 			if (admission) throw new Error(admission);
 			const resolved = resolveProfile(
-				scaleBudget(definitionProfile(definition, node?.depth ?? 0), input.thoroughness),
-				input.request,
-				input.allowance,
+				scaleBudget(definitionProfile(definition, node?.depth ?? 0), thoroughness),
+				request,
+				allowance,
 				{
 					name: definition.name,
 					...(definition.relations !== undefined ? { relations: definition.relations } : {}),
 				},
 			);
 			if ("refusal" in resolved) throw new Error(resolved.refusal);
+			const ownWorkspace =
+				resolved.effective.access === "isolated" && node?.profile.access !== "isolated";
+			if (ownWorkspace && !options.isolation) throw new Error(isolationUnavailable(allowance));
+			return resolved.effective;
+		}
+
+		async function spawnNode(
+			input: SpawnInput,
+		): Promise<{ child: ChildHandle; launched: Launched; note: string | undefined }> {
+			const { ctx, definition, ledgerId, origin } = input;
+			const service = serviceFor(ctx);
+			const effective = admittedProfile(
+				definition,
+				input.request,
+				input.allowance,
+				origin.kind === "user",
+				input.thoroughness,
+			);
 			const exhausted = budgetRefusal(service, ledgerId);
 			if (exhausted) throw new Error(exhausted);
 			const checks =
-				resolved.effective.access === "verify"
+				effective.access === "verify"
 					? Object.freeze([...(options.checks?.(ctx) ?? [])])
 					: undefined;
 			const asksUser =
-				origin.kind === "user" &&
-				resolved.effective.ask === "parent" &&
-				input.allowance.ask === "user";
+				origin.kind === "user" && effective.ask === "parent" && input.allowance.ask === "user";
 			const profile: NodeProfile = Object.freeze({
-				...resolved.effective,
+				...effective,
 				...(asksUser ? { ask: "user" as const } : {}),
 				depth: baseDepth + 1,
 				...(ledgerId !== undefined ? { ledgerId } : {}),
@@ -1626,10 +1649,6 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			};
 			const parentSessionId = ctx.sessionManager.getSessionId();
 			const ownWorkspace = profile.access === "isolated" && node?.profile.access !== "isolated";
-			if (ownWorkspace && !options.isolation) {
-				release();
-				throw new Error(isolationUnavailable(input.allowance));
-			}
 			let workspace: IsolatedWorkspace | undefined;
 			let child: ChildHandle;
 			try {
@@ -1775,6 +1794,30 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			};
 		}
 
+		function userDefinition(ctx: ExtensionContext, agent: string): AgentDefinition {
+			if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
+			if (!isAgentEnabled(agent)) throw new Error(agentDisabled(agent));
+			const definition = discoverFor(ctx).find((d) => d.name === agent);
+			if (!definition) throw new Error(`Unknown subagent type "${agent}".`);
+			return definition;
+		}
+
+		function admitForUser(
+			{ agent, access }: UserRunAdmission,
+			ctx: ExtensionContext | undefined,
+		): void {
+			if (!ctx) throw new SubagentStartError("not-ready", NOT_READY);
+			try {
+				const definition = userDefinition(ctx, agent);
+				admittedProfile(definition, access !== undefined ? { access } : {}, allowanceNow(), true);
+			} catch (error) {
+				throw new SubagentStartError(
+					"refused",
+					error instanceof Error ? error.message : String(error),
+				);
+			}
+		}
+
 		async function launchForUser(
 			{ agent, task, model, access, batch }: UserRunRequest,
 			ctx: ExtensionContext | undefined,
@@ -1791,10 +1834,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 			try {
 				const work = task.trim();
 				if (!work) throw new Error("Write the task for the subagent after its name.");
-				if (!isEnabled()) throw new Error("Subagents are disabled in this session.");
-				if (!isAgentEnabled(agent)) throw new Error(agentDisabled(agent));
-				const definition = discoverFor(ctx).find((d) => d.name === agent);
-				if (!definition) throw new Error(`Unknown subagent type "${agent}".`);
+				const definition = userDefinition(ctx, agent);
 				if (batch && !(batch.id && batch.label && Number.isInteger(batch.size) && batch.size > 0))
 					throw new Error("Invalid batch.");
 				const { ledgerId, release: closeLedger } = openUserLedger(
@@ -2139,6 +2179,7 @@ function createOwner(options: SubagentsExtensionOptions, retained: boolean): Sub
 
 		const launcher = {
 			launch: (request: UserRunRequest) => launchForUser(request, liveCtx),
+			admit: (request: UserRunAdmission) => admitForUser(request, liveCtx),
 			check: checkBreakdownFor,
 		};
 
@@ -2751,6 +2792,12 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 		return bound.launch(request);
 	}
 
+	async function checkForUser(request: UserRunAdmission): Promise<void> {
+		const bound = userLauncher;
+		if (closed || !bound) throw new SubagentStartError("not-ready", NOT_READY);
+		bound.admit(request);
+	}
+
 	async function checkBreakdown(
 		input: unknown,
 		edits?: readonly BreakdownEdit[],
@@ -2760,5 +2807,5 @@ Your allowance for a subagent: ${describeAllowance(advertised, node ? false : ce
 		return bound.check(input, edits);
 	}
 
-	return { extension, flushCompletions, startForUser, checkBreakdown, dispose };
+	return { extension, flushCompletions, startForUser, checkForUser, checkBreakdown, dispose };
 }

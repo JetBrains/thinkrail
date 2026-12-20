@@ -26,8 +26,8 @@ import {
 import {
 	applyParallel,
 	batchOfMember,
+	noteBatchMemberBound,
 	noteBatchMemberSettled,
-	noteParallelBound,
 	noteParallelPreparing,
 	openParallelBatch,
 	parallelBatchOf,
@@ -77,6 +77,7 @@ export const subagentIsolation: SubagentIsolation = {
 		if (isChatWorkspace(workspace)) throw new Error(NO_PROJECT);
 		const part = request.batch;
 		if (part) noteParallelPreparing(part.id, part.label);
+		const member = part ?? (request.baseKey !== undefined ? { id: request.baseKey } : undefined);
 		const record = await prepareSubagentWorktree({
 			workspaceId: workspace.id,
 			targetPath: request.parentCwd,
@@ -97,7 +98,7 @@ export const subagentIsolation: SubagentIsolation = {
 			cwd: record.worktreePath,
 			bind: (childSessionId) => {
 				bindSubagentWorktree(record.id, childSessionId);
-				if (part) noteParallelBound(part.id, part.label, childSessionId, record.baseTree);
+				if (member) noteBatchMemberBound(member, childSessionId, record.baseTree);
 				publish(record);
 			},
 			settle: async (outcome) => {
@@ -213,6 +214,11 @@ export async function applyIsolatedChanges(
 	mode: IsolatedApplyMode,
 ): Promise<SubagentIsolatedSummary> {
 	const record = ownRecord(workspaceId, parentSessionId, childSessionId);
+	if (batchOfMember(childSessionId))
+		throw new CodedError(
+			"ISOLATED_UNAVAILABLE",
+			"This run belongs to a batch; apply it from the batch.",
+		);
 	const applied = await applySubagentWorktree(record.id, mode, "user");
 	publish(applied);
 	return subagentWorktreeSummary(applied);

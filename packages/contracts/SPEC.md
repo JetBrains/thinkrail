@@ -358,11 +358,12 @@ task run by 2–4 blind isolated candidates (**`BEST_OF_CANDIDATES`**), labelled
   parts are removed). It is also the tool result's `details`.
 - **Batch:** `SubagentBatchKind` gains `parallel`. A parallel `SubagentBatch` carries `order` (the apply
   order), `contract`, `toolCallId` and, once applied, `integration` (`CheckRunResult[]` run in the chat's
-  workspace); never blind. Its members add `title`, `owns`, `outOfBounds` (changed files outside `owns`) and
-  `report` (the start of the final report).
+  workspace); never blind. Its members add `title`, `owns`, `outOfBounds` (changed files outside `owns`, at
+  most 500) and `report` (the start of the final report).
 - **Apply:** `subagentBatch.apply` takes `labels: string[] | "all"` (and `confirmOutOfBounds`) for a parallel
   batch instead of `label`: parts in order, each onto a fresh workspace snapshot, stopping at the first
-  conflict or an unconfirmed out-of-bounds part.
+  conflict or an unconfirmed out-of-bounds part. **`BATCH_OWNERSHIP_UNCHECKED`**: a part's changes could not
+  be listed to check them against its `owns`, so nothing was applied.
 - **Result:** `SubagentBatchResultDetails` gains `applied` (labels, empty = ready for the chat to apply),
   `appliedBy`, `integration` (`command`, `state`) and per member `title`, `childSessionId`, `outOfBounds`;
   `winner` becomes best-of only. A parallel `subagent-batch` message wakes the chat, so `opensChatRound`

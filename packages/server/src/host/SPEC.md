@@ -107,11 +107,13 @@ imports `workspaces` (step 8 of the editor design, v158).
   dialog, and the record shows `appliedBy: "agent"` when it applied.
 - **Handlers.** `subagent.applyChanges` (`mode` `apply` | `markers` | `undo`, refused while the workspace is
   being removed) and `subagent.discardChanges` find the record by child id and require its workspace and
-  root chat (`ISOLATED_UNAVAILABLE` otherwise); `project.setIsolatedCopyPaths` / `project.setSetupCommand`
+  root chat (`ISOLATED_UNAVAILABLE` otherwise). A batch member is applied only through its batch, under the
+  batch's lock, so `subagent.applyChanges` refuses it; discarding one run stays allowed. `project.setIsolatedCopyPaths` / `project.setSetupCommand`
   take repository projects only. `subagent.decidePlan` accepts `isolated` (with an optional `model`, like
   `worker`); `best-of` is refused there by name, since it starts a batch.
-- **Batches.** The settle hands every run's outcome to the subagent batches (Subagent batches below), which
-  ignore runs that are not batch members.
+- **Batches.** The bind links a batch member to its child (a parallel part by its `batch`, a best-of candidate
+  by its base key, the batch id) and the settle hands every run's outcome to the subagent batches (Subagent
+  batches below), which ignore runs that are not batch members.
 - **Cleanup.** `session.delete` removes the chat's isolated worktrees after the session; the archive
   teardown removes the workspace's before reclaiming its worktree; `workspace.removalCheck` reports
   `isolatedUnapplied`, and `removeSettledWorkspace` keeps a workspace that still holds unapplied changes
@@ -137,8 +139,9 @@ per-candidate reviewer notes, Reveal, Apply winner (then discard the rest), Stop
 only (start, checks, notes, apply, discard), refuse input while the workspace is being removed (start,
 apply), and are `CHAT_RESOURCE_DOORS` for the ones that start or change runs. Every change is pushed whole,
 blind-projected, as `subagentBatch.changed` to v159 sockets of the workspace, and republishes the chat's
-`session.resourcesChanged`; boot installs agent's `setSubagentBatchViews` and sweeps batches after the
-isolated sweep; `session.delete` and the workspace archive drop their batches. Parallel batches (design B4,
+`session.resourcesChanged`; boot installs agent's `setSubagentBatchViews`, reads the batches on disk and
+sweeps only those after the isolated sweep (requests are served meanwhile, so a batch started then is live);
+Apply and Discard decide a batch once (serialized per batch); `session.delete` and the workspace archive drop their batches. Parallel batches (design B4,
 v160, `p_<12 hex>`) are opened by the chat's approved `delegate_parallel` through `subagentIsolation`'s
 `openBatch` / `batchRefusal`; `subagentBatch.apply` applies their parts in order (`labels`), and
 `subagentBatch.checkBreakdown` (repository-only, a chat resource door) evaluates a breakdown for its card. The

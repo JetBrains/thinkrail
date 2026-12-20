@@ -1045,7 +1045,7 @@ export interface SubagentBatchMember {
 	title?: string;
 	/** v160 parallel: the globs it owns, frozen into its profile. */
 	owns?: string[];
-	/** v160 parallel: changed files it does not own (its bash is not fenced); applying it needs confirmation. */
+	/** v160 parallel: changed files it does not own (its bash is not fenced; at most 500); applying it needs confirmation. */
 	outOfBounds?: string[];
 	/** v160 parallel: the start of its final report. */
 	report?: string;

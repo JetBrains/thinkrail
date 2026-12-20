@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import {
 	BEST_OF_CANDIDATES,
 	type CheckRunResult,
+	type GitFileChange,
 	isUnappliedIsolated,
 	PARALLEL_PARTS,
 	SUBAGENT_BATCH_CUSTOM_TYPE,
@@ -18,6 +19,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import type { RunOutcome } from "pi-delegation";
 import {
 	appendHostNoticeToSession,
+	checkUserSubagent,
 	decidePlanForBatch,
 	type IsolatedBatch,
 	type IsolatedBatchHandle,
@@ -47,6 +49,7 @@ import {
 import { runChecks } from "./checkRuns";
 import { resolveNewChatModel } from "./newChatModel";
 import { REVIEWER_TOOLS } from "./reviewerRole";
+import { createKeyedLock } from "./reviewLock";
 import { resolveSubagentMaxConcurrent } from "./subagentPolicy";
 
 const log = logger("subagent-batches");
@@ -79,10 +82,10 @@ export function setSubagentBatchPublisher(fn: ((batch: SubagentBatch) => void) |
 }
 
 const launches = new Map<string, AbortController>();
-const early = new Map<string, Settled>();
 const checkRuns = new Map<string, AbortController>();
 const noteRuns = new Map<string, AbortController>();
 const integrationRuns = new Map<string, AbortController>();
+const withBatchDecision = createKeyedLock();
 
 function batchLimit(message: string): CodedError<"BATCH_LIMIT"> {
 	return new CodedError("BATCH_LIMIT", message);
@@ -235,6 +238,12 @@ export async function startBestOf(
 		);
 	refuseOverLimit(workspace, size);
 	refuseUnknownChecks(workspace, request.checks);
+	await checkUserSubagent(
+		workspaceId,
+		sessionId,
+		{ agent: request.agent, access: "isolated" },
+		cwd,
+	);
 	let created: SubagentBatch | undefined;
 	const create = async (task: string): Promise<string> => {
 		const labels = shuffleLabels(size, random);
@@ -332,13 +341,10 @@ async function launchMembers(batchId: string, cwd: string): Promise<void> {
 			publish(
 				updateMember(batchId, label, (stored, owner) => {
 					stored.childSessionId = childSessionId;
-					stored.status = "running";
+					if (stored.status === "preparing") stored.status = "running";
 					if (!owner.baseTree && worktree) owner.baseTree = worktree.baseTree;
 				}),
 			);
-			const settled = early.get(childSessionId);
-			early.delete(childSessionId);
-			if (settled && worktree) await recordSettled(batchId, label, worktree, settled);
 			if (launch.signal.aborted)
 				await stopSubagent(batch.workspaceId, batch.sessionId, childSessionId, cwd).catch(() => {});
 		}
@@ -365,11 +371,18 @@ export async function noteBatchMemberSettled(
 	const childSessionId = worktree?.childSessionId;
 	if (!worktree || !childSessionId) return;
 	const found = memberOf(childSessionId);
-	if (!found) {
-		if (launches.size > 0) early.set(childSessionId, outcome);
-		return;
-	}
-	await recordSettled(found.batch.id, found.member.label, worktree, outcome);
+	if (found) await recordSettled(found.batch.id, found.member.label, worktree, outcome);
+}
+
+function changedFiles(worktree: Worktree): Promise<GitFileChange[]> {
+	return worktree.headTree && worktree.headTree !== worktree.baseTree
+		? treeFileChanges(
+				worktree.gitDir,
+				worktree.baseTree,
+				worktree.headTree,
+				Number.POSITIVE_INFINITY,
+			)
+		: Promise.resolve([]);
 }
 
 async function recordSettled(
@@ -378,18 +391,10 @@ async function recordSettled(
 	worktree: Worktree,
 	outcome: Settled,
 ): Promise<void> {
-	const changes =
-		worktree.headTree && worktree.headTree !== worktree.baseTree
-			? await treeFileChanges(
-					worktree.gitDir,
-					worktree.baseTree,
-					worktree.headTree,
-					CHANGES_LIMIT,
-				).catch((error) => {
-					log.warn(`could not list the changes of batch ${batchId} member ${label}`, error);
-					return undefined;
-				})
-			: [];
+	const changes = await changedFiles(worktree).catch((error: unknown) => {
+		log.warn(`could not list the changes of batch ${batchId} member ${label}`, error);
+		return undefined;
+	});
 	const was = find(batchId)?.state;
 	const batch = updateMember(batchId, label, (member, owner) => {
 		member.status = outcome.status;
@@ -400,13 +405,13 @@ async function recordSettled(
 		else if (outcome.status === "error" && outcome.errorMessage)
 			member.error = outcome.errorMessage;
 		member.isolated = subagentWorktreeSummary(worktree);
-		if (changes) member.changes = changes;
+		if (changes) member.changes = changes.slice(0, CHANGES_LIMIT);
 		if (owner.kind !== "parallel") return;
 		const stray = outOfBounds(
 			member.owns ?? [],
 			(changes ?? []).map((change) => change.path),
 		);
-		if (stray.length > 0) member.outOfBounds = stray;
+		if (stray.length > 0) member.outOfBounds = stray.slice(0, CHANGES_LIMIT);
 		else delete member.outOfBounds;
 		if (outcome.finalText) member.report = outcome.finalText.slice(0, REPORT_LIMIT);
 	});
@@ -453,11 +458,18 @@ function startChecks(batch: SubagentBatch, label: string): void {
 		});
 }
 
-function dropUnfinishedRuns(member: SubagentBatchMember): void {
-	member.checks = member.checks.filter(
-		(check) => check.state !== "queued" && check.state !== "running",
-	);
-	if (member.notes?.state === "running") member.notes = { state: "failed" };
+function unfinished(check: CheckRunResult): boolean {
+	return check.state === "queued" || check.state === "running";
+}
+
+function dropUnfinishedRuns(batchId: string, member: SubagentBatchMember): void {
+	const key = checkKey(batchId, member.label);
+	if (!checkRuns.has(key)) member.checks = member.checks.filter((check) => !unfinished(check));
+	if (!noteRuns.has(key) && member.notes?.state === "running") member.notes = { state: "failed" };
+}
+
+function integrationKey(batchId: string): string {
+	return `${batchId}:integration`;
 }
 
 function abortRuns(batchId: string): void {
@@ -553,6 +565,7 @@ export async function startBatchNotes(
 			{
 				systemPrompt: NOTES_SYSTEM_PROMPT,
 				tools: REVIEWER_TOOLS,
+				readOnly: true,
 				...(model ? { model: { provider: model.provider, id: model.id } } : {}),
 				thinkingLevel,
 			},
@@ -668,7 +681,20 @@ async function recordResult(batch: SubagentBatch, winner: string, cwd: string): 
 	).catch((error) => log.warn(`could not record batch ${batch.id}'s result in its chat`, error));
 }
 
-export async function applyBatchWinner(
+export function applyBatchWinner(
+	workspaceId: string,
+	sessionId: string,
+	batchId: string,
+	label: string,
+	mode: "apply" | "markers",
+	cwd: string,
+): Promise<SubagentBatch> {
+	return withBatchDecision(batchId, () =>
+		applyWinner(workspaceId, sessionId, batchId, label, mode, cwd),
+	);
+}
+
+async function applyWinner(
 	workspaceId: string,
 	sessionId: string,
 	batchId: string,
@@ -711,7 +737,7 @@ export async function applyBatchWinner(
 		stored.state = "applied";
 		stored.winner = label;
 		for (const candidate of stored.members) {
-			dropUnfinishedRuns(candidate);
+			dropUnfinishedRuns(batchId, candidate);
 			const live = liveIsolated(candidate);
 			if (candidate.label === label) {
 				candidate.applied = true;
@@ -725,7 +751,16 @@ export async function applyBatchWinner(
 	return projectBatch(decided ?? batch);
 }
 
-export async function discardBatch(
+export function discardBatch(
+	workspaceId: string,
+	sessionId: string,
+	batchId: string,
+	cwd: string,
+): Promise<SubagentBatch> {
+	return withBatchDecision(batchId, () => discardRest(workspaceId, sessionId, batchId, cwd));
+}
+
+async function discardRest(
 	workspaceId: string,
 	sessionId: string,
 	batchId: string,
@@ -748,7 +783,7 @@ export async function discardBatch(
 	const discarded = update(batchId, (stored) => {
 		stored.state = "discarded";
 		for (const member of stored.members) {
-			dropUnfinishedRuns(member);
+			dropUnfinishedRuns(batchId, member);
 			if (member.isolated && !worktreeRecordOf(member))
 				member.isolated = { ...member.isolated, state: "discarded" };
 		}
@@ -799,22 +834,25 @@ export function removeSubagentBatches(filter: { workspaceId: string; sessionId?:
 	saveSubagentBatches(kept);
 }
 
-export function sweepSubagentBatches(): void {
+export function bootSubagentBatches(): ReadonlySet<string> {
+	return new Set(loadSubagentBatches().map((batch) => batch.id));
+}
+
+export function sweepSubagentBatches(booted: ReadonlySet<string>): void {
 	const workspaces = new Set(loadWorkspaces().map((workspace) => workspace.id));
 	const batches = loadSubagentBatches().filter((batch) => workspaces.has(batch.workspaceId));
 	for (const batch of batches) {
+		if (!booted.has(batch.id)) continue;
 		for (const member of batch.members) {
 			if (member.status === "running") member.status = "interrupted";
 			else if (member.status === "pending" || member.status === "preparing")
 				member.status = member.childSessionId ? "interrupted" : "aborted";
-			dropUnfinishedRuns(member);
+			dropUnfinishedRuns(batch.id, member);
 			const isolated = liveIsolated(member);
 			if (isolated) member.isolated = isolated;
 		}
-		if (batch.integration)
-			batch.integration = batch.integration.filter(
-				(check) => check.state !== "queued" && check.state !== "running",
-			);
+		if (batch.integration && !integrationRuns.has(integrationKey(batch.id)))
+			batch.integration = batch.integration.filter((check) => !unfinished(check));
 		settleState(batch);
 	}
 	saveSubagentBatches(batches);
@@ -884,17 +922,23 @@ export function noteParallelPreparing(batchId: string, label: string): void {
 	);
 }
 
-export function noteParallelBound(
-	batchId: string,
-	label: string,
+export function noteBatchMemberBound(
+	member: { id: string; label?: string },
 	childSessionId: string,
-	baseTree: string | undefined,
+	baseTree: string,
 ): void {
+	const batch = find(member.id);
+	const bound = batch?.members.find((candidate) =>
+		member.label === undefined
+			? batch.kind === "best-of" && candidate.status === "preparing" && !candidate.childSessionId
+			: candidate.label === member.label,
+	);
+	if (!bound) return;
 	publish(
-		updateMember(batchId, label, (member, owner) => {
-			member.childSessionId = childSessionId;
-			member.status = "running";
-			if (!owner.baseTree && baseTree) owner.baseTree = baseTree;
+		updateMember(member.id, bound.label, (stored, owner) => {
+			stored.childSessionId = childSessionId;
+			stored.status = "running";
+			if (!owner.baseTree) owner.baseTree = baseTree;
 		}),
 	);
 }
@@ -1056,9 +1100,9 @@ async function finishParallel(
 		stored.state = "applied";
 		stored.integration = stored.checks.map((command) => ({ command, state: "queued" }));
 		for (const member of stored.members) {
-			dropUnfinishedRuns(member);
-			const live = liveIsolated(member);
-			if (live) member.isolated = live;
+			dropUnfinishedRuns(batchId, member);
+			const record = worktreeRecordOf(member);
+			if (record) member.isolated = subagentWorktreeSummary(record);
 			else if (member.isolated && !member.applied)
 				member.isolated = { ...member.isolated, state: "discarded" };
 		}
@@ -1075,7 +1119,7 @@ async function runIntegration(
 	cwd: string,
 ): Promise<void> {
 	if (batch.checks.length > 0) {
-		const key = `${batch.id}:integration`;
+		const key = integrationKey(batch.id);
 		const controller = new AbortController();
 		integrationRuns.set(key, controller);
 		await runChecks({
@@ -1112,7 +1156,46 @@ export interface ParallelApplied {
 	stopped?: { label: string; reason: "conflict" | "out-of-bounds" };
 }
 
-export async function applyParallel(
+export function applyParallel(
+	workspaceId: string,
+	sessionId: string,
+	batchId: string,
+	request: ParallelApplyRequest,
+	cwd: string,
+): Promise<ParallelApplied> {
+	return withBatchDecision(batchId, () =>
+		applyParts(workspaceId, sessionId, batchId, request, cwd),
+	);
+}
+
+async function strayFiles(
+	batchId: string,
+	targets: readonly SubagentBatchMember[],
+): Promise<Map<string, string[]>> {
+	const strays = new Map<string, string[]>();
+	for (const member of targets) {
+		const record = worktreeRecordOf(member);
+		if (!record) continue;
+		let changes: GitFileChange[];
+		try {
+			changes = await changedFiles(record);
+		} catch (error) {
+			log.warn(`could not check the files batch ${batchId} part ${member.label} changed`, error);
+			throw new CodedError(
+				"BATCH_OWNERSHIP_UNCHECKED",
+				`Nothing was applied: part ${member.label}'s changes could not be listed to check them against the files it owns.`,
+			);
+		}
+		const stray = outOfBounds(
+			member.owns ?? [],
+			changes.map((change) => change.path),
+		);
+		strays.set(member.label, stray);
+	}
+	return strays;
+}
+
+async function applyParts(
 	workspaceId: string,
 	sessionId: string,
 	batchId: string,
@@ -1126,12 +1209,19 @@ export async function applyParallel(
 	if (isLive(batch)) throw unavailable("Stop the batch or wait for its parts before applying.");
 	const wanted = request.labels === "all" ? undefined : new Set(request.labels);
 	const targets = pendingParts(batch).filter((member) => !wanted || wanted.has(member.label));
+	const strays = await strayFiles(batchId, targets);
 	const applied: string[] = [];
 	let stopped: ParallelApplied["stopped"];
 	for (const member of targets) {
 		const record = worktreeRecordOf(member);
 		if (!record) continue;
-		if (member.outOfBounds?.length && !request.confirmOutOfBounds) {
+		const stray = strays.get(member.label) ?? [];
+		if (stray.length > 0 && !(request.confirmOutOfBounds && member.outOfBounds?.length)) {
+			publish(
+				updateMember(batchId, member.label, (stored) => {
+					stored.outOfBounds = stray.slice(0, CHANGES_LIMIT);
+				}),
+			);
 			stopped = { label: member.label, reason: "out-of-bounds" };
 			break;
 		}

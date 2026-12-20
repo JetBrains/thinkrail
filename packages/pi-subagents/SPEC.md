@@ -55,8 +55,8 @@ choice was settled: the decision log below.
   `delegate_parallel`; absent = the session's `ctx.ui.confirm`; Parallel parts below).
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })`,
-  `startForUser({ agent, task, model?, access?, batch? })` (User runs below), `checkBreakdown(input,
-  edits?)` (Parallel parts below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
+  `startForUser({ agent, task, model?, access?, batch? })` and `checkForUser({ agent, access? })` (User runs
+  below), `checkBreakdown(input, edits?)` (Parallel parts below) and synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
   at first `session_start`; reusing the owner for another parent rejects. The current sender, pending
   completion claims, flush guard and permanent closed flag live outside reinvoked extension callbacks.
   Reload shutdown only identity-safely unbinds the old sender; the next `session_start` binds the new
@@ -92,7 +92,7 @@ choice was settled: the decision log below.
 - Review loops: `FindingsContract` (`instruction`, `rounds()`, `onReport(report)`), `FindingsReport` and
   `SubagentReviewLoop` (`id`, `round`, `rounds`, `costs`).
 - User runs: `SUBAGENT_USER_RUN_MESSAGE` (`subagent-user-run`) with `SubagentUserRunDetails`
-  (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `UserRunBatch` and `batchTreeBudget` (Batches
+  (`childSessionId`, `roleName`, `task`), `UserRunRequest`, `UserRunAdmission`, `UserRunBatch` and `batchTreeBudget` (Batches
   below), `SubagentStartError` (`code`: `refused` | `not-ready`, the refusal text as its message) and
   `USER_RUN_CREATED_BY` (the child's `info.createdBy`).
 - Definitions: `AgentDefinition`, `discoverAgentDefinitions`, `parseAgentDefinition`,
@@ -550,6 +550,11 @@ design A).
   `SubagentStartError("refused", text)` before any child exists; an owner that is disposed or has no live
   session context rejects `not-ready`. The child is recorded with `info.createdBy: "user"`
   (`USER_RUN_CREATED_BY`), one level below the owner, always detached.
+- **Admission alone.** `checkForUser({ agent, access? })` (`UserRunAdmission`) runs the same refusals as a
+  launch up to the profile — subagents off, a disabled or unknown agent, Admission under Nesting, the preset
+  ∩ the allowance with the call's `access`, `isolated` without a provider — and starts nothing, so an
+  embedder can refuse before it records anything (ThinkRail's Best of N, before its batch and plan
+  decision). It rejects like `startForUser`.
 - **Own ledger.** Each launch opens its own tree ledger (closed when its run settles), so neither the
   chat's request budget nor its per-request caps refuse it; a budget notice still goes to the chat.
 - **Fork at the last settled leaf.** A fork (or `auto` at depth 0) captures the chat with an `at-entry` cut:
@@ -734,8 +739,11 @@ breakdown.
   order, each with its globs; removing parts down to fewer than two is refused) replace the proposal's
   owns. The provider's `batchRefusal` answers the fan-out and free-workspace limits. **Overlaps** are found by
   expanding every part's globs against the base file list (`listBaseFiles`: `git ls-files --cached --others
-  --exclude-standard` in the spawner's cwd, i.e. what the snapshot holds), plus the same glob in two parts and
-  a literal path one part names that another's globs match (new files the base lacks). The **budget** is the
+  --exclude-standard` in the spawner's cwd, i.e. what the snapshot holds — every path, uncapped; a listing
+  that fails or overflows its 256 MB buffer refuses the evaluation, never reads as an empty base, since a
+  partial list let two globs own one file unseen), plus the same glob in two parts and a literal path one
+  part names that another's globs match (new files the base lacks). Only the examples shown are capped (five
+  per pair). The **budget** is the
   parts' turns against the request ledger (turns used, its limit and the maximum it may be raised to).
 - **Approval.** Nothing spawns before it. `approveBreakdown(ctx, toolCallId, breakdown, signal)` returns the
   response (`{ decision, parts?, reason?, raiseTo? }`), a deferral (the user typed instead: the tool returns
@@ -839,7 +847,8 @@ the loop's rounds refusing a resume and a new request starting a new loop, no in
 a contract, a user's reviewer reporting with the note to a pull as well, a nested reviewer reported as not
 top-level), user runs on the faux provider (`userLaunch.test.ts`: started idle and
 while the chat streams with no chat turn, clamped to the ceiling, an own ledger per launch, a user-only
-agent refused through `Agent` and on resume, refusals and not-ready, a peer chat's run admitted by its spawn
+agent refused through `Agent` and on resume, refusals and not-ready, `checkForUser` answering the allowance,
+the provider and the agent without a child, a peer chat's run admitted by its spawn
 depth, the live ceiling and its agent list (a user-only agent on the list started), a fork cut at the last
 settled leaf without the in-flight prompt or signed thinking, the report held to the turn's end or waking an idle chat,
 `/agent` in pure pi, and a batch's members sharing one base key and one ledger with no launch message and
@@ -852,6 +861,7 @@ creation abandoning the workspace and the refusal without a provider; a nested c
 working in its parent's workspace and a settled-away child not resumed; the apply tool following
 `agentMayApply` at start and after a turn), parallel parts on the faux provider and a fake provider
 (`parallel.test.ts`: the glob matcher and its problems, overlaps from base files, shared globs and literals,
+an overlap past 200,000 base paths and a failed listing refused,
 nothing spawned before approval and a rejection's text, an overlap shown to the approver and an approval that
 keeps it refused, approved parts started one at a time from one base with `owns` frozen, the contract and
 goal in every task, `info.batch`, no delivered completion and the guard blocking a write outside `owns`,

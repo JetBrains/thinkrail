@@ -59,6 +59,7 @@ export {
 	type SubagentUserRunDetails,
 	subagentsChildAttachment,
 	USER_RUN_CREATED_BY,
+	type UserRunAdmission,
 	type UserRunBatch,
 	type UserRunRequest,
 } from "./src/extension";

@@ -49,6 +49,7 @@ import {
 	readChildTranscript,
 	reconcileSessionSubagentUsage,
 	refreshSubagentConcurrency,
+	runReviewSubagent,
 	setSubagentCeilingResolver,
 	setSubagentConcurrencyResolver,
 } from "./delegation";
@@ -1526,6 +1527,34 @@ test("the host ceiling reaches every spawn: refusals, clamped presets and the re
 		expect(JSON.stringify(childMessages)).toContain("Blocked: this subagent has read-only access");
 	} finally {
 		setSubagentCeilingResolver(null);
+		await removeSession(created.sessionId);
+	}
+});
+
+test("a read-only review subagent's bash runs only read-only commands; the plan reviewer's is not limited", async () => {
+	const dir = tmpDir("trdel-review-");
+	const created = await createSession({
+		cwd: dir,
+		workspaceId: "ws-review",
+		model: { ...faux.getModel(), thinkingLevels: ["off"] },
+	});
+	const review = async (mark: string, readOnly: boolean) => {
+		faux.setResponses([
+			fauxAssistantMessage(fauxToolCall("bash", { command: `touch ${mark}` })),
+			fauxAssistantMessage("NOTES"),
+		]);
+		const run = await runReviewSubagent("ws-review", created.sessionId, "Review it.", {
+			systemPrompt: "Review.",
+			tools: ["read", "bash"],
+			...(readOnly ? { readOnly } : {}),
+		});
+		expect(run).toMatchObject({ status: "completed", finalText: "NOTES" });
+		return existsSync(join(dir, mark));
+	};
+	try {
+		expect(await review("NOTES_MARK", true)).toBe(false);
+		expect(await review("PLAN_REVIEW_MARK", false)).toBe(true);
+	} finally {
 		await removeSession(created.sessionId);
 	}
 });

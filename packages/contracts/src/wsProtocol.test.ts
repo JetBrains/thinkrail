@@ -1613,6 +1613,8 @@ test("parallel batches are pinned to v160: the tool, the breakdown, ordered appl
 		confirmOutOfBounds: true,
 	};
 	expect(apply.labels).toBe("all");
+	const unchecked: WsErrorCode = "BATCH_OWNERSHIP_UNCHECKED";
+	expect(unchecked).toBe("BATCH_OWNERSHIP_UNCHECKED");
 	const batch: SubagentBatch = {
 		id: "p1",
 		kind: "parallel",

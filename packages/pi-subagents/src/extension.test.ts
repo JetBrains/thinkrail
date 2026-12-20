@@ -1175,6 +1175,7 @@ test("retained completion waits behind a closed gate, then repeated flush accept
 	});
 	expect(Object.keys(owner).sort()).toEqual([
 		"checkBreakdown",
+		"checkForUser",
 		"dispose",
 		"extension",
 		"flushCompletions",

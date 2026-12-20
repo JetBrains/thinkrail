@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
@@ -19,15 +19,20 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import {
+	DEFAULT_CONFIG,
 	DELEGATE_PARALLEL_TOOL,
+	isPlanDecisionMessage,
 	isSubagentBatchMessage,
+	isSubagentCompletionMessage,
 	type SubagentBatch,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
+import type { RunOutcome } from "pi-delegation";
 import {
 	admissionContextFor,
 	configurePiRuntime,
 	createSession,
+	decidePlan,
 	disposeAllSessions,
 	getSessionResources,
 	promptSession,
@@ -38,31 +43,41 @@ import {
 	setSessionManagerFactory,
 	setSkillAdmissionResolver,
 	setSubagentBatchViews,
+	setSubagentCeilingResolver,
 	setSubagentIsolation,
 	settleSessionsForShutdown,
+	startUserSubagent,
 } from "../agent";
 import { removeWorkspaceDelegation } from "../agent/delegation";
-import { loadSubagentBatches, saveSubagentBatches } from "../persistence";
+import {
+	loadSubagentBatches,
+	loadSubagentWorktrees,
+	saveSubagentBatches,
+	saveSubagentWorktrees,
+} from "../persistence";
 import { resetConfigCache, updateConfig } from "../settings";
-import { subagentWorktreeOf } from "../workspaces";
+import { discardSubagentWorktree, settleSubagentWorktree, subagentWorktreeOf } from "../workspaces";
 import {
 	applyBatchWinner,
 	applyParallel,
 	batchViews,
 	blindTranscript,
+	bootSubagentBatches,
 	discardBatch,
 	getSubagentBatch,
 	listSubagentBatches,
 	noteParallelPreparing,
 	openParallelBatch,
 	revealBatch,
+	runBatchChecks,
 	shuffleLabels,
 	startBatchNotes,
 	startBestOf,
 	stopBatch,
 	sweepSubagentBatches,
 } from "./subagentBatches";
-import { subagentIsolation } from "./subagentIsolation";
+import { applyIsolatedChanges, subagentIsolation } from "./subagentIsolation";
+import { resolveSubagentCeiling } from "./subagentPolicy";
 
 const modelOf = (id: string) => ({
 	id,
@@ -196,7 +211,9 @@ function candidates(sessionId: string, batchOf: () => string | undefined): void 
 				member.childSessionId && subagentWorktreeOf(member.childSessionId)?.worktreePath === cwd,
 		)?.label;
 		if (JSON.stringify(context.messages).includes("writing notes on one implementation"))
-			return fauxAssistantMessage(`NOTES_FOR_${label}`);
+			return context.messages.at(-1)?.role === "toolResult"
+				? fauxAssistantMessage(`NOTES_FOR_${label}`)
+				: fauxAssistantMessage(fauxToolCall("bash", { command: "touch NOTES_MARK" }));
 		const turn = (turns.get(cwd) ?? 0) + 1;
 		turns.set(cwd, turn);
 		if (turn === 1)
@@ -276,6 +293,9 @@ test("a best-of batch: one shared base, blind labels, checks per worktree, then 
 		(message) => message.role === "assistant",
 	);
 	expect(assistant && "model" in assistant ? assistant.model : "missing").toBe("");
+	await expect(
+		applyIsolatedChanges("ws1", sessionId, a?.childSessionId ?? "", "apply"),
+	).rejects.toMatchObject({ code: "ISOLATED_UNAVAILABLE" });
 
 	const revealed = revealBatch("ws1", sessionId, started.id);
 	expect(revealed.members.map((member) => [member.label, member.model])).toEqual([
@@ -324,6 +344,10 @@ test("a conflicting winner writes and discards nothing; Discard batch then drops
 		return current.members.every((member) => member.notes?.state === "ready") ? current : undefined;
 	});
 	expect(noted.members.map((member) => member.notes?.text)).toEqual(["NOTES_FOR_A", "NOTES_FOR_B"]);
+	const paths = batch.members.map(
+		(member) => subagentWorktreeOf(member.childSessionId ?? "")?.worktreePath ?? "",
+	);
+	expect(paths.some((path) => existsSync(join(path, "NOTES_MARK")))).toBe(false);
 	writeFileSync(join(repo, "a.txt"), "one\nUSER\n");
 	const conflicted = await applyBatchWinner("ws1", sessionId, started.id, "A", "apply", repo);
 	expect(conflicted.state).toBe("settled");
@@ -334,9 +358,6 @@ test("a conflicting winner writes and discards nothing; Discard batch then drops
 	});
 	expect(conflicted.members[1]?.isolated?.state).toBe("ready");
 	expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\nUSER\n");
-	const paths = batch.members.map(
-		(member) => subagentWorktreeOf(member.childSessionId ?? "")?.worktreePath ?? "",
-	);
 	expect(paths.every((path) => existsSync(path))).toBe(true);
 	const discarded = await discardBatch("ws1", sessionId, started.id, repo);
 	expect(discarded.state).toBe("discarded");
@@ -394,7 +415,7 @@ test("after a restart, running members are interrupted and unstarted ones never 
 		createdAt: 1,
 	};
 	saveSubagentBatches([...loadSubagentBatches(), record]);
-	sweepSubagentBatches();
+	sweepSubagentBatches(bootSubagentBatches());
 	const swept = loadSubagentBatches().find((batch) => batch.id === record.id);
 	expect(swept?.state).toBe("settled");
 	expect(swept?.members.map((member) => member.status)).toEqual(["interrupted", "aborted"]);
@@ -652,4 +673,399 @@ test("with the chat allowed to apply, a settled batch wakes it; Apply all stops 
 	const discarded = await discardBatch("ws1", sessionId, batch.id, repo);
 	expect(discarded.state).toBe("discarded");
 	git("checkout", "--", ".");
+});
+
+const RUN: RunOutcome = {
+	historyEntryId: null,
+	status: "completed",
+	finalText: "DONE",
+	details: {
+		childSessionId: "",
+		task: "t",
+		status: "completed",
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			cost: 0,
+			turns: 1,
+			contextTokens: 0,
+		},
+		durationMs: 1,
+	},
+};
+let runs = 0;
+
+/** A real isolated run without a model: its worktree gets `files`, then it settles, or only its worktree does (a restart's recovered head). */
+async function isolatedRun(
+	sessionId: string,
+	files: Record<string, string>,
+	request: { baseKey?: string; batch?: { id: string; label: string } } = {},
+	settle: "batch" | "worktree" = "batch",
+): Promise<string> {
+	const workspace = await subagentIsolation.prepare({
+		workspaceId: "ws1",
+		rootSessionId: sessionId,
+		parentSessionId: sessionId,
+		parentCwd: repo,
+		roleName: "worker",
+		...request,
+	});
+	const childSessionId = `run-${++runs}`;
+	workspace.bind(childSessionId);
+	for (const [path, content] of Object.entries(files)) {
+		mkdirSync(dirname(join(workspace.cwd, path)), { recursive: true });
+		writeFileSync(join(workspace.cwd, path), content);
+	}
+	if (settle === "batch")
+		await workspace.settle({ ...RUN, details: { ...RUN.details, childSessionId } });
+	else await settleSubagentWorktree(subagentWorktreeOf(childSessionId)?.id ?? "");
+	return childSessionId;
+}
+
+function bestOfBatch(
+	id: string,
+	sessionId: string,
+	children: Record<string, string>,
+): SubagentBatch {
+	return {
+		id,
+		kind: "best-of",
+		workspaceId: "ws1",
+		sessionId,
+		task: "Pick one.",
+		agent: "worker",
+		state: "settled",
+		blind: true,
+		checks: [],
+		members: Object.entries(children).map(([label, childSessionId]) => ({
+			label,
+			roleName: "worker",
+			status: "completed",
+			childSessionId,
+			checks: [],
+		})),
+		createdAt: Date.now(),
+	};
+}
+
+function twoParts(
+	id: string,
+	sessionId: string,
+	owns: [string, string],
+): ReturnType<typeof openParallelBatch> {
+	return openParallelBatch("ws1", {
+		id,
+		parentSessionId: sessionId,
+		toolCallId: `call-${id}`,
+		goal: "Two parts",
+		contract: "None.",
+		parts: owns.map((glob, index) => ({
+			label: index === 0 ? "A" : "B",
+			title: glob,
+			roleName: "worker",
+			owns: [glob],
+		})),
+	});
+}
+
+async function dropWorktrees(...childSessionIds: string[]): Promise<void> {
+	for (const id of childSessionIds) {
+		const record = subagentWorktreeOf(id);
+		if (record && record.state !== "applied") await discardSubagentWorktree(record.id);
+	}
+}
+
+function removeFromRepo(...paths: string[]): void {
+	for (const path of paths) rmSync(join(repo, path), { recursive: true, force: true });
+}
+
+function idleChat(): void {
+	faux.setResponses(Array.from({ length: 10 }, () => fauxAssistantMessage("CHAT_IDLE")));
+}
+
+async function integrated(sessionId: string): Promise<void> {
+	await waitFor(() =>
+		sessionTranscriptMessages(sessionId).some(
+			(message) =>
+				message.role === "assistant" && JSON.stringify(message.content).includes("CHAT_IDLE"),
+		)
+			? true
+			: undefined,
+	);
+}
+
+test("Best of N that the chat's allowance cannot run isolated is refused before any batch exists, and its plan stays open", async () => {
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	faux.setResponses([
+		fauxAssistantMessage(fauxToolCall("write_plan", { content: "# Plan\n\n1. Mark a.txt." })),
+		fauxAssistantMessage("PLAN_READY"),
+	]);
+	const planner = await startUserSubagent(
+		"ws1",
+		sessionId,
+		{ agent: "planner", task: "Plan it." },
+		repo,
+	);
+	const completion = await waitFor(() =>
+		sessionTranscriptMessages(sessionId).find(isSubagentCompletionMessage),
+	);
+	const plan = {
+		childSessionId: planner.childSessionId,
+		planPath: completion.details.plan?.path ?? "",
+	};
+	const before = loadSubagentBatches().length;
+	setSubagentCeilingResolver(() => ({
+		...resolveSubagentCeiling(DEFAULT_CONFIG, undefined),
+		access: "read-only",
+	}));
+	try {
+		for (const source of [{ plan }, { task: "Mark a.txt." }])
+			await expect(
+				startBestOf(
+					"ws1",
+					sessionId,
+					{ agent: "worker", ...source, candidates: [{}, {}], checks: [] },
+					repo,
+				),
+			).rejects.toMatchObject({
+				code: "SUBAGENT_REFUSED",
+				message: expect.stringContaining(
+					"access \"isolated\" exceeds this agent's allowance (read-only, set by the user's settings)",
+				),
+			});
+	} finally {
+		setSubagentCeilingResolver(null);
+	}
+	expect(loadSubagentBatches()).toHaveLength(before);
+	expect(sessionTranscriptMessages(sessionId).some(isPlanDecisionMessage)).toBe(false);
+	const aside = await decidePlan("ws1", sessionId, { ...plan, decision: "aside" }, repo);
+	expect(aside.decision).toBe("aside");
+	rmSync(plan.planPath, { force: true });
+});
+
+test("a best-of candidate joins its batch when its child exists, so an outcome before its launch returns still lands", async () => {
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const id = "b_000000bound";
+	saveSubagentBatches([
+		...loadSubagentBatches(),
+		{
+			...bestOfBatch(id, sessionId, {}),
+			state: "preparing",
+			members: [
+				{ label: "A", roleName: "worker", status: "preparing", checks: [] },
+				{ label: "B", roleName: "worker", status: "pending", checks: [] },
+			],
+		},
+	]);
+	const child = await isolatedRun(sessionId, { "bound.txt": "A\n" }, { baseKey: id });
+	const alone = await isolatedRun(sessionId, { "alone.txt": "x\n" });
+	const batch = getSubagentBatch("ws1", sessionId, id);
+	expect(
+		batch.members.map((member) => [member.label, member.status, member.childSessionId]),
+	).toEqual([
+		["A", "completed", child],
+		["B", "pending", undefined],
+	]);
+	expect(batch.members[0]?.changes?.map((change) => change.path)).toEqual(["bound.txt"]);
+	expect(batch.baseTree).toBe(subagentWorktreeOf(child)?.baseTree ?? "");
+	await dropWorktrees(child, alone);
+	saveSubagentBatches(loadSubagentBatches().filter((stored) => stored.id !== id));
+});
+
+test("the restart sweep recovers only the batches on disk at boot and keeps the checks this host started", async () => {
+	updateConfig({ subagentIsolatedMax: 32 });
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const checked = await isolatedRun(sessionId, { "swept.txt": "x\n" });
+	const booted: SubagentBatch = {
+		...bestOfBatch("b_00000booted", sessionId, {}),
+		state: "running",
+		checks: ["true"],
+		members: [
+			{ label: "A", roleName: "worker", status: "completed", childSessionId: checked, checks: [] },
+			{ label: "B", roleName: "worker", status: "running", childSessionId: "gone", checks: [] },
+		],
+	};
+	saveSubagentBatches([...loadSubagentBatches(), booted]);
+	const boot = bootSubagentBatches();
+	const live: SubagentBatch = {
+		...bestOfBatch("b_0000000live", sessionId, {}),
+		state: "running",
+		members: [
+			{ label: "A", roleName: "worker", status: "running", childSessionId: "live-a", checks: [] },
+			{ label: "B", roleName: "worker", status: "preparing", checks: [] },
+		],
+	};
+	saveSubagentBatches([...loadSubagentBatches(), live]);
+	runBatchChecks("ws1", sessionId, booted.id, "A");
+	sweepSubagentBatches(boot);
+	const stored = (id: string) => loadSubagentBatches().find((batch) => batch.id === id);
+	expect(stored(live.id)?.state).toBe("running");
+	expect(stored(live.id)?.members.map((member) => member.status)).toEqual(["running", "preparing"]);
+	expect(stored(booted.id)?.state).toBe("settled");
+	expect(stored(booted.id)?.members.map((member) => member.status)).toEqual([
+		"completed",
+		"interrupted",
+	]);
+	expect(stored(booted.id)?.members[0]?.checks).toEqual([{ command: "true", state: "queued" }]);
+	await waitFor(() =>
+		stored(booted.id)?.members[0]?.checks[0]?.state === "passed" ? true : undefined,
+	);
+	await dropWorktrees(checked);
+	saveSubagentBatches(
+		loadSubagentBatches().filter((batch) => batch.id !== booted.id && batch.id !== live.id),
+	);
+});
+
+test("Apply and Discard decide a batch once: of concurrent Applies one winner lands, and a Discard racing an Apply finds it decided", async () => {
+	updateConfig({ subagentIsolatedMax: 32 });
+	idleChat();
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const children = {
+		A: await isolatedRun(sessionId, { "race-a.txt": "A\n" }),
+		B: await isolatedRun(sessionId, { "race-b.txt": "B\n" }),
+		C: await isolatedRun(sessionId, { "race-c.txt": "C\n" }),
+	};
+	const id = "b_00000000race";
+	saveSubagentBatches([...loadSubagentBatches(), bestOfBatch(id, sessionId, children)]);
+	const decided = await Promise.allSettled([
+		applyBatchWinner("ws1", sessionId, id, "A", "apply", repo),
+		applyBatchWinner("ws1", sessionId, id, "C", "apply", repo),
+		discardBatch("ws1", sessionId, id, repo),
+	]);
+	expect(decided.map((result) => result.status)).toEqual(["fulfilled", "rejected", "rejected"]);
+	for (const result of decided.slice(1))
+		expect(result).toMatchObject({ reason: { message: "This batch is already decided." } });
+	expect(getSubagentBatch("ws1", sessionId, id)).toMatchObject({ state: "applied", winner: "A" });
+	expect(existsSync(join(repo, "race-a.txt"))).toBe(true);
+	expect(existsSync(join(repo, "race-c.txt"))).toBe(false);
+	expect(sessionTranscriptMessages(sessionId).filter(isSubagentBatchMessage)).toHaveLength(1);
+	removeFromRepo("race-a.txt");
+
+	const parallelId = "p_00000000race";
+	twoParts(parallelId, sessionId, ["race-one/**", "race-two/**"]);
+	for (const [label, path] of [
+		["A", "race-one/x.txt"],
+		["B", "race-two/y.txt"],
+	] as const)
+		await isolatedRun(
+			sessionId,
+			{ [path]: `${label}\n` },
+			{ baseKey: parallelId, batch: { id: parallelId, label } },
+		);
+	const raced = await Promise.allSettled([
+		applyParallel(
+			"ws1",
+			sessionId,
+			parallelId,
+			{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "user" },
+			repo,
+		),
+		discardBatch("ws1", sessionId, parallelId, repo),
+	]);
+	expect(raced.map((result) => result.status)).toEqual(["fulfilled", "rejected"]);
+	expect(raced[0]).toMatchObject({ value: { applied: ["A", "B"] } });
+	expect(raced[1]).toMatchObject({ reason: { message: "This batch is already decided." } });
+	expect(readFileSync(join(repo, "race-two", "y.txt"), "utf8")).toBe("B\n");
+	await integrated(sessionId);
+	removeFromRepo("race-one", "race-two");
+});
+
+test("Discard rest after a stop marks the part it dropped discarded", async () => {
+	idleChat();
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const id = "p_00000000rest";
+	twoParts(id, sessionId, ["rest-a/**", "rest-b/**"]);
+	await isolatedRun(
+		sessionId,
+		{ "rest-a/x.txt": "a\n" },
+		{ baseKey: id, batch: { id, label: "A" } },
+	);
+	await isolatedRun(
+		sessionId,
+		{ "rest-b/y.txt": "b\n", "rest-stray.txt": "s\n" },
+		{ baseKey: id, batch: { id, label: "B" } },
+	);
+	const first = await applyParallel(
+		"ws1",
+		sessionId,
+		id,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "user" },
+		repo,
+	);
+	expect(first).toMatchObject({ applied: ["A"], stopped: { label: "B", reason: "out-of-bounds" } });
+	const rest = await discardBatch("ws1", sessionId, id, repo);
+	expect(rest.state).toBe("applied");
+	expect(
+		rest.members.map((member) => [member.label, member.applied, member.isolated?.state]),
+	).toEqual([
+		["A", true, "applied"],
+		["B", undefined, "discarded"],
+	]);
+	await integrated(sessionId);
+	removeFromRepo("rest-a");
+});
+
+test("a part's ownership is checked against its whole diff: a stray after 500 listed files, a recovered head, a listing that fails", async () => {
+	updateConfig({ subagentIsolatedMax: 32 });
+	idleChat();
+	const { sessionId } = await createSession({ workspaceId: "ws1", cwd: repo });
+	const id = "p_00000000own";
+	twoParts(id, sessionId, ["rec/**", "many/**"]);
+	const recovered = await isolatedRun(
+		sessionId,
+		{ "rec/x.txt": "x\n", "stray.txt": "stray\n" },
+		{ baseKey: id, batch: { id, label: "A" } },
+		"worktree",
+	);
+	const many = Object.fromEntries(
+		Array.from({ length: 500 }, (_, index) => [`many/${index}.txt`, `${index}\n`]),
+	);
+	await isolatedRun(
+		sessionId,
+		{ ...many, "zzz.txt": "stray\n" },
+		{ baseKey: id, batch: { id, label: "B" } },
+	);
+	sweepSubagentBatches(new Set([id]));
+	const batch = getSubagentBatch("ws1", sessionId, id);
+	expect(batch.state).toBe("settled");
+	const [a, b] = batch.members;
+	expect(a?.status).toBe("interrupted");
+	expect(a?.outOfBounds).toBeUndefined();
+	expect(b?.changes).toHaveLength(500);
+	expect(b?.outOfBounds).toEqual(["zzz.txt"]);
+
+	const byAgent = await applyParallel(
+		"ws1",
+		sessionId,
+		id,
+		{ labels: "all", mode: "apply", confirmOutOfBounds: false, by: "agent" },
+		repo,
+	);
+	expect(byAgent).toMatchObject({ applied: [], stopped: { label: "A", reason: "out-of-bounds" } });
+	expect(byAgent.batch.members[0]?.outOfBounds).toEqual(["stray.txt"]);
+	expect(existsSync(join(repo, "stray.txt"))).toBe(false);
+
+	const record = subagentWorktreeOf(recovered);
+	const head = record?.headTree;
+	if (!record || !head) throw new Error("the recovered part has no head");
+	const withHead = (headTree: string) =>
+		saveSubagentWorktrees(
+			loadSubagentWorktrees().map((stored) =>
+				stored.id === record.id ? { ...stored, headTree } : stored,
+			),
+		);
+	withHead("0".repeat(40));
+	const confirmed = { labels: "all", mode: "apply", confirmOutOfBounds: true, by: "user" } as const;
+	await expect(applyParallel("ws1", sessionId, id, confirmed, repo)).rejects.toMatchObject({
+		code: "BATCH_OWNERSHIP_UNCHECKED",
+	});
+	expect(existsSync(join(repo, "rec"))).toBe(false);
+	withHead(head);
+	const applied = await applyParallel("ws1", sessionId, id, confirmed, repo);
+	expect(applied.applied).toEqual(["A", "B"]);
+	expect(readFileSync(join(repo, "zzz.txt"), "utf8")).toBe("stray\n");
+	await integrated(sessionId);
+	removeFromRepo("rec", "many", "stray.txt", "zzz.txt");
 });

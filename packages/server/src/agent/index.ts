@@ -206,7 +206,7 @@ export {
 	type TitleToolHost,
 } from "./titleTool";
 export * from "./toolResponses";
-export { checkParallelBreakdown, startUserSubagent } from "./userSubagent";
+export { checkParallelBreakdown, checkUserSubagent, startUserSubagent } from "./userSubagent";
 export * from "./webUiContext";
 export {
 	START_WORKSPACE_TOOL_NAME,

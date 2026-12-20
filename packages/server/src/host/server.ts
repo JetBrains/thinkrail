@@ -282,7 +282,12 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
-import { batchViews, setSubagentBatchPublisher, sweepSubagentBatches } from "./subagentBatches";
+import {
+	batchViews,
+	bootSubagentBatches,
+	setSubagentBatchPublisher,
+	sweepSubagentBatches,
+} from "./subagentBatches";
 import { subagentIsolation, sweepIsolatedWorktrees } from "./subagentIsolation";
 import {
 	resolveSubagentCeiling,
@@ -994,9 +999,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPeerHost(peerChatHost);
 	setSubagentIsolation(subagentIsolation);
 	setSubagentBatchViews(batchViews);
+	const bootBatches = bootSubagentBatches();
 	void sweepIsolatedWorktrees()
 		.catch((err) => log.warn("sweeping isolated worktrees failed", err))
-		.then(sweepSubagentBatches)
+		.then(() => sweepSubagentBatches(bootBatches))
 		.catch((err) => log.warn("sweeping subagent batches failed", err));
 
 	setAgentReviewEnabledResolver(

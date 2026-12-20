@@ -1,6 +1,11 @@
 import type { BreakdownEdit, DelegateParallelArgs, ParallelBreakdown } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { SubagentStartError, type Subagents, type UserRunRequest } from "pi-subagents";
+import {
+	SubagentStartError,
+	type Subagents,
+	type UserRunAdmission,
+	type UserRunRequest,
+} from "pi-subagents";
 import { withSessionResources } from "./agentSessionManager";
 
 function coded(error: unknown): unknown {
@@ -33,6 +38,21 @@ export function checkParallelBreakdown(
 	return withSessionResources(workspaceId, sessionId, cwd, async (_commands, subagents) => {
 		try {
 			return await subagents.checkBreakdown(args, edits);
+		} catch (error) {
+			throw coded(error);
+		}
+	});
+}
+
+export function checkUserSubagent(
+	workspaceId: string,
+	sessionId: string,
+	request: UserRunAdmission,
+	cwd: string,
+): Promise<void> {
+	return withSessionResources(workspaceId, sessionId, cwd, async (_commands, subagents) => {
+		try {
+			await subagents.checkForUser(request);
 		} catch (error) {
 			throw coded(error);
 		}

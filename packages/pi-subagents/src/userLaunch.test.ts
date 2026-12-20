@@ -430,6 +430,46 @@ test("model_invocable: false hides an agent from Agent and refuses it there, whi
 	expect(JSON.stringify(resumed?.content)).toContain("can only be started by the user");
 });
 
+test("checkForUser answers a user run's admission without starting it: the allowance, the isolation provider, the agent", async () => {
+	const isolation: IsolationProvider = {
+		prepare: async () => {
+			throw new Error("never prepared");
+		},
+	};
+	const owner = createSubagents({ service, ceiling: () => ceiling, isolation });
+	owners.push(owner);
+	const chat = await chatSession(owner.extension);
+	const check = (agent: string, access?: "isolated") =>
+		owner.checkForUser({ agent, ...(access ? { access } : {}) }).then(
+			() => "admitted",
+			(error: unknown) =>
+				error instanceof SubagentStartError ? `${error.code}: ${error.message}` : "other",
+		);
+	expect(await check("helper", "isolated")).toBe("admitted");
+	ceiling = { ...DEFAULT_CEILING, access: "read-only" };
+	expect(await check("helper")).toBe("admitted");
+	expect(await check("helper", "isolated")).toBe(
+		"refused: Refused: access \"isolated\" exceeds this agent's allowance (read-only, set by the user's settings). Do not retry with a higher value; use read-only or do the step yourself.",
+	);
+	expect(await check("nobody")).toBe('refused: Unknown subagent type "nobody".');
+	ceiling = DEFAULT_CEILING;
+	const plain = createSubagents({ service, ceiling: () => ceiling });
+	owners.push(plain);
+	await chatSession(plain.extension);
+	expect(
+		await plain.checkForUser({ agent: "helper", access: "isolated" }).then(
+			() => "admitted",
+			(error: unknown) => (error instanceof Error ? error.message : "other"),
+		),
+	).toContain('access "isolated" is not available in this host');
+	expect(service.childrenOf(chat.sessionId)).toHaveLength(0);
+	const closedOwner = createSubagents({ service });
+	closedOwner.dispose();
+	await expect(closedOwner.checkForUser({ agent: "helper" })).rejects.toMatchObject({
+		code: "not-ready",
+	});
+});
+
 test("unknown, disabled and empty requests are refused before any child exists; a closed owner is not ready", async () => {
 	const { chat, owner } = await ownedChat();
 	const refusal = (agent: string, task = "Go.") =>

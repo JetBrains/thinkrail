@@ -54,6 +54,7 @@ import {
 	type IsolationProvider,
 	type IsolationRequest,
 	isNodeProfile,
+	type NodeProfile,
 	type PeerHost,
 	type PeerNode,
 	type PlanWrite,
@@ -676,12 +677,23 @@ export interface ReviewSubagentRun {
 	finalText?: string;
 }
 
+const READ_ONLY_REVIEWER: NodeProfile = {
+	relation: "worker",
+	access: "read-only",
+	ask: "none",
+	spawn: { depth: 0, agents: [] },
+	backgroundCommands: false,
+	budget: {},
+	depth: 1,
+};
+
 /**
  * Spawn the plan-review subagent as a hidden, ephemeral delegation child (V1: hidden + fresh + explicit
  * session), await its run, and dispose it. The child runs with OUR reviewer role (systemPrompt + tool set)
  * plus the reviewer profile — project context files + child extensions (spec tools) — so it follows
  * repository guidance, and returns its final text; the host parses the structured verdict from it.
- * `cwd` runs it in another worktree (a best-of candidate's) instead of the parent's.
+ * `cwd` runs it in another worktree (a best-of candidate's) instead of the parent's; `readOnly` gives it a
+ * read-only profile, so the read-only bash guard holds its bash.
  * See submodule-server-host-plan-review.
  */
 export async function runReviewSubagent(
@@ -693,13 +705,18 @@ export async function runReviewSubagent(
 		tools: string[];
 		model?: { provider: string; id: string };
 		thinkingLevel?: ThinkingLevel;
+		readOnly?: boolean;
 	},
 	signal?: AbortSignal,
 	cwd?: string,
 ): Promise<ReviewSubagentRun> {
 	const child = await delegationServiceFor(workspaceId).createChild({
 		parent: parentSessionId,
-		info: { createdBy: "tool:request_review", roleName: "plan-reviewer" },
+		info: {
+			createdBy: "tool:request_review",
+			roleName: "plan-reviewer",
+			...(role.readOnly ? { profile: READ_ONLY_REVIEWER } : {}),
+		},
 		visibility: "hidden",
 		...(cwd ? { workspace: { cwd } } : {}),
 		session: {

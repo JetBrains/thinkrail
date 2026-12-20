@@ -37,6 +37,7 @@ import {
 	outOfBounds,
 	type ParallelBreakdown,
 } from "../index";
+import { listBaseFiles } from "./parallel";
 
 const faux = createFauxCore({
 	provider: "parfaux",
@@ -321,6 +322,31 @@ test("overlaps come from base files both parts own, the same glob or a literal t
 		{ labels: ["A", "B"], files: ["src/shared.ts"], count: 1 },
 		{ labels: ["C", "D"], files: ["src/new/**"], count: 1 },
 	]);
+});
+
+test("overlaps see every base path, and a listing that fails refuses instead of reading as an empty base", async () => {
+	const big = tmpDir("pi-par-big-");
+	execFileSync("git", ["init", "-q"], { cwd: big });
+	const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: big, input: "" })
+		.toString()
+		.trim();
+	const index = Array.from({ length: 200_000 }, (_, i) => `100644 ${blob}\ta/${i}.txt`);
+	execFileSync("git", ["update-index", "--index-info"], {
+		cwd: big,
+		input: [...index, `100644 ${blob}\tz/shared.ts`].join("\n"),
+	});
+	const files = await listBaseFiles(big);
+	expect(files).toHaveLength(200_001);
+	const parts = [
+		{ label: "A", owns: ["z/**"] },
+		{ label: "B", owns: ["**/*.ts"] },
+	];
+	expect(findOverlaps(parts, files)).toEqual([
+		{ labels: ["A", "B"], files: ["z/shared.ts"], count: 1 },
+	]);
+	await expect(listBaseFiles(tmpDir("pi-par-not-a-repo-"))).rejects.toThrow(
+		"Refused: could not list the workspace's files",
+	);
 });
 
 test("nothing starts before approval; a rejection starts nothing and tells the model why", async () => {

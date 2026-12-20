@@ -11,7 +11,6 @@ export const PARALLEL_PARTS = { min: 2, max: 4 } as const;
 export const PARALLEL_LABELS = ["A", "B", "C", "D"] as const;
 
 const MAX_OVERLAP_EXAMPLES = 5;
-const MAX_LISTED_FILES = 200_000;
 
 export interface ParallelPartInput {
 	title: string;
@@ -239,14 +238,19 @@ export function outOfBounds(owns: readonly string[], paths: readonly string[]): 
 
 /** The workspace's tracked and untracked, not ignored, files: what a part's snapshot starts from. */
 export function listBaseFiles(cwd: string): Promise<string[]> {
-	return new Promise((resolve) => {
+	return new Promise((resolve, reject) => {
 		execFile(
 			"git",
 			["-C", cwd, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
 			{ maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
-			(error, stdout) => {
-				if (error) return resolve([]);
-				resolve([...new Set(stdout.split("\0").filter(Boolean))].slice(0, MAX_LISTED_FILES));
+			(error, stdout, stderr) => {
+				if (!error) return resolve([...new Set(stdout.split("\0").filter(Boolean))]);
+				const reason = stderr.trim().split("\n")[0] || error.message.split("\n")[0] || "git failed";
+				reject(
+					new Error(
+						`Refused: could not list the workspace's files to check that no two parts own one (${reason}). Do not retry now; use Agent or do the work yourself.`,
+					),
+				);
 			},
 		);
 	});
