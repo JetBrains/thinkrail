@@ -19,6 +19,7 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { Input } from "@thinkrail/ui/input";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { type ReactNode, useState } from "react";
@@ -166,7 +167,7 @@ function ListInput({
 			onChange={(event) => setText({ base: joined, value: event.target.value })}
 			onBlur={commit}
 			onKeyDown={(event) => {
-				if (event.key === "Enter") commit();
+				if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) commit();
 			}}
 		/>
 	);

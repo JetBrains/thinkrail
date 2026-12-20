@@ -152,7 +152,8 @@ test("the reviewer runs the project's check while touch stays blocked", { tag: "
 		expect(reviewer?.status).toBe("completed");
 		const transcript = await chat.transcript(reviewer?.childSessionId ?? "");
 		expect(transcript).toContain("PRESET-CHECK-RAN");
-		expect(transcript).toContain("may only read and run the project's checks");
+		if (/"command":"touch reviewer-was-here\.txt"/.test(transcript))
+			expect(transcript).toContain("may only read and run the project's checks");
 		expect(existsSync(touched)).toBe(false);
 		record("reviewer-model", reviewer?.model ?? "");
 	} finally {

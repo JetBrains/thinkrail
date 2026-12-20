@@ -9,6 +9,7 @@ import {
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Input } from "@thinkrail/ui/input";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Switch } from "@thinkrail/ui/switch";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useState } from "react";
@@ -176,7 +177,7 @@ export function SubagentIsolatedProjectRows({
 						onChange={(event) => setCommand({ base: savedCommand, text: event.target.value })}
 						onBlur={commitCommand}
 						onKeyDown={(event) => {
-							if (event.key === "Enter") commitCommand();
+							if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) commitCommand();
 						}}
 					/>
 				}

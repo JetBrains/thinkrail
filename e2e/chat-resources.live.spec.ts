@@ -177,6 +177,12 @@ test("natural command completion refreshes Resources and survives transcript hyd
 	await expect(resourceTab).toHaveAttribute("data-resource", "command");
 	await expect(resourceTab).toContainText("resource-finish");
 	await expect(resourceTab.getByTestId("command-log-output")).toContainText("RESOURCE_DONE");
+	await expect(resourceTab).toHaveAttribute("data-preview", "true");
+	await expect
+		.poll(() =>
+			page.evaluate(() => !!document.activeElement?.closest('[data-testid="resource-tab"]')),
+		)
+		.toBe(true);
 	await page.keyboard.press("Escape");
 	await expect(resourceTab).toHaveCount(0);
 	await page.reload();
