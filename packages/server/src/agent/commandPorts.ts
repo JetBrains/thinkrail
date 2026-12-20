@@ -1,6 +1,6 @@
 import { connect } from "node:net";
 import type { CommandPort } from "@thinkrail/contracts";
-import type { BackgroundCommands } from "pi-background-commands";
+import { addressPort, type BackgroundCommands } from "pi-background-commands";
 
 export type PortProbe = (port: number) => Promise<boolean>;
 
@@ -99,7 +99,7 @@ export function createCommandPorts({
 			const ports = scope.commands.get(id) ?? new Map<number, Tracked>();
 			scope.commands.set(id, ports);
 			for (const url of addresses) {
-				const port = Number(new URL(url).port);
+				const port = addressPort(url);
 				if (ports.has(port)) continue;
 				const tracked = { url, listening: true };
 				ports.set(port, tracked);

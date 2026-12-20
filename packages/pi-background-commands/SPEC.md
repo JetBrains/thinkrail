@@ -19,7 +19,7 @@ restart/rerun, daemon discovery, or arbitrary-process management.
 - **Owns:** one session-bound command service, its opaque command identities, admission, runtime
   snapshots, bounded output, cancellation and completion-delivery bookkeeping; the
   `background_command` Pi tool and a default vanilla-Pi extension entry.
-- **Public surface:** `BACKGROUND_COMMAND_COMPLETION_MESSAGE`, `BackgroundCommandInput`,
+- **Public surface:** `addressPort`, `BACKGROUND_COMMAND_COMPLETION_MESSAGE`, `BackgroundCommandInput`,
   `BackgroundCommandsExtensionOptions`, `CompletionDelivery`, `createBackgroundCommandsExtension`,
   `createBackgroundCommands`, `default`, `BackgroundCommandCompletion`,
   `BackgroundCommandCompletionBinding`, `BackgroundCommandContext`, `BackgroundCommandFlush`,
@@ -115,11 +115,14 @@ in [[pi-compatibility]]. WSL launchers and PowerShell keep their old transport a
 
 **Local addresses.** While a command runs, the decoded output is also read line by line (ANSI escapes
 stripped, a partial line held up to 4 KiB) for local URLs — `http(s)://` + `localhost`, `127.0.0.1`,
-`0.0.0.0`, `[::]` or `[::1]` + a port. The snapshot's `addresses` lists them in order found, one per port, at
-most four, with `0.0.0.0` / `[::]` written as `localhost` (the printed loopback host is kept: a server bound
+`0.0.0.0`, `[::]` or `[::1]` + a port of 1–65535 that ends at a non-word character (so `:123456` and
+`:5173abc` are no port, never a shorter prefix of one). The snapshot's `addresses` lists them in order found,
+one per port, at most four, with `0.0.0.0` / `[::]` written as `localhost` (the printed loopback host is kept: a server bound
 to one family fails the other); a new one is a change event, and a settled snapshot has none. This is output
 parsing only — no PID, process or network access, which stay out of this package — so an embedder that
-wants to know whether a port still answers probes it itself. The tool's status lines name them
+wants to know whether a port still answers probes it itself, reading the port with the exported
+`addressPort(address)` — the one parser the scanner dedupes by, where an explicit scheme default (`:80`,
+`:443`, which `URL.port` reports empty) is that port, never zero. The tool's status lines name them
 (`…: running, serving http://localhost:5173/`), so the agent can report the address it started.
 
 `list()` returns snapshot copies; `find(id)` returns this service's handle or undefined. `stop()` is
@@ -197,7 +200,8 @@ lifecycle changes, not every byte of output; output is read separately while ins
 ## Verification obligations
 
 Exercise admission and eviction, bounded multibyte output, local-address detection across chunk
-splits and ANSI styling (dedupe, cap, normalization, one change event, none once settled), natural/nonzero/null exits, launch errors,
+splits and ANSI styling (dedupe, cap, normalization, port boundaries and scheme defaults, one change event,
+none once settled), natural/nonzero/null exits, launch errors,
 per-job stop isolation, parent-abort independence, duplicate stop, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read

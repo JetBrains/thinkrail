@@ -211,6 +211,44 @@ test("a user-routed question is the chat's needs-input with the card's args, and
 	});
 });
 
+test("long options keep one distinct card label each, and the picked label answers with the whole option", async () => {
+	const p = await chat();
+	const dir = "packages/server/src/agent/questions/fixtures/long/directory/";
+	const first = `${dir}first-candidate.ts`;
+	const second = `${dir}second-candidate.ts`;
+	let workerRead = "";
+	script({
+		worker: [
+			fauxAssistantMessage(
+				fauxToolCall("ask_user", { question: "Which file?", options: [first, second, first] }),
+			),
+			(context) => {
+				workerRead = lastToolResult(context);
+				return fauxAssistantMessage("WORKER_DONE");
+			},
+		],
+		chat: [fauxAssistantMessage("CHAT_SAW_REPORT")],
+	});
+	await startUserSubagent(p.workspaceId, p.sessionId, { agent: "worker", task: "Pick." }, p.cwd);
+	await waitFor(() => getSessionState(p.sessionId).needsInput?.kind === "subagent-question");
+	const input = getSessionState(p.sessionId).needsInput;
+	if (input?.kind !== "subagent-question") throw new Error("no question");
+	const card = input.args as { questions: { options: { label: string }[] }[] };
+	const labels = card.questions[0]?.options.map((option) => option.label) ?? [];
+	expect(labels).toHaveLength(2);
+	expect(new Set(labels).size).toBe(2);
+	for (const label of labels) expect(label.length).toBeLessThanOrEqual(60);
+	await respondToSubagentQuestion(p.workspaceId, p.sessionId, p.cwd, {
+		questionId: input.questionId,
+		response: {
+			answers: [{ questionIndex: 0, question: "Which file?", kind: "option", answer: labels[1] }],
+			cancelled: false,
+		},
+	});
+	await waitFor(() => workerRead !== "");
+	expect(workerRead).toBe(`The user answered: ${second}`);
+});
+
 test("with the ask-user-question extension off the question asks through the chat's extension prompt", async () => {
 	setDisabledExtensionsResolver(() => new Set(["ask-user-question"]));
 	try {
@@ -257,6 +295,14 @@ test("readUserReply takes a plain answer, a card answer with notes, a multi-sele
 			cancelled: false,
 		}),
 	).toEqual({ answer: "A, B" });
+	const long = ["a", "b"].map((end) => `${"x".repeat(70)}${end}`);
+	const [first, second] = [`${"x".repeat(59)}…`, `${"x".repeat(55)}… (2)`];
+	expect(
+		readUserReply(
+			{ answers: [{ kind: "multi", selected: [second, first], answer: first }], cancelled: false },
+			long,
+		),
+	).toEqual({ answer: `${long[1]}, ${long[0]}, ${first}` });
 	expect(readUserReply({ answers: [], cancelled: true })).toEqual({ decline: true });
 	expect(readUserReply(null)).toEqual({ decline: true });
 	expect(readUserReply({ nope: true })).toBeUndefined();

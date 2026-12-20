@@ -196,8 +196,10 @@ export function peerTurnBudget(
 }
 
 interface IndexedPeer {
+	sessionId: string;
 	spawnerSessionId: string;
 	roleName: string;
+	notify: PeerNotify;
 }
 
 const peerIndex = new Map<string, Map<string, IndexedPeer>>();
@@ -215,7 +217,12 @@ export function notePeer(
 		peers = new Map();
 		peerIndex.set(workspaceId, peers);
 	}
-	peers.set(peerSessionId, { spawnerSessionId: link.spawnerSessionId, roleName: link.roleName });
+	peers.set(peerSessionId, {
+		sessionId: peerSessionId,
+		spawnerSessionId: link.spawnerSessionId,
+		roleName: link.roleName,
+		notify: link.orphaned ? "off" : link.notify,
+	});
 }
 
 export function forgetPeer(workspaceId: string, peerSessionId: string): void {
@@ -238,9 +245,9 @@ export function peersIndexed(workspaceId: string): boolean {
 	return indexedWorkspaces.has(workspaceId);
 }
 
-export function indexedPeersOf(workspaceId: string, spawnerSessionId: string): string[] {
-	return [...(peerIndex.get(workspaceId) ?? [])].flatMap(([peerSessionId, peer]) =>
-		peer.spawnerSessionId === spawnerSessionId ? [peerSessionId] : [],
+export function indexedPeersOf(workspaceId: string, spawnerSessionId: string): IndexedPeer[] {
+	return [...(peerIndex.get(workspaceId)?.values() ?? [])].filter(
+		(peer) => peer.spawnerSessionId === spawnerSessionId,
 	);
 }
 

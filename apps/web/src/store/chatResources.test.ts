@@ -7,6 +7,7 @@ import {
 import {
 	selectChatResourceAuthority,
 	selectChatResourceGroups,
+	selectChatResourceIsolatedRefresh,
 	selectChatResourceOldest,
 	selectChatResourceProjection,
 	selectChatResourcesStaleness,
@@ -252,6 +253,80 @@ test("subagent history pages by delegation run, each with its subtree and comman
 	);
 	expect(finishedIds()).toEqual(["r1-scout", "r0", "r1", "r2", "r3-scout", "r3", "early-scout"]);
 	expect(groups().childCommands.map((item) => item.id)).toEqual(["watch", "r3-watch"]);
+});
+
+test("held older runs take a mutation's isolated result and a re-read page, so a later window never revives stale controls", () => {
+	const run = (
+		childSessionId: string,
+		at: number,
+		isolated?: SessionResources["subagents"][number]["isolated"],
+	): SessionResources["subagents"][number] => ({
+		childSessionId,
+		parentSessionId: scope.sessionId,
+		task: childSessionId,
+		createdAt: new Date(at - 1).toISOString(),
+		finishedAt: at,
+		status: "completed",
+		...(isolated ? { isolated } : {}),
+	});
+	const ready = { state: "ready" as const, files: 2, baseTree: "base", headTree: "head" };
+	const applied = { ...ready, state: "applied" as const, appliedBy: "user" as const };
+	const windowed = (...runs: SessionResources["subagents"]): SessionResources => ({
+		...scope,
+		commands: [],
+		subagents: runs,
+		history: {
+			commands: { done: 0, failed: 0, stopped: 0, interrupted: 0 },
+			subagents: { done: 5, failed: 0, stopped: 0, interrupted: 0 },
+		},
+	});
+	const connection = () => ({ ...scope, connectionGeneration: state().connectionGeneration });
+	const held = (id: string) =>
+		[
+			...(projection()?.snapshot?.subagents ?? []),
+			...(projection()?.older ?? []).flatMap((record) =>
+				record.kind === "subagent" ? [record.summary] : [],
+			),
+		].find((summary) => summary.childSessionId === id);
+	const page = (...runs: SessionResources["subagents"]) =>
+		runs.map((summary) => ({ kind: "subagent" as const, summary }));
+
+	state().invalidateChatResources(scope);
+	state().installChatResources(read(), windowed(run("r1", 100), run("r2", 90)));
+	expect(selectChatResourceIsolatedRefresh(state(), scope, new Set())).toBeUndefined();
+	state().appendChatResourceHistory(
+		connection(),
+		"subagent",
+		"r2",
+		page(run("r3", 80, ready), run("r4", 70), run("r5", 60, ready)),
+	);
+	expect(selectChatResourceIsolatedRefresh(state(), scope, new Set())).toEqual({
+		before: { kind: "subagent", summary: run("r2", 90) },
+		runs: 3,
+	});
+	expect(selectChatResourceIsolatedRefresh(state(), scope, new Set(["r3", "r4"]))).toEqual({
+		before: { kind: "subagent", summary: run("r4", 70) },
+		runs: 1,
+	});
+
+	state().setChatResourceIsolated(connection(), "r3", applied);
+	expect(held("r3")?.isolated).toEqual(applied);
+	state().invalidateChatResources(scope);
+	state().installChatResources(read(), windowed(run("r0", 110), run("r1", 100), run("r2", 90)));
+	expect(held("r3")?.isolated).toEqual(applied);
+
+	state().setChatResourceIsolated(connection(), "r5", undefined);
+	expect(held("r5")).toEqual(run("r5", 60));
+	state().setChatResourceIsolated({ ...scope, connectionGeneration: 1 }, "r3", ready);
+	expect(held("r3")?.isolated).toEqual(applied);
+
+	const reading = read();
+	state().refreshChatResourceHistory(reading, page(run("r3", 80, ready), run("r9", 10)));
+	expect(held("r3")?.isolated).toEqual(ready);
+	expect(held("r9")).toBeUndefined();
+	state().invalidateChatResources(scope);
+	state().refreshChatResourceHistory(reading, page(run("r3", 80)));
+	expect(held("r3")?.isolated).toEqual(ready);
 });
 
 test("atomic invalidation and installation preserve stale snapshots and reject old revisions", () => {

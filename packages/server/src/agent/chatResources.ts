@@ -342,10 +342,9 @@ export function getSessionResources(
 		const subagent = subagentHistory(workspaceId, sessionId);
 		const runs = delegationRuns(command, subagent);
 		const ownFinished = command.finished.filter(isOwnCommand);
-		const held = [
-			...runs.live,
-			...pageRuns(runs.finished, undefined, RESOURCE_HISTORY_PAGE_LIMIT).runs,
-		].flatMap((run) => run.records);
+		const held = [...runs.live, ...runs.finished.slice(0, RESOURCE_HISTORY_PAGE_LIMIT)].flatMap(
+			(run) => run.records,
+		);
 		return {
 			workspaceId,
 			sessionId,

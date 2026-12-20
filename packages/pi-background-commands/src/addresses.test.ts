@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AddressScanner, localAddresses } from "./addresses";
+import { AddressScanner, addressPort, localAddresses } from "./addresses";
 
 const ESC = String.fromCharCode(27);
 
@@ -51,4 +51,27 @@ test("an endless line without a newline is still scanned and stays bounded", () 
 	expect(scanner.feed(`${"x".repeat(5000)} http://localhost:4000 `)).toBe(true);
 	expect(scanner.feed("y".repeat(10_000))).toBe(false);
 	expect(scanner.addresses).toEqual(["http://localhost:4000/"]);
+});
+
+test("an explicit scheme-default port is that port, not zero, so 80 and 443 are kept apart", () => {
+	expect(addressPort("http://localhost:80/")).toBe(80);
+	expect(addressPort("https://localhost:443/")).toBe(443);
+	expect(addressPort("http://localhost:5173/")).toBe(5173);
+	const scanner = new AddressScanner();
+	expect(scanner.feed("http://localhost:80/ https://localhost:443/ http://127.0.0.1:80/x\n")).toBe(
+		true,
+	);
+	expect(scanner.addresses).toEqual(["http://localhost:80/", "https://localhost:443/"]);
+});
+
+test("a port must end at a boundary and lie in 1–65535; a valid prefix of a longer token is no port", () => {
+	expect(
+		localAddresses(
+			"http://localhost:123456/ http://localhost:5173abc http://localhost:0/ http://localhost:65536",
+		),
+	).toEqual([]);
+	expect(localAddresses("http://localhost:65535. then http://localhost:1/")).toEqual([
+		"http://localhost:65535/",
+		"http://localhost:1/",
+	]);
 });

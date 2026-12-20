@@ -1,5 +1,6 @@
 import {
 	type BackgroundCommandOutputResult,
+	RESOURCE_HISTORY_MAX_PAGE_LIMIT,
 	type ResourceHistoryCursor,
 	type ResourceHistoryPage,
 	type ResourceKind,
@@ -16,9 +17,11 @@ import {
 	isActiveBackgroundCommand,
 	isActiveSubagent,
 	isChatResourceConnectionCurrent,
+	isChatResourceReadCurrent,
 	isChatResourceScopeAlive,
 	selectChatResourceAuthority,
 	selectChatResourceGroups,
+	selectChatResourceIsolatedRefresh,
 	selectChatResourceOldest,
 	selectChatResourceProjection,
 	selectChatResourcesLoading,
@@ -39,14 +42,29 @@ import {
 } from "./detailPolling";
 
 type ResourceStore = ReturnType<typeof useAppStore.getState>;
+type ResourceRead = Parameters<ResourceStore["installChatResources"]>[0];
 
 const FOREIGN_SNAPSHOT = "Resource snapshot belongs to another chat.";
+
+function historyPageRecords(page: ResourceHistoryPage): ResourceRecord[] {
+	return page.kind === "command"
+		? page.items.map((summary) => ({ kind: "command", summary }))
+		: [
+				...page.items.map((summary): ResourceRecord => ({ kind: "subagent", summary })),
+				...(page.commands ?? []).map((summary): ResourceRecord => ({ kind: "command", summary })),
+			];
+}
 
 export function startChatResourceSync(
 	scope: ChatResourceScope,
 	deps: {
 		state: () => ResourceStore;
 		read: () => Promise<SessionResources>;
+		readHistory?: (
+			kind: ResourceKind,
+			before: ResourceHistoryCursor,
+			limit: number,
+		) => Promise<ResourceHistoryPage>;
 		subscribe: (invalidate: (scope: ChatResourceScope) => void) => () => void;
 		scheduler?: DetailPollScheduler;
 	},
@@ -64,6 +82,26 @@ export function startChatResourceSync(
 		if (retryTimer !== undefined) scheduler.clear(retryTimer);
 		retryTimer = undefined;
 	};
+	const refreshIsolated = async (read: ResourceRead) => {
+		const readHistory = deps.readHistory;
+		if (!readHistory) return;
+		const refreshed = new Set<string>();
+		for (;;) {
+			if (!current() || !isChatResourceReadCurrent(deps.state(), read)) return;
+			const next = selectChatResourceIsolatedRefresh(deps.state(), scope, refreshed);
+			if (!next) return;
+			const page = await readHistory(
+				"subagent",
+				resourceHistoryCursor(next.before),
+				Math.min(next.runs, RESOURCE_HISTORY_MAX_PAGE_LIMIT),
+			);
+			if (page.kind !== "subagent" || !current()) return;
+			const known = refreshed.size;
+			for (const item of page.items) refreshed.add(item.childSessionId);
+			deps.state().refreshChatResourceHistory(read, historyPageRecords(page));
+			if (refreshed.size === known || !page.hasMore) return;
+		}
+	};
 	const run = async () => {
 		if (inFlight || !current()) return;
 		cancelRetry();
@@ -78,6 +116,7 @@ export function startChatResourceSync(
 				return;
 			}
 			if (current()) deps.state().installChatResources(read, snapshot);
+			await refreshIsolated(read);
 			failures = 0;
 		} catch (error) {
 			if (current()) {
@@ -248,15 +287,7 @@ export function createChatResourceControls(
 			void run(`history:${kind}`, async () => {
 				const page = await readHistory(kind, resourceHistoryCursor(oldest));
 				if (page.kind !== kind) throw new Error("Resource history page belongs to another kind.");
-				const records: ResourceRecord[] =
-					page.kind === "command"
-						? page.items.map((summary) => ({ kind: "command", summary }))
-						: [
-								...page.items.map((summary): ResourceRecord => ({ kind: "subagent", summary })),
-								...(page.commands ?? []).map(
-									(summary): ResourceRecord => ({ kind: "command", summary }),
-								),
-							];
+				const records = historyPageRecords(page);
 				if (current())
 					deps
 						.state()
@@ -313,6 +344,12 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		const reader = acquireChatResourceSync(scope, {
 			state: useAppStore.getState,
 			read: () => transport.request("session.resources", scope),
+			...(supportsResourceHistory(protocol)
+				? {
+						readHistory: (kind: ResourceKind, before: ResourceHistoryCursor, limit: number) =>
+							transport.request("session.resourceHistory", { ...scope, kind, before, limit }),
+					}
+				: {}),
 			subscribe: (invalidate) =>
 				transport.subscribe(WS_CHANNELS.sessionResourcesChanged, (payload) =>
 					invalidate(payload as ChatResourceScope),

@@ -455,3 +455,24 @@ test("after a restart the link is read from the transcript and the constraints c
 	expect(tools).not.toContain("write");
 	expect(DEFAULT_CONFIG.subagentPeers).toBe(true);
 });
+
+test("after a restart the spawner's Peers row keeps the saved role and notify policy before the peer is opened", async () => {
+	const spawner = await spawnerChat();
+	const peer = await startPeer(spawner, { subagent_type: "scout", task: "Survey." }, [
+		fauxAssistantMessage("SCOUT_FIRST"),
+	]);
+	await waitFor(settled(peer, 1));
+	await handleRequest(
+		"session.setPeerNotify",
+		{ workspaceId, sessionId: peer, notify: "off" },
+		CTX,
+	);
+	await settleSessionsForShutdown();
+	disposeAllSessions();
+	await initializeSessionStates([]);
+	await handleRequest("session.list", { workspaceId }, CTX);
+	expect(await resources(spawner)).toEqual([
+		expect.objectContaining({ sessionId: peer, roleName: "scout", notify: "off" }),
+	]);
+	expect(hasSession(peer)).toBe(false);
+});

@@ -357,7 +357,9 @@ with **Open compare**. The compact card (user-run card) shows the state without 
   `isolated` scope and reveals Changes), Apply with the conflict dialog, Undo and Discard. The card is
   presentational: `IsolatedChangesContext` (`summaryOf`, `controlsFor`) is supplied by `ChatView` through
   **`useIsolatedChanges.ts`**, which reads the chat's Resources snapshot (and its paged history), sends
-  `subagent.applyChanges` / `subagent.discardChanges`, keeps each run's pending action and localized error
+  `subagent.applyChanges` / `subagent.discardChanges` and writes a success's answer (the new summary, or none
+  after a discard) into the held summary through `setChatResourceIsolated` — a paged-in run beyond the window
+  otherwise kept its stale Apply — keeps each run's pending action and localized error
   (`ISOLATED_TARGET_CHANGED` worded), and offers nothing on an older host or without a fresh snapshot; the
   resource tab calls the same hook. Without the context (a subagent transcript) the card shows no block.
 - **Best of N** (design B3, v159; presentation in [[submodule-web-chat-batch]]). `useBestOf.ts` (an
@@ -2708,8 +2710,11 @@ resource tab or another view must not depend on `ChatView`: every `useChatResour
 scope shares **one** `startChatResourceSync` (`createChatResourceSyncs`, ref-counted, keyed by scope and
 connection/welcome generation and protocol), started by the first consumer and disposed with the last;
 control pending/error state stays per consumer. *Rejected:* a sync per consumer (double reads and
-subscriptions). An invalidation during a read requires a fresh pass; a failed
-read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
+subscriptions). A window never covers paged-in history, so after installing a snapshot the same pass
+re-reads the held older runs that carry isolated changes — another client may have applied, undone or
+discarded them — page by page from the run before the first one (`selectChatResourceIsolatedRefresh`), and
+hands each page to `refreshChatResourceHistory`; a failed re-read fails the pass like the snapshot read.
+An invalidation during a read requires a fresh pass; a failed read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
 view stays mounted on the same connection, and any success, push, manual Retry or unmount resets it;
 without it one refused read (#974: a full replay namespace) left the last snapshot claiming "Working" until a
 manual Retry. A permanent failure — `RESOURCE_UNAVAILABLE` (attach failed, worktree gone) or a snapshot for

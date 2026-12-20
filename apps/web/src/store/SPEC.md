@@ -31,9 +31,15 @@ its nested subagents and its subagents' commands ride with it, so a run never sp
 kind's chain only while its window still reaches into the old one (else drops it, rather than show a list with
 a silent hole), a new connection generation drops it (a restart may surface interrupted runs inside it), and
 `appendChatResourceHistory` keeps a page only if the chain still ends on the run (or command) the page was
-asked from. `selectChatResourceGroups(snapshot, includeMcp, older)` splits the chat's own commands
-(`commands`, live; `finishedCommands`, newest first) from its subagents' (`childCommands`, any state — they
-are rows of the delegation tree, never of Commands), hands back every held subagent (`subagents`, live at
+asked from. A carried chain is not re-read by the window, so held isolated summaries follow their changes
+two ways: `setChatResourceIsolated` (one atomic action, fenced by connection generation) writes the state an
+Apply, Undo or Discard answered (none after a discard) into the snapshot and `older` alike, and
+`refreshChatResourceHistory` swaps in a re-read page's copies of held older records — fenced by the read's
+revision, never adding or reordering — for runs another client changed; `selectChatResourceIsolatedRefresh`
+names the next such page (the held older runs carrying `isolated` not yet re-read in this pass).
+`selectChatResourceGroups(snapshot, includeMcp, older)` splits the chat's own commands (`commands`, live;
+`finishedCommands`, newest first) from its subagents' (`childCommands`, any state — they are rows of the
+delegation tree, never of Commands), hands back every held subagent (`subagents`, live at
 any depth; `finishedSubagents`, newest first) and what the host holds beyond them (`remaining`, in
 nodes); `activeCount` is every live subagent plus the chat's own live commands, `needsYouCount` the live
 subagents whose open question waits for the user (contracts' `openSubagentQuestion`). `selectChatResourceOldest`

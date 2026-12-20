@@ -37,6 +37,7 @@ import type {
 	SpeechStatus,
 	SubagentAccess,
 	SubagentAdvisorModel,
+	SubagentIsolatedSummary,
 	SubagentTierModel,
 	SystemThemePair,
 	TerminalTabInfo,
@@ -147,7 +148,9 @@ import {
 	type ChatResourceScope,
 	type ChatResourceSnapshots,
 	carryOlderResources,
+	refreshOlderResources,
 	staleChatResources,
+	withIsolatedSummary,
 } from "./chatResources";
 import {
 	EMPTY_MCP_PROJECTION,
@@ -1301,6 +1304,12 @@ interface AppState {
 		kind: ResourceKind,
 		after: string,
 		page: readonly ResourceRecord[],
+	) => void;
+	refreshChatResourceHistory: (read: ChatResourceRead, page: readonly ResourceRecord[]) => void;
+	setChatResourceIsolated: (
+		read: ChatResourceScope & { connectionGeneration: number },
+		childSessionId: string,
+		isolated: SubagentIsolatedSummary | undefined,
 	) => void;
 	clearChatResources: (scope: ChatResourceScope) => void;
 	mcpByWorkspace: Record<string, McpWorkspaceProjection>;
@@ -3281,6 +3290,40 @@ export const useAppStore = create<AppState>((set, get) => ({
 					[read.workspaceId]: {
 						...state.resourceSnapshots[read.workspaceId],
 						[read.sessionId]: { ...projection, older },
+					},
+				},
+			};
+		}),
+	refreshChatResourceHistory: (read, page) =>
+		set((state) => {
+			const projection = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			const older = projection?.older;
+			if (!older || !isChatResourceReadCurrent(state, read)) return {};
+			return {
+				resourceSnapshots: {
+					...state.resourceSnapshots,
+					[read.workspaceId]: {
+						...state.resourceSnapshots[read.workspaceId],
+						[read.sessionId]: { ...projection, older: refreshOlderResources(older, page) },
+					},
+				},
+			};
+		}),
+	setChatResourceIsolated: (read, childSessionId, isolated) =>
+		set((state) => {
+			const projection = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			if (
+				!projection ||
+				projection.connectionGeneration !== read.connectionGeneration ||
+				!isChatResourceConnectionCurrent(state, read)
+			)
+				return {};
+			return {
+				resourceSnapshots: {
+					...state.resourceSnapshots,
+					[read.workspaceId]: {
+						...state.resourceSnapshots[read.workspaceId],
+						[read.sessionId]: withIsolatedSummary(projection, childSessionId, isolated),
 					},
 				},
 			};

@@ -61,30 +61,52 @@ export function useIsolatedChanges(workspaceId: string, sessionId: string): Isol
 		[],
 	);
 
+	const settle = useCallback(
+		(
+			connectionGeneration: number,
+			childSessionId: string,
+			isolated: SubagentIsolatedSummary | undefined,
+		) =>
+			useAppStore
+				.getState()
+				.setChatResourceIsolated(
+					{ workspaceId, sessionId, connectionGeneration },
+					childSessionId,
+					isolated,
+				),
+		[workspaceId, sessionId],
+	);
+
 	const apply = useCallback(
-		(childSessionId: string, mode: IsolatedApplyMode) =>
-			track<SubagentIsolatedSummary>(childSessionId, mode, () =>
+		async (childSessionId: string, mode: IsolatedApplyMode) => {
+			const generation = useAppStore.getState().connectionGeneration;
+			const summary = await track<SubagentIsolatedSummary>(childSessionId, mode, () =>
 				getTransport().request("subagent.applyChanges", {
 					workspaceId,
 					parentSessionId: sessionId,
 					childSessionId,
 					mode,
 				}),
-			),
-		[track, workspaceId, sessionId],
+			);
+			if (summary) settle(generation, childSessionId, summary);
+			return summary;
+		},
+		[track, settle, workspaceId, sessionId],
 	);
 
 	const discard = useCallback(
 		async (childSessionId: string) => {
-			await track(childSessionId, "discard", () =>
+			const generation = useAppStore.getState().connectionGeneration;
+			const done = await track(childSessionId, "discard", () =>
 				getTransport().request("subagent.discardChanges", {
 					workspaceId,
 					parentSessionId: sessionId,
 					childSessionId,
 				}),
 			);
+			if (done) settle(generation, childSessionId, undefined);
 		},
-		[track, workspaceId, sessionId],
+		[track, settle, workspaceId, sessionId],
 	);
 
 	const review = useCallback(

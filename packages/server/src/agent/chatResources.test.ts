@@ -1071,6 +1071,26 @@ test("a history page holds at least one run and otherwise stops before a hundred
 	expect(split.hasMore).toBe(true);
 });
 
+test("the snapshot holds the newest twenty finished runs whole; the hundred-node cap is the older pages' alone", async () => {
+	const p = await parent();
+	for (let i = 0; i < 21; i++) {
+		archivedSubagent(p, `big-${i}`, 10_000 + i * 10);
+		for (let n = 0; n < 5; n++)
+			archivedSubagent(p, `big-${i}-${n}`, 10_000 + i * 10 - n - 1, `big-${i}`);
+	}
+	const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+	const roots = resources.subagents.filter((summary) => summary.spawnedBy === undefined);
+	expect(roots.map((summary) => summary.childSessionId)).toEqual(
+		Array.from({ length: 20 }, (_, n) => `big-${20 - n}`),
+	);
+	expect(resources.subagents).toHaveLength(120);
+	const older = await subagentPage(p, { before: { at: 10_010, id: "big-1" } });
+	expect(older.items.map((item) => item.childSessionId)).toEqual([
+		"big-0",
+		...Array.from({ length: 5 }, (_, n) => `big-0-${n}`),
+	]);
+});
+
 test("stop-all acknowledges after signalling every sibling without awaiting settlement", async () => {
 	const p = await parent();
 	const service = delegationServiceFor(p.workspaceId);

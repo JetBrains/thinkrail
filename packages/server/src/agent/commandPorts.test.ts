@@ -86,6 +86,30 @@ test("a printed address is probed at once and on every sweep, publishing only wh
 	}
 });
 
+test("scheme-default ports are probed as 80 and 443, never as port zero", async () => {
+	const probed: number[] = [];
+	const ports = createCommandPorts({
+		probe: async (port) => {
+			probed.push(port);
+			return true;
+		},
+		intervalMs: 1000,
+	});
+	const { commands, report } = fakeCommands();
+	const tracked = ports.track("w", "s", commands, () => {});
+	try {
+		report("dev", { addresses: ["http://localhost:80/", "https://localhost:443/"] });
+		expect(ports.portsFor("w", "s", "dev")).toEqual([
+			{ port: 80, url: "http://localhost:80/", listening: true },
+			{ port: 443, url: "https://localhost:443/", listening: true },
+		]);
+		await settle();
+		expect(probed).toEqual([80, 443]);
+	} finally {
+		tracked.finish();
+	}
+});
+
 test("finishing a session forgets its ports, stops listening and never publishes again", async () => {
 	let publish = 0;
 	const ports = createCommandPorts({ probe: async () => false, intervalMs: 10 });

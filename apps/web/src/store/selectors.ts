@@ -104,6 +104,7 @@ import {
 	finishedUnits,
 	heldResources,
 	historyKind,
+	isolatedHistoryRefresh,
 } from "./chatResources";
 
 export function selectLoginBusy(state: {
@@ -511,6 +512,14 @@ export function selectChatResourceOldest(
 	kind: ResourceKind,
 ): ResourceRecord | undefined {
 	return finishedUnits(selectChatResourceProjection(state, scope), kind).at(-1)?.root;
+}
+
+export function selectChatResourceIsolatedRefresh(
+	state: ChatResourceState,
+	scope: ChatResourceScope,
+	refreshed: ReadonlySet<string>,
+): { before: ResourceRecord; runs: number } | undefined {
+	return isolatedHistoryRefresh(selectChatResourceProjection(state, scope), refreshed);
 }
 
 export function supportsResourceHistory(protocolVersion: number | null): boolean {

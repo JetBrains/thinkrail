@@ -1662,9 +1662,9 @@ without importing that package. Subagents retain their Pi child session ids and 
   subagents and their commands into **top-level runs** under the outermost held ancestor (a record whose
   parent is not held roots its own run; the chat's own commands belong to none) — the one grouping host and
   UI share. The window and the pages are subtree-closed by run: the snapshot holds every run with a live
-  node whole plus the newest twenty finished runs whole (by the run root's history cursor) and the chat's
-  own commands as before; `session.resourceHistory` with `kind: "subagent"` pages finished runs before a
-  cursor taken from the oldest held run's root, whole, with the runs' commands in the page's
+  node whole plus the newest twenty finished runs whole (by the run root's history cursor, with no node cap)
+  and the chat's own commands as before; `session.resourceHistory` with `kind: "subagent"` pages finished
+  runs before a cursor taken from the oldest held run's root, whole, with the runs' commands in the page's
   `commands`; `limit` and `hasMore` count runs, and a page holds at least one run and otherwise stops before
   100 nodes. The tallies count every finished subagent at any depth and only the chat's own commands, so
   `history.commands` and a `command` page cover the chat's own commands alone. Folded into v150 (unshipped:

@@ -7,6 +7,8 @@ import {
 	resourceRecordId,
 	resourceRuns,
 	type SessionResources,
+	type SubagentIsolatedSummary,
+	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import type { ConnectionStatus } from "../transport";
 
@@ -146,4 +148,64 @@ export function appendOlderResources(
 		...(projection.older ?? []),
 		...page.filter((record) => historyKind(record) === kind && !known.has(recordKey(record))),
 	];
+}
+
+export function withIsolatedSummary(
+	projection: ChatResourceProjection,
+	childSessionId: string,
+	isolated: SubagentIsolatedSummary | undefined,
+): ChatResourceProjection {
+	const patch = (summary: SubagentResourceSummary): SubagentResourceSummary => {
+		if (summary.childSessionId !== childSessionId) return summary;
+		const { isolated: _previous, ...rest } = summary;
+		return isolated ? { ...rest, isolated } : rest;
+	};
+	return {
+		...projection,
+		snapshot: projection.snapshot && {
+			...projection.snapshot,
+			subagents: projection.snapshot.subagents.map(patch),
+		},
+		...(projection.older
+			? {
+					older: projection.older.map(
+						(record): ResourceRecord =>
+							record.kind === "subagent"
+								? { kind: "subagent", summary: patch(record.summary) }
+								: record,
+					),
+				}
+			: {}),
+	};
+}
+
+export function refreshOlderResources(
+	older: readonly ResourceRecord[],
+	page: readonly ResourceRecord[],
+): readonly ResourceRecord[] {
+	const fresh = new Map(page.map((record) => [recordKey(record), record]));
+	return older.map((record) => fresh.get(recordKey(record)) ?? record);
+}
+
+function carriesIsolated(unit: HistoryUnit): boolean {
+	return unit.records.some(
+		(record) => record.kind === "subagent" && record.summary.isolated !== undefined,
+	);
+}
+
+export function isolatedHistoryRefresh(
+	projection: Pick<ChatResourceProjection, "snapshot" | "older"> | undefined,
+	refreshed: ReadonlySet<string>,
+): { before: ResourceRecord; runs: number } | undefined {
+	const older = new Set((projection?.older ?? []).map(recordKey));
+	const chain = finishedUnits(projection, "subagent");
+	const stale = (unit: HistoryUnit) =>
+		older.has(recordKey(unit.root)) &&
+		!refreshed.has(resourceRecordId(unit.root)) &&
+		carriesIsolated(unit);
+	const first = chain.findIndex(stale);
+	const anchor = chain[first - 1];
+	return first > 0 && anchor
+		? { before: anchor.root, runs: chain.findLastIndex(stale) - first + 1 }
+		: undefined;
 }

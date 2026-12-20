@@ -6,7 +6,7 @@ const ANSI = new RegExp(
 	"g",
 );
 const LOCAL_URL =
-	/\b(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{1,5})(\/[^\s"'`<>()[\]{}]*)?/gi;
+	/\b(https?):\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):(\d{1,5})(?!\w)(\/[^\s"'`<>()[\]{}]*)?/gi;
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 
 export function localAddresses(text: string): string[] {
@@ -24,7 +24,8 @@ export function localAddresses(text: string): string[] {
 }
 
 export function addressPort(address: string): number {
-	return Number(new URL(address).port);
+	const url = new URL(address);
+	return Number(url.port) || (url.protocol === "https:" ? 443 : 80);
 }
 
 export class AddressScanner {

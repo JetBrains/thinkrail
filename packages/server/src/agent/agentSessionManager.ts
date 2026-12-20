@@ -4546,6 +4546,7 @@ async function attachedPeer(workspaceId: string, cwd: string, sessionId: string)
 function appendPeerLink(entry: Entry, next: PeerLinkRecord): void {
 	entry.session.sessionManager.appendCustomEntry(PEER_LINK_ENTRY, next);
 	entry.peer = next;
+	notePeer(entry.workspaceId, entry.session.sessionId, next);
 	publishEntryState(entry);
 }
 
@@ -4577,7 +4578,7 @@ async function orphanPeersOf(
 	const peers = indexedPeersOf(workspaceId, spawnerSessionId);
 	if (peers.length === 0) return;
 	const infos = await listSessionInfosStrict(cwd).catch(() => []);
-	for (const peerSessionId of peers) {
+	for (const { sessionId: peerSessionId } of peers) {
 		const live = sessions.get(peerSessionId);
 		if (live?.peer) {
 			if (!live.peer.orphaned)
@@ -4591,7 +4592,9 @@ async function orphanPeersOf(
 			const manager = SessionManager.open(path);
 			const link = readPeerLink(manager.getEntries());
 			if (!link || link.orphaned) return;
-			manager.appendCustomEntry(PEER_LINK_ENTRY, { ...link, notify: "off", orphaned: true });
+			const orphaned = { ...link, notify: "off" as const, orphaned: true as const };
+			manager.appendCustomEntry(PEER_LINK_ENTRY, orphaned);
+			notePeer(workspaceId, peerSessionId, orphaned);
 			diskSessionCache.forget(path);
 		});
 	}
@@ -4611,21 +4614,23 @@ export async function peerSummaries(
 	}
 	const titles = new Map<string, string>();
 	const rows: PeerResourceSummary[] = [];
-	for (const peerSessionId of indexedPeersOf(workspaceId, spawnerSessionId)) {
+	for (const { sessionId: peerSessionId, roleName, notify } of indexedPeersOf(
+		workspaceId,
+		spawnerSessionId,
+	)) {
 		if (isSessionDeleted(peerSessionId, workspaceId)) continue;
 		const entry = sessions.get(peerSessionId);
-		const link = entry?.peer;
-		if (entry && !link) continue;
+		if (entry && !entry.peer) continue;
 		if (!entry && titles.size === 0)
 			for (const info of await SessionManager.list(cwd).catch(() => []))
 				titles.set(info.id, displayedSessionTitle(info.name));
 		const report = lastPeerReport(peerSessionId);
 		rows.push({
 			sessionId: peerSessionId,
-			roleName: link?.roleName ?? "peer",
+			roleName,
 			title: entry ? entryTitle(entry) : (titles.get(peerSessionId) ?? ""),
 			state: peerStateOf(entry ? stateFromEntry(entry) : undefined),
-			notify: link?.orphaned ? "off" : (link?.notify ?? "auto"),
+			notify,
 			...(report ? { lastReport: report } : {}),
 		});
 	}

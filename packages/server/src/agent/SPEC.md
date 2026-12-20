@@ -2031,7 +2031,8 @@ archive write never turns finished work into Interrupted. The window is **subtre
 user-approved design): `resourceRuns` groups every subagent and every subagent's command under its
 top-level run, and the snapshot carries every run with a live node whole (so a live node's finished
 descendants and ancestors come with it), the newest twenty finished runs whole — ordered by the run
-root's finish — and the chat's own commands as before (every live one plus the newest twenty finished).
+root's finish, however many nodes they hold — and the chat's own commands as before (every live one plus
+the newest twenty finished).
 The tallies count every finished subagent at any depth and only the chat's own commands, since a
 subagent's command is a row of its run, not of Commands. `session.resourceHistory` pages the same units:
 `command` the chat's own finished commands, `subagent` finished runs before the cursor (the root's), whole,
@@ -2049,8 +2050,9 @@ publish scoped invalidations through a host-injected publisher; no per-token/out
 printed; the summary never carries them raw (nor does the archive) — it carries `ports` from a host-wide
 tracker that each chat's command service — and each subagent's, keyed by the subagent's id and publishing
 the chat's invalidation — feeds through its change subscription and that ends with the service's disposal,
-like the archive. Each new port is probed at once and every 5 s while its command runs
-(a TCP connect to 127.0.0.1, then ::1, 400 ms, closed immediately; the interval timer exists only while some
+like the archive. A port is read with the owner's `addressPort` (the parser its scanner dedupes by, so
+`:80` / `:443` are those ports, not zero). Each new port is probed at once and every 5 s while its command
+runs (a TCP connect to 127.0.0.1, then ::1, 400 ms, closed immediately; the interval timer exists only while some
 command has a port and never holds the process); a changed answer publishes the chat's invalidation through
 the same gate as command changes. Settled commands drop out. *Rejected:* parsing output on read (the host
 gets no byte events, so it would poll every live tail), probing inside the portable package, and socket or
@@ -2189,15 +2191,17 @@ session's `uiContext` — the extension prompt in the chat (`ExtUiPrompt`), a `d
 change republishes the root chat's resources and state. `pendingSubagentQuestion(workspace, root)` is the
 oldest channel question of that chat as the `needsInput` arm `subagent-question` (`subq:<id>`, `toolName`
 `ask_user_question`, `args` built by `subagentQuestionArgs`: the question, the asker's role as header, the
-context as the question preview, the options as labels), fed to `deriveSessionState` as the optional
-`subagentQuestion` input; it ranks below a pending dialog and the chat's own waiting tool call, and
+context as the question preview, the options as labels — one per distinct option, clipped to 60 characters
+and kept distinct with a ` (2)`-style suffix where clipping would merge two), fed to `deriveSessionState`
+as the optional `subagentQuestion` input; it ranks below a pending dialog and the chat's own waiting tool call, and
 `recordSettlement` and disk state never read it, so a child's question never hides the chat's completion
 record. A summary carries `questions` (`questionSummaries`, bounded text); the archive maps a cut-off run's
 open or cancelled questions to `interrupted`. `respondToSubagentQuestion(workspace, session, cwd, { questionId,
 response, override? })` serves `subagent.respond` behind `withSessionResources`: the question must belong to
 that chat (else `RESOURCE_UNAVAILABLE`); `readUserReply` reads a plain answer, `null` (decline) or the card's
-questionnaire result (one answer with its notes, or a skip as a decline), and `SubagentQuestionError` maps to
-`QUESTION_CLOSED`. The chat's subagent tools now include `answer_subagent` (`applySubagentTools`).
+questionnaire result (one answer with its notes, or a skip as a decline; a picked label resolves through the
+same label map to the whole option the child offered, never the clipped text), and `SubagentQuestionError`
+maps to `QUESTION_CLOSED`. The chat's subagent tools now include `answer_subagent` (`applySubagentTools`).
 
 **Review loops** (design B2). `ownerOptions` hands every owner — the chat's and each nested child's — a
 `findingsContract` that asks the host's `setSubagentOutcomeHook` for the workspace's contract at each spawn,
@@ -2284,9 +2288,11 @@ and its link.
   republishes; an orphaned link refuses with `PEER_ORPHANED`. Deleting a chat orphans its indexed peers —
   live ones get an orphaned link at once, disk ones through a serialized `SessionManager.open` append — so
   they keep their cap and report to no one. The workspace's peers are indexed from links seen at prepare and
-  in listings; `peerSummaries` scans the workspace once per host life before it reads them, and the spawner's
-  `SessionResources.peers` lists them oldest first with the last report the host recorded
-  (`recordPeerReport`).
+  in listings, and every link the host appends (a policy change, an orphaning) updates the index, which keeps
+  each peer's role and effective policy (`off` once orphaned); `peerSummaries` scans the workspace once per host
+  life before it reads them, and the spawner's `SessionResources.peers` lists them oldest first with the last
+  report the host recorded (`recordPeerReport`), each row's role and policy read from the index — so a restarted
+  host shows the saved ones before the peer is opened, not `peer` / `auto`.
 
 **Batch views** (v159). The host's `setSubagentBatchViews((workspaceId, rootSessionId) → Map<child id,
 { batch, blind }>)` is read at every Resources snapshot and history page: a batch member's summary gains

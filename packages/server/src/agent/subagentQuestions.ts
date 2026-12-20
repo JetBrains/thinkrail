@@ -25,8 +25,21 @@ function clip(text: string, limit: number): string {
 	return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 }
 
+function optionLabels(options: readonly string[] | undefined): ReadonlyMap<string, string> {
+	const labels = new Map<string, string>();
+	for (const option of new Set(options)) {
+		let label = clip(option, LABEL_LIMIT);
+		for (let copy = 2; labels.has(label); copy++) {
+			const suffix = ` (${copy})`;
+			label = `${clip(option, LABEL_LIMIT - suffix.length)}${suffix}`;
+		}
+		labels.set(label, option);
+	}
+	return labels;
+}
+
 export function subagentQuestionArgs(question: SubagentQuestion): Record<string, unknown> {
-	const labels = [...new Set((question.options ?? []).map((option) => clip(option, LABEL_LIMIT)))];
+	const labels = [...optionLabels(question.options).keys()];
 	return {
 		questions: [
 			{
@@ -103,12 +116,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function cardAnswer(answer: unknown): string | undefined {
+function cardAnswer(answer: unknown, labels: ReadonlyMap<string, string>): string | undefined {
 	if (!isRecord(answer)) return undefined;
+	const option = (label: string) => labels.get(label) ?? label;
 	const selected = Array.isArray(answer.selected)
-		? answer.selected.filter((label): label is string => typeof label === "string")
+		? answer.selected.filter((label): label is string => typeof label === "string").map(option)
 		: [];
-	const own = typeof answer.answer === "string" ? answer.answer : "";
+	const typed = typeof answer.answer === "string" ? answer.answer : "";
+	const own = answer.kind === "option" ? option(typed) : typed;
 	const notes = typeof answer.notes === "string" && answer.notes ? ` (${answer.notes})` : "";
 	if (answer.kind === "discuss")
 		return `The user wants to discuss this question first${notes}. Do not guess; ask again more plainly.`;
@@ -116,13 +131,19 @@ function cardAnswer(answer: unknown): string | undefined {
 	return text ? `${text}${notes}` : undefined;
 }
 
-export function readUserReply(response: unknown): UserReply | undefined {
+export function readUserReply(
+	response: unknown,
+	options?: readonly string[],
+): UserReply | undefined {
 	if (response === null) return { decline: true };
 	if (typeof response === "string")
 		return response.trim() ? { answer: response.trim() } : undefined;
 	if (!isRecord(response) || !Array.isArray(response.answers)) return undefined;
 	if (response.cancelled === true) return { decline: true };
-	const answer = response.answers.map(cardAnswer).find((text) => text !== undefined);
+	const labels = optionLabels(options);
+	const answer = response.answers
+		.map((item) => cardAnswer(item, labels))
+		.find((text) => text !== undefined);
 	return answer === undefined ? { decline: true } : { answer };
 }
 
@@ -138,7 +159,7 @@ export function respondToSubagentQuestion(
 		const question = book?.get(request.questionId);
 		if (!book || !question || question.rootSessionId !== sessionId)
 			throw new CodedError("RESOURCE_UNAVAILABLE", "Question unavailable");
-		const reply = readUserReply(request.response);
+		const reply = readUserReply(request.response, question.options);
 		if (!reply) throw new Error("Invalid answer");
 		try {
 			book.respond(request.questionId, reply, request.override ? { override: true } : {});

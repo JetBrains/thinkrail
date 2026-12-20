@@ -222,6 +222,86 @@ test("dirty invalidations survive a rejected in-flight read and failed refreshes
 	f.sync.dispose();
 });
 
+test("each refreshed snapshot re-reads held older runs carrying isolated changes, so another client's apply reaches them", async () => {
+	const run = (
+		childSessionId: string,
+		at: number,
+		isolated?: SessionResources["subagents"][number]["isolated"],
+	): SessionResources["subagents"][number] => ({
+		childSessionId,
+		parentSessionId: scope.sessionId,
+		task: childSessionId,
+		createdAt: new Date(at - 1).toISOString(),
+		finishedAt: at,
+		status: "completed",
+		...(isolated ? { isolated } : {}),
+	});
+	const ready = { state: "ready" as const, files: 1, baseTree: "base", headTree: "head" };
+	const applied = { ...ready, state: "applied" as const, appliedBy: "user" as const };
+	const windowed: SessionResources = {
+		...scope,
+		commands: [],
+		subagents: [run("r1", 100), run("r2", 90)],
+		history: {
+			commands: { done: 0, failed: 0, stopped: 0, interrupted: 0 },
+			subagents: { done: 4, failed: 0, stopped: 0, interrupted: 0 },
+		},
+	};
+	const reads: ReturnType<typeof deferred<SessionResources>>[] = [];
+	const pages: {
+		before: { at: number; id: string };
+		limit: number;
+		page: ReturnType<typeof deferred<ResourceHistoryPage>>;
+	}[] = [];
+	let invalidate: (changed: ChatResourceScope) => void = () => {};
+	const sync = startChatResourceSync(scope, {
+		state,
+		scheduler: manualScheduler().scheduler,
+		read: () => {
+			const read = deferred<SessionResources>();
+			reads.push(read);
+			return read.promise;
+		},
+		readHistory: (kind, before, limit) => {
+			expect(kind).toBe("subagent");
+			const page = deferred<ResourceHistoryPage>();
+			pages.push({ before, limit, page });
+			return page.promise;
+		},
+		subscribe: (listener) => {
+			invalidate = listener;
+			return () => {};
+		},
+	});
+	reads[0]?.resolve(windowed);
+	await flush();
+	expect(pages).toHaveLength(0);
+	state().appendChatResourceHistory(
+		{ ...scope, connectionGeneration: state().connectionGeneration },
+		"subagent",
+		"r2",
+		[run("r3", 80, ready), run("r4", 70)].map((summary) => ({ kind: "subagent", summary })),
+	);
+
+	invalidate(scope);
+	reads[1]?.resolve(windowed);
+	await flush();
+	expect(pages.map(({ before, limit }) => ({ before, limit }))).toEqual([
+		{ before: { at: 90, id: "r2" }, limit: 1 },
+	]);
+	pages[0]?.page.resolve({
+		kind: "subagent",
+		items: [run("r3", 80, applied)],
+		commands: [],
+		hasMore: true,
+	});
+	await flush();
+	expect(projection()?.older?.[0]?.summary).toEqual(run("r3", 80, applied));
+	expect(pages).toHaveLength(1);
+	expect(projection()?.fresh).toBe(true);
+	sync.dispose();
+});
+
 test("a failed read keeps its error visible and retries on capped backoff until a read succeeds", async () => {
 	const f = syncFixture();
 	f.reads[0]?.resolve(snapshot);
