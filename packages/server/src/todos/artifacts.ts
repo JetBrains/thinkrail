@@ -21,6 +21,7 @@ import {
 	rememberWindow,
 	type Seal,
 	type Windows,
+	type WorkWindow,
 	writeWindows,
 } from "./baselines";
 import { finishReviewWindow, observeReviewStatuses } from "./reviews";
@@ -95,6 +96,12 @@ export function pausedReviewPaths(workspaceId: string, items: Todo[]) {
 	};
 }
 
+function openWindow(base: Baseline, previous?: WorkWindow): WorkWindow {
+	const seal = previous?.seal;
+	const paused = previous?.paused?.filter((path) => base.paths.includes(path));
+	return { base, ...(seal && { seal }), ...(paused?.length && { paused }) };
+}
+
 function captureNewWorkWindow(
 	workspaceId: string,
 	root: string,
@@ -125,8 +132,7 @@ function captureNewWorkWindow(
 			head: gitHeadSha(workspaceId),
 			...(shared && { shared }),
 		};
-		const { seal, paused } = windows[active.id] ?? {};
-		windows[active.id] = { base, ...(seal && { seal }), ...(paused && { paused }) };
+		windows[active.id] = openWindow(base, windows[active.id]);
 		writeWindows(root, sessionId, windows);
 	} catch (err) {
 		if (older.length) markSessionWindowsSharedOnRecovery(root, sessionId);
@@ -328,12 +334,15 @@ export async function reconcileChangeArtifacts(
 		delete window.seal;
 		if (!window.base && !window.wire && !window.paused) delete windows[todo.id];
 		if (!flushWindows()) return false;
-		if (todo.status !== "done" || window.base || window.paused) return true;
-		if (!seal.interrupted || observeReviewStatuses(root, sessionId, [todo]).length)
-			onCompletion?.(todo.id);
-		if (seal.interrupted && !seal.paths.length) return true;
+		const done = todo.status === "done" && !window.base && !window.paused;
+		if (done) {
+			const liveTarget = seal.paths.length ? todo.id : undefined;
+			if (!seal.interrupted || observeReviewStatuses(root, sessionId, [todo], liveTarget).length)
+				onCompletion?.(todo.id);
+			if (seal.interrupted && !seal.paths.length) return true;
+		} else if (!seal.firstLive) return true;
 		try {
-			finishReviewWindow(root, sessionId, todo, seal);
+			finishReviewWindow(root, sessionId, todo, done ? seal : { ...seal, interrupted: true });
 		} catch (err) {
 			log.warn(`todo review maintenance skipped (${sessionId}/${todo.id})`, err);
 		}
@@ -355,10 +364,8 @@ export async function reconcileChangeArtifacts(
 				const paths = await currentChanged();
 				if (!unchanged()) return;
 				const shared = markOtherSessionWindowsShared(root, sessionId);
-				windows[id] = {
-					...window,
-					base: { windowId: randomUUID(), paths, head: getHead(), ...(shared && { shared }) },
-				};
+				const base = { windowId: randomUUID(), paths, head: getHead(), ...(shared && { shared }) };
+				windows[id] = openWindow(base, window);
 				if (!flushWindows()) return;
 			}
 			continue;

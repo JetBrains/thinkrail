@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type TodoArtifact, TodoStore } from "pi-todos/core";
+import { type TodoArtifact, type TodoStatus, TodoStore } from "pi-todos/core";
 import { gitCommitPaths, gitHeadSha } from "../git";
 import {
 	enqueueTodoMutation,
@@ -555,16 +555,62 @@ test("clearAllPendingReviews clears every session's stale in-flight mark under a
 	expect(clearAllPendingReviews(repo)).toEqual([]);
 });
 
-test.each(["current", "legacy", "legacy dropped"])(
+function toolStatus(store: TodoStore, id: string, status: TodoStatus) {
+	store.update(id, { status });
+	return maybeAttachChangeArtifacts("w1", SESSION);
+}
+
+test("resuming clean forgets reverted candidates but keeps owned artifacts", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const owned = { kind: "change" as const, path: "README.md" };
+	const { id } = store.add({ title: "first", artifacts: [owned] });
+	const other = store.add({ title: "second" });
+	const file = join(repo, "shared.ts");
+	await toolStatus(store, id, "in_progress");
+	writeFileSync(file, "temporary");
+	await toolStatus(store, id, "pending");
+	rmSync(file);
+	await toolStatus(store, id, "in_progress");
+	await toolStatus(store, id, "pending");
+	await toolStatus(store, other.id, "in_progress");
+	writeFileSync(file, "other step");
+	await toolStatus(store, id, "done");
+	expect(store.get(id)?.artifacts).toEqual([owned]);
+});
+
+test("a paused delta gets one check after a failed verification-only follow-up", async () => {
+	const store = new TodoStore(repo, SESSION);
+	const { id } = committedItem(store, "step", "impl.ts");
+	const ref = { workspaceId: "w1", sessionId: SESSION, id };
+	const fix = { reviewId: "review", findingIds: ["rc_1"] };
+	recordAgentChangesRequested({ ...ref, autoCycles: 1, fix });
+	await toolStatus(store, id, "in_progress");
+	await toolStatus(store, id, "done");
+	expect(startTodoReview(ref, () => true, true).followUp).toBe(true);
+	cancelTodoReview(ref);
+	await toolStatus(store, id, "in_progress");
+	writeFileSync(join(repo, "fix.ts"), "fix");
+	await toolStatus(store, id, "pending");
+	const completed = await toolStatus(store, id, "done");
+	expect(completed).toEqual([id]);
+	expect(listStoredReviewStates("w1", SESSION, completed)).toMatchObject([{ needsFollowUp: true }]);
+	expect(readReviewMeta(repo, SESSION).droppedWatermarks?.[id]?.fix).toBeUndefined();
+	await toolStatus(store, id, "pending");
+	expect(await toolStatus(store, id, "done")).toEqual([]);
+});
+
+test.each(["current", "legacy", "legacy dropped", "legacy interrupted"])(
 	"a first live fallback qualifies a %s commit-only round without resetting the cap",
 	async (kind) => {
 		const store = new TodoStore(repo, SESSION);
 		const { id, sha } = committedItem(store, "step", "impl.ts");
 		const ref = { workspaceId: "w1", sessionId: SESSION, id };
 		recordAgentChangesRequested({ ...ref, autoCycles: 1 });
+		const fix = { reviewId: "review", findingIds: ["rc_1"] };
 		if (kind !== "current") {
 			putReviewRecord(repo, SESSION, id, {
 				state: "changes_requested",
+				...(kind === "legacy interrupted" && { fix }),
 				reviewedShas: [sha],
 				at: new Date().toISOString(),
 			});
@@ -574,7 +620,15 @@ test.each(["current", "legacy", "legacy dropped"])(
 		store.update(id, { status: "in_progress" });
 		await reconcileChangeArtifacts(store, repo, SESSION, async () => []);
 		store.update(id, { status: "done" });
+		const failed =
+			kind === "legacy interrupted" && spyOn(store, "update").mockReturnValueOnce(undefined);
 		await reconcileChangeArtifacts(store, repo, SESSION, async () => ["fix.ts"]);
+		if (failed) {
+			failed.mockRestore();
+			expect(await toolStatus(store, id, "pending")).toEqual([]);
+			expect(readReviewMeta(repo, SESSION).droppedWatermarks?.[id]?.fix).toEqual(fix);
+			expect(await toolStatus(store, id, "done")).toEqual([id]);
+		}
 		expect(readReviewRecords(repo, SESSION)[id]).toBeUndefined();
 		expect(todoReviewAutoCycles(ref)).toBe(1);
 		expect(listStoredReviewStates("w1", SESSION)).toMatchObject([{ id, needsFollowUp: true }]);

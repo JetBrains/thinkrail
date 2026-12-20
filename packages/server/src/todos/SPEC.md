@@ -44,8 +44,9 @@ the edit with the old statuses intact, so retry still sees the interruption. If 
 then fails, restore the discarded windows, retaining the restoration in memory until it can be
 written. At a tool or wire pause (including demotion), keep a reviewable step's newly dirty
 paths as provisional candidates before dropping its exclusive baseline, independent of review-sidecar
-availability. Exclude prior dirt, app state and shared windows. At direct or resumed `done`, attach
-only candidates still dirty. Reverting one does not change review identity; this filter never prunes
+availability. Exclude prior dirt, app state and shared windows. A fresh baseline on resume retires
+candidates now clean so a later edit cannot revive them. At `done`, attach only candidates still
+dirty. Reverting one does not change review identity; this filter never prunes
 previously owned live artifacts. Candidates confer neither commit/adoption rights nor verification. A successful
 wire start marks older windows shared within and across sessions. Persist wire-only ownership in the
 window sidecar so later sibling windows also start shared. It ends on completion, pause, demotion
@@ -365,9 +366,11 @@ into replacement demand. Exhausting the host's immediate replacement budget leav
 `awaitingDone` tracks replacements observed open, delivered fixes with unconsumed finding ids
 (including on dropped watermarks), and targeted fix-completion checks overtaken by a pause. Only a
 replacement grants review outright; revalidate fixes against the current round at done. A spent
-cycle alone cannot arm another windowless check. Consume this edge once at done, not the demand
-itself. Classify against the baseline **before** consuming the edge. An exhausted baseline read
-still observes reopens but leaves done edges for the next successful observation. Even `pending` →
+cycle alone cannot arm another windowless check. A fresh provisional delta at direct `done` triggers
+one eligibility check even after a follow-up consumed the fix evidence, without verifying the fix.
+Consume `awaitingDone` once at done, not the demand itself. Classify against the baseline **before**
+consuming the edge. An exhausted baseline read still observes reopens but leaves done edges for
+the next successful observation. Even `pending` →
 `done` without a baseline then signals the host. A real Git window reports through its closure
 instead, clearing any outstanding edge if reads recovered in the queued pass. The edge alone never stamps `fix.completedAt` or
 attributes work. If observing a reopen fails to read or persist the sidecar, retain the transition
