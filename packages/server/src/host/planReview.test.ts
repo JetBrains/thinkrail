@@ -1087,6 +1087,24 @@ test("a re-review approve does NOT settle the step while an earlier finding is s
 	);
 	// The spinner is cleared either way — an unsettled approve is not an in-flight review.
 	expect(itemReviewActive(sessionId, id)).toBe(false);
+
+	// Worker resolutions can land while the approval holds the lock and drains reconciliation.
+	const queued = Promise.withResolvers<void>();
+	const held = withReviewLock(WS, () => queued.promise);
+	const lock = observeLockQueue(withReviewLock, queued.resolve);
+	startPlanReview(WS, sessionId, id, verdictRunner(approve));
+	await queued.promise;
+	const drain = spyOn(todos, "settleChangeArtifacts").mockImplementationOnce(async () => {
+		reviews.resolveCommentFromAgent(sessionId, sent?.id ?? "");
+	});
+	try {
+		await held;
+		await settle(sessionId, id);
+	} finally {
+		drain.mockRestore();
+		lock.mockRestore();
+	}
+	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
 });
 
 test("integration: a real reviewer child requests changes, the fix resolves, and re-review approves", async () => {
@@ -2008,18 +2026,117 @@ test.each(["tool", "wire", "reverted"])(
 	},
 );
 
+async function gitStep() {
+	sh(worktree, "init", "-b", "main");
+	sh(worktree, "config", "user.email", "t@thinkrail.test");
+	sh(worktree, "config", "user.name", "test");
+	sh(worktree, "config", "commit.gpgsign", "false");
+	const first = git.gitCommitPaths(WS, "step", ["a.ts"]);
+	if (!first) throw new Error("commit failed");
+	const sessionId = await workerSession();
+	const store = new TodoStore(worktree, sessionId);
+	const { id } = store.add({ title: "step", artifacts: [{ kind: "commit", sha: first.sha }] });
+	return { store, first, id, sessionId };
+}
+
+test.each([
+	"tool",
+	"wire",
+	"tool demotion",
+	"wire demotion",
+	"tool reverted",
+	"wire reverted",
+	"tool read failure",
+	"wire read failure",
+])("a committed fix interrupted by %s tracks only its live delta through review", async (kind) => {
+	const { store, first, id, sessionId } = await gitStep();
+	const ref = { workspaceId: WS, sessionId, id };
+	store.update(id, { status: "done" });
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges), true);
+	await settle(sessionId, id);
+	const finding = todoReviewRecord(ref)?.fix?.findingIds[0];
+	if (!finding) throw new Error("missing delivered finding");
+	const tool = async (status: "in_progress" | "done" | "pending", target = id) => {
+		store.update(target, { status });
+		return todos.maybeAttachChangeArtifacts(WS, sessionId);
+	};
+	writeFileSync(join(worktree, "before.ts"), "foreign");
+	await tool("in_progress");
+	writeFileSync(join(worktree, "a.ts"), "fix");
+	const resume = kind.endsWith("demotion");
+	const target = resume ? store.add({ title: "other" }).id : id;
+	const status = resume ? "in_progress" : "pending";
+	const wire = kind.startsWith("wire");
+	const spy = kind.endsWith("read failure") ? failSidecarReads(2) : undefined;
+	try {
+		if (wire) await todos.updateTodo({ ...ref, id: target, status });
+		else await tool(status, target);
+	} finally {
+		spy?.mockRestore();
+	}
+	expect(store.get(id)?.artifacts).toEqual([{ kind: "commit", sha: first.sha }]);
+	const reverted = kind.endsWith("reverted");
+	if (reverted) writeFileSync(join(worktree, "a.ts"), "const a = 1;\nconst b = 2;\n");
+	writeFileSync(join(worktree, "later.ts"), "unrelated");
+	if (resume) await tool("in_progress");
+	reviews.resolveCommentFromAgent(sessionId, finding);
+	let completed: string[] = [];
+	if (wire)
+		await todos.updateTodo({ ...ref, status: "done" }, (ids) => {
+			completed = ids;
+		});
+	else completed = await tool("done");
+	expect(completed).toEqual([id]);
+	expect(git.gitHeadSha(WS)).toBe(first.sha);
+	expect(store.get(id)?.artifacts).toEqual([
+		{ kind: "commit", sha: first.sha },
+		...(reverted ? [] : [{ kind: "change" as const, path: "a.ts" }]),
+	]);
+	if (!resume) expect(todoReviewRecord(ref)?.fix?.completedAt).toBeUndefined();
+	expect(todos.alreadyAutoReReviewed(ref)).toBe(reverted);
+	const prompts: string[] = [];
+	await maybeAutoReReview(
+		WS,
+		sessionId,
+		async (...args) => {
+			prompts.push(args[2]);
+			if (prompts.length === 1) writeFileSync(join(worktree, "a.ts"), "newer fix");
+			return verdictRunner(approve)(...args);
+		},
+		completed,
+	);
+	await settle(sessionId, id);
+	expect(prompts).toHaveLength(reverted ? 0 : 2);
+	for (const prompt of prompts) expect(prompt).toContain("uncommitted paths: a.ts");
+	expect(todoReviewRecord(ref)?.state).toBe(reverted ? "changes_requested" : "reviewed");
+	if (reverted) expect(todoReviewAutoCycles(ref)).toBe(1);
+});
+
+test("pause capture survives a review read outage and filters only provisional paths", async () => {
+	const { store, id, sessionId } = await gitStep();
+	const ref = { workspaceId: WS, sessionId, id };
+	const owned = { kind: "change" as const, path: "a.ts" };
+	store.update(id, { status: "done", artifacts: [owned] });
+	todos.approveTodoReview({ ...ref, autoReReviewed: true }, "agent");
+	store.update(id, { status: "in_progress" });
+	await todos.maybeAttachChangeArtifacts(WS, sessionId);
+	writeFileSync(join(worktree, "a.ts"), "temporary");
+	writeFileSync(join(worktree, "new.ts"), "new work");
+	store.update(id, { status: "pending" });
+	const spy = failSidecarReads(2);
+	await todos.maybeAttachChangeArtifacts(WS, sessionId).finally(() => spy.mockRestore());
+	writeFileSync(join(worktree, "a.ts"), "const a = 1;\nconst b = 2;\n");
+	store.update(id, { status: "done" });
+	expect(await todos.maybeAttachChangeArtifacts(WS, sessionId)).toEqual([]);
+	expect(store.get(id)?.artifacts).toEqual([owned, { kind: "change", path: "new.ts" }]);
+	expect(todos.alreadyAutoReReviewed(ref)).toBe(false);
+	expect((await todos.listTodos(ref)).todos[0]?.review?.state).toBe("unreviewed");
+});
+
 test.each(["committed", "dirty"])(
 	"wire done retries a transient baseline read and reviews the reconciled %s delta",
 	async (kind) => {
-		sh(worktree, "init", "-b", "main");
-		sh(worktree, "config", "user.email", "t@thinkrail.test");
-		sh(worktree, "config", "user.name", "test");
-		sh(worktree, "config", "commit.gpgsign", "false");
-		const first = git.gitCommitPaths(WS, "step", ["a.ts"]);
-		if (!first) throw new Error("commit failed");
-		const sessionId = await workerSession();
-		const store = new TodoStore(worktree, sessionId);
-		const { id } = store.add({ title: "step", artifacts: [{ kind: "commit", sha: first.sha }] });
+		const { store, first, id, sessionId } = await gitStep();
 		const ref = { workspaceId: WS, sessionId, id };
 		store.update(id, { status: "done" });
 		todos.startTodoReview({ ...ref, autoReReviewed: true });
@@ -2418,26 +2535,68 @@ test.each(["failed", "blocked"])(
 	},
 );
 
-test.each(["approval", "outstanding round"])(
-	"identical dirty bytes retain the %s even through a rewrite",
-	async (kind) => {
-		const { ref, edit, done } = await liveStep();
-		const { sessionId, id } = ref;
-		if (kind === "approval") todos.approveTodoReview({ ...ref, autoReReviewed: true }, "agent");
-		const before = todoReviewRecord(ref);
-		await edit("const a = 1;\nconst b = 2;\n");
+test.each([
+	"approval",
+	"outstanding round",
+	"closure I/O",
+	"eligibility I/O",
+	"settlement I/O",
+	"receipt I/O",
+	"legacy",
+])("identical dirty bytes retain the watermark even through a rewrite (%s)", async (kind) => {
+	const { ref, edit, done } = await liveStep();
+	const { sessionId, id } = ref;
+	if (kind === "approval") todos.approveTodoReview({ ...ref, autoReReviewed: true }, "agent");
+	if (kind === "legacy") {
+		const path = new TodoStore(worktree, sessionId).file.replace(/\.json$/, ".reviews.json");
+		const file = JSON.parse(fs.readFileSync(path, "utf8"));
+		delete file.items[id].liveFingerprint;
+		writeFileSync(path, JSON.stringify(file));
+	}
+	const before = todoReviewRecord(ref);
+	await edit("const a = 1;\nconst b = 2;\n");
+	let failures = 0;
+	const stat = fs.lstatSync;
+	const probe = (...args: Parameters<typeof stat>) => {
+		if (String(args[0]).endsWith("a.ts") && failures > 0) {
+			failures--;
+			throw new Error("cannot read live file");
+		}
+		return stat(...args);
+	};
+	const spy = spyOn(fs, "lstatSync").mockImplementation(probe as typeof stat);
+	let runs = 0;
+	const runner = verdictRunner(requestChanges, () => runs++);
+	try {
+		if (kind === "closure I/O") failures = 2;
 		await done();
-		let runs = 0;
-		const runner = verdictRunner(requestChanges, () => runs++);
+		if (kind === "eligibility I/O") failures = 2;
+		if (kind === "settlement I/O") {
+			todos.startTodoReview(ref);
+			failures = 2;
+			expect(() => todos.pendingReviewCurrent(ref)).toThrow("Cannot snapshot");
+			todos.cancelTodoReview(ref);
+		}
 		await maybeAutoReReview(WS, sessionId, runner, [id]);
 		await settle(sessionId, id);
+		if (kind === "receipt I/O") {
+			installRequestReviewSeam(runner);
+			failures = 2;
+			await expect(requestAsWorker(sessionId, id)).rejects.toThrow("Cannot snapshot");
+		}
+	} finally {
+		spy.mockRestore();
+	}
+	expect(failures).toBe(0);
+	if (kind !== "legacy") {
 		installRequestReviewSeam(runner);
 		expect((await requestAsWorker(sessionId, id)).details).toEqual({ reviewStatus: "completed" });
-		expect(runs).toBe(0);
-		expect(todoReviewRecord(ref)).toEqual(before);
-		expect(todoReviewAutoCycles(ref)).toBe(kind === "approval" ? undefined : 1);
-	},
-);
+	} else expect(todos.alreadyAutoReReviewed(ref)).toBe(false);
+	expect(runs).toBe(0);
+	expect(todoReviewRecord(ref)).toEqual(before);
+	expect(todoReviewAutoCycles(ref)).toBe(kind === "approval" ? undefined : 1);
+	expect(todos.readReviewMeta(worktree, sessionId).replacements).toEqual([]);
+});
 
 test("an edit before a pause invalidates a live approval independently of the resumed baseline", async () => {
 	const { ref, edit, done } = await liveStep(false);
@@ -2664,15 +2823,7 @@ test("a transient sidecar read failure after verified completion still starts au
 test.each(["committed", "verification-only"])(
 	"a %s fix reaches automatic review after a transient review-sidecar rename failure",
 	async (kind) => {
-		sh(worktree, "init", "-b", "main");
-		sh(worktree, "config", "user.email", "t@thinkrail.test");
-		sh(worktree, "config", "user.name", "test");
-		sh(worktree, "config", "commit.gpgsign", "false");
-		const first = git.gitCommitPaths(WS, "step", ["a.ts"]);
-		if (!first) throw new Error("commit failed");
-		const sessionId = await workerSession();
-		const store = new TodoStore(worktree, sessionId);
-		const { id } = store.add({ title: "step", artifacts: [{ kind: "commit", sha: first.sha }] });
+		const { store, first, id, sessionId } = await gitStep();
 		store.update(id, { status: "done" });
 		installRequestReviewSeam(verdictRunner(requestChanges));
 		const initial = await requestAsWorker(sessionId, id);

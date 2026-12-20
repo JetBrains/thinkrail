@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
 import type { Todo } from "pi-todos/core";
 import { logger } from "../log";
-import { liveFingerprint } from "./liveFingerprint";
+import type { Seal } from "./baselines";
+import { liveFingerprint, liveIdentity, NO_LIVE_PATHS } from "./liveFingerprint";
 import { readSidecar } from "./sidecar";
 
 const log = logger("todos");
@@ -398,14 +399,15 @@ export function restoreReviewRecord(
 	return true;
 }
 
-export function removeItemReview(root: string, sessionId: string, id: string): void {
+export function prepareItemReviewRemoval(root: string, sessionId: string, id: string) {
 	const file = readFile(root, sessionId);
+	if (file.pending?.[id]) return;
 	delete file.items[id];
 	delete file.autoCycles?.[id];
 	delete file.autoCycleRequests?.[id];
 	delete file.droppedWatermarks?.[id];
 	clearReplacement(file, id);
-	writeFile(root, sessionId, file);
+	return () => writeFile(root, sessionId, file);
 }
 
 function discardVerdict(file: ReviewsFile, id: string, record: TodoReviewRecord): void {
@@ -421,29 +423,34 @@ function discardVerdict(file: ReviewsFile, id: string, record: TodoReviewRecord)
 	delete file.items[id];
 }
 
-export function finishReviewWindow(root: string, sessionId: string, item: Todo): void {
+export function finishReviewWindow(root: string, sessionId: string, item: Todo, seal: Seal): void {
 	const file = readFile(root, sessionId);
 	const { id } = item;
 	const record = file.items[id];
 	const pending = file.pending?.[id];
-	const fix = (record ?? file.droppedWatermarks?.[id])?.fix;
+	const watermark = record ?? file.droppedWatermarks?.[id];
+	const fix = watermark?.fix;
 	// The synchronous classification read may have failed before this queued closure.
-	let changed = file.awaitingDone?.includes(id) ?? false;
+	let changed = !seal.interrupted && !!file.awaitingDone?.includes(id);
 	if (changed) {
 		clearAwaitingDone(file, id);
 		rememberTransition(reviewsPath(root, sessionId), id, "done");
 	}
+	if (seal.firstLive && watermark && watermark.liveFingerprint === undefined) {
+		watermark.liveFingerprint = NO_LIVE_PATHS;
+		changed = true;
+	}
 	if (!changed && !record && !pending && !fix) return;
 	const fingerprint = liveFingerprint(root, item);
-	if (fix && (file.autoCycles?.[id] ?? 0) > 0) {
+	if (!seal.interrupted && fix && (file.autoCycles?.[id] ?? 0) > 0) {
 		fix.completedAt = Date.now();
 		changed = true;
 	}
-	if (record && record.liveFingerprint !== fingerprint) {
+	if (record && liveIdentity(record.liveFingerprint, fingerprint) === "changed") {
 		discardVerdict(file, id, record);
 		changed = true;
 	}
-	if (pending && pending.liveFingerprint !== fingerprint) {
+	if (pending && liveIdentity(pending.liveFingerprint, fingerprint) === "changed") {
 		replacePending(file, id);
 		changed = true;
 	}
@@ -459,7 +466,9 @@ function replacePending(file: ReviewsFile, id: string): void {
 }
 
 export function expiresOnReopen(pending: PendingReview): boolean {
-	return pending.liveFingerprint !== undefined || pending.automatic === true;
+	return (
+		liveIdentity(pending.liveFingerprint, NO_LIVE_PATHS) === "changed" || pending.automatic === true
+	);
 }
 
 function applyTransition(file: ReviewsFile, id: string, transition: Transition): boolean {

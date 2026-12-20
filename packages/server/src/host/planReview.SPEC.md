@@ -112,7 +112,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `itemOpenFindings` is empty; otherwise it clears the mark, leaves the record, and reports
   `approve-blocked` so the worker is told to resolve what it fixed. Round 2 of a fix cycle is a separate
   run from round 1, so nothing structural stops an approve from landing over an unresolved `sent`
-  finding — only this check does.
+  finding — only this check does. Under the review lock, drain artifact reconciliation **before**
+  reading blockers (worker resolutions do not take this lock), then revalidate pending immediately
+  before recording the decision.
 - **The tool path awaits artifact reconciliation before it snapshots the change set.** `request_review`
   fires immediately after `todo_update`, while `maybeAttachChangeArtifacts` may still be committing the
   step's work. `handleRequestReview` awaits `settleChangeArtifacts` (the same barrier `listTodos` uses)
@@ -179,14 +181,17 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
 - **The host owns follow-up after automatic fixes.** Only a done, reconciled revision triggers
   `maybeAutoReReview`. The tool-end hook considers only ids whose work windows just closed as
-  done or whose deferred check just transitioned to done without a window. `todo.update` discards
-  paused or demoted windows. Only a review target closes its existing window on wire `done`;
+  done or whose deferred check just transitioned to done without a window. `todo.update` ends
+  paused or demoted windows, retaining provisional live paths for reviewable steps. Only those
+  still dirty at completion can add a delta. Only a review target closes its existing Git window on wire `done`;
   ensure the chat is attached before scheduling after the mutation. Never review old artifacts
   while the window remains unclosed. Re-check an outstanding delta even when the final window only
   verified a fix (the worker may have reopened it before delivery released the claim). A summary
   or unrelated edit never retries an unchanged failed review. Eligibility and claim are synchronous
   after the artifact barrier: awaiting Git decoration between them could start a second review on
-  an obsolete snapshot. A fix that arrives
+  an obsolete snapshot. Revalidate eligibility on the successful automatic start snapshot before
+  consuming demand: an unreadable earlier probe or a reverted edit cannot dispatch a duplicate.
+  A fix that arrives
   while delivery still owns the claim schedules one item-specific eligibility check after release,
   not a retry for a tool waiting on reconciliation. If paused by then, retain only that check for
   the next done edge, even without a window. Also retain the check if a delivered fix pauses before
@@ -218,7 +223,8 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   immediately, without joining, releasing the claim, or delivering a second fix. If the tool wins
   the claim it returns the sole verdict normally. After either a tool-won or detached automatic
   verdict, even a sequential duplicate on that done revision returns `reviewStatus: completed`,
-  never a replay of the verdict or fix. The original instructions still apply. Failed and
+  never a replay of the verdict or fix. If the receipt snapshot remains unreadable after retry,
+  fail the call rather than starting another review. The original instructions still apply. Failed and
   blocked reviews do not stamp completion. For initial tool verdicts only, deduplicate on the same pi
   assistant entry, plan session, step and revision; later intentional requests and buttons remain explicit.
   Record `review_decided` only after persisting either verdict under the lock, not for discarded results.

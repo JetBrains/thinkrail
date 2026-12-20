@@ -326,11 +326,7 @@ test("a path-list fallback redo resets the review record (no sha to watermark ag
 	store.update(todo.id, { status: "done" });
 	// No commit fn → path-list fallback.
 	await reconcileChangeArtifacts(store, repo, SESSION, async () => ["a.ts"]);
-	putReviewRecord(repo, SESSION, todo.id, {
-		state: "reviewed",
-		reviewedShas: [],
-		at: "2026-01-01T00:00:00Z",
-	});
+	approveTodoReview({ workspaceId: "w1", sessionId: SESSION, id: todo.id });
 	// Re-open and re-work, landing in the fallback again — the stale decision is dropped.
 	store.update(todo.id, { status: "in_progress" });
 	await reconcileChangeArtifacts(store, repo, SESSION, async () => []);
@@ -347,7 +343,15 @@ test("removeTodo drops a pending/in_progress item plus its baseline + review rec
 	setAutoCycles(repo, SESSION, active.id, 1);
 
 	await removeTodo({ workspaceId: "w1", sessionId: SESSION, id: pending.id });
-	await removeTodo({ workspaceId: "w1", sessionId: SESSION, id: active.id });
+	const reads = spyOn(fs, "readFileSync");
+	try {
+		await removeTodo({ workspaceId: "w1", sessionId: SESSION, id: active.id });
+		expect(
+			reads.mock.calls.filter(([path]) => String(path).endsWith(".reviews.json")),
+		).toHaveLength(1);
+	} finally {
+		reads.mockRestore();
+	}
 
 	const plan = new TodoStore(repo, SESSION).read();
 	expect(plan.todos.find((t) => t.id === pending.id)).toBeUndefined();
@@ -551,34 +555,35 @@ test("clearAllPendingReviews clears every session's stale in-flight mark under a
 	expect(clearAllPendingReviews(repo)).toEqual([]);
 });
 
-test("the path-list fallback drops the review verdict but preserves the spent auto-cycle count", async () => {
-	const store = new TodoStore(repo, SESSION);
-	const { id } = committedItem(store, "step", "impl.ts");
-
-	// A request_changes verdict already delivered one automatic fix round.
-	recordAgentChangesRequested({ workspaceId: "w1", sessionId: SESSION, id, autoCycles: 1 });
-
-	// The worker's redo can't be committed (e.g. a shared window or pre-existing dirty paths), so
-	// reconcile falls back to a `change` path-list artifact instead of a new commit.
-	store.update(id, { status: "in_progress" });
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => []);
-	store.update(id, { status: "done" });
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => ["fix.ts"]);
-
-	// The sha-based verdict is honestly reset (no sha to watermark a path-list delta against)...
-	expect(readReviewRecords(repo, SESSION)[id]).toBeUndefined();
-	// ...but the auto-cycle bookkeeping must survive: a later manual review must not read this as a
-	// fresh item and regrant the fix round it already spent.
-	expect(todoReviewAutoCycles({ workspaceId: "w1", sessionId: SESSION, id })).toBe(1);
-
-	// The retained watermark proves a delta even though the visible verdict is gone.
-	expect(listStoredReviewStates("w1", SESSION)).toMatchObject([{ id, needsFollowUp: true }]);
-	const review = (await listTodos({ workspaceId: "w1", sessionId: SESSION })).todos.find(
-		(t) => t.id === id,
-	)?.review;
-	expect(review?.state).toBe("unreviewed");
-	expect(review?.reviewing).toBeUndefined();
-});
+test.each(["current", "legacy", "legacy dropped"])(
+	"a first live fallback qualifies a %s commit-only round without resetting the cap",
+	async (kind) => {
+		const store = new TodoStore(repo, SESSION);
+		const { id, sha } = committedItem(store, "step", "impl.ts");
+		const ref = { workspaceId: "w1", sessionId: SESSION, id };
+		recordAgentChangesRequested({ ...ref, autoCycles: 1 });
+		if (kind !== "current") {
+			putReviewRecord(repo, SESSION, id, {
+				state: "changes_requested",
+				reviewedShas: [sha],
+				at: new Date().toISOString(),
+			});
+			if (kind === "legacy dropped") dropReviewRecord(repo, SESSION, id);
+		}
+		expect(listStoredReviewStates("w1", SESSION)).toMatchObject([{ id, needsFollowUp: false }]);
+		store.update(id, { status: "in_progress" });
+		await reconcileChangeArtifacts(store, repo, SESSION, async () => []);
+		store.update(id, { status: "done" });
+		await reconcileChangeArtifacts(store, repo, SESSION, async () => ["fix.ts"]);
+		expect(readReviewRecords(repo, SESSION)[id]).toBeUndefined();
+		expect(todoReviewAutoCycles(ref)).toBe(1);
+		expect(listStoredReviewStates("w1", SESSION)).toMatchObject([{ id, needsFollowUp: true }]);
+		const review = (await listTodos(ref)).todos.find((t) => t.id === id)?.review;
+		expect(review?.state).toBe("unreviewed");
+		expect(review?.reviewing).toBeUndefined();
+		expect(startTodoReview(ref, undefined, true).followUp).toBe(true);
+	},
+);
 
 test.each(["restore", "remove", "edit", "extend"])(
 	"%s an owned path invalidates review without losing the other live path",
@@ -593,13 +598,13 @@ test.each(["restore", "remove", "edit", "extend"])(
 			throw new Error("baseline dirt must never be committed");
 		};
 		const redo = async (edit: () => void, now: string[], expected = artifacts) => {
-			putReviewRecord(repo, SESSION, id, {
-				state: "changes_requested",
-				reviewedShas: [],
+			recordAgentChangesRequested({
+				workspaceId: "w1",
+				sessionId: SESSION,
+				id,
+				autoCycles: 1,
 				autoReReviewed: true,
-				at: new Date().toISOString(),
 			});
-			setAutoCycles(repo, SESSION, id, 1);
 			store.update(id, { status: "in_progress" });
 			await reconcileChangeArtifacts(store, repo, SESSION, async () => paths, commit);
 			edit();
@@ -672,7 +677,7 @@ test("an oversized live path is never read into a review or mistaken for a missi
 	const path = join(repo, "large");
 	writeFileSync(path, "");
 	fs.truncateSync(path, 64 * 1024 * 1024);
-	expect(alreadyAutoReReviewed(ref)).toBe(false);
+	expect(() => alreadyAutoReReviewed(ref)).toThrow("Cannot snapshot");
 	expect(() => startTodoReview(ref)).toThrow("Cannot snapshot");
 });
 

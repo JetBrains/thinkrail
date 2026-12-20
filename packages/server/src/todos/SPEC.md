@@ -30,6 +30,8 @@ plan's audit trail. The host also layers an active-review guard (`isItemUnderAct
 mid-review cancellation can't strand review bookkeeping. The agent's own `todo_remove` tool goes
 through `TodoStore.remove` directly and does not run through this gate. A UI removal also drops the
 item's entire window (including any pending seal), review record and auto-review cycle count.
+Prepare review cleanup from the same snapshot that checks pending. Write it after plan removal
+without a second read, so an unreadable sidecar fails preflight while the item is still retryable.
 Discard the window before removing the plan item, with the same rollback as a wire demotion. A
 failed discard must leave the item retryable, never a missing item with a stranded owner.
 `updateTodo` unwraps the store's
@@ -40,7 +42,11 @@ inside the mutation queue. Discard interrupted tool windows in `TodoStore.update
 `beforeWrite` hook **before** persisting a wire pause or automatic demotion. A failed discard rejects
 the edit with the old statuses intact, so retry still sees the interruption. If plan persistence
 then fails, restore the discarded windows, retaining the restoration in memory until it can be
-written. A later direct `done` must not attribute another step's edits to a paused step. A successful
+written. At a tool or wire pause (including demotion), keep a reviewable step's newly dirty
+paths as provisional candidates before dropping its exclusive baseline, independent of review-sidecar
+availability. Exclude prior dirt, app state and shared windows. At direct or resumed `done`, attach
+only candidates still dirty. Reverting one does not change review identity; this filter never prunes
+previously owned live artifacts. Candidates confer neither commit/adoption rights nor verification. A successful
 wire start marks older windows shared within and across sessions. Persist wire-only ownership in the
 window sidecar so later sibling windows also start shared. It ends on completion, pause, demotion
 or removal. A tool start for that same active step replaces wire-only ownership with a Git baseline
@@ -331,9 +337,14 @@ certify a deletion.
 A stat stamp is only a bounded digest cache key. Bound synchronous reads to 512 paths and 32 MiB
 per step; unreadable, unsafe or oversized sets cannot be certified. Start refuses them with
 `RESOURCE_UNAVAILABLE` (`review-snapshot`), not an approval or a reusable unknown identity.
-Commit-only records need no fingerprint; a legacy live record with
-no provable identity reads unreviewed. Check identity at dispatch, settlement and acceptance, and
-before decoration, follow-up eligibility, prompt generation or receipt reuse, independently of Git
+New snapshots distinguish an empty live set from a missing legacy fingerprint. Legacy commit-only
+records still match a commit-only step. A seal attaching the first live paths proves the preceding
+live set was empty: preserve that evidence even on a dropped legacy watermark. Unknown identity
+(unreadable now or a legacy live record without a fingerprint) cannot certify a receipt, prove a
+change or discard the watermark. An exhausted receipt read rejects the request, not a cache miss. Require
+independent evidence for automatic review and a readable snapshot before starting or accepting it.
+Retry I/O once. Check identity at dispatch, settlement and acceptance, and before decoration,
+follow-up eligibility, prompt generation or receipt reuse, independently of Git
 attribution. Identical rewrites preserve approval. External edits can supersede pending reviews too.
 
 **Superseded snapshots.** Reopening invalidates a pending live snapshot or automatic review immediately,
@@ -482,10 +493,11 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `listStoredReviewStates(workspaceId, sessionId, completed?, verified?)` (synchronous follow-up eligibility
   and titles for stored steps, with an optional completed-id filter and host-injected resolution check,
   shared with `startTodoReview` so the host and tool classify a revision identically without Git reads;
-  a targeted completion overtaken by a pause retains one eligibility check),
+  a targeted completion overtaken by a pause retains one eligibility check. A `null` eligibility
+  means retry the unreadable snapshot at start, not permission to dispatch),
   `isDeferredReplacement(item, meta)` (shared batch exclusion and single-start guard),
   `DeferredReplacementError` (skip an open replacement or a done item awaiting window closure
-  before marking pending; only Review All treats this error as a skip),
+  or an automatic candidate no longer eligible at start; batches skip these before marking pending),
   `pendingReviewCurrent(...)` (validate or supersede the snapshot),
   `alreadyAutoReReviewed(...)` (same automatic revision or duplicate tool call from one response),
   `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the

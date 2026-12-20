@@ -37,6 +37,7 @@ import {
 	alreadyAutoReReviewed,
 	approveTodoReview,
 	cancelTodoReview,
+	DeferredReplacementError,
 	listStoredReviewStates,
 	listTodos,
 	pendingReviewCurrent,
@@ -444,8 +445,8 @@ async function recordVerdict(
 	};
 	if (result.verdict === "approve") {
 		return withReviewLock(params.workspaceId, async () => {
-			const open = await itemOpenFindings(params);
 			await settleChangeArtifacts(params.workspaceId);
+			const open = await itemOpenFindings(params);
 			requirePendingReview(params);
 			if (open.length === 0) {
 				approveTodoReview(params, "agent");
@@ -698,9 +699,11 @@ export function startPlanReview(
 		...(batch?.replacement?.signal ? { signal: batch.replacement.signal } : {}),
 	};
 	let snapshot: ReturnType<typeof startTodoReview>;
+	const automaticBatch = autoReReviewed && !!batch;
 	try {
-		snapshot = startTodoReview(params, verifiedFix(workspaceId, sessionId));
+		snapshot = startTodoReview(params, verifiedFix(workspaceId, sessionId), automaticBatch);
 	} catch (err) {
+		if (automaticBatch && err instanceof DeferredReplacementError) return false;
 		if (
 			!batch ||
 			!(err instanceof CodedError) ||
@@ -767,7 +770,7 @@ export async function maybeAutoReReview(
 		completed,
 		verifiedFix(workspaceId, sessionId),
 	)) {
-		if (!item.needsFollowUp) continue;
+		if (item.needsFollowUp === false) continue;
 		if (
 			!startPlanReview(workspaceId, sessionId, item.id, runSubagent, true, {
 				title: item.title,

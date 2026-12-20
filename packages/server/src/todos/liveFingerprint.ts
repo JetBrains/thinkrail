@@ -66,14 +66,27 @@ function liveEntry(base: string, abs: string): BigIntStats | undefined {
 	}
 }
 
-/** Undefined for a commit-only step; null when no safe, bounded live snapshot is possible. */
-export function liveFingerprint(root: string, item: Todo): string | undefined | null {
+export const NO_LIVE_PATHS = "none";
+
+export function liveIdentity(
+	previous: string | undefined,
+	current: string | null,
+	required = false,
+) {
+	if (current === null || (previous === undefined && current !== NO_LIVE_PATHS)) {
+		if (required) throw snapshotUnavailable();
+		return "unknown";
+	}
+	return (previous ?? NO_LIVE_PATHS) === current ? "unchanged" : "changed";
+}
+
+export function liveFingerprint(root: string, item: Todo, retry = true): string | null {
 	const paths = new Set<string>();
 	for (const a of item.artifacts ?? []) {
 		if (a.kind === "change" && a.path) paths.add(a.path);
 		if (paths.size > MAX_PATHS) return null;
 	}
-	if (!paths.size) return undefined;
+	if (!paths.size) return NO_LIVE_PATHS;
 	try {
 		const base = realpathSync(root);
 		const hash = createHash("sha256");
@@ -105,17 +118,20 @@ export function liveFingerprint(root: string, item: Todo): string | undefined | 
 		}
 		return hash.digest("hex");
 	} catch {
-		return null;
+		return retry ? liveFingerprint(root, item, false) : null;
 	}
 }
 
-export function snapshotFingerprint(root: string, item: Todo): { liveFingerprint?: string } {
+export function snapshotFingerprint(root: string, item: Todo): string {
 	const fingerprint = liveFingerprint(root, item);
-	if (fingerprint === null)
-		throw new CodedError(
-			"RESOURCE_UNAVAILABLE",
-			`Cannot snapshot this step’s changes for review. Check that the files are readable and that the step covers at most ${MAX_PATHS} paths and ${MAX_MIB} MiB.`,
-			{ reason: "review-snapshot", params: { paths: MAX_PATHS, mib: MAX_MIB } },
-		);
-	return fingerprint ? { liveFingerprint: fingerprint } : {};
+	if (fingerprint === null) throw snapshotUnavailable();
+	return fingerprint;
+}
+
+function snapshotUnavailable() {
+	return new CodedError(
+		"RESOURCE_UNAVAILABLE",
+		`Cannot snapshot this step’s changes for review. Check that the files are readable and that the step covers at most ${MAX_PATHS} paths and ${MAX_MIB} MiB.`,
+		{ reason: "review-snapshot", params: { paths: MAX_PATHS, mib: MAX_MIB } },
+	);
 }
