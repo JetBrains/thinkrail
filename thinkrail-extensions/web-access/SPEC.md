@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Web access extension
 parent: module-thinkrail-extensions
-depends-on: [module-extension-api]
+depends-on: [module-extension-sdk]
 references: [submodule-server-extensions, submodule-server-agent, submodule-web-chat-tools-web, module-workflow-tests]
 ---
 
@@ -21,12 +21,12 @@ switch it off as a unit: tools for parents and subagent children, and the skill.
 
 ## Boundary
 
-One entrypoint, `@thinkrail/ext-web-access/server`, default-exporting
-`defineServerExtension({ name: "web-access", title, description, extensions: [piWebAccess], childExtensions: [piWebAccess], skillPackages: ["@thinkrail/ext-web-access"] })`.
-It may import `extension-api/server`, `pi-web-access` and pi types; never host internals. There is no
-`./web` yet: the cards for `web_search`, `fetch_content` and `get_search_content` stay app-local
-([[submodule-web-chat-tools-web]]) and join by tool name, so moving them later changes nothing on the
-wire; `source_check` and `web_enable` use the host's default renderer.
+`@thinkrail/ext-web-access/server` default-exports
+the `web-access` descriptor wrapping `piWebAccess` for parents and children with this skill package.
+`@thinkrail/ext-web-access/web` default-exports its native tool-renderer descriptor
+([[submodule-web-chat-tools-web]]). Tool names join the halves; `source_check` and `web_enable` use the
+host's default renderer. The server imports `@thinkrail/extension-sdk/server` types, pi types and
+`pi-web-access`; neither half imports the other or host internals.
 
 - **Not here: the headless-search policy.** Defaulting `web_search`'s `workflow` to `"none"` (else the
   package opens its browser curator, which a host machine may not even display) compensates for the

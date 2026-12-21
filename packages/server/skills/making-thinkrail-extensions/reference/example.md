@@ -15,7 +15,7 @@ rename `word-count` / `wordcount` / `word_count` everywhere and replace the logi
 	"private": true,
 	"keywords": ["thinkrail-extension"],
 	"thinkrail": {
-		"api": "1.1",
+		"api": "1.2",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -25,7 +25,7 @@ rename `word-count` / `wordcount` / `word_count` everywhere and replace the logi
 		"build": "thinkrail-extension build --prefix wordcount"
 	},
 	"devDependencies": {
-		"@thinkrail/extension-sdk": "~1.1.0"
+		"@thinkrail/extension-sdk": "~1.2.0"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "*",
