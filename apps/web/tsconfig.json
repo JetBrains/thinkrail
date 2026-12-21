@@ -6,7 +6,8 @@
 		"jsx": "react-jsx",
 		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"paths": {
-			"@/*": ["./src/*"]
+			"@/*": ["./src/*"],
+			"@thinkrail/extension-sdk/web": ["../../packages/extension-sdk/src/types/web.ts"]
 		}
 	},
 	"include": ["src"],

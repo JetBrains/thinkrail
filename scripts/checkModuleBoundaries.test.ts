@@ -700,6 +700,38 @@ function publishedSdkFixture(): string {
 	return root;
 }
 
+test("a migrated built-in uses only public SDK types from its own half", () => {
+	const root = publishedSdkFixture();
+	const dir = "thinkrail-extensions/next-steps";
+	write(
+		root,
+		`${dir}/package.json`,
+		JSON.stringify({
+			name: "@thinkrail/ext-next-steps",
+			devDependencies: { "@thinkrail/extension-sdk": "workspace:*" },
+		}),
+	);
+	write(
+		root,
+		`${dir}/web/index.ts`,
+		'import type { WebExtension } from "@thinkrail/extension-sdk/web";',
+	);
+	write(
+		root,
+		`${dir}/server/index.ts`,
+		'import type { ServerExtension } from "@thinkrail/extension-sdk/server";',
+	);
+	expect(moduleBoundaryViolations(root)).toEqual([]);
+	for (const [source, reason] of [
+		['import "@thinkrail/extension-sdk/web";', "may only import SDK types"],
+		['import type { ServerExtension } from "@thinkrail/extension-sdk/server";', "may use only"],
+		['import type { WebExtension } from "@thinkrail/extension-api/web";', "creates forbidden"],
+	] as const) {
+		write(root, `${dir}/web/index.ts`, source);
+		expect(moduleBoundaryViolations(root).join()).toContain(reason);
+	}
+});
+
 test("accepts the published SDK's generation edges and a sample using only its public entries", () => {
 	expect(moduleBoundaryViolations(publishedSdkFixture())).toEqual([]);
 });

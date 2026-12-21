@@ -1,8 +1,8 @@
-import { defineWebExtension } from "@thinkrail/extension-api/web";
+import type { WebExtension } from "@thinkrail/extension-sdk/web";
 import { SuggestionsList } from "./SuggestionsList";
 import { isRefused, readSuggestions } from "./suggestions";
 
-export default defineWebExtension({
+export default {
 	name: "next-steps",
 	toolRenderers: {
 		suggest_next_steps: {
@@ -16,4 +16,4 @@ export default defineWebExtension({
 			},
 		},
 	},
-});
+} satisfies WebExtension;

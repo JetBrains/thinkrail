@@ -61,6 +61,7 @@ const MODULE_RULES: readonly ModuleRule[] = [
 ];
 
 const SDK_ROOT = "packages/extension-sdk";
+const SDK_BUILTINS = new Set(["thinkrail-extensions/next-steps"]);
 const SDK_SOURCES = [
 	"packages/contracts",
 	"packages/extension-api",
@@ -155,14 +156,16 @@ function declaredRules(roots: readonly string[], extensions: readonly string[]):
 			.map((root) => ({ root, allowed: [] })),
 		...extensions.map((root) => ({
 			root,
-			allowed: [
-				"packages/contracts",
-				"packages/locales",
-				"packages/ui",
-				"packages/extension-api",
-				"packages/resource-renderers",
-				piExtensionRoot(root),
-			],
+			allowed: SDK_BUILTINS.has(root)
+				? [SDK_ROOT, piExtensionRoot(root)]
+				: [
+						"packages/contracts",
+						"packages/locales",
+						"packages/ui",
+						"packages/extension-api",
+						"packages/resource-renderers",
+						piExtensionRoot(root),
+					],
 		})),
 		...roots.filter((root) => root === SDK_ROOT).map((root) => ({ root, allowed: SDK_SOURCES })),
 		...roots
@@ -309,7 +312,7 @@ function sourceRule(rule: ModuleRule, subpath: string): ModuleRule {
 	if (rule.root === SDK_ROOT) {
 		return /^(?:src\/types|tools)\//.test(subpath) ? rule : { ...rule, allowed: [] };
 	}
-	if (!rule.root.startsWith("thinkrail-extensions/")) return rule;
+	if (!rule.root.startsWith("thinkrail-extensions/") || SDK_BUILTINS.has(rule.root)) return rule;
 	switch (sourceHalf(subpath)) {
 		case "web":
 			return {
@@ -365,7 +368,8 @@ function sourceViolation(
 		) {
 			return "leaks extension-api's server half into browser sources";
 		}
-		if (example && target.root === SDK_ROOT) {
+		if (extension && target.root === SDK_ROOT) {
+			if (!example && !typeOnly) return "bundled extensions may only import SDK types";
 			const entries = sdkEntries(half, sdkExports);
 			if (!entries.some((entry) => specifier === `${target.name}${entry.slice(1)}`)) {
 				return `may use only ${entries.map((entry) => `${target.name}${entry.slice(1)}`).join(", ")}`;

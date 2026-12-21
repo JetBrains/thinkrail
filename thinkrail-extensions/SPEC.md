@@ -181,9 +181,11 @@ What a `./web` half may import:
 - **Public SDK parity:** a migrated built-in uses the public `extension-sdk/server` and `extension-sdk/web`
   contracts as types, not the private host packages. Static composition cannot run the SDK's web stubs:
   the registry is evaluated before the shared host exists. Plain descriptors checked with `satisfies`
-  work under both loaders. The separate package proof uses the same sources without a second copy in
-  the registry; normal installations still reject built-in identities. Unmigrated halves retain the
-  internal edges below.
+  work under both loaders. Next Steps is the first migrated built-in. Workspace type-checks resolve the
+  SDK façades from source so the host translator retains its checked keys; the separate package proof
+  checks the emitted declarations, where keys are plain strings. It loads the same sources without a
+  second copy in the registry; normal installations still reject built-in identities. Unmigrated halves
+  retain the internal edges below.
 - **Source halves:** inside every extension, `web/**` and `server/**` never import each other, including
   by relative path.
 - **Public subpaths:** `apps/web` may import only `@thinkrail/ext-*/web`; `packages/server` only
