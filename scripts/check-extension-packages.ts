@@ -3,11 +3,13 @@
 import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -23,6 +25,7 @@ import {
 	extensionPackages,
 	type PiPackage,
 	packPiPackage,
+	publishablePiPackages,
 	repoRoot,
 } from "./pi-packages.ts";
 
@@ -307,6 +310,129 @@ function assertLoads(fixture: string, bundle: string, manifest: string, name: st
 		fail(`${bundle} does not refuse another API major`);
 }
 
+// Compose distribution metadata only: no source rewrites, path aliases or workspace links.
+// Each package installs its own production dependencies; the build parent supplies the packed
+// SDK, compilers and host peers, and is removed from the resolution chain before either loader runs.
+function checkStandaloneParity(fixture: string, scratch: string) {
+	const runtime = join(scratch, "standalone");
+	mkdirSync(runtime);
+	const sourceRoot = join(repoRoot, "thinkrail-extensions");
+	const pi = new Map(publishablePiPackages().map((pkg) => [pkg.name, pkg]));
+	const names = readdirSync(sourceRoot).filter((name) =>
+		existsSync(join(sourceRoot, name, "package.json")),
+	);
+	for (const name of names) {
+		const source = join(sourceRoot, name);
+		const build = join(fixture, name);
+		const pkg = JSON.parse(readFileSync(join(source, "package.json"), "utf8")) as PackedManifest & {
+			pi?: unknown;
+		};
+		if (pkg.name !== `@thinkrail/ext-${name}`) fail(`unexpected extension identity ${pkg.name}`);
+		for (const part of ["server", "web", "skills"]) {
+			const dir = join(source, part);
+			if (existsSync(dir))
+				cpSync(dir, join(build, part), {
+					recursive: true,
+					filter: (path) => !path.includes(".test."),
+				});
+		}
+		const dependencies: Record<string, string> = {};
+		const peerDependencies: Record<string, string> = {};
+		for (const [dep, version] of Object.entries(pkg.dependencies ?? {})) {
+			if (["react", "react-dom", "typebox"].includes(dep) || dep.startsWith("@earendil-works/")) {
+				peerDependencies[dep] = "*";
+				continue;
+			}
+			const portable = pi.get(dep);
+			if (portable) dependencies[dep] = `file:${packPiPackage(portable, scratch)}`;
+			else if (dep.startsWith("@thinkrail/") || version.startsWith("workspace:"))
+				fail(`${name}: private dependency ${dep}`);
+			else dependencies[dep] = version === "catalog:" ? pinned(dep) : version;
+		}
+		writeFileSync(
+			join(build, "package.json"),
+			JSON.stringify({
+				name,
+				version: "1.0.0",
+				type: "module",
+				keywords: ["thinkrail-extension"],
+				exports: { "./package.json": "./package.json" },
+				pi: pkg.pi,
+				dependencies,
+				peerDependencies,
+				thinkrail: {
+					api: EXTENSION_API_VERSION,
+					server: pkg.exports?.["./server"],
+					styles: "./dist/web.css",
+					web: "./dist/web.js",
+				},
+			}),
+		);
+		if (Object.keys(dependencies).length) {
+			run(
+				"npm",
+				[
+					"install",
+					"--omit=dev",
+					"--legacy-peer-deps",
+					"--no-audit",
+					"--no-fund",
+					"--ignore-scripts",
+					"--loglevel=error",
+				],
+				build,
+			);
+		}
+	}
+	writeFileSync(
+		join(fixture, "tsconfig.standalone.json"),
+		JSON.stringify({
+			extends: "./tsconfig.server.json",
+			compilerOptions: { allowImportingTsExtensions: true, types: ["node"] },
+			include: names.flatMap((name) => [`${name}/server`, `${name}/web`]),
+		}),
+	);
+	for (const compiler of ["typescript", "typescript5"]) {
+		run(
+			"node",
+			[join(fixture, "node_modules", compiler, "bin/tsc"), "-p", "tsconfig.standalone.json"],
+			fixture,
+		);
+	}
+	for (const name of names) {
+		const build = join(fixture, name);
+		run(
+			"node",
+			[join(fixture, "node_modules/.bin/thinkrail-extension"), "build", "--host-utilities"],
+			build,
+		);
+		const folder = join(runtime, name);
+		renameSync(build, folder);
+		for (const dep of [
+			"@thinkrail/extension-sdk",
+			"@earendil-works",
+			"typebox",
+			"react",
+			"react-dom",
+		]) {
+			if (existsSync(join(folder, "node_modules", dep)))
+				fail(`${name} installs a runtime copy of ${dep}`);
+		}
+	}
+	for (const mode of ["bundled", "installed"]) {
+		const log = run(
+			"bun",
+			[join(repoRoot, "scripts/check-next-steps-parity.mjs"), runtime, mode],
+			repoRoot,
+			{
+				...process.env,
+				PI_CODING_AGENT_DIR: join(runtime, "agent"),
+			},
+		).trim();
+		if (log) console.log(log);
+	}
+}
+
 const packages = dependenciesFirst(extensionPackages());
 const sdk = packages.find((pkg) => pkg.dir === EXTENSION_SDK_DIR);
 if (!sdk) fail("packages/extension-sdk is missing");
@@ -380,9 +506,7 @@ try {
 		["install", "--no-audit", "--no-fund", "--loglevel=error", "--legacy-peer-deps"],
 		fixture,
 	);
-	console.log(
-		run("bun", [join(repoRoot, "scripts/check-next-steps-parity.mjs"), fixture], repoRoot).trim(),
-	);
+	checkStandaloneParity(fixture, scratch);
 	const sdkDir = join(fixture, "node_modules/@thinkrail/extension-sdk");
 	if (!existsSync(join(sdkDir, "dist/cli.js"))) fail("the SDK did not install into the fixture");
 
