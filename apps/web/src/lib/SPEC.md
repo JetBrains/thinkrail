@@ -39,6 +39,9 @@ not this module; the theme-aware highlighter remains app-local.
   anchored browser-side mirror of Pi's canonical expanded `<skill>` user-message grammar, shared by
   `chat`'s compact renderer and `store`'s optimistic-echo reconciliation; malformed/quoted blocks fail
   closed),
+  **`reviewFindingState()`** / **`reviewLoopTally()`** / **`reviewLoopRounds()`** (`reviewLoop.ts`: a
+  review loop finding's state — draft, open, escalated, fixed, dismissed — the tallies and the findings
+  grouped by loop round, shared by `chat`'s review loop strip and `panels`' Review panel),
   **`resolveTreeMove()`** (`treeMove.ts`: the one ↑/↓, Home/End, →/← move rule over levelled rows —
   expand, else enter the first child; collapse, else go to the parent — shared by `panels`' sidebar trees
   and `chat`'s transcript, which may not import `panels`),

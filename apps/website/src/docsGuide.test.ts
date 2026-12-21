@@ -475,7 +475,7 @@ describe("the guide's facts about the sample and the SDK", () => {
 			"packages/server/src/agent/titleTool.ts",
 			"packages/server/src/agent/requestReviewTool.ts",
 			"packages/server/src/agent/mcp/engine.ts",
-			"packages/pi-subagents/src/mapping.ts",
+			"packages/pi-subagents/src/profile.ts",
 			"pi-extensions/ask-user-question/src/core.ts",
 		].map(read);
 		const tools = codeSpans(guardedLines(guide, "host-tools").join(" "));
@@ -561,7 +561,7 @@ describe("the guide's facts about the sample and the SDK", () => {
 
 	test("loads childExtensions after ThinkRail's own child factories, in subagents that load extensions", () => {
 		expect(read("packages/pi-delegation/src/service.ts")).toContain(
-			"...(options.extensions === true ? factories : []),\n\t\t\t...(options.extensions === true ? (bindings.childInstalledExtensionFactories ?? []) : []),",
+			"...(options.extensions === true ? factories : []),\n\t\t\t...attachmentFactories,\n\t\t\t...(options.extensions === true ? (bindings.childInstalledExtensionFactories ?? []) : []),",
 		);
 		expect(read("packages/server/src/agent/delegation.ts")).toContain(
 			"childInstalledExtensionFactories: childInstalledExtensionFactories(),",

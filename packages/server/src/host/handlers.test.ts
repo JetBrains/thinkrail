@@ -27,6 +27,9 @@ import type {
 	SessionStateRecord,
 	SlashCommandInfo,
 	SubagentCatalogEntry,
+	SubagentDefinitionFile,
+	SubagentDefinitions,
+	SubagentInspection,
 	Template,
 	TemplateInfo,
 	WireModel,
@@ -58,9 +61,11 @@ import {
 	setSessionManagerFactory,
 	setSessionProjectResolver,
 	setSessionStatePublisher,
+	setSubagentCeilingResolver,
 } from "../agent";
 import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
 import { reconcileArtifacts } from "../artifacts";
+import { setOneShotRunner } from "../assist";
 import { serverExtensions } from "../extensions";
 import {
 	configureSurveySource,
@@ -93,6 +98,7 @@ import {
 	workspaceCreationHandoff,
 } from "./handlers";
 import { withChangeLock } from "./reviewLock";
+import { resolveSubagentCeiling } from "./subagentPolicy";
 
 const CTX = { clientKey: "test-client" };
 
@@ -1970,6 +1976,58 @@ test("project.setTrust grants pi-level resource trust only when the request asks
 	});
 });
 
+test("check commands are seeded from package.json once resources are trusted, then edited by the user", async () => {
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{
+				id: "p1",
+				name: "repo",
+				path: repo,
+				slug: "repo",
+				lastOpened: 1,
+				piResourceTrust: "untrusted",
+			},
+		]),
+	);
+	writeFileSync(
+		join(repo, "package.json"),
+		JSON.stringify({
+			scripts: { test: "bun test", build: "tsc", lint: "biome check", check: "x" },
+		}),
+	);
+	writeFileSync(join(repo, "bun.lock"), "");
+	const setChecks = async (commands: string[] | null) =>
+		(await handleRequest("project.setCheckCommands", { id: "p1", commands }, CTX)) as Project;
+	const setTrust = async (params: { trusted: boolean; resources?: boolean }) =>
+		(await handleRequest("project.setTrust", { id: "p1", ...params }, CTX)) as Project;
+
+	expect((await setTrust({ trusted: true })).checkCommands).toBeUndefined();
+	expect((await setChecks(null)).checkCommands).toBeUndefined();
+	expect((await setTrust({ trusted: true, resources: true })).checkCommands).toEqual([
+		"bun run test",
+		"bun run lint",
+		"bun run check",
+	]);
+	expect((await setChecks([" bun run test ", "", "bun run test -- --bail"])).checkCommands).toEqual(
+		["bun run test", "bun run test -- --bail"],
+	);
+	expect((await setTrust({ trusted: true, resources: true })).checkCommands).toEqual([
+		"bun run test",
+		"bun run test -- --bail",
+	]);
+	expect((await setChecks(null)).checkCommands).toEqual([
+		"bun run test",
+		"bun run lint",
+		"bun run check",
+	]);
+	expect((await setChecks([])).checkCommands).toEqual([]);
+	await expect(setChecks(["a\nb"])).rejects.toThrow("Check commands must be");
+	await expect(
+		handleRequest("project.setCheckCommands", { id: "nope", commands: [] }, CTX),
+	).rejects.toThrow();
+});
+
 test("project.setTrust acknowledges the present aliases only when it grants alias trust", async () => {
 	const writeAlias = (name: string) => {
 		const directory = join(repo, ".claude", "skills", name);
@@ -2102,6 +2160,38 @@ test("workspace.setSubagentMaxConcurrent persists a limit and null restores the 
 	await expect(
 		handleRequest("workspace.setSubagentMaxConcurrent", { id: created.id, value: 0 }, CTX),
 	).rejects.toThrow("Subagent limit must be a whole number from 1 to 16");
+});
+
+test("workspace.setSubagentCeiling merges a patch, null clears a field, and invalid values reject", async () => {
+	const created = (await handleRequest("workspace.create", { projectId: "p1" }, CTX)) as Workspace;
+	const raised = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { access: "read-only", maxDepth: 4 } },
+		CTX,
+	)) as Workspace;
+	expect(raised.subagentCeilingOverride).toEqual({ access: "read-only", maxDepth: 4 });
+	const merged = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { access: null, treeTurns: false } },
+		CTX,
+	)) as Workspace;
+	expect(merged.subagentCeilingOverride).toEqual({ maxDepth: 4, treeTurns: false });
+	const cleared = (await handleRequest(
+		"workspace.setSubagentCeiling",
+		{ id: created.id, patch: { maxDepth: null, treeTurns: null } },
+		CTX,
+	)) as Workspace;
+	expect(cleared.subagentCeilingOverride).toBeUndefined();
+	await expect(
+		handleRequest(
+			"workspace.setSubagentCeiling",
+			{ id: created.id, patch: { access: "sandbox" } },
+			CTX,
+		),
+	).rejects.toThrow("Invalid subagent ceiling value for access");
+	await expect(
+		handleRequest("workspace.setSubagentCeiling", { id: created.id, patch: { depth: 2 } }, CTX),
+	).rejects.toThrow("Unknown subagent ceiling field: depth");
 });
 
 test("workspace.watchReady waits for startup once, then reports an already-ready watcher", async () => {
@@ -2817,6 +2907,7 @@ test("resource handlers scope every read/control to a registered workspace and a
 			subagents: [],
 			mcpServers: [],
 			history: { commands: none, subagents: none },
+			peers: [],
 		});
 		expect(
 			await handleRequest(
@@ -2839,14 +2930,117 @@ test("resource handlers scope every read/control to a registered workspace and a
 		await expect(
 			handleRequest("subagent.stop", { ...children, childSessionId: "missing" }, CTX),
 		).rejects.toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+		await expect(
+			handleRequest("subagent.start", { ...scope, agent: "nobody", task: "Go." }, CTX),
+		).rejects.toMatchObject({
+			code: "SUBAGENT_REFUSED",
+			message: 'Unknown subagent type "nobody".',
+		});
+		for (const params of [
+			{ ...scope, agent: "", task: "Go." },
+			{ ...scope, agent: "scout" },
+			{ ...scope, agent: "scout", task: "Go.", path: "/tmp" },
+			{ ...scope, sessionId: "../secret", agent: "scout", task: "Go." },
+		])
+			await expect(handleRequest("subagent.start", params, CTX)).rejects.toThrow(
+				/Invalid (?:subagent request|resource ids)/,
+			);
+		const answer = { ...scope, questionId: "q_0198d5d0-0000-7000-8000-000000000000" };
+		await expect(
+			handleRequest("subagent.respond", { ...answer, response: "Yes" }, CTX),
+		).rejects.toMatchObject({ code: "RESOURCE_UNAVAILABLE" });
+		for (const params of [
+			{ ...answer },
+			{ ...answer, questionId: "tool_123", response: "Yes" },
+			{ ...answer, response: "Yes", override: false },
+			{ ...answer, response: "Yes", extra: true },
+		])
+			await expect(handleRequest("subagent.respond", params, CTX)).rejects.toThrow(
+				/Invalid (?:answer|resource ids)/,
+			);
+		const plan = { ...scope, childSessionId: "planner-child", planPath: "/tmp/plan.md" };
+		await expect(
+			handleRequest("subagent.decidePlan", { ...plan, decision: "aside" }, CTX),
+		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
+		await expect(
+			handleRequest("subagent.decidePlan", { ...plan, decision: "best-of" }, CTX),
+		).rejects.toThrow('The plan decision "best-of" starts a batch: use subagentBatch.startBestOf');
+		await expect(
+			handleRequest(
+				"subagent.decidePlan",
+				{ ...plan, decision: "isolated", model: "anthropic/claude" },
+				CTX,
+			),
+		).rejects.toMatchObject({ code: "PLAN_NOT_FOUND" });
+		const isolated = {
+			workspaceId: workspace.id,
+			parentSessionId: parent.sessionId,
+			childSessionId: "planner-child",
+		};
+		for (const params of [
+			{ ...isolated, mode: "rebase" },
+			{ ...isolated, extra: true },
+		])
+			await expect(handleRequest("subagent.applyChanges", params, CTX)).rejects.toThrow(
+				/Invalid (?:apply mode|resource ids)/,
+			);
+		await expect(handleRequest("subagent.applyChanges", isolated, CTX)).rejects.toMatchObject({
+			code: "ISOLATED_UNAVAILABLE",
+		});
+		await expect(handleRequest("subagent.discardChanges", isolated, CTX)).rejects.toMatchObject({
+			code: "ISOLATED_UNAVAILABLE",
+		});
+		const batch = { ...scope, batchId: "b_0123456789ab" };
+		for (const method of [
+			"subagentBatch.get",
+			"subagentBatch.reveal",
+			"subagentBatch.stop",
+		] as const)
+			await expect(handleRequest(method, batch, CTX)).rejects.toMatchObject({
+				code: "BATCH_NOT_FOUND",
+			});
+		for (const params of [
+			{ ...batch, batchId: "../b" },
+			{ ...batch, extra: true },
+		])
+			await expect(handleRequest("subagentBatch.get", params, CTX)).rejects.toThrow(
+				/Invalid (?:batch request|resource ids)/,
+			);
+		await expect(
+			handleRequest("subagentBatch.apply", { ...batch, label: "A", mode: "undo" }, CTX),
+		).rejects.toThrow("Invalid batch request");
+		const bestOf = { ...scope, agent: "worker", task: "Go.", candidates: [{}, {}], checks: [] };
+		for (const params of [
+			{ ...bestOf, agent: "" },
+			{ ...bestOf, task: undefined },
+			{ ...bestOf, candidates: [{ model: "" }, {}] },
+			{ ...bestOf, checks: [""] },
+			{ ...bestOf, plan: { childSessionId: "../x", planPath: "/tmp/p.md" } },
+		])
+			await expect(handleRequest("subagentBatch.startBestOf", params, CTX)).rejects.toThrow(
+				"Invalid best-of request",
+			);
+		for (const params of [
+			{ ...plan, decision: "later" },
+			{ ...plan, decision: "here", model: "anthropic/claude" },
+			{ ...plan, decision: "worker", model: "" },
+			{ ...plan, planPath: "", decision: "here" },
+			{ ...plan, decision: "here", extra: true },
+		])
+			await expect(handleRequest("subagent.decidePlan", params, CTX)).rejects.toThrow(
+				/Invalid (?:plan decision|resource ids)/,
+			);
 		for (const workspaceId of [other.id, "missing-workspace"]) {
 			const calls = [
+				["subagent.decidePlan", { ...plan, workspaceId, decision: "here" }],
 				["session.resources", { ...scope, workspaceId }],
 				["session.resourceHistory", { ...scope, workspaceId, kind: "subagent" }],
 				["backgroundCommand.output", { ...scope, workspaceId, commandId: "missing" }],
 				["backgroundCommand.stop", { ...scope, workspaceId, commandId: "missing" }],
 				["subagent.stop", { ...children, workspaceId, childSessionId: "missing" }],
 				["subagent.stopAll", { ...children, workspaceId }],
+				["subagent.start", { ...scope, workspaceId, agent: "scout", task: "Go." }],
+				["subagent.respond", { ...answer, workspaceId, response: "Yes" }],
 			] as const;
 			for (const [method, params] of calls)
 				await expect(handleRequest(method, params, CTX)).rejects.toMatchObject({
@@ -2918,6 +3112,7 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 	define(join(repo, ".agents", "agents"), "other-project-role");
 	define(join(repo, ".pi", "agents"), "scout");
 	define(join(repo, ".pi", "agents"), "personal-role");
+	define(join(dataDir, "pi", "agents"), "user-only-role", "model_invocable: false\n");
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
@@ -2932,6 +3127,10 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 		source: "personal",
 		model: "provider/pinned",
 		thinking: "high",
+		relation: "worker",
+		access: "edit",
+		spawnDepth: 0,
+		backgroundCommands: false,
 	};
 	expect(await list()).toContainEqual(personal);
 	expect((await list({ cwd: repo })).some((entry) => entry.source === "project")).toBe(false);
@@ -2956,10 +3155,45 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 	for (const entry of trusted) {
 		expect(
 			Object.keys(entry).every((key) =>
-				["name", "description", "source", "model", "thinking"].includes(key),
+				[
+					"name",
+					"description",
+					"source",
+					"model",
+					"thinking",
+					"relation",
+					"access",
+					"spawnDepth",
+					"backgroundCommands",
+					"modelTier",
+					"modelVendor",
+					"maxPerRequest",
+					"relations",
+					"modelInvocable",
+					"maxTurns",
+					"maxMinutes",
+				].includes(key),
 			),
 		).toBe(true);
 	}
+	expect(trusted.find((entry) => entry.name === "worker")).toMatchObject({
+		maxTurns: 80,
+		maxMinutes: 30,
+	});
+	expect(trusted.find((entry) => entry.name === "advisor")).toMatchObject({
+		relation: "fork",
+		access: "read-only",
+		modelTier: "strongest",
+		modelVendor: "other",
+		maxPerRequest: 3,
+	});
+	expect(trusted.find((entry) => entry.name === "planner")?.relation).toBe("auto");
+	expect(trusted.find((entry) => entry.name === "user-only-role")?.modelInvocable).toBe(false);
+	expect(trusted.find((entry) => entry.name === "scout")).not.toHaveProperty("modelInvocable");
+	expect(trusted.find((entry) => entry.name === "reviewer")).toMatchObject({
+		access: "verify",
+		relations: ["worker"],
+	});
 	expect(JSON.stringify(trusted)).not.toContain("SECRET PROMPT");
 	await handleRequest(
 		"settings.update",
@@ -3013,5 +3247,240 @@ test("subagent.setEnabled retains unknown names and rejects malformed payloads w
 		expect(published).toEqual([]);
 	} finally {
 		setSettingsPublisher(null);
+	}
+});
+
+function agentDefinition(dir: string, name: string, extra = ""): string {
+	mkdirSync(dir, { recursive: true });
+	const path = join(dir, `${name}.md`);
+	writeFileSync(
+		path,
+		`---\nname: ${name}\ndescription: ${name} description\n${extra}---\nBe ${name}.\n`,
+	);
+	return path;
+}
+
+function oneWorkspace(): void {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([
+			{ id: "w1", projectId: "p1", name: "Default", worktreePath: repo, createdAt: 1 },
+		]),
+	);
+}
+
+test("subagent.definitions lists every file with its status; save, get, rename and delete go through the editor", async () => {
+	const personalDir = join(dataDir, "pi", "agents");
+	agentDefinition(personalDir, "deploy");
+	agentDefinition(join(repo, ".pi", "agents"), "deploy");
+	agentDefinition(join(repo, ".pi", "agents"), "local");
+	writeFileSync(join(repo, ".pi", "agents", "broken.md"), "---\nname: broken\n---\n");
+	oneWorkspace();
+	const definitions = async () =>
+		(await handleRequest(
+			"subagent.definitions",
+			{ workspaceId: "w1" },
+			CTX,
+		)) as SubagentDefinitions;
+	const statuses = async () =>
+		Object.fromEntries(
+			(await definitions()).agents
+				.filter((entry) => entry.source !== "builtin")
+				.map((entry) => [`${entry.source}:${entry.name}`, entry.status]),
+		);
+	expect(await statuses()).toEqual({
+		"personal:deploy": "active",
+		"project:broken": "invalid",
+		"project:deploy": "untrusted",
+		"project:local": "untrusted",
+	});
+	expect((await definitions()).projectTrusted).toBe(false);
+	await handleRequest("project.setTrust", { id: "p1", trusted: true, resources: true }, CTX);
+	expect(await statuses()).toEqual({
+		"personal:deploy": "active",
+		"project:broken": "invalid",
+		"project:deploy": "shadowed",
+		"project:local": "active",
+	});
+	const listed = await definitions();
+	expect(listed.personalDir).toBe(personalDir);
+	expect(listed.projectDir).toBe(join(repo, ".pi", "agents"));
+	expect(listed.agents.find((entry) => entry.name === "broken")?.problems[0]?.code).toBe(
+		"missing-description",
+	);
+
+	const draft = { name: "helper", description: "Helps", systemPrompt: "You help." };
+	const saved = (await handleRequest(
+		"subagent.save",
+		{ scope: "personal", draft: { ...draft, access: "read-only" } },
+		CTX,
+	)) as { path: string; version: string };
+	expect(saved.path).toBe(join(personalDir, "helper.md"));
+	const read = (await handleRequest(
+		"subagent.get",
+		{ path: saved.path },
+		CTX,
+	)) as SubagentDefinitionFile;
+	expect(read).toMatchObject({ source: "personal", version: saved.version, problems: [] });
+	expect(read.draft).toEqual({ ...draft, access: "read-only" });
+	const builtin = (await handleRequest(
+		"subagent.get",
+		{ name: "scout" },
+		CTX,
+	)) as SubagentDefinitionFile;
+	expect(builtin.source).toBe("builtin");
+	expect(builtin.draft?.modelTier).toBe("fast");
+
+	updateConfig({ disabledSubagents: ["helper", "other"] });
+	const renamed = (await handleRequest(
+		"subagent.save",
+		{
+			scope: "personal",
+			path: saved.path,
+			expectedVersion: saved.version,
+			draft: { ...draft, name: "aide" },
+		},
+		CTX,
+	)) as { path: string; version: string };
+	expect(renamed.path).toBe(join(personalDir, "aide.md"));
+	expect(getConfig().disabledSubagents).toEqual(["aide", "other"]);
+	await expect(
+		handleRequest(
+			"subagent.save",
+			{ scope: "personal", path: renamed.path, expectedVersion: saved.version, draft },
+			CTX,
+		),
+	).rejects.toMatchObject({ code: "AGENT_CHANGED_ON_DISK" });
+	await expect(
+		handleRequest("subagent.save", { scope: "personal", draft: { ...draft, name: "worker" } }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_EXISTS" });
+	for (const bad of [
+		undefined,
+		null,
+		{ name: "x" },
+		{ ...draft, tools: "read" },
+		{ ...draft, maxTurns: "5" },
+	])
+		await expect(
+			handleRequest("subagent.save", { scope: "personal", draft: bad }, CTX),
+		).rejects.toMatchObject({ code: "AGENT_INVALID" });
+	await expect(
+		handleRequest("subagent.save", { scope: "global", draft }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+	await expect(
+		handleRequest("subagent.get", { path: join(repo, "README.md") }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+	await expect(
+		handleRequest("subagent.reveal", { path: join(repo, ".pi", "agents", "local.md") }, CTX),
+	).rejects.toMatchObject({ code: "AGENT_PATH_UNSAFE" });
+
+	const project = (await handleRequest(
+		"subagent.save",
+		{ workspaceId: "w1", scope: "project", draft: { ...draft, name: "team-helper" } },
+		CTX,
+	)) as { path: string; version: string };
+	expect(project.path).toBe(join(repo, ".pi", "agents", "team-helper.md"));
+	await handleRequest(
+		"subagent.delete",
+		{ workspaceId: "w1", path: project.path, expectedVersion: project.version },
+		CTX,
+	);
+	expect(existsSync(project.path)).toBe(false);
+});
+
+test("subagent.inspect previews against the live ceiling and reports the draft's problems", async () => {
+	const priorOffline = process.env.PI_OFFLINE;
+	process.env.PI_OFFLINE = "1";
+	configurePiRuntime(
+		await ModelRuntime.create({
+			credentials: new InMemoryCredentialStore(),
+			modelsPath: null,
+			allowModelNetwork: false,
+		}),
+	);
+	oneWorkspace();
+	updateConfig({ subagentAccess: "read-only", subagentBackgroundCommands: false });
+	setSubagentCeilingResolver((workspaceId) =>
+		resolveSubagentCeiling(
+			getConfig(),
+			workspaceId === undefined ? undefined : getWorkspace(workspaceId),
+		),
+	);
+	try {
+		const draft = {
+			name: "fixer",
+			description: "Fixes",
+			systemPrompt: "Fix it.",
+			access: "edit",
+			backgroundCommands: true,
+			spawnDepth: 1,
+			spawnAgents: ["scout"],
+			modelTier: "fast",
+		};
+		const inspected = (await handleRequest(
+			"subagent.inspect",
+			{ workspaceId: "w1", draft },
+			CTX,
+		)) as SubagentInspection;
+		expect(inspected.problems).toEqual([]);
+		expect(inspected.preview).toMatchObject({
+			access: "read-only",
+			backgroundCommands: false,
+			spawnDepth: 1,
+			model: { kind: "tier", tier: "fast" },
+			peers: true,
+		});
+		expect(inspected.preview?.lowered.map((value) => value.field)).toEqual([
+			"access",
+			"background_commands",
+		]);
+		expect(inspected.preview?.tools).toContain("skill_search");
+		const invalid = (await handleRequest(
+			"subagent.inspect",
+			{ draft: { ...draft, maxTurns: 0, systemPrompt: "" } },
+			CTX,
+		)) as SubagentInspection;
+		expect(invalid.preview).toBeUndefined();
+		expect(invalid.problems.map((problem) => problem.code)).toEqual(["missing-prompt"]);
+	} finally {
+		setSubagentCeilingResolver(null);
+		configurePiRuntime(null);
+		if (priorOffline === undefined) delete process.env.PI_OFFLINE;
+		else process.env.PI_OFFLINE = priorOffline;
+	}
+});
+
+test("subagent.generate drafts through one completion and returns it unsaved with its problems", async () => {
+	const prompts: string[] = [];
+	setOneShotRunner(async (req) => {
+		prompts.push(req.prompt);
+		return {
+			text: "---\nname: scout\ndescription: Finds flaky tests\naccess: sandbox\n---\nYou find flaky tests.",
+			model: { provider: "p", id: "m" },
+		};
+	});
+	try {
+		const generated = (await handleRequest(
+			"subagent.generate",
+			{ description: "Find flaky tests" },
+			CTX,
+		)) as { draft?: { name: string; access?: string }; problems: { code: string }[] };
+		expect(generated.draft).toMatchObject({ name: "scout", access: "read-only" });
+		expect(generated.problems.map((problem) => problem.code)).toEqual([
+			"invalid-value",
+			"name-taken",
+		]);
+		expect(prompts).toHaveLength(1);
+		expect(prompts[0]).toContain("Find flaky tests");
+		expect(prompts[0]).toContain("name: debugger");
+		expect(existsSync(join(dataDir, "pi", "agents", "scout.md"))).toBe(false);
+		setOneShotRunner(async () => {
+			throw new Error("no-model");
+		});
+		await expect(
+			handleRequest("subagent.generate", { description: "Anything" }, CTX),
+		).rejects.toThrow("No draft came back");
+	} finally {
+		setOneShotRunner(null);
 	}
 });

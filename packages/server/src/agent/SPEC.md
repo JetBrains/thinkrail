@@ -433,7 +433,8 @@ re-opened transcripts provider-valid.
 
   - **Normalized session state** is one host projection over orthogonal facts, never a second agent runtime.
     Live derivation reads Pi execution/queue state, the question phase registry's exact expected/waiting id,
-    the extension-dialog registry, final settlement, and explicit-Stop intent. Needs-input outranks working
+    the extension-dialog registry, the oldest subagent question waiting for the user (Subagent questions
+    below), final settlement, and explicit-Stop intent. Needs-input outranks working
     for presentation while the underlying execution may remain running. A tool response `blocksTurn` only
     when its mailbox is actually waiting and Pi reports exactly that one pending tool. Entering the wait
     republishes state because the tool may emit no further events until answered. Live execution spans
@@ -460,8 +461,9 @@ re-opened transcripts provider-valid.
     quietly finished.
 
     State ids come from Pi's active session-entry chain: run/interruption from the latest run-opening
-    entry — a user entry, or a `chat-handoff` custom message (a continued chat's first turn has no user
-    entry; other custom messages such as tool responses never open a run) — completion from the decisive
+    entry — a user entry, or a `chat-handoff` or `peer-task` custom message (a continued chat's first turn
+    and a peer's tasks have no user entry; other custom messages such as tool responses never open a run) —
+    completion from the decisive
     assistant entry, questions/dialogs from their interaction ids. A question
     needs input from the live mailbox; without a live phase, an attached session reads it from the
     transcript only as an acknowledged call (repair ack), while disk state still reads an unanswered
@@ -775,7 +777,7 @@ re-opened transcripts provider-valid.
     single `runtime.completeSimple()` — pi's canonical provider-agnostic request path, which resolves
     the model's auth itself (OAuth refresh included) and also serves providers that only implement
     `streamSimple` (extension-registered ones). `pickModel(tier)` = the model choice: `cheap` prefers a
-    curated small/fast allowlist ∩ the authenticated set, else the cheapest priced model by per-token cost (an unpriced catalog entry is a free, preview,
+    curated small/fast allowlist (`modelDefaults`' `CHEAP_MODELS`, shared with the subagents' fast tier) ∩ the authenticated set, else the cheapest priced model by per-token cost (an unpriced catalog entry is a free, preview,
     or stealth tier that rate-limits or disappears), else the `default` pick; `default`
     = `preferredDefaultModel`; `null` when nothing is authenticated. This is the primitive the `assist` tasks
     (plan summaries, PR drafting) run on — the only place model **dispatch** happens outside a session.
@@ -875,7 +877,8 @@ re-opened transcripts provider-valid.
     late responses. The mailbox is **tool-agnostic**: every entry is keyed by `toolCallId`, the response is
     an opaque value, and the only tool knowledge the host holds is the enabled registry extensions'
     `interactiveTools` map (`extensions/interactive`) — which names wait for a person, and how a late
-    response reads to the model. `ask_user_question` is the first client ([[module-pi-ask-user-question]]
+    response reads to the model — plus the host's own `HOST_INTERACTIVE_TOOLS`, merged after the registry's.
+    `ask_user_question` is the first client ([[module-pi-ask-user-question]]
     composed by [[module-ext-ask-user-question]]):
     - The package owns the schema, validation, the `message_end` normalizer that keeps the first ask as
       the response's sole tool call, the sequential `execute` and the result envelope.
@@ -901,6 +904,13 @@ re-opened transcripts provider-valid.
       card and its answer channel paired: an installed terminal questionnaire must not replace execution
       with `ui.input` while the web client renders our card. Its other tools, commands and hooks stay
       available.
+
+    **`delegate_parallel`** ([[module-pi-subagents]] Parallel parts) is the host's own interactive tool:
+    `breakdownApprover(waiters)` is the owner's `approveBreakdown` — it announces the call (`expect`) once the
+    breakdown is evaluated, waits for the card's `BreakdownResponse` (validated by `readBreakdownResponse`, the
+    same object returned so the persistence proof holds), turns a supersede into the pending marker and a
+    dispose into abandonment. Its `describeResponse` serves the restart path: a rejection is passed on, an
+    approval tells the model nothing started and to call again with the kept parts (the user confirms again).
 
     An eligible live call is **sequential and blocking**: after validation its `execute` waits for
     `session.respondToTool`, then returns the person's real response through the tool's own envelope as
@@ -1130,8 +1140,9 @@ re-opened transcripts provider-valid.
     while parents created afterward project the new generation. The host-wide `getPiRuntime` resolver
     is passed as the core's dynamic fallback rather than captured at service creation. One
     `DelegationService` per workspace is cached (`delegationServiceFor`, synchronous — nothing awaits
-    at bind time). A parented run's spend is appended to the live parent as pi `usage` entries
-    (`kind: "subagent"`, `note` = child session id; only the cost total is known), each publishing
+    at bind time). A parented run's spend is appended to the live **root chat** of its tree
+    (`event.rootSessionId`) as pi `usage` entries (`kind: "subagent"`, `note` = that node's session id —
+    a grandchild's own delta under its own id; only the cost total is known), each publishing
     `entry_appended { entryType: "usage" }`: every `run-progress` (after each child response or tool
     start) appends the increment of the run's usage delta over a per-run watermark, and `run-terminal`
     appends the remainder, so the toolbar follows a running subagent and pi's own session totals include
@@ -1157,11 +1168,13 @@ re-opened transcripts provider-valid.
     tombstone suppresses the write, because pi's append would recreate the trashed file. Graceful host
     shutdown records within its budget; emergency disposal (`disposeAllSessions`) revokes the teardown
     writers together with the tombstones, so a late record can never recreate a trashed transcript, and
-    records it drops are recovered when the chat is next attached. Children cannot spawn children (`RECURSION_GUARD_TOOLS`), so deltas
-    never nest. **`subagentUsage`** makes the transcript, not the event, authoritative: every attach, and
-    a deletion rolled back after its tombstone suppressed a terminal write, asynchronously totals each
-    fresh child file without a queued or running run under the parent's delegation directory and appends
-    the shortfall against the parent's `subagent` entries for that child. This recovers runs a
+    records it drops are recovered when the chat is next attached. Nothing is ever appended to a child's
+    own transcript, so a node's file holds only its own spend and the root's records never count it twice.
+    **`subagentUsage`** makes the transcript, not the event, authoritative: every attach, and
+    a deletion rolled back after its tombstone suppressed a terminal write, asynchronously walks the chat's
+    delegation tree breadth-first — `<scope>/<chat>/`, then each node's own `<scope>/<node>/`, down to
+    `SUBAGENT_DEPTH.max` levels — totals each fresh node file without a queued or running run and appends
+    the shortfall against the root's `subagent` entries for that node. This recovers runs a
     crash or kill never finished, back-fills chats from before parent recording, and picks up child spend
     outside runs. Parsed child totals are cached per process by file path, mtime and size, so an unchanged
     child file version is read once (overlapping scans may repeat it); every reconciliation compares those
@@ -1170,18 +1183,74 @@ re-opened transcripts provider-valid.
     from the live entries immediately before appending, so overlapping reconciliations cannot
     double-count; it is appended only when no token count is negative and tokens or cost (above 1e-9, to
     ignore floating-point noise) are missing, never as a negative correction. Forked children
-    (header `parentSession`) are skipped because their copied history carries the parent's own spend.
+    (header `parentSession`) are skipped because their copied history carries the parent's own spend, but
+    the walk still descends into their children, whose spend is their own. Live recording stays exact for a
+    fork (it counts run deltas only).
     A host-injected `setSubagentConcurrencyResolver` supplies each service's per-chat
     limit at creation (`null`, the default, leaves new services on the core limit), and
     `refreshSubagentConcurrency(workspaceId?)` re-resolves and live-resizes the
     cached services (core `setMaxConcurrentPerParent`) after a global or workspace limit change; `subagentsFor(workspaceId, isEnabled, canDeliverCompletion, isAgentEnabled)` creates one retained portable
-    `Subagents` owner per parent; its extension is injected on every resource load. A host-injected
+    `Subagents` owner per parent; its extension is injected on every resource load. The owner reads the
+    workspace's subagent ceiling live at every spawn through a host-injected
+    `setSubagentCeilingResolver` (the host resolves `AppConfig` plus `Workspace.subagentCeilingOverride`;
+    `null`, the default, uses `DEFAULT_CONFIG`'s ceiling), so a settings change reaches the next spawn
+    and the next turn's allowance line without a refresh. Each workspace service adds pi-subagents'
+    read-only bash guard to the child base set (looking children up in that same service) and the owner
+    passes `readOnlyBashGuard: true` plus `skill_search` as an extra read-only tool, so read-only
+    subagents keep a checked `bash` and the skill search their curated set carries. The resolved ceiling
+    carries the per-request `tree` budget (`treeTurns`, `treeTurnsMax` — never below a workspace's raised
+    budget — and `treeCostUsd`) for pi-subagents' ledger. **Presets** (round 8): the owner's `checks()`
+    reads the workspace's project check commands through the host-injected `setSubagentChecksResolver`
+    (frozen into a `verify` child's profile by pi-subagents); `modelTier()` is `subagentModels`'
+    `resolveSubagentModel` over the root chat's available models and the Settings models read through
+    `setSubagentModelSettingsResolver` — the advisor follows `subagentAdvisorModel` (a chosen model, or the
+    strongest of another / the same provider — the same provider confines the chosen strongest model, the
+    flagship and the price fallback to the spawner's provider and keeps the spawner's model when none is
+    there, so a fork's history never reaches another provider), a tier takes its chosen model, then the
+    per-provider flagship (`PI_DEFAULT_MODEL_PER_PROVIDER`) or the newest `CHEAP_MODELS` match, the
+    spawner's provider first, then pi-subagents' price heuristic; `other` skips the spawner's vendor (`modelVendor`, so Bedrock's
+    Claude is Anthropic) and falls back to it with the note. The child base set adds pi-subagents'
+    `write_plan` with the plan folder `<worktree>/.thinkrail/context/plans` (`PLAN_DIR`) of the **root chat's**
+    cwd (`liveParentContext(root)`, so an isolated child's plan lands in the workspace, not its own
+    worktree, where it would vanish with it) — each write
+    tells the host-injected `setPlanWriteObserver` the root chat's id synchronously, and the host credits the
+    file to that chat in Artifacts — and `clone_repo`; both are withheld from every child whose definition
+    does not list them. **Nesting** binds the core's `attachChild`: each
+    parent-owned child gets pi-subagents' child owner (live only while its run is, with the root chat's
+    `availableModels`, enablement and delivery gate) and, when its frozen profile has edit access and
+    background commands, its own [[module-pi-background-commands]] service — `getContext` from the
+    attachment's `view()`, the `headless` extension, completion gated on its run being live and the root chat
+    usable; an `isolated` profile writes too, so it gets one as well (`writes(access)`), running in its
+    worktree with ports not remapped. **Isolation** (step 8): the host injects **`setSubagentIsolation`**
+    (`SubagentIsolation`: `prepare`, `agentMayApply`, `applyForAgent`, `summaries`, and for design B4
+    `batchRefusal` and `openBatch`); while set, every owner gets
+    pi-subagents' `isolation` provider for its workspace (the root chat resolved from the spawner's record) and
+    the base set adds `createIsolationGuard`, so an isolated child's edit and write stay in its cwd. The
+    Resources snapshot and history pages overlay each subagent summary with `isolated` from `summaries`
+    (read live, so an apply after the run shows at once). `applySubagentTools` also activates pi-subagents'
+    `apply_subagent_changes` while subagents are on and `isolatedAgentApply(workspaceId)` answers true, and
+    `delegate_parallel` while subagents are on, the owner registered it and `parallelAvailable` answers true
+    for the workspace's ceiling, so `refreshSubagentTools` switches both with the settings at once. That service's running commands are stopped at the child's `run-terminal` (stopped, not
+    interrupted: a command lives as long as the run that started it) and the service is disposed on the
+    attachment's `close`; it is archived under the root chat with `ownerSessionId` and feeds the port tracker
+    under the child's id while publishing the root chat. Every lifecycle event is keyed by its
+    `rootSessionId` for usage, archive and publish. One host-wide `createRunLimiter` binds every workspace
+    service; `setSubagentHostMaxConcurrent(n | null)` (the host passes `subagentHostMaxConcurrent` at
+    start and on change; `null` = the default) resizes it live. A host-injected
     `setSubagentsEnabledResolver` maps that
     workspace id to its current effective policy without creating an `agent` → settings/workspaces edge.
     `setSubagentEnabledResolver` injects the host's live per-name availability into every retained owner
     (`isAgentEnabled`), without importing settings. `listSubagentCatalog(cwd?, includeProject?)` projects
-    portable discovery onto `SubagentCatalogEntry`; without a cwd it never loads project definitions
-    ([[submodule-server-host]] supplies the trusted worktree).
+    portable discovery onto `SubagentCatalogEntry`, with each definition's capability defaults from
+    `definitionProfile` (relation — `auto` kept as such —, access, spawn depth, background commands), its
+    preset policy (model tier and vendor, per-request cap, allowed relations) and `modelInvocable: false` for a
+    user-only agent; without a cwd it never loads project definitions
+    ([[submodule-server-host]] supplies the trusted worktree). `subagentCatalogEntry(definition)` is that
+    projection for one definition (the agent editor's listing reuses it), and
+    `previewSubagentDefinition(definition, { workspaceId?, parent? })` is the editor's Effective capabilities:
+    pi-subagents' `previewSubagent` under the same ceiling (`subagentCeilingFor`; the resolver receives
+    `undefined` for the global settings), the runtime's settled models, the tier settings' resolver,
+    `skill_search` as an extra read-only tool and the guarded bash — exactly what a spawn from a chat uses.
     The predicate reaches the extension's launch-time guard and initial/reload activation. For live
     policy changes, `refreshSubagentTools(workspaceId?)` removes/adds `Agent` +
     `get_subagent_result` through pi's active-tool API: idle sessions update synchronously, streaming
@@ -1395,7 +1464,9 @@ re-opened transcripts provider-valid.
     `delegation/<workspaceId>`), so the store is never deleted under a live child — hidden
     children never outlive their workspace.
     `readChildTranscript` serves `subagent.getTranscript` from the store by
-    `(workspaceId, parentSessionId, childSessionId)` — the ids are wire strings that become path
+    `(workspaceId, parentSessionId, childSessionId)`, where `parentSessionId` is the chat and the child any
+    node of its tree: a live node is found through the registry (its root must be the chat), otherwise the
+    on-disk lineage is walked down from the chat, bounded by depth — the ids are wire strings that become path
     segments, so it rejects path-like values (separators, `..`; the handler additionally validates
     the workspace like every sibling read) — and returns the run's current registry `status`
     alongside the messages, built from the raw entries via pi's canonical projection
@@ -1691,14 +1762,27 @@ re-opened transcripts provider-valid.
   **`setSubagentsEnabledResolver`** + **`refreshSubagentTools`** (host resolves the effective global default
   plus workspace override; manager owns live-session activation timing) and the concurrency seams
   **`setSubagentConcurrencyResolver`** + **`refreshSubagentConcurrency`** (same split; `delegation` owns
-  applying the limit to its cached services);
+  applying the limit to its cached services), **`setSubagentCeilingResolver`** (the live ceiling every
+  spawn reads; `refreshSubagentTools` re-applies peer chats' rights after a ceiling change),
+  **`setSubagentHostMaxConcurrent`** (the host-wide cap, resized
+  live), **`setSubagentModelSettingsResolver`** and **`setSubagentChecksResolver`** (the Settings models and
+  the project's checks, read at every spawn), **`setPlanWriteObserver`** (a subagent's plan write, for
+  Artifacts attribution) and **`setSubagentOutcomeHook`** + `SubagentOutcomeHook` / `FindingsReport` (the
+  host's review-loop filing: workspace id → the `FindingsContract` of [[module-pi-subagents]] Review loops,
+  or none; unset or none, a reviewer's report stays prose), **`setSubagentIsolation`** + `SubagentIsolation`
+  (the host's isolated worktrees, read when an owner is created; unset, `access: "isolated"` is refused and
+  no summary carries `isolated`), **`setPeerHost`** (the host's `PeerHost`, handed
+  to every chat owner created after it is set; unset, `relation: "peer"` is refused) with the peer surface of
+  Peer chats below (`livePeerChat`, `peerRunOutcome`, `peerLastText`, `setPeerNotify`, `peerSummaries`,
+  `peerStateOf`, `reportsOutcome`, `recordPeerReport`, `PeerLinkRecord`, and the pi-subagents `PeerHost`
+  types re-exported for the host);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that
   `createServer` installs return to their module default at its `stop()` — no-op publishers and, via
-  `null`, the default resolver policy, no concurrency resolver, and the unavailable `request_review` /
+  `null`, the default resolver policy, no concurrency resolver, the default subagent ceiling, host cap, models, no checks, no plan observer, no outcome hook, no isolation and no peer host, and the unavailable `request_review` /
   `resolve_comment` / `set_title` handlers. The PI runtime, its factories, the session manager factory
   and `registerBundledRuntime` are not reset by `stop()`; whoever configures them restores them.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (runtime); `@earendil-works/pi-ai` (types + test
@@ -1931,23 +2015,48 @@ still carries it so a client can show the title and keep the prompt as a tooltip
 
 The manager retains one [[module-pi-background-commands]] service per parent chat alongside its Pi
 session and injects its extension through the normal resource-loader path. The same binding supplies
-live session context, effective shell settings and lifecycle in source and packaged hosts. The
-first version loads this capability into parent chats only, not the curated hidden-child extension
-set; ordinary child Bash remains visible in its transcript.
+live session context, effective shell settings and lifecycle in source and packaged hosts. A subagent
+gets its own service only through the nesting attachment (the `delegation` bullet) — never the curated
+child set — and only with edit access and background commands in its profile; ordinary child Bash
+remains visible in its transcript.
 
 A small agent-barrel facade serves the resource snapshot, history pages, command output/stop and
-subagent stop/stop-all operations defined in [[module-contracts]]. Live rows come from the command
-services plus `DelegationService.childrenOf(parent)`; no aggregate registry owns copies of their
-lifecycles. Finished rows come from [[submodule-server-resource-history]], merged with whatever the
+subagent stop/stop-all operations defined in [[module-contracts]]. Live rows come from the chat's command
+service, its subagents' command services and the delegation tree walked from the chat through
+`DelegationService.childrenOf` (records whose `rootSessionId` is the chat); no aggregate registry owns
+copies of their lifecycles. A nested subagent carries `spawnedBy` and `depth`, a subagent's command
+`ownerSessionId` (with `sessionId` the chat), which the web nests into its delegation tree. Finished rows come from [[submodule-server-resource-history]], merged with whatever the
 owners still hold — an owner's own terminal record wins over an archived in-flight one, so a failed
-archive write never turns finished work into Interrupted. The snapshot carries every live record plus
-the newest twenty finished per kind and the per-kind outcome tallies; older ones page through
-`session.resourceHistory`, and `backgroundCommand.output` falls back to the archived log tail once the
-owner has evicted or lost the command. Subagent summaries include direct foreground and background
-children (the plan reviewer too) and omit handles with no run snapshot yet; older handles and
-transcripts are never disposed for the window. Task and role summaries are capped at 2,000 and 200
+archive write never turns finished work into Interrupted. The window is **subtree-closed** (sub-step 3,
+user-approved design): `resourceRuns` groups every subagent and every subagent's command under its
+top-level run, and the snapshot carries every run with a live node whole (so a live node's finished
+descendants and ancestors come with it), the newest twenty finished runs whole — ordered by the run
+root's finish, however many nodes they hold — and the chat's own commands as before (every live one plus
+the newest twenty finished).
+The tallies count every finished subagent at any depth and only the chat's own commands, since a
+subagent's command is a row of its run, not of Commands. `session.resourceHistory` pages the same units:
+`command` the chat's own finished commands, `subagent` finished runs before the cursor (the root's), whole,
+with their commands in the page's `commands`; `limit` and `hasMore` count runs, a page holds at least one
+run and otherwise stops before 100 nodes, so a run never splits across pages. `backgroundCommand.output`
+falls back to the archived log tail once the owner has evicted or lost the command. Subagent summaries
+include every foreground and background node of the chat's tree (the plan reviewer too) and omit handles
+with no run snapshot yet; older handles and transcripts are never disposed for the window. *Superseded
+(sub-step 3):* one newest-twenty window per kind shared by the whole tree, which split runs across pages
+and let a busy tree push older direct runs out. Task and role summaries are capped at 2,000 and 200
 characters. One lifecycle subscription per workspace service and each command service's change subscription
 publish scoped invalidations through a host-injected publisher; no per-token/output broadcast is added.
+
+**Command ports** (`commandPorts.ts`). A running command's owner snapshot may list `addresses` its output
+printed; the summary never carries them raw (nor does the archive) — it carries `ports` from a host-wide
+tracker that each chat's command service — and each subagent's, keyed by the subagent's id and publishing
+the chat's invalidation — feeds through its change subscription and that ends with the service's disposal,
+like the archive. A port is read with the owner's `addressPort` (the parser its scanner dedupes by, so
+`:80` / `:443` are those ports, not zero). Each new port is probed at once and every 5 s while its command
+runs (a TCP connect to 127.0.0.1, then ::1, 400 ms, closed immediately; the interval timer exists only while some
+command has a port and never holds the process); a changed answer publishes the chat's invalidation through
+the same gate as command changes. Settled commands drop out. *Rejected:* parsing output on read (the host
+gets no byte events, so it would poll every live tail), probing inside the portable package, and socket or
+process-tree scanning (pi exposes no PID).
 
 The same subscriptions feed the archive synchronously: command admission, stop request and terminal edges
 (with the retained log tail), subagent queued/started/terminal edges (with the terminal time). A command's
@@ -1963,8 +2072,11 @@ A run already cancelled when teardown lands keeps its own provenance and reads S
 (`"user"`) as well as a foreground child the parent's own Stop cancelled through its tool signal, which
 carries no reason (an AIR review finding on PR #1004: inferring teardown from a missing reason mislabelled
 exactly that run). A user or tool stop that merely settles during teardown stays Stopped.
-Interrupted commands and detached subagents are reported to the parent on its next run the user started
-(#1000, 2026-11, replacing the earlier user-only rule; it still never wakes the parent). A parent-only
+Nested runs are archived under the root chat too, so the restart rule above marks them the same way, and
+the cascade's `interrupted` reason reaches them through the subtree stop. Interrupted commands of the chat
+itself and detached direct children (no `spawnedBy`) are reported to the parent on its next run the user
+started (#1000, 2026-11, replacing the earlier user-only rule; it still never wakes the parent); a nested run
+or a subagent's command was its parent subagent's business, and that parent is gone too. A parent-only
 `resourceInterruptions` extension uses the skill hint's path: `before_agent_start`'s `message`, a
 persisted hidden `thinkrail/resource-interruptions` custom message right after the prompt, so every
 later request carries it once, where the model first saw it. It never starts a turn, restores a handle
@@ -2004,8 +2116,9 @@ Resource control never depends on the UI having seen a tool event or on starting
 outcomes; stopped state is not synthesized from an acknowledged RPC.
 
 User subagent controls supply the `"user"` cancellation reason defined by [[module-pi-delegation]];
-completion delivery belongs to [[module-pi-subagents]], not a host suppression set. Stop-all signals
-all captured active children before returning its target count; individual and bulk controls acknowledge
+completion delivery belongs to [[module-pi-subagents]], not a host suppression set. Stop, output and stop
+on a command accept any node of the chat's tree; stopping a node stops its subtree. Stop-all signals
+all captured active direct children (the cascade reaches the rest) before returning its target count; individual and bulk controls acknowledge
 intent without awaiting provider/tool settlement. Their detached abort promises always carry rejection
 handlers, lifecycle invalidations remain terminal authority, and neither control uses `disposeChildrenOf`
 as a substitute.
@@ -2053,8 +2166,145 @@ removes that exact entry through the normal teardown path, rather than leaving a
 advertised as live.
 A restarted host has no control handles or retained command output to reconstruct from history.
 
+**User runs** (`userSubagent.ts`, design A). `startUserSubagent(workspaceId, sessionId, request, cwd)`
+(a pi-subagents `UserRunRequest`: `{ agent, task }` from `subagent.start`; the host's best-of batches add
+`model`, `access: "isolated"` and `batch`) serves `subagent.start`: the same membership gate as the resource controls (`withSessionResources`,
+which hands its operation the chat's command service and its retained `Subagents` owner) and then the
+owner's `startForUser`, so the child is started by [[module-pi-subagents]] User runs — no chat turn, the
+workspace ceiling, its own ledger, detached — and its completion rides the chat's ordinary delivery gate.
+`SubagentStartError` maps to `SUBAGENT_REFUSED` (its text kept as the message for the composer's chip) or
+`SUBAGENT_NOT_READY` (`startForUserCoded`, shared with plan decisions). A summary whose child was created with
+`info.createdBy: "user"` carries `startedBy: "user"`, also in the archive. The catalog entry carries the
+definition's `maxTurns` / `maxMinutes` (v153), which the plan card's worker menu shows.
+`checkParallelBreakdown(workspaceId, sessionId, args, edits, cwd)` (v160) is the breakdown card's
+evaluation through the same gate and the owner's `checkBreakdown`, with the same error mapping;
+`checkUserSubagent(workspaceId, sessionId, { agent, access? }, cwd)` is the owner's `checkForUser` the same
+way: a user run's refusal before anything starts, which the host's Best of N asks before it records a batch
+or a plan decision.
+
+**Subagent questions** (`subagentQuestions.ts`, sub-step 4). Each workspace service's question book
+([[module-pi-subagents]] Questions) gets the host's **user channel** when the service is created
+(`delegation.routeQuestionsToChats`): a question reaches the user's dock only while the root chat is live here
+(`canUseSessionResources`) and the `ask_user_question` interactive tool is enabled
+(`isInteractiveToolEnabled`); otherwise the channel declines and the chat's own owner asks through its
+session's `uiContext` — the extension prompt in the chat (`ExtUiPrompt`), a `dialog` needs-input. Every book
+change republishes the root chat's resources and state. `pendingSubagentQuestion(workspace, root)` is the
+oldest channel question of that chat as the `needsInput` arm `subagent-question` (`subq:<id>`, `toolName`
+`ask_user_question`, `args` built by `subagentQuestionArgs`: the question, the asker's role as header, the
+context as the question preview, the options as labels — one per distinct option, clipped to 60 characters
+and kept distinct with a ` (2)`-style suffix where clipping would merge two), fed to `deriveSessionState`
+as the optional `subagentQuestion` input; it ranks below a pending dialog and the chat's own waiting tool call, and
+`recordSettlement` and disk state never read it, so a child's question never hides the chat's completion
+record. A summary carries `questions` (`questionSummaries`, bounded text); the archive maps a cut-off run's
+open or cancelled questions to `interrupted`. `respondToSubagentQuestion(workspace, session, cwd, { questionId,
+response, override? })` serves `subagent.respond` behind `withSessionResources`: the question must belong to
+that chat (else `RESOURCE_UNAVAILABLE`); `readUserReply` reads a plain answer, `null` (decline) or the card's
+questionnaire result (one answer with its notes, or a skip as a decline; a picked label resolves through the
+same label map to the whole option the child offered, never the clipped text), and `SubagentQuestionError`
+maps to `QUESTION_CLOSED`. The chat's subagent tools now include `answer_subagent` (`applySubagentTools`).
+
+**Review loops** (design B2). `ownerOptions` hands every owner — the chat's and each nested child's — a
+`findingsContract` that asks the host's `setSubagentOutcomeHook` for the workspace's contract at each spawn,
+so a `report: findings` run (the reviewer) gets the host's instruction and rounds and its report reaches the
+host's `onReport`; this module neither parses nor files findings. `resolve_comment` (`reviewTool.ts`) takes an
+optional `outcome` (`resolved` | `dismissed` | `escalated`, a `ReviewAgentOutcome`): the tool hands it to
+the host seam with the note, and its result tells an escalating chat to ask the user with
+`ask_user_question`.
+
+**Plan decisions** (`subagentPlans.ts`, design B1). `decidePlan(workspaceId, sessionId, { childSessionId,
+planPath, decision, model? }, cwd, deliver?)` serves `subagent.decidePlan` behind the same
+`withSessionResources` gate:
+
+- **Which plan.** The plan must be one this chat's display transcript recorded (`sessionTranscriptMessages`,
+  the turns above a compaction included): the latest `subagent-completion` or `Agent` /
+  `get_subagent_result` result of that child whose `details.plan.path` is `planPath`, inside the worktree's
+  `.thinkrail/context/plans`; otherwise, or when the file is gone, `PLAN_NOT_FOUND`. So no request can make
+  the host read another file.
+- **One decision per plan** (`planDecisionKey`): a `plan-decision` message for it in the transcript, or a
+  decision claimed in this process and not yet landed (a held notice, a queued follow-up), refuses with
+  `PLAN_DECIDED`. The claim is taken synchronously before any await and released when the send fails, when
+  the queued follow-up is dropped, or when a worker or batch could not start; once one started, it stays.
+- **The decision never diverges from the handoff.** Before a worker, isolated worker or batch starts,
+  `assertHostNoticeReady` refuses as a non-waking notice would (the chat reloading its resources, or
+  waiting on its open question), so nothing starts and the plan stays open. Once the handoff started, its
+  decision goes through the chat's subagent owner (`Subagents.notify`, [[module-pi-subagents]]), the queue
+  its `subagent-user-run` message uses, which cannot fail: a question or reload that begins while an
+  isolated worktree is prepared only delays the notice to the chat's next delivery point. (Appending it
+  after the start once told a chat with an open question to answer and retry while the worker ran, and the
+  retry was then refused as decided.)
+- **Read fresh.** The plan file is read at the decision (the user's edits count), inline and capped at 100k
+  characters, because `.thinkrail/context` is ignored and would be absent from an isolated base.
+- **`here`** sends a waking `plan-decision` through `sendHostMessageToSession` (a follow-up while the chat
+  streams), telling the chat to write the plan into its TODO plan with `todo_write` and work the steps, so
+  PlanPane, per-step commits and Check it apply unchanged; `deliver` lets the handler ack it like a send.
+- **`worker`** starts the `worker` preset through `startForUserCoded` (a user run: `Implement this approved
+  plan.` plus the plan, on `model` when given) and then queues a non-waking decision naming the worker;
+  **`isolated`** (v158) does the same with the run's `access: "isolated"`, so the worker implements the plan in
+  its own worktree and the decision says the user applies its changes.
+- **`best-of`** (v159) is not a `decidePlan` decision: `decidePlanForBatch(workspaceId, sessionId,
+  { childSessionId, planPath }, cwd, start)` claims and reads the plan the same way, hands its worker task to
+  the host's `start` (which creates the batch and answers its id; a throw releases the claim) and queues a
+  non-waking decision with `decision: "best-of"` and the `batchId`.
+- **`aside`** appends a non-waking decision through `appendHostNoticeToSession`: pi holds it while a turn
+  streams, and the host refuses it while the chat reloads its resources or waits on a recoverable question
+  (a notice there would break the tail-only restart repair); nothing precedes it, so a refusal leaves the
+  plan open. The owner's notice queue honours the same gate (`canDeliverCompletion`).
+
+**Peer chats** (`peerChats.ts`, sub-step 5). A peer is an ordinary chat of the workspace that another chat
+started ([[module-pi-subagents]] Peers); the host's `PeerHost` creates it, and this module keeps its rights
+and its link.
+
+- **The link.** `createSession({ peer, title })` appends a `thinkrail/peer-link` custom entry
+  (`PeerLinkRecord`: `spawnerSessionId`, `roleName`, `notify`, the frozen `NodeProfile`, `orphaned?`) and the
+  title before the chat's first entry, so the chat is a peer from creation: `session.created` already carries
+  `peerOf`. `readPeerLink` reads the latest such entry from the whole transcript — the live
+  `SessionManager`'s entries at prepare, the full file at a disk snapshot's load (`DiskSessionSnapshot.peer`),
+  never the projected run entries the cache keeps — and a malformed one keeps the chat a peer with the
+  narrowest rights (read-only, no spawns, no asking, orphaned). Summaries, state records (live, listed and
+  disk) and the state push carry `peerOf` (`wirePeerLink`); a state change of a peer republishes its
+  spawner's resources.
+- **Rights, re-applied on every attach and reload, fail closed.** `peerCeiling(profile, ceiling)` lowers the
+  frozen profile to the workspace's live ceiling (access, ask, background commands, spawn depth by the
+  peer's depth); an `isolated` ceiling holds a peer to `verify`, since a peer chat writes in the shared
+  workspace (`peerChats.test.ts`). `applyPeerTools` ends every tool-activation path — `applySubagentTools`, the review, spec,
+  registry and extension appliers, so the post-reload chain and registration both finish with it — and keeps
+  only what `peerAllowsTool` grants: the spawn tools and `answer_subagent` with spawn depth, `ask_parent`
+  with `ask: parent`, the interactive tools (`ask_user_question`) only with `ask: user`, `background_command`
+  only with background commands, everything else for `edit`, and for `read-only` / `verify` only the read-only
+  tools, `skill_search`, `bash` and the meta tools `set_title`, `workspace_status`, `present_files` (so no
+  MCP, edits or workspace tools). Lowering waits for a streaming run to settle; raising comes back at the
+  next reload or attach. Two hooks load with the peer's chat from its link: `peerToolGuard` blocks a call to
+  any tool the live rights exclude whatever re-activated it, and `createProfileBashGuard` holds a read-only or
+  verify peer's bash to read-only commands (and its frozen checks). The chat's subagents owner gets the
+  peer as its `peer` node.
+- **Budget of a parent-started run.** When a `peer-task` message starts in the peer (`onCustomMessageStart`),
+  its frozen `budget` arms for that run: at the turn cap a hidden `thinkrail/peer-budget` steer to wrap up,
+  then a stop at the next turn start (`peerTurnBudget`), and the minute cap through `armTimeLimit`; the stop
+  marks the run's outcome `interrupted`, not a user stop. A run the user starts is uncapped.
+- **Outcome and status.** `peerRunOutcome` maps the settled run (`stop` → completed, `error` → failed with its
+  message, `length`, `aborted` → stopped or interrupted) with the last assistant text; `livePeerChat` gives
+  the link, policy, title and state; `peerStateOf` maps a state to working / needs-you / idle.
+- **Policy, orphaning, index.** `setPeerNotify` (behind an attach) appends a new link with the policy and
+  republishes; an orphaned link refuses with `PEER_ORPHANED`. Deleting a chat orphans its indexed peers —
+  live ones get an orphaned link at once, disk ones through a serialized `SessionManager.open` append — so
+  they keep their cap and report to no one. The workspace's peers are indexed from links seen at prepare and
+  in listings, and every link the host appends (a policy change, an orphaning) updates the index, which keeps
+  each peer's role and effective policy (`off` once orphaned); `peerSummaries` scans the workspace once per host
+  life before it reads them, and the spawner's `SessionResources.peers` lists them oldest first with the last
+  report the host recorded (`recordPeerReport`), each row's role and policy read from the index — so a restarted
+  host shows the saved ones before the peer is opened, not `peer` / `auto`.
+
+**Batch views** (v159). The host's `setSubagentBatchViews((workspaceId, rootSessionId) → Map<child id,
+{ batch, blind }>)` is read at every Resources snapshot and history page: a batch member's summary gains
+`batch` (`SubagentBatchRef`), and a blind one loses `model` and `thinkingLevel` — after the archive, so the
+archive keeps them for the reveal. `runReviewSubagent` takes an optional `cwd` (the core's `workspace`), so
+a best-of candidate's reviewer reads that candidate's worktree, and `readOnly`, which records a read-only
+`info.profile` (depth 1, no spawns, no questions) so the read-only bash guard holds its bash; plan review
+passes neither and keeps running its checks.
+
 `getSessionResources`, `readBackgroundCommandOutput`, `stopBackgroundCommand`, `stopSubagent`,
-`stopAllSubagents` and `setSessionResourcesPublisher` are public only through this module's barrel.
+`stopAllSubagents`, `startUserSubagent`, `checkUserSubagent`, `decidePlan`, `decidePlanForBatch`, `setSessionResourcesPublisher`
+and `setSubagentBatchViews` are public only through this module's barrel.
 `stopBackgroundCommand` acknowledges before settlement, so a test that stops a command waits for `stopped`
 before it ends, and a test publisher (process-global) ignores other chats' notices and keeps any read it
 starts handled: a late `stopped` notice once reached the next test's publisher, whose rejected read became

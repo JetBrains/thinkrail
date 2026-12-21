@@ -142,7 +142,9 @@ treatment.
   `workspace.openIn`, while terminal-kind Vim activates the workspace and runs through `addTerminal`'s
   one-shot `initialCommand`. Copy writes `worktreePath`; Reveal calls `workspace.reveal`. These requests,
   `editor.list`, the project workspace-list load, the remove confirm (`RemoveWorkspaceDialog`, which for a
-  workspace ThinkRail made also says how many artifacts go with it, from the loaded artifacts snapshot), and the
+  workspace ThinkRail made also says how many artifacts go with it, from the loaded artifacts snapshot, and —
+  from v158, read once on open through `workspace.removalCheck` — how many isolated subagents' unapplied
+  changes are discarded with it), and the
   inline-rename controller below (`createRenameController` / `useInlineRename`, shared with project rename) live once in
   `workspaceActions.ts` so the shell's topbar workspace menu ([[submodule-web-shell-location-bar]]) offers
   the same actions — including the capability-aware pending rename — without a second implementation. The
@@ -889,7 +891,7 @@ a project picker, the prompt hero, and the reused
   content pane. It stands near full height (the window less a `--space-24` margin) but grows no wider than
   the 220px nav plus the content column (`max-w-760`), since a wider page only stretches rows (user,
   2026-11-17). At `md`+ the tabs are a rail grouped **Agent** (Models, Providers, Subagents — the global
-  settings, this workspace's override and the available agent roles —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
+  settings and this workspace's override —, Agents — the agent roles and their editor —, Extensions, Skills, MCP servers, Prompt templates, Environment) ·
   **Interface** (Appearance, Text & fonts — fonts, custom fonts and both line widths —, Chat, Layout,
   Keyboard, Language, Voice input, Terminal) · **System** (Workspaces, Integrations, Notifications, Privacy,
   Updates). Integrations keeps section id `github`: today it is the GitHub CLI page
@@ -1480,8 +1482,8 @@ a project picker, the prompt hero, and the reused
   `SUBAGENT_SETTINGS_PROTOCOL_VERSION`, so an independently shipped client never offers unsupported
   mutations against an older host) composes the props-driven `SubagentSettings`: the global settings and
   this workspace's override on one page (user, 2026-11-17). A **Global** group holds **Allow subagents**
-  (switch, Reset to on) and, from `SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`, **Per chat at once**
-  (`SettingsNumberField`, 1–16, Reset to 4), both reset from `DEFAULT_CONFIG` through `useConfigReset`. With
+  (switch, Reset to on) and, from `SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`, **Per chat or subagent at once**
+  (`SettingsNumberField`, 1–16, Reset to 4 — the per-node fan-out), both reset from `DEFAULT_CONFIG` through `useConfigReset`. With
   an active workspace a **Workspace override** group follows, with the *This workspace* scope tag and the
   workspace named in its description: **Subagents in this workspace** is a cheap `SettingsChoice` (Use
   global / On / Off — while it follows global, the row's description states the global value) writing
@@ -1493,20 +1495,115 @@ a project picker, the prompt hero, and the reused
   global is off, because workspaces forced on still inherit it. Without a workspace the Global group ends
   with the muted line "Workspace overrides appear when a workspace is open." Limits follow the kit's draft
   (an invalid draft shows its range and is never sent, no clamping), validated against
-  `SUBAGENT_MAX_CONCURRENT`. Global mutations converge through `settings.changed`, workspace ones through
-  `workspace.updated`; none is optimistic.
-  From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
-  `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
-  group action): one row per definition `subagent.list` returns for the active repository workspace — name,
-  translated source, description, pinned raw model reference or parent/invocation inheritance, explicit
-  thinking effort — and a global per-name switch (Changed while off; Reset re-enables). Disabled
-  definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
-  global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
-  Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust
-  change and each welcome; a context-keyed lifetime shows loading at once and discards superseded
-  responses. Loading, empty and retryable failure are explicit. A role switch sends one
-  `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
-  authoritative `settings.changed` state and toasts a rejection.
+  `SUBAGENT_MAX_CONCURRENT`. From `SUBAGENT_CAPABILITIES_PROTOCOL_VERSION` the Global group ends its rows
+  with **Access** (a cheap `SettingsChoice`, Read only / Edit — from `SUBAGENT_PRESETS_PROTOCOL_VERSION`
+  Read only / Read and run checks / Edit, since an older host refuses `verify` — writing `subagentAccess`,
+  Reset to Edit, its description saying what the choice allows) and the workspace group with **Subagent
+  access in this workspace** (Use global plus the same levels, writing `workspace.setSubagentCeiling` with
+  `{ access }` or `{ access: null }`; while it follows, the description names the global value, and an
+  override says it applies even when it allows more, since a workspace may raise the ceiling). It is
+  Changed while set, Resets to global, and is disabled while the workspace's subagents are off, like the
+  limit. From `SUBAGENT_NESTING_PROTOCOL_VERSION` (`SubagentLimitSettings.tsx`, passed in as
+  `SubagentSettings`' gated `limitRows` / `workspaceLimitRows`) the Global group continues with **Depth**
+  (number 1–4, levels), **Background commands** (switch), **Peer chats** (switch, `subagentPeers`, from
+  `PEER_CHATS_PROTOCOL_VERSION`), **Budget per request** (turns 1–10000; empty =
+  off, placeholder Off), **Budget maximum** (turns the chat may raise it to), **Cost cap per request**
+  (dollars 0.01–10000 with two decimals; empty = no cap) and **At once across all chats** (1–64, global
+  only — no workspace row), each Reset to its `DEFAULT_CONFIG` value through `useConfigReset`. The workspace
+  group continues with overrides of the fields `Workspace.subagentCeilingOverride` holds, all through
+  `workspace.setSubagentCeiling`: **Subagent depth in this workspace** (number, empty follows global,
+  placeholder = the global depth), **Background commands for subagents in this workspace** (Use global / On
+  / Off), **Peer chats in this workspace** (Use global / On / Off, the override's `peers`, v156), **Subagent budget per request in this workspace** (Use global / Off / Custom — Custom writes the
+  global budget, or 200 when it is off, and shows a turns field) and **Subagent cost cap per request in this
+  workspace** (Use global / No cap / Custom with a dollar field). While following, each names the global
+  value; an override says it applies even when it allows more. Each is Changed while set, Resets to global
+  (`null`) and is disabled while the workspace's subagents are off. Global mutations converge through
+  `settings.changed`, workspace ones through `workspace.updated`; none is optimistic.
+  From `SUBAGENT_PRESETS_PROTOCOL_VERSION` two more groups render through `SubagentSettings`' gated slots.
+  **Models** (`SubagentModelSettings.tsx`, after Global, global only) holds **Strongest model**, **Fast
+  model** and **Advisor model**, each a `SubagentModelPicker` — a searchable popover with the automatic
+  choices first (Auto for the tiers; Strongest, other provider (auto) — the default — and Strongest, same
+  provider (auto) for the advisor) and then the picker models grouped by provider; a chosen model shows by
+  name even after it left the catalog. Each writes its `AppConfig` key through `saveSettings` and Resets to
+  its `DEFAULT_CONFIG` value. The popover opens inside the settings dialog (`useSettingsDialogContainer`).
+  **Project** (`SubagentChecksSettings.tsx`, the *This project* scope, after the workspace group, only with
+  an active repository workspace — `selectActiveRepoProject`) holds **Checks**: the project's
+  `checkCommands` as one command per line in a textarea, saved on blur or **Save checks** when the trimmed
+  lines differ (never while a line exceeds `CHECK_COMMANDS`), and **Detect from package.json**, which sends
+  `project.setCheckCommands({ commands: null })`; an empty list says how to add or detect them. It converges
+  on `project.updated`, toasting a rejection.
+  From `SUBAGENT_ISOLATED_PROTOCOL_VERSION` (v158, `SubagentIsolatedSettings.tsx`) Access offers **Own
+  worktree only** (`isolated`) between Read and run checks and Edit, globally and per workspace; the Global
+  group ends with **Isolated worktrees kept per workspace** (`subagentIsolatedMax`, 1–32, Reset to 6) and
+  **Chat applies clean changes** (`subagentIsolatedAgentApply`, a switch, off by default); and the Project
+  group adds **Copied into isolated worktrees** (the project's `isolatedCopyPaths`, one path per line, saved
+  on blur or **Save paths** while `normalizeIsolatedCopyPaths` accepts them, **Detect again** sending `null`;
+  an absent list says the first isolated subagent seeds it) and **Setup command** (one line, committed on blur
+  or Enter, `project.setSetupCommand`). The Agents editor's Access offers the same level.
+  From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with a **Manage agents** link row
+  (`subagents-manage-agents`, `SubagentSettings`' `onManageAgents`) that opens the Agents section, where the
+  roster moved (user, 2026-12-18, step 6 of the agent editor design): Subagents keeps the limits.
+  **`AgentsSettings`** (the **Agents** section, right after Subagents, listed from
+  `SUBAGENT_CATALOG_PROTOCOL_VERSION`) holds the agent roles. Against a host older than
+  `SUBAGENT_EDITOR_PROTOCOL_VERSION` it is the plain roster, **Available agents** (`AvailableAgents.tsx`;
+  scope *All projects*, catalog id `subagent-roles`, Refresh as the group action): one row per definition
+  `subagent.list` returns for the active repository workspace — name, translated source, description, the
+  capability line (fork, "forks from a chat, a worker below" for `auto`, "always a fresh worker" for a
+  worker-only definition, access, levels of subagents, background commands, the per-request cap — the
+  definition's defaults), pinned model, else tier, else parent inheritance, explicit effort — and a global
+  per-name switch (Changed while off; Reset re-enables). `useSubagentCatalog` reads `subagent.list` on mount,
+  Refresh, workspace/trust change and each welcome; loading, empty and retryable failure are explicit.
+  From v157 the section is the **agent editor**, with section-local views like Extensions — the list, an
+  agent's page, a new agent, Generate and Import — each sub-view a `SettingsPage` with a ‹ Agents back row:
+  - **List** (`AgentsList.tsx`, props-driven): a toolbar row with **New agent ▾** (a menu: Blank, the
+    templates from `subagent.starters` under *From template*, Generate from description…, Import from Claude
+    Code… — a toolbar row rather than the page's header action, because a dropdown trigger that is itself a
+    row's stop opens on ↓ and traps the walk) and **Refresh**, then the groups **Built in**, **Personal**
+    (*All projects*) and **This project** (*This project*, only with a repository workspace; an info notice
+    while the project is not trusted), each file group naming its folder. A row (`SettingsList`) shows the name, a status chip — *Shadowed by
+    <group>*, *Can't load* (with the first problem instead of the capability line), *Project not trusted* —,
+    the description and the capability line, the per-name switch for active and untrusted entries (the name's
+    switch lives on the row that loads) and a chevron; its primary opens the agent. `subagent.definitions` is
+    read on mount, workspace/trust change, each welcome, window focus, Refresh and after a save or delete,
+    keeping the last list while a refresh runs.
+  - **An agent** (`AgentDetail.tsx`): `subagent.get` loads it. A file's header row holds its path, **Open
+    file** (a project file opens in a tab and closes Settings) or **Show in folder** (a personal file,
+    `subagent.reveal`), **Duplicate** and **Delete** (`ConfirmDialog`, with the version read). A built-in
+    is the same form read-only under a notice with **Duplicate to customize**: decision 6 stands, so a
+    built-in is customized by a copy under a new name, optionally switching the built-in off in the list. A
+    file that cannot load shows its path, problems, Open file and Delete only.
+  - **The form** (`AgentEditor.tsx`, props-driven): one field per frontmatter key — Name (the file name;
+    a new or renamed agent follows `isSubagentName` and may not take a built-in's or a taken name, checked as
+    you type), Description, Where (Personal / This project, new agents only), Starts as (worker / fork /
+    auto), Calls may choose (either / worker only / fork only — `relations`), Access (from its tools / read
+    only / read and run checks / edit; `isolated` stays out until it ships), Asks (never / its parent / you),
+    Starts subagents (levels, then any agent or only the chosen ones as toggle chips), Background commands,
+    Turns / Minutes / Runs per request, Model (the chat's / fast / strongest / a specific reference) with
+    Prefer another provider (tiers only) and Thinking (a menu), then an **Advanced** disclosure — Tools
+    (default, or toggle chips over the known tools and the definition's own), Skills, Project context,
+    Extension tools, The chat may start it (`model_invocable`), File findings in Review (`report`) — and the
+    Prompt. A peer is not a definition key: a chat may start any agent as a peer chat while the ceiling
+    allows it, which the panel below states. Each field shows the problems of its key from
+    `subagent.inspect`, worded by code.
+  - **Effective capabilities** (`EffectiveCapabilities.tsx`, props-driven): `subagent.inspect` (debounced
+    250 ms, the last answer kept while the next one runs) previews what a chat would start the agent with —
+    relation, access, asks, subagents, background commands, budget, tools, the resolved model, thinking and
+    whether a peer chat is allowed. A value the ceiling lowered carries **Lowered by your settings**: a button
+    to its Subagents row (`openSettings(Subagents, id)` — the workspace's override row when it set it, else
+    the global one) where Settings has one, else plain text.
+  - **Save / Revert** (a new agent: **Create agent** / **Discard**) end the page. Save is off while nothing
+    changed, a name is refused, a specific model is empty or the draft has problems; it sends
+    `subagent.save` with the version read, toasts, refreshes the list and shows the saved file (a rename's
+    new path). `AGENT_CHANGED_ON_DISK` shows a notice with **Reload** (the file as it is now) and
+    **Overwrite** (save without the version); other failures show their text. Saving into an untrusted
+    project is allowed, with a notice that the agent will not load until the project is trusted.
+  - **Generate** (`AgentStarters.tsx`): a description and **Generate** (`subagent.generate`, 90 s) open the
+    draft unsaved as a new agent, with the problems it came back with listed above the form. **Import**:
+    the Claude Code agents `subagent.starters` found (the project's and the user's), each with what it
+    leaves out; **Import** opens the translation as a new agent (the project's into This project) with
+    those fields listed.
+  `agentDraft.ts` is the pure half: grouping, the duplicate's `-copy` name, name issues, draft equality,
+  field parsing, the model choice, problem wording and the lowered value's setting id.
   The **shell-owned injected Layout section** (`shell/LayoutSettings`) has three groups. **Presets** is
   one `SettingsList` (`layout-presets`) of Balanced/Focus/Review and the named custom presets. A row's
   primary applies it on Enter or a click, through one "Apply this layout?" confirm (`layout-apply-confirm`),
@@ -1731,9 +1828,11 @@ a project picker, the prompt hero, and the reused
   `store.reviewAutoFix`) — off means a `request_changes` verdict records findings and waits (the host
   gates its auto-fix cycle on it, see `submodule-server-todos`). Below it, **Automatic fix rounds**
   (`review-autofix-rounds-row`, `review-autofix-rounds-input`, over `store.reviewAutoFixRounds`) is a
-  1–10 number field with Reset that caps the fix-and-re-review rounds per step; it stays visible but
-  disabled while `reviewAutoFix` is off, and is hidden below `REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`
-  (v137), whose host would reject the unknown key.
+  1–10 number field with Reset that caps the fix-and-re-review rounds per step and, from v154, the reviewer
+  runs of one review loop (its description says both); below `REVIEW_LOOP_PROTOCOL_VERSION` it is disabled
+  while `reviewAutoFix` is off, from v154 it stays editable because the review-loop cap does not depend on
+  auto-fix, and it is hidden below `REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION` (v137), whose host would
+  reject the unknown key.
 
   At v76, **`ModelContextSettings`** adds the **GPT context window** group (the pi CLI / restart note as its
   description): **All GPT models**, one cheap Default / 1M / Custom choice over the rows the contracts'
@@ -2091,6 +2190,9 @@ a project picker, the prompt hero, and the reused
   registered **`plan`** tabs (`PlanTab`) via the lazy **`PlanPane`** — the chat plan's **live review-map
   page**. Frontend-local placement stores only the `todo-plan` resolver kind + session identity, never inline
   plan content; another client can explicitly reopen the same host-owned page without inheriting placement.
+  A subagent's plan approved with **Implement here** (chat SPEC *Plan card*) reaches this page the ordinary
+  way — the chat writes it into its TODO plan with `todo_write` — so per-step commits and Check it apply
+  unchanged; nothing here reads plan files.
 
   **TODO list is a right-rail tool.** `LAYOUT_TOOLS` carries `"plan"`;
   `WorkspaceWorkbench.toolBodies.plan` renders the lazy **`PlanRailPane`** (new file,
@@ -2671,7 +2773,18 @@ own section. The kebab menu (`plan-menu`, a
   discards drafts, replaces the active review, and publishes the fresh empty snapshot, so the initiating
   and sibling clients all converge through `review.changed`. The empty body distinguishes the two empties:
   **records remain but every file is done** ("…finished — Clear to archive…") vs a **truly empty** review
-  ("No review comments yet…"). There is no archive browser. The review-level
+  ("No review comments yet…"). There is no archive browser.
+  **Review loop findings** (a comment with `loop`, design B2) leave the file accordion: they sit above it,
+  one section per loop round in filing order (`review-loop-section`: the robot glyph, "Reviewer · round n"
+  and the round's tallies, `lib`'s `reviewLoopTally`, shared with the chat's review loop strip), each row
+  the same `CommentRow` with a **triage chip** (Fixed / Dismissed / Needs you / Open / Draft, "· by you"
+  after the user's override) instead of the author badge, the reason under the body ("Dismissed: …",
+  "Question: …", or the fix note; a fixed or dismissed finding drops the outdated and stale eyebrows, since
+  the fix itself rewrites the lines it anchored), and the **Override** actions over `review.commentOverride`: **Fix** and
+  **Dismiss** shown on an escalated finding (it waits for the user), **Fix anyway** among the hover actions
+  of a fixed or dismissed one that was sent; a failure toasts. A nested reviewer's drafts keep the draft
+  actions (Send, Delete) and count in Send all. Everything else — navigation, glance glyphs, Resolve —
+  is the ordinary row. The review-level
   (overall-note) composer was removed for
   now (the `review` comment kind stays in the model, UI-less). The `review.get` hydration read is **owned by
   the workbench tool integration**, outside the conditionally mounted Review body (`useWorkspaceReview`, the
@@ -3109,7 +3222,13 @@ menu has closed, because a closing menu returns focus to its row; disabled
   relative settle time). Choosing one sets the `turn` scope `{ id, baseTree, headTree, startedAt }`; the
   review tab and per-file tabs read both sides from the snapshots (`/blob` serves tree-qualified paths),
   so the scope stays frozen while the worktree moves on, and because its modified side is historical it
-  offers no revert or keep controls. A pruned snapshot is rejected like a rewritten commit. The menu's other
+  offers no revert or keep controls. A pruned snapshot is rejected like a rewritten commit. The
+  `isolated` scope (v158) — an isolated subagent's base and latest snapshot trees, set by the chat's
+  **Review changes** (`setDiffScope` + `revealChanges`) — reads the same way and is labelled *Agent
+  worktree*; a best-of candidate's (v159, `candidate`) is labelled *Candidate B*, and an A ↔ B comparison
+  (`candidate.against`, its base the other candidate's head) *A ↔ B* (`candidateScopeLabel`, shared with the
+  tab name); a scope's key carries both trees, so B's review and A ↔ B are two scopes. The menu lists no such
+  row, so leaving it is choosing another scope. The menu's other
   contents load
   **lazily on each open**, never on panel mount: `git.listCommits` for the commit rows (subject +
   `shortSha · author · relative time`) and a `git.status` probe under the uncommitted scope, which is what

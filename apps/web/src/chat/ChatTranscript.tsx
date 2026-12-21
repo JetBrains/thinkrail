@@ -45,6 +45,7 @@ import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
 	dockedInteraction,
+	dockedSubagentQuestion,
 	InteractionStatesContext,
 	latestPendingInteraction,
 	type PendingInteraction,
@@ -52,6 +53,7 @@ import {
 import { deriveMessageActions } from "./messageActions";
 import { openWorkspace } from "./openWorkspace";
 import { usePendingExtUi } from "./pendingExtUi";
+import { openResourceTab } from "./resourceTabs";
 import { estimateChatRowHeights, readActivityRowHeight } from "./rowHeightEstimates";
 import {
 	type ChatRow,
@@ -61,6 +63,7 @@ import {
 	sessionRoundArtifacts,
 	stabilizeRows,
 } from "./rows";
+import { SubagentQuestionDock } from "./SubagentQuestionDock";
 import { ToolRendererBoundary } from "./ToolRendererBoundary";
 import { TranscriptItem, TranscriptProvider } from "./TranscriptItem";
 import { useToolInteraction } from "./toolInteraction";
@@ -215,6 +218,7 @@ const ChatTranscript = forwardRef<
 		landingChord: string;
 		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
+		prefillComposer?: ChatActions["prefillComposer"];
 		onTryAgain: () => void;
 		historyOpen: boolean;
 		latestEdgeCovered: boolean;
@@ -238,6 +242,7 @@ const ChatTranscript = forwardRef<
 		landingChord,
 		openSubagentTranscript,
 		resultOpener,
+		prefillComposer,
 		onTryAgain,
 		historyOpen,
 		latestEdgeCovered,
@@ -703,6 +708,7 @@ const ChatTranscript = forwardRef<
 		[runtime.turns, runtime.toolResults, interactionStates, awaitingToolCallId, toolRegistry],
 	);
 	const dockedToolCallId = dockedCall?.toolCallId;
+	const subagentQuestion = dockedSubagentQuestion(runtime.hostState, dockedCall);
 	const interactionContext = useMemo(
 		() => ({
 			states: interactionStates,
@@ -741,6 +747,42 @@ const ChatTranscript = forwardRef<
 			mayClaimFocus,
 			landingChord,
 			openSubagentTranscript,
+			openBatch: (batchId, name) =>
+				openResourceTab(
+					workspaceId,
+					{ sessionId, resource: "batch", resourceId: batchId, name: name ?? "" },
+					"preview",
+				),
+			checkBreakdown: (args, edits) =>
+				getTransport().request("subagentBatch.checkBreakdown", {
+					workspaceId,
+					sessionId,
+					args,
+					...(edits ? { edits } : {}),
+				}),
+			openParallelBatch: (toolCallId) => {
+				void getTransport()
+					.request("subagentBatch.list", { workspaceId, sessionId })
+					.then((batches) => {
+						const batch = batches.find((candidate) => candidate.toolCallId === toolCallId);
+						if (!batch) {
+							toast.error(t("chat.parallel.notStarted"));
+							return;
+						}
+						openResourceTab(
+							workspaceId,
+							{
+								sessionId,
+								resource: "batch",
+								resourceId: batch.id,
+								name: t("chat.parallel.title", { count: batch.members.length }),
+							},
+							"preview",
+						);
+					})
+					.catch((err: unknown) => toast.error(errorText(err), t("chat.parallel.openFailed")));
+			},
+			prefillComposer,
 			respondToTool: (toolCallId: string, response: unknown) =>
 				respondToTool(sessionId, toolCallId, response),
 			resultOpener,
@@ -770,6 +812,10 @@ const ChatTranscript = forwardRef<
 				);
 			},
 			openWorkspace,
+			openChat: (chatSessionId) => {
+				const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+				if (projectId) void openWorkspace({ workspaceId, projectId, sessionId: chatSessionId });
+			},
 			WorkspaceName: LiveWorkspaceName,
 		}),
 		[
@@ -784,6 +830,7 @@ const ChatTranscript = forwardRef<
 			openMcpSettings,
 			openProviderSettings,
 			openSubagentTranscript,
+			prefillComposer,
 			readMcpOutput,
 			resultOpener,
 			revealElement,
@@ -953,6 +1000,21 @@ const ChatTranscript = forwardRef<
 									<DockedTool
 										key={dockedCall.toolCallId}
 										call={dockedCall}
+										workspaceRoot={workspaceRoot}
+										onOpenFile={onOpenFile}
+									/>
+								</ResourceScopeProvider>,
+								dockTarget,
+							)
+						: null}
+					{dockTarget && subagentQuestion
+						? createPortal(
+								<ResourceScopeProvider value={resourceScope}>
+									<SubagentQuestionDock
+										key={subagentQuestion.interactionId}
+										workspaceId={workspaceId}
+										sessionId={sessionId}
+										question={subagentQuestion}
 										workspaceRoot={workspaceRoot}
 										onOpenFile={onOpenFile}
 									/>

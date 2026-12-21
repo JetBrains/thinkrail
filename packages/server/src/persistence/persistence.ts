@@ -30,7 +30,16 @@ import {
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
+	isSubagentAdvisorModel,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isTerminalWindowsShell,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
@@ -39,6 +48,8 @@ import {
 	type Project,
 	type PullRequestFilter,
 	type SessionCompletion,
+	type SubagentBatch,
+	type SubagentIsolatedState,
 	type TurnChangeSet,
 	type WireModel,
 	type Workspace,
@@ -622,6 +633,83 @@ export function saveWorkspaceCreations(creations: WorkspaceCreationRecord[]): vo
 	writeJsonAtomic("workspace-creations.json", creations);
 }
 
+/** An isolated subagent's worktree and the changes it holds (`workspaces`' isolated worktrees). */
+export interface SubagentWorktreeRecord {
+	id: string;
+	workspaceId: string;
+	/** The chat at the top of the subagent's tree; its Resources show the run. */
+	rootSessionId: string;
+	spawnerSessionId: string;
+	childSessionId?: string;
+	roleName: string;
+	/** The worktree the changes apply to (the spawner's cwd). */
+	targetPath: string;
+	/** The repository's common git dir: worktree, ref and merge commands run there. */
+	gitDir: string;
+	worktreePath: string;
+	baseCommit: string;
+	baseTree: string;
+	headCommit?: string;
+	headTree?: string;
+	files?: number;
+	added?: number;
+	removed?: number;
+	conflicts?: string[];
+	unmarkable?: string[];
+	state: SubagentIsolatedState;
+	appliedBy?: "user" | "agent";
+	applyDelta?: { before: string; after: string };
+	worktreeRemoved?: true;
+	dependencies?: "missing";
+	createdAt: number;
+	updatedAt: number;
+}
+
+function isSubagentWorktreeRecord(value: unknown): value is SubagentWorktreeRecord {
+	if (!isRecord(value)) return false;
+	const record = value as Record<string, unknown>;
+	return [
+		"id",
+		"workspaceId",
+		"rootSessionId",
+		"targetPath",
+		"gitDir",
+		"worktreePath",
+		"baseCommit",
+	].every((key) => typeof record[key] === "string");
+}
+
+export function loadSubagentWorktrees(): SubagentWorktreeRecord[] {
+	return readJson<unknown[]>("subagent-worktrees.json", [], Array.isArray).filter(
+		isSubagentWorktreeRecord,
+	);
+}
+
+export function saveSubagentWorktrees(records: SubagentWorktreeRecord[]): void {
+	writeJsonAtomic("subagent-worktrees.json", records);
+}
+
+function isSubagentBatch(value: unknown): value is SubagentBatch {
+	if (!isRecord(value)) return false;
+	const batch = value as Record<string, unknown>;
+	return (
+		["id", "workspaceId", "sessionId", "task", "agent", "state"].every(
+			(key) => typeof batch[key] === "string",
+		) &&
+		Array.isArray(batch.members) &&
+		batch.members.every((member) => isRecord(member) && typeof member.label === "string")
+	);
+}
+
+/** Best-of batches with their members' models (`host`'s subagent batches); the wire hides models while blind. */
+export function loadSubagentBatches(): SubagentBatch[] {
+	return readJson<unknown[]>("subagent-batches.json", [], Array.isArray).filter(isSubagentBatch);
+}
+
+export function saveSubagentBatches(batches: SubagentBatch[]): void {
+	writeJsonAtomic("subagent-batches.json", batches);
+}
+
 export interface PersistedMutedRepeat {
 	fingerprint: string;
 	shingles: number[];
@@ -794,6 +882,46 @@ export function loadConfig(): AppConfig {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(value.subagentMaxConcurrent)
 			? value.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		subagentAccess: isSubagentAccess(value.subagentAccess)
+			? value.subagentAccess
+			: DEFAULT_CONFIG.subagentAccess,
+		subagentMaxDepth: isSubagentDepth(value.subagentMaxDepth)
+			? value.subagentMaxDepth
+			: DEFAULT_CONFIG.subagentMaxDepth,
+		subagentBackgroundCommands:
+			typeof value.subagentBackgroundCommands === "boolean"
+				? value.subagentBackgroundCommands
+				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentPeers:
+			typeof value.subagentPeers === "boolean" ? value.subagentPeers : DEFAULT_CONFIG.subagentPeers,
+		subagentTreeTurns: isSubagentTreeTurns(value.subagentTreeTurns)
+			? value.subagentTreeTurns
+			: DEFAULT_CONFIG.subagentTreeTurns,
+		subagentTreeTurnsMax: isSubagentTreeTurnsMax(value.subagentTreeTurnsMax)
+			? value.subagentTreeTurnsMax
+			: DEFAULT_CONFIG.subagentTreeTurnsMax,
+		subagentTreeCostUsd: isSubagentTreeCostUsd(value.subagentTreeCostUsd)
+			? value.subagentTreeCostUsd
+			: DEFAULT_CONFIG.subagentTreeCostUsd,
+		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(value.subagentHostMaxConcurrent)
+			? value.subagentHostMaxConcurrent
+			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentIsolatedMax: isSubagentIsolatedMax(value.subagentIsolatedMax)
+			? value.subagentIsolatedMax
+			: DEFAULT_CONFIG.subagentIsolatedMax,
+		subagentIsolatedAgentApply:
+			typeof value.subagentIsolatedAgentApply === "boolean"
+				? value.subagentIsolatedAgentApply
+				: DEFAULT_CONFIG.subagentIsolatedAgentApply,
+		subagentStrongestModel: isSubagentTierModel(value.subagentStrongestModel)
+			? value.subagentStrongestModel
+			: DEFAULT_CONFIG.subagentStrongestModel,
+		subagentFastModel: isSubagentTierModel(value.subagentFastModel)
+			? value.subagentFastModel
+			: DEFAULT_CONFIG.subagentFastModel,
+		subagentAdvisorModel: isSubagentAdvisorModel(value.subagentAdvisorModel)
+			? value.subagentAdvisorModel
+			: DEFAULT_CONFIG.subagentAdvisorModel,
 		jbcentralQuotaEnabled:
 			typeof value.jbcentralQuotaEnabled === "boolean"
 				? value.jbcentralQuotaEnabled

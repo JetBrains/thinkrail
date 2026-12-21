@@ -26,6 +26,7 @@ import {
 	syncWorkspaceBranch,
 } from "../workspaces";
 import { trailingSingleFlight } from "./sessionStateList";
+import { withIsolatedUnapplied } from "./subagentIsolation";
 
 const log = logger("settled-lifecycle");
 
@@ -150,7 +151,9 @@ export async function checkSettledRemoval(ids: string[]): Promise<WorkspaceRemov
 			open.set(id, outcome ? reviewOpen(outcome) : null);
 		}),
 	]);
-	return checks.map((check) => ({ ...check, reviewOpen: open.get(check.id) ?? null }));
+	return checks.map((check) =>
+		withIsolatedUnapplied({ ...check, reviewOpen: open.get(check.id) ?? null }),
+	);
 }
 
 async function refreshReview(row: Workspace, fresh: boolean): Promise<void> {

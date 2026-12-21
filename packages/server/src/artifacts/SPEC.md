@@ -26,7 +26,8 @@ client the same answer.
   writers and run window.
 - **Public surface (barrel):** `listArtifacts`, `reconcileArtifacts`, `restoreArtifact`, `discardArtifact`,
   `withUserRemoval`, `prepareArtifactsDestination`, `observeArtifactSessionEvent`, `ArtifactSessionEvent`,
-  `noteArtifactPathsChanged`, `setArtifactsPublisher`, `removeWorkspaceArtifacts`, `checkArtifactFiles`, `ArtifactFileCheck`.
+  `noteArtifactPathsChanged`, `setArtifactsPublisher`, `removeWorkspaceArtifacts`, `checkArtifactFiles`, `ArtifactFileCheck`,
+  `creditArtifactWrite`.
 - **Allowed deps:** `persistence` (`dataDir`, workspace records), `git` (`gitAsync` for the ignored-root
   listing), `trash` (a discarded kept copy goes to the OS trash), `log`; `contracts`, `shared/paths`,
   `shared/artifactsDir`, `shared/codedError`; Node `fs`/`path`/`crypto`.
@@ -110,7 +111,11 @@ name their target in `tool_execution_start` args (resolved as pi resolves it, a 
 their writer is exact even with concurrent chats. Such a hint lives only for its own tool call: the
 reconcile at that call's `tool_execution_end` reads it and then drops it, so a call that failed without
 writing never names the writer of a file another chat creates later.
-Any other change (a shell command, a tool writing on its own) is attributed only while exactly one
+A subagent's plan file is credited the same exact way: `creditArtifactWrite(workspaceId, sessionId,
+path)` — called by the host synchronously after pi-subagents' `write_plan` writes, with the root chat of
+that subagent's tree — sets a writer hint for that path, reconciles and drops the hint, so the plan
+belongs to the chat that delegated it even while other chats run or that chat is idle (a background
+planner). Any other change (a shell command, a tool writing on its own) is attributed only while exactly one
 session of the workspace is running; otherwise the record keeps the chat it had. Like [[submodule-server-turns]]
 this is not exclusive attribution, and a session that never settles (a host crash) stays "running" until
 restart.

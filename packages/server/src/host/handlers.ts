@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import type {
 	Ack,
+	BreakdownEdit,
+	DelegateParallelArgs,
 	OpenBranchReview,
 	Project,
 	ReviewComment,
@@ -18,6 +20,9 @@ import type {
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	isControlMessage,
+	isPeerNotify,
+	isPlanDecision,
+	isReviewOverrideAction,
 	isSpeechModel,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
@@ -29,9 +34,11 @@ import {
 	admissionContextFor,
 	applyPiResourceTrust,
 	cancelMcpProbe,
+	checkParallelBreakdown,
 	clampThinkingForModel,
 	clearQueueSession,
 	compactSession,
+	decidePlan,
 	deleteSession,
 	disableAnthropicExtraUsageWarning,
 	disableSessionServerFallback,
@@ -83,13 +90,16 @@ import {
 	renameSession,
 	replyMcpProbe,
 	resolveExtUi,
+	respondToSubagentQuestion,
 	respondToTool,
 	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
 	setModelContextWindow,
+	setPeerNotify,
 	setSessionModel,
 	setSessionThinkingLevel,
+	startUserSubagent,
 	steerSession,
 	stopAllSubagents,
 	stopBackgroundCommand,
@@ -209,7 +219,10 @@ import {
 	moveProject,
 	openProject,
 	renameProject,
+	setProjectCheckCommands,
 	setProjectGroupEnabled,
+	setProjectIsolatedCopyPaths,
+	setProjectSetupCommand,
 	setProjectSkillEnabled,
 	setProjectTrust,
 	startProjectClone,
@@ -301,6 +314,7 @@ import {
 	setWorkspaceDiffBase,
 	setWorkspaceReview,
 	setWorkspaceSkillOverride,
+	setWorkspaceSubagentCeiling,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	stageWorktreeRemoval,
@@ -386,9 +400,11 @@ import {
 } from "./repeatHint";
 import { startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
+import { overrideReviewFinding } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
+import { stateForProtocol } from "./sessionStateWire";
 import {
 	checkSettledRemoval,
 	findWorkspaceReviewOutcome,
@@ -396,6 +412,38 @@ import {
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
+import {
+	applyBatchWinner,
+	applyParallel,
+	type BestOfRequest,
+	blindTranscript,
+	discardBatch,
+	getSubagentBatch,
+	listSubagentBatches,
+	removeSubagentBatches,
+	revealBatch,
+	runBatchChecks,
+	startBatchNotes,
+	startBestOf,
+	stopBatch,
+} from "./subagentBatches";
+import {
+	deleteSubagentDefinition,
+	generateSubagentDraft,
+	getSubagentDefinition,
+	inspectSubagentDraft,
+	revealSubagent,
+	saveSubagentDefinition,
+	subagentDefinitions,
+	subagentDraftParam,
+	subagentStarters,
+} from "./subagentEditor";
+import {
+	applyIsolatedChanges,
+	discardIsolatedChanges,
+	removeIsolatedWorktrees,
+	withIsolatedUnapplied,
+} from "./subagentIsolation";
 import { taskObservation } from "./taskAnalytics";
 import { resolveTerminalPaths } from "./terminalPaths";
 import {
@@ -437,6 +485,8 @@ type WsHandlers = { [M in WsMethodName]: WsHandler<M> };
 async function archiveTeardown(ws: Workspace, reclaim: boolean): Promise<void> {
 	try {
 		await removeWorkspaceSessions(ws.id, ws.worktreePath);
+		await removeIsolatedWorktrees({ workspaceId: ws.id });
+		removeSubagentBatches({ workspaceId: ws.id });
 		await settleChangeArtifacts(ws.id);
 		if (reclaim) await reclaimWorktree(ws);
 	} catch {
@@ -487,7 +537,12 @@ function removeSettledWorkspace(
 		if (open) return { removed: false, reason: "changed" };
 		await settleChangeArtifacts(id);
 		const [check] = await checkWorkspaceRemoval([id]);
-		if (check?.dirty !== 0 || check.unpushed !== 0 || check.movable !== true) {
+		if (
+			check?.dirty !== 0 ||
+			check.unpushed !== 0 ||
+			check.movable !== true ||
+			withIsolatedUnapplied(check).isolatedUnapplied
+		) {
 			return { removed: false, reason: "unsafe" };
 		}
 		const latest = current();
@@ -816,6 +871,190 @@ function resourceHistoryParams(params: unknown): WsParams<"session.resourceHisto
 	)
 		throw new Error("Invalid resource history cursor");
 	return { ...request, before: { at, id } };
+}
+
+function userSubagentParams(params: unknown): WsParams<"subagent.start"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid subagent request");
+	const { agent, task, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (typeof agent !== "string" || agent.trim() === "" || typeof task !== "string")
+		throw new Error("Invalid subagent request");
+	return { workspaceId, sessionId, agent, task };
+}
+
+const QUESTION_ID = /^q_[0-9a-f-]{36}$/;
+
+function subagentRespondParams(params: unknown): WsParams<"subagent.respond"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid answer");
+	const { questionId, response, override, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (
+		typeof questionId !== "string" ||
+		!QUESTION_ID.test(questionId) ||
+		response === undefined ||
+		(override !== undefined && override !== true)
+	)
+		throw new Error("Invalid answer");
+	return { workspaceId, sessionId, questionId, response, ...(override ? { override } : {}) };
+}
+
+function peerNotifyParams(params: unknown): WsParams<"session.setPeerNotify"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid notify policy");
+	const { notify, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (!isPeerNotify(notify)) throw new Error("Invalid notify policy");
+	return { workspaceId, sessionId, notify };
+}
+
+const BATCH_PLAN_DECISIONS = new Set(["best-of"]);
+
+function planDecisionParams(params: unknown): WsParams<"subagent.decidePlan"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid plan decision");
+	const { planPath, decision, model, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId, childSessionId } = resourceParams(scope, [
+		"workspaceId",
+		"sessionId",
+		"childSessionId",
+	]);
+	if (typeof decision === "string" && BATCH_PLAN_DECISIONS.has(decision))
+		throw new Error(
+			`The plan decision "${decision}" starts a batch: use subagentBatch.startBestOf`,
+		);
+	if (
+		typeof planPath !== "string" ||
+		planPath === "" ||
+		!isPlanDecision(decision) ||
+		(model !== undefined &&
+			(typeof model !== "string" ||
+				(decision !== "worker" && decision !== "isolated") ||
+				model === ""))
+	)
+		throw new Error("Invalid plan decision");
+	return {
+		workspaceId,
+		sessionId,
+		childSessionId,
+		planPath,
+		decision,
+		...(model === undefined ? {} : { model }),
+	};
+}
+
+const BATCH_ID = /^[bp]_[0-9a-f]{12}$/;
+
+function batchParams(params: unknown): { workspaceId: string; sessionId: string; batchId: string } {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid batch request");
+	const { batchId, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	if (typeof batchId !== "string" || !BATCH_ID.test(batchId))
+		throw new Error("Invalid batch request");
+	return { workspaceId, sessionId, batchId };
+}
+
+function nonEmptyString(value: unknown): value is string {
+	return typeof value === "string" && value.trim() !== "";
+}
+
+function stringList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function breakdownParams(params: unknown): {
+	workspaceId: string;
+	sessionId: string;
+	args: DelegateParallelArgs;
+	edits?: BreakdownEdit[];
+} {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid breakdown request");
+	const { args, edits, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	const validEdits =
+		edits === undefined ||
+		(Array.isArray(edits) &&
+			edits.every(
+				(edit: unknown) =>
+					!!edit &&
+					typeof edit === "object" &&
+					typeof (edit as BreakdownEdit).label === "string" &&
+					stringList((edit as BreakdownEdit).owns),
+			));
+	if (!args || typeof args !== "object" || Array.isArray(args) || !validEdits)
+		throw new Error("Invalid breakdown request");
+	return {
+		workspaceId,
+		sessionId,
+		args: args as DelegateParallelArgs,
+		...(edits !== undefined ? { edits: edits as BreakdownEdit[] } : {}),
+	};
+}
+
+function bestOfParams(params: unknown): { workspaceId: string; sessionId: string } & BestOfRequest {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid best-of request");
+	const { agent, task, plan, candidates, checks, ...scope } = params as Record<string, unknown>;
+	const { workspaceId, sessionId } = resourceParams(scope, ["workspaceId", "sessionId"]);
+	const planRef = plan as { childSessionId?: unknown; planPath?: unknown } | undefined;
+	if (
+		!nonEmptyString(agent) ||
+		(task !== undefined && typeof task !== "string") ||
+		(plan !== undefined &&
+			(!planRef ||
+				typeof planRef !== "object" ||
+				typeof planRef.childSessionId !== "string" ||
+				!isPiSessionId(planRef.childSessionId) ||
+				!nonEmptyString(planRef.planPath))) ||
+		(plan === undefined && !nonEmptyString(task)) ||
+		!Array.isArray(candidates) ||
+		!candidates.every(
+			(candidate) =>
+				!!candidate &&
+				typeof candidate === "object" &&
+				((candidate as { model?: unknown }).model === undefined ||
+					nonEmptyString((candidate as { model?: unknown }).model)),
+		) ||
+		!Array.isArray(checks) ||
+		!checks.every(nonEmptyString)
+	)
+		throw new Error("Invalid best-of request");
+	return {
+		workspaceId,
+		sessionId,
+		agent,
+		...(typeof task === "string" ? { task } : {}),
+		...(planRef
+			? {
+					plan: {
+						childSessionId: planRef.childSessionId as string,
+						planPath: planRef.planPath as string,
+					},
+				}
+			: {}),
+		candidates: (candidates as { model?: string }[]).map((candidate) =>
+			candidate.model ? { model: candidate.model } : {},
+		),
+		checks: [...new Set(checks as string[])],
+	};
+}
+
+function reviewOverrideParams(params: unknown): WsParams<"review.commentOverride"> {
+	if (!params || typeof params !== "object" || Array.isArray(params))
+		throw new Error("Invalid review override");
+	const { workspaceId, commentId, action, note } = params as Record<string, unknown>;
+	if (
+		typeof workspaceId !== "string" ||
+		typeof commentId !== "string" ||
+		commentId === "" ||
+		!isReviewOverrideAction(action) ||
+		(note !== undefined && typeof note !== "string")
+	)
+		throw new Error("Invalid review override");
+	return { workspaceId, commentId, action, ...(note === undefined ? {} : { note }) };
 }
 
 async function deliverToolResponse(
@@ -1481,6 +1720,18 @@ const handlers: WsHandlers = {
 		);
 		return listSubagentCatalog(ws.worktreePath, admission.piResourceTrusted);
 	},
+	"subagent.definitions": (p) => subagentDefinitions(p?.workspaceId),
+	"subagent.get": (p) => getSubagentDefinition(p),
+	"subagent.inspect": (p) => inspectSubagentDraft({ ...p, draft: subagentDraftParam(p?.draft) }),
+	"subagent.save": (p) => {
+		if (p?.scope !== "personal" && p?.scope !== "project")
+			throw new CodedError("AGENT_PATH_UNSAFE", "An agent is personal or the project's");
+		return saveSubagentDefinition({ ...p, draft: subagentDraftParam(p.draft) });
+	},
+	"subagent.delete": (p) => deleteSubagentDefinition(p),
+	"subagent.generate": (p) => generateSubagentDraft(p),
+	"subagent.starters": (p) => subagentStarters(p?.workspaceId),
+	"subagent.reveal": (p) => revealSubagent(p?.path),
 	"extension.list": () => listExtensionCatalog(new Set(getConfig().disabledExtensions)),
 	"extension.query": (p) => extensionQueries.query(p),
 	"packages.list": (p) => packagesList(p),
@@ -1539,6 +1790,21 @@ const handlers: WsHandlers = {
 		repositoryProject(p.id);
 		return setProjectGroupEnabled(p.id, p.group, p.enabled);
 	},
+	"project.setCheckCommands": (p) => {
+		repositoryProject(p.id);
+		return setProjectCheckCommands(p.id, p.commands);
+	},
+	"project.setIsolatedCopyPaths": (p) => {
+		repositoryProject(p.id);
+		if (p.paths !== null && !Array.isArray(p.paths)) throw new Error("Invalid copied paths");
+		return setProjectIsolatedCopyPaths(p.id, p.paths);
+	},
+	"project.setSetupCommand": (p) => {
+		repositoryProject(p.id);
+		if (p.command !== null && typeof p.command !== "string")
+			throw new Error("Invalid setup command");
+		return setProjectSetupCommand(p.id, p.command);
+	},
 	"project.skills": (params) => {
 		const { projectId } = params;
 		const project = listProjects().find((p) => p.id === projectId);
@@ -1559,6 +1825,11 @@ const handlers: WsHandlers = {
 	"workspace.setSubagentMaxConcurrent": (p) => {
 		const workspace = setWorkspaceSubagentMaxConcurrent(p.id, p.value);
 		refreshSubagentConcurrency(p.id);
+		return workspace;
+	},
+	"workspace.setSubagentCeiling": (p) => {
+		const workspace = setWorkspaceSubagentCeiling(p.id, p.patch);
+		refreshSubagentTools(p.id);
 		return workspace;
 	},
 	"workspace.setDiffBase": (p) => {
@@ -1616,6 +1887,8 @@ const handlers: WsHandlers = {
 		assertSessionDeletable(p.workspaceId);
 		await deleteSession(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
 		await removeSessionTodoWindows(p);
+		await removeIsolatedWorktrees({ workspaceId: p.workspaceId, rootSessionId: p.sessionId });
+		removeSubagentBatches({ workspaceId: p.workspaceId, sessionId: p.sessionId });
 		return { ok: true } as const;
 	},
 	"session.rename": async (p) => {
@@ -1649,7 +1922,10 @@ const handlers: WsHandlers = {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
 		const summaries = await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath);
-		return summaries.map((summary) => {
+		return summaries.map((listed) => {
+			const summary = listed.state
+				? stateForProtocol({ ...listed, state: listed.state }, ctx.protocolVersion)
+				: listed;
 			try {
 				return {
 					...summary,
@@ -1661,7 +1937,9 @@ const handlers: WsHandlers = {
 		});
 	},
 	"session.stateList": async (_params, ctx) => {
-		const records = await sharedSessionStateList();
+		const records = (await sharedSessionStateList()).map((record) =>
+			stateForProtocol(record, ctx.protocolVersion),
+		);
 		return seesChats(ctx.protocolVersion)
 			? records
 			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));
@@ -1752,12 +2030,125 @@ const handlers: WsHandlers = {
 		);
 		return { ok: true, targeted } as const;
 	},
+	"subagent.start": (params) => {
+		const { workspaceId, sessionId, agent, task } = userSubagentParams(params);
+		return startUserSubagent(workspaceId, sessionId, { agent, task }, resourceCwd(workspaceId));
+	},
+	"subagent.respond": async (params) => {
+		const { workspaceId, sessionId, ...request } = subagentRespondParams(params);
+		await respondToSubagentQuestion(workspaceId, sessionId, resourceCwd(workspaceId), request);
+		return { ok: true } as const;
+	},
+	"session.setPeerNotify": async (params) => {
+		const { workspaceId, sessionId, notify } = peerNotifyParams(params);
+		return {
+			peerOf: await setPeerNotify(workspaceId, resourceCwd(workspaceId), sessionId, notify),
+		};
+	},
+	"subagent.applyChanges": (params) => {
+		const { mode, ...ids } = (params ?? {}) as Record<string, unknown>;
+		if (mode !== undefined && mode !== "apply" && mode !== "markers" && mode !== "undo")
+			throw new Error("Invalid apply mode");
+		const p = resourceParams(ids, ["workspaceId", "parentSessionId", "childSessionId"]);
+		assertWorkspaceAcceptsInput(p.workspaceId);
+		return applyIsolatedChanges(
+			p.workspaceId,
+			p.parentSessionId,
+			p.childSessionId,
+			mode ?? "apply",
+		);
+	},
+	"subagent.discardChanges": async (params) => {
+		const p = resourceParams(params, ["workspaceId", "parentSessionId", "childSessionId"]);
+		await discardIsolatedChanges(p.workspaceId, p.parentSessionId, p.childSessionId);
+		return { ok: true } as const;
+	},
+	"subagent.decidePlan": (params) => {
+		const { workspaceId, sessionId, ...request } = planDecisionParams(params);
+		assertWorkspaceAcceptsInput(workspaceId);
+		return decidePlan(workspaceId, sessionId, request, resourceCwd(workspaceId), (send) =>
+			ackSend(runObservation.send(sessionId, "internal", send)),
+		);
+	},
 	"subagent.getTranscript": async (p) => {
 		const workspace = getWorkspace(p.workspaceId);
 		await ensureSessionAttached(p.parentSessionId, p.workspaceId, workspace.worktreePath).catch(
 			() => false,
 		);
-		return readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
+		const transcript = readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
+		return { ...transcript, messages: blindTranscript(p.childSessionId, transcript.messages) };
+	},
+	"subagentBatch.startBestOf": (params) => {
+		const { workspaceId, sessionId, ...request } = bestOfParams(params);
+		assertWorkspaceAcceptsInput(workspaceId);
+		return startBestOf(workspaceId, sessionId, request, resourceCwd(workspaceId));
+	},
+	"subagentBatch.get": (params) => {
+		const p = batchParams(params);
+		return getSubagentBatch(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.list": (params) => {
+		const p = resourceParams(params, ["workspaceId", "sessionId"]);
+		return listSubagentBatches(p.workspaceId, p.sessionId);
+	},
+	"subagentBatch.runChecks": (params) => {
+		const { label, ...ids } = (params ?? {}) as Record<string, unknown>;
+		if (label !== undefined && typeof label !== "string") throw new Error("Invalid batch request");
+		const p = batchParams(ids);
+		return runBatchChecks(p.workspaceId, p.sessionId, p.batchId, label);
+	},
+	"subagentBatch.reviewNotes": (params) => {
+		const p = batchParams(params);
+		return startBatchNotes(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.reveal": (params) => {
+		const p = batchParams(params);
+		return revealBatch(p.workspaceId, p.sessionId, p.batchId);
+	},
+	"subagentBatch.apply": async (params) => {
+		const { label, labels, mode, confirmOutOfBounds, ...ids } = (params ?? {}) as Record<
+			string,
+			unknown
+		>;
+		const validLabels = labels === undefined || labels === "all" || stringList(labels);
+		if (
+			(label !== undefined && !nonEmptyString(label)) ||
+			!validLabels ||
+			(label === undefined) === (labels === undefined) ||
+			(mode !== undefined && mode !== "apply" && mode !== "markers") ||
+			(confirmOutOfBounds !== undefined && typeof confirmOutOfBounds !== "boolean")
+		)
+			throw new Error("Invalid batch request");
+		const p = batchParams(ids);
+		assertWorkspaceAcceptsInput(p.workspaceId);
+		const cwd = resourceCwd(p.workspaceId);
+		if (labels === undefined && typeof label === "string" && p.batchId.startsWith("b_"))
+			return applyBatchWinner(p.workspaceId, p.sessionId, p.batchId, label, mode ?? "apply", cwd);
+		const applied = await applyParallel(
+			p.workspaceId,
+			p.sessionId,
+			p.batchId,
+			{
+				labels: typeof label === "string" ? [label] : (labels as string[] | "all"),
+				mode: mode ?? "apply",
+				confirmOutOfBounds: confirmOutOfBounds === true,
+				by: "user",
+			},
+			cwd,
+		);
+		return applied.batch;
+	},
+	"subagentBatch.discard": (params) => {
+		const p = batchParams(params);
+		return discardBatch(p.workspaceId, p.sessionId, p.batchId, resourceCwd(p.workspaceId));
+	},
+	"subagentBatch.checkBreakdown": (params) => {
+		const { workspaceId, sessionId, args, edits } = breakdownParams(params);
+		return checkParallelBreakdown(workspaceId, sessionId, args, edits, resourceCwd(workspaceId));
+	},
+	"subagentBatch.stop": (params) => {
+		const p = batchParams(params);
+		return stopBatch(p.workspaceId, p.sessionId, p.batchId, resourceCwd(p.workspaceId));
 	},
 	"session.extUiReply": (params) => {
 		resolveExtUi(params.response);
@@ -1996,6 +2387,7 @@ const handlers: WsHandlers = {
 			return { ok: true } as const;
 		});
 	},
+	"review.commentOverride": (params) => overrideReviewFinding(reviewOverrideParams(params)),
 	"review.fileDone": (p) => {
 		return withReviewLock(p.workspaceId, async () => {
 			await markFileDone(p.workspaceId, p.path);
@@ -2093,6 +2485,14 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"workspace.turns",
 	"workspace.diffStats",
 	"workspace.setDiffBase",
+	"subagent.applyChanges",
+	"subagent.discardChanges",
+	"subagentBatch.startBestOf",
+	"subagentBatch.runChecks",
+	"subagentBatch.reviewNotes",
+	"subagentBatch.apply",
+	"subagentBatch.discard",
+	"subagentBatch.checkBreakdown",
 	"change.revert",
 	"change.undo",
 	"pr.preview",
@@ -2105,6 +2505,7 @@ const REPOSITORY_ONLY_METHODS: ReadonlySet<WsMethodName> = new Set<WsMethodName>
 	"review.commentAdd",
 	"review.commentUpdate",
 	"review.commentDelete",
+	"review.commentOverride",
 	"review.fileDone",
 	"review.close",
 	"review.sendComment",
@@ -2127,6 +2528,15 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"backgroundCommand.stop",
 	"subagent.stop",
 	"subagent.stopAll",
+	"subagent.start",
+	"subagent.decidePlan",
+	"subagent.respond",
+	"subagentBatch.startBestOf",
+	"subagentBatch.reviewNotes",
+	"subagentBatch.apply",
+	"subagentBatch.stop",
+	"subagentBatch.checkBreakdown",
+	"session.setPeerNotify",
 	"terminal.reserve",
 	"terminal.attach",
 ]);

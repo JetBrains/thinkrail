@@ -3,6 +3,7 @@ import {
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
 	isControlMessage,
+	PEER_TASK_CUSTOM_TYPE,
 	type ResourceRecord,
 	resourceRecordId,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
@@ -20,6 +21,7 @@ const USER_ACTION_MESSAGES = new Set([
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
+	PEER_TASK_CUSTOM_TYPE,
 ]);
 const PREAMBLE =
 	"Host resource status for this chat: the runs listed below were interrupted when their host or chat session ended. " +

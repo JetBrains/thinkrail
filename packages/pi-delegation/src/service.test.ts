@@ -341,13 +341,6 @@ test("absent session options reject: not-implemented (no parent-like consumer)",
 	);
 });
 
-test("a workspace provider rejects: not-implemented (no V1 consumer)", async () => {
-	const workspace = {
-		prepare: () => Promise.reject(new Error("never called")),
-	};
-	expect(await codeOf(service.createChild(subagentSpec({ workspace })))).toBe("not-implemented");
-});
-
 test("an unknown parent rejects: unknown-parent", async () => {
 	expect(await codeOf(service.createChild(subagentSpec({ parent: "nope" })))).toBe(
 		"unknown-parent",
@@ -379,6 +372,20 @@ test("parent child admission snapshots caller-owned inputs before awaiting", asy
 		const stored = Bun.file(child.record.sessionFile);
 		expect(await stored.text()).not.toContain("MUTATED_PARENT");
 		expect(await stored.text()).not.toContain("late-tool");
+	} finally {
+		await child.dispose();
+	}
+});
+
+test("a consumer profile rides the frozen record untouched", async () => {
+	const profile = Object.freeze({ access: "read-only" });
+	const child = await service.createChild(
+		subagentSpec({ info: { createdBy: "tool:Agent", roleName: "scout", profile } }),
+	);
+	try {
+		expect(child.record.info.profile).toBe(profile);
+		expect(Object.isFrozen(child.record.info)).toBe(true);
+		expect(service.findChild(child.sessionId)?.record.info.profile).toBe(profile);
 	} finally {
 		await child.dispose();
 	}

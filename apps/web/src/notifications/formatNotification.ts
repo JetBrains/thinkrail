@@ -3,7 +3,7 @@ import { t } from "@thinkrail/locales/react";
 
 /** Why a worktree's attention dot lit up, captured when the event is enqueued. */
 export type AttentionReason =
-	| { kind: "needs-input" }
+	| { kind: "needs-input"; question?: { path: readonly string[]; text: string } }
 	| { kind: "completed"; completion: SessionCompletion };
 
 /** One worktree that transitioned into needs-attention. */
@@ -34,7 +34,13 @@ const APP_NAME = "ThinkRail";
 const AGGREGATE_TAG = "thinkrail-attention";
 
 export function reasonLabel(reason: AttentionReason): string {
-	if (reason.kind === "needs-input") return t("notifications.reason.needsInput");
+	if (reason.kind === "needs-input")
+		return reason.question
+			? t("notifications.reason.subagentAsks", {
+					path: reason.question.path.join(" › "),
+					question: reason.question.text,
+				})
+			: t("notifications.reason.needsInput");
 	const completion = reason.completion;
 	switch (completion.outcome) {
 		case "succeeded":

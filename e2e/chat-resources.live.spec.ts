@@ -1,5 +1,10 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { openChatMenu, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
+import { resolveBunExecutable } from "./fixtures/executables";
+import { E2E_DATA_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 
 const commandRows = '[data-testid="resource-command"]';
@@ -45,7 +50,7 @@ async function openResources(page: Page) {
 }
 
 /** A section without live work starts collapsed to its header; open it to read its history. */
-async function openSection(pane: Locator, section: "subagent" | "command" | "mcp") {
+async function openSection(pane: Locator, section: "subagent" | "command") {
 	const toggle = pane.locator(
 		`[data-testid="resources-section-toggle"][data-section="${section}"]`,
 	);
@@ -83,7 +88,7 @@ test("command logs and Stop stay scoped through parent Stop, tab closure, reload
 	await expect(row).toHaveAttribute("data-status", "running");
 	const commandId = await row.getAttribute("data-resource-id");
 	expect(commandId).toBeTruthy();
-	await row.getByRole("option").click();
+	await row.getByRole("treeitem").click();
 	await expect(row).toHaveAttribute("data-selected", "true");
 	const detail = page.getByTestId("resource-tab");
 	const output = detail.getByTestId("command-log-output");
@@ -172,6 +177,12 @@ test("natural command completion refreshes Resources and survives transcript hyd
 	await expect(resourceTab).toHaveAttribute("data-resource", "command");
 	await expect(resourceTab).toContainText("resource-finish");
 	await expect(resourceTab.getByTestId("command-log-output")).toContainText("RESOURCE_DONE");
+	await expect(resourceTab).toHaveAttribute("data-preview", "true");
+	await expect
+		.poll(() =>
+			page.evaluate(() => !!document.activeElement?.closest('[data-testid="resource-tab"]')),
+		)
+		.toBe(true);
 	await page.keyboard.press("Escape");
 	await expect(resourceTab).toHaveCount(0);
 	await page.reload();
@@ -200,7 +211,7 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	expect(turnsBeforeStop).toBeGreaterThan(0);
 	const pane = await openResources(page);
 	const first = pane.locator(childRows).filter({ hasText: "RESOURCE_CHILD_A" });
-	await first.getByRole("option").click();
+	await first.getByRole("treeitem").click();
 	const tab = page.getByTestId("resource-tab");
 	const transcript = tab.getByTestId("subagent-transcript");
 	await expect(transcript).toContainText("RESOURCE_CHILD_A", { timeout: 30_000 });
@@ -241,6 +252,54 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	await openSection(pane, "subagent");
 	const reused = pane.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
 	await expect(reused).toHaveAttribute("data-status", "completed", { timeout: 180_000 });
-	await reused.getByRole("option").click();
+	await reused.getByRole("treeitem").click();
 	await expect(tab.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
+});
+
+test("a command serving a local port shows its chip, opens it from the row and the tab, and dims it once the socket closes", {
+	tag: "@agent",
+}, async ({ page }) => {
+	test.setTimeout(300_000);
+	const server = fileURLToPath(new URL("./fixtures/port-server.ts", import.meta.url));
+	const closeMarker = join(E2E_DATA_DIR, "port-server.close");
+	rmSync(closeMarker, { force: true });
+	await openWorkspaceChat(page);
+	await send(
+		page,
+		`Call background_command once with action start, name port-serve, timeout 180, and command ${JSON.stringify(`${resolveBunExecutable()} ${server} ${closeMarker}`)}. Then reply with the single word started. Do not call output or list, and do not wait for completion.`,
+	);
+	const trigger = page.getByTestId("chat-header-more");
+	await expect(trigger).toHaveAttribute("data-resources-active", "1", { timeout: 180_000 });
+	const pane = await openResources(page);
+	const row = pane.locator(commandRows).filter({ hasText: "port-serve" });
+	const chip = row.getByTestId("resource-port");
+	await expect(chip).toHaveAttribute("data-listening", "true", { timeout: 30_000 });
+	const port = await chip.getAttribute("data-port");
+	const url = `http://localhost:${port}/`;
+	await expect(chip).toHaveAttribute("href", url);
+	await expect(row.getByRole("treeitem").getByTestId("resource-port")).toHaveCount(0);
+	await shot(pane, "chat-resources", "port-chip");
+	const popup = page.context().waitForEvent("page");
+	await chip.click();
+	const opened = await popup;
+	await expect(opened.locator("body")).toContainText("PORT_OK");
+	expect(opened.url()).toBe(url);
+	await opened.close();
+
+	await row.getByRole("treeitem").click();
+	const tab = page.getByTestId("resource-tab");
+	await expect(tab.getByTestId("resource-detail-open-port")).toHaveText(`Open :${port}`);
+	await expect(tab.getByTestId("command-log-output").getByRole("link")).toHaveAttribute(
+		"href",
+		url,
+	);
+	writeFileSync(closeMarker, "");
+	await expect(tab.getByTestId("command-log-output")).toContainText("PORT_CLOSED", {
+		timeout: 30_000,
+	});
+	await expect(chip).toHaveAttribute("data-listening", "false", { timeout: 10_000 });
+	await expect(chip).not.toHaveAttribute("href");
+	await expect(tab.getByTestId("resource-detail-open-port")).toHaveCount(0);
+	await stopRow(row);
+	await expect(pane.getByTestId("resource-port")).toHaveCount(0);
 });

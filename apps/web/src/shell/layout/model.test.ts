@@ -298,6 +298,22 @@ describe("workspace layout model", () => {
 		}
 	});
 
+	test("a kept tab opened after another sits right after it; an unknown anchor appends", () => {
+		let document = baseDocument();
+		for (const id of ["one", "two", "three"])
+			document = mutation(openCenterTab(document, file(id), "center-a", "keep")).document;
+		document = mutation(
+			openCenterTab(document, file("peer"), "center-a", "keep", false, "one"),
+		).document;
+		if (document.center.kind !== "group") return;
+		expect(document.center.tabs.map((tab) => tab.id)).toEqual(["one", "peer", "two", "three"]);
+		document = mutation(
+			openCenterTab(document, file("late"), "center-a", "keep", false, "missing"),
+		).document;
+		if (document.center.kind !== "group") return;
+		expect(document.center.tabs.map((tab) => tab.id).at(-1)).toBe("late");
+	});
+
 	test("opens one canonical tab and keeps preview promotion one-way", () => {
 		let document = baseDocument();
 		document = mutation(openCenterTab(document, file("one"), "center-a", "preview")).document;

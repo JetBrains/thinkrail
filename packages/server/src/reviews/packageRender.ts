@@ -4,6 +4,7 @@ import type {
 	ReviewComment,
 	ReviewFixComment,
 	ReviewFixDetails,
+	ReviewOverrideAction,
 	ReviewSelector,
 } from "@thinkrail/contracts";
 import { lineRangeOf, textQuoteOf } from "./anchoring";
@@ -25,6 +26,7 @@ export function buildReviewFixDetails(input: {
 	reviewId?: string;
 	note?: string;
 	comments: ReviewComment[];
+	override?: ReviewOverrideAction;
 }): ReviewFixDetails {
 	return {
 		itemId: input.itemId,
@@ -32,6 +34,7 @@ export function buildReviewFixDetails(input: {
 		...(input.reviewId ? { reviewId: input.reviewId } : {}),
 		...(input.note ? { note: input.note } : {}),
 		comments: input.comments.map(toReviewFixComment),
+		...(input.override ? { override: input.override } : {}),
 	};
 }
 

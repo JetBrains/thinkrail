@@ -33,6 +33,7 @@ export interface ResultRowProps {
 	metaLead?: ReactNode;
 	meta?: string | undefined;
 	teaser?: string | undefined;
+	actions?: ReactNode;
 	children?: ReactNode;
 }
 
@@ -106,6 +107,7 @@ export function ResultRow({
 	metaLead,
 	meta,
 	teaser,
+	actions,
 	children,
 }: ResultRowProps) {
 	const t = useT();
@@ -185,6 +187,7 @@ export function ResultRow({
 				) : (
 					<div className={headerClass}>{header}</div>
 				)}
+				{actions}
 				{onOpen ? (
 					<InlineButton
 						iconLeft={RiFileList3Line}

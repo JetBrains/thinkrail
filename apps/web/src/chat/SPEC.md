@@ -315,9 +315,97 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   always (its transcript needs only ids); a command it does not hold has no action. A row whose
   details carry a `delivery` marker leads with whether the agent received it ("Agent received") or will
   react with the user's next message (`appended`). The rows never infer current resource authority.
-  Never folded into activity groups.
+  A run the user started (`startedBy: "user"`) adds **Hand to chat**, which puts "Act on the <agent> report
+  above: " into the composer at its caret (`ChatActions.prefillComposer`). Never folded into activity groups.
+- `userAgentRun` — a `subagent-user-run` custom message: the user started an agent from the composer
+  (*Composer & chrome*, design A). It renders in the **user lane** as `UserAgentRun.tsx`'s card — "You →
+  @agent", the task, and a compact AgentCard body: the run line (resources' `SubagentRunLine`: state glyph and
+  word, elapsed) with the run's model, **Open transcript** and, while live, **Stop** — fed by the chat's
+  resource snapshot through `UserAgentRunsContext` (`ChatView` provides it; a copy without the provider, such
+  as a fork's transcript, shows only the header, task and Open transcript). The turn appears
+  **optimistically** from the `subagent.start` result (`store.addUserAgentRun`, `pending`), because pi holds a
+  streaming chat's custom message until its turn ends; the host's message replaces it in place, keeping its
+  id, and a second one for the same `childSessionId` is dropped. It is an **aside** for rounds: it neither
+  opens nor ends a round (`opensRound` false; a divider's next-round lookup skips it), so a run launched
+  mid-round leaves that round whole, and one launched when idle sits after the last divider. Whatever reads
+  "the chat's trailing turn" — the composer's live phase, the compaction blocker — reads the last turn that
+  is not an aside (`roundCloser`'s `lastRoundTurn`).
+- **Plan card** (`PlanCard.tsx`, design B1) — any run whose details carry `plan` ([[module-contracts]] Plan
+  decisions) shows one: in the `Agent` card's body (its collapsed summary adds "plan ready"), under the
+  background result row, and, compact, in the `userAgentRun` card (`deriveRows` hands that row its run's
+  planned completion). It names the plan file and the planner's cost, says "Written 2h ago" from
+  `writtenAt` or "· edited since writing" when the file's artifact `changedAt` is later (and "The plan file is
+  gone." when the artifact is deleted), and reads its state from the latest decision for that plan
+  (`planDecisionKey`): Implementing here, Handed to a worker (with the worker's transcript and model), or Set
+  aside. Undecided, it offers **Implement here**, **With worker** — a split button whose menu shows the
+  worker's budget from the catalog and the chat's model, starred and recent models to run it on — **Edit**
+  (opens the plan file in an editor tab) and **Set aside**; a refusal shows on the card. A plan the user
+  started waits for them ("Waiting for your decision"; the host did not wake the chat); a plan the chat's
+  model asked for offers the same actions without the line. **In a worktree** (v158, a chat with a
+  project; `PlanWorker.isolated`) decides `isolated`: the worker, on the model chosen in the split button's
+  menu, implements the plan in its own worktree. **Best of N…** (v159, `PlanCards.bestOf`) opens the best-of
+dialog with the plan as its task (*Best of N* below); the decision then reads "Handed to a best-of batch"
+with **Open compare**. The compact card (user-run card) shows the state without actions, so one
+  plan never carries two sets of buttons. It is presentational: `PlanCardsContext` (`PlanCards`:
+  `decisionOf`, `fileOf`, `edit`, and `decide` / `worker` only on a v153 host with the worker available) is
+  supplied by `ChatView` through **`usePlanCards.ts`**, whose `subagent.decidePlan` waits
+  `SUBAGENT_LAUNCH_TIMEOUT_MS` like `@agent`, since **In a worktree** answers after the worktree's setup;
+  without the context (a subagent transcript) the card shows the plan read-only.
+- **Isolated changes** (step 8, v158) — a run whose Resources summary carries `isolated` shows `resources`'
+  `IsolatedChanges` under the `Agent` card's body (`variant="card"`) and in its resource tab's header (the
+  header's `renderSubagentIsolated` slot): its size and state, Review changes (sets the Changes panel's
+  `isolated` scope and reveals Changes), Apply with the conflict dialog, Undo and Discard. The card is
+  presentational: `IsolatedChangesContext` (`summaryOf`, `controlsFor`) is supplied by `ChatView` through
+  **`useIsolatedChanges.ts`**, which reads the chat's Resources snapshot (and its paged history), sends
+  `subagent.applyChanges` / `subagent.discardChanges` and writes a success's answer (the new summary, or none
+  after a discard) into the held summary through `setChatResourceIsolated` — a paged-in run beyond the window
+  otherwise kept its stale Apply — keeps each run's pending action and localized error
+  (`ISOLATED_TARGET_CHANGED` worded), and offers nothing on an older host or without a fresh snapshot; the
+  resource tab calls the same hook. Without the context (a subagent transcript) the card shows no block.
+- **Best of N** (design B3, v159; presentation in [[submodule-web-chat-batch]]). `useBestOf.ts` (an
+  integration file) decides where it is offered — a v159 host, a chat with a project, subagents on and an
+  agent whose access is `edit` or `isolated` in the catalog `useAgentInvocation` reads — and holds the open
+  dialog: the composer's native `/best-of [task]` (in the slash menu only then; `best-of` is a native name,
+  so no template takes it) and the plan card's **Best of N…** open `batch`'s `BestOfDialog` with the chat's model, starred
+  and recent models, the project's check commands (`selectWorkspaceCheckCommands`) and each agent's model
+  pin (the catalog's `model`, named after a matching model when one is listed). Start sends
+  `subagentBatch.startBestOf` (a plan by its ids; the plan's decision is noted optimistically), closes the
+  dialog and keeps the batch's **Compare tab** open (`openResourceTab`, kind `batch`). `useSubagentBatch.ts`
+  (an integration file, used by `ResourceTab`) reads one batch (`subagentBatch.get`, again on reconnect),
+  follows `subagentBatch.changed`, sends Reveal, Stop, Discard, Apply (resolving with the batch so a conflict
+  opens the dialog), Run checks and Reviewer notes with one pending action and a localized error
+  (`BATCH_NOT_FOUND`, `ISOLATED_TARGET_CHANGED`), and turns Review changes and Compare into the Changes
+  `isolated` scope with `candidate` (`setDiffScope` + `revealChanges`). A member's own resource tab shows
+  "Candidate B of a best-of batch" and Open compare instead of `IsolatedChanges` (`useIsolatedChanges`
+  offers no controls for a batch member, so nothing applies one candidate outside the batch). The chat's
+  `subagent-batch` message is a **`batchResult`** turn — an aside like `userAgentRun`, never a round
+  opener — rendered by `batch`'s `BatchResultTurn` with Open compare (`ChatActions.openBatch(batchId, name)`,
+  the caller naming the tab).
+- **Parallel parts** (design B4, v160; presentation in [[submodule-web-chat-tools-subagent]] Breakdown card
+  and [[submodule-web-chat-batch]] Integration tab). `ChatTranscript`'s actions add `checkBreakdown`
+  (`subagentBatch.checkBreakdown` for the card's evaluation) and `openParallelBatch(toolCallId)` (lists the
+  chat's batches, opens the one with that `toolCallId` as "Parallel · N parts"). A `parallel` batch tab
+  renders `IntegrationPane` over the same `useSubagentBatch`, whose `applyParts(labels | "all", { mode,
+  confirmOutOfBounds })` sends the ordered apply; a part's Review changes uses the plain `isolated` scope (no
+  `candidate`), its transcript tab reads "Part A", and its own resource tab says "Part A of a parallel batch"
+  with Open integration. A parallel `subagent-batch` message wakes the chat, so its `batchResult` turn opens
+  a round (`isAsideTurn` is false for it).
+- **Review loop strip** (`ReviewLoopStrip.tsx`, design B2) — any run whose details carry `reviewLoop`
+  ([[module-contracts]] Review loops) shows one under its card: in the `Agent` card's body (its collapsed
+  summary adds "review round 1 of 3") and under the background result row. One line: "Round 1 of 3 · 5
+  findings: 2 fixed · 1 dismissed · 1 escalated · 1 open" over that round's findings (`lib`'s
+  `reviewFindingState` / `reviewLoopTally`, shared with the Review panel; "no findings" for a clean round)
+  and **Open in Review**, which reveals the Review tool; a second line the cost of every round so far. It is
+  presentational: `ReviewLoopsContext` (`findingsOf(loopId, round)`, `openReview`) is supplied by `ChatView`
+  through **`useReviewLoops.ts`** from the workspace's review snapshot; without it (a subagent transcript, a
+  snapshot not loaded yet) the strip shows the round and costs only.
+- `planDecision` — a `plan-decision` custom message: the user's decision as a user-lane line ("You →
+  Implement the plan here · <file>"). `here` wakes the chat, so it opens a round (`opensRound`, the twin of
+  contracts' `opensChatRound`); `worker` and `aside` never wake it and are asides like `userAgentRun`.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
-  delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn). Rendered as
+  delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn), and the
+  user's override of a review loop finding (`override` in its details; the summary reads "Fix this reviewer
+  finding anyway" or "Dismiss this reviewer finding"). Rendered as
   a compact `ReviewFixCard` (`turns.tsx`, `data-testid="review-fix-card"`) — a one-line summary
   (`Requested a fix on “<title>” · N findings`), the optional feedback note, and the findings as
   fold-out comments via the shared `ReviewPackageComments` (`ReviewPackageComments.tsx`, the fold-out
@@ -412,6 +500,13 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   know), and the pruning surfaces only when *Review turn* is clicked — as the review tab's scope-aware
   `UNKNOWN_COMMIT` notice.
 
+- `peerTask` / `peerReport` — a **peer chat**'s two messages (v156, [[module-contracts]] Peer chats):
+  `PeerTaskCard` (`PeerTurns.tsx`) is the task the spawner sent the peer, "Task from “<parent>”" over the task as
+  Markdown with **Open parent chat**; it opens a round like the user's prompt (the host counts it as
+  run-opening). `PeerReportRow` is a report in the spawner: one line — peer glyph · Peer · role · title · outcome
+  (warning colour for failed and needs-user) · **Open chat** — with the report under a fold (`peerReportBody`
+  strips the header line and the resume hint the agent reads); it opens a round unless its `delivery` is `run`,
+  like a background result. Both open chats through `ChatActions.openChat` (`openWorkspace` in this workspace).
 - `continuationRequest` / `handoff` — the two host-authored cards of **Continue in workspace**
   (`isContinueInWorkspaceRequestMessage` / `isChatHandoffMessage`, both open a round like `reviewFix`):
   `ContinuationRequestCard` names the target project and shows the operation's host-owned phase from
@@ -787,6 +882,21 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
   to reconcile with the transcript's. An unanchored extension prompt keeps its own dock inside the
   transcript region, above this one.
+- **Subagent questions in the dock** (`SubagentQuestionDock.tsx`, an integration file; sub-step 4). When the
+  host's `needsInput` is the `subagent-question` arm and no own call is docked (`dockedSubagentQuestion`:
+  the host already ranks the chat's own question and dialogs first, and its oldest child question
+  first), `ChatTranscript` portals the dock's question into the same `chat-dock` slot: a one-line path label
+  ("worker › scout asks", plus "Needs your approval" in the warning colour for an approval question) above
+  the renderer the arm names (`toolName` — `ask_user_question`, the existing card) with the arm's `args`,
+  `toolCallId` = the `subq:` interaction id, `placement: "dock"`, always accepting, and an interaction whose
+  `respond` sends `subagent.respond` (a `QUESTION_CLOSED` or other failure toasts and rethrows, so the card's
+  latch reopens the form). `focusTranscript` falls back to the composer, since the question has no
+  transcript row; `[data-focus-claim]`, F6 and the Esc ladder reach it like the chat's own card. The chat
+  stays tool-agnostic: when the named renderer is not a registered docked interactive tool it renders
+  `ExtUiPrompt` with a `select` over the options (else an `input`), answering with the text or `null` to
+  decline. Disabled on the host, the extension never gets here: the host asks through the chat's
+  extension prompt instead ([[submodule-server-agent]] Subagent questions). *Rejected:* a separate
+  question surface in Resources only (no attention, no notification).
 - **Composer suggestions** — a row of one-click next messages directly beside the composer (between it
   and the dock and notices; below the header in newest-first), rendered by `ChatView` for top-level chats only.
   Subagent transcripts never mount `ChatView`. `deriveComposerSuggestions` (`composerSuggestions.ts`)
@@ -852,7 +962,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `toolInteraction.ts` binds it per call, so the SDK's `mayClaimFocus()` stays argument-free; and
   `landingChord`, the resolved `region.next` label the shell
   passes `ChatView`. Plus `openSubagentTranscript(childSessionId)` — the subagent
-  cards' transcript link (no provider → the cards hide the action).
+  cards' transcript link (no provider → the cards hide the action) — and the optional
+  `prefillComposer(text)`, a user run's result row's Hand to chat (absent → no action).
+  Plus the optional `openChat(sessionId)`, which opens another chat of this workspace through
+  `openWorkspace` — a peer's Agent card, a peer report, a peer task's parent (absent → no action).
   Plus `openWorkspace({ workspaceId, projectId, sessionId? }, gone?)` (`openWorkspace.ts`), the one way
   a card opens another workspace's chat: the `start_workspace` card, Continue in workspace's Open and
   follow, and the handoff's source. A workspace the store holds is activated under its own project while
@@ -888,10 +1001,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Subagent transcript view** (`SubagentTranscriptPane.tsx` — an integration file):
   `SubagentTranscriptPane` renders a hidden child's **read-only** transcript with the
   same primitives (`messagesToRuntime` → `deriveRows` → `ChatTurnView`), fetched via
-  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)`. It is the
-  body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
-  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It renders under a `null` `ChatActions` provider so nothing inside can
-  talk back (and a nested transcript link cannot exist). *Superseded (2026-12, user-settled):* the
+  `subagent.getTranscript` keyed `(workspaceId, parentSessionId = this chat, childSessionId)` — any node of
+  the chat's tree. It is the body of a subagent's resource tab (*Resource tabs*), which the subagent cards'
+  `ChatActions.openSubagentTranscript(childSessionId, roleName)` and a Resources row open as a preview. It
+  renders under **narrow** `ChatActions`: a subagent card's Transcript and a result row's open action
+  (`resultOpenerFor` over the root chat's held resources, as in the chat) open that node's resource tab under
+  the same root chat as a preview, so a grandchild's card in a child's transcript opens the grandchild's tab;
+  everything else is inert, so nothing inside can talk back (sub-step 3; *Superseded:* a `null` provider,
+  under which a nested transcript link could not exist). *Superseded (2026-12, user-settled):* the
   `SubagentTranscriptDialog` modal over the whole workbench — one way to read a transcript, and a tab can
   sit in a split beside the chat. Liveness comes from the
   **host** with each response: `subagent.getTranscript` carries the run's current registry `status`
@@ -950,7 +1067,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `custom` messages: a tool response (`readToolResponseMessage`: `tool-response`, or the retired
   `ask-user-answers`) indexes into `toolResponses` (never a turn — the interactive tool's card is its
   rendering); `subagent-completion` **becomes its own `subagentCompletion` turn** (the result
-  row is transcript-positioned, so it maps its message index too); `todo-review-fix` **becomes its own
+  row is transcript-positioned, so it maps its message index too); `subagent-user-run` its own
+  `userAgentRun` turn (same positioning); `todo-review-fix` **becomes its own
   `reviewFix` turn** (same positioning); unknown customTypes are ignored. No
   store/transport/highlighter.
 - **Composer focus on arrival** (`composerFocusRequest`, see `store/SPEC.md`): `ChatView` subscribes to
@@ -1320,6 +1438,24 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
+- **`@agent` in the composer** (design A, v152; `agentInvocation.ts` pure, `useAgentInvocation.ts` the
+  integration seam). An `@` that **starts the draft** (offset 0) lists the workspace's enabled agents
+  (`subagent.list`, re-read when such a draft begins; per-name disabled ones left out) in an **Agents** section
+  above **Files** — a prefix match, an exact name first; anywhere else, or as `@./…`, `@` stays a file mention
+  (a file picked at offset 0 whose name is an agent's is inserted as `@./name`). A pick inserts `@reviewer `,
+  tinted like a slash command; Enter, Mod+Enter and the button — which reads **Start reviewer** and drops the
+  steer/queue menu — call `subagent.start` instead of sending, also while the chat streams. An exact known
+  name at offset 0 wins over a same-named file; `/agent <name> <task>` is routed the same way and the
+  `agent` extension command is hidden from the slash menu (`mergeNativeChatCommands`' `routesAgentCommand`;
+  `agent` is a native name, so no template takes it). Edge states: subagents off for the workspace → an inert
+  row with a **Settings** link (Settings › Subagents) instead of agents; no match → files only; an empty task
+  disables Start; attachments → the error chip, nothing sent; a refusal → the chip with the host's text, draft
+  kept; an unknown `@name` → an ordinary prompt. While the start is pending the composer refuses another
+  submit (no upload hold, so no "Uploading" chip). `subagent.start` answers once the child exists — for an
+  isolated agent, after its worktree and setup — so it waits `SUBAGENT_LAUNCH_TIMEOUT_MS` ([[module-contracts]],
+  the host's preparation deadlines), not the transport's 60 s: a timed-out start kept the draft while the run
+  went on, and a resubmit started it twice. The accepted result arms the transcript's follow
+  (`armImmediateTurn`) and adds the optimistic `userAgentRun` turn.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
@@ -1485,7 +1621,12 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   shows them once the chat has a session file (the store's `selectChatPersisted`), so chat never reads
   the extension registry. An action carrying a `badge` (resolved by the shell) shows its count as a
   `components` `CountBadge` footnote after the label: the row's accessible name reads "<label> · <badge
-  label>" ("Insights · 3 findings to look at", `badgedName`). *Superseded (2026-12):* header links, the
+  label>" ("Insights · 3 findings to look at", `badgedName`). A peer chat's header shows its **lineage chip**
+  (`PeerLineageChip`, built by `usePeerLineage` from the state record's `peerOf`) before the cost: peer glyph ·
+  "Peer of ‹parent›" ("Peer of a deleted chat" when orphaned) · "Reports: Auto" ▾; its menu holds the Notify
+  policy as radio items (Auto / When stuck / Off with one hint each, `session.setPeerNotify`, disabled while
+  pending or orphaned, a toast on failure) and **Open parent chat**. The policy converges through the state
+  push, so every client's chip follows. *Superseded (2026-12):* header links, the
   Resources button and the Skills pill side by side in the row. Every action opens a tab; nothing shows beside the chat inside its tab (user
   decision 2026-11-30, [[module-ext-session-insights]] § Decisions). Its Skills row opens the Skills
   manager; the presentational **`SkillsButton`** pill remains `NewWorkspaceDialog`'s trigger), and **`SkillsDialog`** (the **Skills manager**: a catalog
@@ -1685,7 +1826,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     left out until the host's turn receipt arrives (a zero-change run records none): counting
     `write`/`edit` arguments made the flash disagree with the divider about shell-written files.
   - **Bubbles** replace the Resources dock and the queue strip in both modes: subagents · commands ·
-    MCP attention · queue, each only while it has something, plus a grey ✓N for resources whose host
+    MCP attention · queue, each only while it has something (subagents counts every live subagent at any
+    depth, commands only the chat's own — a subagent's command is a row of its tree; the divider's "still
+    running" chip counts the same), plus a grey ✓N for resources whose host
     `finishedAt` is under 10 s old (a self-expiring timer; the shared 30 s clock is too coarse). The
     **MCP attention** bubble (plug glyph, `!`, warning tone) shows while a server of this chat needs
     sign-in, failed, awaits approval or has an invalid configuration (`mcpNeedsAction`, the one predicate
@@ -2078,7 +2221,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   transport rejection keeps the durable title unchanged and surfaces as an in-chat error. The command is
   hidden against a host older than the session-rename feature constant. It is the keyboard path to the same
   domain mutation as the shell's tab/history controls—never a separate title source—and automatic generation
-  has no ChatView spinner or transcript row.
+  has no ChatView spinner or transcript row. **`/best-of [task]`** (v159, *Best of N*) is native too: shown
+  only where best-of is offered, it opens the best-of dialog with the task instead of sending, and clears
+  the composer.
 - **Save-as-template + template management** (`TemplateEditorDialog.tsx`; `HistoryOverlay`'s save action;
   `panels/TemplatesSettings.tsx`) — one shared create/edit surface for prompt-template files, reused by two
   entry points that never talk to each other: the Settings → Prompt templates panel (list + New/Edit/Delete, see
@@ -2384,7 +2529,10 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
 integration hook. `ChatView` builds the `⋯` menu's Resources row, the bubbles (*Idle island*) and the
 card; the menu row and the card's **Open all** reveal the **Resources tool**
-(`requestToolView(workspaceId, "resources")`).
+(`requestToolView(workspaceId, "resources")`). While a live subagent waits for the user
+(`groups.needsYouCount`, its open question routed to the user), the Subagents bubble (and the stacked bubble)
+and the menu's Resources row carry the warning attention dot instead of the breathing one, and their names
+say a question waits.
 
 **Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
 mockup). `useResourcesCard` owns whether the card is open and the highlighted column; the resource
@@ -2431,10 +2579,11 @@ double-click opens a kept tab instead: the tab replaces the chat — and the car
 immediate preview would swallow the double-click. That pending preview dies with the card: Esc, ×, Open
 all, an outside press (at pointerdown — the popover only dismisses on the click), the card leaving or
 unmounting all cancel it, so a dismissed card never opens a tab
-later (review finding, 2026-12). `ChatResourcesCard` reads the chat's turns only while
-the card is shown, for the per-server tallies (`mcpServerUsage`, one pass over the `mcpServerCalls`
-attribution, keyed by server name in a null-prototype map read by own entries only — a server may be called
-`constructor`). *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
+later (review finding, 2026-12). The per-server tallies (`McpUsage`) come from one shared hook,
+`useMcpServerUsage` in `mcpServerCalls.ts`: one `mcpServerUsage` pass over the `mcpServerCalls`
+attribution of the chat's turns, keyed by server name in a null-prototype map read by own entries only — a
+server may be called `constructor`. `ChatResourcesCard` runs it only while the card is shown, for its MCP
+column's +N unused, and `ResourcesRailPane` while the Resources tool shows the chat, for the roster's MCP bar. *Superseded (2026-12, user-settled):* the per-kind bubble cards with an Open Resources
 footer and a Stop all confirmed by `ChatView`'s own `StopAllSubagentsDialog` — Stop all now lives only in
 the Resources tool, which keeps its dialog.
 
@@ -2444,22 +2593,32 @@ the Resources tool, which keeps its dialog.
 workspace attention, since a restored resource tab has no editor-cache entry — else the workspace's chat tab — so opening a
 row never switches the pane to another chat). The pane owns the roster's per-kind expansion and its
 selection, which follows the workspace's active center tab while that is one of this chat's resource
-tabs (the same attention read) and otherwise stays on the last row picked; rows open resource tabs (click/`Enter` preview,
-double-click keep), and its own `StopAllSubagentsDialog` returns focus to the roster. It never stops work
+tabs (the same attention read) and otherwise stays on the last row picked; rows and the MCP bar's chips
+open resource tabs (click/`Enter` preview, double-click keep), the bar's switch and Reconnect reach
+`useChatResources`' `setMcpEnabled` / `reconnectMcp`, and its own `StopAllSubagentsDialog` returns focus to the roster.
+The snapshot's `peers` feed the roster's **Peers** section: a row opens that chat (`openWorkspace`), not a
+resource tab, and its Stop is `session.abort` on the peer — its current run only, never part of Stop all.
+The pane also owns the delegation tree's per-node open/closed choices (`NodeChoices`, pruned with
+`pruneNodeChoices` over `rosterNodeDefaults` like the section choices). The dialog names every live subagent
+at any depth; once one was started by another subagent or the subagents run commands it says so — «Stops 3
+subagents in this chat, including the ones they started, and 1 command they run. The main chat, its own
+commands and future delegation are unaffected.» (user-approved design) — and a flat tree keeps the earlier
+copy, so an older host reads exactly as before. It never stops work
 and covers nothing: the chat beside it stays usable. *Superseded (2026-12, user-settled):* the Resources
 inspector over the transcript region, with its open/selected/expanded state in `ChatView`, the `inert`
 transcript, the Escape veto for composer popups and the focus return to the `⋯` trigger — a tool beside
 the chat and preview tabs replace it ([[submodule-web-chat-resources]] *Roster*).
 
 Tool/command completion rendering remains in the conversation primitives, joined through tool/custom-message
-names rather than imports of the capability packages. The resources view has a third list,
-the session's MCP servers (`SessionResources.mcpServers`): `useChatResources` passes it only on an
-MCP-capable protocol (older hosts omit the field; either way there is no list) and
+names rather than imports of the capability packages. The resources view also shows the session's MCP
+servers (`SessionResources.mcpServers` — the roster's MCP bar, the card's MCP column, a server's resource
+tab): `useChatResources` passes them only on an MCP-capable protocol (older hosts omit the field; either
+way there is no bar) and
 extends the shared controls with `mcp.setSessionOverride` (Disable / Enable in this chat, applied at the
 next idle reload) and `mcp.reconnect`, keyed `mcp:<name>` beside the stop actions. `ChatView` adds the
 connected/starting servers to the Resources row's count without making it breathe, adds the MCP-attention
 row (and the `⋯` trigger's dot) while a server needs sign-in, failed or awaits approval, and deep-links that row and
-the rows' Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
+the bar's and detail header's Settings, Sign in / Review / Edit to `openSettings(SettingsSection.Mcp)`. While the Resources pane shows a
 chat with servers, and while an MCP resource tab is shown, each runs `watchMcpWorkspace`, restarted on
 every connected generation so a reconnect gets a fresh bounded read: the host publishes no edge when a
 server finishes connecting, and the `mcp.list` re-read is what makes it refresh status and push
@@ -2504,13 +2663,16 @@ argument, and a listing across every server belongs to none. It is the chat's ow
 records) and putting the status line on `McpServerResourceSummary` (the store already holds it while
 the detail can show). pi's `mcp.log` and a state-change timeline are deferred.
 
-The dependency edges are `ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
+The dependency edges are `ChatView`/`ResourceTab`/`turns` → `batch` (its barrel), `batch` → `resources`
+(`IsolatedConflictDialog`), `useBestOf`/`useSubagentBatch` → `store`, `transport` and `resourceTabs`, and
+`ChatView`/`ChatResourcesCard`/`IslandBubbles`/`ResourcesRailPane`/`ResourceTab`/`useChatResources` → `resources`,
 `store`, `transport`, `BackgroundResult` → `resources` (`ResultRow`, the run label as its `metaLead`),
 `tools/subagent` (`runDetails` helpers) and `ModelEffortLabel`, `McpServerDetail`/`mcpServerCalls` →
 `tools/mcp` (the pure `mcpResult` readers) and `ToolRendererBody`, `McpServerDetail` → `transport` (`hostUrl`, `mcp.readOutput`) and `store` (the
 chat's turns, `mcp.status`, `requestChatLocation`), `mcpServerCalls` → `resources` (the
-`McpUsage` type), `ChatResourcesCard` → `store`, `mcpServerCalls` and `resourceTabs`, `ResourceTab` → the transcript pane
-and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
+`McpUsage` type) and `store` (the chat's turns, for `useMcpServerUsage`), `ChatResourcesCard` →
+`store`, `mcpServerCalls` and `resourceTabs`, `ResourcesRailPane` → `mcpServerCalls` and `openWorkspace`, `ResourceTab` → the transcript pane,
+the question strip (→ `store`, `transport`, `resourceTabs`) and `McpServerDetail`, and `ChatResourcesCard`/`ResourcesRailPane` → `useResourcePreview`, the hover preview's
 data: one open target at a time, read through `useCommandLog` (the command's output), its own
 `subagent.getTranscript` poll reduced by the pure `subagentGlimpse` to the latest tool call and assistant
 text, and `mcpServerCalls` over the chat's turns — nothing is read while no preview is open. The `resources`
@@ -2518,14 +2680,24 @@ child stays props-only and imports no sibling tool implementation; it receives t
 integration hook and passed into its read-only view; the module never loads xterm.
 
 **Resource tabs.** A resource's detail also opens as a center workbench tab of kind `resource`
-(`{ sessionId, resource: command | subagent | mcp, resourceId }`, [[submodule-web-shell-layout]]):
+(`{ sessionId, resource: command | subagent | mcp | batch, resourceId }`, [[submodule-web-shell-layout]];
+a `batch` tab is a best-of batch's Compare tab, `batch`'s `SubagentBatchPane` over `useSubagentBatch`, *Best
+of N*, or a parallel batch's Integration tab, `IntegrationPane`, *Parallel parts*):
 `resourceTabs.ts` builds it (`resourceTab`, `openResourceTab(workspaceId, target, intent)` with content
 focus) and `ResourceTab.tsx`'s `ResourceTabBody` renders it — `resources`' `ResourceDetailHeader` over
 `CommandLogView` + `useCommandLog` (told whether the run was interrupted and whether the host keeps logs;
 the log is read by the tab's command ID, and a command the loaded roster lacks — an older history page
 after a reload — is headed by the summary that read returns, with Stop disabled until the roster holds it),
-`SubagentTranscriptPane` even for a child the snapshot no longer holds, or `McpServerDetail` with
-`watchMcpWorkspace` while shown — or an honest unavailable state. One click opens a **preview** (VS Code semantics: one per group,
+`SubagentTranscriptPane` even for a child the snapshot no longer holds (under a **question strip**,
+`SubagentQuestionStrip.tsx`, while the summary carries `questions`: each question with who holds or
+answered it and what — `questionStatus` — **Override** on a parent's answer and **Answer** before the parent
+replies, both an inline field sending `subagent.respond` (`override: true` for the first), and **Answer in
+chat** on a question waiting for the user, which shows the chat tab where it is docked), or `McpServerDetail` with
+`watchMcpWorkspace` while shown — or an honest unavailable state. A command subject is looked up among the
+chat's own and its subagents' commands. A nested resource's header carries its `lineage`
+(`resourceAncestors` over the held subagents): the chat segment shows the chat tab (`showChatTab`, the
+selection `closeResourcePreview` uses, reopening a closed chat tab), each ancestor opens its own tab as a
+preview. One click opens a **preview** (VS Code semantics: one per group,
 replaced by the next, kept by a double-click); **Esc** inside a resource preview that nothing else
 handled closes it and selects its chat tab first (`closeResourcePreview`, found by layout identity),
 while a kept tab ignores Esc. The shell hydrates the tab's chat when it is not loaded, since the MCP call
@@ -2538,8 +2710,11 @@ resource tab or another view must not depend on `ChatView`: every `useChatResour
 scope shares **one** `startChatResourceSync` (`createChatResourceSyncs`, ref-counted, keyed by scope and
 connection/welcome generation and protocol), started by the first consumer and disposed with the last;
 control pending/error state stays per consumer. *Rejected:* a sync per consumer (double reads and
-subscriptions). An invalidation during a read requires a fresh pass; a failed
-read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
+subscriptions). A window never covers paged-in history, so after installing a snapshot the same pass
+re-reads the held older runs that carry isolated changes — another client may have applied, undone or
+discarded them — page by page from the run before the first one (`selectChatResourceIsolatedRefresh`), and
+hands each page to `refreshChatResourceHistory`; a failed re-read fails the pass like the snapshot read.
+An invalidation during a read requires a fresh pass; a failed read reschedules itself on the `detailPolling` transient backoff (capped, unbounded attempts) while the
 view stays mounted on the same connection, and any success, push, manual Retry or unmount resets it;
 without it one refused read (#974: a full replay namespace) left the last snapshot claiming "Working" until a
 manual Retry. A permanent failure — `RESOURCE_UNAVAILABLE` (attach failed, worktree gone) or a snapshot for
@@ -2600,10 +2775,23 @@ Unknown custom messages retain their existing behavior.
   its `requestContinuation`), plus the hooks and dialogs
   it composes: `useChatTodos.ts`, `useHistorySearch.ts`,
   `useModelCatalog.ts`, **`useChatResources.ts`** (the Resources hydration/control/log-read seam),
+  **`useAgentInvocation.ts`** (the agent catalog read, `subagent.start` and the optimistic turn for `@agent`),
+  **`SubagentQuestionDock.tsx`** and **`SubagentQuestionStrip.tsx`** (a child's question in the dock and on its
+  resource tab, both answering through `subagent.respond`), **`usePeerLineage.tsx`** (a peer chat's lineage chip:
+  the spawner's title, `session.setPeerNotify` and Open parent),
+  **`useReviewLoops.ts`** (the review loop strips' findings by loop and round from the workspace's review
+  snapshot, and Open in Review),
+  **`useIsolatedChanges.ts`** (isolated runs' Apply / Discard / Review and their pending state),
+  **`useBestOf.ts`** (where best-of is offered, the open dialog and `subagentBatch.startBestOf`),
+  **`useSubagentBatch.ts`** (one batch for its Compare tab: the read, `subagentBatch.changed` and its actions),
+  **`usePlanCards.ts`** (the plan cards' decisions, plan-file freshness from the artifacts snapshot,
+  `subagent.decidePlan` with its localized refusals and the optimistic `notePlanDecision`, and the worker
+  menu's budget and models),
   **`IslandBubbles.tsx`** (the message box's background-work bubbles), **`ChatResourcesCard.tsx`** (the
-  Resources card's state, placement and its MCP tallies from the chat's turns), **`useLiveActivity.ts`** (the
+  Resources card's state and placement), **`useLiveActivity.ts`** (the
   island's live status and outcome flash), **`McpServerDetail.tsx`** /
-  **`mcpServerCalls.ts`** (an MCP server's detail body and the chat's calls to it),
+  **`mcpServerCalls.ts`** (an MCP server's detail body, the chat's calls to it and the shared per-server
+  tallies hook `useMcpServerUsage`),
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
   **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
   `panels`' Context pane),
@@ -2678,7 +2866,12 @@ ahead of it, so live and reloaded rows agree. A successful overflow `compaction_
 indexed by `toolCallId` in `toolResults`; tool-response custom messages index into `toolResponses`
 (never the turn list — the interactive tool's card is their rendering); `subagent-completion` custom messages
 append a `subagentCompletion` turn with the message `timestamp` (the shared contracts guard narrows both,
-on the live and read paths). The view re-derives rows each render
+on the live and read paths); `subagent-user-run` replaces its optimistic `userAgentRun` turn in place or
+appends one, and `reconcileSession` keeps an optimistic one the transcript does not hold yet; a
+`plan-decision` appends a `planDecision` turn and folds into the runtime's `planDecisions` (by
+`planDecisionKey`) the way tool responses fold into `toolResponses` — hydration builds the same map, the
+decision the host accepted lands there first (`notePlanDecision`, so the card turns at once while pi still
+holds the message or the follow-up is queued), and `reconcileSession` keeps such entries. The view re-derives rows each render
 (`deriveRows` is pure; `ChatTranscript` memoizes it, then reuses unchanged row objects via `stabilizeRows`
 kept in state) — stable row/step ids keep fold state across snapshots.
 

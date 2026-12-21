@@ -123,6 +123,28 @@ bootstrap it into one so it can be opened.
   leaving it untouched otherwise; `trusted: false` revokes both. A trust change persists and publishes the
   record, so every client shows the persisted trust even when the host request that made it then fails
   (an open chat could not reload).
+  **Check commands.** `Project.checkCommands` is what a `verify` subagent may run besides read-only
+  commands ([[module-pi-subagents]] Capabilities). `detectCheckCommands(path)` reads `package.json` and
+  returns `<runner> run <script>` for each of the `test`, `lint`, `typecheck` and `check` scripts present,
+  the runner from `packageManager`, then the lockfile (bun, pnpm, yarn), else npm; an unreadable or
+  malformed manifest yields none. A record is **seeded** only once its pi resources are trusted (running a
+  check runs repository code) and only while the field is absent: at `openProject` (a new or reopened
+  project already granted), at `setProjectTrust` granting resources, and on first use through
+  `projectCheckCommands(id)` (the host's resolver for the subagents of the project's workspaces), which
+  persists and publishes the seed for a record trusted before the field existed. After that it is the
+  user's list: `setProjectCheckCommands(id, commands)` stores it normalized (`normalizeCheckCommands`,
+  refusing more than 20 commands, one over 200 characters or a line break), `null` drops it and re-seeds
+  when trusted; both persist and publish. Revoking trust leaves the list as it is.
+  **Isolated subagents' dependencies** (v158). `Project.setupCommand` is seeded beside the checks, under
+  the same trust gate (running it runs repository code): `<runner> install` for a project with a
+  `package.json` (the runner chosen exactly as for the checks), `""` without one. `projectSetupCommand(id)` is
+  the host's read — `""` for an untrusted project, whatever it holds — and `setProjectSetupCommand(id,
+  command)` stores a trimmed single line of at most `SETUP_COMMAND_MAX_LENGTH` (`""` = none), `null`
+  re-seeding when trusted. `Project.isolatedCopyPaths` is never seeded here: `workspaces` detects it at an
+  isolated subagent's first start (it needs git's ignore rules) and stores it through
+  `setProjectIsolatedCopyPaths(id, paths)`, which keeps the list `normalizeIsolatedCopyPaths` accepts —
+  relative, `..`-free, at most 50 of 300 characters — and `null` clears it for the next start to seed. Both
+  persist and publish.
 ## The reserved Chats root
 
 Chats without a project keep their folders under `<dataDir>/chats` ([[submodule-server-workspaces]]),
@@ -169,7 +191,8 @@ language ([[module-contracts]]); Git's own clone failure and the cleanup failure
   `getProjects`, `setProjectPublisher`, `setProjectPathGuard`, `resolveProjectPath`, `inspectProjectPath`, `initProject`, `createProject`, `setProjectTrust`,
   `setProjectSkillEnabled`, `setProjectGroupEnabled`, `acknowledgeProjectSkills`,
   `approveProjectMcpServer`, `setProjectMcpOverride`, `grantProjectMcpTool`, `revokeProjectMcpTool`,
-  `setPiTrustSeed`.
+  `setPiTrustSeed`, `detectCheckCommands`, `projectCheckCommands`, `setProjectCheckCommands`,
+  `projectSetupCommand`, `setProjectSetupCommand`, `setProjectIsolatedCopyPaths`.
 - **Allowed deps:** `persistence`; the `git` sub-module (shared `git()` runner, which now owns the
   environment its children spawn under — this module passes none); `contracts` (`Project`, `ProjectPathStatus`);
   `shared/codedError` (the named open and bootstrap failures); Node/Bun.

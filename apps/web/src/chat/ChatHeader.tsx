@@ -109,6 +109,7 @@ export function ChatHeader({
 	onOpenContext,
 	menuData,
 	island,
+	lineage,
 }: {
 	stats: SessionStats | null;
 	statusEntries: [string, string][];
@@ -117,6 +118,7 @@ export function ChatHeader({
 	onOpenContext?: (() => void) | undefined;
 	menuData?: Readonly<Record<`data-${string}`, string>> | undefined;
 	island?: ReactNode;
+	lineage?: ReactNode;
 }) {
 	const t = useT();
 	const usage = stats ? usageParts({ ...stats, cost: 0 }) : [];
@@ -133,6 +135,7 @@ export function ChatHeader({
 			/>
 			{island}
 			<div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-8 pr-8 pl-12">
+				{lineage}
 				{stats ? (
 					<div
 						data-testid="session-stats"

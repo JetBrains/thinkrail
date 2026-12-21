@@ -1,17 +1,31 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { SessionOptions } from "pi-delegation";
 import type { AgentDefinition } from "./definitions";
+import {
+	ASK_TOOLS,
+	type Ask,
+	type CapabilityProfile,
+	clampToAllowance,
+	type DerivedTools,
+	definitionProfile,
+	deriveTools,
+	inferAccess,
+	PURE_PI_CEILING,
+	rootAllowance,
+	SUBAGENT_TOOLS,
+} from "./profile";
 import { isThinkingLevel, THINKING_LEVELS } from "./thinking";
 
-export const RECURSION_GUARD_TOOLS = ["Agent", "get_subagent_result"] as const;
+export const RECURSION_GUARD_TOOLS = SUBAGENT_TOOLS;
 
 const PARENT_MODEL_ALIASES = new Set(["inherit", "parent", "default"]);
 const LISTED_MODELS_LIMIT = 20;
 
 type ModelRef = Pick<Model<string>, "provider" | "id">;
-type ModelMatch =
+export type ModelMatch =
 	| { model: ModelRef }
 	| { reason: "missing" }
 	| { reason: "ambiguous"; candidates: ModelRef[] };
@@ -122,6 +136,32 @@ function matchModelRef(ref: string, available: readonly ModelRef[]): ModelMatch 
 	return { reason: "missing" };
 }
 
+export function matchReference(
+	modelRef: string,
+	available: readonly ModelRef[],
+): { match: ModelMatch; lookupRef: string; suffixThinking?: ThinkingLevel } {
+	const match = matchModelRef(modelRef, available);
+	const colon = modelRef.lastIndexOf(":");
+	const suffix = modelRef.slice(colon + 1);
+	if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
+		const lookupRef = modelRef.slice(0, colon);
+		return { match: matchModelRef(lookupRef, available), lookupRef, suffixThinking: suffix };
+	}
+	return { match, lookupRef: modelRef };
+}
+
+export function definitionTools(
+	definition: AgentDefinition,
+	profile: CapabilityProfile,
+	options: { readOnlyTools?: readonly string[]; guardedBash?: boolean } = {},
+): DerivedTools {
+	return deriveTools(profile, definition.tools, {
+		keepBase: definition.access === undefined && profile.access === inferAccess(definition.tools),
+		...(options.readOnlyTools !== undefined ? { readOnlyTools: options.readOnlyTools } : {}),
+		...(options.guardedBash !== undefined ? { guardedBash: options.guardedBash } : {}),
+	});
+}
+
 export function resolveModelRef(ref: string, available: readonly ModelRef[]): ModelRef | undefined {
 	const match = matchModelRef(ref, available);
 	return "model" in match ? match.model : undefined;
@@ -132,6 +172,31 @@ const BRIDGE = `## Subagent protocol
 You are a subagent: you run non-interactively on one delegated task. Nobody answers questions —
 never ask; decide and note assumptions instead. Your final message is your entire report to the
 delegating agent: make it self-contained, concrete, and free of filler.`;
+
+function askingBridge(tool: string, whom: string): string {
+	return `## Subagent protocol
+
+You are a subagent working on one delegated task. When you cannot proceed responsibly without a
+decision only ${whom} can make (a real ambiguity, a choice with trade-offs, missing information, or an
+action that needs the user's approval), ask with ${tool} and wait for the answer; keep questions rare,
+specific and self-contained. Otherwise decide and note assumptions. Your final message is your entire
+report to the delegating agent: make it self-contained, concrete, and free of filler.`;
+}
+
+const BRIDGES: Readonly<Record<Ask, string>> = {
+	none: BRIDGE,
+	parent: askingBridge(ASK_TOOLS.parent, "your parent (the agent that delegated to you)"),
+	user: askingBridge(ASK_TOOLS.user, "the user"),
+};
+
+const ISOLATED_SECTION = `## Your worktree
+
+You work in your own git worktree (the working directory below), a copy of your parent's workspace.
+Change files only there, and leave your changes uncommitted: they reach your parent's workspace only
+when they are applied after your run, and your report says what you changed.`;
+
+const FORK_BRIDGE = `The conversation before your task is your parent's, copied up to the moment it delegated to
+you. Use it as context only: act on the delegated task, not on earlier requests.`;
 
 function gitBranch(cwd: string): string | undefined {
 	try {
@@ -158,7 +223,24 @@ function gitBranch(cwd: string): string | undefined {
 	}
 }
 
-export function buildChildSystemPrompt(definition: AgentDefinition, cwd: string): string {
+function checksSection(checks: readonly string[]): string {
+	return [
+		"## Checks you may run",
+		"",
+		"Your bash runs read-only commands and these project checks, with extra arguments that do not start with `-`:",
+		...checks.map((check) => `- \`${check}\``),
+	].join("\n");
+}
+
+export function buildChildSystemPrompt(
+	definition: AgentDefinition,
+	cwd: string,
+	forked = false,
+	checks: readonly string[] = [],
+	findings?: string,
+	ask: Ask = "none",
+	isolated = false,
+): string {
 	const branch = gitBranch(cwd);
 	const env = [
 		"## Environment",
@@ -166,7 +248,10 @@ export function buildChildSystemPrompt(definition: AgentDefinition, cwd: string)
 		...(branch !== undefined ? [`- Git branch: ${branch}`] : []),
 		`- Platform: ${process.platform}`,
 	].join("\n");
-	return `${definition.systemPrompt.trim()}\n\n${BRIDGE}\n\n${env}`;
+	const bridge = forked ? `${BRIDGES[ask]}\n\n${FORK_BRIDGE}` : BRIDGES[ask];
+	const checkText = `${isolated ? `${ISOLATED_SECTION}\n\n` : ""}${checks.length > 0 ? `${checksSection(checks)}\n\n` : ""}`;
+	const report = definition.report === "findings" && findings ? `\n\n${findings.trim()}` : "";
+	return `${definition.systemPrompt.trim()}${report}\n\n${bridge}\n\n${checkText}${env}`;
 }
 
 function listRefs(models: readonly ModelRef[]): string {
@@ -195,8 +280,17 @@ export function toSpawnMapping(
 		cwd: string;
 		availableModels: readonly Pick<Model<string>, "provider" | "id">[];
 		model?: string;
+		profile?: CapabilityProfile;
+		readOnlyTools?: readonly string[];
+		guardedBash?: boolean;
+		tierModel?: () => Pick<Model<string>, "provider" | "id"> | undefined;
+		checks?: readonly string[];
+		findings?: string;
 	},
 ): SpawnMapping {
+	const profile =
+		options.profile ??
+		clampToAllowance(definitionProfile(definition), rootAllowance(PURE_PI_CEILING));
 	let model: { provider: string; id: string } | undefined;
 	let thinkingLevel = definition.thinking;
 	const invocationRef =
@@ -207,15 +301,10 @@ export function toSpawnMapping(
 			: options.model;
 	const modelRef = definition.model ?? invocationRef;
 	if (modelRef !== undefined) {
-		let lookupRef = modelRef;
-		let match = matchModelRef(lookupRef, options.availableModels);
+		const { match, lookupRef, suffixThinking } = matchReference(modelRef, options.availableModels);
+		thinkingLevel ??= suffixThinking;
 		const colon = modelRef.lastIndexOf(":");
 		const suffix = modelRef.slice(colon + 1);
-		if ("reason" in match && match.reason === "missing" && colon > 0 && isThinkingLevel(suffix)) {
-			lookupRef = modelRef.slice(0, colon);
-			match = matchModelRef(lookupRef, options.availableModels);
-			thinkingLevel ??= suffix;
-		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
 			const reason =
@@ -237,18 +326,27 @@ export function toSpawnMapping(
 			);
 		}
 		model = match.model;
-	}
+	} else model = options.tierModel?.();
+	const { tools, excludeTools } = definitionTools(definition, profile, options);
 	return {
 		session: {
-			systemPrompt: buildChildSystemPrompt(definition, options.cwd),
+			systemPrompt: buildChildSystemPrompt(
+				definition,
+				options.cwd,
+				profile.relation === "fork",
+				profile.access === "verify" ? (options.checks ?? []) : [],
+				options.findings,
+				profile.ask,
+				profile.access === "isolated",
+			),
 			...(model !== undefined ? { model } : {}),
 			...(thinkingLevel !== undefined ? { thinkingLevel } : {}),
-			...(definition.tools !== undefined ? { tools: definition.tools } : {}),
-			excludeTools: [...RECURSION_GUARD_TOOLS],
+			...(tools !== undefined ? { tools } : {}),
+			excludeTools,
 			...(definition.inheritProjectContext === true ? { contextFiles: true } : {}),
 			...(definition.skills !== undefined ? { skills: definition.skills } : {}),
 			...(definition.extensions === true ? { extensions: true } : {}),
 		},
-		...(definition.maxTurns !== undefined ? { maxTurns: definition.maxTurns } : {}),
+		...(profile.budget.turns !== undefined ? { maxTurns: profile.budget.turns } : {}),
 	};
 }

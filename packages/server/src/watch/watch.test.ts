@@ -312,6 +312,31 @@ test("transient git lock files do not nudge repo metadata", async () => {
 	expect(nudges).toEqual(["ws1"]);
 });
 
+test("other worktrees' admin dirs and ThinkRail's own refs never nudge repo metadata", async () => {
+	const nudges: string[] = [];
+	setRepoMetaPublisher((id) => nudges.push(id));
+	mkdirSync(join(worktree, ".git", "refs", "heads"), { recursive: true });
+	await ensureWatch("ws1");
+	await sleep(550);
+	nudges.length = 0;
+
+	const admin = join(worktree, ".git", "worktrees", "a1b2c3");
+	mkdirSync(admin, { recursive: true });
+	writeFileSync(join(admin, "HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
+	writeFileSync(join(admin, "gitdir"), "/data/isolated/ws/a1b2c3/.git\n");
+	writeFileSync(join(admin, "index"), "x\n");
+	const own = join(worktree, ".git", "refs", "thinkrail", "isolated");
+	mkdirSync(own, { recursive: true });
+	writeFileSync(join(own, "a1b2c3"), "0123456789abcdef0123456789abcdef01234567\n");
+	rmSync(admin, { recursive: true });
+	await sleep(600);
+	expect(nudges).toHaveLength(0);
+
+	writeFileSync(join(worktree, ".git", "HEAD"), "ref: refs/heads/live\n");
+	await waitFor(() => nudges.length > 0);
+	expect(nudges).toEqual(["ws1"]);
+});
+
 test("a throwing repo-meta or fsChanged subscriber never escapes the watcher's timers", async () => {
 	const escaped: unknown[] = [];
 	const onUncaught = (error: unknown) => escaped.push(error);

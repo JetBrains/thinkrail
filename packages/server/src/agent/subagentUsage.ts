@@ -14,6 +14,7 @@ const log = logger("agent");
 export const SUBAGENT_USAGE_KIND = "subagent";
 
 const COST_EPSILON = 1e-9;
+const NODE_ID = /^[\w-]+$/;
 
 export interface SubagentUsage {
 	childSessionId: string;
@@ -190,18 +191,20 @@ const childTotals = new Map<
 async function readChildTotals(
 	dir: string,
 	isLive: (childSessionId: string) => boolean,
-): Promise<SubagentUsage[]> {
+): Promise<{ totals: SubagentUsage[]; childIds: string[] }> {
 	let names: string[];
 	try {
 		names = await readdir(dir);
 	} catch {
-		return [];
+		return { totals: [], childIds: [] };
 	}
 	const totals: SubagentUsage[] = [];
+	const childIds: string[] = [];
 	for (const name of names) {
 		const separator = name.indexOf("_");
 		if (separator < 0 || !name.endsWith(".jsonl")) continue;
 		const childSessionId = name.slice(separator + 1, -".jsonl".length);
+		childIds.push(childSessionId);
 		if (isLive(childSessionId)) continue;
 		const path = join(dir, name);
 		try {
@@ -217,17 +220,44 @@ async function readChildTotals(
 			log.warn(`subagent usage was not read from ${name}`, error);
 		}
 	}
+	return { totals, childIds };
+}
+
+async function readTreeTotals(
+	dirOf: (sessionId: string) => string,
+	rootSessionId: string,
+	maxDepth: number,
+	isLive: (childSessionId: string) => boolean,
+): Promise<SubagentUsage[]> {
+	const totals: SubagentUsage[] = [];
+	const seen = new Set([rootSessionId]);
+	let level = [rootSessionId];
+	for (let depth = 0; depth < maxDepth && level.length > 0; depth++) {
+		const next: string[] = [];
+		for (const node of level) {
+			const found = await readChildTotals(dirOf(node), isLive);
+			totals.push(...found.totals);
+			for (const id of found.childIds)
+				if (!seen.has(id) && NODE_ID.test(id)) {
+					seen.add(id);
+					next.push(id);
+				}
+		}
+		level = next;
+	}
 	return totals;
 }
 
 export async function reconcileSubagentUsage(deps: {
-	dir: string;
+	dirOf: (sessionId: string) => string;
+	rootSessionId: string;
+	maxDepth: number;
 	entries: () => readonly SessionEntry[] | undefined;
 	isLive: (childSessionId: string) => boolean;
 	record: (usage: SubagentUsage) => void;
 }): Promise<void> {
 	if (!deps.entries()) return;
-	const totals = await readChildTotals(deps.dir, deps.isLive);
+	const totals = await readTreeTotals(deps.dirOf, deps.rootSessionId, deps.maxDepth, deps.isLive);
 	const current = deps.entries();
 	if (!current || totals.length === 0) return;
 	const recorded = recordedSubagentUsage(current);

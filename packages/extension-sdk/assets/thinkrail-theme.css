@@ -121,6 +121,18 @@
 			opacity: 1;
 		}
 	}
+	--animate-working: working 1.3s ease-in-out infinite;
+	@keyframes working {
+		0%,
+		100% {
+			opacity: 1;
+			transform: none;
+		}
+		50% {
+			opacity: 0.22;
+			transform: scale(0.8);
+		}
+	}
 	--animate-loader-frame: loader-frame 3.263s infinite;
 	@keyframes loader-frame {
 		0% {

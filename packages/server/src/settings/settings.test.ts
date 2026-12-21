@@ -457,6 +457,117 @@ test("the subagent limit defaults to 4, round-trips, and a malformed stored valu
 	expect(getConfig().subagentMaxConcurrent).toBe(8);
 });
 
+test("the subagent ceiling settings default, round-trip, and fall back when stored malformed", () => {
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({
+			subagentAccess: "sandbox",
+			subagentMaxDepth: 9,
+			subagentBackgroundCommands: "yes",
+			subagentTreeTurns: 0,
+			subagentTreeTurnsMax: null,
+			subagentTreeCostUsd: -1,
+			subagentHostMaxConcurrent: 99,
+			subagentIsolatedMax: 0,
+			subagentIsolatedAgentApply: "yes",
+		}),
+	);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({
+		subagentIsolatedMax: 6,
+		subagentIsolatedAgentApply: false,
+		subagentAccess: "edit",
+		subagentMaxDepth: 2,
+		subagentBackgroundCommands: true,
+		subagentTreeTurns: 200,
+		subagentTreeTurnsMax: 600,
+		subagentTreeCostUsd: null,
+		subagentHostMaxConcurrent: 16,
+	});
+	const update = {
+		subagentAccess: "read-only",
+		subagentMaxDepth: 4,
+		subagentBackgroundCommands: false,
+		subagentTreeTurns: null,
+		subagentTreeTurnsMax: 900,
+		subagentTreeCostUsd: 2.5,
+		subagentHostMaxConcurrent: 32,
+		subagentIsolatedMax: 3,
+		subagentIsolatedAgentApply: true,
+	} as const;
+	expect(updateConfig(update)).toMatchObject(update);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject(update);
+});
+
+test("subagent models default to auto, round-trip a chosen model and fall back when stored malformed", () => {
+	expect(getConfig()).toMatchObject({
+		subagentStrongestModel: "auto",
+		subagentFastModel: "auto",
+		subagentAdvisorModel: "strongest-other-provider",
+	});
+	const model = {
+		provider: "openai",
+		id: "gpt-6",
+		name: "GPT 6",
+		contextWindow: 1,
+		reasoning: true,
+		thinkingLevels: [],
+	};
+	const update = {
+		subagentStrongestModel: model,
+		subagentFastModel: "auto",
+		subagentAdvisorModel: "strongest-same-provider",
+	} as const;
+	expect(updateConfig(update)).toMatchObject(update);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject(update);
+	for (const [key, value, message] of [
+		["subagentStrongestModel", "opus", 'subagentStrongestModel must be "auto" or a model'],
+		["subagentFastModel", { provider: "x" }, 'subagentFastModel must be "auto" or a model'],
+		["subagentAdvisorModel", "auto", "subagentAdvisorModel must be"],
+	] as const) {
+		const invalid = { [key]: value } as unknown as AppConfigUpdate;
+		expect(() => updateConfig(invalid)).toThrow(message);
+	}
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({ subagentStrongestModel: "best", subagentAdvisorModel: { id: 1 } }),
+	);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({
+		subagentStrongestModel: "auto",
+		subagentAdvisorModel: "strongest-other-provider",
+	});
+});
+
+test("invalid subagent ceiling updates are rejected before persistence", () => {
+	const before = getConfig();
+	for (const [key, value, message] of [
+		["subagentAccess", "sandbox", "subagentAccess must be read-only, verify, isolated or edit"],
+		["subagentIsolatedMax", 33, "subagentIsolatedMax must be a whole number from 1 to 32"],
+		["subagentIsolatedAgentApply", "yes", "subagentIsolatedAgentApply must be a boolean"],
+		["subagentMaxDepth", 5, "subagentMaxDepth must be a whole number from 1 to 4"],
+		["subagentBackgroundCommands", "yes", "subagentBackgroundCommands must be a boolean"],
+		["subagentTreeTurns", 0, "subagentTreeTurns must be a whole number from 1 to 10000, or null"],
+		["subagentTreeTurnsMax", null, "subagentTreeTurnsMax must be a whole number from 1 to 10000"],
+		[
+			"subagentTreeCostUsd",
+			0,
+			"subagentTreeCostUsd must be a dollar amount from 0.01 to 10000, or null",
+		],
+		[
+			"subagentHostMaxConcurrent",
+			65,
+			"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+		],
+	] as const) {
+		const invalid = { [key]: value } as unknown as AppConfigUpdate;
+		expect(() => updateConfig(invalid)).toThrow(message);
+	}
+	expect(getConfig()).toEqual(before);
+});
+
 test("disabled extensions default empty, round-trip deduped, and keep unknown names", () => {
 	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
 	const published: AppConfigUpdate[] = [];

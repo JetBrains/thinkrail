@@ -195,13 +195,34 @@ Each test removes the skills, templates, `AGENTS.md` and
 ## Chat resource controls
 
 `subagent-settings.spec.ts` exercises Settings → Subagents through the real host: existing global and
-workspace delegation/concurrency controls, phone containment, and global role switches. Holding the
+workspace delegation/concurrency controls, phone containment, and global role switches (in Settings →
+Agents since the editor). Holding the
 client's own `settings.changed` push proves a role switch renders only the authoritative push; reload
 proves persistence. One two-window test holds the peer's pushes so it switches a different role off from
 the same stale snapshot; both windows then converge with both roles off.
 A disconnected host retires the catalog controls until protocol negotiation completes again; reconnect
 restores the page. Portable extension tests separately exercise
 launch rejection and ongoing completion delivery; these no-agent browser probes make no agent calls.
+The presets test sets Read and run checks globally and per workspace, picks the advisor's same-provider
+policy in the UI and a fast model over the wire (shown by name though no provider serves it), and edits
+the project's checks, each converging in a second window, surviving a reload and resetting.
+
+`agents-editor.spec.ts` (no agent) drives Settings → Agents against the real host and real files: a
+template becomes a personal agent, an edit is read back from disk and Delete removes it; a value the
+Subagents settings lower carries the badge that opens that setting; a file changed on disk meanwhile is caught
+(Reload shows it, Overwrite keeps the unknown keys); a built-in is read-only and Duplicate makes a personal
+copy while its switch still works; a Claude Code agent in the isolated home's `.claude/agents` imports with
+its left-out fields listed; a project agent saves into the untrusted fixture with the notice, lists as not
+trusted and opens in a tab. It also writes the editor's screenshots. `agents-editor.live.spec.ts` (`@agent`)
+generates an agent from a description with the real model, saves it read-only and has the chat start it:
+the child completes and the file it was told to create does not exist.
+
+`subagent-presets.live.spec.ts` (`@agent`) proves the presets against real providers: three advisors fork
+the chat (checked against a fourth that is refused) on another vendor's model when one is connected, a
+reviewer runs a fixture check while its `touch` is blocked by the guard, a planner writes exactly one file
+under `.thinkrail/context/plans` that Artifacts credits to the chat, a quick scout is steered at its halved
+turn cap, and a researcher reads a repository it cloned over https — the last one also tagged `@network`,
+so `--grep-invert @network` skips it offline. Each test records the models it saw beside its results.
 
 Resource wire coverage opens persisted chat fixtures through the real UI and checks the authoritative
 catalog's session/workspace scope, missing-output result, unavailable controls and empty stop-all.
@@ -224,12 +245,115 @@ authority — the host reads it as interrupted — so this is not a seeded runni
 the archive with the rest of the lane's state. Tagged provider-backed probes launch real commands and
 children through agent tools, inspect bounded plain-text logs/transcripts in resource tabs opened from
 the Resources tool, verify chat isolation, reload and completion while the tool is closed, and exercise
-individual Stop and confirmed Stop all. They never
+individual Stop and confirmed Stop all. One starts a fixture server (`fixtures/port-server.ts`, through the
+runner's absolute `bun`) that prints its local URL: the roster's port chip answers and opens that page, the
+tab offers Open and links the URL in its log, and once a marker file closes the socket while the command
+keeps running the chip dims within the host's probe interval. Only an agent can start a background command
+(the wire has no `backgroundCommand.start`), so the no-agent suite has no port probe. They never
 select a model or seed a running-resource catalog. SDK faux-provider unit tests are not evidence of
 browser agent execution. `attention-background-work.live` pins the background-work unread hold end to end:
 while a real background command or detached subagent runs after the parent settled, the host never
 publishes an unread completion and the worktree row shows running, not a dot; with the window unfocused
 (a seen result is read at once), the dot lights only after the woken turn and the running badge clears.
+`resources-tree.spec.ts` answers `session.resources`, `subagent.getTranscript` and `subagent.stop` at the
+wire seam with a nested fixture (a worker with a running scout, a settled checker and a command of its own, a
+second live subagent, a finished run whose child failed, and the chat's own command): it proves the levels
+and the chat's commands kept apart, the bubble and card counts with the card's `+N`, `→`/`←`/`Home`/`End`, the
+twisty toggling without opening a tab, a finished run's rollup, the subtree Stop's label and request id, Stop
+all's copy, and a grandchild's tab — its breadcrumb's parts and the scout card inside the worker's transcript
+opening it. Fixture rows are wire data, not execution authority. `subagent-nesting.live` (`@agent`) adds the
+real tree: the scout row under the worker in the Resources tool, and the scout card in the worker's transcript
+opening the scout's tab.
+`agent-invoke.spec.ts` (no agent) proves `@agent` in the composer against the real catalog while answering
+`subagent.start`, `session.resources`, `subagent.stop` and `session.prompt` at the wire seam: an `@` at the
+start lists agents above files and elsewhere stays a file mention, a pick inserts the tinted `@reviewer ` and
+arms **Start reviewer**, Start (and `/agent`) sends `subagent.start` with no prompt and shows the optimistic
+card with its live line and Stop, one card after the host's echo, and Resources' `by you`; then the empty
+task, attachment chip, a refusal's chip, an unknown `@name` as an ordinary prompt and the subagents-off row
+with its Settings link. The answered start is wire data, not execution authority. `agent-invoke.live`
+(`@agent`) runs real `@scout` launches: in an idle chat no chat run starts until the report wakes it, and
+while the chat runs a bash sleep the report stays out of the transcript until that turn ends.
+`subagent-questions.spec.ts` (no agent) answers `session.resources`, `subagent.getTranscript` and
+`subagent.respond` at the wire seam and patches the host's own `session.state` pushes and `session.stateList`
+/ `session.list` results for the seeded chat with a `subagent-question` needs-input while the fixture's scout
+asks: the dock shows the `ask_user_question` card under "worker › scout asks", the Subagents bubble and the
+`⋯` Resources row carry the attention mark, the scout's tree row reads Needs you at level 2, a reload brings
+the docked question back, and the card's answer is sent as `subagent.respond`; the worker's tab strip shows
+"Parent answered", Override sends `override: true`, and the scout's Answer in chat shows the chat with its
+dock. Its PNGs under `e2e/screenshots/subagent-questions/` are review evidence. `subagent-questions.live`
+(`@agent`) runs real workers: one that asks its parent gets the chat's `answer_subagent` reply and reports
+with it, and a user-started `@worker` that asks the user docks its question, and the card's answer reaches it.
+`peer-chats.spec.ts` (no agent) seeds a spawner chat (with a `peer-report` it already received) and, once
+it is open, a peer chat whose transcript carries the `thinkrail/peer-link` entry (the fixture's `customEntry`)
+and its `peer-task`, then pushes the peer's `session.created` through the routed socket: the real host
+attaches the peer, its tab opens unselected right after the spawner's with the peer glyph titled "Peer of
+Release prep", the header's lineage chip reads "Peer of Release prep · Reports: Auto", the report row
+unfolds without its resume hint, a second browser context's chip follows a When stuck pick made in the first
+(`session.setPeerNotify`), the spawner's Resources lists the peer under Peers, a reload keeps the tab, the
+glyph and the policy (read from the transcript), Open parent chat returns to the spawner, and the closed
+peer's history row has its badge. Its PNGs under `e2e/screenshots/peer-chats/` are review evidence.
+`peer-chats.live` (`@agent`) runs real peers: a chat starts a worker peer that opens beside it, its Auto
+report reaches the chat, the user talks to the peer and the next report reaches the chat too; a read-only
+scout peer told to create a file has no write tool and its guarded bash is blocked, so no file appears.
+`plan-card.spec.ts` (no agent) seeds a chat whose transcript holds a user's planner run and two `Agent`
+planner results, writes their plan files into the fixture repository with a known mtime, and answers
+`subagent.decidePlan` and `session.resources` at the wire seam: the user's plan waits ("Written 2h ago", the
+planner's cost, the worker menu's catalog budget; the user-run card's compact copy has no actions), an edit to
+the file turns it into "edited since writing" through the real artifacts watcher, Implement here sends the
+decision and both cards turn, and a pushed `plan-decision` adds the user-lane decision row; a model's plan in
+an expanded `Agent` card offers the actions without waiting, With worker sends a `worker` decision and shows
+the worker's transcript, and a `PLAN_DECIDED` refusal shows on the card. Its PNGs under
+`e2e/screenshots/plan-card/` are review evidence. `plan-approve.live.spec.ts` (`@agent`) runs a real
+`@planner`: its plan card waits while the chat stays idle, and Implement here makes the chat call
+`todo_write`, after which the TODO plan shows the steps.
+`resources-isolated.spec.ts` (no agent) seeds a chat with an isolated worker's `Agent` result and answers
+`session.resources` (three isolated runs: ready, ready-then-conflicting, applied by the agent),
+`subagent.applyChanges` / `subagent.discardChanges` (pushing `session.resourcesChanged`) and `git.status`
+under the `isolated` scope at the wire seam: the roster rows carry the worktree mark, size and state (also in
+the accessible name), the expanded `Agent` card's block reviews (the Changes panel reads the `isolated` scope,
+labelled Agent worktree), applies and undoes; a resource tab's header Apply on the conflicting run opens the
+conflict dialog with its two files, Apply with conflict markers sends `markers`, and Discard asks before it
+sends. Its PNGs under `e2e/screenshots/resources-isolated/` are review evidence.
+`subagent-isolated.live.spec.ts` (`@agent`) asks a real chat for a worker with `access: "isolated"`: the
+worker's edit stays out of the workspace (the file is unchanged after the run) and the Resources snapshot
+reports one changed file; the card's Apply brings the change; a second isolated edit of a line the user then
+changes in the workspace opens the conflict dialog on Apply, writes nothing, and Discard drops the run.
+`best-of.spec.ts` (no agent) answers `subagentBatch.*`, `session.resources` and `git.status` at the wire seam,
+pushes `subagentBatch.changed`, and gives the fixture project two check commands on the frames that carry it:
+`/best-of <task>` opens the dialog (the task, worker, three candidates, both checks, the turn budget), Start
+sends two candidates and one check and opens the Compare tab preparing; the pushed settled batch shows two
+blind columns, the leader, the likely-environment flag, a check's output, the four-file matrix, Review
+changes on the `isolated` scope labelled Candidate B, the Resources row "Best of 2" with its candidates
+nested, and Reveal shows the models; Apply on a conflicting candidate opens the conflict dialog without
+Discard and changes nothing, and Apply on the other lands it (Applied B, no more actions). Its PNGs under
+`e2e/screenshots/best-of/` are review evidence. `best-of.live.spec.ts` (`@agent`) sets a `grep` check on
+the project and runs `/best-of` with two candidates on a one-line edit: both finish blind with the check
+passed and the workspace untouched; Apply on the leader writes its change, discards the other worktree,
+reveals the models and records the batch result in the chat.
+`parallel-writes.spec.ts` (no agent) seeds chats whose `delegate_parallel` call is pending (the restart
+marker, so the host awaits it) or approved, and answers `subagentBatch.checkBreakdown`, `.list`, `.get`,
+`.apply` and `session.respondToTool` at the wire seam: the pending card shows the contract, four parts, two
+overlaps, the over-budget projection and a disabled Approve; Edit removes the overlapping part, the host is
+asked again with the edits and Approve and raise budget sends them with `raiseTo`. The approved card opens the
+Integration tab: rows in apply order with a stray part flagged; Apply all asks to confirm the stray, stops
+at the conflicting part with the conflict dialog, Resolve… applies it with markers and Apply the rest lands
+the last part and shows the integration checks. Its PNGs under `e2e/screenshots/parallel-writes/` are review
+evidence. `parallel-writes.live.spec.ts` (`@agent`) commits two one-line files and a `grep` check, has the
+chat propose two parts that own one file each, approves the card, waits for both parts in their worktrees
+(the workspace untouched), applies all from the Integration tab, and sees both changes land, the check pass,
+the parallel result row and the chat's reply to it.
+`review-loop.spec.ts` (no agent) seeds a chat whose transcript holds a reviewer's `Agent` result (round 1)
+and a background result (round 2) with `reviewLoop` details, writes the workspace's review with their loop
+findings (fixed, dismissed with a reason, escalated with a question, open) into the lane's data dir, and
+answers `review.commentOverride` at the wire seam with the changed snapshot and the chat's override message:
+the result row's strip reads "Round 2 of 3 · 1 finding: 1 open" with the cost per round, the expanded card's
+"4 findings: 1 fixed · 1 dismissed · 1 escalated · 1 open", Open in Review shows one section per round with
+triage chips and reasons, Fix on the escalated finding and Fix anyway on the dismissed one send their
+overrides, the chips turn "Open · by you", the strip's tallies follow and the override turns appear. Its
+PNGs under `e2e/screenshots/review-loop/` are review evidence; the answered override is wire data, not
+execution authority. `review-loop.live.spec.ts` (`@agent`) plants a bug in a new file, runs a real
+`@reviewer` on it: its findings land in Review under the result row's strip, the woken chat triages them
+with `resolve_comment`, and the strip and the panel show the triage.
 
 **MCP servers** coverage (`mcp-settings.spec.ts`) runs the server package's stdio fixture through the
 absolute path of the runner's `bun`, since the host's hermetic `PATH` has none. It adds a user server

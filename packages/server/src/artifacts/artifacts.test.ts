@@ -20,6 +20,7 @@ import { setTrashImplementationForTests } from "../trash";
 import {
 	artifactsStoreRoot,
 	checkArtifactFiles,
+	creditArtifactWrite,
 	discardArtifact,
 	isArtifactPath,
 	isSameFile,
@@ -133,6 +134,22 @@ test("a write tool names its writer even while other chats run", async () => {
 	const byPath = new Map((await listArtifacts("w1")).artifacts.map((a) => [a.path, a]));
 	expect(byPath.get(`${CONTEXT}/report.md`)?.sessionId).toBe("s2");
 	expect(byPath.get(`${CONTEXT}/from-bash.txt`)?.sessionId).toBeUndefined();
+});
+
+test("a subagent's plan is credited to its root chat even while other chats run or the chat is idle", async () => {
+	await observeArtifactSessionEvent("w1", "s1", { type: "agent_start" });
+	await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });
+	write(`${CONTEXT}/plans/child-a.md`, "# Plan");
+	creditArtifactWrite("w1", "s1", join(root, CONTEXT, "plans", "child-a.md"));
+	write(`${CONTEXT}/plans/child-b.md`, "# Other");
+	await observeArtifactSessionEvent("w1", "s1", { type: "agent_settled" });
+	await observeArtifactSessionEvent("w1", "s2", { type: "agent_settled" });
+	write(`${CONTEXT}/plans/child-c.md`, "# Idle");
+	creditArtifactWrite("w1", "s1", `${CONTEXT}/plans/child-c.md`);
+	const byPath = new Map((await listArtifacts("w1")).artifacts.map((a) => [a.path, a]));
+	expect(byPath.get(`${CONTEXT}/plans/child-a.md`)?.sessionId).toBe("s1");
+	expect(byPath.get(`${CONTEXT}/plans/child-b.md`)?.sessionId).toBeUndefined();
+	expect(byPath.get(`${CONTEXT}/plans/child-c.md`)?.sessionId).toBe("s1");
 });
 
 test("a file made while exactly one chat runs belongs to that chat", async () => {

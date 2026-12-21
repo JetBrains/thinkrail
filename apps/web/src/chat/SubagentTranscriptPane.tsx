@@ -3,12 +3,13 @@ import { useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { isConnectedGeneration, useAppStore } from "@/store";
 import { errorText, getTransport, hostUrl, wsErrorCode } from "@/transport";
-import { ChatActionsContext } from "./ChatActions";
+import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { ChatMediaContext } from "./ChatImage";
 import { startDetailPolling } from "./detailPolling";
 import { messagesToRuntime } from "./hydrate";
 import { deriveInteractionStates, InteractionStatesContext } from "./interactionState";
 import { deriveMessageActions } from "./messageActions";
+import { openResourceTab } from "./resourceTabs";
 import { deriveRows } from "./rows";
 import { useToolRegistry } from "./toolRegistry";
 import { ChatTurnView } from "./turns";
@@ -107,13 +108,50 @@ function useSubagentTranscript({ workspaceId, parentSessionId, childSessionId }:
 	return { messages, polls, live, error, rows, messageActions, interactionContext };
 }
 
-export function SubagentTranscriptPane(scope: TranscriptScope) {
+const noop = () => {};
+
+function nestedResourceActions(
+	workspaceId: string,
+	rootSessionId: string,
+	resultOpener: ChatActions["resultOpener"],
+): ChatActions {
+	return {
+		cancelAutomaticReveal: noop,
+		focusComposer: noop,
+		focusToolCall: noop,
+		mayClaimFocus: () => false,
+		landingChord: "",
+		openSubagentTranscript: (childSessionId, roleName) =>
+			openResourceTab(
+				workspaceId,
+				{
+					sessionId: rootSessionId,
+					resource: "subagent",
+					resourceId: childSessionId,
+					name: roleName,
+				},
+				"preview",
+			),
+		respondToTool: () => Promise.resolve(),
+		resultOpener,
+		revealChatElement: noop,
+	};
+}
+
+export function SubagentTranscriptPane({
+	resultOpener,
+	...scope
+}: TranscriptScope & { resultOpener: ChatActions["resultOpener"] }) {
 	const t = useT();
 	const { messages, polls, live, error, rows, messageActions, interactionContext } =
 		useSubagentTranscript(scope);
+	const actions = useMemo(
+		() => nestedResourceActions(scope.workspaceId, scope.parentSessionId, resultOpener),
+		[scope.workspaceId, scope.parentSessionId, resultOpener],
+	);
 	return (
 		<ChatMediaContext.Provider value={{ resolveUrl: hostUrl, retryEpoch: polls }}>
-			<ChatActionsContext.Provider value={null}>
+			<ChatActionsContext.Provider value={actions}>
 				<InteractionStatesContext.Provider value={interactionContext}>
 					<div
 						data-testid="subagent-transcript"

@@ -4,8 +4,10 @@ import { currentTranslator } from "@thinkrail/locales/react";
 import {
 	compactSubmissionError,
 	isModelCommand,
+	isNativeCommandName,
 	mergeNativeChatCommands,
 	nativeChatCommands,
+	parseBestOfCommand,
 	parseModelCommand,
 	parseNativeChatCommand,
 	prepareNameChatCommand,
@@ -120,6 +122,34 @@ describe("native chat command catalog", () => {
 				({ name }) => name,
 			),
 		).toEqual(["compact", "model", "name"]);
+	});
+
+	it("hides pi-subagents' /agent from the menu only where ThinkRail routes it like @", () => {
+		const commands = [command("agent"), command("review")];
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false, true).map(({ name }) => name),
+		).toEqual(["compact", "model", "review"]);
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false).map(({ name }) => name),
+		).toEqual(["compact", "model", "agent", "review"]);
+		expect(isNativeCommandName("agent")).toBe(true);
+	});
+
+	it("offers /best-of only where best-of is, and hands its task to the dialog", () => {
+		const commands = [command("best-of", "prompt"), command("review")];
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false, false, true).map(
+				({ name, source }) => `${name}:${source}`,
+			),
+		).toEqual(["compact:builtin", "model:builtin", "best-of:builtin", "review:extension"]);
+		expect(
+			mergeNativeChatCommands(currentTranslator(), commands, false).map(({ name }) => name),
+		).toEqual(["compact", "model", "best-of", "review"]);
+		expect(isNativeCommandName("best-of")).toBe(true);
+		expect(parseBestOfCommand("/best-of")).toBe("");
+		expect(parseBestOfCommand("/best-of  Fix the flaky test ")).toBe("Fix the flaky test");
+		expect(parseBestOfCommand("/best-offer")).toBeNull();
+		expect(parseBestOfCommand("best-of x")).toBeNull();
 	});
 
 	it("recognizes only the built-in /model and hands its search text to the picker", () => {

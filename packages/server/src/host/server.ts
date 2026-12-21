@@ -28,6 +28,8 @@ import {
 	PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
+	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	USER_FONTS_ROUTE,
 	USER_THEMES_PROTOCOL_VERSION,
@@ -80,7 +82,9 @@ import {
 	setMcpToolGrantWriter,
 	setModelListingPublisher,
 	setModelsFilePublisher,
+	setPeerHost,
 	setPiPackagesPublisher,
+	setPlanWriteObserver,
 	setProjectToolsHost,
 	setRequestReviewHandler,
 	setReviewCommentHandler,
@@ -92,8 +96,15 @@ import {
 	setSessionStatePublisher,
 	setSkillAdmissionResolver,
 	setSpecsEnabledResolver,
+	setSubagentBatchViews,
+	setSubagentCeilingResolver,
+	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
 	setSubagentEnabledResolver,
+	setSubagentHostMaxConcurrent,
+	setSubagentIsolation,
+	setSubagentModelSettingsResolver,
+	setSubagentOutcomeHook,
 	setSubagentsEnabledResolver,
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
@@ -112,6 +123,7 @@ import {
 } from "../analytics";
 import {
 	checkArtifactFiles,
+	creditArtifactWrite,
 	noteArtifactPathsChanged,
 	observeArtifactSessionEvent,
 	setArtifactsPublisher,
@@ -151,6 +163,7 @@ import {
 	listProjects,
 	listRecentProjects,
 	openProject,
+	projectCheckCommands,
 	refreshRecentProjectFolders,
 	setPiTrustSeed,
 	setProjectPathGuard,
@@ -236,6 +249,7 @@ import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
+import { observePeerEvent, observePeerState, peerChatHost } from "./peerChats";
 import {
 	additionalCapture,
 	applyAdditionalAnalyticsSettings,
@@ -257,8 +271,10 @@ import {
 	maybeAutoReReview,
 	setReviewFailedPublisher,
 } from "./requestReview";
+import { installReviewLoopHook } from "./reviewLoop";
 import { runObservation } from "./runAnalytics";
 import { hostSearch, setSearchTextPublisher } from "./search";
+import { stateForProtocol } from "./sessionStateWire";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
 	refreshOpenProjectReviews,
@@ -266,7 +282,18 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
-import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
+import {
+	batchViews,
+	bootSubagentBatches,
+	setSubagentBatchPublisher,
+	sweepSubagentBatches,
+} from "./subagentBatches";
+import { subagentIsolation, sweepIsolatedWorktrees } from "./subagentIsolation";
+import {
+	resolveSubagentCeiling,
+	resolveSubagentMaxConcurrent,
+	resolveSubagentsEnabled,
+} from "./subagentPolicy";
 import { taskObservation } from "./taskAnalytics";
 import {
 	BACKPRESSURE_RECONCILE_MS,
@@ -552,6 +579,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				ws.subscribe(WS_CHANNELS.sessionCreated);
 				ws.subscribe(WS_CHANNELS.sessionDeleted);
 				ws.subscribe(WS_CHANNELS.sessionResourcesChanged);
+				if (ws.data.protocolVersion >= SUBAGENT_BATCH_PROTOCOL_VERSION)
+					ws.subscribe(WS_CHANNELS.subagentBatchChanged);
 				ws.subscribe(WS_CHANNELS.sessionState);
 				ws.subscribe(WS_CHANNELS.providerLogin);
 				ws.subscribe(WS_CHANNELS.providerChanged);
@@ -946,6 +975,35 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			return resolveSubagentMaxConcurrent(globalDefault, undefined);
 		}
 	});
+	setSubagentHostMaxConcurrent(getConfig().subagentHostMaxConcurrent);
+	setSubagentCeilingResolver((workspaceId) => {
+		if (workspaceId === undefined) return resolveSubagentCeiling(getConfig(), undefined);
+		try {
+			return resolveSubagentCeiling(getConfig(), getWorkspace(workspaceId));
+		} catch {
+			return resolveSubagentCeiling(getConfig(), undefined);
+		}
+	});
+	setSubagentModelSettingsResolver(() => {
+		const { subagentStrongestModel, subagentFastModel, subagentAdvisorModel } = getConfig();
+		return { subagentStrongestModel, subagentFastModel, subagentAdvisorModel };
+	});
+	setSubagentChecksResolver((workspaceId) => {
+		try {
+			return projectCheckCommands(getWorkspace(workspaceId).projectId);
+		} catch {
+			return [];
+		}
+	});
+	setPlanWriteObserver(creditArtifactWrite);
+	setPeerHost(peerChatHost);
+	setSubagentIsolation(subagentIsolation);
+	setSubagentBatchViews(batchViews);
+	const bootBatches = bootSubagentBatches();
+	void sweepIsolatedWorktrees()
+		.catch((err) => log.warn("sweeping isolated worktrees failed", err))
+		.then(() => sweepSubagentBatches(bootBatches))
+		.catch((err) => log.warn("sweeping subagent batches failed", err));
 
 	setAgentReviewEnabledResolver(
 		(workspaceId) => !isChatWorkspaceId(workspaceId) && getConfig().agentReviewEnabled !== false,
@@ -1082,13 +1140,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setReviewFailedPublisher((payload) => {
 		publishScoped(WS_CHANNELS.reviewFailed, payload);
 	});
-	setReviewCommentHandler((sessionId, commentId, note) => {
+	setReviewCommentHandler((sessionId, commentId, note, outcome) => {
 		const capture = additionalCapture();
-		const resolved = resolveCommentFromAgent(sessionId, commentId, note);
-		captureReviewCommentResolved(capture, "agent", "resolved");
+		const resolved = resolveCommentFromAgent(sessionId, commentId, note, outcome);
+		if (outcome !== "escalated") captureReviewCommentResolved(capture, "agent", outcome);
 		return { resolvedBody: resolved.body };
 	});
 	installRequestReviewSeam();
+	installReviewLoopHook();
 	setTitleToolHost(titleToolHost);
 	setContinueToolHost(continueToolHost);
 	setContinuationPublisher((continuation) =>
@@ -1116,8 +1175,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		) {
 			startAttributionClaim();
 		}
-		if (appliedUpdate.subagentsEnabled !== undefined) refreshSubagentTools();
+		if (
+			appliedUpdate.subagentsEnabled !== undefined ||
+			appliedUpdate.subagentAccess !== undefined ||
+			appliedUpdate.subagentMaxDepth !== undefined ||
+			appliedUpdate.subagentBackgroundCommands !== undefined ||
+			appliedUpdate.subagentPeers !== undefined ||
+			appliedUpdate.subagentIsolatedAgentApply !== undefined
+		)
+			refreshSubagentTools();
 		if (appliedUpdate.subagentMaxConcurrent !== undefined) refreshSubagentConcurrency();
+		if (appliedUpdate.subagentHostMaxConcurrent !== undefined)
+			setSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent);
 		if (appliedUpdate.agentReviewEnabled !== undefined) refreshAgentReviewTool();
 		if (appliedUpdate.disabledPackages !== undefined) bumpPackageSwitchGeneration();
 		if (appliedUpdate.disabledExtensions !== undefined) releaseDisabledExtensionQueries();
@@ -1143,11 +1212,17 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
-		publishScoped(
-			WS_CHANNELS.sessionState,
-			record,
-			{ workspaceId: record.workspaceId },
-			record.sessionId,
+		observePeerState(record);
+		const channel = WS_CHANNELS.sessionState;
+		const legacy = stateForProtocol(record, SUBAGENT_QUESTIONS_PROTOCOL_VERSION - 1);
+		const frame = JSON.stringify({ channel, data: record });
+		const legacyFrame = legacy === record ? frame : JSON.stringify({ channel, data: legacy });
+		fanOut(channel, admitsScope({ workspaceId: record.workspaceId }), (socket) =>
+			pushTo(
+				channel,
+				socket.data.protocolVersion < SUBAGENT_QUESTIONS_PROTOCOL_VERSION ? legacyFrame : frame,
+				record.sessionId,
+			)(socket),
 		);
 	});
 
@@ -1179,6 +1254,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			workspaceId: payload.workspaceId,
 		});
 	});
+	setSubagentBatchPublisher((batch) => {
+		publishScoped(WS_CHANNELS.subagentBatchChanged, batch, { workspaceId: batch.workspaceId });
+	});
 
 	const turnTracker = new TurnTracker((sessionId) => {
 		const workspaceId = getSessionWorkspaceId(sessionId);
@@ -1202,6 +1280,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setSessionPublisher((payload, workspaceId) => {
 		runObservation.observe(payload.sessionId, payload.event);
 		observeContinuation(payload.sessionId, payload.event);
+		observePeerEvent(payload.sessionId, payload.event);
 		void turnTracker.observe(payload.sessionId, payload.event);
 		if (payload.event.type === "agent_settled") {
 			void refreshReviewAfterAgentSettled(workspaceId).catch((error) =>
@@ -1385,6 +1464,14 @@ function restoreSeamDefaults(): void {
 	setSubagentEnabledResolver(null);
 	setSubagentsEnabledResolver(null);
 	setSubagentConcurrencyResolver(null);
+	setSubagentCeilingResolver(null);
+	setSubagentHostMaxConcurrent(null);
+	setSubagentModelSettingsResolver(null);
+	setSubagentChecksResolver(null);
+	setPlanWriteObserver(null);
+	setPeerHost(null);
+	setSubagentIsolation(null);
+	setSubagentBatchViews(null);
 	setAgentReviewEnabledResolver(null);
 	setDisabledExtensionsResolver(null);
 	setExtensionSettingsResolver(null);
@@ -1408,6 +1495,7 @@ function restoreSeamDefaults(): void {
 	setReviewFailedPublisher(() => {});
 	setReviewCommentHandler(null);
 	setRequestReviewHandler(null);
+	setSubagentOutcomeHook(null);
 	setTitleToolHost(null);
 	setProjectToolsHost(null);
 	setSettingsPublisher(null);
@@ -1417,6 +1505,7 @@ function restoreSeamDefaults(): void {
 	setMcpLoginPublisher(() => {});
 	setMcpStatusPublisher(() => {});
 	setSessionResourcesPublisher(() => {});
+	setSubagentBatchPublisher(null);
 	setTurnPublisher(() => {});
 	setArtifactsPublisher(null);
 	setSessionPublisher(() => {});

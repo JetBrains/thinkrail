@@ -9,6 +9,7 @@ import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
+	compareResourceHistory,
 	DEFAULT_WORKSPACE_NAME,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	type ExtensionCatalogEntry,
@@ -21,12 +22,16 @@ import {
 	type McpServerResourceSummary,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	openSubagentQuestion,
+	type PeerLink,
+	PLAN_DECISION_PROTOCOL_VERSION,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	type ResourceKind,
 	type ResourceRecord,
+	resourceHistoryCursor,
 	resourceTallyTotal,
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
@@ -38,6 +43,9 @@ import {
 	type SessionState,
 	type SessionStateRecord,
 	type SpecGraphNode,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
+	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	type SubagentResourceSummary,
 	sameModel,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
@@ -53,6 +61,7 @@ import {
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
+import { lastRoundTurn } from "../chat/roundCloser";
 import {
 	chatDisplayName,
 	compactAge,
@@ -92,7 +101,10 @@ import {
 	type ChatResourceRead,
 	type ChatResourceScope,
 	type ChatResourceState,
-	finishedChain,
+	finishedUnits,
+	heldResources,
+	historyKind,
+	isolatedHistoryRefresh,
 } from "./chatResources";
 
 export function selectLoginBusy(state: {
@@ -261,6 +273,49 @@ export function selectSupportsMcp(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= MCP_PROTOCOL_VERSION;
 }
 
+export function selectSupportsAgentInvocation(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_USER_RUN_PROTOCOL_VERSION
+	);
+}
+
+export function selectSupportsPlanDecisions(state: ProtocolState): boolean {
+	return state.protocolVersion !== null && state.protocolVersion >= PLAN_DECISION_PROTOCOL_VERSION;
+}
+
+export function selectSupportsIsolated(state: ProtocolState): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= SUBAGENT_ISOLATED_PROTOCOL_VERSION
+	);
+}
+
+export function supportsSubagentBatches(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= SUBAGENT_BATCH_PROTOCOL_VERSION;
+}
+
+export function selectSupportsSubagentBatches(state: ProtocolState): boolean {
+	return supportsSubagentBatches(state.protocolVersion);
+}
+
+const NO_CHECKS: readonly string[] = [];
+
+/** The check commands of the project a workspace belongs to (none until the project is seeded). */
+export function selectWorkspaceCheckCommands(
+	state: ActiveWorkspaceState & { projects: readonly Project[] },
+	workspaceId: string,
+): readonly string[] {
+	const projectId = selectWorkspaceById(state, workspaceId)?.projectId;
+	return state.projects.find((project) => project.id === projectId)?.checkCommands ?? NO_CHECKS;
+}
+
+export function selectSubagentsEnabledFor(
+	state: ActiveWorkspaceState & { subagentsEnabled: boolean },
+	workspaceId: string,
+): boolean {
+	const override = selectWorkspaceById(state, workspaceId)?.subagentsOverride;
+	return override === undefined ? state.subagentsEnabled : override === "on";
+}
+
 export function selectSupportsServerFallbackRepair(state: ProtocolState): boolean {
 	return (
 		state.protocolVersion !== null && state.protocolVersion >= SERVER_FALLBACK_PROTOCOL_VERSION
@@ -394,31 +449,45 @@ export function selectChatResourceGroups(
 	older: readonly ResourceRecord[] = [],
 ) {
 	const commands: BackgroundCommandSummary[] = [];
+	const childCommands: BackgroundCommandSummary[] = [];
 	const subagents: SubagentResourceSummary[] = [];
-	const recentCommands: BackgroundCommandSummary[] = [];
-	const recentSubagents: SubagentResourceSummary[] = [];
+	const finishedSubagents: SubagentResourceSummary[] = [];
+	const recentCommands: ResourceRecord[] = [];
+	const recentSubagents: ResourceRecord[] = [];
+	const held = { snapshot: snapshot ?? null, older };
+	for (const record of heldResources(held)) {
+		const live = isLiveResource(record);
+		if (record.kind === "subagent") (live ? subagents : finishedSubagents).push(record.summary);
+		else if (historyKind(record) === "subagent") childCommands.push(record.summary);
+		else if (live) commands.push(record.summary);
+	}
 	for (const command of snapshot?.commands ?? []) {
-		(isActiveBackgroundCommand(command) ? commands : recentCommands).push(command);
+		const record: ResourceRecord = { kind: "command", summary: command };
+		if (!isLiveResource(record) && historyKind(record) === "command") recentCommands.push(record);
 	}
 	for (const child of snapshot?.subagents ?? []) {
-		(isActiveSubagent(child) ? subagents : recentSubagents).push(child);
+		const record: ResourceRecord = { kind: "subagent", summary: child };
+		if (!isLiveResource(record)) recentSubagents.push(record);
 	}
-	const held = { snapshot: snapshot ?? null, older };
-	const finishedCommands = finishedChain(held, "command").flatMap((record) =>
-		record.kind === "command" ? [record.summary] : [],
+	finishedSubagents.sort((a, b) =>
+		compareResourceHistory(
+			resourceHistoryCursor({ kind: "subagent", summary: a }),
+			resourceHistoryCursor({ kind: "subagent", summary: b }),
+		),
 	);
-	const finishedSubagents = finishedChain(held, "subagent").flatMap((record) =>
-		record.kind === "subagent" ? [record.summary] : [],
+	const finishedCommands = finishedUnits(held, "command").flatMap(({ root }) =>
+		root.kind === "command" ? [root.summary] : [],
 	);
 	const mcpServers =
 		includeMcp && snapshot?.mcpServers ? orderMcpResources(snapshot.mcpServers) : null;
 	const history: SessionResourceHistory = snapshot?.history ?? {
-		commands: tallyResources(recentCommands.map((summary) => ({ kind: "command", summary }))),
-		subagents: tallyResources(recentSubagents.map((summary) => ({ kind: "subagent", summary }))),
+		commands: tallyResources(recentCommands),
+		subagents: tallyResources(recentSubagents),
 	};
 	const left = (total: number, held: number) => (snapshot?.history ? Math.max(0, total - held) : 0);
 	return {
 		commands,
+		childCommands,
 		subagents,
 		finishedCommands,
 		finishedSubagents,
@@ -429,6 +498,8 @@ export function selectChatResourceGroups(
 			subagent: left(resourceTallyTotal(history.subagents), finishedSubagents.length),
 		} satisfies Record<ResourceKind, number>,
 		activeCount: commands.length + subagents.length,
+		needsYouCount: subagents.filter((child) => openSubagentQuestion(child)?.route === "user")
+			.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
 		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,
@@ -440,7 +511,15 @@ export function selectChatResourceOldest(
 	scope: ChatResourceScope,
 	kind: ResourceKind,
 ): ResourceRecord | undefined {
-	return finishedChain(selectChatResourceProjection(state, scope), kind).at(-1);
+	return finishedUnits(selectChatResourceProjection(state, scope), kind).at(-1)?.root;
+}
+
+export function selectChatResourceIsolatedRefresh(
+	state: ChatResourceState,
+	scope: ChatResourceScope,
+	refreshed: ReadonlySet<string>,
+): { before: ResourceRecord; runs: number } | undefined {
+	return isolatedHistoryRefresh(selectChatResourceProjection(state, scope), refreshed);
 }
 
 export function supportsResourceHistory(protocolVersion: number | null): boolean {
@@ -1241,8 +1320,12 @@ export function selectActiveRepoWorkspaceId(state: ActiveWorkspaceState): string
 }
 
 export function selectActiveSubagentProjectTrust(state: ProjectContextState) {
-	const workspaceId = selectActiveRepoWorkspaceId(state);
-	return workspaceId ? selectContextProject(state)?.piResourceTrust : undefined;
+	return selectActiveRepoProject(state)?.piResourceTrust;
+}
+
+/** The active repository workspace's project; null without one or in a chat without a project. */
+export function selectActiveRepoProject(state: ProjectContextState): Project | null {
+	return selectActiveRepoWorkspaceId(state) ? selectContextProject(state) : null;
 }
 
 export function selectContextProject(state: ProjectContextState): Project | null {
@@ -1530,6 +1613,30 @@ export function selectKnownChatTitle(
 	return closed.find((chat) => chat.sessionId === sessionId)?.title ?? null;
 }
 
+export function selectPeerOf(
+	state: SessionStateProjection,
+	workspaceId: string,
+	sessionId: string,
+): PeerLink | undefined {
+	return state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.peerOf;
+}
+
+export function selectPeerSpawnerTitle(
+	t: Translator,
+	state: Parameters<typeof selectKnownChatTitle>[0] & ChatFirstPromptState,
+	workspaceId: string,
+	sessionId: string,
+): string {
+	const peerOf = selectPeerOf(state, workspaceId, sessionId);
+	if (!peerOf) return "";
+	const spawner = peerOf.spawnerSessionId;
+	return chatDisplayName(
+		t,
+		selectKnownChatTitle(state, workspaceId, spawner) ?? "",
+		selectChatFirstPrompt(state, workspaceId, spawner),
+	);
+}
+
 export function selectReportedFirstPrompt(
 	state: Pick<ChatFirstPromptState, "sessionStateByWorkspace" | "closedChatsByWorkspace">,
 	workspaceId: string,
@@ -1661,7 +1768,7 @@ export function selectCompactionBlocker(
 ): "missing" | "compacting" | "working" | null {
 	const runtime = state.sessions[sessionId];
 	if (!runtime) return "missing";
-	const last = runtime.turns.at(-1);
+	const last = lastRoundTurn(runtime.turns);
 	if (last?.kind === "compaction" && last.status === "running") return "compacting";
 	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
 		return "working";

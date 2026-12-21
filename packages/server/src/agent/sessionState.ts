@@ -6,8 +6,10 @@ import {
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	type ExtUiRequest,
 	isToolResponsePending,
+	PEER_TASK_CUSTOM_TYPE,
 	readToolResponseMessage,
 	type SessionCompletion,
+	type SessionInputState,
 	type SessionState,
 } from "@thinkrail/contracts";
 import type { InteractiveTools } from "../extensions";
@@ -29,6 +31,7 @@ export interface SessionStateInputs {
 	liveRegistry: boolean;
 	interactiveTools: InteractiveTools;
 	pendingDialog: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }> | null;
+	subagentQuestion?: Extract<SessionInputState, { kind: "subagent-question" }> | null;
 	handledCompletionId: string | undefined;
 	cancelledRunId: string | undefined;
 }
@@ -136,8 +139,11 @@ export function diskStateEntries(entries: readonly SessionEntry[]): SessionEntry
 	});
 }
 
-/** Host messages that open a run as a user prompt does: a continued chat's first turn answers its handoff. */
-const RUN_OPENING_CUSTOM_TYPES: ReadonlySet<string> = new Set([CHAT_HANDOFF_CUSTOM_TYPE]);
+/** Host messages that open a run as a user prompt does: a continued chat's handoff, a peer chat's task. */
+const RUN_OPENING_CUSTOM_TYPES: ReadonlySet<string> = new Set([
+	CHAT_HANDOFF_CUSTOM_TYPE,
+	PEER_TASK_CUSTOM_TYPE,
+]);
 
 function opensRun(entry: SessionEntry | undefined): entry is SessionEntry {
 	if (entry?.type === "message") return (entry.message as MessageView).role === "user";
@@ -240,6 +246,7 @@ export function deriveSessionState(inputs: SessionStateInputs): SessionState {
 		);
 		if (toolCallId !== null) needsInput = toolResponseInput(toolCallId);
 	}
+	needsInput ??= inputs.subagentQuestion ?? null;
 
 	if (needsInput !== null || inputs.isStreaming) {
 		return {

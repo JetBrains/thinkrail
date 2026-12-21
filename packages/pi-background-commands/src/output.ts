@@ -32,6 +32,12 @@ export class OutputTail {
 	private value: BackgroundCommandOutput | undefined = { text: "", truncated: false };
 	private accepting = true;
 
+	private readonly onText: ((text: string) => void) | undefined;
+
+	constructor(onText?: (text: string) => void) {
+		this.onText = onText;
+	}
+
 	append(data: Buffer): void {
 		if (!this.accepting) return;
 		for (let offset = 0; offset < data.length; offset += 8192) {
@@ -57,6 +63,7 @@ export class OutputTail {
 
 	private appendText(text: string): void {
 		if (!this.value || !text) return;
+		this.onText?.(text);
 		const bounded = tail(this.value.text + text, 50 * 1024, 2000);
 		this.value = { text: bounded.text, truncated: this.value.truncated || bounded.truncated };
 	}

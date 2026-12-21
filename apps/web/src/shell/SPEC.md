@@ -321,6 +321,13 @@ second or two, and a retry button shown immediately reads as "this failed" for w
 stalled past a short grace window (`CHAT_RETRY_DELAY_MS`), so the retry affordance surfaces solely for the
 genuinely-stuck case it exists for.
 
+## Peer chats
+
+A peer chat (its state record's `peerOf`, v156) is marked wherever the shell names a chat: its tab adornment
+(`ChatTabAttention`) adds the peer glyph, titled — and named for assistive tech — "Peer of ‹spawner›" (or
+"Peer of a deleted chat"), and its Recently closed row adds a `peer` badge. `WorkspaceWorkbench` mounts
+`usePeerChatPlacement`, which places a new peer beside its spawner's tab ([[submodule-web-shell-chat-reconciliation]]).
+
 ## Chat title controls
 
 A chat tab's existing context menu gains **Rename chat**, and every row in the workspace's **Recently

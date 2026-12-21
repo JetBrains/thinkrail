@@ -23,15 +23,27 @@ changes mark retained snapshots stale, and an unsupported welcome clears them. `
 canonical owner of Resources selectors and predicates, including active counts and active/finished
 grouping (through the contracts' `isLiveResource`, so an interrupted run is never live) and the finished
 totals: the host's per-kind `history` tallies, or tallies of the snapshot's own finished records from an
-older host. The host bounds the snapshot to a window of recent finished records; anything older the user
-pages in lives on the same projection as `older`, one contiguous run per kind right after that window
-(`chatResources.ts`): a new snapshot carries a kind's run only while its window still reaches into the old
-chain (else drops it, rather than show a list with a silent hole), a new connection generation drops it (a
-restart may surface interrupted runs inside it), and `appendChatResourceHistory` keeps a page only if the
-chain still ends where the page was asked from. `selectChatResourceGroups(snapshot, includeMcp, older)`
-hands back every held finished record per kind (window then run, newest first) and what the host holds
-beyond them (`remaining`);
-`selectChatResourceOldest` names the next page's anchor. Components do not derive these independently.
+older host. The host bounds the snapshot to a window of recent finished history; anything older the user
+pages in lives on the same projection as `older`, one contiguous chain per kind right after that window
+(`chatResources.ts`). The chain's unit is what the host pages by (`finishedUnits`): for `command` each of the
+chat's own finished commands, for `subagent` each finished delegation run (contracts' `resourceRuns`), whole —
+its nested subagents and its subagents' commands ride with it, so a run never splits. A new snapshot carries a
+kind's chain only while its window still reaches into the old one (else drops it, rather than show a list with
+a silent hole), a new connection generation drops it (a restart may surface interrupted runs inside it), and
+`appendChatResourceHistory` keeps a page only if the chain still ends on the run (or command) the page was
+asked from. A carried chain is not re-read by the window, so held isolated summaries follow their changes
+two ways: `setChatResourceIsolated` (one atomic action, fenced by connection generation) writes the state an
+Apply, Undo or Discard answered (none after a discard) into the snapshot and `older` alike, and
+`refreshChatResourceHistory` swaps in a re-read page's copies of held older records — fenced by the read's
+revision, never adding or reordering — for runs another client changed; `selectChatResourceIsolatedRefresh`
+names the next such page (the held older runs carrying `isolated` not yet re-read in this pass).
+`selectChatResourceGroups(snapshot, includeMcp, older)` splits the chat's own commands (`commands`, live;
+`finishedCommands`, newest first) from its subagents' (`childCommands`, any state — they are rows of the
+delegation tree, never of Commands), hands back every held subagent (`subagents`, live at
+any depth; `finishedSubagents`, newest first) and what the host holds beyond them (`remaining`, in
+nodes); `activeCount` is every live subagent plus the chat's own live commands, `needsYouCount` the live
+subagents whose open question waits for the user (contracts' `openSubagentQuestion`). `selectChatResourceOldest`
+names the next page's anchor — the oldest held unit's root. Components do not derive these independently.
 `chatResources.ts` is the store's private implementation file for resource projection/state/scope/read
 types and the `staleChatResources` state transform. A parent settling does not clear its still-running
 resources or change the Projects rail's existing activity contract. The optional `mcpServers` list is part
@@ -293,7 +305,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   so acceptance does not count twice. A slow completion is discarded when newer navigation overtakes it.
   Preview identity is workspace-local per center group: `preview` replaces that group's slot and `keep`
   promotes one-way. A coalesced preview→keep gesture carries `claimPreview` on its single final intent, so no
-  intermediate state persists; a keep after a landed preview promotes that existing placement in place.
+  intermediate state persists; a keep after a landed preview promotes that existing placement in place. An open
+  may carry `afterChat` (a chat session id, `LayoutOpenOptions`): when that chat's tab is placed in the center,
+  the new tab lands in its group right after it (a peer chat beside its spawner).
   Arrangement-agnostic opens enter the store, but only shell layout integration resolves them against that
   workspace's last focus and commits local placement. Reopening an existing canonical resource changes
   attention only unless non-identity metadata changed. A late chat-title event may repair cache/history
@@ -375,6 +389,15 @@ roster's catalog reads ([[submodule-web-panels]]).
   `clearWorkspaceState` drop it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
   `setCurrentModel` / `setThinkingLevel` / `setChatDraft` / `consumeComposerEdit` / `setChatReadingAnchor` / `clearPendingExtUi`)
   take a `sessionId`.
+  **`addUserAgentRun(sessionId, details)`** adds the optimistic `userAgentRun` turn (`pending: true`) for a
+  started `subagent.start`; the host's `subagent-user-run` `message_end` replaces it in place (same id) or
+  appends one, a second turn for the same `childSessionId` is never added in either order, and
+  `reconcileSession` re-appends a pending one the reconciled transcript does not hold yet (chat SPEC
+  `userAgentRun`).
+  **`notePlanDecision(sessionId, details)`** records a decision `subagent.decidePlan` returned in the runtime's
+  `planDecisions` (keyed by `planDecisionKey`), the same map a `plan-decision` `message_end` and hydration
+  write; `reconcileSession` merges the hydrated map over it, so an accepted decision pi still holds survives a
+  reconcile (chat SPEC *Plan card*).
   **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
   (`session.prompt`/`steer`/`followUp`/`create`) — e.g. `prompt()` throwing "no API key" / a bad model —
   so a failed send lands in the chat instead of being swallowed; it carries no recovery action because Pi
@@ -434,7 +457,8 @@ roster's catalog reads ([[submodule-web-panels]]).
     `selectUnnamedChatFirstPrompts` collects it for the workspace's unnamed chat *and plan* tabs by session
     id, and `selectRecordFirstPrompts` for every reported session — the search palette's chat rows, read
     through `useShallow` so a streamed delta does not rebuild the palette. The record's `title` likewise
-    leads **`selectKnownChatTitle`** (the palette's chat name): when the host sends it, it wins — `""` reads
+    leads **`selectKnownChatTitle`** (the palette's chat name; `selectPeerSpawnerTitle` names a peer's spawner
+    with it, and `selectPeerOf` reads a record's `peerOf`, v156): when the host sends it, it wins — `""` reads
     as unnamed, so a stale tab name or history row cannot outlive a rename or clear that happened while
     this client was away — and only a record from an older host without the field falls back to the named
     layout tab, then the history row. **`selectChatPersisted`** says whether a chat has a session file
@@ -1083,7 +1107,13 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   and the resource helper `orderMcpResources`; `selectSupportsProjectTrust` (the
   `PROJECT_TRUST_PROTOCOL_VERSION` gate for the trust summary and the pi-level resource grant);
   `selectSupportsServerFallbackRepair` (the `SERVER_FALLBACK_PROTOCOL_VERSION` gate for the chat's
-  rejected-fallbacks repair);
+  rejected-fallbacks repair); `selectSupportsAgentInvocation` (the `SUBAGENT_USER_RUN_PROTOCOL_VERSION`
+  gate for `@agent`), `selectSupportsPlanDecisions` (the `PLAN_DECISION_PROTOCOL_VERSION` gate for the plan
+  card's actions), `selectSupportsSubagentBatches` / `supportsSubagentBatches` (the
+  `SUBAGENT_BATCH_PROTOCOL_VERSION` gate for best-of), `selectWorkspaceCheckCommands(state, workspaceId)`
+  (the workspace's project's check commands, the best-of dialog's checks) and
+  `selectSubagentsEnabledFor(state, workspaceId)` (the workspace's `subagentsOverride`, else the global
+  `subagentsEnabled`);
   `toast` (the fire-from-anywhere helper),
   `Toast` (type), the prompt-image draft model `newPromptImagesState` + `PromptImagesState` /
   `PromptImage` / `PromptImageError` (`chat`'s `usePromptImages` shares it for dialog-local drafts), web-local frame/workspace-view/attention selectors and atomic actions, resource render-state types

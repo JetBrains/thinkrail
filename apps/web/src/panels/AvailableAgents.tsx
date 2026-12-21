@@ -14,6 +14,7 @@ import {
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { capabilityLine, tierText } from "./agentDraft";
 import { SETTING } from "./settingsCatalog";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
@@ -70,6 +71,8 @@ export function AgentCatalogRows({
 		<div data-setting-id={SETTING.subagentRoles.id} className={SETTINGS_ROWS}>
 			{catalog.map((entry) => {
 				const enabled = !disabledNames.includes(entry.name);
+				const capabilities = capabilityLine(t, entry);
+				const tier = tierText(t, entry);
 				return (
 					<SettingsRow
 						key={entry.name}
@@ -80,6 +83,14 @@ export function AgentCatalogRows({
 							<>
 								<span className="block text-text-subtle">{t(SOURCE[entry.source])}</span>
 								<span className="block">{entry.description}</span>
+								{capabilities ? (
+									<span
+										className="mt-4 block text-text-subtle"
+										data-testid={`agent-capabilities-${entry.name}`}
+									>
+										{capabilities}
+									</span>
+								) : null}
 								<span className="mt-4 block break-all text-text-subtle">
 									{entry.model ? (
 										<>
@@ -87,7 +98,7 @@ export function AgentCatalogRows({
 											<code className="tr-code-text-small">{entry.model}</code>
 										</>
 									) : (
-										t("settings.subagents.parentModel")
+										(tier ?? t("settings.subagents.parentModel"))
 									)}
 									{entry.thinking !== undefined ? (
 										<>

@@ -6,8 +6,14 @@ import {
 	completionDelivery,
 	type GitDiffScope,
 	type GitFileChange,
+	type PeerReportDetails,
+	type PeerTaskDetails,
+	type PlanDecisionDetails,
 	type ReviewFixDetails,
+	readSubagentPlan,
+	type SubagentBatchResultDetails,
 	type SubagentCompletionDetails,
+	type SubagentUserRunDetails,
 	type ThinkingLevel,
 	type TurnChangeSet,
 	type WireUserMessage,
@@ -21,6 +27,7 @@ import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
 import { pulledResult, resultKey } from "./pulledResults";
+import { isAsideTurn } from "./roundCloser";
 import { currentToolRegistry, resolveProminence, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, CompactionState, FailureRecovery, ToolResultState } from "./types";
 
@@ -70,9 +77,19 @@ export type ChatRow =
 	| { kind: "markdown"; id: string; text: string }
 	| { kind: "backgroundCommandCompletion"; id: string; details: BackgroundCommandCompletionDetails }
 	| { kind: "subagentCompletion"; id: string; details: SubagentCompletionDetails; text: string }
+	| {
+			kind: "userAgentRun";
+			id: string;
+			details: SubagentUserRunDetails;
+			completion?: SubagentCompletionDetails;
+	  }
+	| { kind: "planDecision"; id: string; details: PlanDecisionDetails }
+	| { kind: "batchResult"; id: string; details: SubagentBatchResultDetails }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
 	| { kind: "continuationRequest"; id: string; details: ContinueInWorkspaceRequestDetails }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails }
+	| { kind: "peerTask"; id: string; details: PeerTaskDetails }
+	| { kind: "peerReport"; id: string; details: PeerReportDetails; text: string }
 	| ({ kind: "tool"; id: string } & ToolCallData)
 	| {
 			kind: "activity";
@@ -147,13 +164,25 @@ export function opensRound(turn: ChatTurn): boolean {
 		case "reviewFix":
 		case "continuationRequest":
 		case "handoff":
+		case "peerTask":
 			return true;
 		case "backgroundCommandCompletion":
 		case "subagentCompletion":
+		case "peerReport":
 			return completionDelivery(turn.details) !== "run";
+		case "planDecision":
+			return turn.details.decision === "here";
 		default:
 			return false;
 	}
+}
+
+function nextRoundTurn(turns: readonly ChatTurn[], index: number): ChatTurn | undefined {
+	for (let i = index + 1; i < turns.length; i++) {
+		const turn = turns[i];
+		if (turn && !isAsideTurn(turn)) return turn;
+	}
+	return undefined;
 }
 
 function roundStartMs(turn: ChatTurn): number | null {
@@ -285,6 +314,10 @@ export function deriveRows(
 	const rows: ChatRow[] = [];
 	let run: ActivityStep[] = [];
 	const received = new Set<string>();
+	const plannedRuns = new Map<string, SubagentCompletionDetails>();
+	for (const turn of turns)
+		if (turn.kind === "subagentCompletion" && readSubagentPlan(turn.details))
+			plannedRuns.set(turn.details.childSessionId, turn.details);
 	for (const turn of turns) {
 		const key = resultKey(turn);
 		if (key) received.add(key);
@@ -392,6 +425,22 @@ export function deriveRows(
 						text: turn.text,
 					});
 					break;
+				case "userAgentRun": {
+					const completion = plannedRuns.get(turn.details.childSessionId);
+					rows.push({
+						kind: "userAgentRun",
+						id: turn.id,
+						details: turn.details,
+						...(completion ? { completion } : {}),
+					});
+					break;
+				}
+				case "planDecision":
+					rows.push({ kind: "planDecision", id: turn.id, details: turn.details });
+					break;
+				case "batchResult":
+					rows.push({ kind: "batchResult", id: turn.id, details: turn.details });
+					break;
 				case "reviewFix":
 					rows.push({ kind: "reviewFix", id: turn.id, details: turn.details, text: turn.text });
 					break;
@@ -401,10 +450,17 @@ export function deriveRows(
 				case "handoff":
 					rows.push({ kind: "handoff", id: turn.id, details: turn.details });
 					break;
+				case "peerTask":
+					rows.push({ kind: "peerTask", id: turn.id, details: turn.details });
+					break;
+				case "peerReport":
+					rows.push({ kind: "peerReport", id: turn.id, details: turn.details, text: turn.text });
+					break;
 			}
 		}
-		const next = turns[i + 1];
-		const roundEnded = !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
+		const next = nextRoundTurn(turns, i);
+		const roundEnded =
+			!isAsideTurn(turn) && !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
 		if (roundEnded) {
 			flushRun();
 			const data = turnDivider(
@@ -518,7 +574,7 @@ export function turnDivider(
 			: null;
 	const windowMs = openerless ? hostRunBoundary(turns, run.from) : openerMs;
 
-	const next = turns[endIndex + 1];
+	const next = nextRoundTurn(turns, endIndex);
 	const nextStartMs = next && opensRound(next) ? roundStartMs(next) : null;
 	const receipt = matchTurnReceipt(agentTurns, windowMs, nextStartMs);
 	const specs: string[] = [];

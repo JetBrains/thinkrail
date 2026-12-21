@@ -9,6 +9,8 @@ export interface SessionStateRecord {
 	state: SessionState;
 	title?: string;
 	firstPrompt?: string;
+	/** v156: the chat is a peer another chat started. */
+	peerOf?: PeerLink;
 }
 
 export const FIRST_PROMPT_MAX_LENGTH = 200;
@@ -87,6 +89,60 @@ export interface Project {
 	mcpOverrides?: Record<string, McpProjectOverride>;
 	/** "Always allow" MCP tools per server name (never written to `.pi/mcp.json`). */
 	mcpToolGrants?: Record<string, McpToolGrant>;
+	/**
+	 * v151: the commands a `verify` subagent may run besides read-only ones; seeded from `package.json`
+	 * scripts once the project is trusted, then the user's list. Absent = not seeded yet.
+	 */
+	checkCommands?: string[];
+	/**
+	 * v158: the git-ignored paths an isolated subagent's worktree gets as copy-on-write copies (dependencies,
+	 * `.env` files); seeded with the ignored `node_modules` folders down to 3 levels and `.env*` files at an
+	 * isolated subagent's first start, then the user's list. Absent = not seeded yet.
+	 */
+	isolatedCopyPaths?: string[];
+	/**
+	 * v158: what installs an isolated worktree's dependencies where copy-on-write is unavailable (e.g.
+	 * `bun install`); seeded from the lockfile once the project is trusted, `""` = none. Absent = not seeded yet.
+	 */
+	setupCommand?: string;
+}
+
+/** Limits on `Project.isolatedCopyPaths`: how many, and how long each may be. */
+export const ISOLATED_COPY_PATHS = { maxCount: 50, maxLength: 300 } as const;
+
+/** Relative, `..`-free, deduplicated paths within `ISOLATED_COPY_PATHS`; null when `value` is not such a list. */
+export function normalizeIsolatedCopyPaths(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const paths: string[] = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || /[\r\n\0]/.test(entry)) return null;
+		const path = entry.trim().replace(/\\/g, "/").replace(/\/+$/, "");
+		if (path.length > ISOLATED_COPY_PATHS.maxLength) return null;
+		if (!path) continue;
+		if (path.startsWith("/") || /^[A-Za-z]:/.test(path) || path.split("/").includes(".."))
+			return null;
+		if (!paths.includes(path)) paths.push(path);
+	}
+	return paths.length <= ISOLATED_COPY_PATHS.maxCount ? paths : null;
+}
+
+/** The longest setup command a project may keep. */
+export const SETUP_COMMAND_MAX_LENGTH = 500;
+
+/** Limits on `Project.checkCommands`: how many, and how long each may be. */
+export const CHECK_COMMANDS = { maxCount: 20, maxLength: 200 } as const;
+
+/** Trimmed, deduplicated, blank-free and within `CHECK_COMMANDS`; null when `value` is not such a list. */
+export function normalizeCheckCommands(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const commands: string[] = [];
+	for (const entry of value) {
+		if (typeof entry !== "string" || /[\r\n]/.test(entry)) return null;
+		const command = entry.trim();
+		if (command.length > CHECK_COMMANDS.maxLength) return null;
+		if (command && !commands.includes(command)) commands.push(command);
+	}
+	return commands.length <= CHECK_COMMANDS.maxCount ? commands : null;
 }
 
 export function projectRank(project: Pick<Project, "rank" | "lastOpened">): number {
@@ -136,6 +192,53 @@ export interface DiffStats {
 
 export type SubagentOverride = "on" | "off";
 
+/**
+ * The most a subagent may do to files: `read-only` < `verify` (also runs the project's checks) <
+ * `isolated` (v158: edits in its own worktree, applied after review) < `edit`.
+ */
+export type SubagentAccess = "read-only" | "verify" | "isolated" | "edit";
+
+export type SubagentRelation = "worker" | "fork";
+
+/** A subagent model tier's setting: `auto` picks from the available models, a model pins it. */
+export type SubagentTierModel = "auto" | WireModel;
+
+/** The advisor's model: the strongest from another or the same provider, or one model. */
+export type SubagentAdvisorModel =
+	| "strongest-other-provider"
+	| "strongest-same-provider"
+	| WireModel;
+
+/** A workspace's values over the global subagent ceiling; an absent field follows global, and it may be higher. */
+export interface SubagentCeilingOverride {
+	access?: SubagentAccess;
+	maxDepth?: number;
+	backgroundCommands?: boolean;
+	/** v156: whether a chat may start peer chats. */
+	peers?: boolean;
+	/** `false` = no tree turn budget in this workspace. */
+	treeTurns?: number | false;
+	/** `false` = no tree dollar budget in this workspace. */
+	treeCostUsd?: number | false;
+}
+
+/** The ceiling in force for a workspace: its override over the global settings, field by field. */
+export interface SubagentCeiling {
+	access: SubagentAccess;
+	maxDepth: number;
+	backgroundCommands: boolean;
+	peers: boolean;
+	treeTurns: number | null;
+	/** The most the top-level chat may raise `treeTurns` to; never below it. */
+	treeTurnsMax: number;
+	treeCostUsd: number | null;
+}
+
+/** `workspace.setSubagentCeiling` patch: a value sets that field, `null` clears it back to global. */
+export type SubagentCeilingPatch = {
+	[K in keyof SubagentCeilingOverride]?: Exclude<SubagentCeilingOverride[K], undefined> | null;
+};
+
 /** `"settled"` = the user parked the workspace on the shelf; `"active"` = the user pinned it live. */
 export type SettledOverride = "settled" | "active";
 
@@ -160,6 +263,7 @@ export interface Workspace {
 	subagentsOverride?: SubagentOverride;
 	/** Per-chat concurrent-subagent limit for this workspace; absent = the global `subagentMaxConcurrent`. */
 	subagentMaxConcurrentOverride?: number;
+	subagentCeilingOverride?: SubagentCeilingOverride;
 	/** Newest real activity (chat/agent turn, terminal input, HEAD move) in ms; viewing never counts. */
 	lastActiveAt?: number;
 	settledOverride?: SettledOverride;
@@ -653,6 +757,85 @@ export type CompletionDelivery = "wake" | "run" | "appended";
 
 export interface SubagentCompletionDetails extends DelegationRunDetails {
 	delivery?: CompletionDelivery;
+	/** v152: the user started this run from the composer; absent = the chat's agent did. */
+	startedBy?: "user";
+	/** v153: the plan file the run wrote with `write_plan`. */
+	plan?: SubagentPlan;
+	/** v154: the review loop round a `report: findings` run (the reviewer) was. */
+	reviewLoop?: SubagentReviewLoop;
+}
+
+/** v154: one reviewer run of a review loop: its round, the loop's allowed rounds and each round's cost so far. */
+export interface SubagentReviewLoop {
+	id: string;
+	round: number;
+	rounds: number;
+	costs: number[];
+}
+
+function isRound(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+export function readSubagentReviewLoop(details: unknown): SubagentReviewLoop | undefined {
+	if (!details || typeof details !== "object" || !("reviewLoop" in details)) return undefined;
+	const loop = details.reviewLoop as Partial<SubagentReviewLoop> | undefined;
+	if (typeof loop?.id !== "string" || loop.id === "") return undefined;
+	if (!isRound(loop.round) || !isRound(loop.rounds)) return undefined;
+	const costs = Array.isArray(loop.costs)
+		? loop.costs.filter((cost): cost is number => typeof cost === "number" && Number.isFinite(cost))
+		: [];
+	return { id: loop.id, round: loop.round, rounds: loop.rounds, costs };
+}
+
+/** v153: a plan file a subagent wrote; `writtenAt` is its modification time (ms) right after the write. */
+export interface SubagentPlan {
+	path: string;
+	writtenAt: number;
+}
+
+export function readSubagentPlan(details: unknown): SubagentPlan | undefined {
+	if (!details || typeof details !== "object" || !("plan" in details)) return undefined;
+	const plan = details.plan as Partial<SubagentPlan> | undefined;
+	return typeof plan?.path === "string" &&
+		plan.path !== "" &&
+		typeof plan.writtenAt === "number" &&
+		Number.isFinite(plan.writtenAt)
+		? { path: plan.path, writtenAt: plan.writtenAt }
+		: undefined;
+}
+
+export const PLAN_DECISIONS = ["here", "worker", "isolated", "best-of", "aside"] as const;
+
+/**
+ * v153: implement the plan in the chat, hand it to a worker subagent, or set it aside; v158 `isolated`
+ * hands it to a worker in its own worktree; v159 `best-of` hands it to a best-of batch.
+ */
+export type PlanDecision = (typeof PLAN_DECISIONS)[number];
+
+export function isPlanDecision(value: unknown): value is PlanDecision {
+	return PLAN_DECISIONS.some((decision) => decision === value);
+}
+
+/** v153: the user's one decision on a plan, recorded in the chat as a `plan-decision` message. */
+export interface PlanDecisionDetails {
+	childSessionId: string;
+	planPath: string;
+	writtenAt: number;
+	decision: PlanDecision;
+	/** `worker` / `isolated` only: the worker run started with the plan. */
+	workerSessionId?: string;
+	/** `worker` / `isolated` only: the model the user chose for it; absent = the worker's default. */
+	model?: string;
+	/** v159 `best-of` only: the batch implementing it. */
+	batchId?: string;
+}
+
+/** v152: what the chat records when the user starts a subagent from the composer. */
+export interface SubagentUserRunDetails {
+	childSessionId: string;
+	roleName: string;
+	task: string;
 }
 
 export type BackgroundCommandStatus = "running" | "stopping" | "completed" | "error" | "stopped";
@@ -669,6 +852,16 @@ export interface BackgroundCommandSummary {
 	errorMessage?: string;
 	/** The host or the chat's teardown ended this run; `status` is then terminal (see `interruptedResource`). */
 	interrupted?: true;
+	/** Local addresses a running command printed, with the host's latest TCP answer; absent once it settles. */
+	ports?: CommandPort[];
+	/** v150: the subagent that started it; absent = the chat itself (`sessionId`). */
+	ownerSessionId?: string;
+}
+
+export interface CommandPort {
+	port: number;
+	url: string;
+	listening: boolean;
 }
 
 export interface BackgroundCommandCompletionDetails
@@ -694,6 +887,349 @@ export interface SubagentResourceSummary {
 	finishedAt?: number;
 	/** The host or the chat's teardown ended this run; `status` is then terminal (see `interruptedResource`). */
 	interrupted?: true;
+	/** v150: the subagent that started this one; absent = the chat (`parentSessionId`) did. */
+	spawnedBy?: string;
+	/** v150: levels below the chat, present from 2; absent = a direct child. */
+	depth?: number;
+	/** v152: the user started it from the composer; absent = an agent did. */
+	startedBy?: "user";
+	/** v155: the questions this run asked, oldest first; absent = none. */
+	questions?: SubagentQuestionSummary[];
+	/** v158: the run works in its own worktree; absent = it works in the chat's workspace. */
+	isolated?: SubagentIsolatedSummary;
+	/** v159: the run is a member of a batch, under its label; absent = a run of its own. */
+	batch?: SubagentBatchRef;
+}
+
+/** v159: which batch a run belongs to and its label there (`A`–`D` for best-of). */
+export interface SubagentBatchRef {
+	id: string;
+	kind: SubagentBatchKind;
+	label: string;
+}
+
+/**
+ * v159: one task run by several isolated workers side by side; v160 `parallel`: one change split into
+ * parts that each own their files, applied in order.
+ */
+export type SubagentBatchKind = "best-of" | "parallel";
+
+/** v159: the labels a batch hands out, in order; best-of shuffles which candidate gets which. */
+export const SUBAGENT_BATCH_LABELS = ["A", "B", "C", "D"] as const;
+
+/** v159: how many candidates a best-of batch runs. */
+export const BEST_OF_CANDIDATES = { min: 2, max: 4 } as const;
+
+/** v160: the model's tool that proposes a parallel batch; the user approves it on its card. */
+export const DELEGATE_PARALLEL_TOOL = "delegate_parallel";
+
+/** v160: how many parts a parallel batch has. */
+export const PARALLEL_PARTS = { min: 2, max: 4 } as const;
+
+/** v160: `delegate_parallel`'s arguments as the model sends them. */
+export interface DelegateParallelArgs {
+	goal: string;
+	contract: string;
+	parts: { title: string; subagent_type?: string; task: string; owns: string[]; model?: string }[];
+}
+
+/** v160: one proposed part as the user reviews it; `model` absent = the chat's own model. */
+export interface BreakdownPart {
+	label: string;
+	title: string;
+	agent: string;
+	task: string;
+	model?: string;
+	owns: string[];
+	/** How many files of the workspace it owns now. */
+	files: number;
+	turns?: number;
+}
+
+/** v160: two parts that would own the same files (up to five shown, `count` in all). */
+export interface BreakdownOverlap {
+	labels: [string, string];
+	files: string[];
+	count: number;
+}
+
+/** v160: the parts' turns against the request's subagent budget (`limit`, raisable to `max`). */
+export interface BreakdownBudget {
+	turns: number;
+	used: number;
+	limit?: number;
+	max?: number;
+}
+
+/** v160: the host's evaluation of a breakdown, with the user's edits applied. */
+export interface ParallelBreakdown {
+	goal: string;
+	contract: string;
+	parts: BreakdownPart[];
+	overlaps: BreakdownOverlap[];
+	budget: BreakdownBudget;
+}
+
+/** v160: a part the user kept and the globs it owns; parts left out are removed. */
+export interface BreakdownEdit {
+	label: string;
+	owns: string[];
+}
+
+/** v160: the breakdown card's response, which is also the tool result's `details`. */
+export interface BreakdownResponse {
+	decision: "approve" | "reject";
+	parts?: BreakdownEdit[];
+	reason?: string;
+	raiseTo?: number;
+}
+
+/**
+ * v159: `preparing` while candidates are still being started (each worktree takes a while), `running`
+ * once all started and one still works, `settled` when none works, then `applied` (the winner landed and
+ * the rest were discarded) or `discarded`.
+ */
+export type SubagentBatchState = "preparing" | "running" | "settled" | "applied" | "discarded";
+
+/**
+ * v159: a member's run. `pending` waits for its turn to start, `preparing` gets its worktree, `refused`
+ * never started (`error` says why), `interrupted` was cut off by a host restart (still applicable).
+ */
+export type SubagentBatchMemberStatus =
+	| "pending"
+	| "preparing"
+	| "running"
+	| "completed"
+	| "error"
+	| "aborted"
+	| "interrupted"
+	| "refused";
+
+/** v159: a project check run in a member's worktree; `timeout` = it ran past the limit. */
+export type CheckRunState = "queued" | "running" | "passed" | "failed" | "timeout" | "error";
+
+export interface CheckRunResult {
+	command: string;
+	state: CheckRunState;
+	/** The output's last 8 KB (stdout and stderr together); `truncated` when more was cut. */
+	output?: string;
+	truncated?: true;
+	durationMs?: number;
+}
+
+/** v159: one reviewer's notes on one member's change, never comparing it with the others. */
+export interface SubagentBatchNotes {
+	state: "running" | "ready" | "failed";
+	text?: string;
+}
+
+export interface SubagentBatchMember {
+	label: string;
+	childSessionId?: string;
+	roleName: string;
+	/** The model it ran on; withheld while the batch is blind. */
+	model?: string;
+	status: SubagentBatchMemberStatus;
+	error?: string;
+	/** Its worktree's changes, as the Resources summary carries them. */
+	isolated?: SubagentIsolatedSummary;
+	/** The changed files, base → head (at most 500). */
+	changes?: GitFileChange[];
+	checks: CheckRunResult[];
+	usage?: DelegationRunDetails["usage"];
+	durationMs?: number;
+	notes?: SubagentBatchNotes;
+	/** The winner whose changes were applied; v160 parallel: a part that was applied. */
+	applied?: true;
+	/** v160 parallel: the part's title. */
+	title?: string;
+	/** v160 parallel: the globs it owns, frozen into its profile. */
+	owns?: string[];
+	/** v160 parallel: changed files it does not own (its bash is not fenced; at most 500); applying it needs confirmation. */
+	outOfBounds?: string[];
+	/** v160 parallel: the start of its final report. */
+	report?: string;
+}
+
+/** v159: a host-owned batch of isolated runs of one chat; the Compare tab reads it whole. */
+export interface SubagentBatch {
+	id: string;
+	kind: SubagentBatchKind;
+	workspaceId: string;
+	sessionId: string;
+	task: string;
+	agent: string;
+	state: SubagentBatchState;
+	/** Models stay hidden (here, in Resources and in transcripts) until the user reveals them or applies. */
+	blind: boolean;
+	/** The snapshot every member started from. */
+	baseTree?: string;
+	/** The project check commands run in each member's worktree when it settles. */
+	checks: string[];
+	members: SubagentBatchMember[];
+	winner?: string;
+	/** v160 parallel: the labels in the order they are applied. */
+	order?: string[];
+	/** The plan the batch implements, when it came from a plan card. */
+	plan?: { childSessionId: string; path: string };
+	/** v160 parallel: the contract every part's task carried word for word. */
+	contract?: string;
+	/** v160 parallel: the `delegate_parallel` call it came from. */
+	toolCallId?: string;
+	/** v160 parallel: the checks run in the chat's workspace once every part was applied. */
+	integration?: CheckRunResult[];
+	createdAt: number;
+}
+
+/**
+ * v159: what the chat records when the user applies a batch's winner; it never wakes the chat. v160
+ * parallel: the parts `applied` in order (empty = they are ready for the chat to apply) and the
+ * integration checks; it wakes the chat to integrate them.
+ */
+export interface SubagentBatchResultDetails {
+	batchId: string;
+	kind: SubagentBatchKind;
+	task: string;
+	/** best-of only. */
+	winner?: string;
+	/** v160 parallel only. */
+	applied?: string[];
+	appliedBy?: "user" | "agent";
+	integration?: { command: string; state: CheckRunState }[];
+	members: {
+		label: string;
+		roleName: string;
+		model?: string;
+		status: SubagentBatchMemberStatus;
+		files?: number;
+		added?: number;
+		removed?: number;
+		checksPassed: number;
+		checksRun: number;
+		title?: string;
+		childSessionId?: string;
+		outOfBounds?: number;
+	}[];
+}
+
+/**
+ * v158: an isolated run's changes. `preparing` → `working` → `ready` | `conflict` → `applied` |
+ * `discarded`; `interrupted` = the host stopped mid-run or could not record the run's end (its worktree
+ * and its last recorded state stay; discardable, resumable); `lost` = the worktree vanished before a head
+ * was recorded.
+ */
+export type SubagentIsolatedState =
+	| "preparing"
+	| "working"
+	| "ready"
+	| "conflict"
+	| "applied"
+	| "discarded"
+	| "interrupted"
+	| "lost";
+
+export interface SubagentIsolatedSummary {
+	state: SubagentIsolatedState;
+	/** The snapshot the run started from and its latest one; a review is `GitDiffScope` `isolated`. */
+	baseTree?: string;
+	headTree?: string;
+	files?: number;
+	added?: number;
+	removed?: number;
+	/** `conflict` only: the files that would not merge into the chat's workspace. */
+	conflicts?: string[];
+	unmarkable?: string[];
+	/** `applied` only: who applied it; `agent` = the chat itself, by the user's setting. */
+	appliedBy?: "user" | "agent";
+	/** The worktree is gone (applied, or an undone apply); the run cannot be resumed. */
+	worktreeRemoved?: true;
+	/** Dependencies could not be copied or installed into the worktree. */
+	dependencies?: "missing";
+}
+
+/** Whether an isolated run still holds changes the user has not applied or discarded. */
+export function isUnappliedIsolated(summary: SubagentIsolatedSummary | undefined): boolean {
+	return (
+		summary !== undefined &&
+		summary.state !== "applied" &&
+		summary.state !== "discarded" &&
+		summary.state !== "lost"
+	);
+}
+
+export type SubagentQuestionRoute = "parent" | "user";
+
+/** `interrupted`: the host stopped before the question closed (archived after a restart). */
+export type SubagentQuestionState = "open" | "answered" | "declined" | "cancelled" | "interrupted";
+
+/** The question a run is waiting on, if any (a run asks one at a time). */
+export function openSubagentQuestion(summary: {
+	questions?: readonly SubagentQuestionSummary[];
+}): SubagentQuestionSummary | undefined {
+	return summary.questions?.findLast((question) => question.state === "open");
+}
+
+export interface SubagentQuestionSummary {
+	questionId: string;
+	question: string;
+	options?: string[];
+	context?: string;
+	approval?: true;
+	/** The asker's lineage below the chat, role names outermost first (`["worker", "scout"]`). */
+	path: string[];
+	/** Who holds it now (an open question) or last held it. */
+	route: SubagentQuestionRoute;
+	state: SubagentQuestionState;
+	answeredBy?: "parent" | "user";
+	answer?: string;
+	/** The user replaced a parent's answer. */
+	overridden?: true;
+	askedAt: number;
+	answeredAt?: number;
+}
+
+/** v156: when a peer chat reports to the chat that started it. */
+export type PeerNotify = "auto" | "stuck" | "off";
+
+export const PEER_NOTIFY_POLICIES = [
+	"auto",
+	"stuck",
+	"off",
+] as const satisfies readonly PeerNotify[];
+
+export function isPeerNotify(value: unknown): value is PeerNotify {
+	return PEER_NOTIFY_POLICIES.some((policy) => policy === value);
+}
+
+/** v156: a peer chat's link to the chat that started it (its spawner), read from its own transcript. */
+export interface PeerLink {
+	spawnerSessionId: string;
+	roleName: string;
+	notify: PeerNotify;
+	/** The peer's effective file access: its frozen profile under the workspace's ceiling. */
+	access: SubagentAccess;
+	/** The spawner was deleted: nothing is reported, the rights cap stays. */
+	orphaned?: true;
+}
+
+/** What a peer's report says happened; `needs-user` is a question waiting in the peer's own chat. */
+export type PeerOutcome =
+	| "completed"
+	| "failed"
+	| "length"
+	| "interrupted"
+	| "stopped"
+	| "needs-user";
+
+export type PeerState = "working" | "needs-you" | "idle";
+
+export interface PeerResourceSummary {
+	sessionId: string;
+	roleName: string;
+	title: string;
+	state: PeerState;
+	notify: PeerNotify;
+	lastReport?: { outcome: PeerOutcome; text: string; at: number };
 }
 
 export type ResourceRecord =
@@ -718,13 +1254,65 @@ export interface ResourceHistoryCursor {
 
 export type ResourceHistoryPage =
 	| { kind: "command"; items: BackgroundCommandSummary[]; hasMore: boolean }
-	| { kind: "subagent"; items: SubagentResourceSummary[]; hasMore: boolean };
+	| {
+			kind: "subagent";
+			items: SubagentResourceSummary[];
+			hasMore: boolean;
+			/** v150: the commands the page's subagents started; absent from an older host. */
+			commands?: BackgroundCommandSummary[];
+	  };
 
 export const RESOURCE_HISTORY_PAGE_LIMIT = 20;
 export const RESOURCE_HISTORY_MAX_PAGE_LIMIT = 100;
 
 export function resourceRecordId(record: ResourceRecord): string {
 	return record.kind === "command" ? record.summary.id : record.summary.childSessionId;
+}
+
+/** The subagent that started this record; undefined when the chat did. */
+export function resourceParentId(record: ResourceRecord): string | undefined {
+	return record.kind === "command" ? record.summary.ownerSessionId : record.summary.spawnedBy;
+}
+
+export interface ResourceRun {
+	root: ResourceRecord;
+	records: ResourceRecord[];
+	live: boolean;
+}
+
+/**
+ * Groups subagents and the commands they started into top-level runs, each under its outermost held
+ * ancestor; a record whose parent is not among `records` roots its own run. The chat's own commands
+ * belong to no run.
+ */
+export function resourceRuns(records: readonly ResourceRecord[]): ResourceRun[] {
+	const subagents = new Map<string, ResourceRecord>();
+	for (const record of records)
+		if (record.kind === "subagent") subagents.set(record.summary.childSessionId, record);
+	const rootOf = (record: ResourceRecord): ResourceRecord => {
+		const seen = new Set<ResourceRecord>([record]);
+		let current = record;
+		for (;;) {
+			const parentId = resourceParentId(current);
+			const parent = parentId === undefined ? undefined : subagents.get(parentId);
+			if (!parent || seen.has(parent)) return current;
+			seen.add(parent);
+			current = parent;
+		}
+	};
+	const runs = new Map<ResourceRecord, ResourceRun>();
+	for (const record of records) {
+		if (record.kind === "command" && record.summary.ownerSessionId === undefined) continue;
+		const root = rootOf(record);
+		let run = runs.get(root);
+		if (!run) {
+			run = { root, records: [], live: false };
+			runs.set(root, run);
+		}
+		run.records.push(record);
+		if (isLiveResource(record)) run.live = true;
+	}
+	return [...runs.values()];
 }
 
 function hasLiveStatus(record: ResourceRecord): boolean {
@@ -817,6 +1405,8 @@ export interface SessionResources {
 	sessionId: string;
 	commands: BackgroundCommandSummary[];
 	subagents: SubagentResourceSummary[];
+	/** v156: the peer chats this chat started, oldest first; absent from an older host. */
+	peers?: PeerResourceSummary[];
 	/** Absent on hosts without MCP support (`MCP_PROTOCOL_VERSION`). */
 	mcpServers?: McpServerResourceSummary[];
 	/** Every finished record of this chat by outcome; absent before `RESOURCE_HISTORY_PROTOCOL_VERSION`. */
@@ -1197,7 +1787,18 @@ export type GitDiffScope =
 	| { kind: "uncommitted" }
 	| { kind: "commit"; sha: string }
 	| { kind: "pinned"; baseRef: string }
-	| { kind: "turn"; id: string; baseTree: string; headTree: string; startedAt: number };
+	| { kind: "turn"; id: string; baseTree: string; headTree: string; startedAt: number }
+	/**
+	 * v158: an isolated subagent's changes, its base snapshot ↔ its latest one; v159 `candidate` names a
+	 * best-of candidate (`against`: another candidate's head is the base, an A ↔ B diff).
+	 */
+	| {
+			kind: "isolated";
+			childSessionId: string;
+			baseTree: string;
+			headTree: string;
+			candidate?: { label: string; against?: string };
+	  };
 
 export interface TurnChangeSet {
 	id: string;
@@ -1649,6 +2250,169 @@ export interface SubagentCatalogEntry {
 	source: "builtin" | "personal" | "project";
 	model?: string;
 	thinking?: ThinkingLevel;
+	/** v149: the definition's defaults, before the ceiling lowers them; absent from an older host. */
+	relation?: SubagentRelation | "auto";
+	access?: SubagentAccess;
+	spawnDepth?: number;
+	backgroundCommands?: boolean;
+	/** v151: the model tier and vendor policy an unpinned definition runs on. */
+	modelTier?: "fast" | "strongest";
+	modelVendor?: "other";
+	/** v151: runs allowed per user request across the delegation tree. */
+	maxPerRequest?: number;
+	/** v151: the relations a call may choose; absent = both. */
+	relations?: SubagentRelation[];
+	/** v152: false = only the user can start it (`@name`); absent = the chat's agent may too. */
+	modelInvocable?: boolean;
+	/** v153: the definition's turn and minute budget, before the ceiling lowers them. */
+	maxTurns?: number;
+	maxMinutes?: number;
+}
+
+export type SubagentAsk = "none" | "parent" | "user";
+export type SubagentModelTier = "fast" | "strongest";
+export type SubagentFileScope = "personal" | "project";
+export type SubagentSource = "builtin" | SubagentFileScope;
+
+/** v157: an agent definition as the editor edits it — every frontmatter key and the prompt (the body). */
+export interface SubagentDraft {
+	name: string;
+	description: string;
+	systemPrompt: string;
+	tools?: string[];
+	model?: string;
+	modelTier?: SubagentModelTier;
+	modelVendor?: "other";
+	thinking?: ThinkingLevel;
+	relation?: SubagentRelation | "auto";
+	relations?: SubagentRelation[];
+	access?: SubagentAccess;
+	ask?: SubagentAsk;
+	spawnDepth?: number;
+	spawnAgents?: "all" | string[];
+	backgroundCommands?: boolean;
+	maxTurns?: number;
+	maxMinutes?: number;
+	maxPerRequest?: number;
+	modelInvocable?: boolean;
+	report?: "findings";
+	inheritProjectContext?: boolean;
+	skills?: string[];
+	extensions?: boolean;
+}
+
+export type SubagentProblemCode =
+	| "no-frontmatter"
+	| "missing-name"
+	| "missing-description"
+	| "missing-prompt"
+	| "invalid-value"
+	| "reserved-value"
+	| "too-large"
+	| "unreadable"
+	| "name-format"
+	| "name-taken"
+	| "round-trip";
+
+/** v157: why a definition cannot load, or a value it ignores; `message` is the host's English text. */
+export interface SubagentProblem {
+	code: SubagentProblemCode;
+	key?: string;
+	value?: string;
+	message: string;
+}
+
+/** `active` loads; `shadowed` loses to a same-named definition; `invalid` cannot load; `untrusted` waits for project trust. */
+export type SubagentDefinitionStatus = "active" | "shadowed" | "invalid" | "untrusted";
+
+export interface SubagentDefinitionEntry extends SubagentCatalogEntry {
+	/** The file; absent for a built-in. */
+	path?: string;
+	status: SubagentDefinitionStatus;
+	shadowedBy?: SubagentSource;
+	problems: SubagentProblem[];
+}
+
+export interface SubagentDefinitions {
+	agents: SubagentDefinitionEntry[];
+	personalDir: string;
+	/** `.pi/agents` of the active workspace; absent without one. */
+	projectDir?: string;
+	projectTrusted: boolean;
+}
+
+export interface SubagentDefinitionFile {
+	source: SubagentSource;
+	path?: string;
+	/** Absent when the file cannot be read as a definition. */
+	draft?: SubagentDraft;
+	/** The file's SHA-256, for `expectedVersion`; absent for a built-in. */
+	version?: string;
+	problems: SubagentProblem[];
+}
+
+/** The settings field a value was lowered by, as the Agent call names it. */
+export type SubagentLimitField =
+	| "access"
+	| "ask"
+	| "spawn_depth"
+	| "spawn_agents"
+	| "background_commands"
+	| "max_turns"
+	| "max_minutes";
+
+export interface SubagentModelRef {
+	provider: string;
+	id: string;
+}
+
+export type SubagentPreviewModel =
+	| { kind: "pinned"; ref: string; model?: SubagentModelRef; problem?: "missing" | "ambiguous" }
+	| {
+			kind: "tier";
+			tier: SubagentModelTier;
+			vendor?: "other";
+			model?: SubagentModelRef;
+			note?: string;
+	  }
+	| { kind: "parent" };
+
+/** v157: what the agent gets when a chat starts it under the live ceiling. */
+export interface SubagentPreview {
+	relation: SubagentRelation;
+	access: SubagentAccess;
+	ask: SubagentAsk;
+	spawnDepth: number;
+	spawnAgents: "all" | string[];
+	backgroundCommands: boolean;
+	maxTurns?: number;
+	maxMinutes?: number;
+	lowered: { field: SubagentLimitField; from: string; to: string }[];
+	/** Absent = the default tools. */
+	tools?: string[];
+	model: SubagentPreviewModel;
+	thinking?: ThinkingLevel;
+	peers: boolean;
+}
+
+export interface SubagentInspection {
+	problems: SubagentProblem[];
+	/** Absent while the draft cannot load. */
+	preview?: SubagentPreview;
+}
+
+export interface SubagentImportCandidate {
+	path: string;
+	/** Where the Claude Code file was found: the project's `.claude/agents` or the user's. */
+	origin: SubagentFileScope;
+	draft?: SubagentDraft;
+	dropped: { key: string; reason: string }[];
+	problems: SubagentProblem[];
+}
+
+export interface SubagentStarters {
+	templates: SubagentDraft[];
+	imports: SubagentImportCandidate[];
 }
 
 export interface AppConfig extends ThemePreference {
@@ -1686,8 +2450,34 @@ export interface AppConfig extends ThemePreference {
 	/** When false, the worker's in-session `request_review` tool is withheld; the Review button still works. */
 	agentReviewEnabled: boolean;
 	subagentsEnabled: boolean;
-	/** How many subagents one chat may run at once; more spawns queue FIFO. */
+	/** How many subagents one chat or subagent may run at once; more spawns queue FIFO. */
 	subagentMaxConcurrent: number;
+	/** The most any subagent may do to files; a call asking for more is refused. */
+	subagentAccess: SubagentAccess;
+	/** Levels of subagents below a chat (1 = children only). */
+	subagentMaxDepth: number;
+	/** Whether subagents may run background commands; theirs stop when the subagent's run ends. */
+	subagentBackgroundCommands: boolean;
+	/** v156: whether a chat may start peer chats, visible chats the user talks to. */
+	subagentPeers: boolean;
+	/** Turns one user request may spend across its subagent tree; `null` = no limit. */
+	subagentTreeTurns: number | null;
+	/** The most a parent may raise a tree's turn budget to. */
+	subagentTreeTurnsMax: number;
+	/** Dollars one user request may spend across its subagent tree; `null` = no limit. */
+	subagentTreeCostUsd: number | null;
+	/** Subagents running at once across the whole host; deeper spawns fail instead of queueing. */
+	subagentHostMaxConcurrent: number;
+	/** v158: isolated worktrees with unapplied changes kept per workspace; a spawn beyond it is refused. */
+	subagentIsolatedMax: number;
+	/** v158: whether a chat may apply its isolated subagents' clean changes itself; conflicts stay the user's. */
+	subagentIsolatedAgentApply: boolean;
+	/** v151: the model subagents on the strongest tier (reviewer) run on. */
+	subagentStrongestModel: SubagentTierModel;
+	/** v151: the model subagents on the fast tier (scout, researcher) run on. */
+	subagentFastModel: SubagentTierModel;
+	/** v151: the model the advisor runs on. */
+	subagentAdvisorModel: SubagentAdvisorModel;
 	jbcentralQuotaEnabled: boolean;
 	jbcentralQuotaRefreshSeconds: number;
 	/** Which shell new workspace terminals start on Windows; ignored on other platforms. */
@@ -1989,6 +2779,8 @@ export interface WorkspaceRemovalCheck {
 	unpushed: number | null;
 	reviewOpen: boolean | null;
 	movable: boolean | null;
+	/** v158: isolated subagents' changes nobody applied or discarded; removal discards them. */
+	isolatedUnapplied?: number;
 }
 
 /** Why the host kept a settled workspace the user asked to remove. */
@@ -2003,6 +2795,16 @@ export const SLOW_GIT_TIMEOUT_MS = 5 * 60_000;
 
 /** The client's wait for one `workspace.removeSettled`: its checks plus up to three slow git steps. */
 export const SETTLED_REMOVAL_TIMEOUT_MS = 4 * SLOW_GIT_TIMEOUT_MS;
+
+/** The host's deadline for copying one dependency folder into an isolated subagent's worktree. */
+export const ISOLATED_COPY_TIMEOUT_MS = 10 * 60_000;
+
+/** The host's deadline for the project's setup command in an isolated worktree it could not copy into. */
+export const ISOLATED_SETUP_TIMEOUT_MS = 15 * 60_000;
+
+/** The client's wait for a user launch that may prepare an isolated worktree first (`subagent.start`, `subagent.decidePlan`). */
+export const SUBAGENT_LAUNCH_TIMEOUT_MS =
+	ISOLATED_COPY_TIMEOUT_MS + ISOLATED_SETUP_TIMEOUT_MS + SLOW_GIT_TIMEOUT_MS;
 
 export const SYSTEM_LOCALE_PREFERENCE = "system";
 
@@ -2192,6 +2994,122 @@ export function isSubagentMaxConcurrent(value: unknown): value is number {
 	);
 }
 
+export const SUBAGENT_ACCESS_LEVELS = [
+	"read-only",
+	"verify",
+	"isolated",
+	"edit",
+] as const satisfies readonly SubagentAccess[];
+
+export function isSubagentAccess(value: unknown): value is SubagentAccess {
+	return SUBAGENT_ACCESS_LEVELS.some((level) => level === value);
+}
+
+/** A new or renamed agent's name: 1–64 lowercase letters, digits and hyphens, not starting with a hyphen. */
+export function isSubagentName(value: string): boolean {
+	return /^[a-z0-9][a-z0-9-]{0,63}$/.test(value);
+}
+
+function isWholeIn(value: unknown, range: { min: number; max: number }): value is number {
+	return (
+		typeof value === "number" && Number.isInteger(value) && value >= range.min && value <= range.max
+	);
+}
+
+export const SUBAGENT_DEPTH = { min: 1, max: 4, default: 2 } as const;
+
+export function isSubagentDepth(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_DEPTH);
+}
+
+export const SUBAGENT_TREE_TURNS = { min: 1, max: 10_000, default: 200, maxDefault: 600 } as const;
+
+export function isSubagentTreeTurns(value: unknown): value is number | null {
+	return value === null || isWholeIn(value, SUBAGENT_TREE_TURNS);
+}
+
+export function isSubagentTreeTurnsMax(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_TREE_TURNS);
+}
+
+export const SUBAGENT_TREE_COST_USD = { min: 0.01, max: 10_000 } as const;
+
+export function isSubagentTreeCostUsd(value: unknown): value is number | null {
+	return (
+		value === null ||
+		(typeof value === "number" &&
+			Number.isFinite(value) &&
+			value >= SUBAGENT_TREE_COST_USD.min &&
+			value <= SUBAGENT_TREE_COST_USD.max)
+	);
+}
+
+export function isWireModelRef(value: unknown): value is WireModel {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const provider: unknown = Reflect.get(value, "provider");
+	const id: unknown = Reflect.get(value, "id");
+	const name: unknown = Reflect.get(value, "name");
+	return (
+		typeof provider === "string" &&
+		provider.length > 0 &&
+		typeof id === "string" &&
+		id.length > 0 &&
+		typeof name === "string" &&
+		Array.isArray(Reflect.get(value, "thinkingLevels"))
+	);
+}
+
+export function isSubagentTierModel(value: unknown): value is SubagentTierModel {
+	return value === "auto" || isWireModelRef(value);
+}
+
+export const SUBAGENT_ADVISOR_POLICIES = [
+	"strongest-other-provider",
+	"strongest-same-provider",
+] as const satisfies readonly SubagentAdvisorModel[];
+
+export function isSubagentAdvisorModel(value: unknown): value is SubagentAdvisorModel {
+	return SUBAGENT_ADVISOR_POLICIES.some((policy) => policy === value) || isWireModelRef(value);
+}
+
+export const SUBAGENT_HOST_MAX_CONCURRENT = { min: 1, max: 64, default: 16 } as const;
+
+export function isSubagentHostMaxConcurrent(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_HOST_MAX_CONCURRENT);
+}
+
+export const SUBAGENT_ISOLATED_MAX = { min: 1, max: 32, default: 6 } as const;
+
+export function isSubagentIsolatedMax(value: unknown): value is number {
+	return isWholeIn(value, SUBAGENT_ISOLATED_MAX);
+}
+
+const SUBAGENT_CEILING_FIELDS = {
+	access: isSubagentAccess,
+	maxDepth: isSubagentDepth,
+	backgroundCommands: (value: unknown) => typeof value === "boolean",
+	peers: (value: unknown) => typeof value === "boolean",
+	treeTurns: (value: unknown) => value === false || isSubagentTreeTurnsMax(value),
+	treeCostUsd: (value: unknown) => value === false || isSubagentTreeCostUsd(value),
+} satisfies { [K in keyof Required<SubagentCeilingOverride>]: (value: unknown) => boolean };
+
+export const SUBAGENT_CEILING_OVERRIDE_KEYS = [
+	"access",
+	"maxDepth",
+	"backgroundCommands",
+	"peers",
+	"treeTurns",
+	"treeCostUsd",
+] as const satisfies readonly (keyof SubagentCeilingOverride)[];
+
+/** Whether `value` may be stored in that workspace ceiling field; `null` never can (it clears). */
+export function isSubagentCeilingValue<K extends keyof SubagentCeilingOverride>(
+	key: K,
+	value: unknown,
+): value is Exclude<SubagentCeilingOverride[K], undefined> {
+	return value !== null && SUBAGENT_CEILING_FIELDS[key](value);
+}
+
 export const JBCENTRAL_QUOTA_REFRESH_SECONDS = { min: 1, max: 3600, default: 30 } as const;
 
 export function isJbcentralQuotaRefreshSeconds(value: unknown): value is number {
@@ -2226,6 +3144,19 @@ export const DEFAULT_CONFIG: AppConfig = {
 	agentReviewEnabled: false,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: SUBAGENT_MAX_CONCURRENT.default,
+	subagentAccess: "edit",
+	subagentMaxDepth: SUBAGENT_DEPTH.default,
+	subagentBackgroundCommands: true,
+	subagentPeers: true,
+	subagentTreeTurns: SUBAGENT_TREE_TURNS.default,
+	subagentTreeTurnsMax: SUBAGENT_TREE_TURNS.maxDefault,
+	subagentTreeCostUsd: null,
+	subagentHostMaxConcurrent: SUBAGENT_HOST_MAX_CONCURRENT.default,
+	subagentIsolatedMax: SUBAGENT_ISOLATED_MAX.default,
+	subagentIsolatedAgentApply: false,
+	subagentStrongestModel: "auto",
+	subagentFastModel: "auto",
+	subagentAdvisorModel: "strongest-other-provider",
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: JBCENTRAL_QUOTA_REFRESH_SECONDS.default,
 	settleIdleDays: SETTLE_IDLE_DAYS.default,
@@ -2641,6 +3572,10 @@ export interface ReviewComment {
 	author?: "user" | "agent";
 	/** Provenance of an agent finding: the plan step (in its session) and the newest reviewed commit sha. */
 	origin?: { todoId: string; reviewedSha: string; sessionId: string };
+	/** v154: the reviewer run that filed this finding — a review loop outside plan steps. */
+	loop?: ReviewLoopRef;
+	/** v154: the latest decision on a loop finding — the chat's (`agent`) or the user's override. */
+	triage?: ReviewTriage;
 	/** Server-derived for the client, never persisted: the reviewed code was overwritten after review. */
 	stale?: boolean;
 	resolvedBy?: "agent" | "user";
@@ -2648,6 +3583,33 @@ export interface ReviewComment {
 	createdAt: number;
 	sentAt?: number;
 	resolvedAt?: number;
+}
+
+export interface ReviewLoopRef {
+	id: string;
+	round: number;
+	childSessionId: string;
+}
+
+export type ReviewTriageAction = "fix" | "dismiss" | "escalate";
+
+export interface ReviewTriage {
+	action: ReviewTriageAction;
+	reason?: string;
+	by: "agent" | "user";
+	at: number;
+}
+
+/** v154: what `resolve_comment` records; `dismissed` and `escalated` apply to loop findings only. */
+export type ReviewAgentOutcome = "resolved" | "dismissed" | "escalated";
+
+export const REVIEW_OVERRIDE_ACTIONS = ["fix", "dismiss"] as const;
+
+/** v154: the user's override of a loop finding's triage (`review.commentOverride`). */
+export type ReviewOverrideAction = (typeof REVIEW_OVERRIDE_ACTIONS)[number];
+
+export function isReviewOverrideAction(value: unknown): value is ReviewOverrideAction {
+	return REVIEW_OVERRIDE_ACTIONS.some((action) => action === value);
 }
 
 export interface ReviewReadingStep {
@@ -2718,6 +3680,8 @@ export interface ReviewFixDetails {
 	/** The reviewer's/user's feedback prose (renderFixPackage note), when present. */
 	note?: string;
 	comments: ReviewFixComment[];
+	/** v154: the user overrode a review loop finding's triage; `itemId` / `itemTitle` are then empty. */
+	override?: ReviewOverrideAction;
 }
 
 export type PlanReviewVerdict = "approve" | "request_changes";

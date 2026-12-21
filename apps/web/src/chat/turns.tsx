@@ -20,6 +20,7 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	GitDiffScope,
 	ReviewFixDetails,
+	SubagentBatchResultDetails,
 	WireImage,
 	WireUserMessage,
 } from "@thinkrail/contracts";
@@ -46,6 +47,7 @@ import {
 } from "./assistantFailure";
 import { AssistantMarkdown } from "./assistantLinks";
 import { BackgroundCommandResult, SubagentResult } from "./BackgroundResult";
+import { BatchResultTurn } from "./batch";
 import { useChatActions } from "./ChatActions";
 import { ChatImage } from "./ChatImage";
 import { CopyButton } from "./CopyButton";
@@ -56,6 +58,8 @@ import { FileChip } from "./FileChip";
 import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
+import { PeerReportRow, PeerTaskCard } from "./PeerTurns";
+import { PlanDecisionTurn } from "./PlanCard";
 import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
@@ -64,6 +68,7 @@ import { ToolCard } from "./ToolCard";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { getToolChrome, getToolSummary, getToolWidth, useToolRegistry } from "./toolRegistry";
 import type { CompactionState } from "./types";
+import { UserAgentRunTurn } from "./UserAgentRun";
 
 function ChatTurnViewImpl({
 	row,
@@ -159,12 +164,22 @@ function ChatTurnViewImpl({
 			return <BackgroundCommandResult id={row.id} details={row.details} />;
 		case "subagentCompletion":
 			return <SubagentResult id={row.id} details={row.details} text={row.text} />;
+		case "userAgentRun":
+			return <UserAgentRunTurn details={row.details} completion={row.completion} />;
+		case "planDecision":
+			return <PlanDecisionTurn details={row.details} />;
+		case "batchResult":
+			return <BatchResultRow details={row.details} />;
 		case "reviewFix":
 			return <ReviewFixCard id={row.id} details={row.details} />;
 		case "continuationRequest":
 			return <ContinuationRequestCard details={row.details} />;
 		case "handoff":
 			return <HandoffCard details={row.details} />;
+		case "peerTask":
+			return <PeerTaskCard details={row.details} />;
+		case "peerReport":
+			return <PeerReportRow id={row.id} details={row.details} text={row.text} />;
 		case "tool":
 			return <ToolRow row={row} workspaceRoot={workspaceRoot} onOpenFile={onOpenFile} />;
 		case "activity":
@@ -466,19 +481,40 @@ function SkillInvocationCard({
 	);
 }
 
+function BatchResultRow({ details }: { details: SubagentBatchResultDetails }) {
+	const t = useT();
+	const openBatch = useChatActions()?.openBatch;
+	const count = details.members.length;
+	const name =
+		details.kind === "parallel"
+			? t("chat.parallel.title", { count })
+			: t("chat.batch.title", { count });
+	return (
+		<BatchResultTurn
+			details={details}
+			onOpen={openBatch ? () => openBatch(details.batchId, name) : undefined}
+		/>
+	);
+}
+
 function ReviewFixCard({ id, details }: { id: string; details: ReviewFixDetails }) {
 	const t = useT();
 	const items = reviewFixCommentsToItems(details.comments);
 	const summary =
-		details.comments.length > 0
-			? t("chat.turn.reviewFixFindings", {
-					item: details.itemTitle,
-					count: details.comments.length,
-				})
-			: t("chat.turn.reviewFix", { item: details.itemTitle });
+		details.override === "fix"
+			? t("chat.turn.reviewOverrideFix")
+			: details.override === "dismiss"
+				? t("chat.turn.reviewOverrideDismiss")
+				: details.comments.length > 0
+					? t("chat.turn.reviewFixFindings", {
+							item: details.itemTitle,
+							count: details.comments.length,
+						})
+					: t("chat.turn.reviewFix", { item: details.itemTitle });
 	return (
 		<div
 			data-testid="review-fix-card"
+			data-override={details.override}
 			className="max-w-[85%] overflow-hidden rounded-lg border border-bubble-user-border bg-clip-padding bg-bubble-user-bg px-12 py-8"
 		>
 			<span data-testid="review-fix-summary" className="block tr-text-reading text-text-default">

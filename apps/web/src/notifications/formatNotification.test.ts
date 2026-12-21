@@ -16,6 +16,15 @@ describe("reasonLabel", () => {
 		expect(reasonLabel({ kind: "needs-input" })).toBe("Waiting for your input");
 	});
 
+	test("a subagent's question names its path and the question", () => {
+		expect(
+			reasonLabel({
+				kind: "needs-input",
+				question: { path: ["worker", "scout"], text: "Which database?" },
+			}),
+		).toBe("worker › scout asks: Which database?");
+	});
+
 	test("completion outcomes", () => {
 		expect(
 			reasonLabel({ kind: "completed", completion: { completionId: "c", outcome: "succeeded" } }),

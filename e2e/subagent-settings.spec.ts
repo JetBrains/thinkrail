@@ -10,10 +10,16 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { installChannelHold } from "./fixtures/channelHold";
+import { E2eWire } from "./fixtures/wire";
 
 async function openSubagentSettings(page: Page): Promise<void> {
 	await openSettingsSection(page, "subagents");
 	await expect(page.getByTestId("settings-subagents")).toBeVisible();
+}
+
+async function openAgentSettings(page: Page): Promise<void> {
+	await openSettingsSection(page, "agents");
+	await expect(page.getByTestId("settings-agents")).toBeVisible();
 }
 
 function controls(page: Page) {
@@ -29,8 +35,60 @@ function controls(page: Page) {
 		workspaceLimit: page.getByTestId("subagent-limit-workspace-input"),
 		limitRow: page.getByTestId("subagent-limit-workspace-row"),
 		resetLimit: page.getByTestId("settings-reset-subagents-workspace-limit"),
+		globalReadOnly: page.getByTestId("subagents-access-global-read-only"),
+		globalEdit: page.getByTestId("subagents-access-global-edit"),
+		globalVerify: page.getByTestId("subagents-access-global-verify"),
+		accessVerify: page.getByTestId("subagents-workspace-access-verify"),
+		strongestModel: page.getByTestId("subagents-strongest-model"),
+		fastModel: page.getByTestId("subagents-fast-model"),
+		advisorModel: page.getByTestId("subagents-advisor-model"),
+		checksInput: page.getByTestId("subagents-checks-input"),
+		checksSave: page.getByTestId("subagents-checks-save"),
+		checksDetect: page.getByTestId("subagents-checks-detect"),
+		resetGlobalAccess: page.getByTestId("settings-reset-subagents-access"),
+		accessRow: page.getByTestId("subagents-workspace-access-row"),
+		accessGlobal: page.getByTestId("subagents-workspace-access-global"),
+		accessReadOnly: page.getByTestId("subagents-workspace-access-read-only"),
+		accessEdit: page.getByTestId("subagents-workspace-access-edit"),
+		resetAccess: page.getByTestId("settings-reset-subagents-workspace-access"),
+		depth: page.getByTestId("subagents-depth-global-input"),
+		background: page.getByTestId("subagents-background-global-toggle"),
+		treeTurns: page.getByTestId("subagents-tree-turns-global-input"),
+		treeTurnsMax: page.getByTestId("subagents-tree-turns-max-input"),
+		treeCost: page.getByTestId("subagents-tree-cost-global-input"),
+		hostLimit: page.getByTestId("subagents-host-limit-input"),
+		workspaceDepth: page.getByTestId("subagents-workspace-depth-input"),
+		workspaceDepthRow: page.getByTestId("subagents-workspace-depth-row"),
+		workspaceBackgroundOff: page.getByTestId("subagents-workspace-background-off"),
+		workspaceBackgroundRow: page.getByTestId("subagents-workspace-background-row"),
+		workspaceTurnsRow: page.getByTestId("subagents-workspace-tree-turns-row"),
+		workspaceTurnsCustom: page.getByTestId("subagents-workspace-tree-turns-custom"),
+		workspaceTurnsOff: page.getByTestId("subagents-workspace-tree-turns-off"),
+		workspaceTurns: page.getByTestId("subagents-workspace-tree-turns-input"),
+		workspaceCostRow: page.getByTestId("subagents-workspace-tree-cost-row"),
+		workspaceCostCustom: page.getByTestId("subagents-workspace-tree-cost-custom"),
+		workspaceCost: page.getByTestId("subagents-workspace-tree-cost-input"),
 	};
 }
+
+const LIMIT_RESETS = [
+	"settings-reset-subagents-workspace-depth",
+	"settings-reset-subagents-workspace-background",
+	"settings-reset-subagents-workspace-tree-turns",
+	"settings-reset-subagents-workspace-tree-cost",
+	"settings-reset-subagents-depth",
+	"settings-reset-subagents-background",
+	"settings-reset-subagents-tree-turns",
+	"settings-reset-subagents-tree-turns-max",
+	"settings-reset-subagents-tree-cost",
+	"settings-reset-subagents-host-limit",
+];
+
+const MODEL_RESETS = [
+	"settings-reset-subagents-strongest-model",
+	"settings-reset-subagents-fast-model",
+	"settings-reset-subagents-advisor-model",
+];
 
 async function restoreSubagentBaseline(page: Page): Promise<void> {
 	if (page.isClosed()) return;
@@ -41,7 +99,13 @@ async function restoreSubagentBaseline(page: Page): Promise<void> {
 		await current.global.click();
 		await expect(current.global).toHaveAttribute("data-active", "true");
 	}
-	for (const reset of [current.resetOverride, current.resetLimit]) {
+	for (const reset of [
+		current.resetOverride,
+		current.resetLimit,
+		current.resetAccess,
+		current.resetGlobalAccess,
+		...[...LIMIT_RESETS, ...MODEL_RESETS].map((id) => page.getByTestId(id)),
+	]) {
 		if ((await reset.count()) > 0) {
 			await reset.click();
 			await expect(reset).toHaveCount(0);
@@ -57,7 +121,7 @@ async function restoreSubagentBaseline(page: Page): Promise<void> {
 
 async function enableAgentRoles(page: Page): Promise<void> {
 	await closeSettings(page);
-	await openSubagentSettings(page);
+	await openAgentSettings(page);
 	for (const name of ["scout", "worker"]) {
 		const toggle = page.getByTestId(`agent-toggle-${name}`);
 		if ((await toggle.getAttribute("data-active")) === "false") await toggle.click();
@@ -74,10 +138,17 @@ test("an agent switch renders only the authoritative push and persists across re
 		await openFixtureProject(page);
 		await enterDefaultWorkspace(page);
 		await enableAgentRoles(page);
-		const catalog = page.getByTestId("settings-agent-catalog");
-		await expect(catalog.getByTestId("agent-row-scout")).toContainText("Built-in");
-		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Personal");
-		await expect(catalog.getByTestId("agent-row-echo")).toContainText("Parent model");
+		const builtins = page.getByTestId("agents-group-builtin");
+		await expect(builtins.getByTestId("agent-row-scout")).toBeVisible();
+		await expect(
+			page.getByTestId("agents-group-personal").getByTestId("agent-row-echo"),
+		).toBeVisible();
+		await expect(builtins.getByTestId("agent-capabilities-scout")).toHaveText(
+			"Read only · Starts no subagents · No background commands",
+		);
+		await expect(builtins.getByTestId("agent-capabilities-worker")).toHaveText(
+			"Edit · Starts subagents 1 level down · Background commands",
+		);
 		const toggle = page.getByTestId("agent-toggle-scout");
 
 		const held = channelHold.arm("settings.changed");
@@ -90,7 +161,7 @@ test("an agent switch renders only the authoritative push and persists across re
 
 		await page.reload();
 		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-		await openSubagentSettings(page);
+		await openAgentSettings(page);
 		await expect(toggle).toHaveAttribute("data-active", "false");
 	} finally {
 		release();
@@ -111,7 +182,7 @@ test("two windows disabling different roles from the same snapshot both converge
 		const peerHold = await installChannelHold(peer);
 		await peer.goto(page.url());
 		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-		await openSubagentSettings(peer);
+		await openAgentSettings(peer);
 		await expect(peer.getByTestId("agent-toggle-scout")).toHaveAttribute("data-active", "true");
 
 		const first = peerHold.arm("settings.changed");
@@ -156,7 +227,7 @@ test("agent availability controls are inaccessible while disconnected and return
 	});
 	try {
 		await openFixtureProject(page);
-		await openSubagentSettings(page);
+		await openAgentSettings(page);
 		const toggle = page.getByTestId("agent-toggle-scout");
 		const refresh = page.getByTestId("agents-refresh");
 		await expect(toggle).toBeEnabled();
@@ -169,12 +240,12 @@ test("agent availability controls are inaccessible while disconnected and return
 		);
 		await expect(toggle).toHaveCount(0);
 		await expect(refresh).toHaveCount(0);
-		await expect(page.getByTestId("settings-nav-subagents")).toHaveCount(0);
+		await expect(page.getByTestId("settings-nav-agents")).toHaveCount(0);
 	} finally {
 		offline = false;
 	}
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("settings-subagents")).toBeVisible();
+	await expect(page.getByTestId("settings-agents")).toBeVisible();
 	await expect(page.getByTestId("agent-toggle-scout")).toBeEnabled();
 	await expect(page.getByTestId("agents-refresh")).toBeEnabled();
 });
@@ -356,6 +427,285 @@ test("global and workspace subagent limits persist, inherit, and converge across
 		for (const current of [source, observer]) {
 			await expect(current.workspaceLimit).toHaveValue("");
 			await expect(current.limitRow).not.toHaveAttribute("data-changed");
+		}
+	} finally {
+		await restoreSubagentBaseline(page).catch(() => {});
+		await peer?.close();
+	}
+});
+
+test("global and workspace subagent access persist, override upward, and converge across clients", async ({
+	page,
+	context,
+}) => {
+	let peer: Page | undefined;
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await restoreSubagentBaseline(page);
+		peer = await context.newPage();
+		await peer.goto(page.url());
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await openSubagentSettings(peer);
+		const source = controls(page);
+		const observer = controls(peer);
+
+		await expect(source.globalEdit).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessGlobal).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessRow).toContainText("now Edit");
+		await expect(source.resetGlobalAccess).toHaveCount(0);
+
+		await source.globalReadOnly.click();
+		for (const current of [source, observer]) {
+			await expect(current.globalReadOnly).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).toContainText("now Read only");
+			await expect(current.accessRow).not.toHaveAttribute("data-changed");
+		}
+
+		await observer.accessEdit.click();
+		for (const current of [source, observer]) {
+			await expect(current.accessEdit).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).toHaveAttribute("data-changed", "true");
+			await expect(current.accessRow).toContainText("even when it allows more");
+		}
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.globalReadOnly).toHaveAttribute("aria-selected", "true");
+		await expect(source.accessEdit).toHaveAttribute("aria-selected", "true");
+
+		await source.off.click();
+		await expect(source.accessEdit).toBeDisabled();
+		await source.resetOverride.click();
+		await expect(source.accessEdit).toBeEnabled();
+
+		await source.resetAccess.click();
+		await source.resetGlobalAccess.click();
+		for (const current of [source, observer]) {
+			await expect(current.accessGlobal).toHaveAttribute("aria-selected", "true");
+			await expect(current.globalEdit).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).not.toHaveAttribute("data-changed");
+		}
+	} finally {
+		await restoreSubagentBaseline(page).catch(() => {});
+		await peer?.close();
+	}
+});
+
+test("depth, background commands, budgets and the host cap persist, override per workspace and converge", async ({
+	page,
+	context,
+}) => {
+	let peer: Page | undefined;
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await restoreSubagentBaseline(page);
+		peer = await context.newPage();
+		await peer.goto(page.url());
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await openSubagentSettings(peer);
+		const source = controls(page);
+		const observer = controls(peer);
+
+		await expect(source.depth).toHaveValue("2");
+		await expect(source.background).toHaveAttribute("data-active", "true");
+		await expect(source.treeTurns).toHaveValue("200");
+		await expect(source.treeTurnsMax).toHaveValue("600");
+		await expect(source.treeCost).toHaveValue("");
+		await expect(source.treeCost).toHaveAttribute("placeholder", "No cap");
+		await expect(source.hostLimit).toHaveValue("16");
+		await expect(page.getByTestId("subagents-global")).toContainText(
+			"Per chat or subagent at once",
+		);
+
+		await source.depth.fill("5");
+		await expect(source.depth).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText("Use 1–4")).toBeVisible();
+		await source.depth.fill("3");
+		await source.depth.press("Enter");
+		await source.background.click();
+		await source.treeTurns.selectText();
+		await source.treeTurns.press("Backspace");
+		await source.treeTurns.press("Enter");
+		await source.treeTurnsMax.fill("900");
+		await source.treeTurnsMax.press("Enter");
+		await source.treeCost.fill("2.5");
+		await source.treeCost.press("Enter");
+		await source.hostLimit.fill("8");
+		await source.hostLimit.press("Enter");
+		for (const current of [source, observer]) {
+			await expect(current.depth).toHaveValue("3");
+			await expect(current.background).toHaveAttribute("data-active", "false");
+			await expect(current.treeTurns).toHaveValue("");
+			await expect(current.treeTurns).toHaveAttribute("placeholder", "Off");
+			await expect(current.treeTurnsMax).toHaveValue("900");
+			await expect(current.treeCost).toHaveValue("2.5");
+			await expect(current.hostLimit).toHaveValue("8");
+			await expect(current.workspaceDepth).toHaveAttribute("placeholder", "3");
+			await expect(current.workspaceTurnsRow).toContainText("now Off");
+			await expect(current.workspaceCostRow).toContainText("now $2.5");
+		}
+
+		await source.workspaceDepth.fill("4");
+		await source.workspaceDepth.press("Enter");
+		await source.workspaceBackgroundOff.click();
+		await source.workspaceTurnsCustom.click();
+		await expect(source.workspaceTurns).toHaveValue("200");
+		await source.workspaceTurns.fill("1200");
+		await source.workspaceTurns.press("Enter");
+		await source.workspaceCostCustom.click();
+		await expect(source.workspaceCost).toHaveValue("2.5");
+		await source.workspaceCost.fill("12");
+		await source.workspaceCost.press("Enter");
+		for (const current of [source, observer]) {
+			await expect(current.workspaceDepth).toHaveValue("4");
+			await expect(current.workspaceDepthRow).toHaveAttribute("data-changed", "true");
+			await expect(current.workspaceBackgroundOff).toHaveAttribute("aria-selected", "true");
+			await expect(current.workspaceTurns).toHaveValue("1200");
+			await expect(current.workspaceTurnsRow).toHaveAttribute("data-changed", "true");
+			await expect(current.workspaceCost).toHaveValue("12");
+			await expect(current.workspaceCostRow).toContainText("even when it allows more");
+		}
+
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.depth).toHaveValue("3");
+		await expect(source.hostLimit).toHaveValue("8");
+		await expect(source.workspaceTurns).toHaveValue("1200");
+
+		await source.workspaceTurnsOff.click();
+		await expect(observer.workspaceTurns).toHaveCount(0);
+		await expect(observer.workspaceTurnsOff).toHaveAttribute("aria-selected", "true");
+
+		await source.off.click();
+		await expect(source.workspaceDepth).toBeDisabled();
+		await expect(source.workspaceBackgroundOff).toBeDisabled();
+		await source.resetOverride.click();
+		await expect(source.workspaceDepth).toBeEnabled();
+
+		for (const id of LIMIT_RESETS) await page.getByTestId(id).click();
+		for (const current of [source, observer]) {
+			await expect(current.depth).toHaveValue("2");
+			await expect(current.background).toHaveAttribute("data-active", "true");
+			await expect(current.treeTurns).toHaveValue("200");
+			await expect(current.treeTurnsMax).toHaveValue("600");
+			await expect(current.treeCost).toHaveValue("");
+			await expect(current.hostLimit).toHaveValue("16");
+			await expect(current.workspaceDepth).toHaveValue("");
+			await expect(current.workspaceBackgroundRow).not.toHaveAttribute("data-changed");
+			await expect(current.workspaceTurnsRow).not.toHaveAttribute("data-changed");
+			await expect(current.workspaceCostRow).not.toHaveAttribute("data-changed");
+		}
+	} finally {
+		await restoreSubagentBaseline(page).catch(() => {});
+		await peer?.close();
+	}
+});
+
+test("Read and run checks, the subagent models and the project's checks persist and converge across clients", async ({
+	page,
+	context,
+}) => {
+	let peer: Page | undefined;
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		await restoreSubagentBaseline(page);
+		peer = await context.newPage();
+		await peer.goto(page.url());
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await openSubagentSettings(peer);
+		const source = controls(page);
+		const observer = controls(peer);
+
+		await source.globalVerify.click();
+		for (const current of [source, observer]) {
+			await expect(current.globalVerify).toHaveAttribute("aria-selected", "true");
+			await expect(current.accessRow).toContainText("now Read and run checks");
+		}
+		await expect(page.getByTestId("settings-subagents")).toContainText(
+			"Subagents read and may run the project's checks",
+		);
+		await observer.accessVerify.click();
+		await expect(source.accessVerify).toHaveAttribute("aria-selected", "true");
+		await source.resetAccess.click();
+		await source.resetGlobalAccess.click();
+		for (const current of [source, observer])
+			await expect(current.globalEdit).toHaveAttribute("aria-selected", "true");
+
+		await expect(source.strongestModel).toHaveText("Auto");
+		await expect(source.fastModel).toHaveText("Auto");
+		await expect(source.advisorModel).toHaveText("Strongest, other provider (auto)");
+		await source.advisorModel.click();
+		await page.getByTestId("subagents-advisor-model-strongest-same-provider").click();
+		for (const current of [source, observer])
+			await expect(current.advisorModel).toHaveText("Strongest, same provider (auto)");
+		const hostWire = await E2eWire.connect(Number(new URL(page.url()).port));
+		try {
+			await hostWire.request("settings.update", {
+				config: {
+					subagentFastModel: {
+						provider: "e2e-provider",
+						id: "e2e-fast",
+						name: "E2E fast model",
+						contextWindow: 1000,
+						reasoning: false,
+						thinkingLevels: [],
+					},
+				},
+			});
+		} finally {
+			hostWire.close();
+		}
+		for (const current of [source, observer])
+			await expect(current.fastModel).toContainText("E2E fast model");
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.advisorModel).toHaveText("Strongest, same provider (auto)");
+		await expect(source.fastModel).toContainText("E2E fast model");
+		await page.getByTestId("settings-reset-subagents-advisor-model").click();
+		await page.getByTestId("settings-reset-subagents-fast-model").click();
+		for (const current of [source, observer]) {
+			await expect(current.advisorModel).toHaveText("Strongest, other provider (auto)");
+			await expect(current.fastModel).toHaveText("Auto");
+		}
+
+		await expect(
+			page.getByTestId("subagents-project").locator('[data-scope="project"]'),
+		).toBeVisible();
+		await source.checksInput.fill("bun run test\nbun run lint -- --quiet\n");
+		await source.checksSave.click();
+		for (const current of [source, observer])
+			await expect(current.checksInput).toHaveValue("bun run test\nbun run lint -- --quiet");
+		await expect(source.checksSave).toBeDisabled();
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await openSubagentSettings(page);
+		await expect(source.checksInput).toHaveValue("bun run test\nbun run lint -- --quiet");
+		await source.checksDetect.click();
+		const readWire = await E2eWire.connect(Number(new URL(page.url()).port));
+		try {
+			await expect
+				.poll(async () => {
+					const projects = await readWire.request("project.list", {});
+					const project = projects.find((candidate) => candidate.kind !== "chats");
+					return (project?.checkCommands ?? []).join("\n");
+				})
+				.not.toBe("bun run test\nbun run lint -- --quiet");
+			const projects = await readWire.request("project.list", {});
+			const detected =
+				projects.find((candidate) => candidate.kind !== "chats")?.checkCommands ?? [];
+			for (const current of [source, observer])
+				await expect(current.checksInput).toHaveValue(detected.join("\n"));
+		} finally {
+			readWire.close();
 		}
 	} finally {
 		await restoreSubagentBaseline(page).catch(() => {});

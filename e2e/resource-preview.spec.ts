@@ -236,7 +236,7 @@ test("a Resources tool row previews its command's full text and output on hover,
 	try {
 		await revealWorkbenchTool(page, "resources");
 		const pane = page.locator('[data-tool-body="resources"]');
-		const dev = pane.locator('[data-resource-id="cmd-dev"] [role="option"]');
+		const dev = pane.locator('[data-resource-id="cmd-dev"] [role="treeitem"]');
 		const preview = page.getByTestId("resource-preview");
 		await dev.hover();
 		await expect(preview).toBeVisible();
@@ -247,7 +247,15 @@ test("a Resources tool row previews its command's full text and output on hover,
 		await page.mouse.move(5, 5);
 		await expect(preview).toHaveCount(0);
 
-		await pane.locator('[data-resource-id="mcp:linear"] [role="option"]').hover();
+		await pane.getByTestId("resources-mcp-trigger").click();
+		await page
+			.locator('[data-testid="resources-mcp-popover-row"][data-name="linear"]')
+			.getByTestId("resources-mcp-popover-open")
+			.click();
+		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "mcp");
+		const linear = pane.locator('[data-testid="resources-mcp-chip"][data-name="linear"]');
+		await expect(linear).toHaveAttribute("data-selected", "true");
+		await linear.getByTestId("resources-mcp-chip-open").hover();
 		await expect(preview).toHaveAttribute("data-kind", "mcp");
 		await expect(preview).toContainText("1 call in this chat");
 		await expect(preview).toContainText("list_issues");
@@ -269,7 +277,7 @@ test("keyboard focus on a row opens its preview without moving focus", async ({ 
 	try {
 		await revealWorkbenchTool(page, "resources");
 		const option = page.locator(
-			'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]',
+			'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="treeitem"]',
 		);
 		await expect(option).toBeVisible();
 		await page.keyboard.press("Shift");

@@ -7,7 +7,10 @@ export function isLit(state: SessionState): boolean {
 }
 
 export function attentionReason(state: SessionState): AttentionReason | null {
-	if (state.needsInput !== null) return { kind: "needs-input" };
+	const input = state.needsInput;
+	if (input?.kind === "subagent-question")
+		return { kind: "needs-input", question: { path: input.path, text: input.question } };
+	if (input !== null) return { kind: "needs-input" };
 	if (state.completionUnread && state.completion) {
 		return { kind: "completed", completion: state.completion };
 	}

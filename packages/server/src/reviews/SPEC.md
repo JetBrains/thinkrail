@@ -71,7 +71,11 @@ re-anchoring, and package rendering.
   dismissed); **`author`** — the human (default, absent) or `"agent"`: the plan's reviewer agent files
   findings through the same `addComment` (worktree-side anchors), badged in the panel and picked up by
   the same send machinery (the TODO fix package rides `buildSendPackage`, see [[submodule-server-todos]]
-  §agent reviewer). The wire (`review.commentUpdate`) may only land the terminal manual outcomes
+  §agent reviewer). A reviewer agent's finding outside plan steps carries **`loop`** (`id`, `round`,
+  `childSessionId` — the run that filed it, [[submodule-server-host]] Review loops) and, once someone
+  decided on it, **`triage`** (`fix` | `dismiss` | `escalate`, the reason, `agent` or `user`, when): the
+  agent's through `resolve_comment`'s outcome, the user's through `overrideComment` or a manual resolve or
+  dismiss (`updateComment`). The wire (`review.commentUpdate`) may only land the terminal manual outcomes
   (resolved/dismissed, from draft or sent); `draft`↔`sent` moves are owned exclusively by the send
   path (`markCommentsSent`/`rollbackSend`) — a client that could un-send a comment could rewrite or
   delete a remark whose id an agent chat already quotes;
@@ -197,7 +201,14 @@ caller — the chat `markCommentsSent` recorded as the actual recipient. A `draf
 unconditionally unresolvable through this tool (a comment resolves only the chat it was truly delivered
 to can call it; nothing, agent or human, resolves its own unsent draft) — this is what keeps a reviewer
 agent from filing a finding and immediately clearing it itself (see [[submodule-server-host]]'s approve
-gate). Resolution
+gate). Its **outcome** is `resolved` (the default), `dismissed` or `escalated`; the last two apply to loop
+findings only and need a reason in the note. `resolved` and `dismissed` close the comment with the agent as
+resolver and the note; `escalated` leaves it `sent` and records the question; on a loop finding each records
+`triage` (`fix`, `dismiss`, `escalate`) by the agent. **`overrideComment`** is the user's counterpart, for
+loop findings that were sent: `fix` reopens a resolved or dismissed one — or takes an escalated one — as
+`sent` to its chat with the user's triage, `dismiss` closes an escalated one; it returns the record before
+the override, and **`restoreOverride`** puts that record back (synchronously, with `load`, only while the
+comment still holds that very override) when the host's re-send fails. Resolution
 searches the active snapshots first, then closed archives, so a tool call already in flight when Clear
 lands can still finish its record; archived updates persist without publishing an inactive snapshot.
 
@@ -215,7 +226,8 @@ lands can still finish its record; archived updates persist without publishing a
   (draft-only), `clearReview`, `markCommentsSent`, `rollbackSend` (undo `markCommentsSent` on a
   pre-turn send rejection), `markFileDone`, `fileReviewSession` + `reviewSessionKey`/`REVIEW_LEVEL_KEY` (the
   per-key chat pin), `resolveCommentFromAgent`, `reanchorWorkspace`, `sendableComments`,
-  `buildSendPackage`, `removeWorkspaceReviews`, `setReviewPublisher`, `setReviewGuide` (the newest
+  `buildSendPackage`, `removeWorkspaceReviews`, `setReviewPublisher`, `overrideComment` +
+  `restoreOverride` + `CommentOverride` (a loop finding's override and its compensation), `setReviewGuide` (the newest
   plan-step verdict's narrative — summary, suggested reading order, verdict, provenance — stored on the
   open review as `review.guide` and fanned out with the snapshot, so the Changes review tab can walk it
   without a second read; written by `host`'s verdict recorder, never by a client) (+ the pure

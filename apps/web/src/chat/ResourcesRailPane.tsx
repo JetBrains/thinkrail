@@ -3,19 +3,27 @@ import { useT } from "@thinkrail/locales/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNow } from "@/components/useNow";
 import {
+	isActiveBackgroundCommand,
 	SettingsSection,
 	selectAttentionCenterTab,
 	selectChatTitle,
 	selectSessionState,
+	selectWorkspaceById,
+	toast,
 	useAppStore,
 } from "@/store";
-import { watchMcpWorkspace } from "@/transport";
+import { errorText, getTransport, watchMcpWorkspace } from "@/transport";
+import { useMcpServerUsage } from "./mcpServerCalls";
+import { openWorkspace } from "./openWorkspace";
 import {
 	mcpResourceId,
+	type NodeChoices,
+	pruneNodeChoices,
 	pruneSectionChoices,
 	type ResourceOpenIntent,
 	type ResourceOpenTarget,
 	ResourcesRoster,
+	rosterNodeDefaults,
 	rosterSectionDefaults,
 	type SectionChoices,
 } from "./resources";
@@ -50,10 +58,14 @@ export default function ResourcesRailPane({
 	const [sections, setSections] = useState<SectionChoices>({});
 	const liveSections = pruneSectionChoices(sections, rosterSectionDefaults(resources.groups));
 	if (liveSections !== sections) setSections(liveSections);
+	const [nodes, setNodes] = useState<NodeChoices>({});
+	const liveNodes = pruneNodeChoices(nodes, rosterNodeDefaults(resources.groups));
+	if (liveNodes !== nodes) setNodes(liveNodes);
 	const [stopAllOpen, setStopAllOpen] = useState(false);
 	const listRef = useRef<HTMLDivElement>(null);
 	const now = useNow();
 	const preview = useResourcePreview(workspaceId, sessionId, resources.groups.mcpServers);
+	const mcpUsage = useMcpServerUsage(sessionId, resources.groups.mcpServers);
 	const watchesMcp = !!resources.groups.mcpServers?.length;
 	useEffect(
 		() => (watchesMcp && connectionGeneration > 0 ? watchMcpWorkspace(workspaceId) : undefined),
@@ -66,6 +78,20 @@ export default function ResourcesRailPane({
 		(target: ResourceOpenTarget, intent: ResourceOpenIntent) =>
 			openResourceTab(workspaceId, { sessionId, ...target }, intent),
 		[workspaceId, sessionId],
+	);
+	const openPeer = useCallback(
+		(peerSessionId: string) => {
+			const projectId = selectWorkspaceById(useAppStore.getState(), workspaceId)?.projectId;
+			if (projectId) void openWorkspace({ workspaceId, projectId, sessionId: peerSessionId });
+		},
+		[workspaceId],
+	);
+	const stopPeer = useCallback(
+		(peerSessionId: string) =>
+			void getTransport()
+				.request("session.abort", { sessionId: peerSessionId })
+				.catch((err: unknown) => toast.error(errorText(err), t("resources.peers.stopFailed"))),
+		[t],
 	);
 
 	if (!resources.visible) {
@@ -104,6 +130,10 @@ export default function ResourcesRailPane({
 				onSectionChange={(section, open, defaultOpen) =>
 					setSections((previous) => ({ ...previous, [section]: { open, defaultOpen } }))
 				}
+				nodes={liveNodes}
+				onNodeChange={(id, open, defaultOpen) =>
+					setNodes((previous) => ({ ...previous, [id]: { open, defaultOpen } }))
+				}
 				{...(resources.loadOlder ? { onLoadMore: resources.loadOlder } : {})}
 				retained={resources.retained}
 				selectedId={selection.id}
@@ -112,14 +142,23 @@ export default function ResourcesRailPane({
 				onRetry={resources.retry}
 				onStopCommand={resources.stopCommand}
 				onStopSubagent={resources.stopSubagent}
+				onStopBatch={resources.stopBatch}
 				onStopAll={() => setStopAllOpen(true)}
+				mcpUsage={mcpUsage}
 				onOpenMcpSettings={() => useAppStore.getState().openSettings(SettingsSection.Mcp)}
+				onSetMcpEnabled={resources.setMcpEnabled}
+				onReconnectMcp={resources.reconnectMcp}
 				preview={preview}
+				peers={resources.projection?.snapshot?.peers}
+				onOpenPeer={openPeer}
+				onStopPeer={stopPeer}
 			/>
 			<StopAllSubagentsDialog
 				open={stopAllOpen}
 				onOpenChange={setStopAllOpen}
 				count={groups.subagents.length}
+				nested={groups.subagents.some((child) => child.spawnedBy !== undefined)}
+				commands={groups.childCommands.filter(isActiveBackgroundCommand).length}
 				disabled={
 					!resources.authoritative ||
 					groups.subagents.length === 0 ||

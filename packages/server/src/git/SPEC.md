@@ -166,7 +166,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   navigation, validated exactly like a `commit` sha, same `UNKNOWN_COMMIT` rejection; `turn`: `git diff
   <baseTree> <headTree>`, no untracked, both sides the **tree** snapshots the `turns` module took around
   one agent run — each oid shape-checked and verified as `^{tree}`, a pruned snapshot rejected with the
-  same `UNKNOWN_COMMIT` so the client resets the scope the same way). Both reads build their argv from it
+  same `UNKNOWN_COMMIT` so the client resets the scope the same way; `isolated`: the same tree-to-tree read
+  over an isolated subagent's base and latest snapshot, which live in the repository's shared object store
+  and are kept from gc by `workspaces`' `refs/thinkrail/isolated/*`). Both reads build their argv from it
   through `changedFileArgs(range, mode)`, so the file list and a file's two sides can never disagree on the
   range — and that argv brackets its revs on **both** sides: **`--end-of-options`** ahead of them (no ref can be
   re-parsed as a git option) and a trailing **`--`** after them (a rev that also names a path on disk — a branch
@@ -407,6 +409,29 @@ additions remain visible; the host never rewrites the user's repository or globa
   timeout adds only what git printed before it stopped, so a path git refuses (inside a submodule, beyond
   a symlink) drops its whole index batch. Known limit: the index check still reads glob characters, so
   `a*` is not reported while a tracked `ab` exists.
+- **Owns (`mergeTrees.ts`, isolated subagents):** **`snapshotCommit(worktreePath, message, parent?)`** —
+  `snapshotWorktree`'s tree committed with `commit-tree` on `parent` (HEAD when absent, none on an unborn
+  HEAD) under a fixed ThinkRail identity, so it works without the user's identity and never touches the
+  index, HEAD or reflog; **`commitTree(repo, tree, parents, message)`** (the same identity, any parents —
+  `workspaces` records what an isolated Apply wrote with it); **`updateRef(repo, ref, oid | null)`** (null
+  deletes); **`mergeCommits(repo, base, ours, theirs)`** → `{ tree, conflicts, unmarkable }` — `git merge-tree
+  --write-tree --messages -z --merge-base=<base>`, exit 1 read as conflicts (the tree then holds conflict
+  markers where Git could write them), anything else thrown. `unmarkable` keeps the conflicts' types: a
+  conflicted path holds markers only when its stages 2 and 3 are regular files and every `CONFLICT` message
+  naming it is `CONFLICT (contents)`; a binary, modify/delete, symlink, file/directory, rename or submodule
+  conflict (or one with no message) is unmarkable; **`treeDiffStats(repo, from, to)`** (`--numstat`, binary files counted as files);
+  **`treeFileChanges(repo, from, to, limit)`** (each changed file's status and line counts, binary files
+  without counts, the first `limit` — a best-of candidate's file list);
+  **`applyTreeDiff(worktree, from, to)`** — `git diff-tree -p --binary --full-index` piped to `git apply -` in
+  the worktree: the working tree only, never the index, all hunks or none. The patch is plumbing with
+  `--src-prefix=a/ --dst-prefix=b/ --no-renames --no-ext-diff --no-textconv --no-color`, so the user's
+  `diff.noprefix`, `diff.mnemonicPrefix`, `diff.external`, `diff.renames`, textconv drivers or colour can
+  never change the paths `apply`'s one stripped component lands on (with `diff.noprefix` a porcelain patch
+  wrote `src/done.txt` to `done.txt`); **`supportsTreeMerge()`** (git ≥ 2.40,
+  probed once) and **`GitTooOldError`** (`CodedError("ISOLATED_GIT_TOO_OLD")`). *Decided:* an older git
+  refuses isolated access by name rather than falling back to a scratch-index `apply --3way` — one merge
+  engine, the one Changes and Apply agree on, and 2.40 shipped in 2023-03. Every command takes a worktree or a
+  common git dir (`git -C <.git>` works for both).
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,
@@ -419,7 +444,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   `resolveDiffRange`, `changedFileArgs`, `diffBaseRef`, `resolveCommitOid`, `DiffRange`, `isSafeRef`,
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
   `canonicalPath`, `resolveListedCommit`, `prefetchBranch`, `countPushDivergence`, `listRemotes`, `remoteNameOf`,
-  `snapshotWorktree`, `ignoredPaths`.
+  `snapshotWorktree`, `ignoredPaths`, `snapshotCommit`, `SnapshotCommit`, `commitTree`, `updateRef`, `mergeCommits`,
+  `treeDiffStats`, `treeFileChanges`, `applyTreeDiff`, `supportsTreeMerge`, `GitTooOldError`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);
   `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can

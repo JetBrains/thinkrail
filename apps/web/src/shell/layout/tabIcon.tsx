@@ -22,6 +22,8 @@ import {
 	RiPlugLine,
 	RiRobot2Fill,
 	RiRobot2Line,
+	RiScales3Fill,
+	RiScales3Line,
 	RiShapesFill,
 	RiShapesLine,
 	RiStackFill,
@@ -58,6 +60,8 @@ export function tabIcon(tab: LayoutTab, active = false, cls = "size-14 shrink-0"
 				return active ? <RiRobot2Fill className={cls} /> : <RiRobot2Line className={cls} />;
 			if (tab.resource === "mcp")
 				return active ? <RiPlugFill className={cls} /> : <RiPlugLine className={cls} />;
+			if (tab.resource === "batch")
+				return active ? <RiScales3Fill className={cls} /> : <RiScales3Line className={cls} />;
 			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;
 		case "terminal":
 			return active ? <RiTerminalBoxFill className={cls} /> : <RiTerminalBoxLine className={cls} />;

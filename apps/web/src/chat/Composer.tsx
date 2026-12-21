@@ -1,5 +1,6 @@
 import {
 	RiArrowUpLine as ArrowUp,
+	RiRobot2Line as Bot,
 	RiArrowDownSLine as ChevronDown,
 	RiCornerDownLeftLine as EnterKey,
 	RiFileLine as FileIcon,
@@ -11,7 +12,7 @@ import {
 import type { ComposerGrowthLimit, ThinkingLevel, WireModel } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
-import { Button, IconButton } from "@thinkrail/ui/button";
+import { Button, IconButton, InlineButton } from "@thinkrail/ui/button";
 import { hasPlatformModifier, isImeComposing, keyCap } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
@@ -57,6 +58,14 @@ import {
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
+import {
+	type AgentChoice,
+	type AgentInvocation,
+	type AgentMenu,
+	agentInvocation,
+	agentInvocationTint,
+	agentMatches,
+} from "./agentInvocation";
 import { withoutSentDraft, withRestoredDraft } from "./attachments";
 import {
 	FOOTER_LINE,
@@ -81,7 +90,7 @@ import {
 	type ModelEffortPickerHandle,
 	type ModelSelection,
 } from "./ModelEffortPicker";
-import { isModelCommand, parseModelCommand } from "./nativeCommands";
+import { isModelCommand, parseBestOfCommand, parseModelCommand } from "./nativeCommands";
 import { PullRequestCompletionMenu } from "./PullRequestCompletionMenu";
 import {
 	AttachFilesButton,
@@ -312,6 +321,40 @@ export interface MentionCandidate {
 	kind: "file" | "dir";
 }
 
+export type MentionItem =
+	| { kind: "agent"; agent: AgentChoice }
+	| { kind: "file"; candidate: MentionCandidate };
+
+export interface MentionMenu {
+	agents: AgentChoice[];
+	agentsOff: boolean;
+	items: MentionItem[];
+}
+
+export function mentionMenu({
+	query,
+	atStart,
+	agents,
+	files,
+}: {
+	query: string | null;
+	atStart: boolean;
+	agents: AgentMenu | null;
+	files: readonly MentionCandidate[];
+}): MentionMenu {
+	if (query === null) return { agents: [], agentsOff: false, items: [] };
+	const matched = atStart && agents ? agentMatches(query, agents) : [];
+	const shown = agents?.enabled ? matched : [];
+	return {
+		agents: shown,
+		agentsOff: agents?.enabled === false && matched.length > 0,
+		items: [
+			...shown.map((agent): MentionItem => ({ kind: "agent", agent })),
+			...files.map((candidate): MentionItem => ({ kind: "file", candidate })),
+		],
+	};
+}
+
 function activeToken(value: string, caret: number): { token: string; start: number } {
 	const match = /(\S+)$/.exec(value.slice(0, caret));
 	if (!match) return { token: "", start: caret };
@@ -353,6 +396,15 @@ interface ComposerProps {
 	commands: SlashCommandItem[];
 	templatePending: boolean;
 	mentionCandidates: MentionCandidate[];
+	agents?: AgentMenu | null;
+	onStartAgent?:
+		| ((
+				invocation: AgentInvocation,
+		  ) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>)
+		| undefined;
+	onOpenAgentSettings?: (() => void) | undefined;
+	/** `/best-of [task]` opens the best-of dialog with the task instead of sending. */
+	onBestOf?: ((task: string) => void) | undefined;
 	recentPrompts: string[];
 	models: WireModel[];
 	modelsRefreshing: boolean;
@@ -418,6 +470,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		commands,
 		templatePending,
 		mentionCandidates,
+		agents = null,
+		onStartAgent,
+		onOpenAgentSettings,
+		onBestOf,
 		recentPrompts,
 		models,
 		modelsRefreshing,
@@ -466,7 +522,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (attachmentCount === 0) setSubmitError(null);
 	}, [attachmentCount]);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
-	const mentionMenu = useRef<HTMLDivElement>(null);
+	const mentionMenuRef = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
 	const recallIdxRef = useRef<number | null>(null);
@@ -532,14 +588,26 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		setMentionDismissed(false);
 	}, [mentionQuery]);
 
+	const menu = mentionMenu({
+		query: mentionQuery,
+		atStart: start === 0,
+		agents: onStartAgent ? agents : null,
+		files: mentionCandidates,
+	});
+	const mentionItems = menu.items;
 	const mentionOpen =
-		!uploading && !mentionDismissed && mentionQuery !== null && mentionCandidates.length > 0;
+		!uploading &&
+		!mentionDismissed &&
+		mentionQuery !== null &&
+		(mentionItems.length > 0 || menu.agentsOff);
 	useEffect(() => {
 		if (!mentionOpen) return;
-		mentionMenu.current
-			?.querySelectorAll<HTMLElement>('[data-testid="mention-item"]')
+		mentionMenuRef.current
+			?.querySelectorAll<HTMLElement>("[data-mention-option]")
 			[mentionActiveIndex]?.scrollIntoView({ block: "nearest" });
-	}, [mentionOpen, mentionActiveIndex, mentionCandidates.length]);
+	}, [mentionOpen, mentionActiveIndex, mentionItems.length]);
+	const invocationOf = (raw: string) => (onStartAgent ? agentInvocation(raw, agents) : null);
+	const invocation = invocationOf(value);
 
 	const focusSelection = usePendingSelection(ref, setCaret);
 
@@ -612,12 +680,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		textarea.scrollTop = 0;
 	}, [collapsed]);
 
-	const canSubmit = (raw: string) =>
-		!dictating &&
-		!templatePending &&
-		pendingImages === 0 &&
-		!uploading &&
-		(!!raw.trim() || attachmentCount > 0);
+	const [startingAgent, setStartingAgent] = useState(false);
+	const holdAgentStart = () => {
+		setStartingAgent(true);
+		return () => setStartingAgent(false);
+	};
+	const canSubmit = (raw: string) => {
+		if (dictating || templatePending || pendingImages > 0 || uploading || startingAgent)
+			return false;
+		const started = invocationOf(raw);
+		return started ? started.task !== "" : !!raw.trim() || attachmentCount > 0;
+	};
 	const canSend = canSubmit(value);
 
 	const openModelPicker = (query: string) => {
@@ -628,12 +701,41 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const submitText = (raw: string, behavior: SubmitBehavior) => {
 		if (!canSubmit(raw)) return;
+		const started = invocationOf(raw);
+		if (started && onStartAgent) {
+			if (attachmentCount > 0) setSubmitError(t("chat.composer.agentAttachments"));
+			else dispatch(() => onStartAgent(started), false);
+			return;
+		}
 		const text = raw.trim();
 		const modelQuery = parseModelCommand(text);
 		if (modelQuery !== null) {
 			openModelPicker(modelQuery);
 			return;
 		}
+		const bestOfTask = onBestOf ? parseBestOfCommand(text) : null;
+		if (bestOfTask !== null && onBestOf) {
+			replaceDraft("");
+			onBestOf(bestOfTask);
+			return;
+		}
+		dispatch((upload) =>
+			onSubmit(
+				text,
+				images.map(({ name, content }) => ({ name, content })),
+				behavior,
+				files,
+				{ signal: upload.signal, onCopied: attachedImages.markCopied },
+			),
+		);
+	};
+
+	const dispatch = (
+		send: (
+			upload: AbortController,
+		) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>,
+		holdsUpload = true,
+	) => {
 		const sentDraft = value;
 		const sentChips = [...attachmentErrors, ...images, ...files].map((chip) => chip.id);
 		const upload = new AbortController();
@@ -654,13 +756,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		};
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
-			disposition = onSubmit(
-				text,
-				images.map(({ name, content }) => ({ name, content })),
-				behavior,
-				files,
-				{ signal: upload.signal, onCopied: attachedImages.markCopied },
-			);
+			disposition = send(upload);
 		} catch {
 			disposition = failed;
 		}
@@ -668,7 +764,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			settle(disposition);
 			return;
 		}
-		const release = attachedImages.holdForUpload(upload);
+		const release = holdsUpload ? attachedImages.holdForUpload(upload) : holdAgentStart();
 		void disposition
 			.catch(() => failed)
 			.then((settled) => {
@@ -680,10 +776,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
 
-	const pickMention = (c: MentionCandidate) => {
+	const pickMention = (item: MentionItem) => {
+		if (item.kind === "agent") {
+			const head = `@${item.agent.name} `;
+			replaceDraft(`${head}${value.slice(caret).trimStart()}`, head.length);
+			return;
+		}
+		const c = item.candidate;
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const insert = c.kind === "dir" ? `@${c.path}/` : `@${c.path}`;
+		const shadowed = start === 0 && invocationOf(`@${c.path}`) !== null;
+		const insert = c.kind === "dir" ? `@${c.path}/` : shadowed ? `@./${c.path}` : `@${c.path}`;
 		const suffix = c.kind === "dir" ? "" : " ";
 		replaceDraft(
 			`${before}${insert}${suffix}${after}`,
@@ -720,9 +823,16 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const prMenuOpen = !uploading && prCompletion.argument !== null && pullRequests !== null;
 	const tintArgument = slots ? null : slashArgument(value, commands);
 	const tintLink = tintArgument?.query.split(/\s/)[0] ?? "";
-	const promptTint = tintArgument
-		? slashArgumentTint(value, tintArgument, pullRequestReferenceOf(tintLink) ? tintLink.length : 0)
-		: null;
+	const promptTint =
+		invocation && !slots
+			? agentInvocationTint(value, invocation)
+			: tintArgument
+				? slashArgumentTint(
+						value,
+						tintArgument,
+						pullRequestReferenceOf(tintLink) ? tintLink.length : 0,
+					)
+				: null;
 
 	const slashOpen = !uploading && slashCompletion.open;
 	const menuOpen = mentionOpen || slashOpen || prMenuOpen;
@@ -844,8 +954,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				return;
 			}
 		}
-		if (fixed && mentionOpen) {
-			const menuLen = mentionCandidates.length;
+		if (fixed && mentionOpen && e.key === "Escape") {
+			e.preventDefault();
+			setMentionDismissed(true);
+			return;
+		}
+		if (fixed && mentionOpen && mentionItems.length > 0) {
+			const menuLen = mentionItems.length;
 			if (e.key === "ArrowDown" && !e.shiftKey) {
 				e.preventDefault();
 				setMentionActiveIndex((i) => (i + 1) % menuLen);
@@ -856,15 +971,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				setMentionActiveIndex((i) => (i - 1 + menuLen) % menuLen);
 				return;
 			}
-			if (e.key === "Escape") {
-				e.preventDefault();
-				setMentionDismissed(true);
-				return;
-			}
 			if (e.key === "Enter" || e.key === "Tab") {
 				e.preventDefault();
-				const candidate = mentionCandidates[mentionActiveIndex];
-				if (candidate) pickMention(candidate);
+				const item = mentionItems[mentionActiveIndex];
+				if (item) pickMention(item);
 				return;
 			}
 		}
@@ -926,7 +1036,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	const questionWarning = awaitingResponse && focusInside;
-	const sendMenu = isStreaming && (!collapsed || focusInside);
+	const sendMenu = isStreaming && invocation === null && (!collapsed || focusInside);
+	const sendLabel = invocation
+		? t("chat.composer.startAgent", { agent: invocation.agent })
+		: isStreaming
+			? t("chat.composer.steer")
+			: t("chat.composer.send");
 	const islandStatus =
 		collapsed && value === "" && !questionWarning
 			? activity
@@ -943,6 +1058,47 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		) : (
 			node
 		);
+
+	const mentionOption = (item: MentionItem, index: number) => {
+		const rowClass = cn(
+			"flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset",
+			index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted",
+		);
+		if (item.kind === "agent")
+			return (
+				<button
+					key={`agent:${item.agent.name}`}
+					type="button"
+					data-mention-option
+					data-testid="mention-agent"
+					data-agent={item.agent.name}
+					onClick={() => pickMention(item)}
+					className={rowClass}
+				>
+					<Bot className="size-14 shrink-0" />
+					<span className="shrink-0 tr-code-text text-text-default">{`@${item.agent.name}`}</span>
+					<span className="min-w-0 truncate tr-text-metadata">{item.agent.description}</span>
+				</button>
+			);
+		const candidate = item.candidate;
+		return (
+			<button
+				key={candidate.path}
+				type="button"
+				data-mention-option
+				data-testid="mention-item"
+				onClick={() => pickMention(item)}
+				className={rowClass}
+			>
+				{candidate.kind === "dir" ? (
+					<FolderIcon className="size-14 shrink-0" />
+				) : (
+					<FileIcon className="size-14 shrink-0" />
+				)}
+				<span className="truncate">{candidate.path}</span>
+			</button>
+		);
+	};
 
 	const { onPaste, onDragOver, onDrop } = attachmentPasteDropHandlers(
 		attachedImages,
@@ -1024,29 +1180,55 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : mentionOpen ? (
 				<div
-					ref={mentionMenu}
+					ref={mentionMenuRef}
 					data-testid="mention-menu"
 					className={cn(
 						"absolute left-12 max-h-[40vh] w-[min(28rem,90%)] overflow-y-auto rounded-md border border-border-default bg-container-elevated-bg p-4 shadow-[var(--shadow-md)]",
 						top ? "top-full mt-4" : "bottom-full mb-4",
 					)}
 				>
-					{mentionCandidates.map((candidate, index) => (
-						<button
-							key={candidate.path}
-							type="button"
-							data-testid="mention-item"
-							onClick={() => pickMention(candidate)}
-							className={`flex min-h-menu-row w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui focus-visible:focus-ring-inset ${index === mentionActiveIndex ? "bg-control-bg-selected text-text-default" : "text-text-muted"}`}
+					{menu.agents.length > 0 || menu.agentsOff ? (
+						<div
+							data-testid="mention-section"
+							data-section="agents"
+							className="px-8 pt-2 pb-2 text-text-subtle tr-text-metadata"
 						>
-							{candidate.kind === "dir" ? (
-								<FolderIcon className="size-14 shrink-0" />
-							) : (
-								<FileIcon className="size-14 shrink-0" />
-							)}
-							<span className="truncate">{candidate.path}</span>
-						</button>
-					))}
+							{t("chat.composer.agentsSection")}
+						</div>
+					) : null}
+					{menu.agentsOff ? (
+						<div
+							data-testid="mention-agents-off"
+							className="flex min-h-menu-row items-center gap-8 px-8 text-text-muted tr-text-ui"
+						>
+							<Bot className="size-14 shrink-0" />
+							<span className="min-w-0 truncate">{t("chat.composer.agentsOff")}</span>
+							{onOpenAgentSettings ? (
+								<InlineButton
+									data-testid="mention-agents-settings"
+									onClick={onOpenAgentSettings}
+									className="ml-auto shrink-0"
+								>
+									{t("chat.composer.agentsOffSettings")}
+								</InlineButton>
+							) : null}
+						</div>
+					) : null}
+					{mentionItems
+						.slice(0, menu.agents.length)
+						.map((item, index) => mentionOption(item, index))}
+					{(menu.agents.length > 0 || menu.agentsOff) && mentionCandidates.length > 0 ? (
+						<div
+							data-testid="mention-section"
+							data-section="files"
+							className="px-8 pt-4 pb-2 text-text-subtle tr-text-metadata"
+						>
+							{t("chat.composer.filesSection")}
+						</div>
+					) : null}
+					{mentionItems
+						.slice(menu.agents.length)
+						.map((item, index) => mentionOption(item, index + menu.agents.length))}
 				</div>
 			) : slashOpen ? (
 				<SlashCommandMenu
@@ -1385,7 +1567,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							<button
 								type="button"
 								data-testid="chat-send"
-								aria-label={isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
+								data-agent={invocation?.agent}
+								aria-label={sendLabel}
 								onClick={() => {
 									submit(isStreaming ? "steer" : "send");
 									ref.current?.focus({ preventScroll: true });
@@ -1400,15 +1583,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 												island.send,
 												sendMenu && "rounded-r-none",
 											)
-										: isStreaming
+										: sendMenu
 											? "rounded-r-none pr-4"
 											: "pr-12",
 								)}
 							>
 								<ArrowUp className={cn("size-16", COMPACT_ONLY, collapsed && "@md:block")} />
-								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>
-									{isStreaming ? t("chat.composer.steer") : t("chat.composer.send")}
-								</span>
+								<span className={cn(WIDE_ONLY, collapsed && "hidden")}>{sendLabel}</span>
 								<kbd aria-hidden className={cn(KEYCAP, WIDE_ONLY, collapsed && "hidden")}>
 									<EnterKey className="size-12" />
 								</kbd>

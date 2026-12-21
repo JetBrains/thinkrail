@@ -27,6 +27,7 @@ const WATCH_EACH_DIRECTORY = process.platform === "linux";
 const STARTED = Promise.resolve();
 const WATCHED_GIT_DIRS = new Set(["refs", "reftable", "info", "modules"]);
 const SKIPPED_SUBMODULE_DIRS = new Set(["objects", "logs", "lfs", "hooks"]);
+const OWN_REF_NAMESPACE = "thinkrail";
 
 type WatchPublisher = (payload: WorkspaceFsChangedPayload) => void;
 type SkillPathClassifier = (relativePath: string) => boolean;
@@ -92,7 +93,12 @@ export function notifyWorkspacePathsChanged(
 }
 
 function isRepoMetaPath(relPath: string): boolean {
-	return relPath.split(/[\\/]/)[0] === ".git";
+	const segments = relPath.split(/[\\/]/);
+	if (segments[0] !== ".git") return false;
+	return !(
+		segments[1] === "worktrees" ||
+		(segments[1] === "refs" && segments[2] === OWN_REF_NAMESPACE)
+	);
 }
 
 function isDirectory(path: string): boolean {
@@ -306,13 +312,14 @@ function isSkippedDir(relPath: string): boolean {
 	const git = segments.indexOf(".git");
 	if (git !== 0 || segments.length === 1) return git > 0;
 	if (!WATCHED_GIT_DIRS.has(segments[1] ?? "")) return true;
+	if (segments[1] === "refs" && segments[2] === OWN_REF_NAMESPACE) return true;
 	return (
 		segments[1] === "modules" && segments.some((segment) => SKIPPED_SUBMODULE_DIRS.has(segment))
 	);
 }
 
 function ignoredWorktreeDirs(worktreePath: string, paths: string[]): Promise<ReadonlySet<string>> {
-	const checked = paths.filter((path) => !isRepoMetaPath(path));
+	const checked = paths.filter((path) => path.split(/[\\/]/)[0] !== ".git");
 	if (!resolveIgnoredPaths || checked.length === 0) return Promise.resolve(NOTHING_IGNORED);
 	return resolveIgnoredPaths(worktreePath, checked);
 }

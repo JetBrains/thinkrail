@@ -221,10 +221,153 @@ the palette ranks with — kept here so host-side search can rank with the same 
 `SUBAGENT_CATALOG_PROTOCOL_VERSION` (127) gates `subagent.list`, `subagent.setEnabled` and writes of
 `AppConfig.disabledSubagents` (default `[]`); the client checks it. `subagent.list({ workspaceId? })`
 returns `SubagentCatalogEntry[]` — `name`, `description`, `source` (`builtin` | `personal` | `project`),
-optional `model` and `thinking`, disabled entries included, never a prompt body or path; it takes no cwd
+optional `model` and `thinking`, from v149 (`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`) the definition's
+capability defaults before any ceiling lowers them — `relation` (`SubagentRelation`, or `"auto"` from
+v151), `access`, `spawnDepth`, `backgroundCommands` — and from v151 (`SUBAGENT_PRESETS_PROTOCOL_VERSION`)
+the optional preset policy `modelTier` (`"fast" | "strongest"`), `modelVendor` (`"other"`),
+`maxPerRequest` and `relations` (the relations a call may choose), from v152 `modelInvocable: false` for a
+user-only agent, and from v153 `maxTurns` / `maxMinutes` (the definition's budget before any ceiling) —
+disabled entries included, never a prompt body or path; it takes no cwd
 ([[submodule-server-host]] derives project admission). `subagent.setEnabled({ name, enabled })` returns
 `Ack` and changes only that name ([[submodule-server-settings]]); the result converges through
 `settings.changed`, with no new channel. Enforcement: [[module-pi-subagents]].
+
+## Agent editor (v157)
+
+`SUBAGENT_EDITOR_PROTOCOL_VERSION` (157) gates the Settings › Agents editor; `subagent.list` stays for older
+clients and the composer. **`SubagentDraft`** is a definition as edited — `name`, `description`,
+`systemPrompt` (the body) and every optional frontmatter key in camelCase (`tools`, `model`, `modelTier`,
+`modelVendor`, `thinking`, `relation`, `relations`, `access`, `ask` — a **`SubagentAsk`** —, `spawnDepth`,
+`spawnAgents`, `backgroundCommands`, `maxTurns`, `maxMinutes`, `maxPerRequest`, `modelInvocable`, `report`,
+`inheritProjectContext`, `skills`, `extensions`); **`isSubagentName`** is the rule for a new or renamed
+agent's name. A **`SubagentProblem`** (`code` — a `SubagentProblemCode` —, optional `key` / `value`, and the
+host's English `message`) is a value a definition cannot load with or ignores; the client words it by code.
+
+- `subagent.definitions({workspaceId?}) → SubagentDefinitions` — every definition (built-ins first, then
+  personal and project files, shadowed and invalid ones included) as **`SubagentDefinitionEntry`**: the
+  catalog entry plus `path` (absent for a built-in), `status` (**`SubagentDefinitionStatus`** `active` |
+  `shadowed` | `invalid` | `untrusted`), `shadowedBy` and `problems`; with `personalDir`, the workspace's
+  `projectDir` and `projectTrusted`.
+- `subagent.get({workspaceId?, name? | path?}) → SubagentDefinitionFile` — a built-in by name (no path or
+  version) or a file by path: `source`, `path`, `draft` when it loads, `version` (SHA-256) and problems.
+- `subagent.inspect({workspaceId?, draft, path?}) → SubagentInspection` — the draft's problems as it would
+  be saved over `path`, and while it loads a **`SubagentPreview`**: the effective relation, access, ask,
+  spawn depth and agents, background commands and budget a chat would start it with, `lowered` (each
+  `SubagentLimitField` the ceiling lowered, from → to), the derived `tools` (absent = the defaults), the
+  **`SubagentPreviewModel`** (`pinned` with the resolved `SubagentModelRef` or `missing` / `ambiguous`,
+  `tier` with the model and the vendor note, or `parent`), `thinking` and whether `peers` may start it.
+- `subagent.save({workspaceId?, scope, draft, path?, expectedVersion?}) → {path, version, problems}` —
+  creates `<name>.md` in the scope's folder without `path`, else rewrites that file (renaming it when the
+  name changed). Errors: **`AGENT_EXISTS`** (a file of that name, a built-in's name, or a project agent under
+  a personal name), **`AGENT_CHANGED_ON_DISK`** (the file is not the `expectedVersion` or is gone),
+  **`AGENT_INVALID`** (a malformed draft, a bad name, a value that would not read back, over 256 KiB) and
+  **`AGENT_PATH_UNSAFE`** (outside the agent folders or through a link).
+- `subagent.delete({workspaceId?, path, expectedVersion?}) → Ack`, with the same errors.
+- `subagent.generate({workspaceId?, description}) → {draft?, problems}` — an unsaved draft from one model
+  call; an error when no draft came back.
+- `subagent.starters({workspaceId?}) → SubagentStarters` — `templates` (drafts) and `imports`
+  (**`SubagentImportCandidate`**: the Claude Code file's `path`, `origin`, the translated `draft`, what is
+  `dropped` with a reason, and problems).
+- `subagent.reveal({path?}) → Ack` — the personal folder or one of its files; project files open in a tab.
+
+## Isolated subagents (v158)
+
+`SUBAGENT_ISOLATED_PROTOCOL_VERSION` (158) gates `access: "isolated"` — a subagent in its own git worktree
+whose changes reach the chat's workspace only when applied ([[module-pi-subagents]] Isolation,
+[[submodule-server-workspaces]] Isolated worktrees). `SubagentAccess` gains `isolated` between `verify` and
+`edit` (`SUBAGENT_ACCESS_LEVELS`), so a ceiling or workspace override may be `isolated` ("own worktree
+only").
+
+- **`SubagentResourceSummary.isolated?: SubagentIsolatedSummary`** — `state` (**`SubagentIsolatedState`**:
+  `preparing` → `working` → `ready` | `conflict` → `applied` | `discarded`; `interrupted` after a host
+  restart or a settle that could not record the run's head, its last recorded head still applicable and its
+  worktree discardable; `lost` when the worktree vanished), the `baseTree` / `headTree` snapshots, the
+  change's `files` / `added` / `removed`, `conflicts` (the files, in `conflict`), `unmarkable` (those of them
+  Git cannot write conflict markers into: binary, deleted on one side, links…), `appliedBy` (`user` |
+  `agent`), `worktreeRemoved` (no resume) and `dependencies: "missing"`. **`isUnappliedIsolated`** is the
+  one test for "changes nobody applied or discarded".
+- **`subagent.applyChanges({ workspaceId, parentSessionId, childSessionId, mode? }) → SubagentIsolatedSummary`**
+  — `apply` (default) writes a clean three-way merge into the chat's worktree (the index untouched) and
+  otherwise answers `state: "conflict"` with the files and writes nothing; `markers` writes the merge with
+  conflict markers, or — while any conflicted file is `unmarkable` — writes nothing and answers `conflict`
+  again; `undo` reverses exactly what the apply wrote. **`subagent.discardChanges`** (same ids) → `Ack`
+  removes the worktree and the changes. Errors: **`ISOLATED_UNAVAILABLE`** (no such isolated run of that
+  chat, or a state that cannot take the action), **`ISOLATED_TARGET_CHANGED`** (the workspace kept
+  changing while the merge was written) and **`ISOLATED_GIT_TOO_OLD`** (the host's git predates 2.40's
+  `merge-tree --merge-base`). **`ISOLATED_SETTLE_FAILED`** names a run's end the host could not record
+  (error tracking; it never answers a request).
+- **`GitDiffScope` `isolated`** reviews the run in Changes; **`WorkspaceRemovalCheck.isolatedUnapplied`**
+  counts what removing a workspace would discard.
+- **Settings:** `AppConfig.subagentIsolatedMax` (`SUBAGENT_ISOLATED_MAX` 1–32, default 6: unapplied isolated
+  worktrees kept per workspace; a spawn beyond it is refused) and `subagentIsolatedAgentApply` (default
+  `false`: only the user applies; `true` lets the chat apply clean merges itself, shown as applied by the
+  agent). `PlanDecision` gains `isolated` (Plan decisions above).
+
+## Subagent batches (v159)
+
+`SUBAGENT_BATCH_PROTOCOL_VERSION` (159) gates best-of-N ([[submodule-server-host-subagent-batches]]): one
+task run by 2–4 blind isolated candidates (**`BEST_OF_CANDIDATES`**), labelled from
+**`SUBAGENT_BATCH_LABELS`** (`A`–`D`, shuffled over the candidates).
+
+- **`SubagentBatch`** — `id`, `kind` (**`SubagentBatchKind`**: `best-of`; v160 adds `parallel`),
+  `workspaceId`, `sessionId`, `task`, `agent`, `state` (**`SubagentBatchState`**: `preparing` → `running` →
+  `settled` → `applied` | `discarded`), `blind` (models withheld everywhere until Reveal or Apply), `baseTree`
+  (the one snapshot every member started from), `checks` (the project check commands run per member),
+  `members`, `winner?`, `order?` (the labels in apply order; parallel batches only), `plan?` (`childSessionId`,
+  `path`) and `createdAt`. A **`SubagentBatchMember`** is `label`, `childSessionId?`, `roleName`, `model?`
+  (absent while blind), `status` (**`SubagentBatchMemberStatus`**: `pending` | `preparing` | `running` |
+  `completed` | `error` | `aborted` | `interrupted` | `refused`, with `error`), `isolated?`
+  (`SubagentIsolatedSummary`), `changes?` (`GitFileChange[]`, base → head, at most 500), `checks`
+  (**`CheckRunResult`**: `command`, `state` — **`CheckRunState`** `queued` | `running` | `passed` | `failed` |
+  `timeout` | `error` —, `output` (the last 8 KB), `truncated`, `durationMs`), `usage?` (the run's usage),
+  `durationMs?`, `notes?` (**`SubagentBatchNotes`**: `running` | `ready` with `text` | `failed`) and `applied?`.
+- **Methods:** `subagentBatch.startBestOf({workspaceId, sessionId, agent, task? | plan?, candidates:
+  {model?}[], checks}) → SubagentBatch` (a plan is recorded as its `best-of` decision; `PLAN_DECIDED` /
+  `PLAN_NOT_FOUND` as for `subagent.decidePlan`), `subagentBatch.get({…, batchId})`, `subagentBatch.list({workspaceId,
+  sessionId}) → SubagentBatch[]`, `subagentBatch.runChecks({…, label?})`, `subagentBatch.reviewNotes`,
+  `subagentBatch.reveal`, `subagentBatch.apply({…, label, mode?: apply | markers})` (a conflict answers the
+  member's `isolated.state: "conflict"` and discards nothing), `subagentBatch.discard` and
+  `subagentBatch.stop`, each answering the batch. Errors: **`BATCH_LIMIT`** (more candidates than the
+  workspace runs at once or has isolated slots for) and **`BATCH_NOT_FOUND`**; `ISOLATED_UNAVAILABLE` for a
+  chat without a project or a state that cannot take the action.
+- **Broadcast `subagentBatch.changed`** — the whole batch, blind-projected, to v159 sockets of its workspace.
+- **`SubagentResourceSummary.batch?: SubagentBatchRef`** (`id`, `kind`, `label`) marks a member in Resources;
+  a blind member's summary carries no `model` or `thinkingLevel`.
+- **`GitDiffScope` `isolated`** gains `candidate?: { label, against? }`: the candidate it reviews, or with
+  `against` the A ↔ B difference (its `baseTree` is the other candidate's head).
+- **`SUBAGENT_BATCH_CUSTOM_TYPE`** (`subagent-batch`) — the chat's record of an applied winner, never a
+  round opener; **`SubagentBatchResultDetails`** (`batchId`, `kind`, `task`, `winner`, and per member
+  `label`, `roleName`, `model`, `status`, `files` / `added` / `removed`, `checksPassed`, `checksRun`) validate
+  through **`isSubagentBatchMessage`**.
+
+## Parallel batches (v160)
+
+`SUBAGENT_PARALLEL_PROTOCOL_VERSION` (160) gates design B4 ([[submodule-server-host-subagent-batches]],
+[[module-pi-subagents]] Parallel parts): the model's **`DELEGATE_PARALLEL_TOOL`** (`delegate_parallel`,
+**`DelegateParallelArgs`**: `goal`, `contract`, 2–4 (**`PARALLEL_PARTS`**) parts of `title`, `subagent_type?`,
+`task`, `owns` globs, `model?`) proposes a split the user approves on its card.
+
+- **Breakdown:** **`ParallelBreakdown`** — `goal`, `contract`, `parts` (**`BreakdownPart`**: `label` A–D,
+  `title`, `agent`, `task`, `model?` (absent = the chat's), `owns`, `files` owned now, `turns?`), `overlaps`
+  (**`BreakdownOverlap`**: two `labels`, up to five `files`, `count`) and `budget` (**`BreakdownBudget`**:
+  the parts' `turns`, the request's `used`, `limit?`, `max?`). `subagentBatch.checkBreakdown({workspaceId,
+  sessionId, args, edits?}) → ParallelBreakdown` evaluates it as the tool would; refusals are
+  `SUBAGENT_REFUSED`, an owner not ready `SUBAGENT_NOT_READY`.
+- **Response:** **`BreakdownResponse`** `{ decision: "approve" | "reject", parts?: BreakdownEdit[], reason?,
+  raiseTo? }` through `session.respondToTool`; **`BreakdownEdit`** is a kept part's `label` and `owns` (absent
+  parts are removed). It is also the tool result's `details`.
+- **Batch:** `SubagentBatchKind` gains `parallel`. A parallel `SubagentBatch` carries `order` (the apply
+  order), `contract`, `toolCallId` and, once applied, `integration` (`CheckRunResult[]` run in the chat's
+  workspace); never blind. Its members add `title`, `owns`, `outOfBounds` (changed files outside `owns`, at
+  most 500) and `report` (the start of the final report).
+- **Apply:** `subagentBatch.apply` takes `labels: string[] | "all"` (and `confirmOutOfBounds`) for a parallel
+  batch instead of `label`: parts in order, each onto a fresh workspace snapshot, stopping at the first
+  conflict or an unconfirmed out-of-bounds part. **`BATCH_OWNERSHIP_UNCHECKED`**: a part's changes could not
+  be listed to check them against its `owns`, so nothing was applied.
+- **Result:** `SubagentBatchResultDetails` gains `applied` (labels, empty = ready for the chat to apply),
+  `appliedBy`, `integration` (`command`, `state`) and per member `title`, `childSessionId`, `outOfBounds`;
+  `winner` becomes best-of only. A parallel `subagent-batch` message wakes the chat, so `opensChatRound`
+  answers true for it.
 
 ## Chat attachments (v129)
 
@@ -504,6 +647,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`SubagentOverride`** (`"on" | "off"`) + optional **`Workspace.subagentsOverride`** let a workspace
   force subagents on/off, while absence inherits the host's `AppConfig.subagentsEnabled` default;
   optional **`Workspace.subagentMaxConcurrentOverride`** likewise overrides `AppConfig.subagentMaxConcurrent`;
+  optional **`Workspace.subagentCeilingOverride`** (`SubagentCeilingOverride`, v149) overrides the subagent
+  ceiling field by field — `access`, `maxDepth`, `backgroundCommands`, `peers` (v156), `treeTurns`, `treeCostUsd`, where
+  `false` turns a tree budget off — and may be higher than the global settings (user-settled); an absent
+  field follows global, and `SubagentCeiling` is the resolved value with `null` for an off budget;
   "does it have specs?" is **not** a field — it's the lazy `project.hasSpecs` query, since it's a full-tree
   walk), **`ProjectPathStatus`** (a
   candidate path's kind — `repo` / `initable` / `missing` / `notDirectory` — so the UI opens, offers a
@@ -634,8 +781,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   panel is diffing: `branch` → the workspace's work since diverging from its diff base (the range starts at
   their merge-base, never the base's tip) / `uncommitted` → worktree vs `HEAD` /
   `commit` → one commit, `sha^` vs `sha` / `turn` → the two worktree **tree snapshots** the host took
-  around one agent run (`{ id, baseTree, headTree, startedAt }`, both sides immutable, v80); omitted on
-  the wire = `branch`, so an older client is unchanged), **`TurnChangeSet`** (one recorded agent run:
+  around one agent run (`{ id, baseTree, headTree, startedAt }`, both sides immutable, v80) / `isolated`
+  → an isolated subagent's base and latest snapshot trees (`{ childSessionId, baseTree, headTree }`,
+  v158); omitted on the wire = `branch`, so an older client is unchanged), **`TurnChangeSet`** (one recorded agent run:
   `{ id, workspaceId, sessionId, startedAt, settledAt, baseTree, headTree, changes }` — what the run
   actually left behind, served by **`workspace.turns`** and pushed on **`turn.changed`**,
   `TURN_CHANGES_PROTOCOL_VERSION` = v80),
@@ -719,7 +867,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   terminalWindowsShell, composerGrowthLimit, questionPanelHeight, chatLineWidth, fileLineWidth, chatLineWidthBounded,
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
-  jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
+  subagentAccess, subagentMaxDepth, subagentBackgroundCommands, subagentPeers, subagentTreeTurns, subagentTreeTurnsMax,
+  subagentTreeCostUsd, subagentHostMaxConcurrent, subagentStrongestModel, subagentFastModel,
+  subagentAdvisorModel, jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
   onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
@@ -764,8 +914,29 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   and the explicit Dark default; `subagentsEnabled` is the host-wide subagent default (`true` for current
   behavior), overridden only by `Workspace.subagentsOverride`; `subagentMaxConcurrent` (whole number in
   **`SUBAGENT_MAX_CONCURRENT`** = 1–16, default 4, validated by `isSubagentMaxConcurrent`; on the wire from
-  **`SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`** = v79) is how many subagents one chat runs at once — more
-  spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`; **`settleIdleDays`** (default `7`, `null` = never; on the wire
+  **`SUBAGENT_CONCURRENCY_PROTOCOL_VERSION`** = v79) is how many subagents one chat — and, from v150, each
+  subagent — runs at once — more spawns queue — overridden only by `Workspace.subagentMaxConcurrentOverride`;
+  the **subagent ceiling**
+  (**`SUBAGENT_CAPABILITIES_PROTOCOL_VERSION`** = v149, validated by `isSubagentAccess`,
+  `isSubagentDepth`, `isSubagentTreeTurns`, `isSubagentTreeTurnsMax`, `isSubagentTreeCostUsd`,
+  `isSubagentHostMaxConcurrent`) is `subagentAccess` (`"read-only" | "verify" | "edit"`, ordered
+  `SUBAGENT_ACCESS_LEVELS`, default `edit` — the most any subagent may do; a request for more is refused;
+  `verify`, read-only plus the project's check commands, joins at v151 and an older host refuses it), `subagentMaxDepth` (`SUBAGENT_DEPTH` 1–4, default 2),
+  `subagentBackgroundCommands` (default `true`), `subagentPeers` (v156, default `true`: chats may start peer
+  chats), `subagentTreeTurns` (`SUBAGENT_TREE_TURNS` 1–10000,
+  default 200, `null` = off), `subagentTreeTurnsMax` (the most a parent may raise a tree's budget to,
+  default 600), `subagentTreeCostUsd` (0.01–10000 dollars, default `null` = off) and
+  `subagentHostMaxConcurrent` (`SUBAGENT_HOST_MAX_CONCURRENT` 1–64, default 16, global only — runs across the
+  whole host), and from v158 `subagentIsolatedMax` / `subagentIsolatedAgentApply` (Isolated subagents). The whole shape landed at v149 with only access in effect; from
+  **`SUBAGENT_NESTING_PROTOCOL_VERSION`** = v150 every field does ([[module-pi-subagents]] Capabilities and
+  Nesting): children spawn down to the depth, run background commands, share the per-request budgets, and the
+  host cap holds. A workspace's raised `treeTurns` lifts the effective maximum with it; the cost cap has no
+  maximum a chat may raise to; the **subagent models** (v151, global only) are `subagentStrongestModel` and
+  `subagentFastModel` (`SubagentTierModel`: `"auto"`, the default, or a `WireModel`; `isSubagentTierModel`)
+  and `subagentAdvisorModel` (`SubagentAdvisorModel`: `"strongest-other-provider"` — the default —,
+  `"strongest-same-provider"` or a `WireModel`; `isSubagentAdvisorModel`, `SUBAGENT_ADVISOR_POLICIES`),
+  value keys reset to their `DEFAULT_CONFIG` values; `isWireModelRef` is the shared structural check for a
+  stored model; **`settleIdleDays`** (default `7`, `null` = never; on the wire
   from `WORKSPACE_SETTLE_PROTOCOL_VERSION` = v78) is the idle window after which a quiet workspace settles
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact;
   **`settledRemovalDays`** (default `null` = never, 1–365, `isSettledRemovalDays`; v144) is how long a row
@@ -787,7 +958,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]); `reviewAutoFixRounds`
   (whole number in **`REVIEW_AUTO_FIX_ROUNDS`** = 1–10, default 3, validated by `isReviewAutoFixRounds`; on the wire from
   **`REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION`** = v137) caps how many automatic fix rounds one plan step gets while
-  `reviewAutoFix` is on — a client of an older host hides the row, since that host rejects the unknown key; `disabledExtensions` (default `[]`, on the wire
+  `reviewAutoFix` is on and, from v154, how many times a reviewer agent runs in one review loop whatever
+  `reviewAutoFix` says — a client of an older host hides the row, since that host rejects the unknown key; `disabledExtensions` (default `[]`, on the wire
   from `EXTENSION_CATALOG_PROTOCOL_VERSION` = v82) names the host-registry extensions the user switched off —
   unknown names are kept and ignored, and the host applies it to new and open sessions (see
   [[submodule-server-extensions]]); `extensionSettings` (`ExtensionSettingValues`, default `{}`, on the wire from
@@ -870,6 +1042,75 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   narrows through it too — plus **`customMessageText`** — the one text extraction over
   `WireCustomMessage.content` (string | blocks), shared by the web's event reducer and hydration so the
   background result row's report text derives once.
+  **User runs (v152, `SUBAGENT_USER_RUN_PROTOCOL_VERSION`).** `subagent.start({workspaceId, sessionId,
+  agent, task}) → {childSessionId}` starts a detached child of the chat for the user with no turn by the
+  chat's model ([[module-pi-subagents]] User runs); it fails with `SUBAGENT_REFUSED` (the refusal text as
+  the error message), `SUBAGENT_NOT_READY` or the usual `RESOURCE_UNAVAILABLE`. It answers once the child
+  exists, so an isolated agent's answer waits for its worktree: the client waits
+  **`SUBAGENT_LAUNCH_TIMEOUT_MS`** for it and for `subagent.decidePlan` — the host's
+  **`ISOLATED_COPY_TIMEOUT_MS`** (one dependency folder's copy-on-write copy) plus
+  **`ISOLATED_SETUP_TIMEOUT_MS`** (the project's setup command when nothing could be copied) plus one
+  `SLOW_GIT_TIMEOUT_MS` — so a slow setup never reads as a failed launch the user would resubmit. At launch the chat records a
+  **`SUBAGENT_USER_RUN_CUSTOM_TYPE`** (`subagent-user-run`) message whose **`SubagentUserRunDetails`**
+  (`childSessionId`, `roleName`, `task`) validate through **`isSubagentUserRunMessage`**; it never opens a
+  chat round (`opensChatRound`). The run's summary and completion carry the optional `startedBy: "user"`
+  (`SubagentResourceSummary`, `SubagentCompletionDetails`), and a catalog entry carries `modelInvocable:
+  false` for an agent only the user may start (absent = the chat's agent may too). An older host lacks all
+  of it, so the client checks the version before offering `@agent`.
+  **Plan decisions (v153, `PLAN_DECISION_PROTOCOL_VERSION`).** A run that wrote a plan carries
+  `plan: SubagentPlan` (`path`, `writtenAt` = the file's rounded mtime right after the write) in its
+  `SubagentCompletionDetails` and in its `Agent` / `get_subagent_result` result details; **`readSubagentPlan`**
+  is the one defensive reader. `subagent.decidePlan({workspaceId, sessionId, childSessionId, planPath,
+  decision, model?}) → PlanDecisionDetails` records the user's one decision on a plan of that chat:
+  `decision` is a **`PlanDecision`** (`PLAN_DECISIONS`: `here` | `worker` | `isolated` (v158) | `best-of`
+  (v159) | `aside`, checked by **`isPlanDecision`**; `best-of` is recorded by `subagentBatch.startBestOf`
+  and refused here), `model` (a `provider/id`) only with `worker` / `isolated`. It fails with **`PLAN_DECIDED`** (a decision
+  for that plan exists or is in flight), **`PLAN_NOT_FOUND`** (no such plan in the chat, or its file is
+  gone) or the `subagent.start` codes for a worker. The chat records a **`PLAN_DECISION_CUSTOM_TYPE`**
+  (`plan-decision`) message whose **`PlanDecisionDetails`** (`childSessionId`, `planPath`, `writtenAt`,
+  `decision`, for `worker` `workerSessionId` and the chosen `model`, for `best-of` (v159) `batchId`) validate through
+  **`isPlanDecisionMessage`**; only `here` opens a chat round (`opensChatRound`), as it wakes the chat.
+  **`planDecisionKey(path, writtenAt)`** names one plan as written — the same file rewritten later is
+  another plan with its own decision — and is the key host and client both match decisions by.
+  **Review loops (v154, `REVIEW_LOOP_PROTOCOL_VERSION`).** A run of a `report: findings` agent (the
+  reviewer) carries `reviewLoop: SubagentReviewLoop` (`id`, `round`, `rounds` — the loop's limit, `costs` —
+  each round's cost so far) in its completion and its `Agent` / `get_subagent_result` result details;
+  **`readSubagentReviewLoop`** is the one defensive reader. Its findings are `ReviewComment`s with
+  **`loop: ReviewLoopRef`** (`id`, `round`, `childSessionId`), and the latest decision on one is its
+  **`triage: ReviewTriage`** (`action` `fix` | `dismiss` | `escalate`, optional `reason`, `by` `agent` |
+  `user`, `at`). `resolve_comment` records a **`ReviewAgentOutcome`** (`resolved` | `dismissed` |
+  `escalated`). **`review.commentOverride({workspaceId, commentId, action, note?}) → ReviewComment`** is the
+  user's override (`ReviewOverrideAction`, **`REVIEW_OVERRIDE_ACTIONS`** `fix` | `dismiss`, checked by
+  **`isReviewOverrideAction`**); the chat receives it as a `todo-review-fix` message whose
+  `ReviewFixDetails.override` names the action (its `itemId` / `itemTitle` are then empty).
+  **Subagent questions (v155, `SUBAGENT_QUESTIONS_PROTOCOL_VERSION`).** A run's summary carries
+  `questions?: SubagentQuestionSummary[]` (`questionId`, `question`, optional `options` / `context` /
+  `approval`, `path` — the asker's role lineage below the chat, `route` `parent` | `user`, `state` `open` |
+  `answered` | `declined` | `cancelled` | `interrupted` (archived after a restart), `answeredBy`, `answer`,
+  `overridden`, `askedAt`, `answeredAt`) ([[module-pi-subagents]] Questions). A question waiting for the user
+  is the session's `needsInput` arm **`subagent-question`** (below); **`subagent.respond({workspaceId,
+  sessionId, questionId, response, override?}) → Ack`** answers it — `response` is a plain answer string or
+  the result the dock's `ask_user_question` card produced, and `override` replaces an answer the subagent's
+  parent gave. A question that no longer takes that reply fails with **`QUESTION_CLOSED`**; an unknown chat
+  or question with `RESOURCE_UNAVAILABLE`. A parent's held question is a **`SUBAGENT_QUESTION_CUSTOM_TYPE`**
+  (`subagent-question`) message in its transcript.
+  **Peer chats (v156, `PEER_CHATS_PROTOCOL_VERSION`).** A chat another chat started as its peer
+  ([[module-pi-subagents]] Peers) carries **`peerOf: PeerLink`** on its `SessionSummary` and
+  `SessionStateRecord` (`spawnerSessionId`, `roleName`, `notify` — a **`PeerNotify`** `auto` | `stuck` | `off`,
+  **`PEER_NOTIFY_POLICIES`**, checked by **`isPeerNotify`** — `access`, the peer's effective file access, and
+  `orphaned: true` once the spawner is deleted, which also reads `notify: "off"`); a `session.created` with it
+  is how a client learns a peer appeared. **`session.setPeerNotify({workspaceId, sessionId, notify}) →
+  {peerOf}`** changes the policy; an orphaned peer fails with **`PEER_ORPHANED`**, anything else unknown with
+  `RESOURCE_UNAVAILABLE`. A spawner's **`SessionResources.peers?: PeerResourceSummary[]`** lists its peers
+  (`sessionId`, `roleName`, `title`, `state` — a **`PeerState`** `working` | `needs-you` | `idle` — `notify`,
+  and `lastReport` `{outcome, text, at}`). The peer's run-opening task is a **`PEER_TASK_CUSTOM_TYPE`**
+  (`peer-task`) message whose **`PeerTaskDetails`** (`spawnerSessionId`, optional `spawnerTitle`,
+  `roleName`, `task`) validate through **`isPeerTaskMessage`**; what it reports is a
+  **`PEER_REPORT_CUSTOM_TYPE`** (`peer-report`) message in the spawner whose **`PeerReportDetails`**
+  (`peerSessionId`, `roleName`, `title`, `outcome` — a **`PeerOutcome`** `completed` | `failed` | `length` |
+  `interrupted` | `stopped` | `needs-user` — and `delivery`) validate through **`isPeerReportMessage`**.
+  `AppConfig.subagentPeers` (default true) and the workspace's `SubagentCeilingOverride.peers` resolve to
+  `SubagentCeiling.peers`. All of it is optional, so an older client ignores it; no legacy projection.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
   `anchorText` — the kept-newest occurrence's jump anchor) and **`MessageHit`** (a full-text
@@ -917,7 +1158,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   verdict and provenance, host-written so the Changes review tab can walk the reviewer's story), **`ReviewComment`** (`kind`
   inline/diff/file/review; `status` draft/sent/resolved/
   dismissed — orthogonal to **`anchorState`** anchored/moved/outdated; per-comment `sessionId` — the
-  chat it was sent into), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
+  chat it was sent into; a review loop finding's `loop` and `triage`, v154 above), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
   fallback chain: `lineRange` / `textQuote` / `diffHunk` / `structural` / `region` — `structural` is the
   typed-by-scheme slot for document models with stable identities (`json-pointer`, `ipynb-cell`,
   `table-cell`, `md-heading`, plus whatever scheme a renderer mints: unknown schemes cross the wire
@@ -1173,11 +1414,18 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **project-scoped aliases gated by trust**; the eventual worktree session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
   names, for the presence-gated notice's count) / **`project.acknowledgeSkills`** (confirm skills that
   appeared after trust) / **`project.setSkillEnabled`** (project baseline) / **`project.setGroupEnabled`**
-  (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`workspace.setSkillOverride`**
+  (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`project.setCheckCommands`**
+  (v151: `{ id, commands }` replaces `Project.checkCommands`, normalized by `normalizeCheckCommands` —
+  trimmed, deduplicated, blank lines dropped, at most `CHECK_COMMANDS` 20 single-line commands of 200
+  characters, anything else refused; `commands: null` re-seeds them from the project's `package.json`
+  scripts, or clears them while the project's pi resources are untrusted → the updated `Project`, also
+  published) / **`workspace.setSkillOverride`**
   (per-workspace on/off/clear → the `Workspace`) / **`workspace.setSubagentsOverride`**
   (`"on"` / `"off"` / `null`-to-inherit → the updated `Workspace`) /
   **`workspace.setSubagentMaxConcurrent`** (a `SUBAGENT_MAX_CONCURRENT` number / `null`-to-inherit → the
-  updated `Workspace`, v79) / **`workspace.setDiffBase`** (re-point the diff target,
+  updated `Workspace`, v79) / **`workspace.setSubagentCeiling`** (`{ id, patch: SubagentCeilingPatch }`:
+  a value sets that override field, `null` clears it back to global, `SUBAGENT_CEILING_OVERRIDE_KEYS` and
+  `isSubagentCeilingValue` validate; → the updated `Workspace`, v149) / **`workspace.setDiffBase`** (re-point the diff target,
   `null` clears it back to the creation base — echoes the updated `Workspace` **and** broadcasts
   `workspace.updated`, so every client converges on the push) / **`workspace.watchReady`** (await the
   fresh watcher's conservative startup nudge before a skill-loading client captures its freshness baseline;
@@ -1392,15 +1640,36 @@ v70 must not receive these requests. No native Pi background-task protocol is im
 without importing that package. Subagents retain their Pi child session ids and delegation statuses.
 
 - `session.resources({workspaceId, sessionId})` returns separate command and subagent summaries:
-  every live record plus the newest twenty finished ones per kind. The snapshot echoes workspace
-  and session identity. Commands mirror the owner's bounded snapshot; subagent summaries carry only
+  every live record plus the newest twenty finished ones per kind — from v150 across the chat's whole
+  delegation tree, windowed by top-level run (*Nesting*). The snapshot echoes workspace and session identity. Commands mirror the owner's bounded
+  snapshot; subagent summaries carry only
   child/parent ids, role, task, status, creation time, the child's actual `model` (`provider/id`) and
   effective `thinkingLevel` (both optional — absent from an older host), optional abort reason,
   `detached: true` for a background run (from the child's `info`; absent for a foreground run and from
   an older host) and — once terminal — the run duration [[module-pi-delegation]] measured
   (`durationMs`) and, from a v96 host, the finish time (`finishedAt`); not usage or reports.
-  Subagent role/task summaries are capped at 200/2,000 characters. Finished records outlive the host
-  ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
+  Subagent role/task summaries are capped at 200/2,000 characters. A running command may carry
+  `ports: CommandPort[]` (`port`, `url`, `listening`) — the local addresses its output printed (the owner's
+  `addresses`) with the host's latest TCP answer; settled and archived commands carry none. It is additive and
+  optional, so an older host simply sends none and needs no protocol bump.
+- **Nesting (v150, `SUBAGENT_NESTING_PROTOCOL_VERSION`).** A subagent started by another subagent carries
+  `spawnedBy` (its parent's child session id) and `depth` (from 2; absent = a direct child), while
+  `parentSessionId` stays the chat. A command a subagent started carries `ownerSessionId` (that subagent)
+  while `sessionId` stays the chat. The snapshot, history pages, `backgroundCommand.output/stop`,
+  `subagent.stop` and `subagent.getTranscript` accept any node of the chat's tree. An older client shows
+  the tree as one flat list and its controls still work. `resourceParentId(record)` names a record's
+  parent node (`spawnedBy` / `ownerSessionId`; undefined for the chat) and `resourceRuns(records)` groups
+  subagents and their commands into **top-level runs** under the outermost held ancestor (a record whose
+  parent is not held roots its own run; the chat's own commands belong to none) — the one grouping host and
+  UI share. The window and the pages are subtree-closed by run: the snapshot holds every run with a live
+  node whole plus the newest twenty finished runs whole (by the run root's history cursor, with no node cap)
+  and the chat's own commands as before; `session.resourceHistory` with `kind: "subagent"` pages finished
+  runs before a cursor taken from the oldest held run's root, whole, with the runs' commands in the page's
+  `commands`; `limit` and `hasMore` count runs, and a page holds at least one run and otherwise stops before
+  100 nodes. The tallies count every finished subagent at any depth and only the chat's own commands, so
+  `history.commands` and a `command` page cover the chat's own commands alone. Folded into v150 (unshipped:
+  no host serves v150 without it); a pre-v150 host's direct children are one-node runs, so the client
+  pages it the same way. Finished records outlive the host ([[submodule-server-resource-history]]) but never carry authority: neither archived records,
   historical tool acknowledgements nor persisted PIDs make anything stoppable after a restart.
 - **History (v96, `RESOURCE_HISTORY_PROTOCOL_VERSION`).** The snapshot adds `history`: per kind, a
   `ResourceTally` of every finished record by `ResourceOutcome` (`done` / `failed` / `stopped` /
@@ -1410,7 +1679,7 @@ without importing that package. Subagents retain their Pi child session ids and 
   row it cannot stop. `isLiveResource` is false for it whatever status it last reported.
   `session.resourceHistory({workspaceId, sessionId, kind, before?, limit?})` pages one kind's finished
   records newest first (default 20, at most 100) after an opaque-to-the-UI `{at, id}` cursor taken from
-  the last row it holds and answers `{kind, items, hasMore}`. Order, outcome and cursor are the shared
+  the last row it holds and answers `{kind, items, hasMore}` (from v150 the subagent kind pages runs, *Nesting*). Order, outcome and cursor are the shared
   pure helpers `resourceHistoryCursor` / `compareResourceHistory` (finish time, else start time; id breaks
   ties), `resourceOutcome`, `isLiveResource` and `resourceRecordId` over the `ResourceRecord` union, so the
   host and the UI never derive them twice.
@@ -1426,7 +1695,8 @@ without importing that package. Subagents retain their Pi child session ids and 
   A successful `Ack` acknowledges intent, not observed termination.
 - `subagent.stopAll({workspaceId, parentSessionId})` captures the currently active direct children,
   requests every cancellation before returning `Ack & {targeted: number}`, and never waits for child
-  settlement. The individual subagent stop follows the same intent-only acknowledgement rule. Neither
+  settlement; stopping a node stops its subtree ([[module-pi-delegation]]), so the count stays the direct
+  children while every descendant stops too. The individual subagent stop follows the same intent-only acknowledgement rule. Neither
   operation stops the parent, removes child records, or disables future launches; lifecycle invalidations
   report eventual settlement.
 - `session.resourcesChanged` is a scoped `{workspaceId, sessionId}` invalidation on membership or
@@ -1477,6 +1747,16 @@ the pi-level resource grant. A client talking to an older host sends neither.
   resources (`Project.piResourceTrust` — settings and extensions run code). Without it a grant sets the
   alias trust only, so a surface that does not name what pi-level trust loads (an older client) never
   enables it; `trusted: false` revokes both.
+- `Project.checkCommands` (v151) is the list a `verify` subagent may run besides read-only commands. Absent
+  means not seeded yet: the host seeds it from `package.json` only once the project's pi resources are
+  trusted (running a check runs repository code), then it is the user's list (`project.setCheckCommands`).
+- `Project.isolatedCopyPaths` and `Project.setupCommand` (v158) are an isolated subagent's dependencies:
+  the git-ignored paths its worktree gets as copy-on-write copies (seeded at the first isolated start with
+  the ignored `node_modules` folders down to 3 levels and `.env*` files; `normalizeIsolatedCopyPaths` keeps
+  them relative, `..`-free and within `ISOLATED_COPY_PATHS`) and the command that installs them where
+  copy-on-write is unavailable (seeded from the lockfile like the checks once trusted, `""` = none, at most
+  `SETUP_COMMAND_MAX_LENGTH`). `project.setIsolatedCopyPaths({ id, paths })` and
+  `project.setSetupCommand({ id, command })` set them; `null` re-seeds.
 
 ## MCP servers
 
@@ -1771,8 +2051,12 @@ what they always did.
 ## Normalized session state
 
 `SessionState` carries orthogonal host facts: `execution` (`idle | running`) plus stable `runId`, nullable
-`needsInput` (stable `interactionId`, `tool-response | dialog`; a waiting tool call carries its `toolCallId`, a
-pending dialog its exact replayable request), nullable latest `completion` (stable id and explicit
+`needsInput` (stable `interactionId`, `tool-response | dialog | subagent-question`; a waiting tool call carries
+its `toolCallId`, a pending dialog its exact replayable request, and from v155 a subagent's question waiting
+for the user its `childSessionId`, `questionId`, `path`, `question` and the `ask_user_question` `args` the dock
+renders, under `interactionId` `subq:<questionId>` (`SUBAGENT_QUESTION_INTERACTION_PREFIX`), which never names
+a tool call; the chat's own question or dialog takes precedence and the oldest child question comes first; a
+client below v155 receives `null` instead of that arm, so it never lights a dot it cannot answer), nullable latest `completion` (stable id and explicit
 `succeeded | failed(error|length) | interrupted | cancelled` outcome), Pi's queue count, the live
 `backgroundWork` flag (the session still owns running background commands or subagents), and the
 owner-global `completionUnread` receipt projection (held false while an idle session has background work).

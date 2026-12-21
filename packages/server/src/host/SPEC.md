@@ -20,8 +20,163 @@ workspace and passes its worktree and `admissionContextFor(...).piResourceTruste
 `listSubagentCatalog`, so without a workspace or pi-resource trust only built-in and personal definitions
 are read. Each read rediscovers files; there is no catalog state or push. `subagent.setEnabled` delegates
 to settings' `setSubagentEnabled` ([[submodule-server-settings]]). The host injects
-`getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. Wire shape and
-gate: [[module-contracts]].
+`getConfig().disabledSubagents` as agent's live per-name resolver and resets it on stop. `subagent.start`
+(v152) validates the chat's ids like the resource controls, requires a non-empty agent name and a string
+task, and delegates to agent's `startUserSubagent` with the workspace's worktree; it is one of the
+`CHAT_RESOURCE_DOORS`. `subagent.decidePlan` (v153) validates the chat and planner ids the same way, a
+non-empty `planPath`, a `PlanDecision` and a non-empty `model` only with `worker` or `isolated` (v158); it
+refuses `best-of` by name (a batch starts through `subagentBatch.startBestOf`, Subagent batches below),
+refuses input while the workspace is being removed, and delegates to agent's `decidePlan` with the worktree, acknowledging a waking `here`
+decision like a send (`ackSend` over `runObservation`, internal). It is a `CHAT_RESOURCE_DOORS` member too.
+`subagent.respond` (v155) validates the chat's ids the same way, a `q_<uuid>` question id, a present
+`response` and `override` only as `true`, and delegates to agent's `respondToSubagentQuestion` with the
+worktree; it is a `CHAT_RESOURCE_DOORS` member as well. `session.setPeerNotify` (v156) validates the chat's
+ids the same way and a `PeerNotify`, and delegates to agent's `setPeerNotify` with the worktree; it is a
+`CHAT_RESOURCE_DOORS` member too. `workspace.setSubagentCeiling` and a settings change of a ceiling field
+(`subagentAccess`, `subagentMaxDepth`, `subagentBackgroundCommands`, `subagentPeers`) call
+`refreshSubagentTools`, so peer chats' rights follow the ceiling.
+Wire shape and gate: [[module-contracts]].
+
+## Agent editor
+
+`subagentEditor.ts` composes the v157 `subagent.*` editor methods: it resolves an optional `workspaceId` to
+the worktree and its pi-resource trust (as `subagent.list` does), reads and writes through
+[[submodule-server-subagentfiles]] and maps listings to `SubagentDefinitionEntry`s with agent's
+`subagentCatalogEntry` (status: `invalid` when the file cannot load, else `untrusted` for a project file
+without trust, else `shadowed`, else `active`). `subagent.inspect` formats the draft over the file it
+replaces and, when it loads, asks agent's `previewSubagentDefinition` with the workspace's ceiling (the
+global settings' without one) and the new-chat model as the parent for tier vendor preference.
+`subagent.save` moves a renamed agent's `disabledSubagents` entry to its new name through settings'
+`updateConfig`; saving into an untrusted project is allowed (the client says it will not load yet).
+`subagent.generate` passes the description, the ceiling as text, the loaded agents and subagentFiles'
+generation context to assist's `draftAgentDefinition` and returns the parsed draft unsaved, with a
+`name-taken` problem when the name is already used; no draft is an error. `subagent.starters` reads the
+templates and Claude Code files (`CLAUDE_CONFIG_DIR`, else `~/.claude`). `subagent.reveal` reveals the
+personal folder or one of its files only; project files open in the editor through the client. Every
+handler validates the draft field by field (`subagentDraftParam`, `AGENT_INVALID`) and a save's scope.
+
+## Peer chats
+
+`peerChats.ts` is ThinkRail's `PeerHost` ([[module-pi-subagents]] Peers), installed at boot with agent's
+`setPeerHost` (reset on stop). Rights, the link and the run budget are agent's ([[submodule-server-agent]]
+Peer chats); this file creates chats, sends tasks and decides what reaches the spawner.
+
+- **`start`** refuses a spawner in a chat without a project (`Refused: relation "peer" needs a project…`),
+  then creates the chat through `startChatSession` in the spawner's workspace with the link and title, on the
+  request's model (a settled model matching it) or the spawner's live model and thinking, and sends the brief
+  as a `peer-task` host message (`PeerTaskDetails`), acknowledged like a send (`ackSend` over
+  `runObservation`, internal, a 1.5 s window: a refusal surfaces, a run does not block the `Agent` call).
+- **`send`** checks `status`, then sends the next `peer-task` the same way: queued behind a running run,
+  prompting an idle chat (agent's `sendHostMessageToSession`).
+- **`status`** attaches the peer when needed and answers only for a live, unorphaned peer of that spawner in
+  its workspace: working / needs-you / idle, its policy, title and last message.
+- **Notify policy, host-side.** `observePeerEvent` (from the session publisher) turns a peer's
+  `agent_settled` into its outcome and reports it when `reportsOutcome(notify, outcome)`: Auto reports every
+  outcome, When stuck only failed, length, interrupted and needs-user, Off nothing; a user Stop is reported
+  without waking. `observePeerState` (from the state publisher) reports a new needs-input once per
+  interaction id, without waking: the spawner cannot answer for the user. An orphaned link reports nothing.
+- **Delivery.** A report is recorded as the peer's last (`recordPeerReport`) and handed to the spawner's
+  `onOutcome` listeners; with none it is queued and an unloaded spawner is reattached
+  (`ensureSessionAttached`), whose owner drains the queue at `session_start` (a macrotask later) and wakes
+  by the standard rules.
+
+`peerChats.test.ts` drives real chats on the faux provider through the host: a read-only peer's tools and
+guarded bash, an edit peer capped by a lowered ceiling, the three policies, a report reattaching an unloaded
+spawner, the frozen turn budget on a spawner's run but not on the user's, orphaning, and the link and
+constraints read back after a restart and a reload.
+
+## Isolated subagents
+
+`subagentIsolation.ts` composes `workspaces`' isolated worktrees ([[submodule-server-workspaces]] Isolated
+worktrees) with agent's `setSubagentIsolation` seam (installed at boot, reset on stop), so `agent` never
+imports `workspaces` (step 8 of the editor design, v158).
+
+- **`prepare`** refuses a chat without a project (`Refused: access "isolated" needs a project…`), then
+  prepares a worktree of the spawner's cwd with the Settings limit (`subagentIsolatedMax`) and the project's
+  setup command (`projects.projectSetupCommand`: none while untrusted). The handle binds the child, settles a
+  run into `workspaces`' note — plus `Check its report, then apply them with apply_subagent_changes, or leave
+  them for the user.` when the chat may apply (`subagentIsolatedAgentApply`, a top-level spawner, changed
+  files) — abandons a never-created child, and refuses a resume once the changes were applied or the
+  worktree is gone (else marks it in use). A settle whose snapshot fails (`ISOLATED_SETTLE_FAILED`, logged
+  under `subagent-isolation`) leaves the run `interrupted` with its worktree, still settles its batch member
+  (the failure as the member's `error`) and answers that the changes could not be recorded, stay in its
+  worktree, and need a resume or a discard. Every state change publishes the root chat's
+  `session.resourcesChanged`.
+- **`applyForAgent`** answers only for the spawner's own isolated child and only while the setting is on; a
+  conflict comes back as text for the model (`Nothing was written: … The user resolves conflicts`), never a
+  dialog, and the record shows `appliedBy: "agent"` when it applied.
+- **Handlers.** `subagent.applyChanges` (`mode` `apply` | `markers` | `undo`, refused while the workspace is
+  being removed) and `subagent.discardChanges` find the record by child id and require its workspace and
+  root chat (`ISOLATED_UNAVAILABLE` otherwise). A batch member is applied only through its batch, under the
+  batch's lock, so `subagent.applyChanges` refuses it; discarding one run stays allowed. `project.setIsolatedCopyPaths` / `project.setSetupCommand`
+  take repository projects only. `subagent.decidePlan` accepts `isolated` (with an optional `model`, like
+  `worker`); `best-of` is refused there by name, since it starts a batch.
+- **Batches.** The bind links a batch member to its child (a parallel part by its `batch`, a best-of candidate
+  by its base key, the batch id) and the settle hands every run's outcome to the subagent batches (Subagent
+  batches below), which ignore runs that are not batch members.
+- **Cleanup.** `session.delete` removes the chat's isolated worktrees after the session; the archive
+  teardown removes the workspace's before reclaiming its worktree; `workspace.removalCheck` reports
+  `isolatedUnapplied`, and `removeSettledWorkspace` keeps a workspace that still holds unapplied changes
+  (`unsafe`). Boot runs `sweepIsolatedWorktrees` after installing the seam.
+- **Not a sandbox.** The guard fences edit and write; bash can still reach any path the host user can, and
+  background commands' ports are not remapped. Isolation keeps an agent's work reviewable, it does not
+  contain a hostile one.
+
+`subagentIsolation.test.ts` runs a real chat on the faux provider with the seam installed: a worker with
+`access: "isolated"` edits only its worktree (a write into the workspace is blocked), its report carries the
+note, the Resources snapshot carries the stats, the chat applies with `apply_subagent_changes` once the
+setting is on (`appliedBy: "agent"`), Undo restores the file, and switching the setting off removes the tool;
+an isolated planner's `write_plan` lands in the chat's workspace, not in its worktree; a settle whose snapshot
+fails leaves the run `interrupted`, its best-of member settled with the error, the note saying so, and Discard
+working.
+
+## Subagent batches
+
+`subagentBatches.ts` and `checkRuns.ts` run best-of-N (design B3, v159): a host-owned, persisted batch of
+2–4 blind isolated candidates of one agent from one base, their project checks per worktree, optional
+per-candidate reviewer notes, Reveal, Apply winner (then discard the rest), Stop and Discard; the
+`subagentBatch.*` handlers validate the chat's ids and a `b_<12 hex>` batch id, take repository projects
+only (start, checks, notes, apply, discard), refuse input while the workspace is being removed (start,
+apply), and are `CHAT_RESOURCE_DOORS` for the ones that start or change runs. Every change is pushed whole,
+blind-projected, as `subagentBatch.changed` to v159 sockets of the workspace, and republishes the chat's
+`session.resourcesChanged`; boot installs agent's `setSubagentBatchViews`, reads the batches on disk and
+sweeps only those after the isolated sweep (requests are served meanwhile, so a batch started then is live);
+Apply and Discard decide a batch once (serialized per batch); `session.delete` and the workspace archive drop their batches. Parallel batches (design B4,
+v160, `p_<12 hex>`) are opened by the chat's approved `delegate_parallel` through `subagentIsolation`'s
+`openBatch` / `batchRefusal`; `subagentBatch.apply` applies their parts in order (`labels`), and
+`subagentBatch.checkBreakdown` (repository-only, a chat resource door) evaluates a breakdown for its card. The
+design, limits, blind rules and decisions: [[submodule-server-host-subagent-batches]].
+
+## Review loops
+
+A code review by the `reviewer` preset outside plan steps (`Agent(reviewer)` or the user's `@reviewer`; design
+B2 with its answers) is filed where the user reviews code. `reviewLoop.ts` installs the agent module's
+`setSubagentOutcomeHook` at boot (reset on stop), which gives every repository workspace — never a chat
+workspace, which has no review — a contract: its instruction asks a `report: findings` agent to end
+with one fenced `PlanReviewResult` json block, its `rounds()` is the **Review fix rounds** setting
+(`reviewAutoFixRounds`, read at each claim, shared with plan-step review and not gated by
+`reviewAutoFix`), and `onReport` files the report ([[module-pi-subagents]] Review loops owns the loop and
+its refusal).
+
+- **Filing.** `parseVerdict` (`reviewVerdict.ts`, shared with plan review) reads the last json fence; output
+  that does not validate, or holds no finding, leaves the report plain and files nothing. The findings are filed through the plan reviewer's `fileFindings` (inline
+  when the line anchors, else review-level) as agent comments with `loop: {id, round, childSessionId}` and,
+  when the spawner is the top-level chat, marked `sent` to it — both in one `withReviewLock` hold, the
+  drafts deleted if the mark fails. A nested reviewer's findings stay drafts for the user. A filing failure
+  is logged and leaves the report plain.
+- **Note.** The returned note lists each canonical `rc_*` id with its location and tells the chat to triage
+  every one with `resolve_comment`: fixed (a note of the change), dismissed with the reason, or escalated
+  with the question, then `ask_user_question`; it names the rounds left and the reviewer to resume, or, at
+  the last round, says to report what remains and not run the reviewer again. A nested spawner is told it
+  cannot resolve the drafts and must list them in its report.
+- **Override.** `review.commentOverride` (`overrideReviewFinding`; a repository-only review door) attaches
+  the finding's chat from disk when needed, applies `reviews.overrideComment` under `withReviewLock` with
+  the message prepared in the same hold (`fix`: the finding's package via `buildSendPackage`), and sends it
+  detached as a `todo-review-fix` message (`sendReviewFixToSession`, `override` in its details) through
+  `ackSend` over `runObservation` (internal); a send that fails or is dropped restores the record
+  (`restoreOverride`) and notifies the chat.
+- **Separate from plan review.** The plan reviewer (Check it, `request_review`) keeps its own role,
+  `autoCycles` and fix path; only `parseVerdict` and `fileFindings` are shared.
 
 ## Chat attachments
 
@@ -609,7 +764,19 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `Workspace.subagentMaxConcurrentOverride`, else a valid `AppConfig.subagentMaxConcurrent`, else the
   contracts default (`resolveSubagentMaxConcurrent`; an unknown workspace uses the global value — a limit
   has no fail-closed meaning), and `workspace.setSubagentMaxConcurrent` persists then resizes only that
-  workspace's service. Extension on/off is global only: `setDisabledExtensionsResolver` returns
+  workspace's service. The subagent ceiling composes field by field: `setSubagentCeilingResolver` answers
+  `resolveSubagentCeiling(config, workspace)` — each valid `Workspace.subagentCeilingOverride` field,
+  else the valid global `AppConfig` value, else the contracts default; an override may be higher than
+  global (user-settled) and an unknown workspace uses global — and `workspace.setSubagentCeiling`
+  persists the patch through `workspaces`; the owner reads the ceiling live, so nothing is refreshed. The
+  ceiling's `treeTurnsMax` is the global `subagentTreeTurnsMax`, never below the effective `treeTurns`. The
+  host-wide subagent cap is global only: `createServer` passes `subagentHostMaxConcurrent` to
+  `setSubagentHostMaxConcurrent` at start and after a `settings.update` that changes it. The subagent
+  presets read their data live: `setSubagentModelSettingsResolver` returns the three global model settings,
+  `setSubagentChecksResolver` maps a workspace to its project's `projectCheckCommands` (which seeds a trusted
+  project on first use; an unknown workspace has none), and `setPlanWriteObserver` is `artifacts`'
+  `creditArtifactWrite`, so a subagent's plan belongs to its root chat. `project.setCheckCommands` refuses
+  the Chats container (`repositoryProject`) and writes through `projects`. Extension on/off is global only: `setDisabledExtensionsResolver` returns
   `AppConfig.disabledExtensions` as a set (unknown names are inert), `setExtensionSettingsResolver` returns
   `AppConfig.extensionSettings` the same way (cleared on shutdown), and `extension.list` answers with the
   `extensions` catalog joined with that same setting — the switch itself writes through `settings.update`,
@@ -905,7 +1072,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   this is a catalog invalidation, never an output broadcast. Resource ownership and teardown stay in agent.
 - **Session-state composition:** before serving, the host supplies every workspace `{id,cwd}`, initializes
   lifecycle/receipt metadata, and installs the workspace→project resolver. `session.stateList` returns the
-  complete all-workspace snapshot.
+  complete all-workspace snapshot. A client below v155 never receives the `subagent-question` needs-input
+  arm (`sessionStateWire.stateForProtocol` turns it into `null`) in `session.stateList`, `session.list`
+  summaries or the `session.state` push, which builds one frame per protocol side, so an older client
+  never lights a dot it cannot answer.
   - **Coalescing.** Concurrent requests share scans through `trailingSingleFlight`
     (`sessionStateList.ts`): a request never joins a scan that began before it arrived. Such a scan
     could miss a state change the page applied just before asking, and then overwrite it with an older
@@ -973,8 +1143,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the pending record visible with Retry. While a delete runs (`CHAT_DELETING`) or after one that did not
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
-  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops — they attach a persisted
-  parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops,
+  `subagent.start`, `subagent.decidePlan` and `subagent.respond` — they attach a persisted parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,
@@ -982,7 +1152,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   ThinkRail's own `.thinkrail/context/.gitignore` scaffolding is not counted (an empty chat holds no
   files). Every repository door refuses a chat or the container at
   the handler (`REPOSITORY_ONLY_METHODS` — git, changes, reviews, pull requests, turns, diff stats and
-  base, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
+  base, an isolated subagent's apply and discard, the loop findings' `review.commentOverride`, and the plan's review doors `todo.review` / `startReview` / `reviewAll` / `requestFix`, which
   would reach a git-backed review snapshot — plus project close/rename/trust/skills,
   `workspace.create`/`listExisting`, `git.listBranches`/`prefetch`, `pr.list`/`pr.get`/`pr.sizes`/`pr.authors`); **the capability matrix of a chat
   is files, terminal and Plan, never git, review or specs**: `fs.readDir` lists a chat's folder without
