@@ -5,7 +5,7 @@
 		"moduleResolution": "Bundler",
 		"paths": {
 			"@thinkrail/extension-sdk/server": ["./packages/extension-sdk/src/server.ts"],
-			"@thinkrail/extension-sdk/web": ["./packages/extension-sdk/src/types/web.ts"]
+			"@thinkrail/extension-sdk/*": ["./packages/extension-sdk/src/types/*.ts"]
 		},
 		"strict": true,
 		"noUncheckedIndexedAccess": true,

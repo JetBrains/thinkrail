@@ -15,7 +15,7 @@ export const PREFIX_PATTERN = /^[a-z]+$/;
 export interface StylesOptions {
 	root: string;
 	sourceDir: string;
-	prefix: string;
+	prefix: string | null;
 	css: string | undefined;
 	outFile: string;
 	minify: boolean;
@@ -42,7 +42,8 @@ export function stylesheetInput({
 			cssString(fileURLToPath(new URL("thinkrail-theme.css", assetsDir))),
 		)
 		.replace(`"tailwindcss/utilities.css"`, cssString(require.resolve("tailwindcss/utilities.css")))
-		.replace("prefix(extprefix)", `prefix(${prefix})`)
+		.replace("prefix(extprefix)", prefix ? `prefix(${prefix})` : "")
+		.replace("layer(utilities)", prefix ? "layer(utilities)" : "layer(utilities.extensions)")
 		.replace(`@source "./web";`, `@source ${cssString(`./${source}`)};`);
 	return css ? `${input}@import ${cssString(css)};\n` : input;
 }

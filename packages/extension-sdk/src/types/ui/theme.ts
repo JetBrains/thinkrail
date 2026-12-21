@@ -1,1 +1,1 @@
-export { onThemeSwap } from "@thinkrail/ui/theme";
+export { cssColorToHex, onThemeSwap } from "@thinkrail/ui/theme";

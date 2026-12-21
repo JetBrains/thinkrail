@@ -31,6 +31,12 @@ export default defineConfig(({ mode }) => {
 		],
 		resolve: {
 			alias: [
+				{
+					find: /^@thinkrail\/extension-sdk\/(.+)$/,
+					replacement: fileURLToPath(
+						new URL("../../packages/extension-sdk/src/types/$1.ts", import.meta.url),
+					),
+				},
 				{ find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
 				...(profile ? [{ find: /^react-dom\/client$/, replacement: "react-dom/profiling" }] : []),
 			],

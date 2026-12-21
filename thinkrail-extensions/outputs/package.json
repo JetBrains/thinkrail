@@ -12,9 +12,6 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@thinkrail/extension-api": "workspace:*",
-		"@thinkrail/locales": "workspace:*",
-		"@thinkrail/resource-renderers": "workspace:*",
 		"react": "catalog:",
 		"typebox": "catalog:"
 	},
@@ -22,6 +19,7 @@
 		"@earendil-works/pi-coding-agent": "catalog:",
 		"@types/bun": "catalog:",
 		"@types/react": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*"
 	}
 }

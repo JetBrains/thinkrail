@@ -100,7 +100,7 @@ function assertPortable(dist: string): void {
 	if (leaks.length > 0) throw new Error(`the packed SDK must stand alone:\n${leaks.join("\n")}`);
 }
 
-const typeEntries = ["web", "resources", ...UI_MODULES.map((name) => `ui/${name}`)];
+const typeEntries = ["web", "resources", "i18n", ...UI_MODULES.map((name) => `ui/${name}`)];
 
 export async function buildDeclarations(dist: string): Promise<void> {
 	await declarations(

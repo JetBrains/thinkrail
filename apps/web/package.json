@@ -38,6 +38,7 @@
 		"@thinkrail/ext-outputs": "workspace:*",
 		"@thinkrail/ext-session-insights": "workspace:*",
 		"@thinkrail/ext-visualize": "workspace:*",
+		"@thinkrail/ext-web-access": "workspace:*",
 		"@thinkrail/extension-api": "workspace:*",
 		"@thinkrail/locales": "workspace:*",
 		"@thinkrail/resource-renderers": "workspace:*",
