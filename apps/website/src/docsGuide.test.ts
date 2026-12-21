@@ -546,10 +546,10 @@ describe("the guide's facts about the sample and the SDK", () => {
 			expect(declaredKeys("ServerExtension")).not.toContain(name);
 		}
 		expect(loader).toMatch(
-			/return `"\$\{key\}" is not part of extension API 1\.0: only a built-in extension declares it`;/,
+			/return `"\$\{key\}" is not part of extension API \$\{EXTENSION_API_VERSION\}: only a built-in extension declares it`;/,
 		);
 		expect(flat(reference.text)).toContain(
-			`"\\"${names[0]}\\" is not part of extension API 1.0: only a built-in extension declares it"`,
+			`"\\"${names[0]}\\" is not part of extension API ${apiVersion}: only a built-in extension declares it"`,
 		);
 		const notADescriptor = /const notADescriptor = "([^"]+)";/.exec(loader)?.[1];
 		expect(notADescriptor).toBe("its default export is not a defineServerExtension descriptor");
@@ -653,6 +653,7 @@ describe("the guide's facts about the sample and the SDK", () => {
 	});
 
 	test("asks for the SDK as a tilde range of the API version", () => {
+		expect(reference.text).toContain(`extension API **${apiVersion}**`);
 		expect(guide.text).toContain(`\`~${apiVersion}.0\``);
 		expect(guide.text).toContain("never with a caret");
 		for (const page of pages) {

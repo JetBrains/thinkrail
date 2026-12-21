@@ -162,7 +162,7 @@ module.exports = { name: "kinds", extensions: [() => "${version}"], probe: { hel
 		const root = tempDir();
 		const entry = writeEntry(root, `export default { name: "hooks", extensions: [], ${field} };\n`);
 		await expect(loadServerDescriptor(entry, join(root, "host"))).rejects.toThrow(
-			`"${key}" is not part of extension API 1.0`,
+			`"${key}" is not part of extension API 1.1`,
 		);
 	});
 

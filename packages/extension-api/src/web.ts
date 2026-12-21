@@ -37,6 +37,7 @@ export interface ToolInteraction<R = unknown> {
 }
 
 export interface ToolRenderProps {
+	t?: Translator;
 	toolCallId: string;
 	toolName: string;
 	args: Record<string, unknown>;

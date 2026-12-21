@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { EXTENSION_API_VERSION } from "../packages/extension-sdk/src/shared.ts";
 import { versionMismatch } from "../packages/extension-sdk/tools/version.ts";
 import {
 	BUN_ONLY,
@@ -295,9 +296,9 @@ function assertLoads(fixture: string, bundle: string, manifest: string, name: st
 			name?: string;
 			error?: string;
 		};
-	const loaded = load("1.0");
+	const loaded = load(EXTENSION_API_VERSION);
 	if (loaded.name !== name)
-		fail(`${bundle} did not load inside a 1.0 host: ${JSON.stringify(loaded)}`);
+		fail(`${bundle} did not load inside a ${EXTENSION_API_VERSION} host: ${JSON.stringify(loaded)}`);
 	if (!load("none").error?.includes("__thinkrailExtensionHost is missing"))
 		fail(`${bundle} does not explain a missing host`);
 	if (!load("2.0").error?.includes("this ThinkRail provides extension API 2.0"))
@@ -348,7 +349,7 @@ try {
 			type: "module",
 			keywords: ["thinkrail-extension"],
 			thinkrail: {
-				api: "1.0",
+				api: EXTENSION_API_VERSION,
 				server: "./server/index.ts",
 				web: "./dist/web.js",
 				styles: "./dist/web.css",

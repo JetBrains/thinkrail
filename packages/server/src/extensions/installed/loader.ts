@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAgentSession, discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
+import { EXTENSION_API_VERSION } from "@thinkrail/extension-api/installed";
 import type { ServerExtension } from "@thinkrail/extension-api/server";
 import { Type } from "typebox";
 
@@ -115,7 +116,7 @@ function shapeError(value: unknown): string | undefined {
 	}
 	for (const key of BUILT_IN_ONLY_FIELDS) {
 		if (value[key] !== undefined) {
-			return `"${key}" is not part of extension API 1.0: only a built-in extension declares it`;
+			return `"${key}" is not part of extension API ${EXTENSION_API_VERSION}: only a built-in extension declares it`;
 		}
 	}
 	if (

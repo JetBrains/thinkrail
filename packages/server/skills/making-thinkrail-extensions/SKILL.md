@@ -9,7 +9,7 @@ A ThinkRail extension is an npm-style package with a `thinkrail` manifest. Its *
 agent tools (pi `registerTool`), boolean settings, interactive tools and skills; its **web half** draws a
 card in chat for a tool call. Either half may be missing: a web-only extension can give cards to tools
 that come from elsewhere (a pi package, an MCP server). It cannot add panels, commands, menus,
-non-boolean settings or translations — say so instead of faking them.
+non-boolean settings or its own translation catalog — say so instead of faking them.
 
 The user asked you to write it **and install it**: do both, without asking for a confirmation click.
 
@@ -33,9 +33,10 @@ node <this skill's directory>/scripts/extensions.mjs where
 
 `where` prints the data dir (`$THINKRAIL_DATA_DIR`, which ThinkRail gives every agent shell; otherwise
 `~/.thinkrail`), the paths of `extensions.json` and `status.json`, `api` — the extension API this
-ThinkRail loads (for example `"1.0"`) — and `hostReported`, when the host last wrote its status. If both
-are `null`, ThinkRail is older than this skill or not running: use `"1.0"` and verify in Settings →
-Extensions.
+ThinkRail loads (for example `"1.1"`) — and `hostReported`, when the host last wrote its status. If both
+are `null`, ThinkRail is older than this skill or not running: target `"1.0"` for compatibility and
+verify in Settings → Extensions. A 1.1 host still loads 1.0 extensions, but using `props.t` in a card
+requires API 1.1.
 
 ### 2. Check that the SDK can be installed
 

@@ -119,7 +119,7 @@ and `bugs` with your own.
 		"LICENSE"
 	],
 	"thinkrail": {
-		"api": "1.0",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -141,7 +141,7 @@ and `bugs` with your own.
 	"devDependencies": {
 		"@earendil-works/pi-coding-agent": "1.10.0",
 		"@remixicon/react": "4.9.0",
-		"@thinkrail/extension-sdk": "~1.0.0",
+		"@thinkrail/extension-sdk": "~1.1.0",
 		"@types/bun": "1.4.4",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
@@ -156,8 +156,8 @@ and `bugs` with your own.
 The `thinkrail` manifest:
 
 - `api` is the extension API version the extension was built for, as `major.minor`. The SDK you build
-  with decides it: `@thinkrail/extension-sdk` 1.0 builds only `"api": "1.0"`, which is why the SDK
-  range is `~1.0.0` and never a caret range. See [Versions](#versions).
+  with decides it: `@thinkrail/extension-sdk` 1.1 builds only `"api": "1.1"`, which is why the SDK
+  range is `~1.1.0` and never a caret range. See [Versions](#versions).
 - `server` is the server half's entry, `web` the built web half (a `.js` or `.mjs` file) and `styles` its
   built stylesheet (a `.css` file). At least one of `server` and `web` is required; `styles` is allowed
   only with `web`. Each path is relative to the package root and must stay inside the package.
@@ -346,8 +346,7 @@ a name Settings leaves out of your tools, and an `mcp__` name your server half r
 The registration `options`
 (the [reference](/docs/extension-reference/#web-descriptor) lists all eight):
 
-- `summary` is the text of the call's collapsed row. It receives the render props and the app's own
-  translation function, which knows nothing of your text.
+- `summary(props, t)` returns the text of the call's collapsed row. `t` is the app's translator.
 - `prominence: "primary"` shows the call as its own card in the transcript; the default, `"routine"`,
   folds it into the turn's activity group with the other routine calls.
 - `defaultExpanded` shows the card open once the call completes. `chrome` and `interactive` are in the
@@ -413,6 +412,11 @@ returned, `details` included) and `status` (`"running"`, `"done"` or `"error"`),
 `details.ts` reads `result.details` defensively: a card also renders failed calls and calls in
 transcripts written by an older version of your tool.
 
+Since API 1.1, every renderer also receives `props.t`, the same translator as `summary`. Call it during
+render to follow the user's language and translation overrides. For example,
+`props.t?.("nextSteps.list.empty")` looks up the message the Next Steps card shows when its list is
+empty. Host keys can change, so supply your own text for labels specific to your card, as Palette does.
+
 If a renderer throws while rendering, ThinkRail shows its default row for that one call and the rest of
 the chat keeps working. Errors thrown in effects or event handlers are not caught that way; handle them
 in your code, as `useCopy` does for the clipboard.
@@ -431,7 +435,7 @@ makes it.
 - `@thinkrail/extension-sdk/ui/<module>` for `button` (`Button`, `IconButton`), `theme` and `utils`
   (`cn`)
 
-That is the whole of extension API 1.0, and only the names the
+That is the full list of shared modules in extension API 1.1, and only the names the
 [reference](/docs/extension-reference/#shared-modules) lists exist at runtime, even where React's
 own type declarations show more. Importing any other name fails the build, whether by name or by
 reading it from `import * as React` in your own code. Read from a default import, it builds and is
@@ -611,11 +615,12 @@ A card names which halves exist, not the tools: those are declared in code the s
 ## Versions
 
 `api` in the manifest is the extension API version you built against, and `@thinkrail/extension-sdk`
-releases follow it: SDK 1.0.x builds API `1.0`. Depend on the SDK as `~1.0.0`, never with a caret
-range: `^1.0.0` would let npm install a later 1.x, which builds a newer API minor that a ThinkRail
-supporting only `1.0` refuses to load. ThinkRail loads an extension when the major part equals
-its own and the minor part is not newer than its own. A ThinkRail that supports `1.2` loads extensions
-built for `1.0`, `1.1` and `1.2`; it does not load `1.3` or `2.0`.
+releases follow it: SDK 1.1.x builds API `1.1`. Depend on the SDK as `~1.1.0`, never with a caret
+range: `^1.1.0` would let npm install a later 1.x, which builds a newer API minor that a ThinkRail
+supporting only `1.1` refuses to load. ThinkRail loads an extension when the major part equals
+its own and the minor part is not newer than its own. A ThinkRail that supports `1.1` still loads
+`1.0` extensions without a rebuild. To use `props.t`, update the SDK and manifest to target `1.1`
+and rebuild. A host supporting only `1.0` cannot load that build.
 
 On a mismatch the extension stays installed and is not loaded: neither half runs, and its row in
 Settings → Extensions says which API it was built for and which one this ThinkRail supports. An
@@ -657,9 +662,9 @@ code you install; to share it, publish the folder as described above.
 
 ## Current limits
 
-- **Text is not translated.** Titles, descriptions, setting labels, summaries and card text are shown
-  as you wrote them, in every app language. Translations for extensions are tracked in
-  [issue #1423](https://github.com/JetBrains/thinkrail/issues/1423).
+- **No extension translation catalogs.** Titles, descriptions and setting labels are shown as written.
+  Cards and summaries can look up ThinkRail's own messages with `t`. Support for extension catalogs
+  is tracked in [issue #1423](https://github.com/JetBrains/thinkrail/issues/1423).
 - **Contributions are agent tools, skills, boolean settings, interactive tools, artifact tools and chat
   cards.** Panels,
   palette commands, keyboard shortcuts, overlays and settings other than on/off switches are not

@@ -121,7 +121,7 @@ describe("normalizeManifestPath", () => {
 
 describe("the extension API version rule", () => {
 	it("is one constant, kept out of the web contract extensions receive", () => {
-		expect(EXTENSION_API_VERSION).toBe("1.0");
+		expect(EXTENSION_API_VERSION).toBe("1.1");
 		expect(web).not.toHaveProperty("EXTENSION_API_VERSION");
 		expect(web).not.toHaveProperty("parseExtensionManifest");
 	});

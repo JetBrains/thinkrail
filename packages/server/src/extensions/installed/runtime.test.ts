@@ -837,7 +837,7 @@ describe("status file", () => {
 		const before = Date.now();
 		await runtime.reconcile();
 		const status = statusOf(dataDir);
-		expect(status.api).toBe("1.0");
+		expect(status.api).toBe("1.1");
 		expect(status.declarations).toBe(join(dataDir, "extensions.json"));
 		expect(Date.parse(status.updatedAt)).toBeGreaterThanOrEqual(before - 1_000);
 		expect(status.fileError).toBeUndefined();

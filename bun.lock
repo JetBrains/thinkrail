@@ -209,7 +209,7 @@
     },
     "packages/extension-sdk": {
       "name": "@thinkrail/extension-sdk",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "bin": {
         "thinkrail-extension": "./bin/thinkrail-extension.js",
       },

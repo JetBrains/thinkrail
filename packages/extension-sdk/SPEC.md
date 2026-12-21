@@ -12,7 +12,7 @@ tags: [extensions, sdk, publishing]
 ## Responsibility
 
 The one published package an outside author builds a ThinkRail extension with — the "SDK" of
-[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.0**: the server and
+[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.1**: the server and
 web contracts, type declarations for the modules the app shares with extension web halves, the
 `thinkrail-extension build` command, the manifest of shared export names and the theme file. It is the
 published face of the private `extension-api`, `ui` and `resource-renderers` packages, which stay
@@ -31,7 +31,7 @@ extension that value-imports it must still provide the SDK at runtime.
   `ArtifactTool`, `ToolResponse`. Runtime is `dist/server.js`; pi types come from the optional peer
   `@earendil-works/pi-coding-agent`. It is the installed subset of the built-ins' `extension-api/server`:
   the host-only hooks — `queries` with its `apiVersion`, `supersedesPackages`, `WorkspaceFiles.checkArtifacts`
-  and `ArtifactTool.published` — are not in API 1.0 (the host refuses an installed descriptor that
+  and `ArtifactTool.published` — are not in API 1.1 (the host refuses an installed descriptor that
   declares `queries` (with its `apiVersion`) or `supersedesPackages`, [[submodule-server-extensions-installed]]).
 - `./web`, `./resources`, `./ui/button`, `./ui/theme`, `./ui/utils` — **type declarations** of the
   shared set. At runtime these specifiers are the app's own modules on
@@ -83,7 +83,7 @@ extension that value-imports it must still provide the SDK at runtime.
   (the theme file) and `assets/extension.css` (the stylesheet template).
 - Versioning: the package's `major.minor` is the extension API it builds (`EXTENSION_API_VERSION` in
   `src/shared.ts`); patch releases change no promise, so an extension depends on `~<major.minor>.0`
-  (`~1.0.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
+  (`~1.1.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
   refuses. The first changeset is a major bump from `0.0.0` to `1.0.0`. Enforced twice from one
   rule, `tools/version.ts` (`versionMismatch`): `tools/shared.test.ts` fails when `package.json`'s
   `major.minor` differs from `EXTENSION_API_VERSION`, and `check:extension-packages` fails when the
@@ -180,7 +180,7 @@ and each name an entry's `.d.ts` declares or exports (`lostSince`; shared chunks
 be there, so a minor can add but never remove even when its own snapshot is written fresh. A change
 *inside* a kept type across minors is left to review of the new snapshot's diff.
 `bun run api:snapshot` writes a snapshot only when the file is absent; `--rewrite` replaces one, which is
-legitimate only while that API is unreleased (the SDK is still `0.0.0`, as for 1.0 today) or for a
+legitimate only while that API is unreleased (before its first publication) or for a
 reprint-only toolchain diff; `--print` shows the current surface. The snapshot is not shipped.
 
 ## Generated assets and how they stay in step
@@ -206,7 +206,8 @@ reprint-only toolchain diff; `--print` shows the current surface. The snapshot i
 - Declarations (`tools/build.ts`, also `prepack`, output `dist/`, never committed): tsgo emits from the
   in-repo sources (`tsconfig.dts.json`) and rolldown-plugin-dts bundles them, inlining third-party and
   private types and keeping React (and, for `./server`, pi) external. `@thinkrail/locales` is replaced by
-  a stub — `Translator` is a plain string function, since an installed extension's text is its own.
+  a stub — `Translator` is a plain string function for both `ToolRenderProps.t` and the summary argument;
+  see [[module-extension-api]] for compatibility. Extensions still own their own copy.
   Every type entry is a curated façade naming its members (§ Public surface): `./resources`
   (`src/types/resources.ts`) even forks its types, because bundling the real package dragged monaco and
   hast globals into authors' programs and v1 promises only the tab actions and markdown of
@@ -262,7 +263,7 @@ Gates:
   installs the tarballs and the catalog's React, types, pi and typebox there with npm, type-checks it
   with the catalog TypeScript and TypeScript 5.9, builds it under Node and under Bun (identical output),
   asserts each bundle — the sample's packed one too — has no React or UI-kit code, loads inside a fake
-  1.0 host and refuses a missing host and another major, that each stylesheet holds only its prefix's
+  compatible host and refuses a missing host and another major, that each stylesheet holds only its prefix's
   utilities, and that each server half imports to a descriptor under Bun. A separate production
   installation of the packed samples provides only the host's typebox peer: no SDK, rolldown or
   Tailwind package may enter its dependency graph, and the server descriptors and web bundles must

@@ -29,10 +29,17 @@ running, else `{ content, details }` — read your own `details`), `status` (`"r
 "error"`), `streaming`, `workspaceRoot?`, `onOpenFile?(path)`, `interaction?` (interactive tools).
 Always handle the running and error states. A card that throws falls back to the default row.
 
+In API 1.1, every renderer also gets `t` on `ToolRenderProps`. It is the same translator passed to
+`summary(props, t)`. The prop is optional in the type for compatibility. Call `props.t?.(key)` during
+render so language changes and user overrides update the card. Only use it for existing ThinkRail
+messages: host keys can change, and extensions cannot register their own translation catalogs.
+Supply your own text for extension-specific labels. In API 1.0, only `summary` receives the
+translator, as its second argument.
+
 ## What a web half may import
 
 Shared with the app at runtime — never bundled, never installed separately. These are the only names
-a web half can use from them (extension API 1.0); anything else is `undefined` at runtime:
+a web half can use from them (extension API 1.1); anything else is `undefined` at runtime:
 
 - `react`, `react/jsx-runtime`, `react-dom` — the stable React 19 API (hooks, `memo`, `forwardRef`,
   `lazy`, `Suspense`, `createContext`, …; `createPortal`, `flushSync` from `react-dom`). No
@@ -76,8 +83,6 @@ Anything else (an icon set such as `@remixicon/react`, a chart library) is bundl
 - No CSS imported from JavaScript.
 - No `@thinkrail/ui`, `@thinkrail/extension-api` or other private ThinkRail packages; no
   `@thinkrail/extension-sdk/server` in the web half.
-- Text is the extension's own, in plain strings. The `t` passed to `summary` is the app's translator
-  for the app's own keys — do not use it.
 
 ## Build errors
 

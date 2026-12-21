@@ -69,6 +69,10 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   the renderer's frame past its text column to the content's width, up to the pane, while the user fits
   chat to the pane. It is opt-in because only the extension knows its content reads better wide; the
   geometry is the chat's ([[submodule-web-chat]]).
+- From API 1.1 the host supplies `ToolRenderProps.t` at every renderer entry point and to summaries:
+  the same current translator a summary receives as its second argument. It follows language and override
+  changes. The property is optional so 1.0 callers can still construct props. This exposes neither an
+  extension catalog nor a stability promise for individual host keys.
 - `ToolRenderProps.interaction` is optional. The host fills it for every renderer registered
   `interactive`. It carries:
   - `state`: a `response` (`unknown` — the response delivered outside the tool result after a host
@@ -217,7 +221,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `skillPackages` specifiers and optional `supersedesPackages` (npm names of vanilla pi packages whose
   extensions the host leaves out of its sessions while this extension is on — a user's vanilla install of
   the same capability), plus optional `apiVersion` and `queries`. `queries` (with its `apiVersion`) and
-  `supersedesPackages` are built-in only: they are not in extension API 1.0, and the installed loader
+  `supersedesPackages` are built-in only: they are not in extension API 1.1, and the installed loader
   refuses a server half that declares `queries` (with its `apiVersion`) or `supersedesPackages`. Its identity
   helper preserves factories, order and optional-field absence; loading and skill resolution remain host
   responsibilities.
@@ -275,7 +279,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `./web` stays the built-ins' contract: an installed web half receives only the allow-listed part of
   it, as `@thinkrail/extension-sdk/web` (below). It has no dependencies, is browser-safe, and only `apps/web/src/extensions` and
   `packages/server/src/extensions/installed` may import it (boundary-checked). It holds the canonical:
-  - `EXTENSION_API_VERSION` (`"1.0"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
+  - `EXTENSION_API_VERSION` (`"1.1"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
     `SHARED_SPECIFIERS` / `SharedSpecifier` (extension API v1's shared modules, in order). The published
     SDK keeps a runtime copy of the three, which its `tools/shared.test.ts` compares with these.
   - `SHARED_MODULE_EXPORTS` / `SharedExportName<S>` (`src/sharedModules.ts`) — **the allow-list that is

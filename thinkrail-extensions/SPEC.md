@@ -228,7 +228,7 @@ settings, interactive tools, artifact tools, tool cards with their registration 
 suggestions). The web shell's contributions — a `globalOverlay`, `commands`, `shortcuts`, `panels` and a
 web-only Settings row — stay built-in only: an installed web half contributes its tool renderers and nothing
 else ([[submodule-web-extensions]]). So do the server's host-only hooks, `queries` (with its `apiVersion`) and
-`supersedesPackages`: they are not in API 1.0, and an installed server half that declares one does not
+`supersedesPackages`: they are not in API 1.1, and an installed server half that declares one does not
 load — its row says which field ([[submodule-server-extensions-installed]]). The **ThinkRail extension is the unit**; a pi package is an optional dependency its
 server half composes, because a UI-only extension has none and the agent backend may change.
 
@@ -256,8 +256,8 @@ server half composes, because a UI-only extension has none and the agent backend
   and is not loaded; its row says why. Nothing of it runs, in either direction (too new or too old).
 - **Contributions are stated in code**, by the same descriptors built-ins export. Rejected: declaring
   them in the manifest (a second contract beside the built-ins').
-- **Text is the author's own, untranslated** (translations: issue #1423). A declared setting therefore
-  carries its own `title` and `description`.
+- **Extension-owned text** has no catalog yet (#1423). A declared setting carries its own `title` and
+  `description`. Card bodies and summaries can translate existing host keys ([[module-extension-api]]).
 - **The agent may install what it writes**, by editing the declarations file, as it edits `mcp.json`,
   with no confirmation click: the user asked for it.
 
@@ -268,7 +268,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
 {
   "keywords": ["thinkrail-extension"],
   "thinkrail": {
-    "api": "1.0",
+    "api": "1.1",
     "server": "./server/index.ts",
     "web": "./dist/web.js",
     "styles": "./dist/web.css",

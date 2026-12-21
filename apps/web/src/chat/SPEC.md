@@ -604,7 +604,8 @@ helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown`
 remain app-local. A registration is:
 
 - a **renderer** (the specialized card body; `ToolRenderProps` carries `toolCallId`/`args`/`result`/
-  `status`/`workspaceRoot`/`streaming` plus an optional shell-injected `onOpenFile` callback — enough to
+  `status`/`workspaceRoot`/`streaming`, the current summary translator `t` (including previews, dock and
+  plan cards) and an optional shell-injected `onOpenFile` callback — enough to
   stay props-driven; the common invocation seam decorates its completed canonical image results
   consistently), plus optionally
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,

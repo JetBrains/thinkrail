@@ -1,5 +1,5 @@
 {
-	"api": "1.0",
+	"api": "1.1",
 	"modules": {
 		"react": [
 			"Activity",

@@ -686,6 +686,7 @@ function PlanInteractionCard({
 }) {
 	const interaction = useToolInteraction(pending.toolCallId, pending.toolName);
 	const Renderer = useToolRenderer(pending.toolName);
+	const t = useT();
 	const scope = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
 	const props = {
 		toolCallId: pending.toolCallId,
@@ -706,7 +707,7 @@ function PlanInteractionCard({
 				streaming={pending.streaming}
 				fallback={<DefaultToolRenderer {...props} />}
 			>
-				<Renderer {...props} />
+				<Renderer {...props} t={t} />
 			</ToolRendererBoundary>
 		</ResourceScopeProvider>
 	);

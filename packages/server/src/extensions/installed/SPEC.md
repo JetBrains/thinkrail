@@ -133,7 +133,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   fails — the loader proves on every load that the extension resolution yields the host's single pi. The
   descriptor's shape is then validated field by field. **Host-only hooks are refused:** a descriptor that
   declares `queries`, `apiVersion` or `supersedesPackages` is a `failed` row saying the field is not part of
-  extension API 1.0. A query table receives `ExtensionHostServices` and answers `extension.query` with no
+  extension API 1.1. A query table receives `ExtensionHostServices` and answers `extension.query` with no
   timeout, and superseding a package would silently drop a user's pi package from every session — both
   stay with the built-ins until an API version takes them on.
 - **Kind detection at install** ([[submodule-server-agent-packages]] § Kind detection runs it): pi installs
@@ -151,7 +151,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   and after each npm/git install inside one — the runtime atomically rewrites `status.json`:
 
   ```json
-  { "api": "1.0", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
+  { "api": "1.1", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
     "fileError": "<why extensions.json was refused — only then>",
     "extensions": [{ "source": "<as declared>", "name": "…", "version": "…",
                      "state": "loaded | failed | incompatible | installing", "error": "…", "tools": ["…"],
