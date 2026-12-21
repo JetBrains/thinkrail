@@ -39,8 +39,7 @@ settings** exist for booleans: a descriptor declares `settings`, Settings → Ex
 in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
-exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
-built-in only (§ Installed extensions). Other setting types, a per-workspace on/off override and store
+exist too, with session insights ([[module-ext-session-insights]]) as their first consumer. Other setting types, a per-workspace on/off override and store
 contributions are explicit deferrals, not gaps. The on/off switch covers everything an
 extension contributes — its factories, its tools in live sessions, the skills of its `skillPackages`,
 its queries (refused while off) and its panels (a placeholder while off) — the way removing a package in
@@ -224,14 +223,7 @@ follow the `.js`, `tsc` stops at the declaration.
 
 ## Installed extensions
 
-The contract for an extension authored outside this repository. It adds no capability: an installed
-extension contributes what a built-in one can through the tool path (agent tools, skills, boolean
-settings, interactive tools, artifact tools, tool cards with their registration options such as composer
-suggestions). The web shell's contributions — a `globalOverlay`, `commands`, `shortcuts`, `panels` and a
-web-only Settings row — stay built-in only: an installed web half contributes its tool renderers and nothing
-else ([[submodule-web-extensions]]). So do the server's host-only hooks, `queries` (with its `apiVersion`) and
-`supersedesPackages`: they are not in API 1.1, and an installed server half that declares one does not
-load — its row says which field ([[submodule-server-extensions-installed]]). The **ThinkRail extension is the unit**; a pi package is an optional dependency its
+The contract for an extension authored outside this repository. Distribution determines discovery and precedence, not capabilities. API 1.2 admits the shell contributions, artifact publication and checks, queries and supersession. Older manifests retain tool-only web registration and rejection of query and supersession hooks. Installing is consent, not a sandbox: history access must be declared separately from extension storage and workspace artifact services. Supersession applies only to a directly depended-on vanilla pi package, never to shipped features. Removal or replacement ends a descriptor's lifetime just as disabling does for live contributions; a disabled card still renders history. The **ThinkRail extension is the unit**; a pi package is an optional dependency its
 server half composes, because a UI-only extension has none and the agent backend may change.
 
 **Where it is built**
