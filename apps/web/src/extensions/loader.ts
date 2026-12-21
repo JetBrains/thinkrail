@@ -9,9 +9,13 @@ import {
 	reserveInstalledOwner,
 	setInstalledToolRenderers,
 } from "../chat/toolRegistry";
+import { nullProto } from "../lib";
 import { clientErrorReport, getTransport, reportClientError } from "../transport";
+import { supportsShellContributions } from "./compatibility";
+import { isComponentType, shellContributions } from "./contributions";
 
 export interface InstalledWebExtension {
+	api?: string | undefined;
 	name: string;
 	url: string;
 	styles?: string | undefined;
@@ -62,7 +66,17 @@ export const browserLoaderEnvironment: LoaderEnvironment = {
 		reportClientError(clientErrorReport("rejection", error, `extension-load:${reason}`)),
 };
 
+export type RegisteredExtension = WebExtension & { readonly generation?: number };
+
+interface Slot {
+	extension: RegisteredExtension;
+	serverTools: readonly string[] | undefined;
+}
+
 interface LoaderState {
+	reserved: Set<string>;
+	slots: Map<string, Slot | undefined>;
+	installed: readonly RegisteredExtension[];
 	environment: LoaderEnvironment;
 	stylesheets: Map<string, Stylesheet>;
 	generations: Map<string, number>;
@@ -74,6 +88,9 @@ interface LoaderState {
 
 const state: LoaderState = import.meta.hot?.data.webExtensionLoader ?? {
 	environment: browserLoaderEnvironment,
+	reserved: new Set(),
+	slots: new Map(),
+	installed: [],
 	stylesheets: new Map(),
 	generations: new Map(),
 	inflight: new Map(),
@@ -82,6 +99,25 @@ const state: LoaderState = import.meta.hot?.data.webExtensionLoader ?? {
 	synced: new Map(),
 };
 if (import.meta.hot) import.meta.hot.data.webExtensionLoader = state;
+
+export function reserveBundledNames(names: readonly string[]): void {
+	state.reserved = new Set(names);
+}
+
+export function installedWebExtensions(): readonly RegisteredExtension[] {
+	return state.installed;
+}
+
+function publishInstalled(): void {
+	const next = [...state.slots.values()].flatMap((slot) => (slot ? [slot.extension] : []));
+	if (
+		next.length === state.installed.length &&
+		next.every((item, i) => item === state.installed[i])
+	)
+		return;
+	state.installed = next;
+	for (const listener of state.listeners) listener();
+}
 
 export function setLoaderEnvironment(environment: LoaderEnvironment): void {
 	state.environment = environment;
@@ -123,22 +159,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
 }
 
-const REACT_COMPONENT_OBJECTS = new Set([
-	Symbol.for("react.memo"),
-	Symbol.for("react.forward_ref"),
-	Symbol.for("react.lazy"),
-]);
-
-function isComponentType(value: unknown): boolean {
-	if (typeof value === "function") return true;
-	const kind = isObject(value) ? value.$$typeof : undefined;
-	return typeof kind === "symbol" && REACT_COMPONENT_OBJECTS.has(kind);
-}
-
-type InstalledWebHalf = WebExtension & {
-	toolRenderers: NonNullable<WebExtension["toolRenderers"]>;
-};
-
 const isFunction = (value: unknown) => typeof value === "function";
 const isBoolean = (value: unknown) => typeof value === "boolean";
 const oneOf =
@@ -170,24 +190,34 @@ function registrationOptionsOf(value: unknown): ToolRegistrationOptions | null {
 	return options;
 }
 
-function webExtensionOf(module: unknown): InstalledWebHalf | null {
+function webExtensionOf(module: unknown, descriptor: InstalledWebExtension): WebExtension | null {
 	const candidate = isObject(module) ? module.default : undefined;
 	if (!isObject(candidate) || typeof candidate.name !== "string") return null;
-	if (!isObject(candidate.toolRenderers)) return null;
-	const toolRenderers: InstalledWebHalf["toolRenderers"] = {};
+	const { name, api } = descriptor;
+	const shell = supportsShellContributions(api);
+	if (shell && candidate.name !== name) return null;
+	const extension: WebExtension | null = shell ? shellContributions(name, candidate) : { name };
+	if (!extension) return null;
+	if (shell && candidate.toolRenderers === undefined) return extension;
+	if (!isObject(candidate.toolRenderers) || (shell && Array.isArray(candidate.toolRenderers)))
+		return null;
+	const toolRenderers = nullProto<NonNullable<WebExtension["toolRenderers"]>>();
 	for (const [tool, entry] of Object.entries(candidate.toolRenderers)) {
 		if (!isObject(entry) || !isComponentType(entry.renderer)) return null;
 		const options = registrationOptionsOf(entry.options);
 		if (!options) return null;
-		toolRenderers[tool] = { renderer: entry.renderer as ToolRenderer, options };
+		if (!descriptor.shadowed?.includes(tool))
+			toolRenderers[tool] = { renderer: entry.renderer as ToolRenderer, options };
 	}
-	return { name: candidate.name, toolRenderers };
+	return { ...extension, toolRenderers };
 }
 
 async function fetchExtension(
 	descriptor: InstalledWebExtension,
 	environment: LoaderEnvironment,
-): Promise<{ extension: InstalledWebHalf; stylesheet: Stylesheet | undefined }> {
+): Promise<{ extension: WebExtension; stylesheet: Stylesheet | undefined }> {
+	if (state.reserved.has(descriptor.name))
+		throw new LoadError("export", new Error("extension name is reserved"));
 	const base = environment.baseUrl();
 	const stylesheet = descriptor.styles
 		? environment.linkStylesheet(new URL(descriptor.styles, base).href)
@@ -200,7 +230,12 @@ async function fetchExtension(
 	);
 	try {
 		const [module] = await Promise.all([imported, styled]);
-		const extension = webExtensionOf(module);
+		let extension: WebExtension | null;
+		try {
+			extension = webExtensionOf(module, descriptor);
+		} catch (error) {
+			throw new LoadError("export", error);
+		}
 		if (!extension)
 			throw new LoadError("export", new Error("default export is not a WebExtension"));
 		return { extension, stylesheet };
@@ -231,11 +266,11 @@ async function runLoad(
 		state.stylesheets.get(name)?.remove();
 		if (stylesheet) state.stylesheets.set(name, stylesheet);
 		else state.stylesheets.delete(name);
-		const toolRenderers = Object.fromEntries(
-			Object.entries(extension.toolRenderers).filter(
-				([tool]) => !descriptor.shadowed?.includes(tool),
-			),
-		);
+		const toolRenderers = extension.toolRenderers ?? {};
+		state.slots.set(name, {
+			extension: { ...extension, generation },
+			serverTools: descriptor.serverTools,
+		});
 		setInstalledToolRenderers(name, toolRenderers, descriptor.serverTools);
 		result = { name, status: "loaded", tools: Object.keys(toolRenderers) };
 	} catch (error) {
@@ -244,9 +279,11 @@ async function runLoad(
 		environment.report(failure.cause, failure.reason);
 		state.stylesheets.get(name)?.remove();
 		state.stylesheets.delete(name);
+		state.slots.set(name, undefined);
 		setInstalledToolRenderers(name, {});
 		result = { name, status: "failed", reason: failure.reason, message: failure.message };
 	}
+	publishInstalled();
 	setResult(name, result);
 	return result;
 }
@@ -255,6 +292,7 @@ function loadOne(descriptor: InstalledWebExtension): Promise<WebExtensionLoadRes
 	const { name } = descriptor;
 	const generation = (state.generations.get(name) ?? 0) + 1;
 	state.generations.set(name, generation);
+	if (!state.slots.has(name)) state.slots.set(name, undefined);
 	reserveInstalledOwner(name);
 	setResult(name, { name, status: "loading" });
 	const load = runLoad(descriptor, generation);
@@ -277,7 +315,10 @@ export function unloadWebExtension(name: string): boolean {
 	state.inflight.delete(name);
 	state.stylesheets.get(name)?.remove();
 	state.stylesheets.delete(name);
+	state.slots.delete(name);
+	state.synced.delete(name);
 	const removed = removeInstalledToolRenderers(name);
+	publishInstalled();
 	setResult(name, undefined);
 	return known || removed;
 }
@@ -285,6 +326,7 @@ export function unloadWebExtension(name: string): boolean {
 function descriptorKey(descriptor: InstalledWebExtension): string {
 	return JSON.stringify([
 		descriptor.url,
+		descriptor.api,
 		descriptor.styles ?? "",
 		descriptor.shadowed ?? [],
 		descriptor.serverTools ?? [],
@@ -299,8 +341,24 @@ export function syncWebExtensions(
 	);
 	for (const name of [...state.synced.keys()]) {
 		if (wanted.has(name)) continue;
-		state.synced.delete(name);
 		unloadWebExtension(name);
+	}
+	// Both registries reserve precedence before imports settle. Move only the suffix
+	// that is no longer in host order, without reloading its bundles or styles.
+	const ordered = [...wanted.keys()];
+	const held = [...state.slots.keys()].filter((name) => wanted.has(name));
+	const mismatch = held.findIndex((name, i) => name !== ordered[i]);
+	if (mismatch !== -1) {
+		for (const name of ordered.slice(mismatch)) {
+			const slot = state.slots.get(name);
+			state.slots.delete(name);
+			state.slots.set(name, slot);
+			removeInstalledToolRenderers(name);
+			if (slot)
+				setInstalledToolRenderers(name, slot.extension.toolRenderers ?? {}, slot.serverTools);
+			else reserveInstalledOwner(name);
+		}
+		publishInstalled();
 	}
 	const changed = descriptors.filter(
 		(descriptor) => state.synced.get(descriptor.name) !== descriptorKey(descriptor),

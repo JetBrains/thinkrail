@@ -6,6 +6,7 @@ import type {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
+import { supportsShellContributions, type useWebExtensions } from "@/extensions";
 import { SETTING } from "./settingsCatalog";
 import { installedExtensionSettingId } from "./settingsSearch";
 
@@ -58,9 +59,11 @@ export type ExtensionItem =
 	| (ItemBase & { readonly badge: "package"; readonly summary: PiPackageSummary });
 
 export interface WebHalfInfo {
+	readonly description?: MessageKey | undefined;
 	readonly title?: MessageKey | undefined;
 	/** It registers tool renderers: its results show as chat cards. */
 	readonly cards: boolean;
+	readonly webOnly?: boolean;
 }
 
 export interface WebOnlyInfo {
@@ -73,7 +76,7 @@ export interface ExtensionsModelInput {
 	readonly builtins: readonly ExtensionCatalogEntry[];
 	/** Web halves with no server entry the host catalog lacks (Hint mode). */
 	readonly webOnly: readonly WebOnlyInfo[];
-	/** The bundled web halves by extension name. */
+	/** The registered web halves by extension name. */
 	readonly web: ReadonlyMap<string, WebHalfInfo>;
 	readonly installed: readonly ExtensionCatalogEntry[];
 	readonly packages: readonly PiPackageSummary[];
@@ -112,7 +115,52 @@ const BUILTIN_SETTING_COPY: Readonly<Record<string, Readonly<Record<string, Buil
 
 /** The locale copy of a built-in's declared setting; a setting without copy is not shown. */
 export function builtinSettingCopy(name: string, key: string): BuiltinSettingCopy | undefined {
-	return BUILTIN_SETTING_COPY[name]?.[key];
+	if (!Object.hasOwn(BUILTIN_SETTING_COPY, name)) return undefined;
+	const copy = BUILTIN_SETTING_COPY[name];
+	return copy && Object.hasOwn(copy, key) ? copy[key] : undefined;
+}
+
+export function webHalfInfo(
+	extensions: ReturnType<typeof useWebExtensions>,
+): ReadonlyMap<string, WebHalfInfo> {
+	return new Map(
+		extensions.map(({ name, title, description, toolRenderers, panels }) => [
+			name,
+			{
+				title,
+				description,
+				cards: Object.keys(toolRenderers ?? {}).length > 0,
+				webOnly: title !== undefined && !toolRenderers && !panels,
+			},
+		]),
+	);
+}
+
+export function localizedInstalledEntry(
+	t: Translator,
+	entry: ExtensionCatalogEntry,
+	web: WebHalfInfo | undefined,
+): ExtensionCatalogEntry {
+	if (!supportsShellContributions(entry.web?.api)) return entry;
+	const description =
+		web?.description ??
+		(entry.description && Object.hasOwn(BUILTIN_DESCRIPTIONS, entry.name)
+			? BUILTIN_DESCRIPTIONS[entry.name]
+			: undefined);
+	return {
+		...entry,
+		...(web?.title ? { title: t(web.title) } : {}),
+		...(description ? { description: t(description) } : {}),
+	};
+}
+
+export function settingCopy(item: ExtensionItem, key: string): BuiltinSettingCopy | undefined {
+	if (
+		item.badge === "package" ||
+		(item.badge === "community" && !supportsShellContributions(item.entry.web?.api))
+	)
+		return undefined;
+	return builtinSettingCopy(item.name, key);
 }
 
 export function installedExtensionKey(
@@ -232,7 +280,17 @@ function communityAttention(
 	return null;
 }
 
-function communityItem(entry: ExtensionCatalogEntry, input: ExtensionsModelInput): ExtensionItem {
+function communityItem(
+	t: Translator,
+	source: ExtensionCatalogEntry,
+	input: ExtensionsModelInput,
+): ExtensionItem {
+	const web = input.web.get(source.name);
+	const entry = localizedInstalledEntry(t, source, web);
+	const cards = supportsShellContributions(entry.web?.api)
+		? web?.cards === true
+		: entry.web !== undefined;
+	const adds = entryAdds(entry.tools, cards);
 	const runs = (entry.state ?? "loaded") === "loaded";
 	return {
 		badge: "community",
@@ -241,7 +299,11 @@ function communityItem(entry: ExtensionCatalogEntry, input: ExtensionsModelInput
 		name: entry.name,
 		title: entry.title,
 		description: entry.description ?? "",
-		adds: runs ? entryAdds(entry.tools, entry.web !== undefined) : [],
+		adds: runs
+			? adds.length === 0 && web?.webOnly && !entry.hasParentExtensions
+				? [{ kind: "forYou" }]
+				: adds
+			: [],
 		attention: communityAttention(entry, input),
 		enabled: !input.disabledExtensions.includes(entry.name),
 		switchable: runs,
@@ -293,7 +355,7 @@ export function extensionItems(t: Translator, input: ExtensionsModelInput): Exte
 		...input.webOnly
 			.filter((info) => !builtinNames.has(info.name))
 			.map((info) => webOnlyItem(t, info, input)),
-		...input.installed.map((entry) => communityItem(entry, input)),
+		...input.installed.map((entry) => communityItem(t, entry, input)),
 		...packages.map((summary) => packageItem(summary, input)),
 	];
 }
@@ -342,8 +404,9 @@ export function itemSettings(item: ExtensionItem): readonly ExtensionSettingDesc
 /** The search-jump ids that land inside an item's details view. */
 export function detailSettingIds(item: ExtensionItem): string[] {
 	const settings = itemSettings(item).flatMap((setting) => {
-		if (item.badge !== "builtin") return [installedExtensionSettingId(item.name, setting.key)];
-		const settingId = builtinSettingCopy(item.name, setting.key)?.settingId;
+		const settingId = settingCopy(item, setting.key)?.settingId;
+		if (item.badge !== "builtin" && !settingId)
+			return [installedExtensionSettingId(item.name, setting.key)];
 		return settingId ? [settingId] : [];
 	});
 	return item.badge === "community"

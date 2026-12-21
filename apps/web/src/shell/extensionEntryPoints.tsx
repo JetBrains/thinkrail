@@ -2,6 +2,7 @@ import { type Translator, t as translate, useT } from "@thinkrail/locales/react"
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { badgedName, CountBadge } from "../components/CountBadge";
+import { reportBoundaryError } from "../components/ErrorBoundary";
 import type { RegisteredPanel } from "../extensions";
 import { type ActionBadge, type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
 import {
@@ -38,8 +39,21 @@ export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatAc
 		workspaceId: target.workspaceId,
 		sessionId: target.sessionId,
 	};
-	const params = action.params(chatTarget);
-	const intent = action.intent?.(chatTarget);
+	let params: Readonly<Record<string, string>>;
+	let intent: unknown;
+	try {
+		const result = action.params(chatTarget);
+		if (!result || typeof result !== "object" || Array.isArray(result)) return;
+		params = { ...result };
+		if (!Object.values(params).every((value) => typeof value === "string")) return;
+		intent = action.intent?.(chatTarget);
+	} catch (error) {
+		reportBoundaryError(
+			error instanceof Error ? error : new Error("Extension chat action failed"),
+			"extension-chat-action",
+		);
+		return;
+	}
 	const host = state.activeWorkspaceId ?? chat.id;
 	if (!state.activeWorkspaceId) state.activateWorkspace(chat);
 	if (intent !== undefined) {

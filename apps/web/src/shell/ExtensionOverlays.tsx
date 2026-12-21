@@ -1,12 +1,17 @@
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
 import { browserPlatform } from "@thinkrail/ui/keyboard";
 import { type ComponentType, useEffect, useState } from "react";
-import { enabledWebExtensions } from "../extensions";
+import {
+	ExtensionContributionBoundary,
+	enabledWebExtensions,
+	useWebExtensions,
+} from "../extensions";
 import { isTextEntryTarget } from "../lib";
 import { useAppStore } from "../store";
 import {
 	claimKeyboard,
 	matchExtensionCommand,
+	releaseExtensionCommands,
 	subscribeExtensionCommands,
 } from "./extensionCommands";
 import { activeLayer } from "./shortcutLayers";
@@ -20,7 +25,7 @@ function ExtensionOverlay({
 	Overlay: ComponentType<GlobalOverlayProps>;
 	platform: string;
 }) {
-	useEffect(() => () => claimKeyboard(name, false), [name]);
+	useEffect(() => () => releaseExtensionCommands(name), [name]);
 	return (
 		<Overlay
 			isTextEntry={isTextEntryTarget}
@@ -36,9 +41,15 @@ function ExtensionOverlay({
 export function ExtensionOverlays() {
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const [platform] = useState(browserPlatform);
-	return enabledWebExtensions(disabled).map(({ name, globalOverlay }) =>
-		globalOverlay ? (
-			<ExtensionOverlay key={name} name={name} Overlay={globalOverlay} platform={platform} />
-		) : null,
+	return enabledWebExtensions(disabled, useWebExtensions()).map(
+		({ name, globalOverlay, generation }) =>
+			globalOverlay ? (
+				<ExtensionContributionBoundary
+					key={`${name}:${generation ?? 0}`}
+					reportId="extension-overlay"
+				>
+					<ExtensionOverlay name={name} Overlay={globalOverlay} platform={platform} />
+				</ExtensionContributionBoundary>
+			) : null,
 	);
 }

@@ -226,6 +226,7 @@ export function selectInstalledExtensions(catalog: ExtensionCatalogRead): Extens
 }
 
 export interface InstalledWebHalf {
+	api?: string;
 	name: string;
 	url: string;
 	styles?: string;
@@ -245,6 +246,7 @@ export function selectInstalledWebHalves(
 					{
 						name: entry.name,
 						url: entry.web.url,
+						...(entry.web.api ? { api: entry.web.api } : {}),
 						...(entry.web.styles ? { styles: entry.web.styles } : {}),
 						...(entry.web.shadowed?.length ? { shadowed: entry.web.shadowed } : {}),
 						...(entry.tools.length ? { serverTools: entry.tools } : {}),

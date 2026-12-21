@@ -1802,13 +1802,12 @@ a project picker, the prompt hero, and the reused
   (`selectInstalledExtensions`) and `packages.list`'s pi packages into one list of `ExtensionItem`s, in that
   order (host order; packages user scope first, then by name). Each item carries its **kind badge** —
   **Built in** (host built-in or web-only), **Community** (an installed ThinkRail extension), **pi package**
-  — its title (a built-in's web half's translated `title`, `webExtensionTitle`, else the host's) and
-  description (a static `MessageKey` map for the bundled built-ins, else the host's copy), what it **adds**,
+  — its title (the registered web half's translated `title` when available, else the host's) and
+  description (the web half’s key or the same known `MessageKey` map for bundled and API 1.2 names, else the host’s copy), what it **adds**,
   its **attention** state, its switch state and the actions its kind allows. No contract or server change:
   every datum was already on the wire.
-  - **Adds** is derived only from what the host reports: its tools, `/command`s, a package's enabled skills
-    and prompts, **chat cards** (an installed extension with a `web` half, or a built-in whose web half
-    registers tool renderers — read from the web registry, no contract field) and **For you, not the agent**
+  - **Adds** is derived from the host catalog and live web registry: its tools, `/command`s, a package's enabled skills
+    and prompts, **chat cards** (a registration with tool renderers, or any legacy tool-only installed `web` half) and **For you, not the agent**
     for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
     details view's. A package's tools and commands are what a chat's loader last recorded (the host never
     runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
@@ -1886,8 +1885,10 @@ a project picker, the prompt hero, and the reused
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
   while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
   map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
-  extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
-  while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
+  extension's with its descriptor's own `title` / `description` (literal text) and only
+  while it loads. Installed API 1.2 counterparts reuse known setting translations and catalog jump ids
+  (Rich previews), without a duplicate search hit. The list, details and search follow late web titles
+  and current language. Other details include a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi
   settings"; the package switch is the only control — in-package toggles are deferred until pi exposes an
   API, see [[submodule-server-agent-packages]]; themes are never shown); **About** — made by (ThinkRail for a

@@ -35,13 +35,13 @@ import {
 } from "./ExtensionListRow";
 import {
 	addLabel,
-	builtinSettingCopy,
 	type ExtensionAdd,
 	type ExtensionAttention,
 	type ExtensionFix,
 	type ExtensionItem,
 	extensionSourceKind,
 	itemSettings,
+	settingCopy,
 } from "./extensionsModel";
 import { KIND_LABEL, resourceChips } from "./PiPackagesSettings";
 import { installedExtensionSettingId } from "./settingsSearch";
@@ -452,8 +452,7 @@ export function ExtensionDetails({
 					title={t("settings.extensions.details.settings")}
 				>
 					{declared.map((setting) => {
-						const copy =
-							item.badge === "builtin" ? builtinSettingCopy(item.name, setting.key) : undefined;
+						const copy = settingCopy(item, setting.key);
 						const label = copy ? t(copy.title) : (setting.title ?? setting.key);
 						const description = copy ? t(copy.description) : setting.description;
 						const value = values[setting.key] ?? setting.default;

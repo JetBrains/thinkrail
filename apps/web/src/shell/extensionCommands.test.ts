@@ -107,6 +107,20 @@ describe("command delivery and the keyboard claim", () => {
 		expect(otherSeen).toEqual([]);
 	});
 
+	test("a throwing listener releases the claim and does not prevent delivery to a sibling", () => {
+		const seen: string[] = [];
+		const stopBroken = subscribeExtensionCommands("other", () => {
+			throw new Error("failed");
+		});
+		const stop = subscribeExtensionCommands("other", (id) => seen.push(id));
+		claimKeyboard("other", true);
+		deliverExtensionCommand("other", "other.open");
+		stopBroken();
+		stop();
+		expect(seen).toEqual(["other.open"]);
+		expect(keyboardClaimed()).toBe(false);
+	});
+
 	test("the keyboard stays claimed while any extension holds a claim", () => {
 		expect(keyboardClaimed()).toBe(false);
 		claimKeyboard("hint-mode", true);

@@ -3,7 +3,7 @@ import type { Translator } from "@thinkrail/locales/react";
 import { REVIEW_SURFACE_COMMANDS, REVIEW_SURFACE_SCOPE } from "@thinkrail/resource-renderers";
 import { browserPlatform } from "@thinkrail/ui/keyboard";
 import type { LocalKeymap } from "@thinkrail/ui/local-keys";
-import { webExtensionCommands, webExtensions } from "../extensions";
+import { currentWebExtensions, useWebExtensions, webExtensionCommands } from "../extensions";
 import {
 	APP_LOCAL_SET,
 	isAppLocalScope,
@@ -44,6 +44,7 @@ export const LOCAL_SETS: readonly LocalCommandSet[] = [
 ];
 
 let resolvedFor: {
+	extensions: ReturnType<typeof currentWebExtensions>;
 	overrides: KeybindingOverrides;
 	disabled: readonly string[];
 	keybindings: ResolvedKeybindings;
@@ -54,7 +55,12 @@ export function selectKeybindings(state: KeybindingSource): ResolvedKeybindings 
 		? state.keybindingOverrides
 		: NO_OVERRIDES;
 	const disabled = state.disabledExtensions;
-	if (resolvedFor?.overrides === overrides && resolvedFor.disabled === disabled) {
+	const extensions = currentWebExtensions();
+	if (
+		resolvedFor?.extensions === extensions &&
+		resolvedFor.overrides === overrides &&
+		resolvedFor.disabled === disabled
+	) {
 		return resolvedFor.keybindings;
 	}
 	const keybindings = resolveKeybindings({
@@ -63,7 +69,7 @@ export function selectKeybindings(state: KeybindingSource): ResolvedKeybindings 
 		extensions: webExtensionCommands(disabled),
 		local: LOCAL_SETS,
 	});
-	resolvedFor = { overrides, disabled, keybindings };
+	resolvedFor = { extensions, overrides, disabled, keybindings };
 	return keybindings;
 }
 
@@ -82,6 +88,7 @@ export function selectLocalKeymap(state: KeybindingSource): LocalKeymap {
 }
 
 export function useLocalKeymap(): LocalKeymap {
+	useWebExtensions();
 	return useAppStore(selectLocalKeymap);
 }
 
@@ -90,6 +97,7 @@ export function currentKeybindings(): ResolvedKeybindings {
 }
 
 export function useResolvedKeybindings(): ResolvedKeybindings {
+	useWebExtensions();
 	return useAppStore(selectKeybindings);
 }
 
@@ -107,7 +115,7 @@ export function useKeybindingList(desktop: boolean): KeybindingList {
 	return keybindingList({
 		desktop,
 		keybindings,
-		extensions: webExtensions.map(({ name, shortcuts = [] }) => ({
+		extensions: useWebExtensions().map(({ name, shortcuts = [] }) => ({
 			extension: name,
 			enabled: !disabled.includes(name),
 			shortcuts,
@@ -133,7 +141,7 @@ export function commandTitle(t: Translator, list: KeybindingList, command: strin
 
 export function scopeText(t: Translator, scope: string, kind: "where" | "inside"): string {
 	if (isAppLocalScope(scope)) return t(LOCAL_SCOPES[scope][kind]);
-	const extension = webExtensions.find(({ name }) => scope.startsWith(`${name}.`));
+	const extension = currentWebExtensions().find(({ name }) => scope.startsWith(`${name}.`));
 	const name = extension?.title ? t(extension.title) : (extension?.name ?? scope);
 	return t(
 		kind === "where"

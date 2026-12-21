@@ -1,4 +1,5 @@
 import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { reportBoundaryError } from "../components/ErrorBoundary";
 import { matchKeybinding, type ResolvedKeybindings } from "../keybindings";
 import { isTextEntryTarget } from "../lib";
 import { currentKeybindings } from "./keybindingState";
@@ -24,7 +25,22 @@ export function subscribeExtensionCommands(
 }
 
 export function deliverExtensionCommand(extension: string, id: string): void {
-	for (const listener of [...(listeners.get(extension) ?? [])]) listener(id);
+	for (const listener of [...(listeners.get(extension) ?? [])]) {
+		try {
+			listener(id);
+		} catch (error) {
+			claimKeyboard(extension, false);
+			reportBoundaryError(
+				error instanceof Error ? error : new Error("Extension command failed"),
+				"extension-command",
+			);
+		}
+	}
+}
+
+export function releaseExtensionCommands(extension: string): void {
+	listeners.delete(extension);
+	claimKeyboard(extension, false);
 }
 
 export function claimKeyboard(extension: string, active: boolean): void {

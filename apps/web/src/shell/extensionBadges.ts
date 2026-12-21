@@ -103,7 +103,7 @@ export function createExtensionBadges(deps: ExtensionBadgeDeps): ExtensionBadges
 	const entryOf = (target: BadgeTarget): Entry => {
 		const key = badgeKey(target);
 		const known = entries.get(key);
-		if (known) return known;
+		if (known?.target.panel === target.panel) return known;
 		const entry: Entry = {
 			target,
 			listeners: new Set(),
@@ -166,7 +166,20 @@ export function createExtensionBadges(deps: ExtensionBadgeDeps): ExtensionBadges
 			}
 			if (!stop && held().length > 0) stop = deps.schedule({ ask: askAll, reconnect });
 			return () => {
-				for (const entry of subscribed) entry.listeners.delete(listener);
+				for (const entry of subscribed) {
+					entry.listeners.delete(listener);
+					const { panel } = entry.target;
+					if (
+						entry.listeners.size ||
+						panel.generation === undefined ||
+						deps.openable().includes(panel)
+					)
+						continue;
+					// A closed installed generation must not keep its bundle or an old answer alive.
+					entry.sequence++;
+					const key = badgeKey(entry.target);
+					if (entries.get(key) === entry) entries.delete(key);
+				}
 				if (stop && held().length === 0) {
 					stop();
 					stop = null;
@@ -175,7 +188,10 @@ export function createExtensionBadges(deps: ExtensionBadgeDeps): ExtensionBadges
 		},
 		snapshot(targets) {
 			const key = targets.map(badgeKey).join("\u0000");
-			const next = targets.map((target) => read(entries.get(badgeKey(target))));
+			const next = targets.map((target) => {
+				const entry = entries.get(badgeKey(target));
+				return entry?.target.panel === target.panel ? read(entry) : null;
+			});
 			const cached = snapshots.get(key);
 			if (cached && cached.length === next.length && cached.every((value, i) => value === next[i]))
 				return cached;
