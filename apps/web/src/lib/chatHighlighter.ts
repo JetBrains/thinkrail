@@ -1,5 +1,6 @@
 import {
 	codeToHtml,
+	codeToTokens,
 	isSupportedLanguage,
 	type Lang,
 	LiveTokenizer,
@@ -11,6 +12,17 @@ import { escapeHtml, HIGHLIGHT_PRE_END, type HighlightLines } from "./highlightH
 const decoder = new TextDecoder();
 
 export type ChatHighlight = { html: string } | { update: HighlightLines } | null;
+
+export type CodeTokenRange = readonly [from: number, to: number, token: string];
+
+export const CODE_TOKEN_MAX_RANGES = 8_000;
+const CODE_TOKEN_MAX_LINE = 2_000;
+const CODE_TOKENS = new Map<string, string>(
+	Object.values(THINKRAIL_PIERRE_THEME.style.syntax ?? {}).flatMap((style) => {
+		const color = typeof style === "string" ? style : style.color;
+		return color ? [[`var(--code-${color})`, color] as const] : [];
+	}),
+);
 
 interface LiveStream {
 	tokenizer: LiveTokenizer;
@@ -121,4 +133,27 @@ export function createChatStreams({ maxLive = 8, idleMs = 30_000 } = {}) {
 	}
 
 	return { highlight, release, liveCount: () => live.size };
+}
+
+export function codeTokens(code: string, lang: string): CodeTokenRange[] | null {
+	if (isAnsi(lang) || !isSupportedLanguage(lang)) return null;
+	try {
+		const { tokens } = codeToTokens(code, {
+			lang,
+			theme: THINKRAIL_PIERRE_THEME,
+			tokenizeMaxLineLength: CODE_TOKEN_MAX_LINE,
+		});
+		const ranges: CodeTokenRange[] = [];
+		for (const line of tokens) {
+			for (const { offset, content, color } of line) {
+				const token = CODE_TOKENS.get(color ?? "");
+				if (!token || !content) continue;
+				if (ranges.length === CODE_TOKEN_MAX_RANGES) return null;
+				ranges.push([offset, offset + content.length, token]);
+			}
+		}
+		return ranges;
+	} catch {
+		return null;
+	}
 }

@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import type { ChatHighlight, CodeTokenRange } from "./chatHighlighter";
 import { codeLanguageId } from "./codeLanguages";
 import type { HighlightReply, HighlightRequest } from "./highlighter.worker";
 import {
@@ -43,8 +44,20 @@ interface CacheEntry {
 	owner: string;
 }
 
+type CodeTokens = readonly CodeTokenRange[] | null;
+
+interface TokenCall {
+	code: string;
+	lang: string;
+	resolve(tokens: CodeTokens): void;
+}
+
+export type { CodeTokenRange };
+
 export const HIGHLIGHT_CACHE_MAX_ENTRIES = 256;
 export const HIGHLIGHT_CACHE_MAX_CHARS = 4_000_000;
+export const CODE_TOKEN_MAX_CHARS = 20_000;
+const TOKEN_NAME = /^[a-z][a-z-]*$/;
 
 const PLAIN_LANGUAGES = new Set(["mermaid", "plain", "plaintext", "text", "txt"]);
 
@@ -61,6 +74,8 @@ export function createHighlightClient({ spawn }: HighlightClientDeps) {
 	const slots = new Map<string, Slot>();
 	const inFlight = new Map<number, InFlight>();
 	const rendered = new Map<string, string[]>();
+	const tokenSlots = new Map<string, { inFlight: number; waiting: TokenCall | null }>();
+	const tokenFlight = new Map<number, { key: string; call: TokenCall }>();
 	let nextId = 0;
 	let worker: HighlightWorker | null = null;
 	let workerFailed = false;
@@ -107,6 +122,7 @@ export function createHighlightClient({ spawn }: HighlightClientDeps) {
 		worker?.terminate();
 		worker = null;
 		for (const id of [...inFlight.keys()]) settle(id, null);
+		for (const id of [...tokenFlight.keys()]) settleTokens(id, null);
 	}
 
 	function activeWorker() {
@@ -116,7 +132,8 @@ export function createHighlightClient({ spawn }: HighlightClientDeps) {
 			const spawned = spawn({
 				reply(message) {
 					if (worker !== spawned) return;
-					settle(message.id, replyHtml(message));
+					if ("tokens" in message) settleTokens(message.id, message.tokens);
+					else settle(message.id, replyHtml(message.id, message.result));
 				},
 				fail() {
 					if (worker === spawned) failWorker();
@@ -139,7 +156,7 @@ export function createHighlightClient({ spawn }: HighlightClientDeps) {
 		return assembleHighlight(open, shown, tail);
 	}
 
-	function replyHtml({ id, result }: HighlightReply) {
+	function replyHtml(id: number, result: ChatHighlight) {
 		if (!result) return null;
 		if ("html" in result) return result.html;
 		const request = inFlight.get(id);
@@ -210,14 +227,69 @@ export function createHighlightClient({ spawn }: HighlightClientDeps) {
 		});
 	}
 
+	function safeTokens(code: string, tokens: CodeTokens): CodeTokens {
+		if (!tokens) return null;
+		let end = 0;
+		for (const [from, to, name] of tokens) {
+			const valid =
+				Number.isInteger(from) &&
+				Number.isInteger(to) &&
+				from >= end &&
+				to > from &&
+				to <= code.length &&
+				TOKEN_NAME.test(name);
+			if (!valid) return null;
+			end = to;
+		}
+		return tokens;
+	}
+
+	function sendTokens(key: string, call: TokenCall) {
+		const id = nextId++;
+		tokenSlots.set(key, { inFlight: id, waiting: null });
+		tokenFlight.set(id, { key, call });
+		const target = activeWorker();
+		if (target) target.postMessage({ kind: "tokens", id, code: call.code, lang: call.lang });
+		else settleTokens(id, null);
+	}
+
+	function settleTokens(id: number, tokens: CodeTokens) {
+		const flight = tokenFlight.get(id);
+		if (!flight) return;
+		tokenFlight.delete(id);
+		flight.call.resolve(safeTokens(flight.call.code, tokens));
+		const slot = tokenSlots.get(flight.key);
+		if (slot?.inFlight !== id) return;
+		tokenSlots.delete(flight.key);
+		if (slot.waiting) sendTokens(flight.key, slot.waiting);
+	}
+
+	function highlightTokens(code: string, lang: string, key: string): Promise<CodeTokens> {
+		const canonical = chatLanguageId(lang);
+		if (!canonical || code.length > CODE_TOKEN_MAX_CHARS) return Promise.resolve(null);
+		return new Promise((resolve) => {
+			const call: TokenCall = { code, lang: canonical, resolve };
+			const slot = tokenSlots.get(key);
+			if (!slot) {
+				sendTokens(key, call);
+				return;
+			}
+			slot.waiting?.resolve(null);
+			slot.waiting = call;
+		});
+	}
+
 	function release(key: string) {
 		rendered.delete(key);
 		slots.get(key)?.waiting?.resolve(null);
 		slots.delete(key);
+		const tokenSlot = tokenSlots.get(key);
+		tokenSlot?.waiting?.resolve(null);
+		tokenSlots.delete(key);
 		worker?.postMessage({ kind: "release", key });
 	}
 
-	return { highlightCode, cachedHighlight, release };
+	return { highlightCode, highlightTokens, cachedHighlight, release };
 }
 
 function spawnHighlighterWorker(events: HighlightWorkerEvents) {
@@ -243,7 +315,11 @@ export function cachedHighlight(code: string, lang: string) {
 	return client.cachedHighlight(code, lang);
 }
 
-function releaseHighlight(key: string) {
+export function highlightTokens(code: string, lang: string, key: string) {
+	return client.highlightTokens(code, lang, key);
+}
+
+export function releaseHighlight(key: string) {
 	client.release(key);
 }
 

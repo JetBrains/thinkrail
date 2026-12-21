@@ -57,7 +57,6 @@ import {
 	uploadPromptFiles,
 	wsErrorCode,
 } from "@/transport";
-import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
@@ -78,6 +77,7 @@ import {
 } from "./Composer";
 import { chatHeaderItems } from "./chatHeaderItems";
 import { compactChat } from "./compaction";
+import { type ComposerDraft, restoreDraft } from "./composerDraft";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
 import { mentionLookup, type OpenChatFile } from "./fileTargets";
@@ -156,7 +156,12 @@ export default function ChatView({
 		(s) => awaitingToolCallIdOf(s.sessions[sessionId]?.hostState ?? null) != null,
 	);
 	const draft = useAppStore((s) => s.sessions[sessionId]?.draft ?? "");
+	const draftChips = useAppStore(
+		(s) => s.sessions[sessionId]?.draftChips ?? EMPTY_RUNTIME.draftChips,
+	);
 	const composerCollapse = useAppStore((s) => s.composerCollapse);
+	const composerLiveMarkdown = useAppStore((s) => s.composerLiveMarkdown);
+	const composerToolbar = useAppStore((s) => s.composerToolbar);
 	const composerEdit = useAppStore((s) => s.sessions[sessionId]?.composerEdit ?? null);
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
@@ -291,6 +296,7 @@ export default function ChatView({
 		[workspaceId, sessionId],
 	);
 	const composerRef = useRef<ComposerHandle>(null);
+	const collapseComposer = useCallback(() => composerRef.current?.collapse(), []);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
 	const resourcesCard = useResourcesCard({
@@ -422,7 +428,7 @@ export default function ChatView({
 		toggleStage,
 		moveSelection,
 		openMessage,
-	} = useHistorySearch(sessionId, workspaceId, projectId);
+	} = useHistorySearch(sessionId, workspaceId, projectId, collapseComposer);
 	useEffect(() => {
 		useAppStore.getState().setChatObscured(sessionId, historyState.open);
 		return () => useAppStore.getState().setChatObscured(sessionId, false);
@@ -463,6 +469,10 @@ export default function ChatView({
 			: null,
 	);
 
+	const submissionCommands = useMemo(
+		() => mergeNativeChatCommands(t, commands, canRenameChat),
+		[canRenameChat, commands, t],
+	);
 	const mergedCommands = useMemo(
 		() =>
 			mergeNativeChatCommands(
@@ -581,11 +591,15 @@ export default function ChatView({
 			.then(() => useAppStore.getState().invalidateSessionStats(sessionId));
 	};
 
-	const readDraft = () => useAppStore.getState().sessions[sessionId]?.draft ?? "";
+	const readDraft = () => {
+		const session = useAppStore.getState().sessions[sessionId] ?? EMPTY_RUNTIME;
+		return { text: session.draft, chips: session.draftChips };
+	};
 
-	const restoreTextToDraft = (text: string) => {
+	const restoreTextToDraft = (text: string, chips = EMPTY_RUNTIME.draftChips) => {
 		if (!text.trim()) return;
-		useAppStore.getState().setChatDraft(sessionId, withRestoredDraft(text, readDraft()));
+		const restored = restoreDraft({ text, chips }, readDraft());
+		useAppStore.getState().setChatDraft(sessionId, restored.text, restored.chips);
 		composerRef.current?.refocus();
 	};
 
@@ -620,7 +634,12 @@ export default function ChatView({
 			.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
 	};
 
-	const performSend = (text: string, attachments: ChatAttachment[], behavior: SubmitBehavior) => {
+	const performSend = (
+		text: string,
+		attachments: ChatAttachment[],
+		behavior: SubmitBehavior,
+		chips: ComposerDraft["chips"] = [],
+	) => {
 		const queued = behavior !== "send" || selectPromptMayQueue(useAppStore.getState(), sessionId);
 		if (!queued && (text || attachments.length > 0)) {
 			transcriptRef.current?.armImmediateTurn();
@@ -646,7 +665,7 @@ export default function ChatView({
 						removing ? translate("chat.view.workspaceRemoving") : errorText(err),
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
-				if (queued || unsent) restoreTextToDraft(text);
+				if (queued || unsent) restoreTextToDraft(text, chips);
 				if (unsent || (queued && method === "session.prompt"))
 					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
@@ -656,19 +675,19 @@ export default function ChatView({
 			});
 	};
 
-	const abortThenSend = (text: string, attachments: ChatAttachment[]) => {
+	const abortThenSend = ({ text, chips }: ComposerDraft, attachments: ChatAttachment[]) => {
 		getTransport()
 			.request("session.abort", { sessionId })
-			.then(() => performSend(text, attachments, "interrupt"))
+			.then(() => performSend(text, attachments, "interrupt", chips))
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
-				restoreTextToDraft(text);
+				restoreTextToDraft(text, chips);
 				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
 
 	const sendWithFiles = (
-		text: string,
+		{ text, chips }: ComposerDraft,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
 		files: PromptFile[],
@@ -677,8 +696,8 @@ export default function ChatView({
 		uploadPromptFiles(workspaceId, files, upload).then(
 			(paths): ComposerSubmitDisposition => {
 				const full = withAttachedFiles(text, paths);
-				if (behavior === "interrupt") abortThenSend(full, attachments);
-				else performSend(full, attachments, behavior);
+				if (behavior === "interrupt") abortThenSend({ text: full, chips }, attachments);
+				else performSend(full, attachments, behavior, chips);
 				return { accepted: true };
 			},
 			(error: unknown): ComposerSubmitDisposition => ({
@@ -688,12 +707,13 @@ export default function ChatView({
 		);
 
 	const onSubmit = (
-		text: string,
+		submitted: ComposerDraft,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
+		const { text, chips } = submitted;
 		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
@@ -717,16 +737,16 @@ export default function ChatView({
 		}
 		const noteSent = () => setLastSent((previous) => ({ text, seq: (previous?.seq ?? 0) + 1 }));
 		if (files.length > 0)
-			return sendWithFiles(text, attachments, behavior, files, upload).then((disposition) => {
+			return sendWithFiles(submitted, attachments, behavior, files, upload).then((disposition) => {
 				if (disposition.accepted) noteSent();
 				return disposition;
 			});
 		noteSent();
 		if (behavior !== "interrupt") {
-			performSend(text, attachments, behavior);
+			performSend(text, attachments, behavior, chips);
 			return { accepted: true };
 		}
-		abortThenSend(text, attachments);
+		abortThenSend(submitted, attachments);
 		return { accepted: true };
 	};
 
@@ -827,7 +847,7 @@ export default function ChatView({
 	useLayoutEffect(() => {
 		const composer = composerRef.current;
 		if (!composerEdit || !composer || composerHeld) return;
-		composer.applyEdit(composerEdit.kind, composerEdit.text);
+		composer.applyEdit(composerEdit.kind, composerEdit.text, composerEdit.chips);
 		useAppStore.getState().consumeComposerEdit(sessionId, composerEdit.id);
 	}, [composerEdit, sessionId, composerHeld]);
 
@@ -842,14 +862,14 @@ export default function ChatView({
 	useEffect(() => {
 		if (!composerFocusRequested) return;
 		const store = useAppStore.getState();
-		const dismissHistory = store.composerFocusRequest?.dismissHistory === true;
+		const explicit = store.composerFocusRequest?.dismissHistory === true;
 		const waiting = awaitingToolCallIdOf(store.sessions[sessionId]?.hostState ?? null) ?? null;
 		store.serveComposerFocusRequest(sessionId, waiting);
-		if (dismissHistory) {
+		if (explicit) {
 			if (store.historyOpenRequest?.sessionId === sessionId) store.clearHistoryOpen();
 			if (historyOverlayOpen) closeHistory();
 		}
-		composerRef.current?.refocus();
+		composerRef.current?.refocus(explicit);
 	}, [composerFocusRequested, sessionId, historyOverlayOpen, closeHistory]);
 
 	const widgetEntries = Object.entries(extUiWidget);
@@ -897,9 +917,9 @@ export default function ChatView({
 	);
 
 	const composerAtTop = chatMessageOrder === "newest-first";
-	const historyOverlay = (
+	const historyOverlay = (side: "above" | "below") => (
 		<HistoryOverlay
-			side={composerAtTop ? "below" : "above"}
+			side={side}
 			state={historyState}
 			workspaceNames={workspaceNames}
 			onQueryChange={setQuery}
@@ -921,7 +941,8 @@ export default function ChatView({
 			placement={composerAtTop ? "header" : "bottom"}
 			ref={composerRef}
 			value={draft}
-			onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
+			chips={draftChips}
+			onChange={(v, chips) => useAppStore.getState().setChatDraft(sessionId, v, chips)}
 			readDraft={readDraft}
 			imageOwner={imageOwner}
 			acceptsFiles={acceptsFiles}
@@ -930,6 +951,7 @@ export default function ChatView({
 			awaitingResponse={awaitingResponse}
 			growthLimit={composerGrowthLimit}
 			commands={mergedCommands}
+			submissionCommands={submissionCommands}
 			templatePending={templatePending}
 			mentionCandidates={mentionCandidates}
 			recentPrompts={recentPrompts}
@@ -955,7 +977,11 @@ export default function ChatView({
 			pullRequests={pullRequests}
 			pullRequestNotice={t("chat.prCompletion.busyWorkspace")}
 			collapsible={composerCollapse}
+			liveMarkdown={composerLiveMarkdown}
+			toolbar={composerToolbar}
+			onToolbarChange={(shown) => useAppStore.getState().setComposerToolbar(shown)}
 			holdOpen={historyState.open}
+			history={historyOverlay}
 			focusKeys={composerKeys}
 			activity={liveActivity?.status ?? null}
 			activityPreview={
@@ -1085,14 +1111,7 @@ export default function ChatView({
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
-					island={
-						composerAtTop ? (
-							<>
-								{composer}
-								{historyOverlay}
-							</>
-						) : undefined
-					}
+					island={composerAtTop ? composer : undefined}
 				/>
 			</div>
 			{cardAtHeader ? dockedResourcesCard : null}
@@ -1128,7 +1147,6 @@ export default function ChatView({
 			{cardAtHeader ? null : dockedResourcesCard}
 			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
 				{cardAtHeader ? null : floatingResourcesCard}
-				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
 			</div>
 			<TemplateEditorDialog

@@ -15,7 +15,15 @@ import {
 	openPersistedChat,
 	openSettingsSection,
 	openWorkspaceChat,
+	pressPlatformShortcut,
 } from "./fixtures/app";
+import {
+	composerSelection,
+	copyComposerText as copy,
+	expectComposerText,
+	setComposerSelection,
+	settledComposer,
+} from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -23,42 +31,161 @@ import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 
 const BASE_TS = 1_700_970_000_000;
 
-test("an idle message box stays an island until something is typed", async ({ page }) => {
+test("an empty message box stays an island when focus only lands in it, and a click, the focus command or typing opens it", async ({
+	page,
+}) => {
 	await openWorkspaceChat(page);
 	const composer = page.getByTestId("chat-composer");
 	const input = page.getByTestId("chat-input");
 	const model = page.getByTestId("model-selector");
+	const toolbarToggle = page.getByTestId("composer-toolbar-toggle");
 
 	await input.focus();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	await expect(model).toBeHidden();
 	await expect(input).toBeFocused();
+	await expect(page.getByTestId("composer-attach")).toBeVisible();
+	await expect(page.getByTestId("history-open")).toBeVisible();
+	await page.keyboard.press("Tab");
+	await expect(toolbarToggle).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await page.keyboard.press("Shift+Tab");
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
 	await page.keyboard.type("S");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(model).toBeVisible();
-	await expect(input).toHaveValue("S");
+	await expectComposerText(input, "S");
 	await page.keyboard.press("Backspace");
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-
+	await expectComposerText(input, "");
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await page.keyboard.press("Escape");
 	await expect(input).not.toBeFocused();
-	await expect(page.getByTestId("composer-attach")).toBeHidden();
-	await page.getByTestId("chat-composer-shell").click();
-	await expect(input).toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await expect(page.getByTestId("composer-attach")).toBeVisible();
-	await expect(page.getByTestId("history-open")).toBeVisible();
-	await page.keyboard.press("Tab");
-	await expect(page.getByTestId("composer-attach")).toBeFocused();
+	await expect(page.getByTestId("composer-attach")).toBeHidden();
+
+	await input.click();
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.press("Escape");
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 
-	await input.fill("Also add a usage example");
-	await input.evaluate((element) => (element as HTMLElement).blur());
+	const island = await box(page.getByTestId("chat-composer-shell"));
+	await page.mouse.click(island.x + 3, island.y + island.height / 2);
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.press("Escape");
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await page.getByTestId("chat-composer-shell").click();
+
+	await pressPlatformShortcut(page, "L");
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await page.keyboard.type("Explain the retry flow");
+	await page.keyboard.press("Enter");
+	await expect(page.locator('[data-testid="chat-message"][data-role="user"]').last()).toContainText(
+		"Explain the retry flow",
+	);
+	await expectComposerText(input, "");
+	await expect(input).toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+});
+
+test("a draft stays open when focus leaves, keeping its text, selection and scroll", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const draft = Array.from({ length: 30 }, (_, index) => `step ${index + 1} of the plan`).join(
+		"\n",
+	);
+
+	await input.fill(draft);
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await setComposerSelection(input, 9, 14);
+	await input.evaluate((field) => {
+		field.scrollTop = 120;
+	});
+	await page.keyboard.press("Escape");
+	await expect(input).not.toBeFocused();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(page.getByTestId("model-selector")).toBeVisible();
+	await expect(page.getByTestId("model-bubble")).toHaveCount(0);
+	await expectComposerText(input, draft);
+	expect(await input.evaluate((field) => field.scrollTop)).toBe(120);
+
+	const model = await box(page.getByTestId("model-selector"));
+	const history = await box(page.getByTestId("composer-attach"));
+	await page.mouse.click((model.x + model.width + history.x) / 2, model.y + model.height / 2);
+	await expect(input).toBeFocused();
+	await expect.poll(() => composerSelection(input)).toEqual({ start: 9, end: 14 });
+	expect(await input.evaluate((field) => field.scrollTop)).toBe(120);
+
+	await page.getByTestId("history-open").click();
+	await expect(page.getByTestId("history-overlay")).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("history-overlay")).toHaveCount(0);
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expectComposerText(input, draft);
+});
+
+test("the island offers Aa and Expand: Expand opens the empty field over the window, Escape or Collapse gives the island back, Aa remembers the toolbar choice", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const composer = page.getByTestId("chat-composer");
+	const input = page.getByTestId("chat-input");
+	const toggle = page.getByTestId("composer-toolbar-toggle");
+	const expand = page.getByTestId("composer-expand");
+	const toolbar = page.getByTestId("composer-format-bar");
+
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(toggle).toBeVisible();
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	await expect(expand).toBeVisible();
+	await expect(toolbar).toHaveCount(0);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-pressed", "false");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(expand).toHaveAccessibleName("Collapse field");
+	await expect(input).toBeFocused();
+	await expect(toolbar).toHaveCount(0);
+	await page.keyboard.press("Escape");
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await expect(expand).toHaveAccessibleName("Expand field");
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "true");
+	await expect(input).toBeFocused();
+	await expand.click();
+	await expect(composer).toHaveAttribute("data-maximized", "false");
+	await expect(composer).toHaveAttribute("data-collapsed", "true");
+	await input.click();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(input).toBeFocused();
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-pressed", "true");
+	await expect(toolbar).toBeVisible();
+	await expect(input).toBeFocused();
+	await toggle.click();
+	await expect(toolbar).toHaveCount(0);
+
+	await page.reload();
+	await expect(page.getByTestId("chat-input")).toBeVisible();
+	await expect(page.getByTestId("composer-toolbar-toggle")).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
+	await page.getByTestId("chat-input").click();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(toolbar).toHaveCount(0);
+	await page.getByTestId("composer-toolbar-toggle").click();
+	await expect(toolbar).toBeVisible();
 });
 
 test("the island's model bubble names model and effort and opens the picker without opening the field", async ({
@@ -88,43 +215,15 @@ test("the island's model bubble names model and effort and opens the picker with
 	await expect(bubble).toHaveCount(0);
 	await expect(page.getByTestId("model-selector")).toHaveAttribute("data-variant", "pill");
 	await input.evaluate((element) => (element as HTMLElement).blur());
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(bubble).toHaveCount(0);
+	await input.fill("");
+	await input.evaluate((element) => (element as HTMLElement).blur());
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	await bubble.click();
 	await expect(picker).toBeVisible();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	await page.keyboard.press("Escape");
-});
-
-test("an unfocused draft collapses into the island and keeps its text", async ({ page }) => {
-	await openWorkspaceChat(page);
-	const composer = page.getByTestId("chat-composer");
-	const input = page.getByTestId("chat-input");
-	const draft = "Also add the same example to the README usage block";
-
-	await input.fill(draft);
-	await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(9, 9));
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	await page.keyboard.press("Escape");
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await expect(input).toHaveValue(draft);
-	await expect(page.getByTestId("chat-send-pill")).toHaveAttribute("data-armed", "true");
-	expect(await input.evaluate((element) => element.scrollLeft)).toBe(0);
-
-	const shell = await box(page.getByTestId("chat-composer-shell"));
-	await page.mouse.click(shell.x + 3, shell.y + shell.height / 2);
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(9);
-
-	await page.keyboard.press("Escape");
-	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	const field = await box(input);
-	await page.mouse.click(field.x + 4, field.y + field.height / 2);
-	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	expect(
-		await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart),
-	).toBeLessThanOrEqual(1);
-	await page.keyboard.type("X");
-	await expect(input).toHaveValue(/^A?X/);
 });
 
 test("turning the setting off keeps the full message box", async ({ page }) => {
@@ -145,6 +244,8 @@ test("turning the setting off keeps the full message box", async ({ page }) => {
 	await openWorkspaceChat(page);
 	const composer = page.getByTestId("chat-composer");
 	await page.getByTestId("chat-input").focus();
+	await expect(composer).toHaveAttribute("data-collapsed", "false");
+	await expect(page.getByTestId("composer-format-bar")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
 	await expect(page.getByTestId("model-selector")).toBeVisible();
@@ -180,18 +281,17 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 			"running-tool",
 		);
 		await expect(status).toContainText("Running bash…");
-		await expect(page.getByTestId("chat-input")).toHaveAttribute("placeholder", "");
+		await expect(page.getByTestId("chat-input")).toHaveAttribute("aria-placeholder", "");
 		await expect(page.getByTestId("chat-input")).toHaveAccessibleName("Message");
 		await expect(page.getByTestId("chat-abort")).toBeVisible();
 		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
 
 		await page.getByTestId("chat-composer-shell").click();
-		await expect(composer).toHaveAttribute("data-collapsed", "true");
-		await page.keyboard.type("A");
 		await expect(composer).toHaveAttribute("data-collapsed", "false");
+		await expect(page.getByTestId("chat-input")).toBeFocused();
 		await expect(page.getByTestId("stream-indicator")).toContainText("Running bash…");
-		await page.keyboard.press("Backspace");
 		await page.getByTestId("chat-input").press("Escape");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
 
 		const push = (event: PiEvent) =>
 			wire().send(
@@ -354,12 +454,10 @@ test("background work rides the island as bubbles that open one card on their co
 		await expect(card).toBeHidden();
 
 		await page.getByTestId("chat-composer-shell").click();
-		await expect(composer).toHaveAttribute("data-collapsed", "true");
-		await page.keyboard.type("A");
 		await expect(composer).toHaveAttribute("data-collapsed", "false");
 		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "footer");
-		await page.keyboard.press("Backspace");
 		await page.getByTestId("chat-input").press("Escape");
+		await expect(composer).toHaveAttribute("data-collapsed", "true");
 
 		await page.setViewportSize({ width: 700, height: 720 });
 		await expect(page.getByTestId("island-bubble-stack")).toHaveAccessibleName(
@@ -391,22 +489,34 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 		const resourceTab = (name: string) =>
 			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
 
-		await subagents.click();
-		await row("child-scout").click();
+		const startPreview = async () => {
+			await subagents.click();
+			await expect(card).toHaveAttribute("data-placement", "floating");
+			await row("child-scout").hover();
+			await expect(page.getByTestId("resource-preview")).toBeVisible();
+			await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+			await row("child-scout").click();
+		};
+
+		await expect(page.getByTestId("island-bubbles")).toHaveAttribute("data-placement", "island");
+		await page.clock.install();
+		await startPreview();
+		await expect(page.getByTestId("resource-preview")).toHaveCount(0);
 		await page.keyboard.press("Escape");
 		await expect(card).toHaveCount(0);
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
+		await page.clock.resume();
 
-		await subagents.click();
-		await row("child-scout").click();
+		await startPreview();
 		const scroll = await box(page.getByTestId("chat-scroll").filter({ visible: true }));
 		await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + 40);
 		await page.mouse.down();
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await page.mouse.up();
+		await page.clock.resume();
 		await expect(card).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 
@@ -477,7 +587,7 @@ test("Pin docks the card between the transcript and the message box for every ch
 	}
 });
 
-test("at 320px an expanded box keeps Send, its options and Stop inside it and gives the bubbles their own row", async ({
+test("at 320px an expanded box keeps Send, its options, Stop, Attach and the preview, Aa and expand toggles inside it and gives the bubbles their own row", async ({
 	page,
 }) => {
 	const seeded = await openBackgroundChat(page, "narrow footer", ({ sessionId }) => ({
@@ -508,7 +618,16 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 		const shellBox = page.getByTestId("chat-composer-shell");
 		expect(await shellBox.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 		const shell = await box(shellBox);
-		for (const id of ["chat-send", "send-menu", "chat-abort", "island-bubbles"]) {
+		for (const id of [
+			"chat-send",
+			"send-menu",
+			"chat-abort",
+			"composer-preview-toggle",
+			"composer-attach",
+			"composer-toolbar-toggle",
+			"composer-expand",
+			"island-bubbles",
+		]) {
 			const control = await box(page.getByTestId(id));
 			expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
 			expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
@@ -531,8 +650,139 @@ test("at 320px an expanded box keeps Send, its options and Stop inside it and gi
 
 const PI_EVENT_FLUSH_MS = 50;
 
+async function expectIslandHolds(page: Page, ids: readonly string[], field: number) {
+	const shell = page.getByTestId("chat-composer-shell");
+	const frame = await box(shell);
+	for (const id of ["chat-input", ...ids]) {
+		const control = await box(page.getByTestId(id));
+		expect(control.x, id).toBeGreaterThanOrEqual(frame.x);
+		expect(control.x + control.width, id).toBeLessThanOrEqual(frame.x + frame.width);
+	}
+	expect(await shell.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+	expect((await box(page.getByTestId("chat-input"))).width).toBeGreaterThanOrEqual(field);
+}
+
+async function expectAaFlips(page: Page) {
+	const toggle = page.getByTestId("composer-toolbar-toggle");
+	const pressed = await toggle.getAttribute("aria-pressed");
+	const focused = await page
+		.getByTestId("chat-input")
+		.evaluate((field) => field === document.activeElement);
+	await toggle.click();
+	await expect(toggle).not.toHaveAttribute("aria-pressed", pressed ?? "");
+	await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+	expect(
+		await page.getByTestId("chat-input").evaluate((field) => field === document.activeElement),
+	).toBe(focused);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-pressed", pressed ?? "");
+}
+
 for (const order of ["oldest-first", "newest-first"] as const)
-	test(`at 320px a collapsed island with four bubbles keeps Stop and Send inside it, ${order}`, async ({
+	test(`at 320 and 360px an idle ${order} island keeps a usable field, Aa, Expand and Send inside it, also when focus lands in it, and opening it reaches Attach`, async ({
+		page,
+	}) => {
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		await openWorkspaceChat(page);
+		const composer = page.getByTestId("chat-composer");
+		const input = page.getByTestId("chat-input");
+		const compact = ["composer-toolbar-toggle", "composer-expand", "chat-send"];
+		for (const width of [320, 360]) {
+			await page.setViewportSize({ width, height: 720 });
+			await input.evaluate((field) => (field as HTMLElement).blur());
+			await expect(composer).toHaveAttribute("data-collapsed", "true");
+			await expectIslandHolds(page, compact, 48);
+			await expectAaFlips(page);
+			await input.focus();
+			await expect(composer).toHaveAttribute("data-collapsed", "true");
+			await expectIslandHolds(page, compact, 48);
+			await expectAaFlips(page);
+			await expect(input).toBeFocused();
+
+			await input.click();
+			await expect(composer).toHaveAttribute("data-collapsed", "false");
+			const shell = await box(page.getByTestId("chat-composer-shell"));
+			for (const id of ["composer-attach", ...compact]) {
+				await expect(page.getByTestId(id), id).toBeVisible();
+				const control = await box(page.getByTestId(id));
+				expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
+				expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+			}
+			await page.keyboard.press("Escape");
+			await expect(composer).toHaveAttribute("data-collapsed", "true");
+		}
+	});
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	for (const width of [320, 360])
+		test(`at ${width}px a collapsed island with four bubbles keeps Aa, Expand, Stop and Send inside it, ${order}`, async ({
+			page,
+		}) => {
+			if (order === "newest-first")
+				await page.addInitScript(() => {
+					localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+				});
+			const seeded = await openBackgroundChat(
+				page,
+				`narrow island ${order} ${width}`,
+				(scope) =>
+					({
+						...subagentsAndDev(scope),
+						commands: [devCommand(scope.sessionId), finishedBuild(scope.sessionId)],
+						mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
+					}) as BackgroundWork,
+			);
+			try {
+				await page.setViewportSize({ width, height: 720 });
+				for (const frame of toolCallReplay(
+					seeded.id,
+					{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+					Date.now(),
+				))
+					seeded.wire.send(frame);
+				seeded.wire.push(seeded.id, {
+					type: "queue_update",
+					steering: [],
+					followUp: ["Then update the README"],
+				});
+				const bubbles = page.locator('[data-testid="island-bubbles"] button:visible');
+				await expect(bubbles).toHaveCount(4);
+				const composer = page.getByTestId("chat-composer");
+				const input = page.getByTestId("chat-input");
+				await expect(composer).toHaveAttribute("data-collapsed", "true");
+				const row = page.locator("[data-island-row]");
+				await expect(row).toHaveAttribute("data-island-row", "own");
+				const compact = ["composer-toolbar-toggle", "composer-expand", "chat-abort", "chat-send"];
+				await expectIslandHolds(page, compact, 8);
+				await expectAaFlips(page);
+				await input.focus();
+				await expect(page.getByTestId("send-menu")).toBeVisible();
+				await expect(page.getByTestId("composer-attach")).toBeHidden();
+				await expect(composer).toHaveAttribute("data-collapsed", "true");
+				await expectIslandHolds(page, [...compact, "send-menu"], 8);
+				await expectAaFlips(page);
+				await expect(input).toBeFocused();
+				await page.keyboard.type("A");
+				await expect(composer).toHaveAttribute("data-collapsed", "false");
+				await expect(page.getByTestId("composer-attach")).toBeVisible();
+				await page.keyboard.press("Backspace");
+				await page.keyboard.press("Escape");
+				await expect(composer).toHaveAttribute("data-collapsed", "true");
+				await page.setViewportSize({ width: 1280, height: 720 });
+				await expect(row).toHaveAttribute("data-island-row", "shared");
+				await input.focus();
+				await expect(page.getByTestId("composer-attach")).toBeVisible();
+				await expectIslandHolds(page, ["composer-attach", ...compact, "send-menu"], 24);
+			} finally {
+				rmSync(seeded.path, { force: true });
+			}
+		});
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`working bubbles share the island's row only while both focus states fit, so focus never moves them or clips Stop and Send, ${order}`, async ({
 		page,
 	}) => {
 		if (order === "newest-first")
@@ -541,16 +791,14 @@ for (const order of ["oldest-first", "newest-first"] as const)
 			});
 		const seeded = await openBackgroundChat(
 			page,
-			`narrow island ${order}`,
+			`island row ${order}`,
 			(scope) =>
 				({
 					...subagentsAndDev(scope),
-					commands: [devCommand(scope.sessionId), finishedBuild(scope.sessionId)],
 					mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
 				}) as BackgroundWork,
 		);
 		try {
-			await page.setViewportSize({ width: 320, height: 720 });
 			for (const frame of toolCallReplay(
 				seeded.id,
 				{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
@@ -562,26 +810,33 @@ for (const order of ["oldest-first", "newest-first"] as const)
 				steering: [],
 				followUp: ["Then update the README"],
 			});
-			const bubbles = page.locator('[data-testid="island-bubbles"] button:visible');
-			await expect(bubbles).toHaveCount(4);
-			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
-			const row = page.locator("[data-island-row]");
-			await expect(row).toHaveAttribute("data-island-row", "own");
-			const inside = async (ids: readonly string[]) => {
-				const shell = await box(page.getByTestId("chat-composer-shell"));
-				for (const id of ids) {
-					const control = await box(page.getByTestId(id));
-					expect(control.x, id).toBeGreaterThanOrEqual(shell.x);
-					expect(control.x + control.width, id).toBeLessThanOrEqual(shell.x + shell.width);
+			await expect(page.getByTestId("island-bubble-queue")).toBeVisible();
+			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const input = page.getByTestId("chat-input");
+			const compact = ["composer-toolbar-toggle", "composer-expand", "chat-abort", "chat-send"];
+			const rowAt = async (width: number) => {
+				await page.setViewportSize({ width, height: 720 });
+				const rows: (string | null)[] = [];
+				for (const focused of [false, true]) {
+					if (focused) await input.focus();
+					else await input.evaluate((field) => (field as HTMLElement).blur());
+					await settledComposer(page, width);
+					await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+					await expectIslandHolds(page, focused ? [...compact, "send-menu"] : compact, 8);
+					rows.push(await page.locator("[data-island-row]").getAttribute("data-island-row"));
 				}
+				expect(rows[1], `${width}px focused`).toBe(rows[0]);
+				return rows[0];
 			};
-			await inside(["chat-abort", "chat-send"]);
-			await page.getByTestId("chat-composer-shell").click();
-			await expect(page.getByTestId("composer-attach")).toBeVisible();
-			await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
-			await inside(["composer-attach", "chat-abort", "chat-send", "send-menu"]);
-			await page.setViewportSize({ width: 1280, height: 720 });
-			await expect(row).toHaveAttribute("data-island-row", "shared");
+			let own = 760;
+			let shared = 1400;
+			expect(await rowAt(own)).toBe("own");
+			expect(await rowAt(shared)).toBe("shared");
+			while (shared - own > 1) {
+				const width = Math.round((own + shared) / 2);
+				if ((await rowAt(width)) === "shared") shared = width;
+				else own = width;
+			}
 		} finally {
 			rmSync(seeded.path, { force: true });
 		}
@@ -603,7 +858,7 @@ test("a focused working island keeps the question warning and its send options",
 			seeded.wire.send(frame);
 		const status = page.getByTestId("composer-island-status");
 		await expect(status).toHaveAttribute("data-kind", "live");
-		await expect(page.getByTestId("send-menu")).toHaveCount(0);
+		await expect(page.getByTestId("send-menu")).toBeHidden();
 		const scope = seeded.wire.scope();
 		seeded.wire.send(
 			JSON.stringify({
@@ -623,11 +878,11 @@ test("a focused working island keeps the question warning and its send options",
 				},
 			}),
 		);
-		await page.getByTestId("chat-composer-shell").click();
+		await page.getByTestId("chat-input").focus();
 		await expect(page.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
-		await expect(status).toHaveCount(0);
+		await expect(status).toBeHidden();
 		await expect(page.getByTestId("chat-input")).toHaveAttribute(
-			"placeholder",
+			"aria-placeholder",
 			"Reply in your own words — this replaces the question…",
 		);
 		const menu = page.getByTestId("send-menu");
@@ -674,19 +929,27 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 	}
 });
 
-for (const [mode, outcome] of [
-	["Interrupt", "removed"],
-	["Interrupt", "delivered"],
-	["idle Send", "removed"],
-	["idle Send", "delivered"],
-	["idle Send", "rejected"],
+const HELD_LOG = "    trace\n".repeat(12);
+const HELD_IMAGE = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
+
+for (const [mode, outcome, rich] of [
+	["Interrupt", "removed", false],
+	["Interrupt", "delivered", false],
+	["Interrupt", "rejected", true],
+	["idle Send", "removed", false],
+	["idle Send", "delivered", false],
+	["idle Send", "rejected", false],
+	["idle Send", "rejected", true],
 ] as const) {
-	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy${rich ? ", its folded paste and image back in the draft" : ""}`, async ({
 		page,
 	}) => {
 		const socket = await interceptAppWire(page);
 		await openFixtureProject(page);
-		const title = `held ${mode} ${outcome}`;
+		const title = `held ${mode} ${outcome}${rich ? " with attachments" : ""}`;
 		const interrupt = mode === "Interrupt";
 		const prefix = interrupt ? [] : ["earlier steer", "another steer"];
 		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
@@ -753,17 +1016,46 @@ for (const [mode, outcome] of [
 				await expect(bubble).toBeVisible();
 			}
 			const input = page.getByTestId("chat-input");
+			const chip = input.locator('[data-composer-chip="paste"]');
+			const image = page.getByTestId("composer-image");
 			await input.fill(text);
+			if (rich) {
+				await input.evaluate((field, log) => {
+					const data = new DataTransfer();
+					data.setData("text/plain", log);
+					field.dispatchEvent(
+						new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+					);
+				}, HELD_LOG);
+				await expect(chip).toHaveCount(1);
+				await page
+					.getByTestId("composer-attach-input")
+					.setInputFiles([{ name: "shot.png", mimeType: "image/png", buffer: HELD_IMAGE }]);
+				await expect(image).toContainText("shot.png");
+			}
 			await input.press(interrupt ? "ControlOrMeta+Shift+Enter" : "Enter");
+			const refused = outcome === "rejected";
 			await expect
 				.poll(() => requests)
-				.toEqual(interrupt ? ["session.abort", "session.prompt"] : ["session.prompt"]);
-			await expect(bubble).toBeVisible();
+				.toEqual(
+					interrupt
+						? refused
+							? ["session.abort"]
+							: ["session.abort", "session.prompt"]
+						: ["session.prompt"],
+				);
+			if (interrupt && refused) await expect(bubble).toBeHidden();
+			else await expect(bubble).toBeVisible();
 			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
 				hasText: text,
 			});
-			if (outcome === "rejected") {
-				await expect(input).toHaveValue(text);
+			if (refused) {
+				if (rich) {
+					await expect(chip).toHaveCount(1);
+					await expect(image).toHaveCount(1);
+					await expect(image).toContainText("shot.png");
+					expect(await copy(input)).toBe(`${text}${HELD_LOG}`);
+				} else await expectComposerText(input, text);
 				await expect(copies).toHaveCount(0);
 				return;
 			}

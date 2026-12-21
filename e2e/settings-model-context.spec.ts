@@ -318,9 +318,14 @@ test("another connected frontend converges and drops its invalidated drafts", as
 	try {
 		await peer.goto(page.url());
 		await openModels(peer);
+		for (const client of [page, peer]) {
+			await expect(client.getByTestId("model-context-provider")).toHaveCount(providers.length);
+		}
 		await choose(peer, "all", "custom");
 		await peer.getByTestId("context-limit-all-input").fill("500000");
+		await expectOverrides(null);
 		await choose(page, "all", "1m");
+		await expectOverrides(1_000_000);
 		await expectChosen(peer, "all", "1m");
 		await expect(peer.getByTestId("context-limit-all-input")).toHaveCount(0);
 		await choose(peer, "all", "default");

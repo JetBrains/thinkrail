@@ -170,8 +170,42 @@ function editableWriter(host: HTMLElement): FieldWriter {
 	};
 }
 
+interface EditorSelection {
+	before: string;
+	after: string;
+	replace(text: string, caret: number): void;
+}
+
+const editors = new WeakMap<HTMLElement, () => EditorSelection>();
+
+export function registerDictationEditor(element: HTMLElement, selection: () => EditorSelection) {
+	editors.set(element, selection);
+	return () => editors.delete(element);
+}
+
 export function fieldWriter(element: HTMLElement): FieldWriter {
-	return isTextControl(element) ? textControlWriter(element) : editableWriter(element);
+	if (isTextControl(element)) return textControlWriter(element);
+	const selection = editors.get(element)?.();
+	if (!selection) return editableWriter(element);
+	const { lead, trail } = separators(selection.before, selection.after);
+	return {
+		replace(spoken) {
+			selection.replace(
+				spoken ? `${lead}${spoken}${trail}` : "",
+				spoken ? lead.length + spoken.length : 0,
+			);
+		},
+		lock() {
+			const cancel = (event: Event) => event.preventDefault();
+			const events = ["beforeinput", "paste", "drop", "cut"];
+			for (const name of events) element.addEventListener(name, cancel, true);
+			const release = swallowEnter(element);
+			return () => {
+				release();
+				for (const name of events) element.removeEventListener(name, cancel, true);
+			};
+		},
+	};
 }
 
 /** Fired on the field when its dictation starts and ends, so an owner can hold its own submit button. */

@@ -35,7 +35,8 @@ that edge shows; then 0 and the cursor steps) and `stepRevealDelta` (the least s
 item: all of it when it fits, else its near edge plus a line) over `ReadingSpan`s, `spansOverlap`,
 `ownReadingSpan(stop, next)` (a stop's own extent: its box, ended where the next stop begins when that
 stop is nested inside it, so a parent never counts its children's height) — and
-`readingScrollTarget` / `scrollReading` for a plain scroller. `./local-keys` is the seam an element matches its
+`readingScrollTarget` / `scrollReading` for a plain scroller (an optional `covered` height, sticky content over
+its top, shortens the page to the uncovered viewport less a line). `./local-keys` is the seam an element matches its
 rebindable local keys through, whoever renders it (the app, resource renderers, an extension card):
 `useLocalKeys(scope, defaults)` returns `{ match(event, { ignoreShift, textEntry }), caps(id), label(id),
 aria(...ids) }` (`label` joins the caps the platform's way, `""` when unbound; `aria` lists every chord of
@@ -92,9 +93,11 @@ are `./focus`'s `TABBABLE_SELECTOR` plus any `[tabindex]`, filtered by `canFocus
 rules: not `aria-disabled`, not `aria-hidden` or inert between the control and the toolbar, visible, and
 not inside a nested toolbar. Text fields (`input`, `textarea`, `select`, contenteditable — a text-entry
 combobox included) are outside the roving order and keep their own Tab stop, so Tab and Shift+Tab never
-trap the keyboard in a field that owns the arrows. The first control is the initial stop; focus and a
-`pointerdown` (WKWebView never focuses a clicked button) move it, and descendant, disabling and
-visibility changes repair it without activating a control or stealing focus. While an ancestor is
+trap the keyboard in a field that owns the arrows. The first eligible control is the stop until focus
+or a `pointerdown` (WKWebView never focuses a clicked button) picks one, which the toolbar remembers;
+descendant, disabling and visibility changes repair the stop without activating a control, stealing
+focus or remembering their fallback, so a first control that mounts disabled takes the stop back once
+enabled. While an ancestor is
 `aria-hidden` or inert (a Radix modal's `hideOthers`) or the toolbar is not rendered, nothing is re-synced,
 so the remembered control survives the modal; a removed one falls back to the first. Arrows (←/→, or ↑/↓
 for a vertical toolbar) wrap and Home/End reach the ends, moving focus with `preventScroll` and revealing

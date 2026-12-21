@@ -35,7 +35,7 @@ sends it.
   - **The mic-state derivation** (`micState.ts`).
   - **The dictation layer** (`DictationLayer.tsx` + `control.ts`), mounted once in `main.tsx`: it is the
     only mic UI and the owner of the dictation chord (`hotkey.ts`).
-- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `dictationShortcutLabel`.
+- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `dictationShortcutLabel`, `registerDictationEditor`.
 - **Internal:** capture, the controller, the field writers, the text rule, the mic-state derivation, and
   the chord.
 - **Forbidden:**
@@ -79,7 +79,13 @@ sends it.
   - **Inputs and textareas** are rewritten through the native `value` setter plus a bubbling `input`
     event, so a React-controlled field, the app's or an extension's, sees an ordinary `onChange`. The
     caret moves only while the field still has focus.
-  - **Contenteditable** takes each update as one `execCommand("insertText")` over the span the previous
+  - **Model-backed editors** may register their own selection and replacement through `registerDictationEditor`.
+    The chat editor writes through its document transactions: a DOM Range can go stale after a decoration
+    redraw, and a chip label is not the actual text beside a selection. Speech still owns spacing and the lock.
+    - Updates keep landing after a blur: the blur that stops a dictation usually comes before its last
+      final. The editor guards them itself (destroyed editor, document changed since the last write, field
+      read-only while its files copy) and moves the caret or scrolls only while it has focus.
+  - **Other contenteditable** takes each update as one `execCommand("insertText")` over the span the previous
     one left, so the editor's own input handling and undo run.
     - The span is re-measured backwards from the caret after every insert, counting grapheme clusters
       (`Intl.Segmenter`), which is what `Selection.modify` steps by.
@@ -173,9 +179,18 @@ extension had to adopt and wire up. It was replaced so voice is a property of th
   - The target is the field being dictated into when it has focus (it is read-only meanwhile, so no
     longer eligible, and a second press must still reach it to stop). Otherwise it is the focused
     eligible field. If none is focused, and no modal layer is open and focus
-    is in no other text entry (Monaco, xterm, a password), it falls back to the most recently focused
-    `[data-dictation-fallback]` field, the chat composer, else the first one on the page. The chord
-    focuses it. Otherwise the chord passes through untouched.
+    is in no other text entry (Monaco, xterm, a password), it falls back to the focused or most recently
+    focused `[data-dictation-fallback]` field, the chat composer, else the first eligible one on the page,
+    and focuses it. A read-only composer (copying files) or one that is not rendered (hidden behind its
+    agent-text preview) is never the fallback. With a modal layer open, the fallback is only the
+    `[data-dictation-fallback]` field inside a `[data-dictation-fallback-layer]` (the expanded chat
+    composer's own layer), while focus is on that layer's own controls and it is the only open modal
+    layer: never from the body, from outside it, from another dialog or past one nested over it, and never
+    a remembered composer elsewhere (review finding, 2026-12: Tab to Send in the expanded editor turned the
+    chord off). Otherwise the chord passes through untouched.
+    `startDictation` rechecks eligibility too, so a stale mic cannot start in a read-only field, and starts
+    only once focus has landed in the field: a field that cannot take focus would take dictated text
+    behind the user's back, with no visible stop and no blur to end it (review finding, 2026-12).
   - A tap toggles. A press that started a dictation and is held ≥ 300 ms stops on release
     (push-to-talk). Repeats are swallowed.
 - **An active IME owns its keys** (apps/web's IME rule): the chord and the lock's Enter swallow

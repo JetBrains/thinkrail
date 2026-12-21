@@ -1693,6 +1693,21 @@ test("extension editor text waits for the addressed composer and a replacement c
 	expect(rt("a").composerEdit).toBeNull();
 });
 
+test("only explicit file mentions carry ranges through queued edits and a draft replacement clears them", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const text = "@目录/a b.md ";
+	store.applyExtUi({ id: "r", sessionId: "a", kind: "setEditorText", text });
+	store.pasteIntoComposer("a", text, { kind: "file", from: 0, to: text.length - 1 });
+	store.applyExtUi({ id: "p", sessionId: "a", kind: "pasteToEditor", text });
+	const chips = [{ kind: "file", from: text.length, to: text.length * 2 - 1 }] as const;
+	expect(rt("a").composerEdit).toEqual({ id: "p", kind: "replace", text: text.repeat(3), chips });
+	store.setChatDraft("a", text.repeat(3), chips);
+	expect(rt("a").draftChips).toEqual(chips);
+	store.setChatDraft("a", text.repeat(3));
+	expect(rt("a").draftChips).toEqual([]);
+});
+
 test("pending extension pastes fold into the edit a composer applies once", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "a", null, "medium");

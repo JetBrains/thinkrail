@@ -60,8 +60,28 @@ Template selection is latest-pick-wins and applies only while the draft is byte-
 time and the caller's project/workspace context is unchanged. The picker exposes pending state so submit
 controls stay disabled while it resolves; the draft remains editable, and an edit or context switch invalidates
 the delayed application. A selected template replaces the complete draft. Tab and Shift+Tab cycle placeholders, Escape ends the
-slot session, edited repeated groups mirror when leaving a slot, and submission removes untouched markers.
+slot session, edited repeated groups mirror when leaving a slot, and submission mirrors every edited slot, earliest
+first, before it removes untouched markers; a caller passing `onEdit` (the chat) mirrors the active slot first, as
+leaving it would.
+`applyTemplateSlotEdit` takes a change's edits in order when the caller knows them — each a start, a removed
+and an inserted length in the text the previous edit left (chat's editor reads them from its transactions, so
+an edit away from the caret never stretches the selected slot, and a wrap's two delimiters never collapse the
+slot between them); a caller with only the caret after the edit (the workspace textarea) passes that, and the
+two values are diffed around it into one edit. An insertion at the active slot's end grows that slot only when
+it is the change's only edit (typing); otherwise an insertion at a slot's edge stays outside it. Explicit edits,
+and mirrors given `onEdit`, map around an owner — the active slot typing grows, or the group-mate a mirror writes:
+it covers exactly the inserted text, and any other empty slot at that insertion keeps its template order around it
+(earlier ones before the text; later ones, or all of them without an owner, after it), so no range inverts, a copy
+into an empty slot is exact, and typing fills an empty active slot from its own offset. The workspace textarea's
+call shapes (a caret, no `onEdit`, no finalize options) keep the original `shiftSlots` mapping and earliest-first
+submission unchanged: text typed into an empty slot lands before it, and an empty slot at an insertion can still
+invert (chat-only scope, 2026-12).
+The chat observes each mirror and marker removal in order, using coordinates relative to the text
+immediately before that edit to carry its own ranges. `prompt` does not know about chips. Chat finalization joins spaces on either side of a removed marker but preserves other
+spacing (notably indentation in a pasted log); a caller's `joinable` veto, asked in the same coordinates as `onEdit`,
+keeps a space the caller owns, so chat never joins away a folded paste's leading space. The workspace prompt retains its
+historical whitespace cleanup.
 Presentation helpers expose the same hint and highlight states while leaving each input's layout to its owner.
-`usePendingSelection` applies a requested caret/selection in a layout effect, in the same commit as the value
+For the workspace textarea `usePendingSelection` applies a requested caret/selection in a layout effect, in the same commit as the value
 change and never a deferred frame: a frame landing between a follow-up select-all and its insert (a paste,
 Playwright's `fill`) would collapse the selection, so the insert appends and doubles the draft.

@@ -302,8 +302,9 @@ Built-in tool renderers (in `chat/tools/` unless noted):
 - **Position:** Bottom of the Chat View.
 - **Responsibility:** the prompt input + send/steer/followUp/abort, `@`-mentions, `/` slash commands,
   template slot sessions, image paste/drop, `↑` recall, and the history-open affordance.
-- **Composer Island:** the Composer's idle form (`data-collapsed="true"` on `chat-composer`) — a centered
-  pill showing the Live Activity or the round's outcome (`composer-island-status`, `data-kind`).
+- **Composer Island:** the empty Composer's compact form until an explicit act (a press, typing, Expand)
+  opens it (`data-collapsed="true"` on `chat-composer`) — a centered one-line box showing the Live Activity
+  or the round's outcome (`composer-island-status`, `data-kind`); a draft never collapses.
 
 Children / associated surfaces:
 
@@ -516,7 +517,7 @@ are the Top Bar's Connection Status and the Chat Header's Session Stats Bar.
 | Environment | `panels/EnvironmentSettings.tsx` → `EnvironmentSettings` | The pi config folder and host environment variables (Save / Discard) |
 | Appearance | `panels/AppearanceSettings.tsx` → `AppearanceSettings` | Theme mode, theme lists, contrast, interface density (`DensitySettings.tsx`), interface zoom (desktop only), custom themes |
 | Text & fonts | `panels/TextFontsSettings.tsx` → `TextFontsSettings` | Interface and code fonts, both line widths, custom fonts |
-| Chat | `panels/ChatSettings.tsx` → `ChatSettings` | Message order, collapse message box when idle, background work card (where the Resources Card opens in newest first), composer size, question panel height |
+| Chat | `panels/ChatSettings.tsx` → `ChatSettings` | Message order, collapse the empty message box, background work card (where the Resources Card opens in newest first), composer size, question panel height |
 | Layout | `shell/LayoutSettings.tsx` → `LayoutSettings` (injected into the dialog) | Presets list, Markdown outline position |
 | Keyboard | `shell/KeyboardSettings.tsx` → `KeyboardSettings` (injected) | Double Shift and the shortcut editor, a tree by area |
 | Language | `panels/LanguageSettings.tsx` → `LanguageSettings` | Interface language and the language files folder |

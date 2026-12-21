@@ -10,6 +10,12 @@ import { dictationFieldOf, inExcludedRoot } from "./field";
 import type { DictationPhase } from "./session";
 
 export const HOLD_MS = 300;
+const FALLBACK = "[data-dictation-fallback]";
+const FALLBACK_LAYER = "[data-dictation-fallback-layer]";
+
+function isEligible(field: HTMLElement): boolean {
+	return dictationFieldOf(field) === field && field.getClientRects().length > 0;
+}
 
 export function isDictationChord(
 	event: Pick<KeyboardEvent, "code" | "shiftKey" | "altKey" | "ctrlKey" | "metaKey">,
@@ -27,10 +33,15 @@ export function dictationShortcutLabel(platform?: string): string {
 	return platformFamily(platform) === "apple" ? "⌘⇧Space" : "Ctrl+Shift+Space";
 }
 
-/**
- * The field the chord dictates into: the focused text field, else, when nothing else owns the
- * keyboard (no modal, no other editor focused), the most recently focused chat composer.
- */
+function layerFallback(active: Element | null): HTMLElement | null {
+	const layer = active?.closest(FALLBACK_LAYER);
+	const open = document.querySelectorAll(MODAL_LAYER_SELECTOR);
+	if (!layer || open.length !== 1 || open[0] !== layer) return null;
+	const field = layer.querySelector<HTMLElement>(FALLBACK);
+	return field && isEligible(field) ? field : null;
+}
+
+/** The field the chord dictates into (speech SPEC, *Chord*). */
 export function chordTarget(
 	lastFallback: HTMLElement | null,
 	dictating: HTMLElement | null,
@@ -39,15 +50,13 @@ export function chordTarget(
 	const focused = dictationFieldOf(document.activeElement);
 	if (focused) return focused;
 	const active = document.activeElement;
-	if (
-		hasLayer(document, MODAL_LAYER_SELECTOR) ||
-		isTextEntryTarget(active) ||
-		inExcludedRoot(active)
-	) {
-		return null;
-	}
-	if (lastFallback?.isConnected) return lastFallback;
-	return document.querySelector<HTMLElement>("[data-dictation-fallback]");
+	if (isTextEntryTarget(active) || inExcludedRoot(active)) return null;
+	if (hasLayer(document, MODAL_LAYER_SELECTOR)) return layerFallback(active);
+	const fallback =
+		active?.closest<HTMLElement>(FALLBACK) ??
+		(lastFallback?.isConnected ? lastFallback : null) ??
+		Array.from(document.querySelectorAll<HTMLElement>(FALLBACK)).find(isEligible);
+	return fallback && isEligible(fallback) ? fallback : null;
 }
 
 export interface ChordHandlers {

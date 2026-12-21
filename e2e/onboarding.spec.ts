@@ -5,6 +5,7 @@ import type { AppConfig } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
 import { seedAnalyticsConsent } from "./fixtures/analyticsConsent";
 import { closeSettings, openAppFresh, resetApp } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { openProviders } from "./fixtures/jbcentral";
 import { E2E_DATA_DIR, E2E_HOME_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
@@ -167,7 +168,7 @@ test("Start a new project creates the repo under ~/thinkrail and seeds the setup
 	await dialog.getByTestId("create-project-submit").click();
 
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toHaveValue(SETUP_PROMPT);
+	await expectComposerText(page.getByTestId("chat-input"), SETUP_PROMPT);
 	await expect(page.getByTestId("new-workspace-dialog")).toHaveCount(0);
 	expect(existsSync(join(PROJECTS_PARENT, "weather-app", ".git"))).toBe(true);
 	await expect(page.getByTestId("project-item").filter({ hasText: "Weather App" })).toBeVisible();
@@ -525,7 +526,7 @@ test("the onboarding wizard verifies the connection in place, then collapses to 
 	await dialog.getByTestId("create-project-name").fill("wizard-app");
 	await dialog.getByTestId("create-project-submit").click();
 	await expect(dialog).toHaveCount(0);
-	await expect(page.getByTestId("chat-input")).toHaveValue(SETUP_PROMPT);
+	await expectComposerText(page.getByTestId("chat-input"), SETUP_PROMPT);
 	await expect(page.getByTestId("new-workspace-dialog")).toHaveCount(0);
 });
 
@@ -623,7 +624,7 @@ test("Welcome re-reads provider status when it opens again, so a sign-in made ou
 	const dialog = page.getByTestId("create-project-dialog");
 	await dialog.getByTestId("create-project-name").fill("outside-sign-in");
 	await dialog.getByTestId("create-project-submit").click();
-	await expect(page.getByTestId("chat-input")).toHaveValue(SETUP_PROMPT);
+	await expectComposerText(page.getByTestId("chat-input"), SETUP_PROMPT);
 
 	signInOutsideThinkRail("e2e-apikey");
 	await page.getByTestId("project-item").first().getByText("outside-sign-in").click();

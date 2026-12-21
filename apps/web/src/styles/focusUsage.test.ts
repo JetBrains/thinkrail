@@ -50,8 +50,9 @@ const DRAWS_FOCUS = (token: string) => {
 const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: string }[]> = {
 	"chat/Composer.tsx": [
 		{
-			match: "absolute inset-0 size-full resize-none",
-			reason: "the field frame draws has-[textarea:focus-visible]:focus-ring",
+			match:
+				"relative min-h-0 w-full min-w-0 overflow-x-hidden rounded-sm bg-transparent tr-text-ui",
+			reason: "the field frame draws has-[[contenteditable]:focus-visible]:focus-ring",
 		},
 	],
 	"chat/ChatImage.tsx": [

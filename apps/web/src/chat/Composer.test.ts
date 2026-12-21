@@ -2,16 +2,16 @@ import { expect, test } from "bun:test";
 import { footerFit, isComposerCollapsed, islandNeedsOwnRow } from "./Composer";
 import { FOOTER_LINE, ISLAND, PICKER_BUBBLE, PICKER_BUBBLE_WIDTH } from "./composerGeometry";
 
-const base = { collapsible: true, holdOpen: false, focusInside: false, empty: true };
+const base = { collapsible: true, holdOpen: false, opened: false, empty: true };
 
-test("an unfocused message box collapses even with a draft", () => {
+test("an empty message box stays an island until it is opened explicitly", () => {
 	expect(isComposerCollapsed(base)).toBe(true);
-	expect(isComposerCollapsed({ ...base, empty: false })).toBe(true);
+	expect(isComposerCollapsed({ ...base, opened: true })).toBe(false);
 });
 
-test("a focused message box stays an island until it holds something", () => {
-	expect(isComposerCollapsed({ ...base, focusInside: true })).toBe(true);
-	expect(isComposerCollapsed({ ...base, focusInside: true, empty: false })).toBe(false);
+test("a message box holding something never collapses, focused or not", () => {
+	expect(isComposerCollapsed({ ...base, empty: false })).toBe(false);
+	expect(isComposerCollapsed({ ...base, empty: false, opened: true })).toBe(false);
 });
 
 test("the setting and an open outside surface keep the full message box", () => {
@@ -36,12 +36,13 @@ test("a short footer first folds the model picker into its bubble, then moves th
 	});
 });
 
-test("the island's bubbles take a row of their own only when the island would drop under its minimum", () => {
-	const row = { available: 600, model: 36, space: 4 };
+test("the island's bubbles take a row of their own only when the island's measured width would not fit beside them", () => {
+	const row = { available: 600, model: 36, space: 4, island: 243 };
 	expect(islandNeedsOwnRow({ ...row, bubbles: 0, available: 100 })).toBe(false);
-	expect(islandNeedsOwnRow({ ...row, bubbles: 396 })).toBe(false);
-	expect(islandNeedsOwnRow({ ...row, bubbles: 397 })).toBe(true);
-	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 432 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 313 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, bubbles: 314 })).toBe(true);
+	expect(islandNeedsOwnRow({ ...row, model: 0, bubbles: 349 })).toBe(false);
+	expect(islandNeedsOwnRow({ ...row, island: 244, model: 0, bubbles: 349 })).toBe(true);
 });
 
 test("the compact picker fills the footer line and is as wide as the fit reserves", () => {

@@ -263,7 +263,13 @@ and `data-region-kind` (`left` | `center` | `right` | `bottom`), beside the shel
 and Project Home projects pane (`home`). The shell's tracker marks the one holding focus
 `data-region-active` (its accent line) and flashes a frame on a region a keyboard move enters
 ([[submodule-web-shell]], *Global chords*; [COLOR.md](../../styles/COLOR.md), *Active region*); a region
-root is positioned and isolates its stacking, so both stay inside it, under portals and resize handles. Folded groups and hidden sides render no section and are no region. `F6` and the focus chords land in a
+root is positioned and isolates its stacking, so both stay inside it, under portals and resize handles.
+A region holding a **window layer** (`[data-window-layer]`, a fixed element covering the window from inside
+it — today the chat's expanded composer, [[submodule-web-chat]]) rises to `z-40` over every other region,
+rail and handle, still under portals (`z-50` and up), and draws neither the line nor the frame, which would
+otherwise paint across the layer; the rule lives beside them in `index.css`. The layer is modal: while it is open
+the rest of the app root is `inert`, except the toast viewport and the window controls
+(`[data-window-controls]`, [[submodule-web-shell]]), which paint above it. Folded groups and hidden sides render no section and are no region. `F6` and the focus chords land in a
 region by one rule: a focusable `[data-focus-claim]` first — a surface waiting on the user, today the
 docked question's current option ([[module-ext-ask-user-question]]); else the element last focused inside
 it, if still rendered and focusable there (the root

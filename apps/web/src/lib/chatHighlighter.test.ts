@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { type ChatHighlight, createChatStreams } from "./chatHighlighter";
+import {
+	type ChatHighlight,
+	CODE_TOKEN_MAX_RANGES,
+	codeTokens,
+	createChatStreams,
+} from "./chatHighlighter";
 import { CODE_LANGUAGES } from "./codeLanguages";
 import { chatLanguageId } from "./highlightCode";
 import { assembleHighlight, HIGHLIGHT_PRE_END, planHighlightPatch } from "./highlightHtml";
@@ -225,4 +230,31 @@ test("HTML that changes earlier lines or has no tail replaces the block", () => 
 		kind: "replace",
 		stable: null,
 	});
+});
+
+test("code tokens are bounded semantic ranges over the input offsets, empty lines included", () => {
+	const code = "if (a) {\n\n  return 1; // x\n}";
+	const tokens = codeTokens(code, "typescript");
+	if (!tokens) throw new Error("no tokens");
+	const named = tokens.map(([from, to, name]) => [code.slice(from, to), name]);
+	expect(named).toContainEqual(["if ", "keyword"]);
+	expect(named).toContainEqual(["return ", "keyword"]);
+	expect(named).toContainEqual(["1", "number"]);
+	expect(named).toContainEqual(["// x", "comment"]);
+	let end = 0;
+	for (const [from, to, name] of tokens) {
+		expect(from).toBeGreaterThanOrEqual(end);
+		expect(to).toBeGreaterThan(from);
+		expect(name).toMatch(/^[a-z][a-z-]*$/);
+		end = to;
+	}
+	expect(end).toBeLessThanOrEqual(code.length);
+	expect(codeTokens("# Title", "markdown")?.map(([, , name]) => name)).not.toContain("foreground");
+});
+
+test("code tokens answer plain for an unknown language, ANSI, or more ranges than the bound", () => {
+	expect(codeTokens("x", "not-a-language")).toBeNull();
+	expect(codeTokens("\u001b[31mred", "ansi")).toBeNull();
+	expect(codeTokens("a = 1;\n".repeat(CODE_TOKEN_MAX_RANGES), "python")).toBeNull();
+	expect(codeTokens("x", "ts")).toEqual([[0, 1, "variable"]]);
 });

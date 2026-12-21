@@ -16,7 +16,7 @@ The responsive composition root: top-level app chrome, active-project/workspace 
 
 - **Owns:** `Shell` as the one composition root; topbar and persistent location context; active-project/workspace routing; single Settings, analytics-consent, survey-invitation, survey-window, settled-removal review, attention-notification permission-preface, and Toaster mounts plus the keyboard-opened Create workspace dialog, the `Mod+K` / double-Shift search palette host, the `Mod+Shift+F` Find in Files host, the `Ctrl+Tab` recent workspace switcher and the `Mod+?` keyboard-shortcuts dialog (and the once-mounted attention-notification observer from [[submodule-web-notifications]]); the enabled web extensions' global overlays (`ExtensionOverlays`, *Global chords*); theme application and global shortcuts; focus recovery (*Focus recovery*) and the Esc that leaves a text field, then climbs to the main area (*Esc leaves a text field*, *Esc climbs to the main area*); the command catalog the palette runs ([[submodule-web-commands]], [[submodule-web-search]]); the injected Layout, Keyboard and optional application Update settings sections; and integration of the workbench engine with store, persistence, panels, transport-backed domain state, and error boundaries.
 - **Public surface:** `Shell`.
-- **Allowed deps:** child layout modules; `updates`; `settingsKit` (the Layout and Keyboard sections' blocks, and `SETTING_ATTR`, by which `chordActions` and `useAppShortcuts` find the Settings layer); `search` + `commands` (the palette and the command contract it composes for it); `keybindings` (the chord table and resolver `useGlobalHotkeys` matches through and the palette's shortcuts read, and the shortcut catalog the cheatsheet renders); `findInFiles` (the window `FindInFilesHost` composes); `extensions` (the enabled extensions whose overlays and shortcut rows it mounts, every extension's commands it resolves, and the panel list) and `@thinkrail/extension-api/web` (panel types); `panels`; `chat` app-integration hydration/rendering; `store`, `transport`, contracts (types, wire constants, and the shared `createQuitConfirmation` rule), `@thinkrail/ui/*`, `@thinkrail/locales` (UI strings), `i18n` (`useLocaleSync`, mounted once), `components/ErrorBoundary`, `components/QuietScrollArea`, `constants`, `lib`, `themes`, and `clientPreferences` (`markdownOutlinePreference` persists the store's Markdown outline visibility and side, `terminalCopyOnSelectPreference` the terminal's copy-on-select switch, `composerCollapsePreference` the chat's idle-island switch, `resourcesCardPinPreference` the Resources card's Pin, `resourcesCardEdgePreference` its newest-first edge, and `densityPreference` the interface density, per client, through the same adapter `layoutState` uses).
+- **Allowed deps:** child layout modules; `updates`; `settingsKit` (the Layout and Keyboard sections' blocks, and `SETTING_ATTR`, by which `chordActions` and `useAppShortcuts` find the Settings layer); `search` + `commands` (the palette and the command contract it composes for it); `keybindings` (the chord table and resolver `useGlobalHotkeys` matches through and the palette's shortcuts read, and the shortcut catalog the cheatsheet renders); `findInFiles` (the window `FindInFilesHost` composes); `extensions` (the enabled extensions whose overlays and shortcut rows it mounts, every extension's commands it resolves, and the panel list) and `@thinkrail/extension-api/web` (panel types); `panels`; `chat` app-integration hydration/rendering; `store`, `transport`, contracts (types, wire constants, and the shared `createQuitConfirmation` rule), `@thinkrail/ui/*`, `@thinkrail/locales` (UI strings), `i18n` (`useLocaleSync`, mounted once), `components/ErrorBoundary`, `components/QuietScrollArea`, `constants`, `lib`, `themes`, and `clientPreferences` (`markdownOutlinePreference` persists the store's Markdown outline visibility and side, `terminalCopyOnSelectPreference` the terminal's copy-on-select switch, `composerCollapsePreference` the chat's idle-island switch, `composerLiveMarkdownPreference` the composer's live Markdown switch, `composerToolbarPreference` the composer's Aa (docked toolbar visibility), `resourcesCardPinPreference` the Resources card's Pin, `resourcesCardEdgePreference` its newest-first edge, and `densityPreference` the interface density, per client, through the same adapter `layoutState` uses).
 - **Forbidden:** server/shared/pi imports; being imported by panels/store/transport; putting arrangement knowledge into a feature panel; or sending current frame/view state through transport.
 
 ## Internal modules
@@ -61,8 +61,11 @@ strip between controls. Plain text such as the connection label stays draggable.
 mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,
 subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
 once any push has arrived), and renders three props-driven 46px caption buttons the header's height (minimize,
-maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
-host reserved through the right inset; they disappear while the state says `fullScreen`. The controls own
+maximize-or-restore, close) as a `window-no-drag` overlay pinned to the window's top-right over the header, inside
+the zone the host reserved through the right inset; they disappear while the state says `fullScreen`. They mount
+after the header, not inside its isolated region, as `fixed z-50` marked `data-window-controls`, so a window
+layer (the expanded composer, `z-40`, which leaves them live) never covers them, while portals, later in the
+document at the same level, still open over them. The controls own
 no window state and never enter the store; the hook reports a rejected action or snapshot read with `console.warn` rather
 than throwing. Windows caption-button conventions (no tooltips, full-height hit targets, a red-tinted close
 hover via `feedback-error-subtle`) are deliberate; macOS keeps AppKit's traffic lights and never sees the
@@ -563,6 +566,7 @@ transition. ChatView's `/name` command is the independent keyboard entry point t
   by `requestComposerFocus` once it is. The chat's own history overlay does not count as covering it: the
   chord's request carries `dismissHistory`, and `ChatView` closes that overlay before focusing the input
   (waiting for an unobscured chat would never end — the overlay stays open until something closes it).
+  That flag also marks the focus as explicit, so it opens an empty island ([[submodule-web-chat]] *Idle island*).
   With no chat it does nothing but still swallows the browser's address-bar chord. `Mod+0` reveals the Projects tool and focuses inside it; on
   Project Home it expands a collapsed projects pane and lands there. `` Ctrl+` `` from inside a terminal
   returns to the region active before it (else the first center group); elsewhere it focuses the visible
@@ -714,7 +718,8 @@ tracker, is one window `keydown` listener in the **bubble** phase. It acts only 
 **Why bubble phase:** every element or layer that already owns Esc runs first and calls
 `preventDefault`, so one press never both closes something and leaves the field. Radix's
 `DismissableLayer` (dialogs, menus, popovers) prevents before it dismisses from its
-document-capture listener; the composer's mention / slash menus and slot session, tree search, the inline
+document-capture listener; the composer's mention / slash menus and slot session, its expanded editor (a
+modal layer that collapses), tree search, the inline
 renames, the palette, Find in Files, the history overlay, the review composer and draft card, the ask
 card's note, Other and Discuss fields, the plan page's Add task field, and a running dictation (the first Esc
 stops it, from a `document` bubble listener that always precedes this `window` one; [[submodule-web-speech]])

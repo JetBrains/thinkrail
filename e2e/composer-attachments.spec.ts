@@ -10,6 +10,7 @@ import {
 	readNativeClipboard,
 } from "../apps/desktop/src/nativeClipboard";
 import { createWorkspaceViaDialog, keepComposerFull, openFixtureProject } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 
@@ -239,8 +240,15 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 	const workspace = await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
-	await page.keyboard.press("Tab");
-	await expect(page.getByTestId("composer-attach")).toBeFocused();
+	for (const control of [
+		"composer-format-strong",
+		"composer-toolbar-toggle",
+		"composer-expand",
+		"composer-attach",
+	]) {
+		await page.keyboard.press("Tab");
+		await expect(page.getByTestId(control)).toBeFocused();
+	}
 
 	await attach(page, [
 		{ name: "screenshot.png", mimeType: "image/png", buffer: PNG },
@@ -274,6 +282,63 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 	await input.press("Enter");
 	await expect(lastUserMessage(page)).toContainText(`- ${ATTACHMENTS}/design-2.pdf`);
 	expect(readdirSync(folder).sort()).toEqual(["design-2.pdf", "design.pdf"]);
+});
+
+test("the agent preview lists attachments apart from the text, a file's path still unknown, and copies nothing", async ({
+	page,
+}) => {
+	await keepComposerFull(page);
+	const workspace = await openChatComposer(page);
+	const uploads: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/attachments/")) uploads.push(request.url());
+	});
+	const input = page.getByTestId("chat-input");
+	await attach(page, [
+		{ name: "screenshot.png", mimeType: "image/png", buffer: PNG },
+		{ name: "design.pdf", mimeType: "application/pdf", buffer: PDF },
+	]);
+	await expect(page.getByTestId("composer-file")).toHaveCount(1);
+	await input.fill("Here is the new design");
+
+	await page.getByTestId("composer-preview-toggle").click();
+	const preview = page.getByTestId("composer-preview");
+	await expect(page.getByTestId("composer-preview-text")).toHaveJSProperty(
+		"textContent",
+		"Here is the new design",
+	);
+	const items = preview.getByTestId("composer-preview-attachment");
+	await expect(items).toHaveCount(2);
+	await expect(items.filter({ hasText: "screenshot.png" })).toHaveAttribute("data-kind", "image");
+	const file = items.filter({ hasText: "design.pdf" });
+	await expect(file).toHaveAttribute("data-kind", "file");
+	await expect(file).toContainText("path assigned when sent");
+	expect(uploads).toEqual([]);
+	expect(existsSync(join(workspace.worktreePath, ATTACHMENTS))).toBe(false);
+	await expect(lastUserMessage(page)).toHaveCount(0);
+
+	await preview.press("Escape");
+	await page.getByTestId("chat-send").click();
+	await expect(lastUserMessage(page)).toContainText(`- ${ATTACHMENTS}/design.pdf`);
+});
+
+test("a pasted file keeps precedence: it attaches and its text offers no conversion", async ({
+	page,
+}) => {
+	await openChatComposer(page);
+	const input = page.getByTestId("chat-input");
+	await input.evaluate((el) => {
+		const dt = new DataTransfer();
+		dt.items.add(new File(["a\tb\n1\t2"], "table.tsv", { type: "text/tab-separated-values" }));
+		dt.setData("text/plain", "a\tb\n1\t2");
+		dt.setData("text/html", "<table><tr><td><b>a</b></td><td>b</td></tr></table>");
+		el.dispatchEvent(
+			new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }),
+		);
+	});
+	await expect(page.getByTestId("composer-file")).toContainText("table.tsv");
+	await expectComposerText(input, "");
+	await expect(page.getByTestId("composer-paste-bar")).toHaveCount(0);
 });
 
 test("the chips are one Tab stop between the field and the model picker; arrows walk them and Delete/Backspace remove them", async ({
@@ -355,7 +420,7 @@ test("a file dropped anywhere on the composer attaches, one over 100 MB is refus
 	).toBeVisible();
 	await expect(page.getByTestId("toast").filter({ hasText: "Linux" })).toHaveCount(0);
 	await expect(page.getByTestId("composer-file")).toHaveCount(1);
-	await expect(page.getByTestId("chat-input")).toHaveValue("");
+	await expectComposerText(page.getByTestId("chat-input"), "");
 });
 
 test("a file manager's copy the webview emptied is read natively and copied by the host; files it cannot list explain themselves", async ({
@@ -375,7 +440,7 @@ test("a file manager's copy the webview emptied is read natively and copied by t
 	await pasteEmptied(page, ["text/uri-list"]);
 	await expect(page.getByTestId("composer-file")).toContainText("From Files.pdf");
 	await expect(page.getByTestId("composer-image")).toContainText("shot.png");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	copy(fileManagerCopy([join(outside, "gone.pdf")]));
 	await pasteEmptied(page, ["text/uri-list"]);
@@ -383,7 +448,7 @@ test("a file manager's copy the webview emptied is read natively and copied by t
 		page.getByTestId("toast").filter({ hasText: "Couldn't read the copied files" }),
 	).toBeVisible();
 	await expect(page.getByTestId("composer-chip")).toHaveCount(2);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await input.evaluate((el) => {
 		const dt = new DataTransfer();
 		dt.setData("text/uri-list", "");
@@ -425,21 +490,21 @@ test("copied paths paste as text, while a file manager's text-only copy (GNOME's
 	};
 
 	await pasteText(`${design}\n${shot}`);
-	await expect(input).toHaveValue(`${design}\n${shot}`);
+	await expectComposerText(input, `${design}\n${shot}`);
 	await expect(chips).toHaveCount(0);
 	await input.fill("");
 
 	await pasteText(`x-special/nautilus-clipboard\ncopy\n${fileUri(design)}\n${fileUri(shot)}\n`);
 	await expect(page.getByTestId("composer-file")).toContainText("design.pdf");
 	await expect(page.getByTestId("composer-image")).toContainText("shot.png");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await pasteText(`copy\n${fileUri(notes)}`);
 	await expect(page.getByTestId("composer-file").filter({ hasText: "notes.md" })).toHaveCount(1);
 	await expect(chips).toHaveCount(3);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await pasteText("Plain words to paste");
-	await expect(input).toHaveValue("Plain words to paste");
+	await expectComposerText(input, "Plain words to paste");
 	await expect(chips).toHaveCount(3);
 	await input.press("Enter");
 	const sent = lastUserMessage(page);
@@ -574,7 +639,9 @@ test("a slow copy holds the draft: text put in meanwhile stays after the send, a
 	await input.fill("With the file");
 	await input.press("Enter");
 	await expect(page.getByTestId("composer-files-uploading")).toBeVisible();
-	await expect(input).toHaveAttribute("readonly", "");
+	await expect(input).toHaveAttribute("aria-readonly", "true");
+	await input.press("x");
+	await expectComposerText(input, "With the file");
 
 	const query = page.getByTestId("history-query");
 	await input.press("Control+r");
@@ -588,7 +655,7 @@ test("a slow copy holds the draft: text put in meanwhile stays after the send, a
 	).toBeVisible();
 	await query.press("ControlOrMeta+Enter");
 	await expect(page.getByTestId("history-overlay")).toBeHidden();
-	await expect(input).toHaveValue("fix the flaky watcher test\n\nWith the file");
+	await expectComposerText(input, "fix the flaky watcher test\n\nWith the file");
 	await expect(page.getByTestId("composer-files-uploading")).toBeVisible();
 
 	uploads.release();
@@ -598,8 +665,8 @@ test("a slow copy holds the draft: text put in meanwhile stays after the send, a
 	await expect(sent).not.toContainText("fix the flaky watcher test");
 	await expect(page.getByTestId("composer-files-uploading")).toHaveCount(0);
 	await expect(page.getByTestId("composer-file")).toHaveCount(0);
-	await expect(input).toHaveValue("fix the flaky watcher test");
-	await expect(input).not.toHaveAttribute("readonly", "");
+	await expectComposerText(input, "fix the flaky watcher test");
+	await expect(input).toHaveAttribute("aria-readonly", "false");
 	expect(readdirSync(join(workspace.worktreePath, ATTACHMENTS))).toEqual(["design.pdf"]);
 });
 
@@ -617,8 +684,8 @@ test("Esc or × stops a slow copy and leaves the draft as it was", async ({ page
 	await input.press("Escape");
 	await expect(uploading).toHaveCount(0);
 	await expect(input).toBeFocused();
-	await expect(input).toHaveValue("Keep this draft");
-	await expect(input).not.toHaveAttribute("readonly", "");
+	await expectComposerText(input, "Keep this draft");
+	await expect(input).toHaveAttribute("aria-readonly", "false");
 	await expect(page.getByTestId("composer-file")).toContainText("design.pdf");
 	await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
 
@@ -627,7 +694,7 @@ test("Esc or × stops a slow copy and leaves the draft as it was", async ({ page
 	await expect.poll(uploads.held).toBe(2);
 	await page.getByTestId("composer-files-uploading-cancel").click();
 	await expect(uploading).toHaveCount(0);
-	await expect(input).toHaveValue("Keep this draft");
+	await expectComposerText(input, "Keep this draft");
 	await expect(page.getByTestId("composer-file")).toContainText("design.pdf");
 	await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
 	await expect.poll(uploads.cancelled).toBe(2);
@@ -636,7 +703,7 @@ test("Esc or × stops a slow copy and leaves the draft as it was", async ({ page
 	await page.unroute("**/attachments/**");
 	await input.press("Enter");
 	await expect(lastUserMessage(page)).toContainText(`- ${ATTACHMENTS}/design.pdf`);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	expect(readdirSync(join(workspace.worktreePath, ATTACHMENTS))).toEqual(["design.pdf"]);
 });
 
@@ -664,7 +731,7 @@ test("after a failed copy the retry skips the files already copied, and the fail
 		"Couldn't copy b.txt — the host answered HTTP 502",
 	);
 	await expect(page.getByTestId("composer-file")).toHaveCount(2);
-	await expect(input).toHaveValue("Two files");
+	await expectComposerText(input, "Two files");
 	const folder = join(workspace.worktreePath, ATTACHMENTS);
 	expect(readdirSync(folder)).toEqual(["a.txt"]);
 
@@ -733,7 +800,7 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	await answer(screenshot);
 	await expect(image).toContainText("image.png");
 	await expect(pending).toHaveCount(0);
-	await expect(input).toHaveValue("Here is the screenshot");
+	await expectComposerText(input, "Here is the screenshot");
 	await expect(userMessages(page)).toHaveCount(0);
 
 	await input.press("Enter");
@@ -747,7 +814,7 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	await expect(pending).toContainText("Attaching 2…");
 	await page.getByTestId("new-chat").first().click();
 	await expect(chatTabs(page)).toHaveCount(2);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await input.focus();
 	await answer(screenshot);
 	await answer({ kind: "none" });
@@ -758,10 +825,10 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	await expect(chatTabs(page).first()).toHaveAttribute("data-active", "true");
 	await expect(image).toHaveCount(1);
 	await expect(pending).toHaveCount(0);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await chatTabs(page).last().getByRole("tab").click();
 	await expect(chatTabs(page).last()).toHaveAttribute("data-active", "true");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect(image).toHaveCount(0);
 });
 
@@ -779,21 +846,23 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 
 	const uploads = await holdUploads(page);
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("Read the design");
+	await expectComposerText(input, "Read the design");
 	await attach(page, [{ name: "design.pdf", mimeType: "application/pdf", buffer: PDF }]);
 	await expect(input).toBeFocused();
 	await input.press("Enter");
 	await expect(uploading).toBeVisible();
 	await expect.poll(uploads.held).toBe(1);
+	await expect(page.getByTestId("composer-format-strong")).toBeDisabled();
 	await input.press("ArrowDown");
-	await expect(input).toHaveValue("Read the design");
+	await expectComposerText(input, "Read the design");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("Read the design");
+	await expectComposerText(input, "Read the design");
 	await input.press("Escape");
 	await expect(uploading).toHaveCount(0);
 	await expect(input).toBeFocused();
-	await expect(input).toHaveValue("Read the design");
+	await expectComposerText(input, "Read the design");
 	await expect(page.getByTestId("composer-file")).toContainText("design.pdf");
+	await expect(page.getByTestId("composer-format-strong")).toBeEnabled();
 
 	await input.fill("See @READ");
 	await expect(mentions).toBeVisible();
@@ -802,14 +871,14 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 	await expect.poll(uploads.held).toBe(2);
 	await expect(mentions).toHaveCount(0);
 	await input.press("Enter");
-	await expect(input).toHaveValue("See @READ");
+	await expectComposerText(input, "See @READ");
 	await page.keyboard.press("Shift+Tab");
 	await expect(page.getByTestId("composer-chip").first()).toBeFocused();
 	await page.keyboard.press("Tab");
 	await expect(input).toBeFocused();
 	await input.press("Escape");
 	await expect(uploading).toHaveCount(0);
-	await expect(input).toHaveValue("See @READ");
+	await expectComposerText(input, "See @READ");
 	await expect(mentions).toBeVisible();
 	await expect.poll(uploads.cancelled).toBe(2);
 
@@ -820,7 +889,7 @@ test("while a slow copy holds the draft, recall and @-mention keys leave it alon
 	await input.press("Enter");
 	await expect(lastUserMessage(page)).toContainText("See @READ");
 	await expect(lastUserMessage(page)).toContainText(`- ${ATTACHMENTS}/design.pdf`);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	expect(readdirSync(join(workspace.worktreePath, ATTACHMENTS))).toEqual(["design.pdf"]);
 });
 
@@ -849,8 +918,8 @@ test("Esc or × lets go of a pasted file's slow host copy at once; its late answ
 	await expect.poll(copyReply.seen).toBe(1);
 	await input.press("Escape");
 	await expect(uploading).toHaveCount(0);
-	await expect(input).not.toHaveAttribute("readonly", "");
-	await expect(input).toHaveValue("Read the slow file");
+	await expect(input).toHaveAttribute("aria-readonly", "false");
+	await expectComposerText(input, "Read the slow file");
 	await expect(send).toBeEnabled();
 	await expect(page.getByTestId("composer-command-error")).toHaveCount(0);
 
@@ -858,14 +927,14 @@ test("Esc or × lets go of a pasted file's slow host copy at once; its late answ
 	await expect(uploading).toBeVisible();
 	await page.getByTestId("composer-files-uploading-cancel").click();
 	await expect(uploading).toHaveCount(0);
-	await expect(input).toHaveValue("Read the slow file");
+	await expectComposerText(input, "Read the slow file");
 	await expect(send).toBeEnabled();
 	expect(copyReply.seen()).toBe(1);
 
 	copyReply.release();
 	await expect.poll(copyReply.acked).toBe(1);
 	await expect(userMessages(page)).toHaveCount(0);
-	await expect(input).toHaveValue("Read the slow file");
+	await expectComposerText(input, "Read the slow file");
 	await expect(file).toHaveCount(1);
 	await expect(uploading).toHaveCount(0);
 
@@ -874,7 +943,7 @@ test("Esc or × lets go of a pasted file's slow host copy at once; its late answ
 	await expect(sent).toContainText("Read the slow file");
 	await expect(sent).toContainText(`- ${ATTACHMENTS}/slow.pdf`);
 	await expect(userMessages(page)).toHaveCount(1);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	expect(copyReply.seen()).toBe(1);
 	expect(readdirSync(join(workspace.worktreePath, ATTACHMENTS))).toEqual(["slow.pdf"]);
 });

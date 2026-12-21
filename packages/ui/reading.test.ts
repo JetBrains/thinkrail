@@ -185,6 +185,19 @@ describe("plain scroller targets", () => {
 		expect(readingScrollTarget({ kind: "edge", direction: -1 }, scroll).top).toBe(0);
 	});
 
+	it("pages by the uncovered viewport less a line under sticky content, and still reaches the ends", () => {
+		expect(readingScrollTarget({ kind: "page", direction: 1 }, scroll, 30).top).toBe(430);
+		expect(
+			readingScrollTarget({ kind: "page", direction: -1 }, { ...scroll, scrollTop: 430 }, 30).top,
+		).toBe(100);
+		expect(
+			readingScrollTarget({ kind: "page", direction: 1 }, { ...scroll, scrollTop: 1500 }, 30).top,
+		).toBe(1600);
+		expect(readingScrollTarget({ kind: "page", direction: 1 }, scroll, 380).top).toBe(140);
+		expect(readingScrollTarget({ kind: "edge", direction: 1 }, scroll, 30).top).toBe(1600);
+		expect(readingScrollTarget({ kind: "line", direction: 1 }, scroll, 30).top).toBe(140);
+	});
+
 	it("scrolls sideways within the overflow", () => {
 		expect(readingScrollTarget({ kind: "side", direction: 1 }, scroll)).toEqual({
 			top: 100,

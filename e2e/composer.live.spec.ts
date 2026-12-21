@@ -9,6 +9,7 @@ import {
 	revealModelGroups,
 	worktreeRows,
 } from "./fixtures/app";
+import { copyComposerText, expectComposerText } from "./fixtures/composer";
 
 async function openChat(page: import("@playwright/test").Page): Promise<void> {
 	await openFixtureProject(page);
@@ -23,7 +24,7 @@ async function openChat(page: import("@playwright/test").Page): Promise<void> {
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 }
 
-test("a working turn rides the island, and opening it shows the complete action rail", {
+test("a working turn rides the island, and a click opens it with the complete action rail", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(90_000);
@@ -36,15 +37,26 @@ test("a working turn rides the island, and opening it shows the complete action 
 	await page.getByTestId("chat-send").click();
 
 	const composer = page.getByTestId("chat-composer");
+	const status = page.getByTestId("composer-island-status");
+	const sendMenu = page.getByTestId("send-menu");
 	await expect(page.getByTestId("chat-abort")).toBeVisible();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await expect(page.getByTestId("composer-island-status")).toHaveAttribute("data-kind", "live");
-	await page.getByTestId("composer-island-status").click();
 	await expect(input).toBeFocused();
+	await expect(status).toHaveAttribute("data-kind", "live");
+	await expect(status).toBeHidden();
+	await expect(sendMenu).toBeVisible();
+
+	await page.keyboard.press("Escape");
+	await expect(input).not.toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
-	await page.keyboard.type("A");
+	await expect(sendMenu).toBeHidden();
+	await expect(status).toBeVisible();
+	await expect(status).toHaveAttribute("data-kind", "live");
+	await status.click();
+	await expect(input).toBeFocused();
 	await expect(composer).toHaveAttribute("data-collapsed", "false");
-	await expect(page.getByTestId("send-menu")).toBeVisible();
+	await page.keyboard.type("A");
+	await expect(sendMenu).toBeVisible();
 	await expect(composer).toHaveAttribute("data-expanded", "true");
 	const inputBox = await input.boundingBox();
 	const modelBox = await page.getByTestId("model-selector").boundingBox();
@@ -101,7 +113,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	await expect(portableSkill).toBeVisible();
 	await expect(portableSkill).toContainText("skill/project");
 	await input.press("Tab");
-	await expect(input).toHaveValue("/skill:e2e-portable ");
+	await expectComposerText(input, "/skill:e2e-portable ");
 	await input.evaluate(
 		() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
@@ -110,7 +122,11 @@ test("model picker plus file and portable-skill completion use the live session 
 	const mention = page.getByTestId("mention-item").filter({ hasText: "README.md" });
 	await expect(mention).toBeVisible();
 	await mention.click();
-	await expect(input).toHaveValue(/@README\.md/);
+	const chip = input.locator('[contenteditable="false"]');
+	await expect(chip).toHaveCount(1);
+	await expect(chip).toHaveAttribute("data-composer-chip", "file");
+	await expect(chip).toHaveText("README.md");
+	expect(await copyComposerText(input)).toMatch(/@README\.md/);
 });
 
 test("stats refresh after a turn completes (cheap win #3)", { tag: "@agent" }, async ({ page }) => {

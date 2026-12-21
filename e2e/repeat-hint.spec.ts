@@ -9,6 +9,7 @@ import {
 	openWorkspaceChat,
 	settingsDialog,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_HOME_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { E2eWire } from "./fixtures/wire";
@@ -129,7 +130,7 @@ test("a repeated PR-review prompt becomes a skill and the composer gets its comm
 	);
 	const saved = page.getByTestId("repeat-hint-saved");
 	await expect(saved).toBeVisible();
-	await expect(input).toHaveValue(`/skill:reviewing-a-pr ${URL_624}`);
+	await expectComposerText(input, `/skill:reviewing-a-pr ${URL_624}`);
 	await expect(saved).toContainText("/skill:reviewing-a-pr is in the message box");
 	await shot(page, SHOTS, "3-skill-saved");
 
@@ -170,7 +171,7 @@ test("the same prompt can be saved as a template with the URL as its slot", asyn
 	);
 	const saved = page.getByTestId("repeat-hint-saved");
 	await expect(saved).toBeVisible();
-	await expect(input).toHaveValue(`/review-pr ${URL_624}`);
+	await expectComposerText(input, `/review-pr ${URL_624}`);
 	await expect(saved).toContainText("/review-pr is in the message box");
 	await shot(page, SHOTS, "5-template-saved");
 });
@@ -204,7 +205,7 @@ test("a standing preference becomes an AGENTS.md rule; 'Don't suggest' silences 
 	await expect(dialog).toBeHidden();
 	expect(readFileSync(join(E2E_PI_AGENT_DIR, "AGENTS.md"), "utf8")).toBe(`- ${RULE}\n`);
 	await expect(page.getByTestId("repeat-hint-saved")).toContainText("Added to AGENTS.md");
-	await expect(input).toHaveValue(RULE);
+	await expectComposerText(input, RULE);
 
 	await input.fill(`${PR_REVIEW} ${URL_624}`);
 	await expect(page.getByTestId("repeat-hint")).toBeVisible();
@@ -309,7 +310,7 @@ test("a project skill the untrusted project would not load keeps the draft and s
 	await expect(page.getByTestId("repeat-hint-saved")).toContainText(
 		"doesn't run the new file here",
 	);
-	await expect(input).toHaveValue(draft);
+	await expectComposerText(input, draft);
 });
 
 test("a save that answers after the user moved on, even into another editor, never replaces the newer draft", async ({
@@ -344,7 +345,9 @@ test("a save that answers after the user moved on, even into another editor, nev
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
 	const newer = `${PR_REVIEW} https://github.com/acme/app/pull/700`;
-	await input.fill(newer);
+	await input.press("ControlOrMeta+a");
+	await page.keyboard.insertText(newer);
+	await expectComposerText(input, newer);
 	await page.getByTestId("repeat-hint-skill").click();
 	await expect(page.getByTestId("skill-editor-dialog")).toBeVisible();
 	(release as (() => void) | null)?.();
@@ -352,7 +355,7 @@ test("a save that answers after the user moved on, even into another editor, nev
 		"Use /skill:review-pr-check next time",
 	);
 	await page.getByTestId("skill-cancel").click();
-	await expect(input).toHaveValue(newer);
+	await expectComposerText(input, newer);
 });
 
 test("rule edits made before the targets arrive survive their arrival", async ({ page }) => {
@@ -405,7 +408,7 @@ test("a save from a match the re-check has not caught up with keeps the edited d
 	await page.getByTestId("skill-save").click();
 	await expect(page.getByTestId("skill-editor-dialog")).toBeHidden();
 	await expect(page.getByTestId("repeat-hint-saved")).toContainText("next time");
-	await expect(input).toHaveValue(edited);
+	await expectComposerText(input, edited);
 });
 
 test("a chat without a project offers no project targets and refuses a project save", async ({

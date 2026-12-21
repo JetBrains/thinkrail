@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+	CODE_TOKEN_MAX_CHARS,
+	type CodeTokenRange,
 	createHighlightClient,
 	HIGHLIGHT_CACHE_MAX_CHARS,
 	HIGHLIGHT_CACHE_MAX_ENTRIES,
@@ -268,7 +270,7 @@ test("the real worker answers with highlighted html", async () => {
 	});
 	worker.terminate();
 	expect(reply.id).toBe(7);
-	expect(JSON.stringify(reply.result)).toContain("highlights");
+	expect(JSON.stringify(reply)).toContain("highlights");
 }, 20_000);
 
 test("a line update joins the shown lines, and a release clears them", async () => {
@@ -325,3 +327,93 @@ test("a release before the worker exists does not start it", () => {
 	client.release("k");
 	expect(counts().spawned).toBe(0);
 });
+
+function tokenRequests(posted: HighlightRequest[]) {
+	return posted.flatMap((request) => (request.kind === "tokens" ? [request] : []));
+}
+
+test("token requests coalesce per key to the first and the latest, and answer only their own text", async () => {
+	const { client, posted, events } = fakeWorker();
+	const answer = (index: number, tokens: CodeTokenRange[] | null) => {
+		const request = tokenRequests(posted)[index];
+		if (!request) throw new Error(`no token request ${index}`);
+		events()?.reply({ id: request.id, tokens });
+	};
+	const results = ["a", "ab", "abc"].map((code) => client.highlightTokens(code, "ts", "k"));
+	const other = client.highlightTokens("let", "py", "j");
+	expect(tokenRequests(posted).map(({ code, lang }) => [code, lang])).toEqual([
+		["a", "typescript"],
+		["let", "python"],
+	]);
+	answer(0, [[0, 1, "variable"]]);
+	expect(tokenRequests(posted).map(({ code }) => code)).toEqual(["a", "let", "abc"]);
+	answer(2, [[0, 3, "variable"]]);
+	answer(1, [[0, 3, "keyword"]]);
+	expect(await Promise.all(results)).toEqual([[[0, 1, "variable"]], null, [[0, 3, "variable"]]]);
+	expect(await other).toEqual([[0, 3, "keyword"]]);
+	expect(posted.every((request) => request.kind === "tokens")).toBe(true);
+});
+
+test("token requests skip plain, empty and oversized code, and unsafe replies answer plain", async () => {
+	const { client, posted, events, counts } = fakeWorker();
+	expect(await client.highlightTokens("x", "text", "k")).toBeNull();
+	expect(await client.highlightTokens("x", "", "k")).toBeNull();
+	expect(await client.highlightTokens("x".repeat(CODE_TOKEN_MAX_CHARS + 1), "ts", "k")).toBeNull();
+	expect(counts().spawned).toBe(0);
+	const unsafe: CodeTokenRange[][] = [
+		[[0, 9, "keyword"]],
+		[[2, 1, "keyword"]],
+		[[0, 1, "Key word"]],
+		[
+			[1, 2, "keyword"],
+			[0, 1, "keyword"],
+		],
+		[[0.5, 1, "keyword"]],
+	];
+	for (const tokens of unsafe) {
+		const result = client.highlightTokens("abc", "ts", "k");
+		const request = tokenRequests(posted).at(-1);
+		if (!request) throw new Error("no token request");
+		events()?.reply({ id: request.id, tokens });
+		expect(await result).toBeNull();
+	}
+});
+
+test("a release drops a waiting token request, and a failed worker answers plain", async () => {
+	const { client, posted, fail } = fakeWorker();
+	const first = client.highlightTokens("a", "ts", "k");
+	const waiting = client.highlightTokens("ab", "ts", "k");
+	client.release("k");
+	expect(await waiting).toBeNull();
+	fail();
+	expect(await first).toBeNull();
+	expect(await client.highlightTokens("b", "ts", "j")).toBeNull();
+	expect(tokenRequests(posted)).toHaveLength(1);
+});
+
+test("the real worker answers token ranges with semantic names", async () => {
+	const worker = new Worker(new URL("./highlighter.worker.ts", import.meta.url), {
+		type: "module",
+	});
+	const reply = await new Promise<HighlightReply>((resolve, reject) => {
+		worker.addEventListener("message", (event: MessageEvent<HighlightReply>) =>
+			resolve(event.data),
+		);
+		worker.addEventListener("error", reject);
+		worker.postMessage({
+			kind: "tokens",
+			id: 3,
+			code: "return 1;",
+			lang: "typescript",
+		} satisfies HighlightRequest);
+	});
+	worker.terminate();
+	expect(reply).toEqual({
+		id: 3,
+		tokens: [
+			[0, 7, "keyword"],
+			[7, 8, "number"],
+			[8, 9, "punctuation"],
+		],
+	});
+}, 20_000);

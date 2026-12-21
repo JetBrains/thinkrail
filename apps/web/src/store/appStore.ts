@@ -550,6 +550,8 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
 	composerCollapse: true,
+	composerLiveMarkdown: true,
+	composerToolbar: true,
 	resourcesCardPinned: false,
 	resourcesCardEdge: "header",
 } as const satisfies {
@@ -558,6 +560,8 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerLiveMarkdown: boolean;
+	composerToolbar: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 };
@@ -631,7 +635,14 @@ export interface ChatReadingAnchor {
 	offset: number;
 }
 
+export interface ComposerChip {
+	kind: "file" | "paste";
+	from: number;
+	to: number;
+}
+
 export interface ComposerEdit {
+	chips?: readonly ComposerChip[];
 	id: string;
 	kind: "replace" | "paste";
 	text: string;
@@ -666,6 +677,7 @@ export interface SessionRuntime {
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
+	draftChips: readonly ComposerChip[];
 	composerEdit: ComposerEdit | null;
 	promptImages: PromptImagesState;
 	readingAnchor: ChatReadingAnchor | null;
@@ -704,6 +716,7 @@ function newRuntime(
 		stats: null,
 		commands: [],
 		draft: "",
+		draftChips: [],
 		composerEdit: null,
 		promptImages: newPromptImagesState(),
 		readingAnchor: null,
@@ -1110,11 +1123,28 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 	}
 }
 
-function pasteComposerEdit(rt: SessionRuntime, id: string, text: string): SessionRuntime {
+function pasteComposerEdit(
+	rt: SessionRuntime,
+	id: string,
+	text: string,
+	chip?: ComposerChip,
+): SessionRuntime {
 	const pending = rt.composerEdit;
+	const prefix = pending?.text ?? "";
+	const chips = chip
+		? [
+				...(pending?.chips ?? []),
+				{ kind: chip.kind, from: prefix.length + chip.from, to: prefix.length + chip.to },
+			]
+		: pending?.chips;
 	return {
 		...rt,
-		composerEdit: { id, kind: pending?.kind ?? "paste", text: `${pending?.text ?? ""}${text}` },
+		composerEdit: {
+			id,
+			kind: pending?.kind ?? "paste",
+			text: prefix + text,
+			...(chips && { chips }),
+		},
 	};
 }
 
@@ -1355,6 +1385,8 @@ interface AppState {
 	terminalReplayKb: number;
 	terminalCopyOnSelect: boolean;
 	composerCollapse: boolean;
+	composerLiveMarkdown: boolean;
+	composerToolbar: boolean;
 	resourcesCardPinned: boolean;
 	resourcesCardEdge: ResourcesCardEdge;
 	terminalWindowsShell: TerminalWindowsShell;
@@ -1725,9 +1757,9 @@ interface AppState {
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
-	setChatDraft: (sessionId: string, text: string) => void;
+	setChatDraft: (sessionId: string, text: string, chips?: readonly ComposerChip[]) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
-	pasteIntoComposer: (sessionId: string, text: string) => void;
+	pasteIntoComposer: (sessionId: string, text: string, chip: ComposerChip) => void;
 	updateChatPromptImages: (
 		sessionId: string,
 		update: (current: PromptImagesState) => PromptImagesState,
@@ -1767,6 +1799,8 @@ interface AppState {
 	setDoubleShiftSearch: (enabled: boolean) => void;
 	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setComposerCollapse: (enabled: boolean) => void;
+	setComposerLiveMarkdown: (enabled: boolean) => void;
+	setComposerToolbar: (shown: boolean) => void;
 	setResourcesCardPinned: (pinned: boolean) => void;
 	setResourcesCardEdge: (edge: ResourcesCardEdge) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
@@ -2909,6 +2943,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalCopyOnSelect: CLIENT_PREFERENCE_DEFAULTS.terminalCopyOnSelect,
 	composerCollapse: CLIENT_PREFERENCE_DEFAULTS.composerCollapse,
+	composerLiveMarkdown: CLIENT_PREFERENCE_DEFAULTS.composerLiveMarkdown,
+	composerToolbar: CLIENT_PREFERENCE_DEFAULTS.composerToolbar,
 	resourcesCardPinned: CLIENT_PREFERENCE_DEFAULTS.resourcesCardPinned,
 	resourcesCardEdge: CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
@@ -5191,17 +5227,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
-	setChatDraft: (sessionId, draft) =>
-		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
+	setChatDraft: (sessionId, draft, draftChips = []) =>
+		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft, draftChips }))),
 	consumeComposerEdit: (sessionId, editId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>
 				rt.composerEdit?.id === editId ? { ...rt, composerEdit: null } : rt,
 			),
 		),
-	pasteIntoComposer: (sessionId, text) =>
+	pasteIntoComposer: (sessionId, text, chip) =>
 		set((s) =>
-			withRuntime(s, sessionId, (rt) => pasteComposerEdit(rt, randomId("composer-paste"), text)),
+			withRuntime(s, sessionId, (rt) =>
+				pasteComposerEdit(rt, randomId("composer-paste"), text, chip),
+			),
 		),
 	updateChatPromptImages: (sessionId, update) =>
 		set((s) =>
@@ -5348,6 +5386,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setComposerCollapse: (composerCollapse) =>
 		set((state) => (state.composerCollapse === composerCollapse ? state : { composerCollapse })),
+	setComposerLiveMarkdown: (composerLiveMarkdown) =>
+		set((state) =>
+			state.composerLiveMarkdown === composerLiveMarkdown ? state : { composerLiveMarkdown },
+		),
+	setComposerToolbar: (composerToolbar) =>
+		set((state) => (state.composerToolbar === composerToolbar ? state : { composerToolbar })),
 	setResourcesCardPinned: (resourcesCardPinned) =>
 		set((state) =>
 			state.resourcesCardPinned === resourcesCardPinned ? state : { resourcesCardPinned },

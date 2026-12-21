@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { TemplateSlot } from "./slotSession";
+import type { TemplateSlot, TemplateSlotSessionState } from "./slotSession";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -189,6 +189,29 @@ test("stripUntouchedSlots removes an unfilled marker and collapses the doubled w
 	const { text, slots } = parseTemplateSlots("a $1 b");
 	expect(text).toBe("a ⟨arg1⟩ b");
 	expect(stripUntouchedSlots(text, slots)).toBe("a b");
+});
+
+test("chat submission only joins whitespace beside removed markers, leaving pasted indentation intact", () => {
+	const { text, slots } = parseTemplateSlots("a $1 b\n    keep  spaces\n\t\tend\n");
+	const session = { slots, activeIndex: 0 };
+	expect(finalizeTemplateSlotSession(text, session, { preserveSpacing: true })).toBe(
+		"a b\n    keep  spaces\n\t\tend\n",
+	);
+	expect(finalizeTemplateSlotSession(text, session)).toBe("a b\n keep spaces\n end\n");
+});
+
+test("chat submission keeps a space beside a removed marker that the caller marks as not joinable", () => {
+	const { text, slots } = parseTemplateSlots("a $1 $2 b");
+	const session = { slots, activeIndex: 0 };
+	const asked: number[] = [];
+	const joinable = (at: number) => {
+		asked.push(at);
+		return asked.length === 1;
+	};
+	expect(finalizeTemplateSlotSession(text, session, { preserveSpacing: true, joinable })).toBe(
+		"a  b",
+	);
+	expect(asked).toEqual(["a ⟨arg1⟩".length, "a ⟨arg2⟩".length]);
 });
 
 test("stripUntouchedSlots leaves a filled default slot untouched", () => {
@@ -480,4 +503,367 @@ test("highlightSegments: a multi-word slot's text stays in one segment", () => {
 	]);
 	expect(segs).toHaveLength(3);
 	expect(segText(segs)).toBe(value);
+});
+
+test("an edit given by its range updates the slots there, wherever the caret is", () => {
+	const begun = beginTemplateSlotSession(
+		parseTemplateSlots(
+			"Check $1 here\n```js\nlog(1)\n```\n- [ ] keep\nPlease review $1.",
+			"[name]",
+		),
+	);
+	const session = begun.session;
+	if (!session) throw new Error("no session");
+	const before = begun.value;
+	const tag = before.indexOf("js");
+	const language = `${before.slice(0, tag)}text${before.slice(tag + 2)}`;
+	const relabeled = applyTemplateSlotEdit(
+		before,
+		language,
+		[{ start: tag, removed: 2, inserted: 4 }],
+		session,
+	);
+	expect(relabeled?.slots.map(({ start, end, edited }) => [start, end, edited])).toEqual([
+		[6, 12, undefined],
+		[language.lastIndexOf("⟨name⟩"), language.lastIndexOf("⟨name⟩") + 6, undefined],
+	]);
+	if (!relabeled) return;
+	const box = language.indexOf("[ ]") + 1;
+	const toggled = `${language.slice(0, box)}x${language.slice(box + 1)}`;
+	const checked = applyTemplateSlotEdit(
+		language,
+		toggled,
+		[{ start: box, removed: 1, inserted: 1 }],
+		relabeled,
+	);
+	expect(checked?.slots).toEqual(relabeled.slots);
+	expect(finalizeTemplateSlotSession(toggled, checked ?? null)).toBe(
+		"Check here\n```text\nlog(1)\n```\n- [x] keep\nPlease review .",
+	);
+	const typed = `${toggled.slice(0, 6)}Widget${toggled.slice(12)}`;
+	const filled = applyTemplateSlotEdit(
+		toggled,
+		typed,
+		[{ start: 6, removed: 6, inserted: 6 }],
+		checked ?? relabeled,
+	);
+	expect(filled?.slots[0]).toMatchObject({ start: 6, end: 12, filled: true, edited: true });
+	expect(finalizeTemplateSlotSession(typed, filled ?? null)).toBe(
+		"Check Widget here\n```text\nlog(1)\n```\n- [x] keep\nPlease review Widget.",
+	);
+});
+
+test("an edit range typed at the active slot's end grows the slot, even where the text after it repeats the typed character", () => {
+	const begun = beginTemplateSlotSession(parseTemplateSlots(`Use \${1:-foo}o bar`));
+	const session = begun.session;
+	if (!session) throw new Error("no session");
+	const typed = `${begun.value.slice(0, 7)}o${begun.value.slice(7)}`;
+	const grown = applyTemplateSlotEdit(
+		begun.value,
+		typed,
+		[{ start: 7, removed: 0, inserted: 1 }],
+		session,
+	);
+	expect(grown?.slots[0]).toMatchObject({ start: 4, end: 8, edited: true });
+	expect(
+		applyTemplateSlotEdit(begun.value, typed, [{ start: 7, removed: 1, inserted: 1 }], session),
+	).toEqual(applyTemplateSlotEdit(begun.value, typed, 8, session));
+});
+
+test("separate edits of one change map in order, and only a lone insertion at the active slot's end grows it", () => {
+	const begun = beginTemplateSlotSession(
+		parseTemplateSlots("Rename $1 and update every $1 reference.", "[name]"),
+	);
+	if (!begun.session) throw new Error("no session");
+	const value = begun.value.replace("⟨name⟩", "Widget");
+	const session = applyTemplateSlotEdit(begun.value, value, 13, begun.session);
+	if (!session) throw new Error("no session");
+	expect(session.slots[0]).toMatchObject({ start: 7, end: 13, edited: true });
+	const wrapped = `**${value.slice(0, 13)}**${value.slice(13)}`;
+	const wrap = [
+		{ start: 13, removed: 0, inserted: 2 },
+		{ start: 0, removed: 0, inserted: 2 },
+	];
+	const kept = applyTemplateSlotEdit(value, wrapped, wrap, session);
+	expect(kept?.slots.map(({ start, end }) => wrapped.slice(start, end))).toEqual([
+		"Widget",
+		"⟨name⟩",
+	]);
+	expect(finalizeTemplateSlotSession(wrapped, kept ?? null)).toBe(
+		"**Rename Widget** and update every Widget reference.",
+	);
+	const unwrap = [
+		{ start: 15, removed: 2, inserted: 0 },
+		{ start: 0, removed: 2, inserted: 0 },
+	];
+	expect(applyTemplateSlotEdit(wrapped, value, unwrap, kept ?? session)?.slots).toEqual(
+		session.slots,
+	);
+});
+
+test("with explicit edits, typing into an emptied active slot fills it from its start, keeping a zero-gap slot after it outside", () => {
+	const begun = beginTemplateSlotSession(parseTemplateSlots("$1$2 and $1", "[a] [b]"));
+	if (!begun.session) throw new Error("no session");
+	let value = begun.value;
+	let session: TemplateSlotSessionState | null = begun.session;
+	const edit = (start: number, removed: number, text: string) => {
+		if (!session) throw new Error("no session");
+		const next = value.slice(0, start) + text + value.slice(start + removed);
+		session = applyTemplateSlotEdit(
+			value,
+			next,
+			[{ start, removed, inserted: text.length }],
+			session,
+		);
+		value = next;
+	};
+	edit(0, 3, "");
+	expect(session?.slots.map(({ start, end }) => [start, end])).toEqual([
+		[0, 0],
+		[0, 3],
+		[8, 11],
+	]);
+	edit(0, 0, "W");
+	edit(1, 0, "i");
+	expect(session?.slots.map(({ start, end }) => value.slice(start, end))).toEqual([
+		"Wi",
+		"⟨b⟩",
+		"⟨a⟩",
+	]);
+	expect(finalizeTemplateSlotSession(value, session)).toBe("Wi and Wi");
+});
+
+test("with explicit edits, adjacent emptied slots keep their own text in template order, whichever is filled first", () => {
+	for (const first of [0, 1] as const) {
+		const begun = beginTemplateSlotSession(parseTemplateSlots(`\${1:-}\${2:-} end`));
+		if (!begun.session) throw new Error("no session");
+		let value = begun.value;
+		let session: TemplateSlotSessionState = begun.session;
+		const fill = (index: number, text: string) => {
+			if (session.activeIndex !== index) {
+				const stepped = stepTemplateSlotSession(value, session, 1);
+				value = stepped.value;
+				session = stepped.session ?? session;
+			}
+			for (const char of text) {
+				const at = session.slots[index]?.end ?? 0;
+				const next = value.slice(0, at) + char + value.slice(at);
+				session =
+					applyTemplateSlotEdit(value, next, [{ start: at, removed: 0, inserted: 1 }], session) ??
+					session;
+				value = next;
+			}
+		};
+		fill(first, first === 0 ? "xx" : "yy");
+		fill(1 - first, first === 0 ? "yy" : "xx");
+		expect(value).toBe("xxyy end");
+		expect(session.slots.map(({ start, end }) => value.slice(start, end))).toEqual(["xx", "yy"]);
+		for (const slot of session.slots) expect(slot.start).toBeLessThanOrEqual(slot.end);
+	}
+});
+
+test("with explicit edits, an insertion that lands on an empty slot without growing it moves the slot past it, never inverting it", () => {
+	const parsed = parseTemplateSlots(`Call fn\${1:-}() then \${1:-} again.`);
+	const begun = beginTemplateSlotSession(parsed);
+	if (!begun.session) throw new Error("no session");
+	const wrapped = "Call **fn**() then  again.";
+	const wrap = [
+		{ start: 7, removed: 0, inserted: 2 },
+		{ start: 5, removed: 0, inserted: 2 },
+	];
+	const kept = applyTemplateSlotEdit(begun.value, wrapped, wrap, begun.session);
+	expect(kept?.slots.map(({ start, end }) => [start, end])).toEqual([
+		[11, 11],
+		[19, 19],
+	]);
+});
+
+function drive(template: string, hint = "", caret = false) {
+	const begun = beginTemplateSlotSession(parseTemplateSlots(template, hint));
+	if (!begun.session) throw new Error("no session");
+	const onEdit = caret ? undefined : () => {};
+	let value = begun.value;
+	let session: TemplateSlotSessionState = begun.session;
+	let selection = begun.selection;
+	const settle = () => {
+		let at = 0;
+		for (const { start, end } of session.slots) {
+			expect(start).toBeGreaterThanOrEqual(at);
+			expect(start).toBeLessThanOrEqual(end);
+			at = end;
+		}
+		expect(selection.start).toBeLessThanOrEqual(selection.end);
+	};
+	const replace = (start: number, end: number, text: string) => {
+		const next = value.slice(0, start) + text + value.slice(end);
+		const edit = caret
+			? start + text.length
+			: [{ start, removed: end - start, inserted: text.length }];
+		const edited = applyTemplateSlotEdit(value, next, edit, session);
+		if (!edited) throw new Error("the session ended");
+		[value, session] = [next, edited];
+		selection = { start: start + text.length, end: start + text.length };
+		settle();
+	};
+	return {
+		type(text: string) {
+			for (const char of text) replace(selection.start, selection.end, char);
+		},
+		backspace() {
+			const { start, end } = selection;
+			replace(start === end ? start - 1 : start, end, "");
+		},
+		tab(direction: 1 | -1 = 1) {
+			const left = session.slots[session.activeIndex];
+			const stepped = stepTemplateSlotSession(value, session, direction, onEdit);
+			if (!stepped.session) throw new Error("the session ended");
+			[value, session, selection] = [stepped.value, stepped.session, stepped.selection];
+			settle();
+			if (left?.edited) {
+				const mates = session.slots.filter((slot) => slot.group === left.group);
+				const copies = new Set(mates.map(({ start, end }) => value.slice(start, end)));
+				expect(copies.size).toBe(1);
+			}
+		},
+		get value() {
+			return value;
+		},
+		texts: () => session.slots.map(({ start, end }) => value.slice(start, end)),
+		selected: () => value.slice(selection.start, selection.end),
+		send: () =>
+			onEdit
+				? finalizeTemplateSlotSession(value, session, { preserveSpacing: true, onEdit })
+				: finalizeTemplateSlotSession(value, session),
+	};
+}
+
+const REPEATED = `Name \${1:-} then \${1:-} again.`;
+
+test("Tab copies a value typed into an empty default into its empty group-mate exactly, selecting the copy, and the send keeps one copy per slot", () => {
+	const draft = drive(REPEATED);
+	draft.type("Widget");
+	draft.tab();
+	expect(draft.value).toBe("Name Widget then Widget again.");
+	expect(draft.texts()).toEqual(["Widget", "Widget"]);
+	expect(draft.selected()).toBe("Widget");
+	expect(draft.send()).toBe("Name Widget then Widget again.");
+});
+
+test("Tab twice over a repeated empty default leaves both copies exact for the send", () => {
+	const draft = drive(REPEATED);
+	draft.type("Widget");
+	draft.tab();
+	draft.tab();
+	expect(draft.texts()).toEqual(["Widget", "Widget"]);
+	expect(draft.selected()).toBe("Widget");
+	expect(draft.send()).toBe("Name Widget then Widget again.");
+});
+
+test("a value typed over the mirrored copy is the chosen one, sent directly or after Tab", () => {
+	const draft = drive(REPEATED);
+	draft.type("Widget");
+	draft.tab();
+	draft.type("Gadget");
+	expect(draft.value).toBe("Name Widget then Gadget again.");
+	expect(draft.texts()).toEqual(["Widget", "Gadget"]);
+	expect(draft.send()).toBe("Name Gadget then Gadget again.");
+	draft.tab();
+	expect(draft.value).toBe("Name Gadget then Gadget again.");
+	expect(draft.send()).toBe("Name Gadget then Gadget again.");
+});
+
+test("a cleared marker, its empty copy mirrored on Tab, refilled after Shift+Tab, mirrors exactly on the next Tab", () => {
+	const draft = drive("Rename $1 and update every $1 reference.", "[name]");
+	draft.backspace();
+	draft.tab();
+	expect(draft.texts()).toEqual(["", ""]);
+	draft.tab(-1);
+	draft.type("Widget");
+	draft.tab();
+	expect(draft.value).toBe("Rename Widget and update every Widget reference.");
+	expect(draft.selected()).toBe("Widget");
+	expect(draft.send()).toBe("Rename Widget and update every Widget reference.");
+});
+
+test("a value typed into the later empty default first mirrors back into the earlier one", () => {
+	const draft = drive(REPEATED);
+	draft.tab(-1);
+	draft.type("Widget");
+	draft.tab();
+	expect(draft.value).toBe("Name Widget then Widget again.");
+	expect(draft.selected()).toBe("Widget");
+	expect(draft.send()).toBe("Name Widget then Widget again.");
+});
+
+test("zero-gap repeated empty defaults copy beside a non-empty source in either fill order", () => {
+	for (const direction of [1, -1] as const) {
+		const draft = drive(`Make \${1:-}\${1:-} now.`);
+		if (direction < 0) draft.tab(-1);
+		draft.type("ab");
+		draft.tab();
+		expect(draft.texts()).toEqual(["ab", "ab"]);
+		expect(draft.selected()).toBe("ab");
+		draft.tab();
+		expect(draft.send()).toBe("Make abab now.");
+	}
+});
+
+test("every empty copy of a repeated default receives the value exactly once", () => {
+	const draft = drive(`\${1:-}, \${1:-} and \${1:-}.`);
+	draft.type("x");
+	draft.tab();
+	expect(draft.value).toBe("x, x and x.");
+	draft.tab();
+	draft.tab();
+	expect(draft.texts()).toEqual(["x", "x", "x"]);
+	expect(draft.send()).toBe("x, x and x.");
+});
+
+test("an empty slot of another group between empty copies stays between them through the mirror", () => {
+	for (const direction of [1, -1] as const) {
+		const draft = drive(`\${1:-}\${2:-}\${1:-}.`);
+		if (direction < 0) draft.tab(-1);
+		draft.type("x");
+		draft.tab();
+		expect(draft.value).toBe("xx.");
+		if (direction < 0) draft.tab();
+		expect(draft.texts()).toEqual(["x", "", "x"]);
+		draft.type("y");
+		draft.tab();
+		expect(draft.texts()).toEqual(["x", "y", "x"]);
+		expect(draft.send()).toBe("xyx.");
+	}
+});
+
+test("a mirrored copy deleted and refilled is the chosen value for both copies", () => {
+	const draft = drive(REPEATED);
+	draft.type("Widget");
+	draft.tab();
+	draft.backspace();
+	expect(draft.texts()).toEqual(["Widget", ""]);
+	draft.type("Gadget");
+	expect(draft.send()).toBe("Name Gadget then Gadget again.");
+	draft.tab();
+	draft.backspace();
+	draft.type("Doohickey");
+	draft.tab();
+	expect(draft.value).toBe("Name Doohickey then Doohickey again.");
+	expect(draft.send()).toBe("Name Doohickey then Doohickey again.");
+});
+
+test("a value typed over a mirrored copy is chat's send, while the workspace caret form still sends the earliest edited value", () => {
+	for (const [caret, sent] of [
+		[false, "Rename Gadget and update every Gadget reference."],
+		[true, "Rename Widget and update every Widget reference."],
+	] as const) {
+		const draft = drive("Rename $1 and update every $1 reference.", "[name]", caret);
+		draft.type("Widget");
+		draft.tab();
+		expect(draft.selected()).toBe("Widget");
+		draft.type("Gadget");
+		expect(draft.value).toBe("Rename Widget and update every Gadget reference.");
+		expect(draft.send()).toBe(sent);
+		draft.tab();
+		expect(draft.send()).toBe("Rename Gadget and update every Gadget reference.");
+	}
 });

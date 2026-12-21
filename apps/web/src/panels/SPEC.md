@@ -1460,9 +1460,11 @@ a project picker, the prompt hero, and the reused
   `settings.changed` replaces a stale draft; mutations converge only on that broadcast and rejected calls
   toast without changing geometry. **`ChatSettings`** (props-driven `ChatPage` + a store container): one
   **Messages** group — **Message order**, a cheap segmented choice over `store.chatMessageOrder` (Oldest
-  first, the compatibility default / Newest first), **Collapse message box when idle** (a `Switch` over the
+  first, the compatibility default / Newest first), **Collapse the empty message box** (a `Switch` over the
   client-local `composerCollapse`, on by default, persisted like Message order through `shell`'s preference
-  adapter; see `apps/web/src/chat/SPEC.md` *Idle island*), **Background work card**, a cheap segmented choice
+  adapter; a draft never collapses — see `apps/web/src/chat/SPEC.md` *Idle island*), **Live Markdown** (a `Switch` over the client-local
+  `composerLiveMarkdown`, on by default and persisted the same way; off shows the draft as plain source
+  and switching never edits it — see `apps/web/src/chat/SPEC.md` *Live Markdown*), **Background work card**, a cheap segmented choice
   over the client-local `resourcesCardEdge` (Under the header, the default / At the bottom) that only newest
   first reads, so the row stays shown and its description says so (see `apps/web/src/chat/SPEC.md` *Chat
   Resources*), **Composer size**, a cheap segmented choice over the
@@ -3036,7 +3038,7 @@ own section. The kebab menu (`plan-menu`, a
   makes a workspace look emptier than it is; in Tree the filter prunes to the folders holding the chat's
   files. Paste puts the Files clipboard into the artifacts folder. Every row has one context menu
   (`artifactRowParts.ArtifactEntryMenu`, shared by both views): Mention in chat
-  (pastes `@<path> ` into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
+  (pastes `@<path> ` with an explicit file chip excluding the trailing space into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
 menu has closed, because a closing menu returns focus to its row; disabled
   without one), the OS reveal and Reveal in Files (both from `RevealMenuItems`), Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
   Copy / Cut (the shared Files clipboard; a cut pastes

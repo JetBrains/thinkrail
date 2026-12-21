@@ -112,6 +112,7 @@ function isPastedImage(file: NativeClipboardFile): boolean {
 export function attachmentPasteDropHandlers(
 	controller: Pick<PromptImagesController, "addFiles" | "addClipboard" | "reserve">,
 	notify: (message: string) => void,
+	pasteText?: (text: string) => void,
 ): {
 	onPaste: (e: ClipboardEvent<HTMLElement>) => void;
 	onDragOver: (e: DragEvent<HTMLElement>) => void;
@@ -145,8 +146,11 @@ export function attachmentPasteDropHandlers(
 						controller.addClipboard(content);
 					} else if (text) {
 						if (!field.isConnected) return;
-						field.focus();
-						document.execCommand("insertText", false, text);
+						if (pasteText) pasteText(text);
+						else {
+							field.focus();
+							document.execCommand("insertText", false, text);
+						}
 					} else if (content.kind === "unreadable") {
 						notify(translate("chat.attachments.pasteUnreadable"));
 					}

@@ -13,6 +13,7 @@ import {
 	visibleTerminal,
 	visibleTerminalScreen,
 } from "./fixtures/app";
+import { composerText, expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedExternalCwdSessions, seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -134,12 +135,12 @@ test("Ctrl+R opens history recall, cycles scope to all, zooms to messages, inser
 	await query.press("ArrowDown");
 	await query.press("Enter");
 	await expect(overlay).toBeVisible();
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await query.press("ArrowUp");
 	await query.press("Enter");
 	await expect(overlay).toBeHidden();
-	await expect(input).toHaveValue("fix the flaky watcher test");
+	await expectComposerText(input, "fix the flaky watcher test");
 	await expect(input).toBeFocused();
 
 	await input.fill("my draft");
@@ -149,7 +150,7 @@ test("Ctrl+R opens history recall, cycles scope to all, zooms to messages, inser
 	await query.fill("nothing matches this");
 	await query.press("Escape");
 	await expect(overlay).toBeHidden();
-	await expect(input).toHaveValue("my draft");
+	await expectComposerText(input, "my draft");
 
 	await input.press("Control+r");
 	await query.fill("fix");
@@ -159,7 +160,7 @@ test("Ctrl+R opens history recall, cycles scope to all, zooms to messages, inser
 	await expect(promptItems.filter({ hasText: "fix the flaky watcher test" })).toBeVisible();
 	await query.press("ControlOrMeta+Enter");
 	await expect(overlay).toBeHidden();
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect(() =>
 		expect(promptFrame(sentFrames, "fix the flaky watcher test")).toBeDefined(),
 	).toPass({
@@ -206,7 +207,7 @@ test("Cmd/Ctrl+Enter from the overlay sends pending image attachments with the r
 	await query.press("ControlOrMeta+Enter");
 	await expect(overlay).toBeHidden();
 
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect(thumbnails).toBeHidden();
 
 	await expect(() => {
@@ -271,30 +272,30 @@ test("plain ArrowUp/ArrowDown recall steps through this chat's own prior prompts
 		{ role: "user", text: "write a test for the jitter", timestamp: 1_700_400_004_000 },
 		{ role: "assistant", text: "Added a test.", timestamp: 1_700_400_005_000 },
 	]);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("write a test for the jitter");
+	await expectComposerText(input, "write a test for the jitter");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("add a jittered ceiling to the backoff");
+	await expectComposerText(input, "add a jittered ceiling to the backoff");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("audit the retry backoff");
+	await expectComposerText(input, "audit the retry backoff");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("audit the retry backoff");
+	await expectComposerText(input, "audit the retry backoff");
 
 	await input.press("ArrowDown");
-	await expect(input).toHaveValue("add a jittered ceiling to the backoff");
+	await expectComposerText(input, "add a jittered ceiling to the backoff");
 	await input.press("ArrowDown");
-	await expect(input).toHaveValue("write a test for the jitter");
+	await expectComposerText(input, "write a test for the jitter");
 	await input.press("ArrowDown");
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("write a test for the jitter");
+	await expectComposerText(input, "write a test for the jitter");
 	await input.press("End");
 	await input.press("!");
-	await expect(input).toHaveValue("write a test for the jitter!");
+	await expectComposerText(input, "write a test for the jitter!");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("write a test for the jitter!");
+	await expectComposerText(input, "write a test for the jitter!");
 
 	await page.getByTestId("history-open").click();
 	await expect(page.getByTestId("history-overlay")).toBeVisible();
@@ -308,7 +309,7 @@ test("a recall step immediately followed by a full-value replace never doubles t
 		{ role: "user", text: "write a test for the jitter", timestamp: 1_700_500_000_000 },
 		{ role: "assistant", text: "Added a test.", timestamp: 1_700_500_001_000 },
 	]);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await page.evaluate(() => {
 		const held: FrameRequestCallback[] = [];
@@ -321,11 +322,11 @@ test("a recall step immediately followed by a full-value replace never doubles t
 		};
 	});
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("write a test for the jitter");
+	await expectComposerText(input, "write a test for the jitter");
 	await input.selectText();
 	await page.evaluate(() => (window as HeldFrames).releaseHeldFrames?.());
 	await page.keyboard.insertText("edit");
-	expect(await input.inputValue()).toBe("edit");
+	expect(await composerText(input)).toBe("edit");
 });
 
 test("a prompt repeated earlier in the chat recalls at its most recent position, deduped to one entry", async ({
@@ -339,14 +340,14 @@ test("a prompt repeated earlier in the chat recalls at its most recent position,
 		{ role: "user", text: "alpha", timestamp: 1_700_450_004_000 },
 		{ role: "assistant", text: "ok", timestamp: 1_700_450_005_000 },
 	]);
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("alpha");
+	await expectComposerText(input, "alpha");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("beta");
+	await expectComposerText(input, "beta");
 	await input.press("ArrowUp");
-	await expect(input).toHaveValue("beta");
+	await expectComposerText(input, "beta");
 });
 
 test("the history overlay stays inside the viewport and its query stays focusable at a narrow (~390px) width", async ({
@@ -592,7 +593,7 @@ test("Ctrl+R and Escape are owned app-wide: both work with focus outside the com
 	await expect(overlay).toBeHidden();
 	await expect(input).toBeFocused();
 	await page.keyboard.type("still typing");
-	await expect(input).toHaveValue("still typing");
+	await expectComposerText(input, "still typing");
 
 	await input.click();
 	await page.keyboard.press("Home");
@@ -601,7 +602,7 @@ test("Ctrl+R and Escape are owned app-wide: both work with focus outside the com
 	await page.keyboard.press("Escape");
 	await expect(input).toBeFocused();
 	await page.keyboard.type("i am ");
-	await expect(input).toHaveValue("i am still typing");
+	await expectComposerText(input, "i am still typing");
 	await input.fill("");
 
 	await page.keyboard.press("Control+r");
@@ -724,7 +725,7 @@ test("the history button toggles the overlay, outside clicks dismiss it, and pic
 	await expect(overlay).toBeHidden();
 	await expect(input).toBeFocused();
 	await page.keyboard.type("draft");
-	await expect(input).toHaveValue("draft");
+	await expectComposerText(input, "draft");
 	await input.fill("");
 
 	await historyButton.click();
@@ -774,7 +775,7 @@ test("with the scope picker open a press closes only the picker, and a press on 
 	await expect(overlay).toBeHidden();
 	await expect(input).toBeFocused();
 	await page.keyboard.type("!");
-	await expect(input).toHaveValue("draft!");
+	await expectComposerText(input, "draft!");
 
 	await historyButton.click();
 	await expect(overlay).toBeVisible();
@@ -782,3 +783,65 @@ test("with the scope picker open a press closes only the picker, and a press on 
 	await page.keyboard.press("Escape");
 	await expect(overlay).toBeHidden();
 });
+
+for (const order of ["oldest-first", "newest-first"] as const)
+	test(`in ${order} order opening a message hit from the expanded editor collapses it first, so the conversation visibly reveals the flashed row and focus lands on it`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		if (order === "newest-first")
+			await page.addInitScript(() => {
+				localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+			});
+		const needle = "quartz-expanded-needle";
+		const input = await openSeededClosedChat(
+			page,
+			Array.from({ length: 30 }, (_, index) => [
+				{
+					role: "user" as const,
+					text: `expanded jump request ${index + 1}`,
+					timestamp: 1_700_160_000_000 + index * 2_000,
+				},
+				{
+					role: "assistant" as const,
+					text: index === 2 ? `${needle} marks the history target` : `expanded answer ${index + 1}`,
+					timestamp: 1_700_160_001_000 + index * 2_000,
+				},
+			]).flat(),
+		);
+		const composer = page.getByTestId("chat-composer");
+		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+		const tabCount = await chatTabs.count();
+		await input.click();
+		await page.keyboard.type("Keep this draft");
+		await page.getByTestId("composer-expand").click();
+		await expect(composer).toHaveAttribute("data-maximized", "true");
+		await page.getByTestId("history-open").click();
+		const overlay = page.getByTestId("history-overlay");
+		const query = page.getByTestId("history-query");
+		await query.fill(needle);
+		await expect(page.getByTestId("history-expand-hint")).toBeVisible();
+		await query.press("Tab");
+		await expect(overlay).toHaveAttribute("data-stage", "zoomed");
+		await expect(
+			page.locator('[data-testid="history-item"][data-kind="message"]').filter({ hasText: needle }),
+		).toBeVisible();
+		await query.press("Enter");
+
+		await expect(overlay).toBeHidden();
+		await expect(composer).toHaveAttribute("data-maximized", "false");
+		await expect(page.getByRole("dialog", { name: "Message composer" })).toHaveCount(0);
+		const row = page.locator('[data-testid="chat-row"]').filter({ hasText: needle });
+		await expect(page.locator("[data-flash]")).toContainText(needle);
+		await expect(row).toBeFocused();
+		await expect(row).toBeInViewport();
+		expect(
+			await row.evaluate((element) => {
+				const box = element.getBoundingClientRect();
+				const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+				return hit !== null && element.contains(hit);
+			}),
+		).toBe(true);
+		await expect(chatTabs).toHaveCount(tabCount);
+		await expectComposerText(input, "Keep this draft");
+	});
