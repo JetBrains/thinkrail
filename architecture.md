@@ -61,7 +61,7 @@ pi-extensions/*     portable pi packages published to npm as @thinkrail/pi-<name
 thinkrail-extensions/*  ThinkRail extensions: a pi capability + ./server and ./web halves, composed by one
                     registry file per side (Decision 21; visualize, ask-user-question, web-access and
                     session-insights shipped) ── depends on ─▶ pi-extensions/*,
-                    packages/extension-api, packages/ui, packages/locales (web half)
+                    packages/extension-sdk (types for migrated halves), packages/extension-api, packages/ui, packages/locales (web half)
 packages/extension-api  types + define* helpers for extension halves; ./installed: the installed-extension manifest
                     reader, API version and host-object constants ── depends on ─▶ packages/contracts, packages/locales (types)
 packages/extension-sdk  the published extension SDK (@thinkrail/extension-sdk): contracts, shared-module type
@@ -388,6 +388,13 @@ dependency. This keeps test process drivers outside both launchers and the serve
     manifest and is never given a fake factory. Detail and the gate: [[module-pi-extensions]].
 
 21. **ThinkRail extensions are separate packages over a small host UI SDK, composed from registry files.**
+    **Parity is the goal, not a claim about every built-in today.** Bundling should decide distribution,
+    not which programming model an author uses. Migrate one capability at a time: the same extension
+    sources must build against the published SDK and work through the installed loaders without their
+    bundled counterpart. Keep host internals private; expose a stable capability with its first consumer,
+    not direct access to stores or transport. Session Insights is the benchmark for eventual panel and
+    query parity, not a reason to publish its private host services. [[module-thinkrail-extensions]]
+    records the boundary for migrated extensions.
     `thinkrail-extensions/<name>` composes a pi capability with a `./server` half (what the host bundles,
     as named inline factories; skill packages named by specifier and resolved from the extension, not the
     host) and a `./web` half (tool renderers keyed by tool name, plus named exports the host uses

@@ -178,6 +178,12 @@ What a `./web` half may import:
 ## Boundary rules (enforced by `scripts/check-module-boundaries.ts`, with negative tests)
 
 - Discovery of `pi-extensions/*` and `thinkrail-extensions/*` as workspace roots.
+- **Public SDK parity:** a migrated built-in uses the public `extension-sdk/server` and `extension-sdk/web`
+  contracts as types, not the private host packages. Static composition cannot run the SDK's web stubs:
+  the registry is evaluated before the shared host exists. Plain descriptors checked with `satisfies`
+  work under both loaders. The separate package proof uses the same sources without a second copy in
+  the registry; normal installations still reject built-in identities. Unmigrated halves retain the
+  internal edges below.
 - **Source halves:** inside every extension, `web/**` and `server/**` never import each other, including
   by relative path.
 - **Public subpaths:** `apps/web` may import only `@thinkrail/ext-*/web`; `packages/server` only
