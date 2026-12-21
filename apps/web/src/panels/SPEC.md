@@ -1883,8 +1883,8 @@ a project picker, the prompt hero, and the reused
   names; its declared **Settings** as switch rows with Reset to the declared default, valued from
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
-  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
-  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from the catalog under
+  `settings.extensions.<name>.<key>.title` (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
   extension's with its descriptor's own `title` / `description` (literal text) and only
   while it loads. Installed API 1.2 counterparts reuse known setting translations and catalog jump ids
   (Rich previews), without a duplicate search hit. The list, details and search follow late web titles

@@ -111,7 +111,7 @@ function input(overrides: Partial<ExtensionsModelInput> = {}): ExtensionsModelIn
 			},
 		],
 		web: new Map([
-			["visualize", { title: undefined, cards: true }],
+			["visualize", { description: "settings.extensions.visualize.description", cards: true }],
 			["ask-user-question", { title: undefined, cards: true }],
 		]),
 		installed: [PALETTE],

@@ -3,6 +3,7 @@ import { VisualizationCard } from "./VisualizationCard";
 
 export default defineWebExtension({
 	name: "visualize",
+	description: "settings.extensions.visualize.description",
 	toolRenderers: {
 		visualize: {
 			renderer: VisualizationCard,

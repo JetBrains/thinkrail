@@ -4,6 +4,7 @@ import { isRefused, readSuggestions } from "./suggestions";
 
 export default {
 	name: "next-steps",
+	description: "settings.extensions.next-steps.description",
 	toolRenderers: {
 		suggest_next_steps: {
 			renderer: SuggestionsList,

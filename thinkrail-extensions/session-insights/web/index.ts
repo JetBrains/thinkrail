@@ -6,6 +6,7 @@ import { OPEN_SESSIONS, OPEN_SESSIONS_COMMAND, PANEL_COMMANDS, PANEL_SHORTCUTS }
 
 export default defineWebExtension({
 	name: "session-insights",
+	description: "settings.extensions.session-insights.description",
 	title: "sessionInsights.panel.title",
 	panels: {
 		sessions: {

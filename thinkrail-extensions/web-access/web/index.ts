@@ -5,6 +5,7 @@ import { storedContentSummary, WebStoredContentCard } from "./WebStoredContentCa
 
 export default defineWebExtension({
 	name: "web-access",
+	description: "settings.extensions.web-access.description",
 	toolRenderers: {
 		web_search: { renderer: WebSearchCard, options: { summary: webSearchSummary } },
 		fetch_content: { renderer: WebFetchCard, options: { summary: webFetchSummary } },

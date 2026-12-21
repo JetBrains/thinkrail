@@ -35,7 +35,7 @@ import { AppearanceSettings } from "./AppearanceSettings";
 import { ChatSettings } from "./ChatSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { ExtensionsSettings } from "./ExtensionsSettings";
-import { builtinSettingCopy, localizedInstalledEntry, webHalfInfo } from "./extensionsModel";
+import { catalogSettingCopy, localizedInstalledEntry, webHalfInfo } from "./extensionsModel";
 import { FeedbackSettings } from "./FeedbackSettings";
 import { GithubSettings } from "./GithubSettings";
 import { LanguageSettings } from "./LanguageSettings";
@@ -185,7 +185,7 @@ function SettingsFrame({
 						// The catalog already indexes known settings under the same id in either distribution.
 						(entry, key) =>
 							supportsShellContributions(entry.web?.api) &&
-							!!builtinSettingCopy(entry.name, key)?.settingId,
+							!!catalogSettingCopy(entry.name, key)?.settingId,
 					),
 				]),
 				sectionLabels,

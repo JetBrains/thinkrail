@@ -7,7 +7,7 @@ import type {
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import { supportsShellContributions, type useWebExtensions } from "@/extensions";
-import { SETTING } from "./settingsCatalog";
+import { SETTING, SETTINGS_CATALOG } from "./settingsCatalog";
 import { installedExtensionSettingId } from "./settingsSearch";
 
 export type ExtensionBadge = "builtin" | "community" | "package";
@@ -89,35 +89,11 @@ export interface ExtensionsModelInput {
 	readonly webFailures: ReadonlyMap<string, string>;
 }
 
-const BUILTIN_DESCRIPTIONS: Readonly<Record<string, MessageKey>> = {
-	"next-steps": "settings.extensions.next-steps.description",
-	"session-insights": "settings.extensions.session-insights.description",
-	visualize: "settings.extensions.visualize.description",
-	"web-access": "settings.extensions.web-access.description",
-};
-
-export interface BuiltinSettingCopy {
-	readonly title: MessageKey;
-	readonly description: MessageKey;
-	readonly settingId?: string;
-}
-
-const BUILTIN_SETTING_COPY: Readonly<Record<string, Readonly<Record<string, BuiltinSettingCopy>>>> =
-	{
-		"ask-user-question": {
-			richPreviews: {
-				title: "settings.extensions.ask-user-question.richPreviews.title",
-				description: "settings.extensions.ask-user-question.richPreviews.description",
-				settingId: SETTING.richPreviews.id,
-			},
-		},
-	};
-
-/** The locale copy of a built-in's declared setting; a setting without copy is not shown. */
-export function builtinSettingCopy(name: string, key: string): BuiltinSettingCopy | undefined {
-	if (!Object.hasOwn(BUILTIN_SETTING_COPY, name)) return undefined;
-	const copy = BUILTIN_SETTING_COPY[name];
-	return copy && Object.hasOwn(copy, key) ? copy[key] : undefined;
+export function catalogSettingCopy(name: string, key: string) {
+	const title = `settings.extensions.${name}.${key}.title`;
+	const entry = SETTINGS_CATALOG.find((setting) => setting.label === title);
+	if (!entry?.description) return undefined;
+	return { title: entry.label, description: entry.description, settingId: entry.id };
 }
 
 export function webHalfInfo(
@@ -142,25 +118,20 @@ export function localizedInstalledEntry(
 	web: WebHalfInfo | undefined,
 ): ExtensionCatalogEntry {
 	if (!supportsShellContributions(entry.web?.api)) return entry;
-	const description =
-		web?.description ??
-		(entry.description && Object.hasOwn(BUILTIN_DESCRIPTIONS, entry.name)
-			? BUILTIN_DESCRIPTIONS[entry.name]
-			: undefined);
 	return {
 		...entry,
 		...(web?.title ? { title: t(web.title) } : {}),
-		...(description ? { description: t(description) } : {}),
+		...(web?.description ? { description: t(web.description) } : {}),
 	};
 }
 
-export function settingCopy(item: ExtensionItem, key: string): BuiltinSettingCopy | undefined {
+export function settingCopy(item: ExtensionItem, key: string) {
 	if (
 		item.badge === "package" ||
 		(item.badge === "community" && !supportsShellContributions(item.entry.web?.api))
 	)
 		return undefined;
-	return builtinSettingCopy(item.name, key);
+	return catalogSettingCopy(item.name, key);
 }
 
 export function installedExtensionKey(
@@ -221,7 +192,6 @@ function builtinItem(
 	input: ExtensionsModelInput,
 ): ExtensionItem {
 	const web = input.web.get(entry.name);
-	const descriptionKey = BUILTIN_DESCRIPTIONS[entry.name];
 	return {
 		badge: "builtin",
 		entry,
@@ -230,7 +200,7 @@ function builtinItem(
 		name: entry.name,
 		title: web?.title ? t(web.title) : entry.title,
 		description:
-			descriptionKey && entry.description ? t(descriptionKey) : (entry.description ?? ""),
+			web?.description && entry.description ? t(web.description) : (entry.description ?? ""),
 		adds: entryAdds(entry.tools, web?.cards === true),
 		attention: null,
 		enabled: !input.disabledExtensions.includes(entry.name),
@@ -396,7 +366,7 @@ export function itemSettings(item: ExtensionItem): readonly ExtensionSettingDesc
 	if (item.badge === "package") return [];
 	const settings = item.entry.settings ?? [];
 	if (item.badge === "builtin") {
-		return settings.filter((setting) => builtinSettingCopy(item.name, setting.key) !== undefined);
+		return settings.filter((setting) => catalogSettingCopy(item.name, setting.key) !== undefined);
 	}
 	return (item.entry.state ?? "loaded") === "loaded" ? settings : [];
 }
