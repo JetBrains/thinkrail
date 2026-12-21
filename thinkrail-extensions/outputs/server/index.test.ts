@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { WorkspaceFiles } from "@thinkrail/extension-api/server";
+import type { WorkspaceFiles } from "@thinkrail/extension-sdk/server";
 import outputs from "./index";
 import { createPresentFilesExtension, publishedPaths, publishFiles } from "./presentFiles";
 

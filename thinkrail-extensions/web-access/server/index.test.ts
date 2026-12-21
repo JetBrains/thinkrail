@@ -128,7 +128,7 @@ try {
 		expect(extension.description).toBeTruthy();
 		expect(extension.extensions).toEqual([piWebAccess]);
 		expect(extension.childExtensions).toEqual([piWebAccess]);
-		expect(extension.skillPackages).toEqual(["@thinkrail/ext-web-access"]);
+		expect(extension.skillPackages).toEqual([".."]);
 	});
 
 	test("the wrapped factory loads the package and registers its tools", async () => {

@@ -30,6 +30,7 @@ import {
 	type HostSessionServices,
 	omitDisabledRegistryExtensions,
 	omitSupersededPackages,
+	packageNameOf,
 	preferRegistryTools,
 	registryInlineExtensions,
 	type ServerExtensionEntry,
@@ -629,7 +630,6 @@ function createRegistryLoader(
 	let settingsAtReload = extensionSettings();
 	const settingAtReload = (extension: string, key: string): boolean | undefined =>
 		settingsAtReload[extension]?.[key];
-	const builtins = registry.filter((entry) => entry.installed === undefined);
 	const registryFactories = (installed: boolean): InlineExtension[] =>
 		registryInlineExtensions(
 			"extensions",
@@ -655,6 +655,10 @@ function createRegistryLoader(
 		disabledAtReload,
 	);
 	const agentDir = getAgentDir();
+	const devExtensionPaths = bundled ? [] : resolveDevPaths().extensionPaths;
+	// These are host factories in a binary, never a user's vanilla package to supersede.
+	const vanillaPackage = (file: string) =>
+		devExtensionPaths.includes(file) ? null : packageNameOf(file);
 	const superseded: SupersededAtLoad = { present: new Set(), omitted: "" };
 	loaderSupersedes.set(owner, superseded);
 	const common = {
@@ -666,19 +670,19 @@ function createRegistryLoader(
 		extensionsOverride: (result: LoadExtensionsResult) => {
 			recordProviderOwners(result);
 			recordLoadedExtensions(result);
-			superseded.present = supersedablePackagesIn(result, builtins);
+			superseded.present = supersedablePackagesIn(result, registry, vanillaPackage);
 			superseded.omitted = omittedKey(superseded.present, isDisabledAtReload);
 			return preferRegistryTools(
 				omitSupersededPackages(
 					omitDisabledRegistryExtensions(result, isDisabledAtReload, registry),
 					isDisabledAtReload,
-					builtins,
+					registry,
+					vanillaPackage,
 				),
 				registry,
 			);
 		},
 	};
-	const devExtensionPaths = bundled ? [] : resolveDevPaths().extensionPaths;
 	const packageManager = new DefaultPackageManager({
 		cwd,
 		agentDir,

@@ -1750,6 +1750,8 @@ export type InstalledExtensionState = "loaded" | "failed" | "incompatible";
 
 export interface ExtensionWebHalf {
 	url: string;
+	/** Manifest API, for the web loader's contribution gates. Absent on older hosts. */
+	api?: string;
 	styles?: string;
 	shadowed?: string[];
 }

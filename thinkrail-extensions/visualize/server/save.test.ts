@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ExtensionSessionServices } from "@thinkrail/extension-api/server";
+import type { ExtensionSessionServices } from "@thinkrail/extension-sdk/server";
 import extension from "./index";
 import { visualizationSaver, visualizationSlug, visualizationStamp } from "./save";
 

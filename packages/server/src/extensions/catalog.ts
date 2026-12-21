@@ -103,7 +103,9 @@ export function setHostToolFactories(factories: readonly ExtensionFactory[]): vo
 	hostFactoryTools = undefined;
 }
 
-async function hostToolNames(builtins: readonly ServerExtensionEntry[]): Promise<Set<string>> {
+export async function hostToolNames(
+	builtins: readonly ServerExtensionEntry[] = builtinServerExtensions,
+): Promise<Set<string>> {
 	hostFactoryTools ??= Promise.all(hostFactories.map(recordToolNames)).then((names) =>
 		names.flat(),
 	);

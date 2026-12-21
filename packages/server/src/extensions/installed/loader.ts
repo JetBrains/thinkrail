@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAgentSession, discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
-import { EXTENSION_API_VERSION } from "@thinkrail/extension-api/installed";
+import { isExtensionApiCompatible } from "@thinkrail/extension-api/installed";
 import type { ServerExtension } from "@thinkrail/extension-api/server";
 import { Type } from "typebox";
 
@@ -92,13 +92,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFunctionList = (value: unknown): boolean =>
 	Array.isArray(value) && value.every((entry) => typeof entry === "function");
 
-const BUILT_IN_ONLY_FIELDS = [
+const API_1_2_FIELDS = [
+	"history",
 	"queries",
 	"apiVersion",
 	"supersedesPackages",
 ] as const satisfies readonly (keyof ServerExtension)[];
 
-function shapeError(value: unknown): string | undefined {
+const PACKAGE_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+
+function shapeError(value: unknown, api: string, packageJson: unknown): string | undefined {
 	const notADescriptor = "its default export is not a defineServerExtension descriptor";
 	if (!isRecord(value)) return notADescriptor;
 	if (typeof value.name !== "string") return `${notADescriptor}: it has no "name"`;
@@ -114,9 +117,52 @@ function shapeError(value: unknown): string | undefined {
 	for (const key of ["title", "description"] as const) {
 		if (value[key] !== undefined && typeof value[key] !== "string") return `"${key}" must be text`;
 	}
-	for (const key of BUILT_IN_ONLY_FIELDS) {
-		if (value[key] !== undefined) {
-			return `"${key}" is not part of extension API ${EXTENSION_API_VERSION}: only a built-in extension declares it`;
+	const current = isExtensionApiCompatible("1.2", api);
+	if (!current) {
+		for (const key of API_1_2_FIELDS) {
+			if (value[key] !== undefined)
+				return `"${key}" is not part of extension API ${api}; requires 1.2`;
+		}
+	}
+	if (value.queries !== undefined && typeof value.queries !== "function") {
+		return '"queries" must be a function';
+	}
+	if (value.history !== undefined && value.history !== true) return '"history" must be true';
+	if (
+		value.apiVersion !== undefined &&
+		(typeof value.apiVersion !== "number" ||
+			!Number.isSafeInteger(value.apiVersion) ||
+			value.apiVersion < 1)
+	) {
+		return '"apiVersion" must be a positive integer';
+	}
+	if (value.supersedesPackages !== undefined) {
+		if (!Array.isArray(value.supersedesPackages)) return '"supersedesPackages" must be a list';
+		const deps = isRecord(packageJson) ? packageJson.dependencies : undefined;
+		for (const name of value.supersedesPackages) {
+			if (
+				typeof name !== "string" ||
+				!PACKAGE_NAME.test(name) ||
+				name === value.name ||
+				!isRecord(deps) ||
+				!Object.hasOwn(deps, name) ||
+				typeof deps[name] !== "string" ||
+				!deps[name].trim()
+			) {
+				return '"supersedesPackages" must name direct npm dependencies in package.json';
+			}
+		}
+	}
+	if (value.artifactTools !== undefined) {
+		if (!isRecord(value.artifactTools)) return '"artifactTools" must be an object';
+		for (const tool of Object.values(value.artifactTools)) {
+			if (!isRecord(tool)) return '"artifactTools" entries must be objects';
+			for (const key of ["presented", "picked", "published"]) {
+				if (tool[key] === undefined) continue;
+				if (key === "published" && !current)
+					return `"published" is not part of extension API ${api}; requires 1.2`;
+				if (typeof tool[key] !== "function") return `"${key}" must be a function`;
+			}
 		}
 	}
 	if (
@@ -171,6 +217,8 @@ export default function thinkrailDescriptorShim() {
 let loads = 0;
 
 export interface LoadServerDescriptorOptions {
+	api?: string;
+	packageJson?: unknown;
 	host?: { createAgentSession: unknown; Type: unknown };
 	timeoutMs?: number;
 }
@@ -179,6 +227,8 @@ export async function loadServerDescriptor(
 	entry: string,
 	hostDir: string,
 	{
+		api = "1.0",
+		packageJson,
 		host = { createAgentSession, Type },
 		timeoutMs = EXTENSION_LOAD_TIMEOUT_MS,
 	}: LoadServerDescriptorOptions = {},
@@ -212,7 +262,19 @@ export async function loadServerDescriptor(
 	if (loaded.createAgentSession !== host.createAgentSession || loaded.Type !== host.Type) {
 		throw new Error("the extension loader did not resolve pi to the host's own copy");
 	}
-	const problem = shapeError(loaded.descriptor);
+	const problem = shapeError(loaded.descriptor, api, packageJson);
 	if (problem) throw new Error(problem);
-	return loaded.descriptor as ServerExtension;
+	const extension = loaded.descriptor as ServerExtension;
+	// Older session factories (including catalog probes) get the original workspace file API.
+	const factory = extension.sessionExtensions;
+	if (factory && !isExtensionApiCompatible("1.2", api)) {
+		return {
+			...extension,
+			sessionExtensions(session) {
+				const { checkArtifacts: _batch, ...workspaceFiles } = session.workspaceFiles;
+				return factory.call(extension, { ...session, workspaceFiles } as typeof session);
+			},
+		};
+	}
+	return extension;
 }

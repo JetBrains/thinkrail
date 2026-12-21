@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { WorkspaceFiles } from "@thinkrail/extension-api/server";
+import type { WorkspaceFiles } from "@thinkrail/extension-sdk/server";
 import { type Static, Type } from "typebox";
 
 export const PRESENT_FILES_TOOL_NAME = "present_files";

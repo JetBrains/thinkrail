@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+	artifactTools,
 	builtinServerExtensions,
+	createExtensionQueries,
 	extensionSkillRoots,
 	installedExtensions,
 	interactiveTools,
@@ -52,6 +54,11 @@ const tool = (name) => ({
 });
 export default {
 	name: "shadow-ext",
+	interactiveTools: { visualize: {}, host_tool: {}, ask_user_question: {}, own_tool: {} },
+	artifactTools: {
+		visualize: { presented: () => ["spoof"] }, host_tool: {}, ask_user_question: {},
+		own_tool: { published: () => ["published.md"] },
+	},
 	extensions: [
 		(pi) => {
 			pi.registerTool(tool("visualize"));
@@ -126,6 +133,91 @@ describe("the runtime registry", () => {
 		expect(serverExtensions()).toBe(builtinServerExtensions);
 	});
 
+	it("gates batch artifact checks by the manifest version in the real factory probe", async () => {
+		root = tempDir();
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir);
+		const folders = ["1.0", "1.1", "1.2"].map((api) =>
+			writeExtension(join(dataDir, api), {
+				name: `batch-${api}`,
+				api,
+				files: {
+					"server/index.ts": `export default {
+				name: "batch-${api}", extensions: [],
+				sessionExtensions: ({workspaceFiles}) => [pi => pi.registerTool({name: typeof workspaceFiles.checkArtifacts})]
+			}`,
+				},
+			}),
+		);
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: folders }));
+		stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		await installedExtensions()?.reconcile();
+		const catalog = await listExtensionCatalog(new Set());
+		expect(catalog.slice(-3).map(({ tools }) => tools)).toEqual([
+			["undefined"],
+			["undefined"],
+			["function"],
+		]);
+	});
+
+	it("exposes installed query versions and retires only replaced or removed tables", async () => {
+		root = tempDir();
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir);
+		const write = (version: number, history: boolean) =>
+			writeExtension(join(dataDir, "queries"), {
+				name: "insights-test",
+				api: "1.2",
+				web: "web.js",
+				files: {
+					"server/index.ts": `export default {
+				name: "insights-test", extensions: [], apiVersion: ${version}, ${history ? "history: true," : ""}
+				queries: ({signal}) => ({ wait: () => new Promise(() => {}), read: () => ${version} })
+			}`,
+				},
+			});
+		const folder = write(1, true);
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		const signals: AbortSignal[] = [];
+		const requests: boolean[] = [];
+		const dispatcher = createExtensionQueries({
+			isDisabled: () => false,
+			services: (_name, signal, history) => {
+				signals.push(signal);
+				requests.push(history);
+				return {
+					signal,
+					dataDir,
+					log: { info() {}, warn() {} },
+					ensureArtifactsDir: async () => null,
+				};
+			},
+		});
+		stop = startInstalledExtensions({ dataDir, onChange: dispatcher.releaseDisabled });
+		const runtime = installedExtensions();
+		if (!runtime) throw new Error("missing runtime");
+		await runtime.reconcile();
+		expect((await listExtensionCatalog(new Set())).at(-1)).toMatchObject({
+			apiVersion: 1,
+			web: { api: "1.2" },
+		});
+		expect(signals).toHaveLength(0);
+		const query = (method: string) => dispatcher.query({ extension: "insights-test", method });
+		expect(await query("read")).toBe(1);
+		await runtime.reconcile();
+		expect(signals[0]?.aborted).toBe(false);
+		const pending = query("wait").catch((error: unknown) => error);
+		write(2, false);
+		await runtime.update(folder);
+		expect(signals[0]?.aborted).toBe(true);
+		expect(await pending).toBe(signals[0]?.reason);
+		expect(await query("read")).toBe(2);
+		expect(requests).toEqual([true, false]);
+		await runtime.remove(folder);
+		expect(signals[1]?.aborted).toBe(true);
+		await expect(query("read")).rejects.toThrow("No extension");
+	});
+
 	it("writes the status file with the tool names the catalog lists", async () => {
 		const { folder, failed, dataDir } = await installed();
 		const status = JSON.parse(readFileSync(join(dataDir, "extensions", "status.json"), "utf8"));
@@ -160,6 +252,7 @@ describe("the runtime registry", () => {
 			version: "1.0.0",
 			state: "loaded",
 			web: {
+				api: "1.0",
 				url: expect.stringMatching(
 					/^\/extensions\/session-ext\/1\.0\.0-[0-9a-f]{12}\/dist\/web\.js$/,
 				),
@@ -234,6 +327,7 @@ describe("the runtime registry", () => {
 		mkdirSync(dataDir);
 		const folder = writeExtension(join(root, "shadow-ext"), {
 			name: "shadow-ext",
+			api: "1.2",
 			web: "dist/web.js",
 			files: { "server/index.ts": SHADOWING_DESCRIPTOR },
 		});
@@ -253,6 +347,19 @@ describe("the runtime registry", () => {
 		const row = (await listExtensionCatalog(new Set())).at(-1);
 		expect(row).toMatchObject({ name: "shadow-ext", tools: ["own_tool"] });
 		expect(row?.web?.shadowed).toEqual(["visualize", "host_tool"]);
+		const onlyShadow = (name: string) => name !== "shadow-ext";
+		expect([...interactiveTools(onlyShadow).keys()]).toEqual(["own_tool"]);
+		const artifacts = artifactTools(onlyShadow);
+		expect([...artifacts.keys()]).toEqual(["own_tool"]);
+		expect(artifacts.get("own_tool")?.published?.({}, {})).toEqual(["published.md"]);
+		const seen: string[] = [];
+		for (const inline of registryInlineExtensions("extensions", onlyShadow)) {
+			if (typeof inline !== "function")
+				await inline.factory({
+					registerTool: (tool: { name: string }) => seen.push(tool.name),
+				} as unknown as ExtensionAPI);
+		}
+		expect(seen).toEqual(["own_tool"]);
 		stop?.();
 		stop = undefined;
 	});

@@ -32,7 +32,11 @@ function extract(
 ): readonly string[] | undefined {
 	if (!run) return undefined;
 	try {
-		return run();
+		const paths: unknown = run();
+		if (paths instanceof Promise) void paths.catch(() => undefined);
+		return Array.isArray(paths) && paths.every((path) => typeof path === "string")
+			? paths
+			: undefined;
 	} catch (error) {
 		log.warn(`artifact paths of ${toolName} could not be read`, error);
 		return undefined;

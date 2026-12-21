@@ -23,6 +23,8 @@ const tools = new Map<string, ArtifactTool>([
 	[
 		"broken",
 		{
+			picked: () => [null] as unknown as string[],
+			published: () => Promise.reject(new Error("async")) as unknown as string[],
 			presented: () => {
 				throw new Error("boom");
 			},

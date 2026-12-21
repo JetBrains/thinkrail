@@ -409,7 +409,7 @@ const extensionQueries = createExtensionQueries({
 	services: extensionHostServices,
 });
 
-/** After a `disabledExtensions` change: stops and drops the query tables of the extensions now off. */
+/** After a switch or registry change: stops and drops disabled, replaced and removed query tables. */
 export function releaseDisabledExtensionQueries(): void {
 	extensionQueries.releaseDisabled();
 }

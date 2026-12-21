@@ -1357,6 +1357,61 @@ describe("registry extensions", () => {
 		}
 	});
 
+	it("suppresses an installed 1.2 descriptor's direct vanilla package only while enabled", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-installed-supersession-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "agent");
+		const dataDir = join(root, "data");
+		const folder = join(root, "replacement");
+		for (const dir of [project, home, agentDir, dataDir, folder])
+			mkdirSync(dir, { recursive: true });
+		const vanilla = writeFixturePiPackage(join(root, "vanilla"));
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [vanilla] }));
+		writeFileSync(
+			join(folder, "package.json"),
+			JSON.stringify({
+				name: "replacement",
+				thinkrail: { api: "1.2", server: "server.ts" },
+				dependencies: { "@fixture/pi-tools": "*", "pi-todos": "*" },
+			}),
+		);
+		writeFileSync(
+			join(folder, "server.ts"),
+			`export default { name: "replacement", extensions: [], supersedesPackages: ["@fixture/pi-tools", "pi-todos"] };`,
+		);
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		const restore = stubSkillEnv(home, agentDir);
+		const disabled = new Set<string>();
+		setDisabledExtensionsResolver(() => disabled);
+		const stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		try {
+			await installedExtensions()?.reconcile();
+			const settings = createPiSettings(project, agentDir, {
+				projectTrusted: true,
+				packages: "enabled",
+			});
+			const loader = await buildResourceLoader(project, settings, () => ctx(true));
+			const vanillaLoaded = () =>
+				loader.getExtensions().extensions.some((extension) => extension.tools.has("fixture_hello"));
+			expect(vanillaLoaded()).toBe(false);
+			expect(loader.getExtensions().extensions.map((entry) => entry.resolvedPath)).toContain(
+				createRequire(import.meta.url).resolve("pi-todos/index.ts"),
+			);
+			disabled.add("replacement");
+			expect(isLoaderPolicyStale(loader)).toBe(true);
+			await loader.reload();
+			expect(vanillaLoaded()).toBe(true);
+			disabled.clear();
+			expect(isLoaderPolicyStale(loader)).toBe(true);
+		} finally {
+			stop();
+			setDisabledExtensionsResolver(() => new Set());
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it("leaves a user's install of the vanilla /insights package out while session insights is on", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-superseded-"));
 		const project = join(root, "project");

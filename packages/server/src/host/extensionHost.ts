@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { HistoryScope, Project, Workspace } from "@thinkrail/contracts";
@@ -149,7 +149,10 @@ export async function messageAnchor(
 ): Promise<ExtensionMessageAnchor | null> {
 	const file = resolve(sessionFile);
 	if (!file.endsWith(".jsonl") || strictlyInside(resolve(root), file) === null) return null;
-	const text = await readFile(file, "utf8").catch(() => null);
+	const realRoot = await realpath(root).catch(() => null);
+	const realFile = await realpath(file).catch(() => null);
+	if (!realRoot || !realFile || strictlyInside(realRoot, realFile) === null) return null;
+	const text = await readFile(realFile, "utf8").catch(() => null);
 	return text === null ? null : locateEntry(text, entryId);
 }
 
@@ -211,7 +214,12 @@ export async function turnTree(
 	sessionId: string,
 	startedAt: number,
 	limits: { files: number; bytes: number },
+	signal?: AbortSignal,
 ): Promise<ExtensionTurnTree | null> {
+	const maxFiles = Math.min(400, limits.files);
+	const maxBytes = Math.min(20 * 1024 * 1024, limits.bytes);
+	if (!(maxFiles >= 0 && maxBytes >= 0)) return null;
+	signal?.throwIfAborted();
 	for (const workspace of listAllWorkspaceRecords()) {
 		const turn = listTurns(workspace.id).find(
 			(candidate) => candidate.sessionId === sessionId && candidate.startedAt === startedAt,
@@ -220,10 +228,11 @@ export async function turnTree(
 		const entries = await treeEntries(workspace.worktreePath, turn.headTree);
 		if (!entries) return null;
 		const bytes = entries.reduce((sum, entry) => sum + entry.size, 0);
-		if (entries.length > limits.files || bytes > limits.bytes)
+		if (entries.length > maxFiles || bytes > maxBytes)
 			return { kind: "tooLarge", files: entries.length, bytes };
 		const files: ExtensionTreeFile[] = [];
 		for (const entry of entries) {
+			signal?.throwIfAborted();
 			const content = await readBlobBytesAtAsync(
 				workspace.worktreePath,
 				turn.headTree,
@@ -232,7 +241,7 @@ export async function turnTree(
 					timeoutMs: TREE_TIMEOUT_MS,
 				},
 			).catch(() => null);
-			if (content === null) return null;
+			if (content === null || content.byteLength !== entry.size) return null;
 			files.push({ path: entry.path, bytes: content });
 		}
 		return { kind: "files", files };
@@ -253,22 +262,44 @@ export async function ensureArtifactsDir(
 	}
 }
 
-export function extensionHostServices(name: string, signal: AbortSignal): ExtensionHostServices {
-	return {
-		dataDir: join(dataDir(), "extensions", name),
+/** Preserve existing simple names, but never hand out the installer, shim or status paths. */
+function storagePath(name: string): string {
+	const root = join(dataDir(), "extensions");
+	if (
+		/^[a-z0-9-][a-z0-9_-]*$/.test(name) &&
+		!/^(host|installs|con|prn|aux|nul|com\d|lpt\d)$/.test(name)
+	) {
+		return join(root, name);
+	}
+	return join(root, ".data", `ext-${encodeURIComponent(name)}-data`);
+}
+
+export function extensionHostServices(
+	name: string,
+	signal: AbortSignal,
+	history = false,
+): ExtensionHostServices {
+	const services: ExtensionHostServices = {
+		dataDir: storagePath(name),
 		log: logger(`extension:${name}`),
 		signal,
-		sessionsRoot,
-		sessionScope,
-		childTranscriptDirs,
-		sessionStatus: (sessionId) => ({
-			live: hasSession(sessionId),
-			completion: sessionCompletionOf(sessionId),
-		}),
-		messageAnchor: (sessionFile, entryId) => messageAnchor(sessionFile, entryId),
-		contextWindow: modelContextWindow,
-		turnReceipts,
-		turnTree,
 		ensureArtifactsDir,
+	};
+	if (!history) return services;
+	return {
+		...services,
+		history: {
+			sessionsRoot,
+			sessionScope,
+			childTranscriptDirs,
+			sessionStatus: (sessionId) => {
+				const completion = sessionCompletionOf(sessionId);
+				return { live: hasSession(sessionId), completion: completion ? { ...completion } : null };
+			},
+			messageAnchor: (sessionFile, entryId) => messageAnchor(sessionFile, entryId),
+			contextWindow: modelContextWindow,
+			turnReceipts,
+			turnTree: (sessionId, startedAt, limits) => turnTree(sessionId, startedAt, limits, signal),
+		},
 	};
 }

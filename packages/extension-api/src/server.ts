@@ -117,14 +117,8 @@ export type ExtensionTurnTree =
 	| { kind: "files"; files: readonly ExtensionTreeFile[] }
 	| { kind: "tooLarge"; files: number; bytes: number };
 
-export interface ExtensionHostServices {
-	readonly dataDir: string;
-	readonly log: ExtensionLog;
-	/**
-	 * Aborted when the user switches the extension off: the host drops the query table built with these
-	 * services, so the table stops its background work and timers, and a switch back on builds a new one.
-	 */
-	readonly signal: AbortSignal;
+/** Read-only access to local history. Session locations are paths on the host machine. */
+export interface ExtensionHistory {
 	sessionsRoot(): string;
 	sessionScope(scope: HistoryScope): ExtensionSessionView;
 	childTranscriptDirs(parentSessionId: string, cwd: string): Promise<string[]>;
@@ -137,13 +131,25 @@ export interface ExtensionHostServices {
 	turnReceipts(sessionId: string): Promise<ExtensionTurnReceipt[]>;
 	/**
 	 * The workspace as one of the session's receipts (named by its `startedAt`) left it: the run's recorded
-	 * tree, regular files only; `tooLarge` past `limits`; `null` when the host no longer has it.
+	 * tree, regular files only; `tooLarge` past `limits` or the host ceiling (400 files, 20 MiB); `null` when the host no longer has it.
 	 */
 	turnTree(
 		sessionId: string,
 		startedAt: number,
 		limits: { files: number; bytes: number },
 	): Promise<ExtensionTurnTree | null>;
+}
+
+export interface ExtensionHostServices {
+	readonly dataDir: string;
+	readonly log: ExtensionLog;
+	/**
+	 * Aborted on switch-off, replacement or removal: the host drops the query table built with these
+	 * services, so the table stops its background work and timers, and a switch back on builds a new one.
+	 */
+	readonly signal: AbortSignal;
+	/** Available only when the descriptor requests local history with `history: true`. */
+	readonly history?: ExtensionHistory;
 	/**
 	 * An open workspace's artifacts folder, recreated with its self-ignoring `.gitignore` when missing, for
 	 * an extension to write what it produces for the user; `null` for a workspace that is not open.
@@ -170,6 +176,9 @@ export interface ServerExtension {
 	 * panel covers): the host leaves a user-installed copy's extensions out while this extension is on.
 	 */
 	supersedesPackages?: readonly string[];
+	/** Opt in to read-only local session history in query services. */
+	history?: true;
+	/** Version of this extension's query payloads, independent of the manifest's SDK API. */
 	apiVersion?: number;
 	/** Called lazily on the first query while the extension is on, again after each switch-off; must not do I/O itself. */
 	queries?: (host: ExtensionHostServices) => Readonly<Record<string, ExtensionQuery>>;
