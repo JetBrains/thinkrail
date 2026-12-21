@@ -405,7 +405,7 @@ builds and publishes it ships separately.
       "title": "Weather",
       "description": "Forecasts in chat.",
       "author": "Jane Doe",
-      "api": "1.0",
+      "api": "1.1",
       "halves": ["server", "web"],
       "install": "npm:thinkrail-ext-weather",
       "npm": "https://www.npmjs.com/package/thinkrail-ext-weather",

@@ -298,7 +298,9 @@ function assertLoads(fixture: string, bundle: string, manifest: string, name: st
 		};
 	const loaded = load(EXTENSION_API_VERSION);
 	if (loaded.name !== name)
-		fail(`${bundle} did not load inside a ${EXTENSION_API_VERSION} host: ${JSON.stringify(loaded)}`);
+		fail(
+			`${bundle} did not load inside a ${EXTENSION_API_VERSION} host: ${JSON.stringify(loaded)}`,
+		);
 	if (!load("none").error?.includes("__thinkrailExtensionHost is missing"))
 		fail(`${bundle} does not explain a missing host`);
 	if (!load("2.0").error?.includes("this ThinkRail provides extension API 2.0"))
@@ -377,6 +379,9 @@ try {
 		"npm",
 		["install", "--no-audit", "--no-fund", "--loglevel=error", "--legacy-peer-deps"],
 		fixture,
+	);
+	console.log(
+		run("bun", [join(repoRoot, "scripts/check-next-steps-parity.mjs"), fixture], repoRoot).trim(),
 	);
 	const sdkDir = join(fixture, "node_modules/@thinkrail/extension-sdk");
 	if (!existsSync(join(sdkDir, "dist/cli.js"))) fail("the SDK did not install into the fixture");

@@ -268,3 +268,5 @@ Gates:
   installation of the packed samples provides only the host's typebox peer: no SDK, rolldown or
   Tailwind package may enter its dependency graph, and the server descriptors and web bundles must
   still load there. The generated fixture's type-only server descriptor is checked there too.
+  The installed SDK also builds a migrated built-in against its published declarations, separately from
+  the host's source-level type check (see [[module-ext-next-steps]] for the parity comparison).

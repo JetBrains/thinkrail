@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// Run in a fresh process from check-extension-packages.ts, after its npm install.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
@@ -40,9 +39,11 @@ const webRequire = createRequire(join(repoRoot, "apps/web/package.json"));
 const { createElement } = webRequire("react");
 const { renderToStaticMarkup } = webRequire("react-dom/server");
 
-// Only the public SDK, its peers and the packed portable pi package are available here.
 function buildStandalone() {
 	const build = join(fixture, name);
+	const { api } = createRequire(join(fixture, "package.json"))(
+		"@thinkrail/extension-sdk/shared-modules.json",
+	);
 	const pi = publishablePiPackages().find((pkg) => pkg.name === "@thinkrail/pi-next-steps");
 	assert(pi);
 	const dependency = join(build, "node_modules", pi.name);
@@ -68,7 +69,7 @@ function buildStandalone() {
 			type: "module",
 			keywords: ["thinkrail-extension"],
 			dependencies: { [pi.name]: pi.version },
-			thinkrail: { api: "1.1", server: "./server/index.ts", web: "./dist/web.js" },
+			thinkrail: { api, server: "./server/index.ts", web: "./dist/web.js" },
 		}),
 	);
 	writeFileSync(
@@ -114,7 +115,6 @@ const args = { suggestions: [" Run   tests ", "run tests", "Open PR"] };
 const result = await installedTool.execute("call", args);
 assert.deepEqual(result, await bundledTool.execute("call", args));
 
-// Serve the real bundle from the asset resolver instead of starting an HTTP server.
 installExtensionHost();
 setLoaderEnvironment({
 	...browserLoaderEnvironment,
@@ -188,7 +188,6 @@ async function presentations() {
 	return views;
 }
 
-// The two registrations never coexist: a built-in would win and mask any regression.
 const installed = await presentations();
 unloadWebExtension(name);
 assert(!currentToolRegistry().exact.has(toolName));

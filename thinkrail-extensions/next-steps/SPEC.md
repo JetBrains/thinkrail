@@ -88,6 +88,11 @@ order. A click (or Alt+N) sends one as the user's next message
 
 ## Verification
 
+`bun run check:extension-packages` builds both halves outside the repository against the packed SDK
+and portable package. In a fresh process it loads the installed version first, then replaces it with the
+bundled registration and compares tool output, translated summaries, card markup and chip suggestions.
+The two registrations cannot coexist in this check: built-in precedence would mask a broken install.
+
 Package tests cover the descriptor shape and that it composes the published factory with ThinkRail's
 appended guideline, plus the web reader. The tool's own behavior is tested in [[module-pi-next-steps]].
 Chat tests cover the derivation, the numbered chips, the target chat their global keys act in and the
