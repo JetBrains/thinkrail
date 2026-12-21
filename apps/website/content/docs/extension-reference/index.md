@@ -295,13 +295,14 @@ works. From `@thinkrail/extension-sdk/i18n`, use `const t = useT()` for the curr
 
 <!-- guard: shell -->
 ```bash
-thinkrail-extension build [--prefix <letters>] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]
+thinkrail-extension build [--prefix <letters> | --host-utilities] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]
 ```
 
 <!-- guard: build-options -->
 | Option | Meaning |
 | --- | --- |
-| `--prefix <letters>` | The Tailwind prefix of the extension's utilities, lowercase `a`–`z` only. Required when the manifest declares `styles`; there is no default. |
+| `--prefix <letters>` | The Tailwind prefix of the extension's utilities, lowercase `a`–`z` only. Preferred with `styles`; there is no default. |
+| `--host-utilities` | Instead of `--prefix`, build unprefixed native utility fallbacks below host utilities. Global selectors; no `--css`. Self-contained `*.css?inline` imports provide text, not a side-effect stylesheet. |
 | `--entry <file>` | The web entry. Default: `web/index.tsx`, else `web/index.ts`. |
 | `--css <file>` | A stylesheet of your own, appended to the generated one. Needs `styles` in the manifest. |
 | `--cwd <dir>` | The extension's folder. Default: the current folder. |

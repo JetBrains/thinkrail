@@ -156,8 +156,8 @@ function isContiguousSlice(excerpt: string, file: string): boolean {
 const cliOptions = (() => {
 	const block = /options: \{\n([\s\S]*?)\n\t\t\},/.exec(read(`${roots.sdk}src/cli.ts`))?.[1];
 	if (block === undefined) throw new Error("src/cli.ts has no parseArgs options block");
-	const entries = [...block.matchAll(/^\t{3}(\w+): \{([\s\S]*?)\},?$/gm)];
-	const declared = block.match(/^\t{3}\w+:/gm)?.length ?? 0;
+	const entries = [...block.matchAll(/^\t{3}"?([\w-]+)"?: \{([\s\S]*?)\},?$/gm)];
+	const declared = block.match(/^\t{3}\S+:/gm)?.length ?? 0;
 	if (entries.length === 0 || entries.length !== declared) {
 		throw new Error(`read ${entries.length} of the ${declared} CLI options in src/cli.ts`);
 	}

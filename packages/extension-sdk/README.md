@@ -84,9 +84,12 @@ directly in `dependencies`, only while your extension is enabled. It cannot repl
 npx thinkrail-extension build --prefix weather
 ```
 
-- `--prefix` (required with `styles`): lowercase letters unique to the extension. Write every utility
+- `--prefix` (recommended with `styles`): lowercase letters unique to the extension. Write every utility
   with it — `weather:p-8 weather:bg-feedback-info-subtle` — so the stylesheet never reorders the app's
   own utilities. The app's typography classes (`tr-text-ui`, …) are used as they are.
+- Instead of `--prefix`, `--host-utilities` builds unprefixed native classes in a lower CSS sublayer.
+  These rules are global. Use this for existing native sources, not new packages. It excludes `--css`.
+  A self-contained vendor sheet imported as `*.css?inline` is available as text.
 - `--css <file>` appends your own stylesheet; `--no-minify` keeps the output readable.
 - The bundle fails to load outside ThinkRail or in a ThinkRail with a different API major, with an
   error saying so. `react-dom/client` and `react/compiler-runtime` are rejected: the app owns the React

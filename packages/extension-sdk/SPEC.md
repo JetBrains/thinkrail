@@ -74,7 +74,7 @@ extension that value-imports it must still provide the SDK at runtime.
   `ToolRegistrationOptions` / `ToolRenderProps` equal to the in-repo ones.
 - `bin` `thinkrail-extension` — a committed launcher, `bin/thinkrail-extension.js`, importing
   `dist/cli.js`, so a workspace install links it before the SDK is built: `thinkrail-extension build
-  [--prefix <a-z>] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]`. Exit codes: 0 on
+  [--prefix <a-z> | --host-utilities] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]`. Exit codes: 0 on
   success and for `--help` / `-h` (usage on stdout), 1 when the build fails (`thinkrail-extension:
   <message>`, no stack), 2 on a usage error — an unknown command, option or extra argument, a
   missing option value, or an output path that collides with an input (§ The build command) — with
@@ -119,7 +119,7 @@ extension that value-imports it must still provide the SDK at runtime.
   (an unshared `./ui/*` one says the extension brings its own and names the shared UI modules), the
   private `@thinkrail/ui|extension-api|resource-renderers|locales|contracts` names (the hint derives from
   `SHARED_SPECIFIERS`: the SDK counterpart when it is shared, else that counterpart's own rejection, else
-  the shared SDK modules), and CSS imported from JavaScript.
+  the shared SDK modules), and side-effect CSS imports. `*.css?inline` reads a self-contained vendor sheet as text (also tracked as a build input) so a component can mount it only while in use.
 - **Names outside the allow-list.** A named import (or re-export) of a name a shared specifier does not
   export fails the build with the name, the specifier, its importer, the API version and the specifier's
   names — from rolldown's `MISSING_EXPORT`, inside `node_modules` too, since such an import is an ESM link
@@ -154,12 +154,15 @@ extension that value-imports it must still provide the SDK at runtime.
   the signal (`discardStagedOutputs`), so an interrupted build leaves nothing in `dist/` to be
   published.
 - The stylesheet: when the manifest declares `styles`, `--prefix` (lowercase letters, Tailwind's rule) is
-  **required** — there is no default, because the author writes it into every class. The template's
+  **required unless using `--host-utilities`** — there is no default, because the author writes it into every class. The template's
   Tailwind and theme imports are rewritten to absolute paths inside the SDK (the extension need not
   resolve `tailwindcss` itself), `@source` is the entry's folder, `--css` appends the author's file, and
   `@tailwindcss/node` + `@tailwindcss/oxide` compile and lightningcss minifies. The output holds only the
   prefixed utilities, pointing at the app's runtime variables. The app's `tr-*` typography classes are
   used unprefixed and come from the app's sheet.
+  Alternatively `--host-utilities` emits unprefixed native fallback utilities in `utilities.extensions`,
+  below the host's direct rules in `utilities`. This allows the same source to run without the app's
+  source scan. No `--css` or `--prefix` with this mode; the rules are global, not scoped to a panel.
 
 Every path the build reports (`files[].path`, the CLI summary and build-error messages) is relative to the extension folder and uses `/` on every platform, matching the manifest.
 
