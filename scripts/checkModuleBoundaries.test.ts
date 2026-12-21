@@ -726,6 +726,8 @@ test("a built-in uses only public SDK entries from its own half", () => {
 	expect(moduleBoundaryViolations(root)).toEqual([]);
 	for (const [source, reason] of [
 		['import "@thinkrail/ui/button";', "creates forbidden"],
+		['import "../../../scripts/extensionTestHost";', "escapes the extension package"],
+		['import "./card.test";', "imports a test fixture"],
 		['import type { ServerExtension } from "@thinkrail/extension-sdk/server";', "may use only"],
 		['import type { WebExtension } from "@thinkrail/extension-api/web";', "creates forbidden"],
 	] as const) {

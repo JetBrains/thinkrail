@@ -327,6 +327,11 @@ function sourceViolation(
 	const example = rule.root.startsWith(EXAMPLES);
 	const extension = rule.root.startsWith("thinkrail-extensions/") || example;
 	const half = sourceHalf(subpath);
+	if (extension && !example && !/\.test\.[cm]?[jt]sx?$/.test(subpath)) {
+		if (specifier.startsWith(".") && !target) return "escapes the extension package";
+		if (target?.root === rule.root && /\.test(?:\.[cm]?[jt]sx?)?$/.test(target.subpath))
+			return "imports a test fixture into shipped sources";
+	}
 	const sdk = rule.root === "packages/extension-api";
 	const sdkHalf = sourceHalf(subpath.replace(/^src\//, ""));
 	if (target) {
