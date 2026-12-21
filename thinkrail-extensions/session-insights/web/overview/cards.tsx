@@ -16,7 +16,10 @@ import {
 	RiPlayCircleLine,
 	RiRobot2Line,
 } from "@remixicon/react";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { DiffStatBadge } from "@thinkrail/extension-sdk/ui/diff-stat-badge";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	Figure,
 	MetricId,
@@ -24,9 +27,6 @@ import type {
 	PlanStatus,
 	SessionOverviewCards,
 } from "@thinkrail/pi-session-insights/core";
-import { DiffStatBadge } from "@thinkrail/ui/diff-stat-badge";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useId, useState } from "react";
 import { isBadged, SEVERITY_TONE } from "../copy";
 import { diagnosisText, valueText } from "../cost/diagnosis";

@@ -1,4 +1,4 @@
-import type { PanelChatTarget, PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelChatTarget, PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	SessionInsightsApiVersion,
 	SessionListRow,

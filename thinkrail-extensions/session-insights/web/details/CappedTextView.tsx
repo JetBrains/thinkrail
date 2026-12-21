@@ -1,8 +1,8 @@
 import { RiFileCopyLine, RiScissorsCutLine } from "@remixicon/react";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { CappedText } from "@thinkrail/pi-session-insights/core";
-import { IconButton } from "@thinkrail/ui/button";
-import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { formatCount } from "../format";
 import { Highlighted } from "./JsonViewer";

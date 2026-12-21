@@ -11,7 +11,6 @@ import { SpecToolCard, specToolSummary } from "./SpecToolCard";
 import { StartWorkspaceCard, startWorkspaceSummary } from "./StartWorkspaceCard";
 import "./mcp/register";
 import "./subagent/register";
-import "./web/register";
 import { WriteCard } from "./WriteCard";
 
 registerToolRenderer("bash", BashCard, {

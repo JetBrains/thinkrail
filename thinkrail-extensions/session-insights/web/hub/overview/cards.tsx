@@ -7,8 +7,9 @@ import {
 	RiScales3Line,
 	RiTableLine,
 } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	DigestProgress,
 	FindingSeverity,
@@ -21,7 +22,6 @@ import type {
 	ProjectUsageWindow,
 	SessionListRow,
 } from "@thinkrail/pi-session-insights/core";
-import { cn } from "@thinkrail/ui/utils";
 import { isBadged, OUTCOME_LABEL, sessionName } from "../../copy";
 import { type FigureView, Pill, type Sources } from "../../FigureCell";
 import {

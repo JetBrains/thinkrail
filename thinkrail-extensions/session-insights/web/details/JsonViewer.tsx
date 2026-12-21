@@ -7,10 +7,10 @@ import {
 	RiFileCopyLine,
 	RiScissorsCutLine,
 } from "@remixicon/react";
-import { localeOf, useT } from "@thinkrail/locales/react";
-import { IconButton } from "@thinkrail/ui/button";
-import { inputClass } from "@thinkrail/ui/input";
-import { cn } from "@thinkrail/ui/utils";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { inputClass } from "@thinkrail/extension-sdk/ui/input";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type ReactNode, useState } from "react";
 import { formatCount } from "../format";
 import {

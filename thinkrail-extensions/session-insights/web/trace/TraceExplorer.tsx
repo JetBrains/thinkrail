@@ -6,17 +6,21 @@ import {
 	RiZoomInLine,
 	RiZoomOutLine,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { inputClass } from "@thinkrail/extension-sdk/ui/input";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@thinkrail/extension-sdk/ui/resizable";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { SessionAnalysis, SessionOverview } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { inputClass } from "@thinkrail/ui/input";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { Toolbar } from "@thinkrail/ui/toolbar";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { VirtuosoHandle } from "react-virtuoso";
 import { DetailsSplit } from "../DetailsSplit";

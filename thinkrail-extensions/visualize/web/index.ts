@@ -1,7 +1,5 @@
-import { defineWebExtension, strArg } from "@thinkrail/extension-api/web";
+import { defineWebExtension, strArg } from "@thinkrail/extension-sdk/web";
 import { VisualizationCard } from "./VisualizationCard";
-
-export { MermaidView } from "./MermaidView";
 
 export default defineWebExtension({
 	name: "visualize",

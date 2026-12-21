@@ -1,5 +1,5 @@
-import type { ExtensionCommand, ExtensionShortcutKey } from "@thinkrail/extension-api/web";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import type { ExtensionCommand, ExtensionShortcutKey } from "@thinkrail/extension-sdk/web";
 import { letterOfCode } from "./labels";
 
 export const SHOW_HINTS = {

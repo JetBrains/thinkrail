@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { PanelChatTarget, PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelChatTarget, PanelHost } from "@thinkrail/extension-sdk/web";
 import { listResult, sessionRow } from "./fixtures.test";
 import {
 	chatTarget,

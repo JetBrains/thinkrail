@@ -1,5 +1,10 @@
+/// <reference path="./piWebAccess.d.ts" />
 import type { ServerExtension } from "@thinkrail/extension-sdk/server";
-import piWebAccess from "./piWebAccess.js";
+
+const piWebAccess: ServerExtension["extensions"][number] = async (pi) => {
+	const { default: factory } = await import("pi-web-access/dist/index.js");
+	await factory(pi);
+};
 
 export default {
 	name: "web-access",

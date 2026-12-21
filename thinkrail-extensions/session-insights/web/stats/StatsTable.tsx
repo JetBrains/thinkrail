@@ -1,8 +1,8 @@
 import { RiArrowDownLine, RiArrowUpLine } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
-import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
-import { cn } from "@thinkrail/ui/utils";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type ReactNode, useState } from "react";
 
 const PAGE = 25;

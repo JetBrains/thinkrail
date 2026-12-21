@@ -1,0 +1,1 @@
+export const ASK_DISCUSS_PROTOCOL_VERSION = 105;

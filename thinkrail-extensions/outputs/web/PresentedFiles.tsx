@@ -1,6 +1,6 @@
-import { resultText, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { outputFileIcon, outputFileLabel } from "@thinkrail/resource-renderers";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { outputFileIcon, outputFileLabel } from "@thinkrail/extension-sdk/resources";
+import { resultText, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import { readPresentedFiles } from "./presented";
 
 function FileCard({

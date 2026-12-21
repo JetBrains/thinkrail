@@ -1,11 +1,11 @@
 import { RiQuestionnaireLine as MessageCircleQuestion } from "@remixicon/react";
+import { focusAndReveal } from "@thinkrail/extension-sdk/ui/focus";
+import type { LocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	AskUserQuestionDiscussReason,
 	AskUserQuestionItem,
 } from "@thinkrail/pi-ask-user-question/core";
-import { focusAndReveal } from "@thinkrail/ui/focus";
-import type { LocalKeys } from "@thinkrail/ui/local-keys";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CompareOverlay } from "./CompareOverlay";
 import { compareIndexOf } from "./compareModel";

@@ -1,4 +1,4 @@
-import type { MessageKey } from "@thinkrail/locales";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
 import type {
 	Activity,
 	CompareMetricId,

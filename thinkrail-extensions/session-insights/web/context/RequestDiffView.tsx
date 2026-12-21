@@ -5,8 +5,16 @@ import {
 	RiFlowChart,
 	RiIndeterminateCircleLine,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import {
+	ResizableHandle,
+	ResizablePanel,
+	ResizablePanelGroup,
+} from "@thinkrail/extension-sdk/ui/resizable";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ContextCall,
 	FirstDifference,
@@ -16,10 +24,6 @@ import type {
 	SectionDiff,
 	SessionContext,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { FigureBadge } from "../FigureCell";

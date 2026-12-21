@@ -1,5 +1,5 @@
 import { RiArrowLeftRightLine, RiBarChartBoxLine, RiFlowChart } from "@remixicon/react";
-import { defineWebExtension } from "@thinkrail/extension-api/web";
+import { defineWebExtension } from "@thinkrail/extension-sdk/web";
 import type { FindingsCountQuery } from "@thinkrail/pi-session-insights/core";
 import type { HubIntent } from "./hub/intents";
 import { OPEN_SESSIONS, OPEN_SESSIONS_COMMAND, PANEL_COMMANDS, PANEL_SHORTCUTS } from "./keys";

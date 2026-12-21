@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { currentTranslator } from "@thinkrail/locales/react";
 import type { IndexState, Origin, SessionListRow } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { currentTranslator, TooltipProvider } from "../../../scripts/extensionTestHost";
 import { FigureDetails } from "./FigureCell";
 import { figure, listResult, PROJECTS, SOURCES, START, sessionRow } from "./fixtures.test";
 import type { HubLinks } from "./hub/intents";

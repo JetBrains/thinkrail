@@ -61,14 +61,14 @@ renderers are registered by the host's `extensions/registry.ts`. Unregistered to
   Workspaces, supplied by `ChatTranscript`); without it the sentence stays as text. Registered `primary` +
   `defaultExpanded`.
 - **Visualize** is owned by [[module-ext-visualize]], outside this module. Its primary/default-expanded
-  registration and named `MermaidView` reach chat through the public web entrypoint.
+  registration reaches chat through the public web entrypoint.
 - **Spec-graph tools** — one defensive `SpecToolCard` registered for all seven `spec_*` names. Each keeps
   the capability's readable text, folds long output, replaces redundant args JSON with a meaningful
   activity summary, and turns only exact standalone worktree-path tokens obtained from known successful
   result `details` shapes into preview actions; a shorter known path never links a suffix inside another
   path. `spec_delete` never links its successful deleted path. Routine.
-- **`web/`** — search/fetch/stored-content renderers for `pi-web-access`; own child spec
-  ([web/SPEC.md](web/SPEC.md)). Routine.
+- **Web access** owns its routine search/fetch/stored-content renderers in the extension
+  ([[submodule-web-chat-tools-web]]), not in the app-local registration list.
 - **`mcp/`** — pi's built-in MCP tools: the `mcp__*` card (server / tool, key/value args, ordered text,
   collapsed JSON tree of the host's structured-content summary, Full output, sign-in action), the
   resource listing/read cards and `tool_search`; own child spec ([mcp/SPEC.md](mcp/SPEC.md)). Routine.
