@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { activeWorktreeRow, openWorkspaceChat, pressPlatformShortcut } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 async function ask(page: Page, prompt: string): Promise<void> {
 	await openWorkspaceChat(page);
@@ -103,7 +104,7 @@ test("recommended option: its rationale is shown inline (no interaction needed)"
 	const card = activeCard(page);
 	await expect(card).toBeVisible({ timeout: 90_000 });
 	await expect(draft).toBeFocused();
-	await expect(draft).toHaveValue("keep this in-progress draft");
+	await expectComposerText(draft, "keep this in-progress draft");
 
 	const reason = card.getByTestId("ask-recommended-reason").first();
 	await expect(reason).toBeVisible();

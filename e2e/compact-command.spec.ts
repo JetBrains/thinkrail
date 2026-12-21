@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 
 interface ClientFrame {
 	method?: string;
@@ -36,14 +37,14 @@ test("/compact is discoverable and routes instructions without creating a user t
 	await expect(row).toContainText("optional instructions");
 	await expect(row).toContainText("Pi/built-in");
 	await input.press("Tab");
-	await expect(input).toHaveValue("/compact ");
+	await expectComposerText(input, "/compact ");
 
 	await input.fill("/compact preserve exact filenames");
 	const userTurns = page.locator('[data-testid="chat-message"][data-role="user"]');
 	const userCount = await userTurns.count();
 	await page.getByTestId("chat-send").click();
 
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	const notice = page.getByTestId("compaction-notice");
 	await expect(notice).toHaveCount(1, { timeout: 15_000 });
 	await expect(notice).toHaveAttribute("data-status", "failed");

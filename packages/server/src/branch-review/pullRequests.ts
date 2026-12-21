@@ -1,12 +1,17 @@
-import type {
-	GhSetupProblem,
-	PullRequestAuthorPage,
-	PullRequestFilter,
-	PullRequestPage,
-	PullRequestSize,
-	PullRequestSizeEntry,
-	PullRequestState,
-	PullRequestSummary,
+import {
+	type GhSetupProblem,
+	type IssueReference,
+	type PullRequestAuthorPage,
+	type PullRequestFilter,
+	type PullRequestListProblem,
+	type PullRequestPage,
+	type PullRequestSize,
+	type PullRequestSizeEntry,
+	type PullRequestState,
+	type PullRequestSummary,
+	REFERENCE_LIMIT,
+	type ReferencePage,
+	referenceMatches,
 } from "@thinkrail/contracts";
 import { gitAsync } from "../git";
 import { ghSetupProblem } from "../github";
@@ -406,5 +411,154 @@ export async function getPullRequest(
 		return summary(parseJson(viewed.out), remote, false, true);
 	} catch {
 		return null;
+	}
+}
+
+const REFERENCE_FIELDS = `__typename
+      ... on Issue { number title url state stateReason updatedAt }
+      ... on PullRequest { number title url state isDraft updatedAt }`;
+const REFERENCE_POOL = 100;
+const referenceCache = new Map<string, { at: number; value: ReferencePage }>();
+
+export function referenceSearch(slug: string, words: readonly string[]): string {
+	const parts = [`repo:${slug}`, "sort:updated-desc"];
+	if (words.length > 0) parts.push(...words, "in:title");
+	return parts.join(" ");
+}
+
+function referenceQuery(number: number | null, matched: boolean): string {
+	const variables = ["$recent: String!"];
+	const fields = [
+		`recent: search(query: $recent, type: ISSUE, first: ${REFERENCE_POOL}) { nodes { ${REFERENCE_FIELDS} } }`,
+	];
+	if (matched) {
+		variables.push("$matched: String!");
+		fields.push(
+			`matched: search(query: $matched, type: ISSUE, first: ${REFERENCE_LIMIT}) { nodes { ${REFERENCE_FIELDS} } }`,
+		);
+	}
+	if (number !== null) {
+		variables.push("$owner: String!", "$name: String!");
+		fields.push(
+			`repository(owner: $owner, name: $name) { issueOrPullRequest(number: ${number}) { ${REFERENCE_FIELDS} } }`,
+		);
+	}
+	return `query(${variables.join(", ")}) {\n  ${fields.join("\n  ")}\n}`;
+}
+
+function reference(item: unknown, slug: string): (IssueReference & { updatedAt: string }) | null {
+	const row = record(item);
+	if (!row) return null;
+	const kind =
+		row.__typename === "Issue" ? "issue" : row.__typename === "PullRequest" ? "pull-request" : null;
+	const number = row.number;
+	const url = text(row.url);
+	const state = prState(row.state);
+	if (!kind || !state || typeof number !== "number" || !Number.isSafeInteger(number)) return null;
+	const path = kind === "issue" ? "issues" : "pull";
+	if (url.toLowerCase() !== `https://github.com/${slug.toLowerCase()}/${path}/${number}`)
+		return null;
+	return {
+		kind,
+		number,
+		title: text(row.title),
+		url,
+		state,
+		...(kind === "pull-request" && row.isDraft === true ? { draft: true as const } : {}),
+		...(kind === "issue" && text(row.stateReason) === "NOT_PLANNED"
+			? { notPlanned: true as const }
+			: {}),
+		updatedAt: text(row.updatedAt),
+	};
+}
+
+function parseReferences(output: string, slug: string, typed: string): IssueReference[] | null {
+	const answer = record(parseJson(output));
+	const errors = answer?.errors;
+	if (Array.isArray(errors) && errors.some((error) => record(error)?.type !== "NOT_FOUND")) {
+		return null;
+	}
+	const data = record(answer?.data);
+	const nodes = (field: string): unknown[] | null => {
+		const list = record(data?.[field])?.nodes;
+		return Array.isArray(list) ? list : null;
+	};
+	const recent = nodes("recent");
+	const matched = data && "matched" in data ? nodes("matched") : [];
+	if (!recent || !matched) return null;
+	const rows = (list: unknown[]) =>
+		list
+			.map((node) => reference(node, slug))
+			.filter((row): row is IssueReference & { updatedAt: string } => row !== null);
+	const exact = reference(record(data?.repository)?.issueOrPullRequest, slug);
+	const merged = new Map<string, IssueReference & { updatedAt: string }>();
+	for (const row of [
+		...rows(matched),
+		...rows(recent).filter((row) => referenceMatches(row, typed)),
+	]) {
+		if (row.url !== exact?.url) merged.set(row.url, row);
+	}
+	const ordered = [...merged.values()].sort(
+		(left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.number - left.number,
+	);
+	return (exact ? [exact, ...ordered] : ordered)
+		.slice(0, REFERENCE_LIMIT)
+		.map(({ updatedAt: _updatedAt, ...row }) => row);
+}
+
+export async function searchReferences(
+	cwd: string,
+	query: string | undefined,
+	deps: PullRequestDeps = {},
+): Promise<ReferencePage> {
+	const now = deps.now ?? Date.now;
+	const run = deps.run ?? runProviderCommand;
+	const left = deadline(now);
+	const empty = (reason: PullRequestListProblem): ReferencePage => ({
+		references: [],
+		unavailable: reason,
+	});
+	try {
+		const remote = await githubRemote(cwd, left);
+		if (remote === "failed") return empty("failed");
+		if (remote === null) return empty("not-github");
+		const typed = query?.trim() ?? "";
+		const digits = /^\d+$/.test(typed) ? typed : null;
+		const words = digits === null ? searchWords(typed) : [];
+		if (typed && digits === null && words.length === 0) return { references: [] };
+		const number =
+			digits !== null && /^\d{1,9}$/.test(digits) && Number(digits) > 0 ? Number(digits) : null;
+		const recentQuery = referenceSearch(remote.slug, []);
+		const matchedQuery = words.length > 0 ? referenceSearch(remote.slug, words) : null;
+		const key = `${cwd}\u0000${remote.slug}\u0000${digits ?? words.join(" ")}`;
+		const hit = referenceCache.get(key);
+		if (hit && now() - hit.at < PULL_REQUEST_CACHE_TTL_MS) return hit.value;
+		const command = [
+			"gh",
+			"api",
+			"graphql",
+			"-f",
+			`query=${referenceQuery(number, matchedQuery !== null)}`,
+			"-f",
+			`recent=${recentQuery}`,
+		];
+		if (matchedQuery !== null) command.push("-f", `matched=${matchedQuery}`);
+		if (number !== null) {
+			const [owner = "", name = ""] = remote.slug.split("/");
+			command.push("-f", `owner=${owner}`, "-f", `name=${name}`);
+		}
+		const result = await run(cwd, command, left());
+		const references = parseReferences(result.out, remote.slug, digits ?? words.join(" "));
+		if (!references) {
+			if (result.ok) return empty("failed");
+			const problem = await problemWithin(deps.setupProblem ?? ghSetupProblem, left());
+			return empty(problem ?? "failed");
+		}
+		const value: ReferencePage = { references };
+		pruneExpired(referenceCache, now());
+		referenceCache.set(key, { at: now(), value });
+		return value;
+	} catch {
+		return empty("failed");
 	}
 }

@@ -3,6 +3,7 @@ import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import type { ExtUiRequest, SessionStateRecord } from "@thinkrail/contracts";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
 import { moveMouseToChatViewport, waitForScrollStability } from "./fixtures/chatScroll";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -491,7 +492,7 @@ test("a dialog tied to no tool call docks above the composer, and a host dismiss
 	await expect(prompt).toHaveCount(0);
 	await expect(page.getByTestId("chat-input")).toBeFocused();
 	await page.keyboard.type("next");
-	await expect(page.getByTestId("chat-input")).toHaveValue("next");
+	await expectComposerText(page.getByTestId("chat-input"), "next");
 
 	const gone: DialogRequest = {
 		id: "extui-gone",

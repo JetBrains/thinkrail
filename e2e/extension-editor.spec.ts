@@ -2,6 +2,12 @@ import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
+import {
+	composerHighlights,
+	composerSelection,
+	expectComposerText,
+	setComposerSelection,
+} from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { writePiPackageFixture } from "./fixtures/piPackage";
 import { shot } from "./fixtures/screenshots";
@@ -54,7 +60,7 @@ async function runCommand(page: Page, command: string): Promise<void> {
 	const input = page.getByTestId("chat-input");
 	await input.fill(command);
 	await page.getByTestId("chat-send").click();
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 }
 
 async function releaseExtensionEdit(): Promise<void> {
@@ -116,7 +122,7 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 				page.getByTestId("slash-command").filter({ hasText: "/fixture-set-editor" }),
 			).toBeVisible();
 			await page.getByTestId("chat-send").click();
-			await expect(input).toHaveValue("Extension draft 中文\nnext line");
+			await expectComposerText(input, "Extension draft 中文\nnext line");
 			await shot(page, "extension-editor", "replaced-draft");
 		});
 
@@ -128,29 +134,24 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 			await prompt.getByTestId("ext-ui-input").fill("Fallback draft 中文");
 			await prompt.getByTestId("ext-ui-submit").click();
 			await expect(prompt).toHaveCount(0);
-			await expect(input).toHaveValue("Fallback draft 中文");
+			await expectComposerText(input, "Fallback draft 中文");
 
 			await runCommand(page, "/fixture-custom-fallback");
 			await expect(prompt).toHaveAttribute("data-kind", "input");
 			await input.fill("Kept while the dialog was open");
 			await prompt.getByTestId("ext-ui-cancel").click();
 			await expect(prompt).toHaveCount(0);
-			await expect(input).toHaveValue("Kept while the dialog was open");
+			await expectComposerText(input, "Kept while the dialog was open");
 		});
 
 		await test.step("pasteToEditor inserts at the caret of the focused composer", async () => {
 			await runCommand(page, "/fixture-editor-later paste  big");
 			await input.fill("Hello world");
-			await input.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
+			await setComposerSelection(input, 5, 5);
 			await releaseExtensionEdit();
-			await expect(input).toHaveValue("Hello big world");
+			await expectComposerText(input, "Hello big world");
 			await expect(input).toBeFocused();
-			expect(
-				await input.evaluate((el) => {
-					const textarea = el as HTMLTextAreaElement;
-					return [textarea.selectionStart, textarea.selectionEnd];
-				}),
-			).toEqual([9, 9]);
+			await expect.poll(() => composerSelection(input)).toEqual({ start: 9, end: 9 });
 			await shot(page, "extension-editor", "pasted-at-caret");
 		});
 
@@ -165,12 +166,12 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 			);
 			await input.fill("Neighbour draft");
 			await releaseExtensionEdit();
-			await expect(input).toHaveValue("Neighbour draft");
+			await expectComposerText(input, "Neighbour draft");
 			await expect(input).toBeFocused();
 			await chatTab(page, "Extension editor control").click();
-			await expect(input).toHaveValue("Kept draft appended");
+			await expectComposerText(input, "Kept draft appended");
 			await chatTab(page, "Extension editor neighbour").click();
-			await expect(input).toHaveValue("Neighbour draft");
+			await expectComposerText(input, "Neighbour draft");
 			await chatTab(page, "Extension editor control").click();
 		});
 
@@ -178,12 +179,12 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 			await runCommand(page, "/fixture-editor-later set Extension draft");
 			await input.fill("/rev");
 			await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-			await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
+			await expectComposerText(input, /^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
 			await expect(page.getByTestId("slot-hint")).toContainText("slot 1/2");
 			await releaseExtensionEdit();
-			await expect(input).toHaveValue("Extension draft");
+			await expectComposerText(input, "Extension draft");
 			await expect(page.getByTestId("slot-hint")).toHaveCount(0);
-			await expect(page.getByTestId("slot-backdrop")).toHaveCount(0);
+			await expect.poll(() => composerHighlights(page)).toEqual({});
 			await page.getByTestId("chat-send").click();
 			await expect.poll(() => sentPrompts.at(-1)).toBe("Extension draft");
 		});

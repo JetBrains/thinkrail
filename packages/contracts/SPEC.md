@@ -1165,7 +1165,14 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   the client merges pages; an empty page when it cannot read), **`pr.sizes`** (`{ projectId, numbers }` → `PullRequestSizeEntry[]`, the diff stats of the
   rows on screen, leaving out any it could not read) and **`pr.get`** (`{ projectId, number }` →
   `PullRequestSummary | null` with `size`, in any state, `null` when it does not exist or cannot be
-  read; `reviewRequested` is always `false` there) /
+  read; `reviewRequested` is always `false` there), plus **`pr.references`** (from
+  `REFERENCES_PROTOCOL_VERSION`, v149, for the composer's `#`: `{ projectId, query? }` → `ReferencePage {
+  references, unavailable? }` — up to `REFERENCE_LIMIT` (20) `IssueReference { kind: "issue" |
+  "pull-request", number, title, url, state, draft?, notPlanned? }` of the project's GitHub repository in any
+  state, most recently updated first with an exact number match leading; the same `unavailable` reasons as
+  `pr.list`; a client against an older host offers no `#` menu; **`referenceMatches(reference, query)`** is
+  the one "does this row still fit the typed text" rule — digits a number prefix, otherwise every word in the
+  title — shared by the host's recent pool and the client's interim rows) /
   **`project.setTrust`** (persist a project's trust grant → the updated `Project`; gates its committed
   cross-agent skill aliases; `resources: true` also grants pi-level resource trust, see Project trust) /
   **`skill.list`** (a pre-session, skill-only `SlashCommandInfo[]` preview for a `projectId`, resolved from

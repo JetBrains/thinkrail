@@ -13,4 +13,5 @@ export {
 	listPullRequestAuthors,
 	listPullRequests,
 	pullRequestSizes,
+	searchReferences,
 } from "./pullRequests";

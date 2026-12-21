@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, worktreeRows } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2eWire } from "./fixtures/wire";
 
 const COUNT_PROMPT =
@@ -30,7 +31,7 @@ test("queueing: queue bubble + canonical order; per-row edit/remove; interrupt a
 	await input.fill("Now reply with exactly the single word: QUEUEDOK");
 	await input.press("ControlOrMeta+Enter");
 
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 	await expect(queueBubble).toHaveAccessibleName("1 queued message");
 	await queueBubble.click();
 	await expect(page.getByTestId("queue-item")).toContainText("QUEUEDOK");
@@ -78,7 +79,7 @@ test("queueing: queue bubble + canonical order; per-row edit/remove; interrupt a
 
 	await page.getByTestId("queue-item-edit").click();
 	await expect(queueBubble).toBeHidden();
-	await expect(input).toHaveValue("second queued edit");
+	await expectComposerText(input, "second queued edit");
 
 	await input.fill("Now reply with exactly the single word: INTERRUPTOK");
 	await input.press("ControlOrMeta+Shift+Enter");

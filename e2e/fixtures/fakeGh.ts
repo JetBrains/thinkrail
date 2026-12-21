@@ -30,6 +30,14 @@ export interface FakePr {
 	reviewRequested?: boolean;
 }
 
+export interface FakeIssue {
+	number: number;
+	title: string;
+	state?: "OPEN" | "CLOSED";
+	stateReason?: "COMPLETED" | "NOT_PLANNED";
+	updatedAt?: string;
+}
+
 export interface FakeGhScenario {
 	repo?: {
 		mergeCommitAllowed?: boolean;
@@ -38,6 +46,7 @@ export interface FakeGhScenario {
 		deleteBranchOnMerge?: boolean;
 	};
 	prs: FakePr[];
+	issues?: FakeIssue[];
 	viewer?: string;
 }
 
@@ -108,7 +117,7 @@ function main(): void {
 		return;
 	}
 	if (group === "api" && command === "graphql") {
-		process.stdout.write(`${JSON.stringify(graphql(scenario, argv.slice(2), shape))}\n`);
+		process.stdout.write(`${JSON.stringify(graphql(scenario, argv.slice(2), shape, slug))}\n`);
 		return;
 	}
 	if (group !== "pr") fail(`fake gh: unsupported command ${argv.join(" ")}`);
@@ -165,6 +174,7 @@ function graphql(
 	scenario: FakeGhScenario,
 	args: string[],
 	shape: (pr: FakePr) => Record<string, unknown>,
+	slug: string,
 ): unknown {
 	const fields = new Map<string, string>();
 	for (let index = 0; index < args.length; index += 2) {
@@ -176,6 +186,7 @@ function graphql(
 	}
 	const query = fields.get("query") ?? "";
 	const viewer = scenario.viewer ?? "me";
+	if (query.includes("__typename")) return references(scenario, fields, shape, slug);
 	if (query.includes("search(")) {
 		const terms = (fields.get("q") ?? "").split(/\s+/).filter(Boolean);
 		const words = terms.filter((term) => !term.includes(":"));
@@ -246,6 +257,62 @@ function graphql(
 		return { data: { repository } };
 	}
 	return fail("fake gh: unsupported graphql query");
+}
+
+function references(
+	scenario: FakeGhScenario,
+	fields: Map<string, string>,
+	shape: (pr: FakePr) => Record<string, unknown>,
+	slug: string,
+): unknown {
+	const query = fields.get("query") ?? "";
+	const rows = [
+		...scenario.prs.map((pr) => {
+			const row = shape(pr);
+			return {
+				__typename: "PullRequest",
+				number: pr.number,
+				title: String(row.title),
+				url: row.url,
+				state: pr.state,
+				isDraft: row.isDraft,
+				updatedAt: String(row.updatedAt),
+			};
+		}),
+		...(scenario.issues ?? []).map((issue) => ({
+			__typename: "Issue",
+			number: issue.number,
+			title: issue.title,
+			url: `https://github.com/${slug}/issues/${issue.number}`,
+			state: issue.state ?? "OPEN",
+			stateReason: issue.stateReason ?? null,
+			updatedAt: issue.updatedAt ?? "2026-01-01T00:00:00Z",
+		})),
+	].sort(
+		(left, right) => right.updatedAt.localeCompare(left.updatedAt) || right.number - left.number,
+	);
+	const data: Record<string, unknown> = { recent: { nodes: rows.slice(0, 100) } };
+	const matched = fields.get("matched");
+	if (matched !== undefined) {
+		const words = matched
+			.split(/\s+/)
+			.filter((term) => term && !term.includes(":"))
+			.map((word) => word.toLowerCase());
+		const titleWords = (title: string) => title.toLowerCase().split(/[^a-z0-9]+/);
+		data.matched = {
+			nodes: rows
+				.filter((row) => words.every((word) => titleWords(row.title).includes(word)))
+				.slice(0, 20),
+		};
+	}
+	const wanted = /issueOrPullRequest\(number: (\d+)\)/.exec(query)?.[1];
+	if (wanted === undefined) return { data };
+	const exact = rows.find((row) => String(row.number) === wanted) ?? null;
+	data.repository = { issueOrPullRequest: exact };
+	if (exact) return { data };
+	const message = `Could not resolve to an issue or pull request with the number of ${wanted}.`;
+	process.stdout.write(`${JSON.stringify({ data, errors: [{ type: "NOT_FOUND", message }] })}\n`);
+	return fail(`gh: ${message}`);
 }
 
 if (import.meta.main) main();

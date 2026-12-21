@@ -91,6 +91,7 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	REFERENCES_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
@@ -1008,4 +1009,10 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("issue and pull request references are pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBe(149);
+	expect(REFERENCES_PROTOCOL_VERSION).toBe(149);
+	expect(WS_METHODS.prReferences).toBe("pr.references");
 });

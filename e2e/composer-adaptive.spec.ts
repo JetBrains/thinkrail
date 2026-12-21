@@ -7,6 +7,7 @@ import {
 	openWorkspaceChat,
 	PHONE_VIEWPORT,
 } from "./fixtures/app";
+import { composerSelection, setComposerSelection } from "./fixtures/composer";
 
 async function box(locator: import("@playwright/test").Locator) {
 	const value = await locator.boundingBox();
@@ -27,7 +28,6 @@ test("idle composer keeps one message line above a stable controls row", async (
 
 	const compactShell = await box(shell);
 	const compactInput = await box(input);
-	const compactWrapMeasure = await box(page.getByTestId("chat-input-sizer"));
 	const compactModel = await box(model);
 	expect(compactInput.height).toBeGreaterThanOrEqual(32);
 	expect(compactInput.height).toBeLessThanOrEqual(40);
@@ -37,8 +37,6 @@ test("idle composer keeps one message line above a stable controls row", async (
 	expect(compactInput.x + compactInput.width).toBeGreaterThanOrEqual(
 		compactShell.x + compactShell.width - 8,
 	);
-	expect(Math.abs(compactWrapMeasure.x - compactInput.x)).toBeLessThanOrEqual(0.5);
-	expect(Math.abs(compactWrapMeasure.width - compactInput.width)).toBeLessThanOrEqual(0.5);
 
 	const compactFooterBottom = compactModel.y + compactModel.height;
 	for (const control of [model, history, send]) {
@@ -73,14 +71,14 @@ test("panel width changes expand and collapse the same textarea", async ({ page 
 		"Keep the same focused draft and selection while a narrower mounted chat panel makes this line wrap.",
 	);
 	await expect(composer).toHaveAttribute("data-expanded", "false");
-	await input.evaluate((element: HTMLTextAreaElement) => element.setSelectionRange(18, 18));
+	await setComposerSelection(input, 18, 18);
 
 	await page.setViewportSize({ width: 700, height: 900 });
 	await expect(composer).toHaveAttribute("data-expanded", "true");
 	expect(await input.evaluate((element, initial) => element === initial, initialElement)).toBe(
 		true,
 	);
-	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(18);
+	await expect.poll(async () => (await composerSelection(input))?.start).toBe(18);
 
 	await page.setViewportSize({ width: 1920, height: 900 });
 	await expect(composer).toHaveAttribute("data-expanded", "false");
@@ -216,11 +214,11 @@ test("pressing composer padding focuses the input without stealing control click
 	}
 
 	await input.fill("draft");
-	await input.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(2, 2));
+	await setComposerSelection(input, 2, 2);
 	await input.blur();
 	await page.mouse.click(footerGap.x, footerGap.y);
 	await expect(input).toBeFocused();
-	expect(await input.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe(2);
+	await expect.poll(async () => (await composerSelection(input))?.start).toBe(2);
 
 	await input.blur();
 	await model.click();

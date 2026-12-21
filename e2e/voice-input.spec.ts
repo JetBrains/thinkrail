@@ -9,6 +9,7 @@ import {
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_DATA_DIR, E2E_SPEECH_PORT } from "./fixtures/paths";
 import {
 	FAKE_SPEECH_TEXT,
@@ -158,13 +159,13 @@ test("dictation streams into the draft, locks it while listening, and never send
 	await composerMic(page).click();
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
 	await expect(input).toBeFocused();
-	await expect(input).toHaveAttribute("readonly", "");
+	await expect(input).toHaveAttribute("aria-readonly", "true");
 	await expect(page.getByTestId("chat-send")).toBeDisabled();
-	await expect(input).toHaveValue(`Please ${FAKE_SPEECH_TEXT}`, { timeout: 15_000 });
+	await expectComposerText(input, `Please ${FAKE_SPEECH_TEXT}`, { timeout: 15_000 });
 	await composerMic(page).click();
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
-	await expect(input).not.toHaveAttribute("readonly", "");
-	await expect(input).toHaveValue(`Please ${FAKE_SPEECH_TEXT}`);
+	await expect(input).not.toHaveAttribute("aria-readonly", "true");
+	await expectComposerText(input, `Please ${FAKE_SPEECH_TEXT}`);
 	await expect(page.getByTestId("chat-send-pill")).toHaveAttribute("data-armed", "true");
 	await expect(page.locator('[data-testid="chat-message"][data-role="user"]')).toHaveCount(0);
 });
@@ -180,7 +181,7 @@ test("the keyboard chord toggles dictation, keeping the text; the first Esc stop
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "listening");
 	await expect(input).toBeFocused();
-	await expect(input).toHaveValue(/Hello/, { timeout: 15_000 });
+	await expectComposerText(input, /Hello/, { timeout: 15_000 });
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
@@ -188,11 +189,11 @@ test("the keyboard chord toggles dictation, keeping the text; the first Esc stop
 	await page.keyboard.press("Escape");
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready", { timeout: 15_000 });
 	await expect(input).toBeFocused();
-	await expect(input).not.toHaveAttribute("readonly", "");
-	await expect(input).toHaveValue(/^Hello/);
+	await expect(input).not.toHaveAttribute("aria-readonly", "true");
+	await expectComposerText(input, /^Hello/);
 	await page.keyboard.press("Escape");
 	await expect(input).not.toBeFocused();
-	await expect(input).toHaveValue(/^Hello/);
+	await expectComposerText(input, /^Hello/);
 
 	// Switching apps blurs the field but leaves it as document.activeElement.
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
@@ -407,7 +408,7 @@ test("the chord never reaches the composer behind an open dialog", async ({ page
 	await page.keyboard.press("ControlOrMeta+Shift+Space");
 	await page.waitForTimeout(300);
 	await expect(composerMic(page)).toHaveAttribute("data-mic-state", "ready");
-	await expect(page.getByTestId("chat-input")).not.toHaveAttribute("readonly", "");
+	await expect(page.getByTestId("chat-input")).not.toHaveAttribute("aria-readonly", "true");
 	await page.keyboard.press("Escape");
 });
 
@@ -435,12 +436,12 @@ test("turning voice input off stops a dictation, hides every mic and frees the c
 	try {
 		await setVoiceInput(baseURL, false);
 		await expect(mic(page)).toHaveCount(0);
-		await expect(input).not.toHaveAttribute("readonly", "");
+		await expect(input).not.toHaveAttribute("aria-readonly", "true");
 		await input.focus();
 		await page.keyboard.press("ControlOrMeta+Shift+Space");
 		await page.waitForTimeout(300);
 		await expect(mic(page)).toHaveCount(0);
-		await expect(input).not.toHaveAttribute("readonly", "");
+		await expect(input).not.toHaveAttribute("aria-readonly", "true");
 	} finally {
 		await setVoiceInput(baseURL, true);
 	}

@@ -15,6 +15,7 @@ import {
 	revealWorkbenchTool,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -698,7 +699,7 @@ test("hiding a side or the bottom keeps focus outside it and recovers focus from
 			await expect(page.getByTestId(region)).toHaveCount(0);
 			await expect(composer).toBeFocused();
 		}
-		await expect(composer).toHaveValue("draft in progress");
+		await expectComposerText(composer, "draft in progress");
 
 		await pressPlatformShortcut(page, "b");
 		await expect(page.getByTestId("left-nav")).toBeVisible();

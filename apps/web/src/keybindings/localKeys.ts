@@ -154,6 +154,7 @@ export const APP_LOCAL_COMMANDS: readonly LocalCommandDefaults[] = [
 	local("composer", "followUp", ...enter({ mod: true })),
 	local("composer", "interrupt", ...enter({ mod: true, shift: true })),
 	local("composer", "enterTranscript", { ...UP, mod: true }),
+	local("composer", "bold", letter("B", { mod: true, shift: true })),
 	local("transcript", "copy", letter("C")),
 	local("transcript", "open", letter("O")),
 	local("history", "send", ...enter({ mod: true })),

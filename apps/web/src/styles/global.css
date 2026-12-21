@@ -209,3 +209,116 @@ body {
 		}
 	}
 }
+
+.chat-prompt-area .prompt-area-chip {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+	margin: 0 var(--space-2);
+	padding: 0 var(--space-4);
+	overflow: hidden;
+	border-radius: var(--radius-xs);
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+	white-space: nowrap;
+	cursor: pointer;
+	user-select: none;
+}
+.chat-prompt-area .prompt-area-chip[data-chip-trigger="#"],
+.chat-prompt-area .prompt-area-chip[data-chip-trigger="/"] {
+	background-color: var(--primary-subtle);
+}
+.chat-prompt-area .prompt-area-chip[data-chip-trigger="¶"] {
+	color: var(--text-muted);
+}
+.chat-prompt-area .prompt-area-chip-ripple {
+	position: absolute;
+	border-radius: var(--radius-lg);
+	background-color: var(--control-bg-hovered);
+	pointer-events: none;
+	animation: prompt-area-chip-ripple 400ms ease-out forwards;
+}
+@keyframes prompt-area-chip-ripple {
+	from {
+		opacity: 0.6;
+		transform: scale(0);
+	}
+	to {
+		opacity: 0;
+		transform: scale(2);
+	}
+}
+.chat-prompt-area .prompt-area-editor a {
+	color: var(--text-link);
+	text-decoration: underline;
+}
+.chat-prompt-area .prompt-area-md-marker {
+	display: inline;
+	font-size: 0;
+}
+.chat-prompt-area [data-md] > .font-bold {
+	font-weight: var(--tr-font-weight-semibold);
+}
+.chat-prompt-area [data-md] > .italic {
+	font-style: italic;
+}
+.chat-prompt-area .prompt-area-md-heading {
+	display: inline-block;
+	padding-top: var(--space-4);
+}
+.chat-prompt-area .prompt-area-md-heading-text {
+	font-weight: var(--tr-font-weight-semibold);
+}
+.chat-prompt-area [data-md-heading="1"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s20);
+}
+.chat-prompt-area [data-md-heading="2"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s18);
+}
+.chat-prompt-area [data-md-heading="3"] .prompt-area-md-heading-text {
+	font-size: var(--tr-font-size-s16);
+}
+.chat-prompt-area .prompt-area-list-bullet {
+	display: inline-flex;
+	align-items: center;
+	margin-right: var(--space-4);
+	font-size: 0;
+	vertical-align: middle;
+}
+.chat-prompt-area .prompt-area-list-bullet::before {
+	width: var(--space-6);
+	height: var(--space-6);
+	border-radius: var(--radius-lg);
+	background: currentColor;
+	content: "";
+}
+.chat-prompt-area .prompt-area-list-indent {
+	display: inline-block;
+	white-space: pre;
+}
+@media (prefers-reduced-motion: reduce) {
+	.chat-prompt-area .prompt-area-chip-ripple {
+		display: none;
+	}
+}
+::highlight(composer-slot-unfilled),
+::highlight(composer-argument) {
+	background-color: var(--primary-soft);
+}
+::highlight(composer-slot-active) {
+	background-color: var(--primary-muted);
+}
+::highlight(composer-slot-filled),
+::highlight(composer-command) {
+	background-color: var(--primary-subtle);
+}
+::highlight(composer-code) {
+	background-color: var(--control-bg-selected);
+	color: var(--text-default);
+}
+::highlight(composer-link) {
+	color: var(--text-link);
+	text-decoration: underline;
+}

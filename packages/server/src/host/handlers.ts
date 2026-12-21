@@ -133,6 +133,7 @@ import {
 	listPullRequests,
 	providerFromRemoteUrl,
 	pullRequestSizes,
+	searchReferences,
 } from "../branch-review";
 import { forgetWorkspaceChanges, revertChange, undoChange } from "../changes";
 import { selectDirectory } from "../dialog";
@@ -1116,6 +1117,8 @@ const handlers: WsHandlers = {
 	"pr.get": (params) => getPullRequest(repositoryProject(params.projectId).path, params.number),
 	"pr.authors": (params) =>
 		listPullRequestAuthors(repositoryProject(params.projectId).path, params.cursor),
+	"pr.references": (params) =>
+		searchReferences(repositoryProject(params.projectId).path, params.query),
 	"pr.sizes": (params) =>
 		pullRequestSizes(
 			repositoryProject(params.projectId).path,

@@ -14,6 +14,7 @@ import {
 	visibleTerminal,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { expectComposerText } from "./fixtures/composer";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -113,7 +114,7 @@ test("F outside a text field and Mod+; anywhere show labels; a label presses a b
 	const input = page.getByTestId("chat-input");
 	await input.focus();
 	await page.keyboard.press("f");
-	await expect(input).toHaveValue("f");
+	await expectComposerText(input, "f");
 	await expect(overlay(page)).toHaveCount(0);
 	await input.fill("");
 
@@ -123,7 +124,7 @@ test("F outside a text field and Mod+; anywhere show labels; a label presses a b
 	await page.keyboard.press("Escape");
 	await expect(overlay(page)).toHaveCount(0);
 	await expect(input).toBeFocused();
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	const files = page.getByTestId("tool-rail-files");
 	const pressed = await files.getAttribute("aria-pressed");
@@ -139,7 +140,7 @@ test("F outside a text field and Mod+; anywhere show labels; a label presses a b
 	await typeLabel(page, await labelFor(page, input));
 	await expect(overlay(page)).toHaveCount(0);
 	await expect(input).toBeFocused();
-	await expect(input).toHaveValue("");
+	await expectComposerText(input, "");
 
 	await pressPlatformShortcut(page, ";");
 	await expect(overlay(page)).toBeVisible();

@@ -108,6 +108,7 @@ const CLIENT_RESETS: Record<ClientPreferenceKey, (state: StoreState) => void> = 
 		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect),
 	markdownOutlineSide: (state) => state.setMarkdownOutlineSide(CLIENT_DEFAULTS.markdownOutlineSide),
 	composerCollapse: (state) => state.setComposerCollapse(CLIENT_DEFAULTS.composerCollapse),
+	composerView: (state) => state.setComposerView(CLIENT_DEFAULTS.composerView),
 	resourcesCardPinned: (state) => state.setResourcesCardPinned(CLIENT_DEFAULTS.resourcesCardPinned),
 	resourcesCardEdge: (state) => state.setResourcesCardEdge(CLIENT_DEFAULTS.resourcesCardEdge),
 	chatMessageOrder: (state) => state.setChatMessageOrder(CLIENT_DEFAULTS.chatMessageOrder),
