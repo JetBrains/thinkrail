@@ -235,7 +235,7 @@ test("the projectless chat menu and model search use compact Russian copy", asyn
 	await expect.soft(menu.getByTestId("scope-chat-delete")).toHaveText("Удалить чат…");
 	await page.keyboard.press("Escape");
 
-	await page.getByTestId("model-selector").last().click();
+	await page.getByTestId("model-bubble").click();
 	const search = page.locator("[cmdk-input]");
 	await expect(search).toBeFocused();
 	await shot(search.locator(".."), "russian-localization", "model-search");
