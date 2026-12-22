@@ -2,6 +2,12 @@ name: Release
 
 on:
   workflow_call:
+    secrets:
+      POSTHOG_PROJECT_KEY: { required: true }
+      POSTHOG_CLI_API_KEY: { required: false }
+      APPLE_CERTIFICATE_BASE64: { required: true }
+      APPLE_CERTIFICATE_PASSWORD: { required: true }
+      APPLE_API_KEY_BASE64: { required: true }
     inputs:
       channel:
         required: true
@@ -65,7 +71,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "previous=${previous:+v$previous}" >> "$GITHUB_OUTPUT"
 
-  build:
+  linux:
     needs: prepare
     if: needs.prepare.outputs.version != ''
     permissions:
@@ -76,9 +82,36 @@ jobs:
         include:
           - { os: ubuntu-24.04, target: bun-linux-x64, timeout: 25 }
           - { os: ubuntu-24.04-arm, target: bun-linux-arm64, timeout: 25 }
+    uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      timeout: ${{ matrix.timeout }}
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  macos:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { os: macos-15, target: bun-darwin-arm64, timeout: 60 }
           - { os: macos-15-intel, target: bun-darwin-x64, timeout: 80 }
     uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
     with:
       os: ${{ matrix.os }}
       target: ${{ matrix.target }}
@@ -94,6 +127,9 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
     with:
       os: windows-2022
       target: bun-windows-x64
@@ -103,7 +139,7 @@ jobs:
       publish: ${{ inputs.publish }}
 
   publish:
-    needs: [prepare, build, windows]
+    needs: [prepare, linux, macos, windows]
     if: inputs.publish && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.RELEASES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45

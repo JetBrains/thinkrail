@@ -2,6 +2,12 @@ name: Build native release assets
 
 on:
   workflow_call:
+    secrets:
+      POSTHOG_PROJECT_KEY: { required: true }
+      POSTHOG_CLI_API_KEY: { required: false }
+      APPLE_CERTIFICATE_BASE64: { required: false }
+      APPLE_CERTIFICATE_PASSWORD: { required: false }
+      APPLE_API_KEY_BASE64: { required: false }
     inputs:
       os:
         required: true

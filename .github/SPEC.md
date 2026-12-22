@@ -245,7 +245,9 @@ versions its update feed still advertises, so deleting a release and its tag nev
 
 The protected `release-signing` environment allows only branch `main`, without an approval per
 nightly. All code run in a signing job, including dependencies and build hooks, must be trusted:
-review changes to them before merge. Use GitHub OIDC for Azure, not a client secret. The temporary
+review changes to them before merge. Each reusable workflow call passes secrets by name; setting
+`environment` alone leaves them empty. Only macOS receives the Apple names. Use GitHub OIDC for
+Azure, not a client secret. The temporary
 Apple Keychain and API key are removed even on failure. The optional PostHog personal API key
 (`POSTHOG_CLI_API_KEY`, error-tracking write and organization read) reaches only web build, desktop
 build and packaging, never the smokes. No signing secrets are used by ordinary CI.
