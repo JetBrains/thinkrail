@@ -362,6 +362,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   construction even before the graph snapshot catches up. Why it matters: a spec is often **gitignored**
   scratch (`.thinkrail/context/`), so counting it as a "changed file" deep-linked the user to a Changes view
   that structurally cannot show it. Each chip now routes to the panel that owns the artifact.
+  For an edit, use the same confirmed filename as the card when classifying specs and deriving the
+  file list without a Git receipt.
   **Every chip is a disclosure, whatever its count**: it expands the round's set as a list right here in
   the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one path. A chip with one
   artifact expands a one-row list too, so a click on a chip always means "show the round's list" and
@@ -831,8 +833,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   primitive offers that action only for a non-empty relative path or an absolute path contained by
   `workspaceRoot`; URLs, escaping relatives, and foreign absolute paths remain selectable text. Renderers
   source candidates only from explicit tool args/details — never regex guesses over Bash output, code, or
-  prose. A standalone renderer has no callback and therefore stays inert. The callback's preview-slot
-  semantics belong to [[submodule-web-panels]].
+  prose. The card and transcript keyboard action share one edit path: on success (live or restored),
+  prefer `confirmedEditPath(result.details)` over `args.path` so pi's apostrophe fallback opens the file
+  actually edited. Apply the same containment checks to that choice, never retrying a rejected target
+  with the original spelling. A standalone renderer has no callback and therefore stays inert. The
+  callback's preview-slot semantics belong to [[submodule-web-panels]].
 - **Tool file previews** — `ChatTranscript` wraps its row list in [[module-resource-renderers]]'
   `ResourceScopeProvider` with the chat's `{ workspaceId, sessionId }`, memoized on the two ids (one provider
   above the list, like the fold geometry). A tool card can then render
@@ -1323,9 +1328,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Composer file search** — `mentionLookup` splits the typed
   query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator.
   `@` starts a search: picking a folder keeps `@<path>/` for drilling down; picking a file replaces the
-  query with the workspace-relative path and a space. Pi 1.11 file tools take `@` literally, so only
-  the search trigger goes away on selection. Preserve every `@` in the path and leave manually typed
-  text alone, including on send.
+  query with the workspace-relative path and a space. If that path starts with whitespace, prefix it
+  with `./` so trimming the prompt on send cannot change its name. Pi 1.11 file tools take `@` literally,
+  so only the search trigger goes away on selection. Preserve every `@` in the path and leave manually
+  typed text alone, including on send.
 - **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions, `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in

@@ -53,6 +53,23 @@ describe("structured tool file links", () => {
 		}
 	});
 
+	it("links the edited spelling only when the confirmed path belongs to the worktree", () => {
+		const receipt = (path: string) =>
+			renderToStaticMarkup(
+				createElement(EditCard, {
+					...props("edit", "don't.md"),
+					result: {
+						...result,
+						details: { patch: `--- ${path}\n+++ ${path}\n@@ -1 +1 @@\n-a\n+b\n` },
+					},
+				}),
+			);
+		const html = receipt("/repo/don’t.md");
+		expect(html).toContain('data-path="don’t.md"');
+		expect(html).toContain(">don’t.md</button>");
+		expect(receipt("/other/don’t.md")).not.toContain('data-testid="tool-file-link"');
+	});
+
 	it("links write and edit receipts only after their mutation settles", () => {
 		for (const [Card, toolName] of [
 			[WriteCard, "write"],

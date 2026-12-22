@@ -13,9 +13,9 @@ import type {
 import { knownExtensionInfo } from "./extensionInfo";
 import {
 	BUILTIN_PREFIX,
-	disabledDeclarationIdentities,
 	npmPackageName,
 	packageSourceIdentity,
+	packageSwitchKeys,
 	piDeclarationIdentity,
 	piPackageSourceKind,
 	piResourcePathKey,
@@ -86,12 +86,6 @@ async function buildCatalog(options: PiPackageCatalogOptions): Promise<PiPackage
 		piDeclarationIdentity(source, scope, options.cwd, agentDir);
 	const switchKeyOf = (source: string, scope: PiPackageScope) =>
 		packageSourceIdentity(source, scope, options.cwd, agentDir);
-	const off = disabledDeclarationIdentities(
-		configured.map((entry) => ({ source: entry.source, scope: entry.scope })),
-		options.disabledPackages,
-		options.cwd,
-		agentDir,
-	);
 	// pi keeps a project `autoload: false` declaration as a delta over the user's install, not a
 	// replacement: its resources belong on the user row, and that row is not shadowed.
 	const projectDeltas = new Set(
@@ -114,7 +108,9 @@ async function buildCatalog(options: PiPackageCatalogOptions): Promise<PiPackage
 	for (const entry of configured) {
 		const piIdentity = piIdentityOf(entry.source, entry.scope);
 		const keys = switchKeysByPiIdentity.get(piIdentity) ?? new Set<string>();
-		keys.add(switchKeyOf(entry.source, entry.scope));
+		for (const key of packageSwitchKeys(entry, options.disabledPackages, options.cwd, agentDir)) {
+			keys.add(key);
+		}
 		switchKeysByPiIdentity.set(piIdentity, keys);
 	}
 	const rowByIdentity = new Map<string, PiPackageSummary>();
@@ -128,6 +124,7 @@ async function buildCatalog(options: PiPackageCatalogOptions): Promise<PiPackage
 			continue;
 		}
 		const shadowed = entry.scope === "user" && projectIdentities.has(piIdentity);
+		const switchKeys = [...(switchKeysByPiIdentity.get(piIdentity) ?? [])];
 		const summary: PiPackageSummary = {
 			identity: switchKeyOf(entry.source, entry.scope),
 			source: entry.source,
@@ -139,8 +136,8 @@ async function buildCatalog(options: PiPackageCatalogOptions): Promise<PiPackage
 						installedPath: entry.installedPath,
 					}
 				: { name: fallbackName(entry.source, entry.source) }),
-			switchKeys: [...(switchKeysByPiIdentity.get(piIdentity) ?? [])],
-			enabled: !off.has(piIdentity),
+			switchKeys,
+			enabled: !switchKeys.some((key) => options.disabledPackages.has(key)),
 			...(shadowed ? { shadowed: true } : {}),
 			resources: [],
 		};

@@ -3,6 +3,7 @@ import { isContextMenuKey } from "@thinkrail/ui/context-menu";
 import type { LocalKeyEvent, LocalKeys } from "@thinkrail/ui/local-keys";
 import { type ReadingDirection, readingCommand } from "@thinkrail/ui/reading";
 import { parseSkillInvocation, userText } from "@/lib";
+import { editFilePath } from "./fileTargets";
 import { parseReviewPackage } from "./reviewPackage";
 import type { ActivityStep, ChatRow } from "./rows";
 import { specToolPaths } from "./tools/SpecToolCard";
@@ -35,7 +36,6 @@ const LOCAL_ACTIONS: Readonly<Record<string, TranscriptKeyAction>> = {
 };
 
 const OPENABLE_SPEC_TOOLS = new Set(["spec_create", "spec_get", "spec_update"]);
-const OPENABLE_FILE_TOOLS = new Set(["read", "edit", "write"]);
 
 function flatStepCount(steps: readonly ActivityStep[]): number {
 	return steps.reduce(
@@ -99,7 +99,12 @@ export function transcriptItemCopyText(item: TranscriptNavItem): string | null {
 export function transcriptItemFilePath(item: TranscriptNavItem): string | null {
 	const subject = subjectOf(item);
 	if (subject.kind !== "tool") return null;
-	if (OPENABLE_FILE_TOOLS.has(subject.toolName)) return strArg(subject.args, "path") || null;
+	if (subject.toolName === "edit") {
+		return editFilePath(subject.args, subject.tool?.raw, subject.tool?.status) || null;
+	}
+	if (subject.toolName === "read" || subject.toolName === "write") {
+		return strArg(subject.args, "path") || null;
+	}
 	if (!OPENABLE_SPEC_TOOLS.has(subject.toolName)) return null;
 	return specToolPaths(subject.toolName, subject.args, subject.tool?.raw)[0] ?? null;
 }

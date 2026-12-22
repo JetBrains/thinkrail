@@ -106,11 +106,16 @@ meanwhile.
 ## Attribution
 
 A record's chat is the session that last created or changed it. `write`, `edit` and `spec_create`
-name their target in `tool_execution_start` args, so their writer is exact even with concurrent chats.
-`write` uses the literal pi path (including leading `@` and Unicode spaces, expanding `~` and decoding
-`file://`); `edit` selects the first existing spelling like `read` ([[submodule-server-agent]]).
+name their target in `tool_execution_start` args. `write` uses the literal pi path (including leading
+`@` and Unicode spaces, expanding `~` and decoding `file://`). An `edit` hint is provisional: pi selects
+the first existing spelling like `read` ([[submodule-server-agent]]) only after earlier mutations finish.
+A successful edit's confirmed path supersedes the hint at completion. Credit that live artifact and
+mark the editing round even if a watcher or listing already saw the change; never probe alternative
+spellings for the confirmation or credit a path outside the artifacts folder. Until completion an edit
+hint cannot claim changes. Only when a successful edit lacks confirmation can the hint name the writer
+of a change first seen in that call's end scan. A failed edit discards the hint.
 `spec_create` uses its root-relative path. These are not reply links or extension presentation signals,
-whose `@` shorthand remains separate. Such a hint lives only for its own tool call: the
+whose `@` shorthand remains separate. Each hint lives only for its own session and tool call: the
 reconcile at that call's `tool_execution_end` reads it and then drops it, so a call that failed without
 writing never names the writer of a file another chat creates later.
 Any other change (a shell command, a tool writing on its own) is attributed only while exactly one

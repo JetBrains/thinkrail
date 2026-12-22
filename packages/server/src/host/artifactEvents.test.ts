@@ -60,6 +60,28 @@ test("a declared tool's paths travel from its start to a successful end", () => 
 	});
 });
 
+test("only successful edits forward the spelling confirmed by pi's patch", () => {
+	const map = mapper();
+	const path = ".thinkrail/context/don't.md";
+	const patch = `--- ${path}\n+++ ${path}\n@@ -1,1 +1,1 @@\n-old\n+new\n`;
+	const end = {
+		type: "tool_execution_end",
+		toolCallId: "call",
+		toolName: "edit",
+		result: { content: [], details: { patch } },
+		isError: false,
+	} as const;
+	expect(map("s1", end)).toMatchObject({ confirmedEditPath: path });
+	expect(map("s1", { ...end, isError: true })).toEqual({
+		type: end.type,
+		toolCallId: end.toolCallId,
+		toolName: "edit",
+		editFailed: true,
+	});
+	expect(map("s1", { ...end, toolName: "bash" })).not.toHaveProperty("confirmedEditPath");
+	expect(map("s1", { ...end, result: {} })).not.toHaveProperty("confirmedEditPath");
+});
+
 test("a failed call, an undeclared tool or a throwing declaration names no paths", () => {
 	const map = mapper();
 	map("s1", {

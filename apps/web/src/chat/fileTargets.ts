@@ -1,3 +1,5 @@
+import { confirmedEditPath } from "@thinkrail/contracts";
+import { strArg, type ToolStatus } from "@thinkrail/extension-api/web";
 import { isAbsolutePath, normalizePath, projectRelativePath } from "@/lib";
 
 const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
@@ -15,6 +17,18 @@ export function mentionLookup(query: string): { dir: string; prefix: string } {
 	return slash >= 0
 		? { dir: path.slice(0, slash), prefix: path.slice(slash + 1).toLowerCase() }
 		: { dir: "", prefix: path.toLowerCase() };
+}
+
+export function editFilePath(
+	args: Record<string, unknown>,
+	result: unknown,
+	status: ToolStatus | undefined,
+): string {
+	const confirmed =
+		status === "done" && result && typeof result === "object" && "details" in result
+			? confirmedEditPath(result.details)
+			: undefined;
+	return confirmed ?? strArg(args, "path");
 }
 
 export function isWindowsAbsolutePath(value: string): boolean {

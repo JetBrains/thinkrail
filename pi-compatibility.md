@@ -29,8 +29,11 @@ changed; the three patches still apply with the same logic.
 - **Paths, changed.** `resolveToCwd` now preserves leading `@` and Unicode spaces. `read` and `edit`
   try alternate spellings only on absence; `write` never does. The composer inserts the actual file
   path; artifact attribution, the write guard, skill carryover and Session Insights follow the new
-  spelling rules. Resource and extension loaders also preserve Unicode spaces. `getResourcePathKey`
-  and package identity did not change.
+  spelling rules. A successful edit confirms its target in the patch after waiting for queued writes;
+  the host and chat use that spelling. Resource and extension loaders also preserve Unicode spaces.
+  `getResourcePathKey` and pi's package identity rule did not change; keep recognizing disabled
+  switches written by the older host resolver. The custom endpoint editor distinguishes chat entries
+  from image and classifier models even when IDs coincide.
 - **Providers.** `defaultModelPerProvider` moves only `google-ai-ultra` to `gemini-helium`.
   `ModelRuntime.create` still installs pi's restricted client without an opt-out; keep hiding the
   provider. `findInitialModel` now handles restoration and can refresh recommendations (five-second
@@ -594,7 +597,11 @@ restart and toggle-reload regressions on upgrades.
 - **Local tool paths** — [[submodule-server-agent]], `packages/server/src/piPaths.ts`, and
   [[submodule-server-artifacts]]. The host needs the target before a write and when matching an edit
   or a skill read. Pi keeps `resolveToCwd`, `readCandidates` and `resolveReadPath` private. Preserve
-  literal `@` and spaces; only existing-file tools try other spellings after absence. **Removal gate:**
+  literal `@` and spaces; only existing-file tools try other spellings after absence. `edit` chooses
+  inside `withFileMutationQueues`, so the start path is provisional. `confirmedEditPath` reads pi's
+  matching patch headers at completion for artifact attribution and chat navigation. Replace this
+  reader when pi reports a structured target; recheck `generateEditDiff` on every upgrade.
+  **Removal gate:**
   public resolution covering both write and existing-file lookup, usable without loading the engine
   into the artifact index, or pi reporting the resolved targets at the required points. Re-diff
   `utils/paths.js` and `core/tools/path-utils.js`; run `agent/piPaths.test.ts`, `artifactsGuard.test.ts`,

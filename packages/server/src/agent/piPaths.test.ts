@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createEditTool } from "@earendil-works/pi-coding-agent";
+import { confirmedEditPath } from "@thinkrail/contracts";
 import { resolvePiPath, resolvePiReadPath } from "../piPaths";
 import { piDeclarationIdentity } from "./packages";
 
@@ -33,6 +35,20 @@ test("writes and trimmed local declarations preserve pi's literal path spellings
 			homeDir: process.env.HOME || homedir(),
 		});
 		expect(piDeclarationIdentity(source, "user", undefined, cwd)).toBe(`local:${local}`);
+	}
+});
+
+test("pi's completed edit identifies the spelling it actually changed", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "pi-edit-"));
+	try {
+		writeFileSync(join(cwd, "don’t.md"), "before");
+		const result = await createEditTool(cwd).execute("edit", {
+			path: "don't.md",
+			edits: [{ oldText: "before", newText: "after" }],
+		});
+		expect(confirmedEditPath(result.details)).toBe("don’t.md");
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
 	}
 });
 

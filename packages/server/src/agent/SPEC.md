@@ -296,7 +296,11 @@ re-opened transcripts provider-valid.
     `"openai-responses"`, served by pi like any hand-written one, so the pi CLI sees the same models.
     The form owns the provider-level API; an omitted draft API preserves the saved choice, or defaults
     a new provider to Chat Completions. Other values are refused before writing. Manually configured
-    Responses providers are listed too. Switching APIs refuses a selected model whose explicit
+    Responses providers are listed too. pi identifies `models[]` entries by type and ID. The form lists,
+    matches by ID and replaces only chat models (`type` omitted or `"chat"`). Saves preserve non-chat
+    entries and their separate `classifierModelOverrides` and `imageModelOverrides`, even when IDs
+    coincide. Origin checks still cover all model types and override maps.
+    Switching APIs refuses a selected chat model whose explicit
     `models[].api` would still route it differently, directing the user to `models.json`;
     unchanged-API edits preserve those handwritten overrides. pi does not apply an `api` inside
     `modelOverrides`, so that unmanaged field is preserved without blocking a switch. Only `custom-*`

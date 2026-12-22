@@ -24,7 +24,8 @@ renderers are registered by the host's `extensions/registry.ts`. Unregistered to
   highlighted textual file), `EditCard` (path + removed/added line diff). All **routine**. A settled `read`
   (success or error) and a successful `write`/`edit` use the shared structured file-link primitive when the
   path belongs to the active worktree, opening the shell's preview slot; a running/failed mutation or foreign
-  path stays text. Image content
+  path stays text. `EditCard` uses the parent chat's shared edit path for both display and navigation,
+  including the confirmed spelling from a successful edit's details when available. Image content
   returned by `read` is previewed by the parent chat module's common result-content layer, the same path as
   every other image-producing tool; `ReadCard` does not special-case image payloads.
 - **`ResolveCommentCard`** — the compact receipt for the host-owned `resolve_comment` review tool

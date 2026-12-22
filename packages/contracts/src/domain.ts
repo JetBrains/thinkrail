@@ -2309,6 +2309,16 @@ export function isControlMessage(text: string): boolean {
 	return text.startsWith(TODO_NUDGE_PREFIX);
 }
 
+export function confirmedEditPath(details: unknown): string | undefined {
+	if (!details || typeof details !== "object" || !("patch" in details)) return undefined;
+	const { patch } = details;
+	if (typeof patch !== "string") return undefined;
+	const path = /^--- ([^\n]+)\n\+\+\+ \1\n@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(patch)?.[1];
+	if (!path || hasControlCharacter(path) || /\n--- [^\n]+\n\+\+\+ [^\n]+\n@@ /.test(patch))
+		return undefined;
+	return path;
+}
+
 export const IMAGE_MAX_BASE64_BYTES = 4.5 * 1024 * 1024;
 
 export function base64EncodedLength(byteLength: number): number {

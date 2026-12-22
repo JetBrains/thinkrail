@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { DefaultPackageManager } from "@earendil-works/pi-coding-agent";
 import { invalidatePiPackageCatalog, listPiPackageCatalog } from "./catalog";
 import {
@@ -10,7 +10,12 @@ import {
 	recordLoadedExtensions,
 	setExtensionInfoListener,
 } from "./extensionInfo";
-import { piPackageIdentity, piPackageSourceKind, piResourcePathKey } from "./identity";
+import {
+	packageSwitchKeys,
+	piPackageIdentity,
+	piPackageSourceKind,
+	piResourcePathKey,
+} from "./identity";
 import { createPiSettings, setDisabledPackagesResolver } from "./settingsView";
 import { fixtureExtensionSource, writeFixturePiPackage } from "./testFixtures";
 
@@ -49,6 +54,21 @@ describe("piPackageIdentity", () => {
 			"git:gitlab.com/acme/pi-tools",
 		);
 		expect(piPackageIdentity("./tools", resolveLocal)).toBe("local:/abs/./tools");
+	});
+	it("keeps the old settings-relative Windows ~\\ switch alongside the new home path", () => {
+		const source = "~\\tools";
+		const agentDir = join(tmpdir(), "agent");
+		const legacy = `local:${resolve(agentDir, source)}`;
+		const current = `local:${resolve(process.env.HOME || homedir(), "tools")}`;
+		const platform = Object.getOwnPropertyDescriptor(process, "platform");
+		Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+		try {
+			expect(
+				packageSwitchKeys({ source, scope: "user" }, new Set([legacy]), undefined, agentDir),
+			).toEqual([current, legacy]);
+		} finally {
+			if (platform) Object.defineProperty(process, "platform", platform);
+		}
 	});
 	it("classifies sources the way pi does: only git: and scheme URLs are git, everything else is a path", () => {
 		expect(piPackageSourceKind("npm:x")).toBe("npm");
@@ -322,6 +342,49 @@ describe("listPiPackageCatalog", () => {
 		const byName = Object.fromEntries((user?.resources ?? []).map((r) => [r.displayName, r]));
 		expect(byName["legacy.ts"]).toMatchObject({ enabled: false });
 		expect(byName["hello.ts"]).toMatchObject({ enabled: true });
+	});
+
+	it("honors a pre-upgrade ~// switch across current aliases until explicitly re-enabled", async () => {
+		const source = "~//tools";
+		const legacy = `local:${resolve(homedir(), "/tools")}`;
+		const previousHome = process.env.HOME;
+		const tools = writeFixturePiPackage(join(root, "tools"));
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [source] }));
+		mkdirSync(join(root, ".pi"));
+		writeFileSync(join(root, ".pi", "settings.json"), JSON.stringify({ packages: ["../tools"] }));
+		const disabledPackages = new Set([legacy]);
+		const options = {
+			cwd: root,
+			agentDir,
+			projectTrusted: true,
+			builtinExtensions: [],
+			disabledPackages,
+		};
+		setDisabledPackagesResolver(() => disabledPackages);
+		try {
+			process.env.HOME = root;
+			const view = createPiSettings(root, agentDir, { projectTrusted: true, packages: "enabled" });
+			const { packages } = await listPiPackageCatalog(options);
+			expect(packages.find((row) => row.scope === "user")).toMatchObject({
+				identity: `local:${tools}`,
+				shadowed: true,
+				enabled: false,
+			});
+			const project = packages.find((row) => row.scope === "project");
+			expect(project?.enabled).toBe(false);
+			expect(project?.switchKeys).toContain(legacy);
+			expect(view.getGlobalSettings().packages).toEqual([]);
+			expect(view.getProjectSettings().packages).toEqual([]);
+
+			for (const key of project?.switchKeys ?? []) disabledPackages.delete(key);
+			expect(view.getGlobalSettings().packages).toEqual([source]);
+			expect(view.getProjectSettings().packages).toEqual(["../tools"]);
+			expect((await listPiPackageCatalog(options)).packages.every((row) => row.enabled)).toBe(true);
+		} finally {
+			setDisabledPackagesResolver(null);
+			if (previousHome === undefined) delete process.env.HOME;
+			else process.env.HOME = previousHome;
+		}
 	});
 
 	it("switching off a repository's local package also covers a user declaration of the same folder", async () => {

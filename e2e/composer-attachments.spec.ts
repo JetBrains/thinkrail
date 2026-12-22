@@ -783,6 +783,17 @@ test("@ drills into folders and inserts only the picked path, preserving literal
 	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
 });
 
+test("@ preserves a picked filename starting with whitespace through send", async ({ page }) => {
+	const workspace = await openChatComposer(page);
+	writeFileSync(join(workspace.worktreePath, " plan.md"), "plan");
+	const input = page.getByTestId("chat-input");
+	await input.fill("@");
+	await page.getByTestId("mention-item").filter({ hasText: "plan.md" }).click();
+	await expect(input).toHaveValue("./ plan.md ");
+	await input.press("Enter");
+	await expect(lastUserMessage(page)).toContainText(/\.\/ plan\.md/);
+});
+
 test("while a slow copy holds the draft, recall and @-mention keys leave it alone and Esc gives back exactly what was held", async ({
 	page,
 }) => {
