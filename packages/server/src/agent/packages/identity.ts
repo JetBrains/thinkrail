@@ -1,7 +1,6 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { PackageSource } from "@earendil-works/pi-coding-agent";
 import type { PiPackageScope, PiPackageSourceKind } from "@thinkrail/contracts";
 import { resolvePiPath } from "../../piPaths";
@@ -124,45 +123,14 @@ export function packageSourceIdentity(
 	agentDir: string,
 ): string {
 	const baseDir = settingsBaseDir(cwd, agentDir, scope);
-	return piPackageIdentity(source, (path) =>
-		localSwitchPath(resolveLocalSource(path, baseDir), scope, cwd),
-	);
-}
-
-function localSwitchPath(absolute: string, scope: PiPackageScope, cwd: string | undefined): string {
-	if (scope !== "project" || cwd === undefined) return absolute;
-	const inside = relative(resolve(cwd), absolute);
-	return inside && !inside.startsWith("..") && !isAbsolute(inside)
-		? `project:${repositoryRoot(cwd)}:${inside.split(sep).join("/")}`
-		: absolute;
-}
-
-// Only for reading persisted switches. Never use this path to resolve or deduplicate declarations.
-function legacyLocalSource(path: string, baseDir: string): string | undefined {
-	if (/^file:\/\//i.test(path)) {
-		try {
-			return resolve(fileURLToPath(path));
-		} catch {
-			return undefined;
-		}
-	}
-	if (path === "~") return homedir();
-	if (path.startsWith("~/")) return resolve(homedir(), path.slice(2));
-	return resolve(baseDir, path);
-}
-
-export function packageSwitchKeys(
-	{ source, scope }: PackageDeclaration,
-	disabled: ReadonlySet<string>,
-	cwd: string | undefined,
-	agentDir: string,
-): string[] {
-	const key = packageSourceIdentity(source, scope, cwd, agentDir);
-	if (disabled.size === 0 || !key.startsWith("local:")) return [key];
-	const previous = legacyLocalSource(source.trim(), settingsBaseDir(cwd, agentDir, scope));
-	if (previous === undefined) return [key];
-	const legacy = `local:${localSwitchPath(previous, scope, cwd)}`;
-	return legacy !== key && disabled.has(legacy) ? [key, legacy] : [key];
+	return piPackageIdentity(source, (path) => {
+		const absolute = resolveLocalSource(path, baseDir);
+		if (scope !== "project" || cwd === undefined) return absolute;
+		const inside = relative(resolve(cwd), absolute);
+		return inside && !inside.startsWith("..") && !isAbsolute(inside)
+			? `project:${repositoryRoot(cwd)}:${inside.split(sep).join("/")}`
+			: absolute;
+	});
 }
 
 const repositoryRoots = new Map<string, string>();
@@ -223,10 +191,9 @@ export function disabledDeclarationIdentities(
 	agentDir: string,
 ): ReadonlySet<string> {
 	const off = new Set<string>();
-	for (const declaration of declarations) {
-		const keys = packageSwitchKeys(declaration, disabled, cwd, agentDir);
-		if (keys.some((key) => disabled.has(key))) {
-			off.add(piDeclarationIdentity(declaration.source, declaration.scope, cwd, agentDir));
+	for (const { source, scope } of declarations) {
+		if (disabled.has(packageSourceIdentity(source, scope, cwd, agentDir))) {
+			off.add(piDeclarationIdentity(source, scope, cwd, agentDir));
 		}
 	}
 	return off;

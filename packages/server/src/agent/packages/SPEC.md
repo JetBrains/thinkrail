@@ -48,14 +48,13 @@ this module never spawns npm or git itself.
   file — `gitdir: …/.git/worktrees/<name>` — back to the main worktree without spawning git, and a
   folder that is no checkout is its own root) and `disabledDeclarationIdentities` (the switch
   set closed over pi's equivalence: when any declaration of a pi identity is switched off, every alias
-  is — hiding one must never let pi load the package through another). Both the `enabled` view and
-  the catalog use `packageSwitchKeys`: a local declaration also honors a persisted switch key from the
-  previous path resolver (`~//tools` resolved from the root, Windows `~\tools` from the settings
-  directory). Include that disabled key in `switchKeys` across pi-equivalent declarations so turning
-  the package on clears it. Only current paths decide declaration equivalence and new switch keys.
-  `resolveLocalSource` (pi's private `resolvePath` for a local
+  is — hiding one must never let pi load the package through another; the `enabled` view and the
+  catalog's `enabled` both use it), `resolveLocalSource` (pi's private `resolvePath` for a local
   source: trim the declaration, then use the shared Node-only `src/piPaths.ts` mirror for Windows shell
-  drives, `~` with `HOME` preferred, `file://` and the base dir; `@` and internal spaces stay literal),
+  drives, `~` with `HOME` preferred, `file://` and the base dir; `@` and internal spaces stay literal;
+  stored switch keys are not migrated when this resolution changes — accepted for pi 1.11, which moved
+  `~//x` from the disk root and Windows `~\x` from the settings directory to the home folder, so such a
+  switched-off package loads again until switched off anew),
   `piResourcePathKey` (pi's private `getResourcePathKey`:
   synthetic paths as-is, files by realpath, case-folded on Windows — the path identity of agent's Central
   exclusion), `settingsBaseDir`, `isOfflineMode` (`PI_OFFLINE`).

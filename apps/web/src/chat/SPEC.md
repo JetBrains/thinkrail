@@ -830,13 +830,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   generic, and the extension supplies only the strings.
 - **Structured tool-file navigation** — `ChatView` accepts an optional `onOpenFile(path)` from the shell and
   passes it through every `ToolRenderProps` path (routine, primary, card, or bare). The shared tool-file
-  primitive offers that action only for a non-empty relative path or an absolute path contained by
+  primitive offers that action only for a non-blank relative path or an absolute path contained by
   `workspaceRoot`; URLs, escaping relatives, and foreign absolute paths remain selectable text. Renderers
   source candidates only from explicit tool args/details — never regex guesses over Bash output, code, or
   prose. The card and transcript keyboard action share one edit path: on success (live or restored),
   prefer `confirmedEditPath(result.details)` over `args.path` so pi's apostrophe fallback opens the file
   actually edited. Apply the same containment checks to that choice, never retrying a rejected target
-  with the original spelling. A standalone renderer has no callback and therefore stays inert. The
+  with the original spelling. Never trim a structured tool path: pi 1.11 keeps leading and trailing
+  spaces in file names, so ` don’t.md` and `don’t.md` are different files. A standalone renderer has no callback and therefore stays inert. The
   callback's preview-slot semantics belong to [[submodule-web-panels]].
 - **Tool file previews** — `ChatTranscript` wraps its row list in [[module-resource-renderers]]'
   `ResourceScopeProvider` with the chat's `{ workspaceId, sessionId }`, memoized on the two ids (one provider

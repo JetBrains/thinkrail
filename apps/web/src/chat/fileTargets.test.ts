@@ -21,6 +21,9 @@ describe("workspaceFileTarget", () => {
 			["https://example.com/a.md", "/repo", null],
 			["file:///repo/a.md", "/repo", null],
 			["", "/repo", null],
+			["   ", "/repo", null],
+			[" don’t.md", "/repo", " don’t.md"],
+			["/repo/ notes/ plan.md ", "/repo", " notes/ plan.md "],
 		] as const) {
 			expect(workspaceFileTarget(path, root)).toBe(expected);
 		}

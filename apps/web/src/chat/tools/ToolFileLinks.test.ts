@@ -68,6 +68,9 @@ describe("structured tool file links", () => {
 		expect(html).toContain('data-path="don’t.md"');
 		expect(html).toContain(">don’t.md</button>");
 		expect(receipt("/other/don’t.md")).not.toContain('data-testid="tool-file-link"');
+		const spaced = receipt(" don’t.md");
+		expect(spaced).toContain('data-path=" don’t.md"');
+		expect(spaced).toContain("> don’t.md</button>");
 	});
 
 	it("links write and edit receipts only after their mutation settles", () => {

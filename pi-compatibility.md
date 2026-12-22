@@ -31,8 +31,9 @@ changed; the three patches still apply with the same logic.
   path; artifact attribution, the write guard, skill carryover and Session Insights follow the new
   spelling rules. A successful edit confirms its target in the patch after waiting for queued writes;
   the host and chat use that spelling. Resource and extension loaders also preserve Unicode spaces.
-  `getResourcePathKey` and pi's package identity rule did not change; keep recognizing disabled
-  switches written by the older host resolver. The custom endpoint editor distinguishes chat entries
+  `getResourcePathKey` and pi's package identity rule did not change. Local sources `~//x` and Windows
+  `~\x` now resolve under the home folder; their stored switch keys are deliberately not migrated, so
+  such a switched-off package loads again (accepted gap, [[submodule-server-agent-packages]]). The custom endpoint editor distinguishes chat entries
   from image and classifier models even when IDs coincide.
 - **Providers.** `defaultModelPerProvider` moves only `google-ai-ultra` to `gemini-helium`.
   `ModelRuntime.create` still installs pi's restricted client without an opt-out; keep hiding the

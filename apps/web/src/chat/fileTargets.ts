@@ -39,10 +39,9 @@ export function workspaceFileTarget(
 	path: string,
 	workspaceRoot?: string | undefined,
 ): string | null {
-	const candidate = path.trim();
-	if (!candidate) return null;
-	if (!isAbsolutePath(candidate) && hasUriScheme(candidate)) return null;
-	const relative = projectRelativePath(candidate, workspaceRoot);
+	if (!path.trim()) return null;
+	if (!isAbsolutePath(path) && hasUriScheme(path)) return null;
+	const relative = projectRelativePath(path, workspaceRoot);
 	if (!relative || isAbsolutePath(relative) || relative === ".." || relative.startsWith("../")) {
 		return null;
 	}

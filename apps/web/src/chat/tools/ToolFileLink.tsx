@@ -17,13 +17,12 @@ export function ToolFileLink({
 	className?: string;
 	label?: string;
 }) {
-	const candidate = path.trim();
 	const displayPath =
 		label ??
-		(candidate && !isAbsolutePath(candidate) && hasUriScheme(candidate)
-			? candidate
-			: projectRelativePath(candidate, workspaceRoot));
-	const target = disabled ? null : workspaceFileTarget(candidate, workspaceRoot);
+		(path.trim() && !isAbsolutePath(path) && hasUriScheme(path)
+			? path
+			: projectRelativePath(path, workspaceRoot));
+	const target = disabled ? null : workspaceFileTarget(path, workspaceRoot);
 	if (!target || !onOpenFile) {
 		return (
 			<span
