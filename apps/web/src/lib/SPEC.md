@@ -26,6 +26,7 @@ not this module; the theme-aware highlighter remains app-local.
   `@thinkrail/resource-renderers` keeps its own `canonicalWorkspacePath` for `describeResource` and
   `ResourcePreview` because a package cannot import the app's `lib`; `panels/pathIdentity.test.ts` pins it to
   `projectRelativePath` for workspace-relative paths),
+  **`withRestoredDraft()`** (text given back to a composer goes above the held draft: `chat` and `store` share the rule),
   **`joinWorkspacePath()`** (a worktree-relative path as the absolute path Copy path hands out, in the
   worktree's own separators: a Windows or UNC root joins with `\`, a POSIX root keeps a name's literal `\`;
   a path already outside the worktree passes through),

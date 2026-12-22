@@ -32,6 +32,7 @@ import {
 	useState,
 } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
+import { withRestoredDraft } from "@/lib";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -57,7 +58,7 @@ import {
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
-import { withoutSentDraft, withRestoredDraft } from "./attachments";
+import { withoutSentDraft } from "./attachments";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -1493,7 +1494,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										</PopoverTrigger>
 									</IconTooltip>
 									<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
-										{sendLaterView ? (
+										{sendLaterView || !isStreaming ? (
 											<SendLaterMenu
 												disabled={!canSend}
 												onPick={scheduleDraft}

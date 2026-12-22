@@ -535,7 +535,10 @@ async function sendUserMessage(
 }
 
 /** A due scheduled send takes the composer's Send → Queue path: idle chats start a run, busy ones queue it. */
-export async function deliverScheduledSend(send: PersistedScheduledSend): Promise<DeliveryOutcome> {
+export async function deliverScheduledSend(
+	send: PersistedScheduledSend,
+	isOpen: () => boolean,
+): Promise<DeliveryOutcome> {
 	let worktreePath: string;
 	try {
 		worktreePath = getWorkspace(send.workspaceId).worktreePath;
@@ -543,6 +546,7 @@ export async function deliverScheduledSend(send: PersistedScheduledSend): Promis
 		return "gone";
 	}
 	if (!(await ensureSessionAttached(send.sessionId, send.workspaceId, worktreePath))) return "gone";
+	if (!isOpen()) return "stopped";
 	await sendUserMessage("follow_up", send.sessionId, send.text, "", () =>
 		followUpSession(send.sessionId, send.text, send.images),
 	);

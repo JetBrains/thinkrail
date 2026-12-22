@@ -343,7 +343,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   `withoutPromptChips` / `withCopiedPromptFile` / `withPendingWork` (pending work counts only on the
   generation it started on) are the store's own `promptImageState.ts`, so runtime
   creation runs no `chat` code). `updateChatPromptImages(sessionId, update)` changes
-  that draft atomically through the same existing-runtime-only boundary as text drafts. Remounts and
+  that draft atomically through the same existing-runtime-only boundary as text drafts.
+  `restoreScheduledDraft(sessionId, generation, message)` puts an edited scheduled message (text above the
+  held draft through `lib`'s `withRestoredDraft`, images as chips) back only into the runtime generation
+  that asked. `scheduledSends` projects each chat's `session.scheduled` list; an empty list drops its entry. Remounts and
   transcript reconciliation retain it; closing the runtime or clearing its workspace releases it.
   A new runtime gets a different generation even when its session id is reused, so old decodes cannot
   attach to a reopened chat. It has no disk or host representation. The runtime also owns its

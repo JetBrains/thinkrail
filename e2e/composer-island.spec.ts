@@ -19,7 +19,7 @@ import {
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
-import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
+import { interceptAppWire, textStreamReplay, toolCallReplay } from "./fixtures/streamReplay";
 
 const BASE_TS = 1_700_970_000_000;
 
@@ -954,6 +954,30 @@ test("a floating card stays inside its own chat pane and scrolls its rows there"
 				return scroller.scrollHeight > scroller.clientHeight;
 			}),
 		).toBe(true);
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("an open send menu switches to Send later when the run ends", async ({ page }) => {
+	const seeded = await openBackgroundChat(page, "island settled menu", () => ({
+		commands: [],
+		subagents: [],
+	}));
+	try {
+		const { steps } = textStreamReplay(seeded.id, "Done.", Date.now());
+		for (const frame of steps[0] ?? []) seeded.wire.send(frame);
+		await expect(page.getByTestId("chat-abort")).toBeVisible();
+		await page.getByTestId("chat-composer-shell").click();
+		await page.getByTestId("chat-input").fill("Check the results");
+		await page.getByTestId("send-menu").click();
+		await expect(page.getByTestId("send-mode-steer")).toBeEnabled();
+
+		for (const frames of steps.slice(1)) for (const frame of frames) seeded.wire.send(frame);
+
+		await expect(page.getByTestId("send-later")).toBeVisible();
+		await expect(page.getByTestId("send-mode-steer")).toHaveCount(0);
+		await expect(page.getByTestId("send-later-back")).toHaveCount(0);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

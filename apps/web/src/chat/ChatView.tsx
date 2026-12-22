@@ -21,7 +21,7 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNow } from "@/components/useNow";
-import type { ChatAction } from "@/lib";
+import { type ChatAction, withRestoredDraft } from "@/lib";
 import {
 	type ParsedTemplate,
 	slashArgument,
@@ -58,7 +58,6 @@ import {
 	uploadPromptFiles,
 	wsErrorCode,
 } from "@/transport";
-import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";

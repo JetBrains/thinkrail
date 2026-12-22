@@ -1351,6 +1351,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const shutdown = (): Promise<void> => {
 		shutdownPromise ??= (async () => {
 			stopHostUpdateChecks();
+			// Before sessions settle, so no due message starts a run that shutdown would cut off.
+			stopScheduledSends();
 			await Promise.allSettled([
 				settleSessionsForShutdown(),
 				shutdownAnalytics(),

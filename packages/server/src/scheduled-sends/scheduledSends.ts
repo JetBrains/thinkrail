@@ -22,11 +22,15 @@ export const MISSED_AFTER_MS = 2 * 60 * 1000;
 export const PAST_TOLERANCE_MS = 60 * 1000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
-export type DeliveryOutcome = "sent" | "gone";
+/** `stopped`: delivery closed before the message reached its chat, so the record stays for the next start. */
+export type DeliveryOutcome = "sent" | "gone" | "stopped";
 
 export interface ScheduledSendsHost {
-	/** Hands the message to its chat; `gone` when the chat or its workspace no longer exists. Throws when refused. */
-	deliver: (send: PersistedScheduledSend) => Promise<DeliveryOutcome>;
+	/**
+	 * Hands the message to its chat; `gone` when the chat or its workspace no longer exists. Throws when
+	 * refused. Must check `isOpen` after its own async work, right before the message is handed over.
+	 */
+	deliver: (send: PersistedScheduledSend, isOpen: () => boolean) => Promise<DeliveryOutcome>;
 	/** One chat's complete list changed; `host` pushes it on `session.scheduled`. */
 	notify: (workspaceId: string, sessionId: string, scheduled: ScheduledSend[]) => void;
 	now?: () => number;
@@ -139,19 +143,27 @@ function enqueueDelivery(state: Scheduler, record: PersistedScheduledSend): Prom
 
 async function deliver(state: Scheduler, id: string): Promise<void> {
 	const record = state.records.find((candidate) => candidate.id === id);
-	if (!record) {
+	const isOpen = () => scheduler === state;
+	if (!record || !isOpen()) {
 		state.sending.delete(id);
 		return;
 	}
 	let outcome: DeliveryOutcome | "failed";
 	try {
-		outcome = await state.host.deliver(record);
+		outcome = await state.host.deliver(record, isOpen);
 	} catch (error) {
 		log.warn("a scheduled send was refused", error);
 		outcome = "failed";
 	}
 	state.sending.delete(id);
-	if (scheduler !== state) return;
+	if (!isOpen()) {
+		// A message its chat took must not go out again after the restart.
+		if (scheduler === null && (outcome === "sent" || outcome === "gone")) {
+			state.records = state.records.filter((candidate) => candidate.id !== id);
+			persistQuietly(state);
+		}
+		return;
+	}
 	if (outcome === "failed") {
 		state.records = state.records.map((candidate) =>
 			candidate.id === id ? { ...candidate, failure: "failed" } : candidate,

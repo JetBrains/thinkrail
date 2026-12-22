@@ -4,6 +4,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { localeOf, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { inputClass } from "@thinkrail/ui/input";
+import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useState } from "react";
 import { useNow } from "@/components/useNow";
 import {
@@ -104,7 +105,7 @@ export function SendLaterMenu({ disabled, now: pinnedNow, onPick, onBack }: Send
 						aria-invalid={problem !== null || undefined}
 						onChange={(event) => setCustom(event.currentTarget.value)}
 						onKeyDown={(event) => {
-							if (event.key !== "Enter") return;
+							if (event.key !== "Enter" || isImeComposing(event.nativeEvent)) return;
 							event.preventDefault();
 							pickCustom();
 						}}

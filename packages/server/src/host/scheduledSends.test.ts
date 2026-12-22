@@ -5,14 +5,17 @@ const CTX = { clientKey: "client" };
 
 test("a scheduled send whose workspace no longer exists is reported gone, not sent", async () => {
 	expect(
-		await deliverScheduledSend({
-			id: "x",
-			sessionId: "missing-session",
-			workspaceId: "missing-workspace",
-			text: "hello",
-			sendAt: 0,
-			createdAt: 0,
-		}),
+		await deliverScheduledSend(
+			{
+				id: "x",
+				sessionId: "missing-session",
+				workspaceId: "missing-workspace",
+				text: "hello",
+				sendAt: 0,
+				createdAt: 0,
+			},
+			() => true,
+		),
 	).toBe("gone");
 });
 

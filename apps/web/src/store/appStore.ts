@@ -88,7 +88,6 @@ import { t } from "@thinkrail/locales/react";
 import { create } from "zustand";
 import type { LoginState } from "../auth";
 import { assistantFailure } from "../chat/assistantFailure";
-import { withRestoredDraft } from "../chat/attachments";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
 import type { HydratedRuntime } from "../chat/hydrate";
 import { insertRoundCloser, settledRunSlice } from "../chat/roundCloser";
@@ -115,6 +114,7 @@ import {
 	shallowEqualArrays,
 	tupleKey,
 	userText,
+	withRestoredDraft,
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,

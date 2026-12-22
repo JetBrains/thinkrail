@@ -22,6 +22,7 @@ interface Harness {
 	saved: PersistedScheduledSend[][];
 	delivered: PersistedScheduledSend[];
 	published: { sessionId: string; scheduled: ScheduledSend[] }[];
+	isOpen: () => boolean;
 	outcome: (send: PersistedScheduledSend) => Promise<DeliveryOutcome>;
 }
 
@@ -34,6 +35,7 @@ function start(
 		saved: [],
 		delivered: [],
 		published: [],
+		isOpen: () => false,
 		outcome: overrides.outcome ?? (async () => "sent"),
 	};
 	startScheduledSends({
@@ -42,7 +44,8 @@ function start(
 		save: (scheduled) => harness.saved.push([...scheduled]),
 		notify: (_workspaceId, sessionId, scheduled) =>
 			harness.published.push({ sessionId, scheduled }),
-		deliver: (send) => {
+		deliver: (send, isOpen) => {
+			harness.isOpen = isOpen;
 			harness.delivered.push(send);
 			return harness.outcome(send);
 		},
@@ -253,4 +256,51 @@ test("workspace cleanup retires failed and pending records and clears web lists"
 		{ sessionId: "a", scheduled: [] },
 		{ sessionId: "b", scheduled: [] },
 	]);
+});
+
+test("stopping closes delivery: waiting sends stay stored, an accepted one is removed", async () => {
+	const accepted = Promise.withResolvers<DeliveryOutcome>();
+	const h = start([], { outcome: () => accepted.promise });
+	const first = scheduleSend({
+		sessionId: "s1",
+		workspaceId: "w1",
+		text: "first",
+		sendAt: h.clock.now,
+	});
+	const second = scheduleSend({
+		sessionId: "s1",
+		workspaceId: "w1",
+		text: "second",
+		sendAt: h.clock.now,
+	});
+	void sendScheduledNow("s1", first.id);
+	void sendScheduledNow("s1", second.id);
+	await settle();
+	expect(h.isOpen()).toBe(true);
+
+	stopScheduledSends();
+	expect(h.isOpen()).toBe(false);
+	accepted.resolve("sent");
+	await settle();
+
+	expect(h.delivered.map((send) => send.text)).toEqual(["first"]);
+	expect(h.saved.at(-1)?.map((send) => send.text)).toEqual(["second"]);
+});
+
+test("a send stopped before its chat took it stays stored without a failure", async () => {
+	const attached = Promise.withResolvers<DeliveryOutcome>();
+	const h = start([], { outcome: () => attached.promise });
+	const { id } = scheduleSend({
+		sessionId: "s1",
+		workspaceId: "w1",
+		text: "first",
+		sendAt: h.clock.now,
+	});
+	void sendScheduledNow("s1", id);
+	await settle();
+	stopScheduledSends();
+	attached.resolve("stopped");
+	await settle();
+	expect(h.saved.at(-1)).toMatchObject([{ text: "first" }]);
+	expect(h.saved.at(-1)?.[0]?.failure).toBeUndefined();
 });

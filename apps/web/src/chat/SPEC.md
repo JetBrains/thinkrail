@@ -1531,7 +1531,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `/` menus (hidden) and template-slot Tab — so a cancel gives back exactly the held text; Esc, Shift+Tab to
   the chips and the other focus moves still work. Whatever reaches the composer meanwhile merges instead of being lost —
   restored queue text (Stop, Edit on a queued message, a failed queued send) goes above the held text
-  (`withRestoredDraft`, the one rule), restored images join as new chips, history Insert / Insert-and-send,
+  (`lib`'s `withRestoredDraft`, the one rule), restored images join as new chips, history Insert / Insert-and-send,
   a suggestion and a template add their text the same way, and an extension's composer edit waits for the
   hold to end. An accepted answer removes only what it sent — the held text (`withoutSentDraft`) and the
   chips present at submit; a refused one, or `onSubmit` throwing (*Couldn't send*), keeps everything with
@@ -1820,7 +1820,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the run the interrupt starts). Rejection restores the draft like other streaming sends.
   **Send later** (`SendLaterMenu`, `SCHEDULED_SEND_PROTOCOL_VERSION`): against a host that schedules,
   the send menu's chevron shows while idle too and opens straight on Send later; while streaming it is
-  the last row after Steer · Queue · Interrupt, with a back arrow. Quick picks (30 min, 1 h, 3 h, tomorrow
+  the last row after Steer · Queue · Interrupt, with a back arrow. A menu left open when the run ends
+  switches to Send later. Quick picks (30 min, 1 h, 3 h, tomorrow
   9:00, refreshed with the clock and submitted as displayed) and a `datetime-local` custom time (future, within
   `SCHEDULED_SEND_MAX_AHEAD_MS`) call `Composer`'s `onSchedule`, which takes the draft exactly like a send
   (`submitDraft`: chips, templates, the accepted/refused disposition). `ChatView` uploads files first,

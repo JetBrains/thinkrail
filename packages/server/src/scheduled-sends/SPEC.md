@@ -35,6 +35,10 @@ reaches pi.
 - **Removed only after acceptance.** A record stays in the store while it is `sending`; it is removed when
   `deliver` resolves, and marked `failure: "failed"` when it throws. `deliver` answers `gone` when the
   chat or its workspace no longer exists; such a record is dropped, since nobody can see it.
+- **Stop.** `stopScheduledSends` closes delivery before a graceful shutdown settles the sessions. A send that
+  waits for its turn does not start. `deliver` gets `isOpen` and checks it after it attached the chat, then
+  answers `stopped`. Those records stay stored for the next start; a record whose message the chat already
+  took is still removed.
 - **Order.** One chat's due messages go out one after another in `sendAt` order (a per-chat promise
   chain); different chats do not wait on each other. One timer is armed for the earliest pending record,
   capped at the platform's 24.8-day `setTimeout` limit.
