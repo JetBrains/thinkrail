@@ -109,8 +109,11 @@ A record's chat is the session that last created or changed it. `write`, `edit` 
 name their target in `tool_execution_start` args. `write` uses the literal pi path (including leading
 `@` and Unicode spaces, expanding `~` and decoding `file://`). An `edit` hint is provisional: pi selects
 the first existing spelling like `read` ([[submodule-server-agent]]) only after earlier mutations finish.
-A successful edit's confirmed path supersedes the hint at completion. Credit that live artifact and
-mark the editing round even if a watcher or listing already saw the change; never probe alternative
+A successful edit's confirmed path supersedes the hint at completion. Mark the editing round even if
+a watcher or listing already saw the change. Credit that live artifact too, unless its current stat
+was already credited to a named writer: pi releases the file before awaiting `tool_result` hooks, so a
+delayed confirmation must not take a later chat's write. A hook that turns a landed edit into an
+error still loses that round mark (accepted gap). Never probe alternative
 spellings for the confirmation or credit a path outside the artifacts folder. Until completion an edit
 hint cannot claim changes. Only when a successful edit lacks confirmation can the hint name the writer
 of a change first seen in that call's end scan. A failed edit discards the hint.

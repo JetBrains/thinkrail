@@ -600,7 +600,9 @@ restart and toggle-reload regressions on upgrades.
   or a skill read. Pi keeps `resolveToCwd`, `readCandidates` and `resolveReadPath` private. Preserve
   literal `@` and spaces; only existing-file tools try other spellings after absence. `edit` chooses
   inside `withFileMutationQueues`, so the start path is provisional. `confirmedEditPath` reads pi's
-  matching patch headers at completion for artifact attribution and chat navigation. Replace this
+  matching patch headers at completion for artifact attribution and chat navigation. The queue is
+  released before `tool_result` hooks run, so completion never overrides a writer already credited
+  with the file's current state. Replace this
   reader when pi reports a structured target; recheck `generateEditDiff` on every upgrade.
   **Removal gate:**
   public resolution covering both write and existing-file lookup, usable without loading the engine

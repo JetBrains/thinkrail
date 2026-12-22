@@ -482,6 +482,43 @@ test.each(["at completion", "before completion"])(
 	},
 );
 
+test.each(["before", "without"])(
+	"a confirmation delayed by result hooks keeps a later writer, observed %s a scan",
+	async (observed) => {
+		const path = `${CONTEXT}/notes.md`;
+		write(path, "original");
+		reconcileArtifacts("w1");
+		for (const sessionId of ["a", "b"]) {
+			await observeArtifactSessionEvent("w1", sessionId, { type: "agent_start" });
+			await observeArtifactSessionEvent("w1", sessionId, { type: "round_start", at: 100 });
+		}
+		const editCall = { toolCallId: "edit", toolName: "edit" };
+		const writeCall = { toolCallId: "write", toolName: "write" };
+		await observeArtifactSessionEvent("w1", "a", {
+			type: "tool_execution_start",
+			...editCall,
+			args: { path },
+		});
+		write(path, "edited by a");
+		if (observed === "before") await listArtifacts("w1");
+		await observeArtifactSessionEvent("w1", "b", {
+			type: "tool_execution_start",
+			...writeCall,
+			args: { path },
+		});
+		write(path, "written by b");
+		await observeArtifactSessionEvent("w1", "b", { type: "tool_execution_end", ...writeCall });
+		await observeArtifactSessionEvent("w1", "a", {
+			type: "tool_execution_end",
+			...editCall,
+			confirmedEditPath: path,
+		});
+		const record = (await byPath()).get(path);
+		expect(record?.sessionId).toBe("b");
+		expect(record?.rounds?.map((round) => round.sessionId).sort()).toEqual(["a", "b"]);
+	},
+);
+
 test("failed edits and confirmations outside artifacts cannot claim the provisional target", async () => {
 	const path = `${CONTEXT}/report.md`;
 	write(path, "old");

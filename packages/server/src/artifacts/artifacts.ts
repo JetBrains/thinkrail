@@ -143,6 +143,7 @@ interface CompletedEdit {
 const states = new Map<string, WorkspaceArtifacts>();
 const running = new Map<string, Set<string>>();
 const writers = new Map<string, WriterHint[]>();
+const credited = new Map<string, Map<string, string>>();
 const windows = new Map<string, RunWindow>();
 const roundStarts = new Map<string, Map<string, number>>();
 const replies = new Map<string, Map<string, string>>();
@@ -517,14 +518,27 @@ function applyStat(record: ArtifactRecord, file: ScannedFile): void {
 	record.changedAt = Math.round(file.mtimeMs);
 }
 
+function statStamp(record: ArtifactRecord): string {
+	return `${record.dev}:${record.ino}:${record.size}:${record.mtimeMs}`;
+}
+
+function credit(workspaceId: string, record: ArtifactRecord, writer: string | undefined): void {
+	const paths = credited.get(workspaceId) ?? new Map<string, string>();
+	if (writer) paths.set(record.path, statStamp(record));
+	else paths.delete(record.path);
+	if (paths.size) credited.set(workspaceId, paths);
+	else credited.delete(workspaceId);
+}
+
 function attribute(
 	workspaceId: string,
 	record: ArtifactRecord,
 	sessionId: string | undefined,
+	claim = true,
 ): boolean {
 	if (!sessionId) return false;
-	const changed = record.sessionId !== sessionId;
-	record.sessionId = sessionId;
+	const changed = claim && record.sessionId !== sessionId;
+	if (claim) record.sessionId = sessionId;
 	const startedAt = roundStarts.get(workspaceId)?.get(sessionId);
 	if (startedAt === undefined) return changed;
 	const rounds = record.rounds ?? [];
@@ -554,12 +568,17 @@ function reconcile(workspace: Workspace, edit?: CompletedEdit): boolean {
 		const relinked = file.dev !== record.dev || file.ino !== record.ino;
 		if (!relinked && file.size === record.size && file.mtimeMs === record.mtimeMs) {
 			// A watcher or listing may already have consumed this edit's stat change.
-			if (edit?.confirmed && edit.path === record.path)
-				changed = attribute(workspaceId, record, edit.sessionId) || changed;
+			if (edit?.confirmed && edit.path === record.path) {
+				const claim = credited.get(workspaceId)?.get(record.path) !== statStamp(record);
+				changed = attribute(workspaceId, record, edit.sessionId, claim) || changed;
+				credit(workspaceId, record, edit.sessionId);
+			}
 			continue;
 		}
 		applyStat(record, file);
-		attribute(workspaceId, record, writerOf(workspaceId, record.path, edit));
+		const writer = writerOf(workspaceId, record.path, edit);
+		attribute(workspaceId, record, writer);
+		credit(workspaceId, record, writer);
 		if (relinked || record.keptCopy || !record.kept) keep(workspaceId, root, record);
 		changed = true;
 	}
@@ -575,7 +594,9 @@ function reconcile(workspace: Workspace, edit?: CompletedEdit): boolean {
 		state.records.delete(record.path);
 		record.path = moved.path;
 		applyStat(record, moved);
-		if (edit?.confirmed && edit.path === moved.path) attribute(workspaceId, record, edit.sessionId);
+		const mover = edit?.confirmed && edit.path === moved.path ? edit.sessionId : undefined;
+		attribute(workspaceId, record, mover);
+		credit(workspaceId, record, mover);
 		if (record.keptCopy || !record.kept) keep(workspaceId, root, record);
 		state.records.set(record.path, record);
 		unseen.delete(moved.path);
@@ -615,7 +636,9 @@ function reconcile(workspace: Workspace, edit?: CompletedEdit): boolean {
 			...(prior?.rounds ? { rounds: prior.rounds } : {}),
 			...(prior?.sessionId ? { sessionId: prior.sessionId } : {}),
 		};
-		attribute(workspaceId, record, writerOf(workspaceId, file.path, edit));
+		const writer = writerOf(workspaceId, file.path, edit);
+		attribute(workspaceId, record, writer);
+		credit(workspaceId, record, writer);
 		keep(workspaceId, root, record);
 		state.records.set(file.path, record);
 		changed = true;
@@ -1159,6 +1182,7 @@ export function removeWorkspaceArtifacts(workspaceId: string): void {
 	states.delete(workspaceId);
 	running.delete(workspaceId);
 	writers.delete(workspaceId);
+	credited.delete(workspaceId);
 	windows.delete(workspaceId);
 	roundStarts.delete(workspaceId);
 	replies.delete(workspaceId);
@@ -1175,6 +1199,7 @@ export function resetArtifactsForTests(): void {
 	states.clear();
 	running.clear();
 	writers.clear();
+	credited.clear();
 	windows.clear();
 	roundStarts.clear();
 	replies.clear();
