@@ -1466,8 +1466,8 @@ export interface FontChoice {
 
 export const FONT_FAMILY_NAME_MAX_LENGTH = 128;
 export const FONT_FALLBACKS_MAX = 8;
-/** `editorDelta`: the editor and diffs render this many px below the code size. */
 export const PROSE_FONT_SIZE = { min: 10, max: 48, default: 14 } as const;
+/** `editorDelta`: the editor and diffs render this many px below the code size. */
 export const CODE_FONT_SIZE = { min: 10, max: 24, default: 13, editorDelta: 2 } as const;
 export const TERMINAL_FONT_SIZE = { min: 10, max: 24 } as const;
 export const FONT_WEIGHT_OFFSET = { min: -70, max: 130, step: 10, default: 0 } as const;

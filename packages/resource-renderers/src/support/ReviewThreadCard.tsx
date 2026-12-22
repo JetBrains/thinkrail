@@ -68,7 +68,8 @@ export function ReviewThreadCard({
 	}, [draftText]);
 	useEffect(() => {
 		const el = editRef.current;
-		if (el) return onFontsChange(() => grow(el));
+		if (!el) return;
+		return onFontsChange(() => grow(el));
 	}, [thread.status]);
 	const returnFocus = () => {
 		const card = cardRef.current;

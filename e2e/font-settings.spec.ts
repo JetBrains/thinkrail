@@ -1,10 +1,11 @@
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type AppConfigUpdate, DEFAULT_CONFIG, normalizeFontSettings } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	createWorkspaceViaDialog,
+	enterDefaultWorkspace,
 	hideAuxiliaryWorkbench,
 	openFixtureProject,
 	openSettingsSection,
@@ -14,8 +15,9 @@ import {
 	waitTerminalReady,
 } from "./fixtures/app";
 import { fixtureFont } from "./fixtures/fonts";
-import { E2E_DATA_DIR, E2E_INSTALLED_FONTS } from "./fixtures/paths";
+import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_INSTALLED_FONTS } from "./fixtures/paths";
 import { pierreLines, selectPierreLine } from "./fixtures/pierre";
+import { seedWorkspaceSession } from "./fixtures/sessions";
 import { CODE_FACE } from "./fixtures/typography";
 import { E2eWire } from "./fixtures/wire";
 
@@ -30,6 +32,8 @@ const ABSENT_FAMILY = "ThinkRail Absent Mono";
 const FONT_TOKENS = [
 	"--tr-font-family-interface",
 	"--tr-font-family-code",
+	"--tr-font-size-chat",
+	"--tr-font-size-writing",
 	"--tr-font-size-code",
 	"--tr-font-size-terminal",
 	"--tr-font-weight-offset",
@@ -81,6 +85,75 @@ test.afterEach(async ({ baseURL }) => {
 	} finally {
 		writeFileSync(E2E_INSTALLED_FONTS, "[]");
 		rmSync(FONTS_DIR, { recursive: true, force: true });
+	}
+});
+
+test("chat and writing sizes persist independently without enlarging controls", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "Prose sizes",
+		messages: [
+			{ role: "user", text: "Read this", timestamp: 1_700_700_000_000 },
+			{
+				role: "assistant",
+				text: "## Result\n\nA reply with `code`.\n\n```\nblock\n```",
+				timestamp: 1_700_700_001_000,
+			},
+		],
+	});
+	try {
+		await enterDefaultWorkspace(page);
+		const sent = page.getByTestId("user-message-body").filter({ hasText: "Read this" });
+		const reply = page.locator(".tr-prose-chat").filter({ hasText: "A reply" });
+		const input = page.getByTestId("chat-input");
+		await expect(sent).toHaveCSS("font-size", "14px");
+		await expect(input).toHaveCSS("font-size", "14px");
+		const dialog = await openFonts(page);
+		const chat = dialog.getByTestId("chat-font-size-input");
+		const writing = dialog.getByTestId("writing-font-size-input");
+		await chat.fill("49");
+		await expect(chat).toHaveAttribute("aria-invalid", "true");
+		await chat.fill("23");
+		await chat.press("Enter");
+		await expect.poll(() => rootToken(page, "--tr-font-size-chat")).toBe("23px");
+		await writing.fill("48");
+		await writing.press("Enter");
+		await expect.poll(() => rootToken(page, "--tr-font-size-writing")).toBe("48px");
+		await closeSettings(page);
+		await page.reload();
+		await expect(sent).toHaveCSS("font-size", "23px");
+		await expect(reply.locator("h2")).toHaveCSS("font-size", "23px");
+		await expect(reply.locator("p code")).toHaveCSS("font-size", "22px");
+		await expect(reply.locator("pre code")).toHaveCSS("font-size", "13px");
+		await expect(input).toHaveCSS("font-size", "48px");
+		await expect(page.getByTestId("chat-input-sizer")).toHaveCSS("font-size", "48px");
+		expect(
+			await input.evaluate(
+				(el) => el.clientHeight >= Math.floor(parseFloat(getComputedStyle(el).lineHeight)),
+			),
+		).toBe(true);
+		await input.fill("Large draft");
+		await expect(input).toHaveCSS("font-size", "48px");
+		await page.getByTestId("add-workspace").first().click();
+		const prompt = page.getByTestId("ws-prompt");
+		await expect(prompt).toHaveCSS("font-size", "48px");
+		await prompt.fill("Large prompt");
+		await expect(page.getByTestId("create-workspace")).toHaveCSS("font-size", "14px");
+		await page.keyboard.press("Escape");
+		await expect(prompt).toBeHidden();
+		const reopened = await openFonts(page);
+		await reopened.getByTestId("settings-reset-chat-font-size").click();
+		await expect(chat).toHaveValue("14");
+		await expect(writing).toHaveValue("48");
+		await reopened.getByTestId("settings-reset-writing-font-size").click();
+		await expect(writing).toHaveValue("14");
+		await closeSettings(page);
+		await expect(input).toHaveCSS("font-size", "14px");
+		await expect(sent).toHaveCSS("font-size", "14px");
+	} finally {
+		rmSync(session.path, { force: true });
 	}
 });
 
@@ -305,7 +378,8 @@ test("a code size change re-measures an open Pierre file and keeps the comment b
 	await selectPierreLine(fileView, "plain-text-fixture");
 	const input = page.getByTestId("review-composer-input");
 	await input.fill("Kept across a font change.");
-	await updateHostSettings(baseURL, { codeFontSize: 18 });
+	await updateHostSettings(baseURL, { codeFontSize: 18, writingFontSize: 24 });
+	await expect(input).toHaveCSS("font-size", "24px");
 	await expect.poll(rowHeight).toBeGreaterThan(before);
 	await expect(input).toHaveValue("Kept across a font change.");
 });
