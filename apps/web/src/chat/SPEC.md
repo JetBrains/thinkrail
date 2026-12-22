@@ -1343,8 +1343,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     grammar (`mentionSpans`). A tag is the token exactly, or a bare name two systems share, which goes to
     `pi`. A hand-typed exact name counts the same as a pick. The send carries every spelling the message
     used for each agent.
-  - **Unambiguous picks.** An agent pick inserts its token, quoted when the name is not one token. A
-    picked file whose plain spelling would name an agent is inserted as `@./path`, so it stays a file.
+  - **Unambiguous picks.** An agent pick inserts its token and a space, quoted when the name is not one
+    token. A picked file loses its `@` (Composer file search), and a picked folder keeps `@path/`, whose
+    trailing `/` never ends a tag, so neither can read as an agent.
   - **Composer.** Resolved tags get the `mention` tone of the prompt tint; a slash command's tint wins,
     and slot highlighting replaces both. A "Delegates to X and Y, in parallel" note sits above the field.
     A draft spelling that this chat once recorded as a tag but that no longer resolves gets a warning.
