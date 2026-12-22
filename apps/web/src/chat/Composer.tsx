@@ -19,7 +19,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
-	type FocusEvent,
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
@@ -60,6 +59,7 @@ import {
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
 import { withoutSentDraft } from "./attachments";
+import { isOutsideComposer, markOutsideComposer } from "./composerFocus";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -197,8 +197,6 @@ export function islandNeedsOwnRow({
 }): boolean {
 	return bubbles > 0 && model + bubbles + 2 * space + ISLAND_MIN_WIDTH > available;
 }
-
-const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
 function contentWidth(element: HTMLElement): number {
 	const style = getComputedStyle(element);
@@ -1045,12 +1043,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
 			onDrop={onDrop}
-			onFocus={() => {
+			onFocus={(event) => {
+				if (isOutsideComposer(event)) return;
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = null;
 				setFocusInside(true);
 			}}
-			onBlur={() => {
+			onBlur={(event) => {
+				if (isOutsideComposer(event)) return;
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = setTimeout(() => {
 					blurTimer.current = null;
@@ -1192,8 +1192,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						ref={modelBubbleRef}
 						role="none"
 						className="flex shrink-0 @max-xs:hidden"
-						onFocus={stopFocus}
-						onBlur={stopFocus}
+						onFocus={markOutsideComposer}
+						onBlur={markOutsideComposer}
 					>
 						<ModelEffortPicker
 							{...pickerProps}

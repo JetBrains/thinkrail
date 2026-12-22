@@ -157,6 +157,7 @@ import {
 	selectLayoutIdentityPlacement,
 	selectLayoutResourcePlacement,
 	selectRepoProjects,
+	selectScheduledSendSupported,
 	selectSupportsMcp,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -3155,6 +3156,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 					? staleChatResources(state.resourceSnapshots)
 					: {},
 				mcpByWorkspace: selectSupportsMcp({ protocolVersion }) ? state.mcpByWorkspace : {},
+				scheduledSends: selectScheduledSendSupported({ protocolVersion })
+					? state.scheduledSends
+					: nullProto<Record<string, readonly ScheduledSend[]>>(),
 				projects: openProjects,
 				recentProjects: sortRecentProjects(recentProjects),
 				hostPlatform: hostPlatform ?? null,

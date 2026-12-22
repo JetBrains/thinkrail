@@ -94,3 +94,36 @@ test("Edit puts the message above a template draft and keeps its slots in place"
 	await rows.first().getByTestId("scheduled-item-remove").click();
 	await expect(bubble).toBeHidden();
 });
+
+for (const draft of ["", "A draft that keeps the composer open"]) {
+	test(`removing a scheduled row by keyboard moves focus to the next row's Edit (${draft ? "open" : "collapsed"} composer)`, async ({
+		page,
+	}) => {
+		await openWorkspaceChat(page);
+		const input = page.getByTestId("chat-input");
+		const bubble = page.getByTestId("island-bubble-scheduled");
+		const rows = page.getByTestId("scheduled-item");
+		for (const [index, text] of ["first", "second", "third", "fourth"].entries()) {
+			await input.fill(`${text} message`);
+			await page.getByTestId("send-menu").click();
+			await page.getByTestId("send-later-1h").click();
+			await expect(bubble).toHaveText(String(index + 1));
+		}
+		await input.fill(draft);
+		await bubble.click();
+		await expect(rows).toHaveCount(4);
+		const fourth = rows.filter({ hasText: "fourth message" });
+		await rows.filter({ hasText: "third message" }).getByTestId("scheduled-item-remove").focus();
+		await page.keyboard.press("Enter");
+		await expect(rows).toHaveCount(3);
+		await expect(fourth.getByTestId("scheduled-item-edit")).toBeFocused();
+		if (!draft) await expect(page.getByTestId("model-bubble")).toBeVisible();
+
+		while ((await rows.count()) > 0) {
+			const left = await rows.count();
+			await rows.first().getByTestId("scheduled-item-remove").click();
+			await expect(rows).toHaveCount(left - 1);
+		}
+		await expect(bubble).toBeHidden();
+	});
+}

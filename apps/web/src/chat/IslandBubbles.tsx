@@ -12,7 +12,8 @@ import type { ScheduledSend, SessionQueueState } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
-import { type ComponentProps, type FocusEvent, type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
+import { markOutsideComposer } from "./composerFocus";
 import { BUBBLE_SIZE } from "./composerGeometry";
 import { QueueCard, queueSize } from "./QueueCard";
 import type { ResourcesCardColumn } from "./resources";
@@ -75,8 +76,6 @@ function useRecentFinished(finishedAt: readonly number[]): number {
 }
 
 const NO_FINISHES: readonly number[] = [];
-
-const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
 function useQueueCard(queue: SessionQueueState) {
 	const [open, setOpen] = useState(false);
@@ -191,8 +190,8 @@ export function IslandBubbles({
 			data-testid="island-bubbles"
 			data-placement={placement}
 			aria-label={t("chat.bubbles.label")}
-			onFocus={placement === "footer" ? undefined : stopFocus}
-			onBlur={placement === "footer" ? undefined : stopFocus}
+			onFocus={placement === "footer" ? undefined : markOutsideComposer}
+			onBlur={placement === "footer" ? undefined : markOutsideComposer}
 			className="m-0 flex max-w-full shrink-0 flex-wrap items-center justify-end gap-4 border-0 p-0"
 		>
 			{subagents > 0 ? (

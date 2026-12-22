@@ -52,6 +52,7 @@ export function ScheduledCard({
 	return (
 		<div
 			data-testid="scheduled-card"
+			data-focus-list="scheduled-sends"
 			className="flex min-w-0 flex-col gap-2 text-text-muted tr-text-metadata"
 		>
 			<div className="flex min-h-28 items-center gap-8 px-8">
@@ -68,10 +69,13 @@ export function ScheduledCard({
 					<div
 						key={send.id}
 						data-testid="scheduled-item"
+						data-focus-row={send.id}
+						// Holds focus while a send on its way disables every control of the row.
+						tabIndex={-1}
 						data-failure={send.failure}
 						data-sending={busy || undefined}
 						title={text}
-						className="flex w-full items-center gap-8 px-8"
+						className="flex w-full items-center gap-8 rounded-sm px-8 focus-visible:focus-ring"
 					>
 						<span className="flex min-w-0 flex-1 flex-col">
 							<span
@@ -96,6 +100,7 @@ export function ScheduledCard({
 							icon={Pencil}
 							size="s"
 							data-testid="scheduled-item-edit"
+							data-focus-row-primary
 							label={t("chat.scheduled.edit", { text })}
 							tooltip={t("common.edit")}
 							disabled={busy}

@@ -33,3 +33,12 @@ test("send later needs a host on the scheduled-send protocol", () => {
 		true,
 	);
 });
+
+test("a welcome from a host without scheduled sends clears the cached rows", () => {
+	const store = useAppStore.getState();
+	store.applyScheduledSends("s1", [send("a")]);
+	store.installWelcomeSnapshot(SCHEDULED_SEND_PROTOCOL_VERSION, [], []);
+	expect(selectScheduledSends(useAppStore.getState(), "s1")).toHaveLength(1);
+	store.installWelcomeSnapshot(SCHEDULED_SEND_PROTOCOL_VERSION - 1, [], []);
+	expect(selectScheduledSends(useAppStore.getState(), "s1")).toHaveLength(0);
+});

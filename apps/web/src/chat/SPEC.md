@@ -1699,7 +1699,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     (store slice fed by `session.listScheduled` on connect and the `session.scheduled` push) with
     time · countdown and per-row Send now / Edit / Remove — Edit takes the message (images too) back into
     the draft like a queued edit. A `missed` or `failed` send turns the bubble to `!` in warning tone; a
-    `sending` row locks its actions. Below
+    `sending` row locks its actions. The rows carry the shell's focus-recovery markup and land on Edit, never
+    on Remove or Send now; a locked row holds the focus itself. Focus events of the bubbles and of the model
+    bubble are marked (`composerFocus`), not stopped, so they never expand the composer but still reach the
+    shell. Below
     the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
     too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
     `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
