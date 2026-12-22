@@ -1,6 +1,9 @@
 name: Stable release
 
 on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
   workflow_dispatch:
     inputs:
       bump:
@@ -17,13 +20,12 @@ permissions: {}
 
 jobs:
   release:
-    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main' && vars.RELEASES_ENABLED == 'true'
+    if: github.event_name == 'pull_request' && github.ref == 'refs/pull/1740/merge' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == 'JetBrains/thinkrail' && github.head_ref == 'direct-apple-signing' && github.actor == 'rsolmano'
     permissions:
-      contents: write
+      contents: read
       id-token: write
     uses: ./.github/workflows/_release.yml
     with:
       channel: stable
-      bump: ${{ inputs.bump }}
-      version: ${{ inputs.version }}
-      publish: true
+      bump: patch
+      publish: false
