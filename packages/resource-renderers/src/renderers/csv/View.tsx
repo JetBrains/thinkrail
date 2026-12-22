@@ -115,7 +115,7 @@ export default function CsvView({
 		const entries = threadsByCell.get(`${row.index}:${col}`) ?? [];
 		const active = selected(selection, row.index, col);
 		const className = [
-			"relative min-w-96 max-w-[360px] border border-border-muted px-8 py-4 text-left align-top tr-code-text text-text-default",
+			"relative min-w-96 max-w-[360px] border border-border-muted px-8 py-4 text-left align-top tr-code-document text-text-default",
 			header ? "bg-container-header-bg" : "bg-container-workspace-bg",
 			active ? "outline-2 -outline-offset-2 outline-primary" : "",
 			entries.length > 0 ? "outline-2 -outline-offset-2 outline-text-subtle" : "",

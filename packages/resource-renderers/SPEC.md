@@ -478,6 +478,10 @@ them. Its diff uses the same four visual modes and two anchor spaces as raster i
 overlays project through its own object-contain rectangle, and only measured aspect bounds plus
 swipe/divider/opacity overlay geometry use inline values.
 
+CSV/TSV headers and cells and JSON tree keys and values are file content, not interface labels. They follow
+**Code size** (`tr-code-document`) in both previews and rendered diffs, without the source editor's size
+reduction. Row numbers, disclosure controls and review markers stay compact.
+
 `thinkrail/csv` parses CSV/TSV locally with an RFC-4180 state machine, including escaped quotes, CRLF, and
 quoted fields spanning source lines. The delimiter is **inferred from the shape of the first twenty
 non-empty records** (`sniffDelimiter`, BOM ignored): a candidate among `,` `;` `\t` `|` qualifies only

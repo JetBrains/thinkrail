@@ -211,6 +211,33 @@ test("Document size scales Markdown and notebook prose independently of notebook
 	await expect(output).toHaveCSS("font-size", "18px");
 });
 
+test("CSV and TSV data follow Code size while row numbers stay compact", async ({
+	page,
+	baseURL,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(join(workspace.worktreePath, "sample.tsv"), "name\tkind\nTabbed\trenderer\n");
+	await revealWorkbenchTool(page, "files");
+	const table = page.getByTestId("csv-view");
+	const header = table.getByRole("button", { name: "name", exact: true });
+	const number = table.locator("tbody tr td:first-child").first();
+	for (const [file, name] of [
+		["sample.csv", "Table"],
+		["sample.tsv", "Tabbed"],
+	] as const) {
+		await page.getByTestId("file-node").filter({ hasText: file }).dblclick();
+		const cell = table.getByRole("button", { name, exact: true });
+		await expect(cell).toHaveCSS("font-size", "13px");
+		await updateHostSettings(baseURL, { codeFontSize: 24 });
+		await expect(header).toHaveCSS("font-size", "24px");
+		await expect(cell).toHaveCSS("font-size", "24px");
+		await expect(number).toHaveCSS("font-size", "13px");
+		await updateHostSettings(baseURL, { codeFontSize: DEFAULT_CONFIG.codeFontSize });
+		await expect(cell).toHaveCSS("font-size", "13px");
+	}
+});
+
 test("font settings write the typography tokens, reach every window, and survive a reload", async ({
 	page,
 }) => {
