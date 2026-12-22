@@ -197,16 +197,28 @@ test("large drafts scroll inside the chat in every growth mode and placement", a
 				await closeSettings(page);
 				await expect(chat).toHaveAttribute("data-message-order", order);
 				await input.fill(draft);
+				await page.setViewportSize({ width: 1280, height: 450 });
 				await expect(input).toBeInViewport({ ratio: 0.99 });
 				await expect(send).toBeInViewport({ ratio: 0.99 });
 				await expect(shell).toBeInViewport({ ratio: 0.99 });
-				expect(
-					await input.evaluate(
-						(el) =>
-							el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight) &&
-							el.scrollHeight > el.clientHeight,
-					),
-				).toBe(true);
+				const lines = () =>
+					input.evaluate((el) => {
+						const style = getComputedStyle(el);
+						return (
+							(el.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) /
+							parseFloat(style.lineHeight)
+						);
+					});
+				await expect.poll(lines).toBeGreaterThanOrEqual(0.99);
+				expect(await input.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+				await page.setViewportSize({ width: 1280, height: 650 });
+				await expect(shell).toBeInViewport({ ratio: 0.99 });
+				if (mode !== "half-chat") {
+					await updateHostSettings(baseURL, { writingFontSize: 14 });
+					await expect.poll(lines).toBeCloseTo(mode === "compact" ? 6 : 10, 1);
+					await updateHostSettings(baseURL, { writingFontSize: 48 });
+					await expect(input).toHaveCSS("font-size", "48px");
+				}
 			}
 		}
 	} finally {

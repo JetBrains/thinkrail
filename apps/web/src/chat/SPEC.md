@@ -1607,10 +1607,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   conditional twins — the transition cannot lose focus, caret/selection, recall, draft, or a template-slot
   session. Streaming deliberately uses the expanded message row even with an empty draft, because Stop +
   send options join the footer. `ChatView` passes the server-synced
-  `ComposerGrowthLimit` prop: every expanded **editor shell** (textarea + footer) is bounded by 50% of
-  the mounted chat panel, never the browser viewport. `compact` additionally caps the editor at 6 visual
-  lines and `roomy` at 10; the default `half-chat` has no line cap. The grid reserves the footer's actual
-  height so even large writing sizes scroll inside the textarea rather than displacing controls. Attachment chips, completion menus and slot hints keep their
+  `ComposerGrowthLimit` prop: `compact` and `roomy` grow to 6 and 10 visual lines respectively within
+  the space left by chat chrome. Only the default `half-chat` caps the shell at 50% of the mounted chat
+  panel. One padded line plus the measured footer takes precedence over the cap, so large writing sizes
+  scroll inside the textarea rather than displacing controls. Attachment chips, completion menus and slot hints keep their
   separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups

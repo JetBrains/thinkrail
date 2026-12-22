@@ -702,7 +702,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   pair inside the opaque id would turn a simple id into an unvalidated mini-protocol. A later web client
   hides the controls against an older host using that feature-introduction constant;
   **`ComposerGrowthLimit`** (`"compact" | "roomy" | "half-chat"`) is the closed, server-synced composer
-  height preference: 6 visual lines, 10 visual lines, or 50% of the mounted chat panel respectively;
+  height preference: up to 6 or 10 visual lines within available space, or 50% of the mounted chat
+  panel respectively, preserving at least one full line and the footer;
   `"half-chat"` is the default, and the web owns translating these semantic ids into geometry;
   **`LINE_WIDTH_COLUMNS`** owns the shared 40–240 integer contract for the independently bounded
   chat/file visual wrap columns, with a per-**`LineWidthKind`** (`"chat" | "file"`) default of 80 / 120 —

@@ -1076,7 +1076,7 @@ export default function ChatView({
 			data-message-order={chatMessageOrder}
 			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
 		>
-			<div className="relative shrink-0">
+			<div className={cn("relative", composerAtTop ? "flex min-h-0 flex-col" : "shrink-0")}>
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
@@ -1126,7 +1126,13 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+			<div
+				className={cn(
+					"relative",
+					composerAtTop ? "shrink-0" : "flex min-h-0 flex-col",
+					composerAtTop && !cardAtHeader && "pb-8",
+				)}
+			>
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}

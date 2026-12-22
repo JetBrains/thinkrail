@@ -504,6 +504,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			Number.parseFloat(styles.lineHeight) +
 			Number.parseFloat(styles.paddingTop) +
 			Number.parseFloat(styles.paddingBottom);
+		const shell = shellRef.current;
+		const editor = sizer.parentElement;
+		if (shell && editor) {
+			const chrome = shell.getBoundingClientRect().height - editor.getBoundingClientRect().height;
+			shell.style.setProperty("--composer-min-height", `${chrome + oneLineHeight}px`);
+		}
 		setDraftNeedsExpansion(value.includes("\n") || sizer.scrollHeight > oneLineHeight + 1);
 	}, [value]);
 
@@ -513,6 +519,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		measureDraftExpansion();
 		const observer = new ResizeObserver(measureDraftExpansion);
 		observer.observe(sizer);
+		if (sizer.parentElement) observer.observe(sizer.parentElement);
+		if (shellRef.current) observer.observe(shellRef.current);
 		return () => observer.disconnect();
 	}, [measureDraftExpansion]);
 
@@ -997,7 +1005,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}
 			}}
 			className={cn(
-				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
+				"relative m-0 flex min-h-0 min-w-0 flex-col border-0 bg-container-workspace-bg p-0",
 				top
 					? collapsed
 						? "col-start-1 row-start-1 self-center bg-transparent"
@@ -1105,7 +1113,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] flex-wrap items-center justify-center gap-4",
 								top ? "px-8" : "p-chat-gutter",
 							)
-						: "p-chat-gutter",
+						: "flex min-h-0 flex-col p-chat-gutter",
 				)}
 			>
 				{collapsed ? (
@@ -1133,12 +1141,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						collapsed
 							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
 							: cn(
-									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
-									bubbleRow
-										? "grid-rows-[minmax(0,1fr)_auto_auto]"
-										: "grid-rows-[minmax(0,1fr)_auto]",
+									"grid min-h-[var(--composer-min-height,0px)] grid-cols-[auto_minmax(0,1fr)_auto_auto] grid-rows-[minmax(0,1fr)] items-end gap-y-4 rounded-md p-4",
 								),
-						!collapsed && expanded && "max-h-[50cqh]",
+						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
 				>
 					{islandStatus ? (
