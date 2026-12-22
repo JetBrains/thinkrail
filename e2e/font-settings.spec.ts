@@ -262,6 +262,41 @@ test("JSON tree data follow Code size without resizing disclosure controls", asy
 	await expect(nested).toHaveCSS("font-size", "13px");
 });
 
+test("rendered table and JSON diffs use the full Code size for old and new values", async ({
+	page,
+	baseURL,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(
+		join(workspace.worktreePath, "sample.csv"),
+		"name,kind,enabled\nTree,renderer,true\nGrid,renderer,true\n",
+	);
+	writeFileSync(
+		join(workspace.worktreePath, "sample.json"),
+		'{"project":"renamed","features":["tree","anchors"]}\n',
+	);
+	await updateHostSettings(baseURL, { codeFontSize: 20 });
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "sample.csv" }).dblclick();
+	await page.getByTestId("view-toggle-csv").click();
+	const table = page.getByTestId("csv-diff");
+	await expect(table.getByRole("button", { name: "name", exact: true })).toHaveCSS(
+		"font-size",
+		"20px",
+	);
+	for (const label of ["Table", "Grid"]) {
+		await expect(table.getByText(label, { exact: true })).toHaveCSS("font-size", "20px");
+	}
+	await expect(table.locator("td:first-child").first()).toHaveCSS("font-size", "13px");
+	await page.getByTestId("change-item").filter({ hasText: "sample.json" }).dblclick();
+	await page.getByTestId("view-toggle-json").click();
+	const project = page.getByTestId("json-diff").locator('[data-json-pointer="/project"]');
+	for (const label of ['"sample-project"', '"renamed"']) {
+		await expect(project.getByText(label, { exact: true })).toHaveCSS("font-size", "20px");
+	}
+});
+
 test("font settings write the typography tokens, reach every window, and survive a reload", async ({
 	page,
 }) => {

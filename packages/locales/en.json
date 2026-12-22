@@ -3924,7 +3924,7 @@
 	"settings.appearance.fonts.preview.terminal": "Terminal · {{size}} px",
 	"settings.appearance.fonts.preview.title": "Refactor the settings dialog",
 	"settings.appearance.fonts.removeFallback": "Remove {{family}}",
-	"settings.appearance.fonts.sizeDescription": "Code blocks, notebook code and text output, and the terminal unless it has its own size. The editor and diffs stay {{delta}} px smaller.",
+	"settings.appearance.fonts.sizeDescription": "Code blocks, CSV and TSV tables, JSON trees, notebook code and text output, and the terminal unless it has its own size. The editor and source diffs stay {{delta}} px smaller.",
 	"settings.appearance.fonts.sizeInput": "Code size in pixels",
 	"settings.appearance.fonts.sizeUnit": "px",
 	"settings.appearance.fonts.terminalSizeDescription": "Leave empty to use the code size.",

@@ -272,7 +272,7 @@ typography value; the font picker's preview rows are the one [permitted exceptio
 | `--tr-font-size-chat` | 14px | Conversation prose and sent messages, not UI labels |
 | `--tr-font-size-writing` | 14px | Long-form inputs, including prompt sizers and highlight layers |
 | `--tr-font-size-document` | 14px | Markdown previews and notebook Markdown cells |
-| `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems (`code.block`, `code.document`), and through `--tr-font-size-terminal` the terminal |
+| `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems, notebook code and text output, table and JSON tree data (`code.document`), and through `--tr-font-size-terminal` the terminal |
 | `--tr-font-size-terminal` | `var(--tr-font-size-code)` (follows `codeSize`) | `code.terminal`: xterm, chat bash output and background command logs; written only for the user's own terminal size |
 | `--tr-font-weight-offset` | `0` | every weight primitive but `fontWeightOffset.exclude` (`brand`): `calc(<base> + offset)` |
 | `--tr-font-ligatures-code` | `none` (`fontFamilies.code.ligatures`) | `font-variant-ligatures` of every style on the code family; Pierre via `.pierre-code-surface` |
