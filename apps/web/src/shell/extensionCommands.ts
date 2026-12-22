@@ -9,27 +9,40 @@ type CommandListener = (id: string) => void;
 type ExtensionHotkeyEvent = Parameters<typeof matchKeybinding>[1] &
 	Pick<KeyboardEvent, "isComposing" | "keyCode">;
 
-const listeners = new Map<string, Set<CommandListener>>();
-const claims = new Set<string>();
+const overlays = new Map<string, { listeners: Set<CommandListener>; claimed: boolean }>();
+const hostClaims = new Set<string>();
 
-export function subscribeExtensionCommands(
-	extension: string,
-	listener: CommandListener,
-): () => void {
-	const subscribed = listeners.get(extension) ?? new Set<CommandListener>();
-	listeners.set(extension, subscribed);
-	subscribed.add(listener);
-	return () => {
-		subscribed.delete(listener);
+export function createOverlayCommands(extension: string) {
+	const overlay = { listeners: new Set<CommandListener>(), claimed: false };
+	return {
+		mount() {
+			overlays.set(extension, overlay);
+			return () => {
+				if (overlays.get(extension) === overlay) overlays.delete(extension);
+				overlay.listeners.clear();
+				overlay.claimed = false;
+			};
+		},
+		onCommand(listener: CommandListener) {
+			overlay.listeners.add(listener);
+			return () => {
+				overlay.listeners.delete(listener);
+			};
+		},
+		claimKeyboard(active: boolean) {
+			overlay.claimed = active;
+		},
 	};
 }
 
 export function deliverExtensionCommand(extension: string, id: string): void {
-	for (const listener of [...(listeners.get(extension) ?? [])]) {
+	const overlay = overlays.get(extension);
+	if (!overlay) return;
+	for (const listener of [...overlay.listeners]) {
 		try {
 			listener(id);
 		} catch (error) {
-			claimKeyboard(extension, false);
+			overlay.claimed = false;
 			reportBoundaryError(
 				error instanceof Error ? error : new Error("Extension command failed"),
 				"extension-command",
@@ -38,18 +51,15 @@ export function deliverExtensionCommand(extension: string, id: string): void {
 	}
 }
 
-export function releaseExtensionCommands(extension: string): void {
-	listeners.delete(extension);
-	claimKeyboard(extension, false);
-}
-
-export function claimKeyboard(extension: string, active: boolean): void {
-	if (active) claims.add(extension);
-	else claims.delete(extension);
+export function claimKeyboard(owner: string, active: boolean): void {
+	if (active) hostClaims.add(owner);
+	else hostClaims.delete(owner);
 }
 
 export function keyboardClaimed(): boolean {
-	return claims.size > 0;
+	if (hostClaims.size > 0) return true;
+	for (const overlay of overlays.values()) if (overlay.claimed) return true;
+	return false;
 }
 
 export function extensionHotkey(

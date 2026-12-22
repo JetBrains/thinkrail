@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
 import { parseHTML } from "linkedom";
-import { act, useEffect } from "react";
+import { act, useEffect, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { ExtensionOverlays } from "../shell/ExtensionOverlays";
 import { deliverExtensionCommand, keyboardClaimed } from "../shell/extensionCommands";
@@ -56,13 +56,22 @@ test("an already mounted shell follows late registration, disable, replacement a
 					}
 				: {
 						name,
-						globalOverlay: ({ onCommand, claimKeyboard }: GlobalOverlayProps) => {
-							useEffect(() => {
-								claimKeyboard(true);
-								onCommand(() => seen.push(url));
-							}, []);
-							return null;
-						},
+						globalOverlay: url.endsWith("/layout")
+							? ({ onCommand, claimKeyboard }: GlobalOverlayProps) => {
+									useLayoutEffect(() => {
+										claimKeyboard(true);
+										onCommand(() => seen.push(url));
+									}, []);
+									return null;
+								}
+							: ({ onCommand, claimKeyboard }: GlobalOverlayProps) => {
+									useEffect(() => {
+										claimKeyboard(true);
+										onCommand(() => seen.push(url));
+										return () => claimKeyboard(false);
+									}, []);
+									return null;
+								},
 						commands: [
 							{ id, title: "common.retry", chords: [] },
 							{
@@ -142,11 +151,20 @@ test("an already mounted shell follows late registration, disable, replacement a
 		});
 		deliverExtensionCommand(name, id);
 		await act(async () => {
+			await syncWebExtensions([{ ...descriptor, url: "layout" }]);
+		});
+		deliverExtensionCommand(name, id);
+		expect(keyboardClaimed()).toBe(true);
+		await act(async () => {
 			await syncWebExtensions([]);
 		});
 		deliverExtensionCommand(name, id);
 		expect(keyboardClaimed()).toBe(false);
-		expect(seen).toEqual(["https://example.test/first", "https://example.test/second"]);
+		expect(seen).toEqual([
+			"https://example.test/first",
+			"https://example.test/second",
+			"https://example.test/layout",
+		]);
 		expect(currentKeybindings().byId.has(id)).toBe(false);
 		expect(rows).toEqual([]);
 		expect(panels).toEqual([]);

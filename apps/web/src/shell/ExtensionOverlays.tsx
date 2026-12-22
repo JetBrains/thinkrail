@@ -1,6 +1,6 @@
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
 import { browserPlatform } from "@thinkrail/ui/keyboard";
-import { type ComponentType, useEffect, useState } from "react";
+import { type ComponentType, useLayoutEffect, useState } from "react";
 import {
 	ExtensionContributionBoundary,
 	enabledWebExtensions,
@@ -8,12 +8,7 @@ import {
 } from "../extensions";
 import { isTextEntryTarget } from "../lib";
 import { useAppStore } from "../store";
-import {
-	claimKeyboard,
-	matchExtensionCommand,
-	releaseExtensionCommands,
-	subscribeExtensionCommands,
-} from "./extensionCommands";
+import { createOverlayCommands, matchExtensionCommand } from "./extensionCommands";
 import { activeLayer } from "./shortcutLayers";
 
 function ExtensionOverlay({
@@ -25,15 +20,16 @@ function ExtensionOverlay({
 	Overlay: ComponentType<GlobalOverlayProps>;
 	platform: string;
 }) {
-	useEffect(() => () => releaseExtensionCommands(name), [name]);
+	const [commands] = useState(() => createOverlayCommands(name));
+	useLayoutEffect(commands.mount, [commands]);
 	return (
 		<Overlay
 			isTextEntry={isTextEntryTarget}
 			activeLayer={activeLayer}
 			platform={platform}
-			onCommand={(listener) => subscribeExtensionCommands(name, listener)}
+			onCommand={commands.onCommand}
 			matchCommand={(event) => matchExtensionCommand(name, event)}
-			claimKeyboard={(active) => claimKeyboard(name, active)}
+			claimKeyboard={commands.claimKeyboard}
 		/>
 	);
 }
