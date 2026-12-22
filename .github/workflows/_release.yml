@@ -32,7 +32,7 @@ env:
 
 jobs:
   prepare:
-    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/pull/1740/merge' && github.event_name == 'pull_request' && !inputs.publish
+    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -147,7 +147,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
-      contents: read
+      contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}

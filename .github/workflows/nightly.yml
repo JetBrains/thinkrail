@@ -1,9 +1,6 @@
 name: Nightly
 
 on:
-  pull_request:
-    branches: [main]
-    types: [synchronize]
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
@@ -17,9 +14,9 @@ permissions: {}
 
 jobs:
   release:
-    if: github.event_name == 'pull_request' && github.ref == 'refs/pull/1740/merge' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == 'JetBrains/thinkrail' && github.head_ref == 'direct-apple-signing' && github.actor == 'rsolmano'
+    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main' && (inputs.validate_only || vars.RELEASES_ENABLED == 'true')
     permissions:
-      contents: read
+      contents: write
       id-token: write
     uses: ./.github/workflows/_release.yml
     secrets:
@@ -30,4 +27,4 @@ jobs:
       APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
     with:
       channel: nightly
-      publish: false
+      publish: ${{ !inputs.validate_only }}
