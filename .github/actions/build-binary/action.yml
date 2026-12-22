@@ -38,7 +38,7 @@ outputs:
     description: "Desktop first-install artifact path"
     value: ${{ steps.resolve-desktop.outputs.path }}
   desktop-app-archive-path:
-    description: "Official expanded macOS app archive for private signing; empty on other targets"
+    description: "Expanded macOS app archive; empty on other targets"
     value: ${{ steps.resolve-desktop.outputs.app-archive-path }}
   desktop-update-manifest-path:
     description: "Official Electrobun update manifest with its framework-generated filename"
@@ -110,6 +110,16 @@ runs:
           echo "name=$name"
           echo "path=$path"
         } >> "$GITHUB_OUTPUT"
+
+    - name: Sign and notarize macOS CLI
+      if: runner.os == 'macOS' && env.THINKRAIL_RELEASE_SIGNING == '1'
+      shell: bash
+      run: bash .github/scripts/macos-sign-cli.sh "${{ steps.resolve-cli.outputs.path }}"
+
+    - name: Sign Windows CLI
+      if: runner.os == 'Windows' && env.THINKRAIL_RELEASE_SIGNING == '1'
+      shell: pwsh
+      run: '& ./.github/scripts/windows-sign-cli.ps1 -Path "${{ steps.resolve-cli.outputs.path }}"'
 
     - name: Smoke CLI binary
       shell: bash

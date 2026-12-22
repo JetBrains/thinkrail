@@ -1,0 +1,147 @@
+name: Release
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+      bump:
+        type: string
+      version:
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.channel }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ inputs.channel }}
+
+jobs:
+  prepare:
+    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+      previous: ${{ steps.compute.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: compute
+        name: Resolve the release version against tags and advertised updates
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          BUMP: ${{ inputs.bump }}
+          EXPLICIT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          policy=.github/scripts/next-version.sh
+          previous=$(bash "$policy" "latest-$CHANNEL")
+          if [[ $CHANNEL == nightly && $PUBLISH == true && -n $previous ]]; then
+            count=$(git rev-list "v$previous..HEAD" --count)
+            if [[ $count == 0 ]]; then
+              echo "No commits since v$previous; skipping nightly."
+              exit 0
+            fi
+          fi
+          advertised=$(python3 .github/scripts/desktop_updates.py advertised)
+          tags=$(git tag -l)
+          args=("$CHANNEL" "--tags=${tags//$'\n'/ } ${advertised//$'\n'/ }")
+          if [[ $CHANNEL == stable ]]; then
+            args+=("--bump=$BUMP")
+            if [[ $BUMP == explicit ]]; then args+=("--version=$EXPLICIT_VERSION"); fi
+          fi
+          version=$(bash "$policy" "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=${previous:+v$previous}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: bun-linux-x64, timeout: 25 }
+          - { os: ubuntu-24.04-arm, target: bun-linux-arm64, timeout: 25 }
+          - { os: macos-15, target: bun-darwin-arm64, timeout: 60 }
+          - { os: macos-15-intel, target: bun-darwin-x64, timeout: 80 }
+    uses: ./.github/workflows/_build.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      timeout: ${{ matrix.timeout }}
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_build.yml
+    with:
+      os: windows-2022
+      target: bun-windows-x64
+      timeout: 45
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  publish:
+    needs: [prepare, build, windows]
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-bun-*
+          merge-multiple: true
+          path: artifacts
+      - name: Authorize source and preflight the update feed
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [[ $status == behind || $status == identical ]] || exit 1
+          python3 .github/scripts/desktop_updates.py check artifacts --channel "$CHANNEL" --version "$VERSION"
+          (cd artifacts && sha256sum -- * > SHA256SUMS)
+      - name: Create the tag or confirm that it already names this commit
+        run: |
+          set -euo pipefail
+          remote=$(git ls-remote --tags origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | cut -f1)
+          if [[ -z $remote ]]; then
+            git push origin "$GITHUB_SHA:refs/tags/v$VERSION"
+          elif ! grep -qx "$GITHUB_SHA" <<< "$remote"; then
+            echo "::error::v$VERSION already points at another commit"
+            exit 1
+          fi
+      - name: Publish only a complete, digest-verified draft
+        env:
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        run: python3 .github/scripts/publish_release.py artifacts "$CHANNEL" "$VERSION" "$PREVIOUS"
+      - name: Promote the desktop update feed
+        run: |
+          python3 .github/scripts/desktop_updates.py promote artifacts \
+            --channel "$CHANNEL" --version "$VERSION" --source-sha "$GITHUB_SHA"
+          echo "Signed and published v$VERSION." >> "$GITHUB_STEP_SUMMARY"
