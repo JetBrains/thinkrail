@@ -510,13 +510,19 @@ const HEADER = (version: string) => `/*
  * layer and silently win instead.
  */\n`;
 
-function declarations(t: Typography, style: Style, indent = "\t", chat = false): string {
-	const size = `var(${cssVarName(t, "font-size", style.fontSize)})`;
-	const chatSize = `var(${cssVarName(t, "font-size", "chat")})`;
-	const relative = chat && style.fontSize !== "chat";
+function styleSize(t: Typography, id: string, system?: string): string {
+	const token = (name: string) => `var(${cssVarName(t, "font-size", name)})`;
+	if (system === "chat" && id !== "chat")
+		return `calc(${token(id)} + ${token("chat")} - ${t.fontSizes.chat}px)`;
+	if (system === "doc" && id !== "document")
+		return `calc(${token("document")} * ${fontSizePx(t, id)} / ${t.fontSizes.document})`;
+	return token(id);
+}
+
+function declarations(t: Typography, style: Style, indent = "\t", system?: string): string {
 	const lines = [
 		`font-family: var(${cssVarName(t, "font-family", style.fontFamily)});`,
-		`font-size: ${relative ? `calc(${size} + ${chatSize} - ${t.fontSizes.chat}px)` : size};`,
+		`font-size: ${styleSize(t, style.fontSize, system)};`,
 		`font-weight: var(${cssVarName(t, "font-weight", style.fontWeight)});`,
 		`line-height: var(${cssVarName(t, "line-height", style.lineHeight)});`,
 		`letter-spacing: var(${cssVarName(t, "letter-spacing", style.letterSpacing)});`,
@@ -629,7 +635,7 @@ export function renderCss(t: Typography): string {
 					t,
 					resolveStyle(t, `${system}.${name}`),
 					"\t",
-					system === "chat" && name !== "codeBlock",
+					name === "codeBlock" ? undefined : system,
 				),
 			);
 			out.push("}");

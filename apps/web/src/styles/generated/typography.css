@@ -42,6 +42,7 @@
 	/* Font sizes (px) */
 	--tr-font-size-chat: 14px;
 	--tr-font-size-writing: 14px;
+	--tr-font-size-document: 14px;
 	--tr-font-size-s10: 10px;
 	--tr-font-size-s11: 11px;
 	--tr-font-size-s12: 12px;
@@ -491,7 +492,7 @@
 /* Prose system 'doc' — the markdown typography for that surface. */
 .tr-prose-doc {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: var(--tr-font-size-document);
 	font-weight: var(--tr-font-weight-light);
 	line-height: var(--tr-line-height-reading);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -500,7 +501,7 @@
 }
 .tr-prose-doc h1 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s24);
+	font-size: calc(var(--tr-font-size-document) * 24 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -509,7 +510,7 @@
 }
 .tr-prose-doc h2 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s20);
+	font-size: calc(var(--tr-font-size-document) * 20 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -518,7 +519,7 @@
 }
 .tr-prose-doc h3 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s18);
+	font-size: calc(var(--tr-font-size-document) * 18 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -527,7 +528,7 @@
 }
 .tr-prose-doc h4 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s16);
+	font-size: calc(var(--tr-font-size-document) * 16 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -536,7 +537,7 @@
 }
 .tr-prose-doc h5 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: calc(var(--tr-font-size-document) * 14 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -545,7 +546,7 @@
 }
 .tr-prose-doc h6 {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s12);
+	font-size: calc(var(--tr-font-size-document) * 12 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-wide);
@@ -554,7 +555,7 @@
 }
 .tr-prose-doc :not(pre) > code {
 	font-family: var(--tr-font-family-code);
-	font-size: var(--tr-font-size-s13);
+	font-size: calc(var(--tr-font-size-document) * 13 / 14);
 	font-weight: var(--tr-font-weight-regular);
 	line-height: var(--tr-line-height-relaxed);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -574,7 +575,7 @@
 }
 .tr-prose-doc blockquote {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: var(--tr-font-size-document);
 	font-weight: var(--tr-font-weight-light);
 	line-height: var(--tr-line-height-reading);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -583,7 +584,7 @@
 }
 .tr-prose-doc :is(ul, ol, li) {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: var(--tr-font-size-document);
 	font-weight: var(--tr-font-weight-light);
 	line-height: var(--tr-line-height-reading);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -592,7 +593,7 @@
 }
 .tr-prose-doc :is(table, td) {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: var(--tr-font-size-document);
 	font-weight: var(--tr-font-weight-light);
 	line-height: var(--tr-line-height-reading);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -601,7 +602,7 @@
 }
 .tr-prose-doc th {
 	font-family: var(--tr-font-family-interface);
-	font-size: var(--tr-font-size-s14);
+	font-size: calc(var(--tr-font-size-document) * 14 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -610,7 +611,7 @@
 }
 .tr-prose-doc :is(td, th) > code {
 	font-family: var(--tr-font-family-code);
-	font-size: var(--tr-font-size-s13);
+	font-size: calc(var(--tr-font-size-document) * 13 / 14);
 	font-weight: var(--tr-font-weight-regular);
 	line-height: var(--tr-line-height-relaxed);
 	letter-spacing: var(--tr-letter-spacing-normal);

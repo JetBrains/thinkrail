@@ -288,7 +288,7 @@ function NotebookDiffSurface({
 								<NotebookCellBody cell={current} language={language} resource={resource} />
 							) : (
 								<div className="min-w-0 flex-1">
-									<pre className="overflow-auto whitespace-pre-wrap p-12 tr-code-text text-text-default">
+									<pre className="overflow-auto whitespace-pre-wrap p-12 tr-code-document text-text-default">
 										{current.source}
 									</pre>
 									<NotebookOutputs cell={current} />

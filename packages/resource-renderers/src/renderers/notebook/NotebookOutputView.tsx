@@ -108,7 +108,7 @@ function JsonValue({ value, name }: { value: unknown; name?: string }) {
 	const label = name === undefined ? null : <span className="text-primary">{name}: </span>;
 	if (Array.isArray(value)) {
 		return (
-			<details open className="pl-8 tr-code-text text-text-default">
+			<details open className="pl-8">
 				<summary className="cursor-pointer">
 					{label}[{value.length}]
 				</summary>
@@ -123,7 +123,7 @@ function JsonValue({ value, name }: { value: unknown; name?: string }) {
 	if (typeof value === "object" && value !== null) {
 		const entries = Object.entries(value);
 		return (
-			<details open className="pl-8 tr-code-text text-text-default">
+			<details open className="pl-8">
 				<summary className="cursor-pointer">
 					{label}
 					{`{${entries.length}}`}
@@ -137,7 +137,7 @@ function JsonValue({ value, name }: { value: unknown; name?: string }) {
 		);
 	}
 	return (
-		<div className="pl-8 tr-code-text text-text-default">
+		<div className="pl-8">
 			{label}
 			{typeof value === "string" ? JSON.stringify(value) : String(value)}
 		</div>
@@ -170,14 +170,14 @@ export function NotebookFrame({
 export function NotebookOutputItem({ output, title }: { output: NotebookOutput; title: string }) {
 	if (output.kind === "error") {
 		return (
-			<pre className="overflow-auto whitespace-pre-wrap border-feedback-error border-l-2 bg-feedback-error-subtle p-8 tr-code-text text-feedback-error">
+			<pre className="overflow-auto whitespace-pre-wrap border-feedback-error border-l-2 bg-feedback-error-subtle p-8 tr-code-document text-feedback-error">
 				{output.text}
 			</pre>
 		);
 	}
 	if (output.kind === "text") {
 		return (
-			<pre className="overflow-auto whitespace-pre-wrap bg-container-content-bg p-8 tr-code-text text-text-default">
+			<pre className="overflow-auto whitespace-pre-wrap bg-container-content-bg p-8 tr-code-document text-text-default">
 				{output.text}
 			</pre>
 		);
@@ -198,7 +198,7 @@ export function NotebookOutputItem({ output, title }: { output: NotebookOutput; 
 		return <NotebookFrame title={title} document={buildNotebookHtmlDocument(output.html)} />;
 	}
 	return (
-		<div className="overflow-auto bg-container-content-bg p-8">
+		<div className="overflow-auto bg-container-content-bg p-8 tr-code-document text-text-default">
 			<JsonValue value={output.value} />
 		</div>
 	);
@@ -260,14 +260,14 @@ export function NotebookCellBody({
 		source = (
 			<Markdown
 				text={`${fence}${language}\n${cell.source}\n${fence}`}
-				className="[&_pre]:!m-0 [&_pre]:rounded-none"
+				className="tr-prose-doc [&_pre]:!m-0 [&_pre]:rounded-none"
 				components={components}
 				urlTransform={notebookMarkdownUrlTransform}
 			/>
 		);
 	} else {
 		source = (
-			<pre className="overflow-auto whitespace-pre-wrap p-8 tr-code-text text-text-muted">
+			<pre className="overflow-auto whitespace-pre-wrap p-8 tr-code-document text-text-muted">
 				{cell.source}
 			</pre>
 		);

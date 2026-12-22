@@ -524,7 +524,9 @@ source renders no tree, leaving Source as the alternate candidate.
 
 `thinkrail/notebook` accepts nbformat-4 JSON and reuses the tolerant positional JSON scanner to bind every
 rendered cell to its raw cell-object line range. Nbformat 4.5 ids are the `ipynb-cell` structural ref;
-older notebooks use `index:<zero-based>`. Markdown cells use the shared Markdown parser without raw HTML.
+older notebooks use `index:<zero-based>`. Markdown cells use the shared Markdown parser without raw HTML
+and the same Document size as Markdown previews. Code cells, raw source and textual outputs (including errors
+and JSON) use Code size, not the document or terminal size. Execution counts remain compact UI labels.
 Its notebook component map (`notebookMarkdownComponents(resource)`, built per notebook because image
 resolution is relative to the notebook's own path, as in Jupyter) permits base64 PNG/JPEG/GIF/WebP/AVIF
 images in the app document, routes SVG data images through the empty-sandbox `NotebookFrame`, loads
