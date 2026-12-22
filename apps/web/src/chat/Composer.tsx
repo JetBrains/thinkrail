@@ -40,6 +40,7 @@ import {
 	highlightSegments,
 	type ParsedTemplate,
 	promptTintClass,
+	rebaseTemplateSlotSession,
 	replaceSlashArgument,
 	type SlashCommandItem,
 	SlashCommandMenu,
@@ -413,6 +414,8 @@ export interface ComposerHandle {
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: () => void;
+	/** Refocuses after text went above the draft (`withRestoredDraft`), and moves the template slots with it. */
+	refocusRestored: (draft: string) => void;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -834,6 +837,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		openHistory,
 		refocus: () => {
 			const slot = slots?.[slotIdx];
+			if (slot) focusSelection(slot.start, slot.end);
+			else focusSelection(caret);
+		},
+		refocusRestored: (draft: string) => {
+			const session = slotSession && rebaseTemplateSlotSession(value, draft, slotSession);
+			setSlotSession(session);
+			const slot = session?.slots[session.activeIndex];
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
 		},

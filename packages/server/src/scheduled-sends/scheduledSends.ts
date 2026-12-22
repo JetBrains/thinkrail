@@ -20,7 +20,8 @@ const log = logger("scheduled-sends");
 export const MISSED_AFTER_MS = 2 * 60 * 1000;
 /** How far in the past a new `sendAt` may be: a client clock or a slow round trip, not a backdated send. */
 export const PAST_TOLERANCE_MS = 60 * 1000;
-const MAX_TIMER_MS = 2 ** 31 - 1;
+/** The longest sleep before the wall clock is read again: a timer does not notice a changed clock. */
+const RECHECK_MS = 30 * 1000;
 
 /** `stopped`: delivery closed before the message reached its chat, so the record stays for the next start. */
 export type DeliveryOutcome = "sent" | "gone" | "stopped";
@@ -112,7 +113,7 @@ function arm(state: Scheduler): void {
 		if (next === undefined || record.sendAt < next) next = record.sendAt;
 	}
 	if (next === undefined) return;
-	const delay = Math.min(Math.max(next - state.now(), 0), MAX_TIMER_MS);
+	const delay = Math.min(Math.max(next - state.now(), 0), RECHECK_MS);
 	state.timer = setTimeout(() => fireDue(state), delay);
 	state.timer.unref?.();
 }

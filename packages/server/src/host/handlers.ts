@@ -1572,14 +1572,19 @@ const handlers: WsHandlers = {
 		}
 		return result;
 	},
-	"session.schedule": (p) =>
-		scheduleSend({
+	"session.schedule": (p) => {
+		const workspaceId = scheduledSessionWorkspace(p.sessionId);
+		const send = scheduleSend({
 			sessionId: p.sessionId,
-			workspaceId: scheduledSessionWorkspace(p.sessionId),
+			workspaceId,
 			text: p.text,
 			...(p.images ? { images: p.images } : {}),
 			sendAt: p.sendAt,
-		}),
+		});
+		// A removal reviewed before this must see new work in the workspace.
+		recordWorkspaceActivity(workspaceId);
+		return send;
+	},
 	"session.listScheduled": (p) => listScheduledSends(p.sessionId),
 	"session.unschedule": (p) => unscheduleSend(p.sessionId, p.id),
 	"session.sendScheduledNow": async (p) => {

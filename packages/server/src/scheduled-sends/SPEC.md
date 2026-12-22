@@ -40,8 +40,8 @@ reaches pi.
   answers `stopped`. Those records stay stored for the next start; a record whose message the chat already
   took is still removed.
 - **Order.** One chat's due messages go out one after another in `sendAt` order (a per-chat promise
-  chain); different chats do not wait on each other. One timer is armed for the earliest pending record,
-  capped at the platform's 24.8-day `setTimeout` limit.
+  chain); different chats do not wait on each other. One timer is armed for the earliest pending record.
+  It wakes at least every 30 s to read the wall clock again, so a clock change or a sleep cannot delay a send.
 - **Missed, not surprising.** At start, a pending record whose `sendAt` passed more than
   `MISSED_AFTER_MS` (2 min) ago is marked `failure: "missed"` and is not sent: the host was not running
   at its time, and a message that runs agent work hours late should be the user's choice. A host that was

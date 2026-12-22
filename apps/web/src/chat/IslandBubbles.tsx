@@ -179,6 +179,8 @@ export function IslandBubbles({
 	const mcpAttention = resources?.mcpAttention ?? 0;
 	const queued = queueSize(queueCard.queue);
 	const scheduledCount = scheduled.length;
+	// The card unmounts with its last row, and the next schedule must not open it again.
+	if (scheduledCount === 0 && scheduledOpen) setScheduledOpen(false);
 	const scheduledAttention = scheduled.some((send) => send.failure !== undefined);
 	if (subagents + commands + mcpAttention + queued + scheduledCount === 0 && finished === 0)
 		return null;

@@ -271,6 +271,20 @@ export function applyTemplateSlotEdit(
 	return { ...session, slots };
 }
 
+/** The slots after `next` put text above `value`; `null` when `next` changed the draft in another way. */
+export function rebaseTemplateSlotSession(
+	value: string,
+	next: string,
+	session: TemplateSlotSessionState,
+): TemplateSlotSessionState | null {
+	if (!next.endsWith(value)) return null;
+	const by = next.length - value.length;
+	return {
+		...session,
+		slots: session.slots.map((slot) => ({ ...slot, start: slot.start + by, end: slot.end + by })),
+	};
+}
+
 export function stepTemplateSlotSession(
 	value: string,
 	session: TemplateSlotSessionState,

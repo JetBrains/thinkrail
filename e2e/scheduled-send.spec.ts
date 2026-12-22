@@ -60,3 +60,37 @@ test("a message scheduled for later waits in its bubble across a reload, and Edi
 	await rows.first().getByTestId("scheduled-item-remove").click();
 	await expect(bubble).toBeHidden();
 });
+
+test("Edit puts the message above a template draft and keeps its slots in place", async ({
+	page,
+}) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	const bubble = page.getByTestId("island-bubble-scheduled");
+	const rows = page.getByTestId("scheduled-item");
+	await input.fill("Please preserve this exact sentence");
+	await page.getByTestId("send-menu").click();
+	await page.getByTestId("send-later-1h").click();
+	await expect(bubble).toHaveText("1");
+
+	await input.fill("/rev");
+	await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
+	await expect(input).toHaveValue(/^Review ⟨file⟩ for issues/);
+	await bubble.click();
+	await rows.first().getByTestId("scheduled-item-edit").click();
+	await expect(input).toHaveValue(
+		/^Please preserve this exact sentence\n\nReview ⟨file⟩ for issues/,
+	);
+	await expect(bubble).toBeHidden();
+
+	await page.getByTestId("send-menu").click();
+	await page.getByTestId("send-later-1h").click();
+	await expect(bubble).toHaveText("1");
+	await expect(rows).toHaveCount(0);
+	await bubble.click();
+	await expect(rows.first()).toContainText("Please preserve this exact sentence");
+	await expect(rows.first()).toContainText("focusing on src/.");
+	await expect(rows.first()).not.toContainText("⟨file⟩");
+	await rows.first().getByTestId("scheduled-item-remove").click();
+	await expect(bubble).toBeHidden();
+});

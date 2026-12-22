@@ -602,7 +602,7 @@ export default function ChatView({
 	const restoreTextToDraft = (text: string) => {
 		if (!text.trim()) return;
 		useAppStore.getState().setChatDraft(sessionId, withRestoredDraft(text, readDraft()));
-		composerRef.current?.refocus();
+		composerRef.current?.refocusRestored(readDraft());
 	};
 
 	const restoreQueueContentToDraft = (content: SessionQueueContent): void => {
@@ -819,7 +819,7 @@ export default function ChatView({
 			.then(({ removed }) => {
 				if (removed === null) return;
 				useAppStore.getState().restoreScheduledDraft(sessionId, imageDraft.generation, removed);
-				composerRef.current?.refocus();
+				composerRef.current?.refocusRestored(readDraft());
 			})
 			.catch((error: unknown) => toast.error(errorText(error)));
 

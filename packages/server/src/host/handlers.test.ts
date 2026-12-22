@@ -60,6 +60,7 @@ import {
 } from "../feedback";
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { addComment, getReviewSnapshot } from "../reviews";
+import { startScheduledSends, stopScheduledSends } from "../scheduled-sends";
 import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
 import { listTerminals, resetTerminalState } from "../terminal";
 import { todoReviewRecord } from "../todos";
@@ -1822,6 +1823,56 @@ test("a review send that names its chat lands every file's drafts there as one p
 			["sent", chat.sessionId],
 		]);
 	} finally {
+		disposeAllSessions();
+		configurePiRuntime(null);
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		cleanup();
+	}
+});
+
+test("scheduling a message is workspace activity, so an older removal review no longer applies", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	let clock: { mockRestore: () => void } | undefined;
+	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "schedule-activity" }));
+	startScheduledSends({
+		deliver: async () => "sent",
+		notify: () => {},
+		load: () => [],
+		save: () => {},
+	});
+	try {
+		const workspace = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: "Scheduled quiet" },
+			CTX,
+		)) as Workspace;
+		const { sessionId } = (await handleRequest(
+			"session.create",
+			{ workspaceId: workspace.id },
+			CTX,
+		)) as CreateSessionResult;
+		const reviewed = getWorkspace(workspace.id).lastActiveAt ?? 0;
+		// Activity within a minute of the last one is not stored again.
+		const later = Date.now() + 120_000;
+		clock = spyOn(Date, "now").mockReturnValue(later);
+		const refused = handleRequest("session.schedule", { sessionId, text: "late", sendAt: 0 }, CTX);
+		await expect(refused).rejects.toThrow("out of range");
+		expect(getWorkspace(workspace.id).lastActiveAt).toBe(reviewed);
+
+		const sendAt = later + 60_000;
+		await handleRequest("session.schedule", { sessionId, text: "later", sendAt }, CTX);
+
+		expect(getWorkspace(workspace.id).lastActiveAt).toBeGreaterThan(reviewed);
+		expect(
+			await handleRequest(
+				"workspace.removeSettled",
+				{ id: workspace.id, lastActiveAt: reviewed },
+				CTX,
+			),
+		).toEqual({ removed: false, reason: "changed" });
+	} finally {
+		clock?.mockRestore();
+		stopScheduledSends();
 		disposeAllSessions();
 		configurePiRuntime(null);
 		setSessionManagerFactory((cwd) => SessionManager.create(cwd));

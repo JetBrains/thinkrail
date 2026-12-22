@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { SCHEDULED_SEND_LIMIT, type ScheduledSend } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import type { PersistedScheduledSend } from "../persistence";
@@ -303,4 +303,24 @@ test("a send stopped before its chat took it stays stored without a failure", as
 	await settle();
 	expect(h.saved.at(-1)).toMatchObject([{ text: "first" }]);
 	expect(h.saved.at(-1)?.[0]?.failure).toBeUndefined();
+});
+
+test("a clock that jumps ahead sends within the recheck interval, not after the full wait", () => {
+	jest.useFakeTimers();
+	try {
+		const h = start();
+		scheduleSend({
+			sessionId: "s1",
+			workspaceId: "w1",
+			text: "later",
+			sendAt: h.clock.now + 3_600_000,
+		});
+		jest.advanceTimersByTime(30_000);
+		expect(listScheduledSends("s1")[0]?.sending).toBeUndefined();
+		h.clock.now += 7_200_000;
+		jest.advanceTimersByTime(30_000);
+		expect(listScheduledSends("s1")[0]?.sending).toBe(true);
+	} finally {
+		jest.useRealTimers();
+	}
 });
