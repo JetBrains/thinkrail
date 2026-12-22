@@ -40,7 +40,9 @@ test("the hint keeps only the custom files the preference names", () => {
 	const preference = {
 		...DEFAULT_FONT_PREFERENCE,
 		codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "Meslo" }] },
-		codeFontSize: 15,
+		contentFontSize: 22,
+		chatFontSize: 14,
+		codeFontSize: null,
 		terminalFontSize: 18,
 	};
 	writeFontsHint(preference, [

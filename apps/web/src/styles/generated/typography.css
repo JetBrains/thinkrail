@@ -40,9 +40,6 @@
 	--tr-font-weight-button: calc(470 + var(--tr-font-weight-offset));
 
 	/* Font sizes (px) */
-	--tr-font-size-chat: 14px;
-	--tr-font-size-writing: 14px;
-	--tr-font-size-document: 14px;
 	--tr-font-size-s10: 10px;
 	--tr-font-size-s11: 11px;
 	--tr-font-size-s12: 12px;
@@ -53,9 +50,11 @@
 	--tr-font-size-s20: 20px;
 	--tr-font-size-s24: 24px;
 	--tr-font-size-s44: 44px;
-
-	/* Code size — the dense size (editor, diffs) keeps its distance below it; the terminal follows it */
-	--tr-font-size-code: var(--tr-font-size-s13);
+	--tr-font-size-content: var(--tr-font-size-s14);
+	--tr-font-size-chat: var(--tr-font-size-content);
+	--tr-font-size-writing: var(--tr-font-size-content);
+	--tr-font-size-document: var(--tr-font-size-content);
+	--tr-font-size-code: var(--tr-font-size-content);
 	--tr-font-size-code-dense: calc(var(--tr-font-size-code) - 2px);
 	--tr-font-size-terminal: var(--tr-font-size-code);
 
@@ -69,7 +68,7 @@
 	--tr-line-height-reading: 1.45;
 
 	/* Code row height (px) — dense code size × line height, rounded to a whole pixel */
-	--tr-code-row-height: 14px;
+	--tr-code-row-height: 16px;
 
 	/* Letter spacing */
 	--tr-letter-spacing-normal: normal;

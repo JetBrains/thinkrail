@@ -97,9 +97,6 @@
 		"exclude": ["brand"]
 	},
 	"fontSizes": {
-		"chat": 14,
-		"writing": 14,
-		"document": 14,
 		"s10": 10,
 		"s11": 11,
 		"s12": 12,
@@ -130,11 +127,11 @@
 	"rootStyle": {
 		"$ref": "ui.default"
 	},
-	"codeSize": {
-		"fontSize": "s13"
+	"contentSize": {
+		"fontSize": "s14"
 	},
 	"codeRow": {
-		"fontSize": "s11",
+		"fontSize": "s12",
 		"lineHeight": "default"
 	},
 	"textStyles": {

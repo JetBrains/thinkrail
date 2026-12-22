@@ -18,13 +18,15 @@ const FAMILY_TOKEN: Record<FontRole, string> = {
 	interface: "--tr-font-family-interface",
 	code: "--tr-font-family-code",
 };
-const PROSE_SIZE_TOKENS = {
+const SIZE_TOKENS = {
+	contentFontSize: "--tr-font-size-content",
 	chatFontSize: "--tr-font-size-chat",
 	writingFontSize: "--tr-font-size-writing",
 	documentFontSize: "--tr-font-size-document",
+	codeFontSize: "--tr-font-size-code",
+	terminalFontSize: "--tr-font-size-terminal",
 } as const;
-const CODE_SIZE_TOKEN = "--tr-font-size-code";
-const TERMINAL_SIZE_TOKEN = "--tr-font-size-terminal";
+const SIZE_KEYS = Object.keys(SIZE_TOKENS) as (keyof typeof SIZE_TOKENS)[];
 const CODE_ROW_TOKEN = "--tr-code-row-height";
 const WEIGHT_OFFSET_TOKEN = "--tr-font-weight-offset";
 const LIGATURES_TOKEN = "--tr-font-ligatures-code";
@@ -69,9 +71,7 @@ function denseCodeRowHeight(root: HTMLElement): number {
 function revisionOf(root: HTMLElement): string {
 	const tokens = [
 		...FONT_ROLES.map((role) => FAMILY_TOKEN[role]),
-		...Object.values(PROSE_SIZE_TOKENS),
-		CODE_SIZE_TOKEN,
-		TERMINAL_SIZE_TOKEN,
+		...Object.values(SIZE_TOKENS),
 		WEIGHT_OFFSET_TOKEN,
 		LIGATURES_TOKEN,
 	].map((token) => root.style.getPropertyValue(token));
@@ -98,17 +98,15 @@ export function applyFontPreference(preference: FontPreference): void {
 		const choice = role === "interface" ? preference.interfaceFont : preference.codeFont;
 		write(root, FAMILY_TOKEN[role], fontStack(choice, role, faces));
 	}
-	for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
+	for (const key of SIZE_KEYS) {
 		const size = preference[key];
-		write(root, PROSE_SIZE_TOKENS[key], size === DEFAULT_FONT_PREFERENCE[key] ? null : `${size}px`);
+		write(root, SIZE_TOKENS[key], size === DEFAULT_FONT_PREFERENCE[key] ? null : `${size}px`);
 	}
-	const sized = preference.codeFontSize !== DEFAULT_FONT_PREFERENCE.codeFontSize;
-	write(root, CODE_SIZE_TOKEN, sized ? `${preference.codeFontSize}px` : null);
-	write(root, CODE_ROW_TOKEN, sized ? `${denseCodeRowHeight(root)}px` : null);
+	const codeSize = preference.codeFontSize ?? preference.contentFontSize;
 	write(
 		root,
-		TERMINAL_SIZE_TOKEN,
-		preference.terminalFontSize === null ? null : `${preference.terminalFontSize}px`,
+		CODE_ROW_TOKEN,
+		codeSize === DEFAULT_FONT_PREFERENCE.contentFontSize ? null : `${denseCodeRowHeight(root)}px`,
 	);
 	write(
 		root,

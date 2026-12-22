@@ -42,7 +42,7 @@ export interface Typography {
 	lineHeights: Record<string, number>;
 	letterSpacings: Record<string, string>;
 	rootStyle: StyleRef;
-	codeSize: { fontSize: string };
+	contentSize: { fontSize: string };
 	codeRow: { fontSize: string; lineHeight: string };
 	textStyles: Record<string, Record<string, Style | StyleRef>>;
 	proseSystems: Record<string, Record<string, Style | StyleRef>>;
@@ -105,8 +105,12 @@ export const CODE_SIZE_DENSE = "codeDense";
 export const TERMINAL_SIZE = "terminal";
 export const WEIGHT_OFFSET = "offset";
 
+const CONTENT_ROLES = ["chat", "writing", "document", CODE_SIZE];
+const ADJUSTABLE_SIZES = ["content", ...CONTENT_ROLES, TERMINAL_SIZE, CODE_SIZE_DENSE];
+
 export function fontSizePx(t: Typography, id: string): number | undefined {
-	if (id === CODE_SIZE || id === TERMINAL_SIZE) return t.fontSizes?.[t.codeSize?.fontSize];
+	if (id !== CODE_SIZE_DENSE && ADJUSTABLE_SIZES.includes(id))
+		return t.fontSizes?.[t.contentSize?.fontSize];
 	if (id === CODE_SIZE_DENSE) return t.fontSizes?.[t.codeRow?.fontSize];
 	return t.fontSizes?.[id];
 }
@@ -308,8 +312,8 @@ export function validate(t: Typography): string[] {
 				fail(`fontWeightOffset.exclude: unknown font weight '${id}'`);
 	for (const [id, v] of Object.entries(t.fontSizes ?? {}))
 		if (!(v > 0)) fail(`fontSizes.${id}: must be > 0`);
-	for (const id of [CODE_SIZE, CODE_SIZE_DENSE, TERMINAL_SIZE])
-		if (id in (t.fontSizes ?? {})) fail(`fontSizes.${id}: reserved for the code size tokens`);
+	for (const id of ADJUSTABLE_SIZES)
+		if (id in (t.fontSizes ?? {})) fail(`fontSizes.${id}: reserved for adjustable sizes`);
 	for (const [id, v] of Object.entries(t.lineHeights ?? {}))
 		if (!(v > 0)) fail(`lineHeights.${id}: must be > 0`);
 
@@ -353,7 +357,7 @@ export function validate(t: Typography): string[] {
 	}
 	for (const [block, keys] of [
 		["fontWeightOffset", ["exclude"]],
-		["codeSize", ["fontSize"]],
+		["contentSize", ["fontSize"]],
 		["codeRow", ["fontSize", "lineHeight"]],
 	] as const)
 		for (const key of Object.keys(t[block] ?? {}))
@@ -361,13 +365,13 @@ export function validate(t: Typography): string[] {
 				fail(`${block}: unexpected property '${key}'`);
 	const codePx = fontSizePx(t, CODE_SIZE);
 	const densePx = fontSizePx(t, CODE_SIZE_DENSE);
-	if (!(t.codeSize?.fontSize in (t.fontSizes ?? {})))
-		fail(`codeSize.fontSize: unknown font size '${t.codeSize?.fontSize}'`);
+	if (!(t.contentSize?.fontSize in (t.fontSizes ?? {})))
+		fail(`contentSize.fontSize: unknown font size '${t.contentSize?.fontSize}'`);
 	if (!(t.codeRow?.fontSize in (t.fontSizes ?? {})))
 		fail(`codeRow.fontSize: unknown font size '${t.codeRow?.fontSize}'`);
 	else if (codePx !== undefined && densePx !== undefined && !(densePx < codePx))
 		fail(
-			`codeRow.fontSize: the dense code row must be smaller than codeSize.fontSize ` +
+			`codeRow.fontSize: the dense code row must be smaller than contentSize.fontSize ` +
 				`(${densePx}px vs ${codePx}px)`,
 		);
 	if (!(t.codeRow?.lineHeight in (t.lineHeights ?? {})))
@@ -423,9 +427,7 @@ export function validate(t: Typography): string[] {
 				"fontSize",
 				{
 					...t.fontSizes,
-					[CODE_SIZE]: fontSizePx(t, CODE_SIZE),
-					[CODE_SIZE_DENSE]: fontSizePx(t, CODE_SIZE_DENSE),
-					[TERMINAL_SIZE]: fontSizePx(t, TERMINAL_SIZE),
+					...Object.fromEntries(ADJUSTABLE_SIZES.map((id) => [id, fontSizePx(t, id)])),
 				},
 				"fontSizes",
 			],
@@ -513,9 +515,9 @@ const HEADER = (version: string) => `/*
 function styleSize(t: Typography, id: string, system?: string): string {
 	const token = (name: string) => `var(${cssVarName(t, "font-size", name)})`;
 	if (system === "chat" && id !== "chat")
-		return `calc(${token(id)} + ${token("chat")} - ${t.fontSizes.chat}px)`;
+		return `calc(${token(id)} + ${token("chat")} - ${fontSizePx(t, "chat")}px)`;
 	if (system === "doc" && id !== "document")
-		return `calc(${token("document")} * ${fontSizePx(t, id)} / ${t.fontSizes.document})`;
+		return `calc(${token("document")} * ${fontSizePx(t, id)} / ${fontSizePx(t, "document")})`;
 	return token(id);
 }
 
@@ -537,10 +539,10 @@ function declarations(t: Typography, style: Style, indent = "\t", system?: strin
 }
 
 export function codeDenseDelta(t: Typography): number {
-	const code = t.fontSizes[t.codeSize.fontSize];
+	const code = t.fontSizes[t.contentSize.fontSize];
 	const dense = t.fontSizes[t.codeRow.fontSize];
 	if (code === undefined || dense === undefined)
-		throw new Error("codeSize / codeRow: unknown font size");
+		throw new Error("contentSize / codeRow: unknown font size");
 	return code - dense;
 }
 
@@ -584,11 +586,11 @@ export function renderCss(t: Typography): string {
 	out.push("\n\t/* Font sizes (px) */");
 	for (const [id, v] of Object.entries(t.fontSizes))
 		out.push(`\t${cssVarName(t, "font-size", id)}: ${v}px;`);
+	const content = cssVarName(t, "font-size", "content");
 	const code = cssVarName(t, "font-size", CODE_SIZE);
-	out.push(
-		"\n\t/* Code size — the dense size (editor, diffs) keeps its distance below it; the terminal follows it */",
-	);
-	out.push(`\t${code}: var(${cssVarName(t, "font-size", t.codeSize.fontSize)});`);
+	out.push(`\t${content}: var(${cssVarName(t, "font-size", t.contentSize.fontSize)});`);
+	for (const role of CONTENT_ROLES)
+		out.push(`\t${cssVarName(t, "font-size", role)}: var(${content});`);
 	out.push(
 		`\t${cssVarName(t, "font-size", CODE_SIZE_DENSE)}: calc(var(${code}) - ${codeDenseDelta(t)}px);`,
 	);

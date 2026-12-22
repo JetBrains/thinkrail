@@ -38,6 +38,19 @@ afterAll(() => {
 	}
 });
 
+test("inherited code updates dense rows and explicit defaults stay pinned", () => {
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, contentFontSize: 24, chatFontSize: 14 });
+	expect(tokens.get("--tr-font-size-content")).toBe("24px");
+	expect(tokens.get("--tr-font-size-chat")).toBe("14px");
+	expect(tokens.has("--tr-font-size-code")).toBe(false);
+	expect(tokens.get("--tr-code-row-height")).toBe("17px");
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, contentFontSize: 24, codeFontSize: 14 });
+	expect(tokens.get("--tr-font-size-code")).toBe("14px");
+	expect(tokens.has("--tr-code-row-height")).toBe(false);
+	applyFontPreference(DEFAULT_FONT_PREFERENCE);
+	expect(tokens.has("--tr-font-size-content")).toBe(false);
+});
+
 test("chat and writing tokens change and reset independently", () => {
 	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, chatFontSize: 21, writingFontSize: 48 });
 	const revision = root.dataset.fonts;

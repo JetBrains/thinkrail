@@ -15,7 +15,7 @@
 		"lineHeights",
 		"letterSpacings",
 		"rootStyle",
-		"codeSize",
+		"contentSize",
 		"codeRow",
 		"textStyles",
 		"proseSystems"
@@ -123,8 +123,8 @@
 			"description": "The `<body>` fallback for text that carries no semantic class. Always a `$ref` naming a semantic style, never values of its own, so the document base can never drift from the system.",
 			"$ref": "#/definitions/ref"
 		},
-		"codeSize": {
-			"description": "The default code size (`--tr-font-size-code`), a `fontSizes` id. A style names it as `\"fontSize\": \"code\"`; the user's code size overrides it at runtime. The terminal size (`--tr-font-size-terminal`, a style's `\"fontSize\": \"terminal\"`) follows it until the user sets the terminal's own size.",
+		"contentSize": {
+			"description": "The shared default size for chat, writing, documents and code, a fontSizes id. Terminal follows code.",
 			"type": "object",
 			"additionalProperties": false,
 			"required": ["fontSize"],
@@ -219,7 +219,7 @@
 					"$ref": "#/definitions/tokenId"
 				},
 				"fontSize": {
-					"description": "A `fontSizes` id, or `code` / `codeDense` / `terminal` — the user-adjustable code sizes (`codeSize`, `codeRow`; `terminal` follows `codeSize`).",
+					"description": "A `fontSizes` id or an adjustable size: `content`, `chat`, `writing`, `document`, `code`, `codeDense` or `terminal`.",
 					"$ref": "#/definitions/tokenId"
 				},
 				"fontWeight": {
