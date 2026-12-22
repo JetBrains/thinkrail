@@ -1170,7 +1170,8 @@ enabled/confirmed choice before entering analytics attribution.
   an external checkout switch during the mutation can neither drop nor misattach the created PR; accepting
   a button/auto plan review stamps activity synchronously too. An accepted
   `session.schedule` stamps activity as well. If that write fails, the schedule stays accepted and the workspace counts
-  as changed in every removal check until a later removal request writes the stamp. **Review refresh:** after a
+  as changed in every removal check until a later removal request writes the stamp. Scheduling is refused once the
+  workspace is dropped, even while its sessions still abort. **Review refresh:** after a
   `workspace.list` reply and on a five-minute timer the host refreshes the `review` snapshot of the rows
   whose PR state can still change the partition — live rows on every pass, **idle-settled rows at most
   every 30 minutes** (a PR opened for a dormant branch from outside ThinkRail must still bring it back,

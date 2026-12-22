@@ -1880,6 +1880,62 @@ test("scheduling a message is workspace activity, so an older removal review no 
 	}
 });
 
+test("scheduling is refused once the workspace is removed, while its session still stops", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "schedule-removed" }));
+	const saved: number[] = [];
+	const streaming = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	handlerFaux?.setResponses([
+		async () => {
+			streaming.resolve();
+			await release.promise;
+			return fauxAssistantMessage("late answer");
+		},
+	]);
+	startScheduledSends({
+		deliver: async () => "sent",
+		notify: () => {},
+		load: () => [],
+		save: (sends) => {
+			saved.push(sends.length);
+		},
+	});
+	try {
+		const workspace = (await handleRequest(
+			"workspace.create",
+			{ projectId: "p1", name: "Scheduled removed" },
+			CTX,
+		)) as Workspace;
+		const { sessionId } = (await handleRequest(
+			"session.create",
+			{ workspaceId: workspace.id, model: { provider: "handler", id: "handler-model" } },
+			CTX,
+		)) as CreateSessionResult;
+
+		const prompt = handleRequest("session.prompt", { sessionId, text: "work" }, CTX);
+		void Promise.resolve(prompt).catch(() => {});
+		await streaming.promise;
+
+		await handleRequest("workspace.remove", { id: workspace.id }, CTX);
+		const schedule = handleRequest(
+			"session.schedule",
+			{ sessionId, text: "late", sendAt: Date.now() + 60_000 },
+			CTX,
+		);
+
+		await expect(schedule).rejects.toThrow("Unknown workspace");
+		expect(saved.filter((count) => count > 0)).toEqual([]);
+	} finally {
+		release.resolve();
+		stopScheduledSends();
+		disposeAllSessions();
+		configurePiRuntime(null);
+		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+		cleanup();
+	}
+});
+
 test("removeSettled removes a clean quiet workspace and keeps one with new work", async () => {
 	const clean = (await handleRequest(
 		"workspace.create",

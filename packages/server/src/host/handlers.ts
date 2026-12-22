@@ -576,6 +576,8 @@ function stampScheduledWork(workspaceId: string): void {
 function scheduledSessionWorkspace(sessionId: string): string {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (workspaceId === undefined) throw new Error(`Unknown session: ${sessionId}`);
+	// A removed workspace is already gone while its sessions still abort.
+	getWorkspace(workspaceId);
 	assertWorkspaceAcceptsInput(workspaceId);
 	return workspaceId;
 }
