@@ -1320,8 +1320,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
-- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
-  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
+- **Composer file search** — `mentionLookup` splits the typed
+  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator.
+  `@` starts a search: picking a folder keeps `@<path>/` for drilling down; picking a file replaces the
+  query with the workspace-relative path and a space. Pi 1.11 file tools take `@` literally, so only
+  the search trigger goes away on selection. Preserve every `@` in the path and leave manually typed
+  text alone, including on send.
+- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions, `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in
   the browser and downscales anything over a **1568px long edge** (`fitWithin`; Claude's standard-tier

@@ -765,6 +765,24 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	await expect(image).toHaveCount(0);
 });
 
+test("@ drills into folders and inserts only the picked path, preserving literal @ signs", async ({
+	page,
+}) => {
+	const workspace = await openChatComposer(page);
+	const dir = join(workspace.worktreePath, "@docs");
+	mkdirSync(dir);
+	writeFileSync(join(dir, "@plan.md"), "plan");
+	const input = page.getByTestId("chat-input");
+	const items = page.getByTestId("mention-item");
+	await input.fill("Ask @me about @@do");
+	await items.filter({ hasText: "@docs" }).click();
+	await expect(input).toHaveValue("Ask @me about @@docs/");
+	await expect(items.filter({ hasText: "@docs/@plan.md" })).toBeVisible();
+	await input.press("Tab");
+	await expect(input).toHaveValue("Ask @me about @docs/@plan.md ");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+});
+
 test("while a slow copy holds the draft, recall and @-mention keys leave it alone and Esc gives back exactly what was held", async ({
 	page,
 }) => {

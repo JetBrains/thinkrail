@@ -1,4 +1,5 @@
 import { posix, win32 } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** A drive letter (`C:`, `C:\`) or a UNC share (`\\server\share`): a path written on Windows. */
 const WINDOWS_PATH = /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\[^\\/])/;
@@ -62,36 +63,53 @@ function windowsAbsolute(path: string, root: string | null): string | null {
 }
 
 function insideOf(relative: string, separator: string): string | null {
-	const normal = relative.replace(/^\.(?:[\\/]|$)/, "");
+	const normal = relative.startsWith(`.${separator}`) ? relative.slice(2) : relative;
 	if (!normal || normal === ".") return null;
 	return normal === ".." || normal.startsWith(`..${separator}`) ? null : normal;
 }
 
-/**
- * `raw` resolved against the session's folder: inside it, its path relative to the folder with `/`
- * separators (a `..` that leaves the folder is outside); a home-relative path (`~`) is always outside.
- */
+export function toolPath(raw: string, paths: WorkspacePaths): string | null {
+	if (raw.startsWith("file://")) {
+		try {
+			return fileURLToPath(raw, { windows: paths.windows });
+		} catch {
+			return null;
+		}
+	}
+	if (paths.windows && !raw.includes("\\")) {
+		const drive = raw.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
+		if (drive?.[1]) return `${drive[1].toUpperCase()}:\\${drive[2]?.replaceAll("/", "\\") ?? ""}`;
+	}
+	return raw;
+}
+
 export function resolvePath(raw: string, paths: WorkspacePaths): ResolvedPath {
 	const { root } = paths;
+	const path = toolPath(raw, paths);
+	if (
+		path === null ||
+		path === "~" ||
+		path.startsWith("~/") ||
+		(paths.windows && path.startsWith("~\\"))
+	)
+		return { relative: null, written: canonical(paths, raw) };
 	if (!paths.windows) {
-		if (raw.startsWith("/")) {
-			const absolute = posix.normalize(raw);
-			const relative =
-				root && absolute.startsWith(`${root}/`) ? absolute.slice(root.length + 1) : "";
-			return { relative: insideOf(relative, "/"), written: raw };
+		if (root !== null && (root === "" || posix.isAbsolute(root))) {
+			const absolute = posix.resolve(root || "/", path);
+			const relative = absolute.startsWith(`${root}/`) ? absolute.slice(root.length + 1) : "";
+			return { relative: insideOf(relative, "/"), written: path };
 		}
 		return {
-			relative: raw.startsWith("~") ? null : insideOf(posix.normalize(raw), "/"),
-			written: raw,
+			relative: posix.isAbsolute(path) ? null : insideOf(posix.normalize(path), "/"),
+			written: path,
 		};
 	}
-	if (raw.startsWith("~")) return { relative: null, written: canonical(paths, raw) };
-	const absolute = windowsAbsolute(raw, root);
+	const absolute = windowsAbsolute(path, root);
 	if (absolute === null) {
-		const relative = insideOf(win32.normalize(raw), "\\");
+		const relative = insideOf(win32.normalize(path), "\\");
 		return relative
-			? { relative: canonical(paths, relative.replaceAll("\\", "/")), written: raw }
-			: { relative: null, written: canonical(paths, win32.normalize(raw)) };
+			? { relative: canonical(paths, relative.replaceAll("\\", "/")), written: path }
+			: { relative: null, written: canonical(paths, win32.normalize(path)) };
 	}
 	const prefix = root === null ? null : `${root}\\`;
 	if (

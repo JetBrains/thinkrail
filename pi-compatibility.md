@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Pi compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
+references: [submodule-server-artifacts, submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
 tags: [pi, compatibility]
 ---
 
@@ -17,95 +17,63 @@ The installed version comes only from the root dependency catalog, not a second 
 
 ## Last re-check
 
-Pi 1.10.0 was checked against the installed dist (1.6.1 → 1.7.0 → 1.8.0 → 1.9.0 → 1.9.1 → 1.10.0; the old
-and new tarballs of pi-coding-agent, pi-ai, pi-mcp and pi-agent-core diffed, every private symbol
-re-grepped). **No removal gate is met.** Three mirrors followed pi, one provider is hidden by a product
-decision, and one upstream regression on Windows is accepted without a workaround. The evidence:
+Pi 1.10.0 → 1.11.0, checked against the installed dist and both releases' tarballs. **No removal gate
+met.** The coding-agent root exports are unchanged. The path mirrors and one hidden model default
+changed; the three patches still apply with the same logic.
 
-- **SSE patch, retained and ported.** pi-ai's `utils/sse.js` and the SSE reader in
-  `api/anthropic-messages.js` are unchanged from 1.6.1 (1.10.0 only added `claudeCodeToolNames` and
-  `anthropicMessagesStreams` elsewhere in `anthropic-messages.js`). The unpatched 1.10.0 dist fails both
-  cut-off cases, so the patch was regenerated with `bun patch` from a clean dist (the same two hunks);
-  patched, all six cases pass.
-- **Mirrors that followed pi.**
-  - `defaultModelPerProvider`: `ant-ling` → `Ling-3.1-flash` and both Cloudflare providers →
-    `glm-5.3` (1.7.0), `opencode` → `kimi-k3.1-pro` (1.8.0), a new `google-ai-ultra` entry (1.9.0) and
-    `radius` → `deepseek-v4.1-flash` (1.9.1).
-  - MCP config: pi-mcp 1.8.0 added `protocol` (`"auto"` or `"2026-07-28"`) to the shared fields. No
-    existing parity case failed, because a fixture covers only the inputs it supplies; the host port had
-    also drifted from pi's check order. The port now validates in pi's order with the new rule, and the
-    fixture has a case per rule plus one for the first error of a multi-error entry. A top-level `$schema`
-    key (1.8.0's published schema) is ignored by both loaders.
-  - Session Insights: pi 1.7.0 stopped counting `!!` output in `estimateTokens`, and `convertToLlm`
-    never sent it. The composition ledger and the request diff now leave it out.
-- **Added.** *Hidden Google AI Ultra provider* (1.9.0; entry below) and the section *Process termination
-  under Git Bash on Windows* (1.8.0; an accepted gap, no adaptation). The guard on a model pi picks by
-  itself ([[submodule-server-agent]]) came out of hiding the provider, but covers every unoffered pick.
-- **Adjusted without a new entry.** Pi 1.9.0 demotes a `direct` MCP tool whose parameter names providers
-  reject to codemode-only and reports it in the attention notice as a line without a state; the host's
-  notice parser collects those lines redacted into `warnings` without altering server state, and
-  `mcpSessions` forwards them as a warning toast to current clients while legacy clients keep the full
-  redacted notice.
-- **Private symbols.** Each one the registry names occurs as often as in 1.6.1 and stays off the package
-  root, except three that gained call sites with unchanged bodies: `maybeWarnAboutAnthropicSubscriptionAuth`
-  (one more login status branch, 1.8.0; the host already re-checks on Anthropic login),
-  `findAutoloadDeltaBase` (update paths, 1.9.0) and `getResourcePathKey` (context-file dedupe in
-  `resource-loader.js` and extension dedupe in `extensions/loader.js`, 1.10.0; `source-info.js` and
-  `utils/paths.js` are unchanged). The root gained only `SHELL_COMMAND_ENV_VAR`, `ShellConfig`,
-  `UsageRecord` (1.8.0), `SystemPromptModel` (1.9.1) and `PendingNamespace` (1.10.0).
-- **Byte-identical to 1.6.1:** `source-info.js`, `utils/paths.js`, `tools/path-utils.js`,
-  `tools/edit.js` and `edit.d.ts`, `prompt-templates.js`, `cache-warmer.js`, `messages.js`,
-  `slash-commands.js`, `bash-executor.js`, `exec.js`, `auth-storage.js`, `model-registry.js`,
-  `virtual-models.js`, the interactive theme, the MCP extension's `log.js` and `ui.js`, pi-ai's
-  `providers/openai.js`, `utils/transcript.js` and `utils/sse.js`, pi-mcp's `model-content.js` and
-  `output-limit.js`, and the whole pi-agent-core dist.
-- **Changed in pi, no host change needed.**
-  - `AgentSession.prompt()` (1.8.0, #12186) re-checks for a running turn after its awaits and queues by
-    `streamingBehavior`; without one it still throws, as the host expects. `dispose()` and `reload()` are
-    unchanged. `getAllTools()` also reports `outputSchema` (1.9.0).
-  - The system prompt gained a `model` section naming the model a request goes to (1.9.1), and 1.10.0
-    added `_currentBaseSystemPromptOptions()` so `before_agent_start` and `getSystemPromptOptions()`
-    carry the active model after a switch. The context breakdown counts `model` under `system` like any
-    unnamed section; the `tools`, `skills` and `project_context` renderings it parses are unchanged.
-  - `SessionManager.open(path)` without `sessionDir` now creates new sessions in the cwd's default
-    directory, and the directory is created at the first write (1.8.0). The host opens files only to read
-    or continue them and never forks from an opened manager; `pi-delegation` passes its directory. The
-    leaf rule and the single `appendFileSync` append are unchanged.
-  - `pi.appendUsage()` (1.8.0) lets an extension record usage the session's messages do not carry. The
-    host keeps `SessionManager.appendUsage`; no totals helper over a file is exported, so both totals
-    mirrors stay. `usage-totals.js` also sums the new `imageOutput` field (image generation, codemode only).
-  - Extension loader and runner wire `appendUsage` (1.8.0) and `registerPendingNamespace` /
-    `getPendingNamespaces` (1.10.0), and dedupe extension paths via `getResourcePathKey` (1.10.0); the
-    provider-registration queues, tool precedence facts and the services apply loop are unchanged (the
-    services call now reports an invalid `models.json` as a warning diagnostic, 1.7.0). `resource-loader.js`
-    dedupes context files via `getResourcePathKey` (1.10.0) and keeps `additionalSkillPaths` by reference.
-    `codemode`'s `reachesTools` now returns no tools (1.10.0; codemode is not packaged).
-  - `SettingsManager` lost `getEnableInstallTelemetry` / `setEnableInstallTelemetry` with pi's install
-    telemetry (1.7.0); the host used neither. `getClientIdentity()` therefore always sends pi's provider
-    attribution headers (OpenRouter, NVIDIA NIM, OpenCode). `codemode.inlineBudget` defaults to 0 (1.9.0).
-  - `package-manager.js` only skips `autoload: false` filter entries in update checks (1.9.0).
-  - pi-mcp: the stateless `2026-07-28` revision and tool-change subscriptions (1.8.0); `cross-spawn` 7.1.2,
-    which on Windows no longer splits a `command` that embeds arguments (1.8.0); `StdioTransport.close()`
-    gives up at its deadline and, on Windows, kills server process trees at host exit (1.9.1). The host's
-    shutdown, reload and engine tests pass unchanged.
-  - pi-ai adds no credential environment variable; widens retries (Bedrock throttling, "upstream SSE
-    stream failed", Google `MALFORMED_RESPONSE`) and reads OpenCode Go's body limit as overflow. The two
-    models declaring `allowedFallbackModels` and the beta gating are unchanged. Nine GitHub Copilot models
-    now declare `promptCache` (1.7.0), so cache warming applies to them when a user turned it on.
-- **Catalogue.** 1,696 → 1,693 chat provider/model pairs (42 → 43 chat providers; 43 → 44 total, 166
-  added, 169 removed), of which ThinkRail offers 1,689 because the four `google-ai-ultra` models are
-  hidden. Notable removals: `claude-sonnet-4-5` and its dated id on Anthropic and OpenCode; Radius's
-  `balanced`, `cheap` and `precise` virtual models; Gemini 2.5 on Vertex; Claude Sonnet 4 on Bedrock;
-  Kimi K2.6 / K2.7 Code on both Cloudflare providers and Kimi K2.7 Code on OpenCode and OpenCode Go;
-  five GitHub Copilot models (`claude-fable-5`, `gemini-3.8-flash`, `gemini-4-argon`, `grok-4.6`,
-  `kimi-k3`); and older OpenRouter/Vercel `gpt-5-pro`, `o3`, `o3-pro` and batch/fast aliases. Notable
-  additions: `gpt-6.3-astra` (1.10.0, thinking level `off` unavailable) on OpenAI, OpenAI Codex, Azure,
-  OpenCode, OpenRouter and Vercel AI Gateway; GLM-5.4 on several providers; MiniMax-M4; Amazon Ergo 1.0
-  on Bedrock; the Ling 3.x family; and four `gpt-6*-healthcare` models on OpenAI and Azure. Release notes
-  must list the default moves above and advise users to check their default and restored-chat model;
-  unavailable models follow the selection rules in [[submodule-server-agent]].
-- **Not verified locally:** anything on Windows (the accepted gap, `cross-spawn` quoting); the Windows
-  smoke jobs in CI cover the package suites there.
+- **Streams and queues.** Unpatched pi-ai still fails both cut-off cases (4/6 pass); regenerated
+  against the clean dist, the SSE patch passes 6/6. Agent core adds `missingToolError`, AgentSession
+  adds `directCallError` and factors out the tool loadout. Neither changes settlement deferral, input
+  admission, text-only lanes, nor the private synchronous drain. Keep both queue patches, image
+  projection and detached-result holds. Held `turn_start` and `message_start` cases pass.
+- **Paths, changed.** `resolveToCwd` now preserves leading `@` and Unicode spaces. `read` and `edit`
+  try alternate spellings only on absence; `write` never does. The composer inserts the actual file
+  path; artifact attribution, the write guard, skill carryover and Session Insights follow the new
+  spelling rules. Resource and extension loaders also preserve Unicode spaces. `getResourcePathKey`
+  and package identity did not change.
+- **Providers.** `defaultModelPerProvider` moves only `google-ai-ultra` to `gemini-helium`.
+  `ModelRuntime.create` still installs pi's restricted client without an opt-out; keep hiding the
+  provider. `findInitialModel` now handles restoration and can refresh recommendations (five-second
+  deadline). Keep static host preferences including Radius `deepseek-v4.1-flash`; pi can use its
+  account recommendation for its own fallback. Neither resolver is public. `getBranchSelection` and
+  `isVirtualModel` remain private and unchanged. Scoped catalog refresh now preserves other providers'
+  eligibility; OpenAI OAuth still excludes only classifiers, not unavailable chat models, and proxy
+  catalogs still need intersection. `ModelRuntime.dispose()` retires one runtime, not a shared
+  generation still serving chats; credential writes still settle per runtime.
+- **Anthropic and images.** The interactive `sk-ant-oat` check remains private. Strict-schema
+  rejection can now disable preferred strict tools and `schema_enforcement_failed` is retryable.
+  `claude-fable-5` and `claude-fable-5-2` still declare `allowedFallbackModels`; chat overrides apply
+  last, an empty list still omits the field and beta, and there's no per-session opt-out. Classifier
+  image-limit enforcement is not a chat count guard. Keep the count and resize overrides.
+- **MCP.** Core validation, the MCP extension, pi-mcp config, transport and result limits are unchanged.
+  OAuth adds an optional fetch and lazily loads HTTP; no provenance-aware loader/writer, typed
+  controller, independent shutdown, packaged codemode or durable bounded structured result. Dispose
+  still skips shutdown; reload and the runner still order handlers sequentially. Keep the host's
+  admission, cleanup, exposure, status, sign-in and presentation adapters and policy.
+- **Packages and extensions.** Captured Git commands use noninteractive SSH; the nine package gates
+  remain closed, including install-on-resolve, private toggles, identity, offline and source matching,
+  non-atomic persist, silent save skips and process-wide cache. Scope getters, managed install layout,
+  peer omission and git classification remain. Factory arrays are copied, skill paths retained by
+  reference. Jiti aliases, virtual modules, uncached explicit discovery, first registration wins,
+  replaceable builtin slots, activation on registration, override order and resolved paths are unchanged.
+  Registration queues still lose ownership at bind and the services apply loop has no cancellation.
+  Keep reconcile, precedence, exclusions, descriptor shim, provider passes and artifact seams.
+- **Prompts and history.** No new headless theme, trust discovery, prompt breakdown or skill budget.
+  Context file order, skill roots, templates and section markup are unchanged. Cache warming is still
+  `idle` via the settings snapshot and revalidated through the SDK getter. SessionManager caches only
+  the name: full-file open, JSONL append, leaf, context edits, projection, usage sources and timing
+  fields are unchanged. Keep discovery, disk projection, torn-write repair, totals and Insights mirrors;
+  no incremental parser, fixture writer, skill activation or shell exit record. `/insights` mode and
+  argument completion contracts are unchanged.
+- **Accepted gaps.** A local `findCutPoint` probe kept an 8,192-character tool result with its call
+  for a 100-token target; `generateSummary` passed all 8,192 user characters to a stub stream for a
+  256-token window. Compaction still clips tool output at 2,000 characters without restoring skills.
+  Windows shell discovery is cached but Git Bash still uses env/eval and both kill paths still use
+  `taskkill /T`; retain the descendant gap. Windows execution requires CI.
+- **Catalogue.** 1,693 → 1,752 chat pairs across 43 chat providers (+116/−57), 1,689 → 1,747 after
+  hiding Google AI Ultra. Highlights: Claude Opus/Sonnet 5.6, Gemini Helium and wider GPT-6.3 Astra
+  availability; OpenAI and Azure lose GPT-5 base/mini/nano/pro and o3/o3-pro. Anthropic and OpenAI
+  defaults stay `claude-opus-5-5` and `gpt-6.2-sol`. Check default and restored-chat selections.
 
 ## Upgrade contract
 
@@ -195,17 +163,17 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
 
 ## Other pi-sensitive host seams
 
-- **Live settlement window** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi 1.10.0
+- **Live settlement window** — [[submodule-server-agent]], `agentSessionManager.ts`. Pi 1.11.0
   `AgentSession._emitAgentSettled` clears `isStreaming` before awaiting extension hooks and notifying
   subscribers. Keep normalized execution running from `agent_start` until that notification to avoid
   receipting a provisional interruption. During that gap `prompt` defers via `_deferredSettledActions`
   beyond `abort`/`clearQueue` and cannot dismiss a dialog holding the hook open. `steer` and `followUp`
   admit immediately but have no remaining drain. Stage cancellable sends until the subscriber event,
-  using immediate Pi admission for dialogs only. `patches/@earendil-works%2Fpi-coding-agent@1.10.0.patch`
+  using immediate Pi admission for dialogs only. `patches/@earendil-works%2Fpi-coding-agent@1.11.0.patch`
   exposes `prepareQueuedInput` and `prompt`'s `preparedInput` option so the host can dismiss the dialog
   on acceptance without rerunning input handlers, expanding templates twice, or executing transformed
   slash text as a command. `claimInput` lets Stop withdraw a staged send before Pi commits to its run,
-  queue or recognized extension command. Pi 1.10.0 handles commands before ordinary prompt preflight:
+  queue or recognized extension command. Pi 1.11.0 handles commands before ordinary prompt preflight:
   claim at handler dispatch, not at `preflightResult`, which follows the handler's side effects.
   `bindCore` starts `sendCustomMessage` and `sendUserMessage` without returning their promises to
   commands or input hooks. `bindExtensionSend` captures a submission at dispatch and again when Pi
@@ -223,7 +191,7 @@ full-output paths; run `mcp/results.test.ts`, `mcpEngine.test.ts`, web MCP card 
   `onQueueCustom` covers only streaming custom sends entering Pi's queues, not context-only or next-turn
   messages. Unlike forwarded user input these bypass `onQueueInput` and disappear on `clearQueue`.
   The callback carries the admitted object and lane; its per-send override separates host sends and
-  requeues from new extension submissions. The companion `@earendil-works/pi-agent-core@1.10.0`
+  requeues from new extension submissions. The companion `@earendil-works/pi-agent-core@1.11.0`
   patch reports each nonempty `PendingMessageQueue.drain()` batch synchronously. Only core knows
   the exact objects taken before `prepareNextTurn` or `turn_start` can yield. AgentSession retires
   the visible lane and notifies `onCustomMessageStart` for custom items at drain, retaining the
@@ -321,7 +289,7 @@ restart and toggle-reload regressions on upgrades.
   carries no target version; pi skips pinned npm versions in update checks; pi classifies `git@host:…`
   and `github:…` sources as local paths.
 - **Anthropic SSE framing patch** — [[submodule-server-agent]] (Provider stream framing),
-  `patches/@earendil-works%2Fpi-ai@1.10.0.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
+  `patches/@earendil-works%2Fpi-ai@1.11.0.patch` on `dist/api/anthropic-messages.js`. Unpatched, a stream
   cut off mid-event fails with the non-retryable "Could not parse Anthropic SSE event"; patched, it ends
   with a retryable truncation error such as "stream ended before message_stop". (The split-CRLF half of
   the patch went in pi-ai 1.6.1, whose shared `SseDecoder` fixes it.)
@@ -402,7 +370,7 @@ restart and toggle-reload regressions on upgrades.
 - **Queued-message images** — [[submodule-server-agent]], queue projection. Pi's queue API is text-only:
   `getSteeringMessages()` / `getFollowUpMessages()` / `clearQueue()` return strings and drop image blocks,
   so the live settlement patch reports the actual lane, text and images via `onQueueInput` immediately
-  before the queue update, never before asynchronous admission. Pi 1.10.0 removes by text on any user
+  before the queue update, never before asynchronous admission. Pi 1.11.0 removes by text on any user
   `message_start`, so even the starting prompt can consume a same-text queued image. The patch associates
   each queued message object with its FIFO lane (the same identity Pi uses to normalize queued images).
   A clear replaces the lane arrays, so a stale delivery cannot shift a new queue. Drop this hunk when Pi
@@ -517,7 +485,8 @@ restart and toggle-reload regressions on upgrades.
   restored selection mirrors pi's virtual-aware branch selection"); rerun it on every pi bump.
 - **Default-model preference** — [[submodule-server-agent]], `modelDefaults.ts`. Pi's
   `defaultModelPerProvider` is not exported, so the host mirrors it for new-chat, reviewer, and
-  one-shot defaults. Remove the mirror when a public export or initial-model resolver exists; until
+  one-shot defaults. Remove the mirror when a public export or resolver offers the static order
+  without requiring account recommendations or network discovery; until
   then the parity test in `modelDefaults.test.ts` fails on any upstream change to the map or order.
 - **Headless theme** — [[submodule-server-agent]], `plainTextTheme`. Pi's terminal theme is not
   initialized by SDK session creation. Remove the subclass when pi supplies a usable non-TUI theme
@@ -547,7 +516,7 @@ restart and toggle-reload regressions on upgrades.
   `loadProjectContextFiles`, the skill roots with `DefaultPackageManager.resolve()`, and the predicate
   with dist `substituteArgs`.
 - **Disk session state cache** — [[submodule-server-agent]], `diskSessionCache.ts` and
-  `sessionState.ts`. Pi 1.10.0's public `SessionManager.open` still reads and parses the whole transcript;
+  `sessionState.ts`. Pi 1.11.0's public `SessionManager.open` still reads and parses the whole transcript;
   repeated state reads retain only a bounded, file-stamped projection of the branch facts ThinkRail's
   state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
   this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening
@@ -587,7 +556,7 @@ restart and toggle-reload regressions on upgrades.
 - **Trace timings and the active branch** — [[module-pi-session-insights]], `src/trace.ts`. The trace
   explorer draws a model call from `AssistantMessage.timestamp` (typed in pi-ai as "when the request
   started") to `+ durationMs`, and a tool call ending at `ToolResultMessage.timestamp` and starting
-  `durationMs` before it; both `durationMs` fields are typed in pi-ai 1.10.0 but absent from
+  `durationMs` before it; both `durationMs` fields are typed in pi-ai 1.11.0 but absent from
   `docs/session-format.md`, and older entries lack them (then the span is approximated from entry
   timestamps and labelled so). It also mirrors pi's load rule that the file's last entry is the current
   leaf, following `parentId` to pick the shown branch, because `buildSessionContext` drops the entries a
@@ -622,10 +591,19 @@ restart and toggle-reload regressions on upgrades.
   numbered display `details.diff` (`+12 text` / `-12 text`), and a `write`'s `content` argument; these are
   analytics only and badged "from tool calls". **Removal gate:** none (pi's record); on every pi bump rerun
   `files.test.ts` and recheck `EditToolDetails` in `dist/core/tools/edit.d.ts`.
+- **Local tool paths** — [[submodule-server-agent]], `packages/server/src/piPaths.ts`, and
+  [[submodule-server-artifacts]]. The host needs the target before a write and when matching an edit
+  or a skill read. Pi keeps `resolveToCwd`, `readCandidates` and `resolveReadPath` private. Preserve
+  literal `@` and spaces; only existing-file tools try other spellings after absence. **Removal gate:**
+  public resolution covering both write and existing-file lookup, usable without loading the engine
+  into the artifact index, or pi reporting the resolved targets at the required points. Re-diff
+  `utils/paths.js` and `core/tools/path-utils.js`; run `agent/piPaths.test.ts`, `artifactsGuard.test.ts`,
+  `skillCarryover.test.ts` and `artifacts/artifacts.test.ts`.
 - **Tool paths in the session's own flavor** — [[module-pi-session-insights]], `src/paths.ts`. A `read`,
   `edit` or `write` path argument is stored as the model wrote it, and pi's tools resolve it against the
-  session's cwd with the platform's `path` (`resolveToCwd` in `dist/core/tools/path-utils.js`: `@`
-  dropped, `~` the home); the header records that cwd as pi's `process.cwd()`, so a Windows session's is a
+  session's cwd with the platform's `path`. Use the first spelling pi attempts (literal `@` and spaces,
+  `~` the unrecorded home); today's filesystem cannot prove which alternate spelling succeeded. The
+  header records that cwd as pi's `process.cwd()`, so a Windows session's is a
   drive-letter or UNC path. Session insights reads that prefix as the flavor (`path.win32`,
   case-insensitive, else `path.posix`) rather than the host's, so a session copied to another OS keys its
   files and `SKILL.md` reads as it did where it ran. **Removal gate:** none (pi's record); on every pi bump

@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	artifactsStoreRoot,
@@ -392,7 +393,7 @@ test("with copies instead of links, a restore keeps the artifact's chat", async 
 	expect(readFileSync(join(root, CONTEXT, "a.md"), "utf8")).toBe("a");
 });
 
-test("a write tool's @-prefixed path names its writer like pi resolves it", async () => {
+test("a literal @ path does not claim another chat's artifact", async () => {
 	await observeArtifactSessionEvent("w1", "s1", { type: "agent_start" });
 	await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });
 	await observeArtifactSessionEvent("w1", "s2", {
@@ -407,8 +408,36 @@ test("a write tool's @-prefixed path names its writer like pi resolves it", asyn
 		toolCallId: "call-1",
 		toolName: "write",
 	});
-	expect((await listArtifacts("w1")).artifacts[0]?.sessionId).toBe("s2");
+	expect((await listArtifacts("w1")).artifacts[0]?.sessionId).toBeUndefined();
 });
+
+test.each(["write", "edit"])(
+	"%s writer attribution uses pi's file URL and spelling rules",
+	async (toolName) => {
+		const plain = `${CONTEXT}/report 1.md`;
+		const literal = `${CONTEXT}/report\u00a01.md`;
+		await observeArtifactSessionEvent("w1", "s1", { type: "agent_start" });
+		write(plain, "old");
+		await reconcileArtifacts("w1");
+		await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });
+		await observeArtifactSessionEvent("w1", "s2", {
+			type: "tool_execution_start",
+			toolCallId: "call-1",
+			toolName,
+			args: { path: pathToFileURL(join(root, literal)).href },
+		});
+		write(plain, "new contents");
+		write(literal, "another file");
+		await observeArtifactSessionEvent("w1", "s2", {
+			type: "tool_execution_end",
+			toolCallId: "call-1",
+			toolName,
+		});
+		const rows = await byPath();
+		expect(rows.get(plain)?.sessionId).toBe(toolName === "edit" ? "s2" : "s1");
+		expect(rows.get(literal)?.sessionId).toBe(toolName === "write" ? "s2" : undefined);
+	},
+);
 
 test("a writer hint ends with its tool call, so a failed edit never names a later writer", async () => {
 	await observeArtifactSessionEvent("w1", "a", { type: "agent_start" });

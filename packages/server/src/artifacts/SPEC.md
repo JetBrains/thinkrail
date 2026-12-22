@@ -29,7 +29,7 @@ client the same answer.
   `noteArtifactPathsChanged`, `setArtifactsPublisher`, `removeWorkspaceArtifacts`, `checkArtifactFiles`, `ArtifactFileCheck`.
 - **Allowed deps:** `persistence` (`dataDir`, workspace records), `git` (`gitAsync` for the ignored-root
   listing), `trash` (a discarded kept copy goes to the OS trash), `log`; `contracts`, `shared/paths`,
-  `shared/artifactsDir`, `shared/codedError`; Node `fs`/`path`/`crypto`.
+  `shared/artifactsDir`, `shared/codedError`; the Node-only `src/piPaths.ts` path mirror; Node `fs`/`path`/`crypto`.
 - **Forbidden:** `host`, `agent`, `watch`, pi. `host` feeds it session events and change nudges and
   publishes its nudges; it never watches files itself.
 
@@ -106,8 +106,11 @@ meanwhile.
 ## Attribution
 
 A record's chat is the session that last created or changed it. `write`, `edit` and `spec_create`
-name their target in `tool_execution_start` args (resolved as pi resolves it, a leading `@` dropped), so
-their writer is exact even with concurrent chats. Such a hint lives only for its own tool call: the
+name their target in `tool_execution_start` args, so their writer is exact even with concurrent chats.
+`write` uses the literal pi path (including leading `@` and Unicode spaces, expanding `~` and decoding
+`file://`); `edit` selects the first existing spelling like `read` ([[submodule-server-agent]]).
+`spec_create` uses its root-relative path. These are not reply links or extension presentation signals,
+whose `@` shorthand remains separate. Such a hint lives only for its own tool call: the
 reconcile at that call's `tool_execution_end` reads it and then drops it, so a call that failed without
 writing never names the writer of a file another chat creates later.
 Any other change (a shell command, a tool writing on its own) is attributed only while exactly one

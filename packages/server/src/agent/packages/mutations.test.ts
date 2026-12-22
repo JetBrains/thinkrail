@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
 import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { invalidatePiPackageCatalog, listPiPackageCatalog } from "./catalog";
@@ -415,6 +416,25 @@ describe("pi package mutations", () => {
 				enabled: false,
 			}),
 		).rejects.toMatchObject({ code: "PACKAGE_UNKNOWN" });
+	});
+
+	it("replaces a file URL override without folding Unicode spaces or @ in resource names", async () => {
+		const guard = join(agentDir, "extensions", "@my\u3000guard.ts");
+		writeFileSync(guard, extensionSource("guard_tool"));
+		const other = "-extensions/@my guard.ts";
+		writeFileSync(
+			settingsPath,
+			JSON.stringify({ extensions: [other, `-${pathToFileURL(guard).href}`] }),
+		);
+		expect(await resolvedEnabled(ctx, "extensions", guard)).toBe(false);
+		await setPiResourceEnabled(ctx, {
+			path: guard,
+			type: "extensions",
+			scope: "user",
+			enabled: true,
+		});
+		expect(readSettings(settingsPath).extensions).toEqual([other, "+extensions/@my\u3000guard.ts"]);
+		expect(await resolvedEnabled(ctx, "extensions", guard)).toBe(true);
 	});
 
 	it("replaces an absolute-path override of the same file when toggling a loose extension", async () => {

@@ -31,6 +31,7 @@ import {
 } from "@thinkrail/shared/paths";
 import { logger } from "../log";
 import { dataDir, isChatWorkspace, loadWorkspaces } from "../persistence";
+import { resolvePiPath, resolvePiReadPath } from "../piPaths";
 import { trashFile } from "../trash";
 import {
 	countOutputFiles,
@@ -875,8 +876,7 @@ function toolPath(args: unknown): string | null {
 	return typeof path === "string" && path ? path : null;
 }
 
-function artifactPathOf(workspace: Workspace, raw: string | null): string | null {
-	const path = raw?.startsWith("@") ? raw.slice(1) : raw;
+function artifactPathOf(workspace: Workspace, path: string): string | null {
 	if (!path) return null;
 	const root = resolve(workspace.worktreePath);
 	const abs = resolve(root, path);
@@ -889,9 +889,18 @@ function rememberWriter(
 	workspace: Workspace,
 	sessionId: string,
 	toolCallId: string,
+	toolName: string,
 	args: unknown,
 ): void {
-	const rel = artifactPathOf(workspace, toolPath(args));
+	let path = toolPath(args);
+	if (!path) return;
+	try {
+		if (toolName === "write") path = resolvePiPath(path, workspace.worktreePath);
+		if (toolName === "edit") path = resolvePiReadPath(path, workspace.worktreePath);
+	} catch {
+		return;
+	}
+	const rel = artifactPathOf(workspace, path);
 	if (!rel) return;
 	let map = writers.get(workspace.id);
 	if (!map) {
@@ -948,14 +957,19 @@ function markRecords(
 	return changed;
 }
 
+// Presentation signals and reply links accept @ shorthand; file tool arguments do not.
+function presentedArtifactPath(workspace: Workspace, path: string): string | null {
+	return artifactPathOf(workspace, path.startsWith("@") ? path.slice(1) : path);
+}
+
 function toolArtifactPaths(workspace: Workspace, raw: readonly string[] | undefined): string[] {
-	return (raw ?? []).flatMap((path) => artifactPathOf(workspace, path) ?? []);
+	return (raw ?? []).flatMap((path) => presentedArtifactPath(workspace, path) ?? []);
 }
 
 function replyArtifactPaths(workspace: Workspace, text: string): string[] {
 	const paths = new Set<string>();
 	for (const candidate of replyPathCandidates(text)) {
-		const direct = artifactPathOf(workspace, candidate);
+		const direct = presentedArtifactPath(workspace, candidate);
 		if (direct) paths.add(direct);
 		if (!isAbsolute(candidate) && !candidate.startsWith(CONTEXT_PREFIX))
 			paths.add(`${CONTEXT_PREFIX}${candidate}`);
@@ -1053,7 +1067,7 @@ export async function observeArtifactSessionEvent(
 		}
 		case "tool_execution_start":
 			if (WRITER_TOOLS.has(event.toolName))
-				rememberWriter(workspace, sessionId, event.toolCallId, event.args);
+				rememberWriter(workspace, sessionId, event.toolCallId, event.toolName, event.args);
 			return;
 		case "tool_execution_end": {
 			let changed = reconcile(workspace);
