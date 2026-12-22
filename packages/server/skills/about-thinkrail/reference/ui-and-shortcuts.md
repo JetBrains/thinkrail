@@ -94,8 +94,14 @@ rail in macOS browsers where `⌘?` opens the browser Help menu) and rebound in 
   trackpad pinch and the palette's Zoom commands; a brief toast shows the new value, and the app reopens
   at the last zoom.
 - **Fonts** (**Settings › Text & fonts**): choose bundled Geist & JetBrains Mono, system fonts, or
-  font files in `~/.thinkrail/fonts`; adjust code size, terminal font size (empty follows the code
-  size), ligatures, text weight, and chat/code line widths.
+  font files in `~/.thinkrail/fonts`; adjust ligatures, text weight, and chat/code line widths.
+- **Content text size** (**Settings › Text & fonts**) changes reading and writing without enlarging
+  controls. It defaults to 14 px. Set **Chat size** for messages and replies, **Writing size** for
+  drafts and other long-form fields, **Document size** for Markdown previews and notebook prose, or
+  **Code size** for code blocks, notebook code and text output, CSV/TSV tables and JSON trees.
+  Editors and source diffs use Code size minus 2 px. **Terminal size** follows Code size by default.
+  All six settings accept whole numbers from 10 to 48 px. An empty override shows the size it follows.
+  Entering that same number pins it; clear or reset the override to follow its parent again.
 - **Languages** (**Settings › Language**): follows the system language or picks any built-in language
   the picker lists — take the shipped set from Settings itself, never from a list copied here, since
   each release can add one. Add or override translations by placing a flat `<tag>.json` file in

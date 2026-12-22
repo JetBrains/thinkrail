@@ -37,8 +37,9 @@ Open Settings with `⌘,` / `Ctrl+,` (desktop), the gear button, or the command 
 ### Interface
 - **Settings › Appearance** — themes, light/dark/system mode, and (desktop app only) interface zoom,
   remembered between launches on this computer.
-- **Settings › Text & fonts** — interface and code fonts, fallbacks, size, ligatures, weight,
-  chat/code line widths.
+- **Settings › Text & fonts** — interface and code fonts, fallbacks, ligatures, weight and chat/code
+  line widths. Content text size sets the default for Chat, Writing, Document and Code; Terminal follows
+  Code. Each can be overridden separately. See [size and reset behavior](ui-and-shortcuts.md).
 - **Settings › Chat** — message order, composer box growth limit, and question panel height.
 - **Settings › Layout** — saved workbench layout presets and reset.
 - **Settings › Keyboard** — view, search, rebind, reset, export, and import all shortcuts.
