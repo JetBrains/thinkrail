@@ -82,7 +82,7 @@ A newly published (or dropped) target touches more than the pin. Follow #894:
 `.github/actions/build-binary/action.yml` (collector aliases, update manifest, archive names),
 `apps/desktop/src/updates/enablement.ts` (updater allow-list), `packages/artifact-tests`
 (`releaseArtifacts.test.ts`, `installerScripts.test.ts`), `install.sh`, the `.github/SPEC.md` asset
-table and runners, the `.github/workflows/_release.yml` matrix, `.github/scripts/desktop_updates.py`
+table and runners, the `.github/workflows/_release.yml` matrix, `.github/scripts/release.ts`
 and the README platform table. Verify signing on the affected native runners before cutover.
 
 ## Verification ladder

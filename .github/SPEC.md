@@ -265,7 +265,10 @@ matched PostHog's GitHub release — before the binary sees the key or rewrites 
 web `.map`, and turbo hashes the release variable so a cache hit restores the injected, map-free output.
 The CLI binary embeds its own map instead ([[module-cli]]).
 
-Only the publisher needs `contents: write`. It requires all five builds, checks source ancestry and
+Release policy runs on the repository's pinned Bun without installing dependencies in preparation
+or publication. The build action produces the files; the release helper checks the same inventory at
+staging and publication, drives `gh` and reads back public downloads independently of authentication.
+Native verification is independent of the packager. Only the publisher needs `contents: write`. It requires all five builds, checks source ancestry and
 feed ordering, computes `SHA256SUMS` over the exact final asset set and creates or verifies the tag
 before publishing. Both channels stay in draft until GitHub reports all assets uploaded with the
 expected sizes and SHA-256 digests. Rerun just the failed publisher to reuse the same signed bytes

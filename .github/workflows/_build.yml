@@ -91,15 +91,12 @@ jobs:
         run: |
           set -euo pipefail
           case "$RUNNER_OS" in
-            macOS) bash .github/scripts/macos-verify.sh "$CLI" "$INSTALLER" "$ARCHIVE" "$MANIFEST" "$CHANNEL" "$VERSION" ;;
+            macOS) bash .github/scripts/macos-verify.sh "$CLI" "$INSTALLER" "$ARCHIVE" "$MANIFEST" "$CHANNEL" ;;
             Windows) pwsh -NoProfile -File .github/scripts/windows-verify.ps1 -Cli "$CLI" -Installer "$INSTALLER" -Archive "$ARCHIVE" ;;
             Linux) ;;
             *) exit 1 ;;
           esac
-          interpreter=python3
-          if [[ $RUNNER_OS == Windows ]]; then interpreter=python; fi
-          "$interpreter" .github/scripts/desktop_updates.py stage "$CLI" "$INSTALLER" "$MANIFEST" "$ARCHIVE" release-assets \
-            --channel "$CHANNEL" --version "$VERSION"
+          bun .github/scripts/release.ts stage "$CHANNEL" "$VERSION" release-assets "$CLI" "$INSTALLER" "$MANIFEST" "$ARCHIVE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: inputs.publish
         with:
