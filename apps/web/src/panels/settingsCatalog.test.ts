@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROSE_FONT_SIZE_PROTOCOL_VERSION,
@@ -122,6 +123,13 @@ describe("availableSettings", () => {
 			expect(ids(LATEST)).toContain(id);
 			expect(older).not.toContain(id);
 		}
+	});
+
+	test("document size requires its own host capability", () => {
+		const older = ids({ ...LATEST, protocolVersion: DOCUMENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toContain("writing-font-size");
+		expect(older).not.toContain("document-font-size");
+		expect(ids(LATEST)).toContain("document-font-size");
 	});
 
 	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {

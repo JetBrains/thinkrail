@@ -4,7 +4,6 @@ import {
 	type FontChoice,
 	type FontRole,
 	PROSE_FONT_SIZE,
-	PROSE_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -399,11 +398,19 @@ function WeightRow({
 	);
 }
 
-function ProseSizeRow({ field }: { field: "chatFontSize" | "writingFontSize" }) {
+function ProseSizeRow({
+	field,
+}: {
+	field: "chatFontSize" | "writingFontSize" | "documentFontSize";
+}) {
 	const t = useT();
 	const entry = SETTING[field];
+	const supported = useAppStore(
+		(state) => (state.protocolVersion ?? 0) >= entry.requiresProtocolVersion,
+	);
 	const value = useAppStore((state) => state[field]);
 	const reset = useConfigReset(field, "settings.appearance.fonts.changeFailed");
+	if (!supported) return null;
 	return (
 		<SettingsRow
 			{...settingProps(t, entry)}
@@ -429,9 +436,6 @@ export function InterfaceFontsGroup() {
 	const t = useT();
 	const catalog = useFontCatalog();
 	const font = useFontChoice("interface");
-	const proseSizes = useAppStore(
-		(state) => (state.protocolVersion ?? 0) >= PROSE_FONT_SIZE_PROTOCOL_VERSION,
-	);
 	const codeFont = useAppStore((state) => state.codeFont);
 	const fontWeightOffset = useAppStore((state) => state.fontWeightOffset);
 	const renderedNamed = [
@@ -465,8 +469,9 @@ export function InterfaceFontsGroup() {
 			testId="font-interface-group"
 		>
 			<FontRow catalog={catalog} font={font} />
-			{proseSizes && <ProseSizeRow field="chatFontSize" />}
-			{proseSizes && <ProseSizeRow field="writingFontSize" />}
+			<ProseSizeRow field="chatFontSize" />
+			<ProseSizeRow field="writingFontSize" />
+			<ProseSizeRow field="documentFontSize" />
 			<WeightRow
 				value={fontWeightOffset}
 				hints={weightHints}

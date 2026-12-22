@@ -1395,6 +1395,7 @@ interface AppState {
 	codeFont: FontChoice;
 	chatFontSize: number;
 	writingFontSize: number;
+	documentFontSize: number;
 	codeFontSize: number;
 	terminalFontSize: number | null;
 	codeLigatures: boolean;
@@ -2952,6 +2953,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	codeFont: DEFAULT_CONFIG.codeFont,
 	chatFontSize: DEFAULT_CONFIG.chatFontSize,
 	writingFontSize: DEFAULT_CONFIG.writingFontSize,
+	documentFontSize: DEFAULT_CONFIG.documentFontSize,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
 	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,

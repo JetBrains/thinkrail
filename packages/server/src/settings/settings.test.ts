@@ -1371,6 +1371,7 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 		],
 		[{ interfaceFont: { family: null } }, "interfaceFont must be a font family"],
 		[{ chatFontSize: 9 }, "chatFontSize must be a whole number from 10 to 48"],
+		[{ documentFontSize: 49 }, "documentFontSize must be a whole number from 10 to 48"],
 		[{ writingFontSize: 49 }, "writingFontSize must be a whole number from 10 to 48"],
 		[{ writingFontSize: 14.5 }, "writingFontSize must be a whole number from 10 to 48"],
 		[{ codeFontSize: 9 }, "codeFontSize must be a whole number from 10 to 24"],

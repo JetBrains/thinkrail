@@ -94,6 +94,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	codeFont: true,
 	chatFontSize: true,
 	writingFontSize: true,
+	documentFontSize: true,
 	codeFontSize: true,
 	terminalFontSize: true,
 	codeLigatures: true,
@@ -291,7 +292,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 			throw new Error(`${name} must be a font family or null plus up to 8 distinct fallbacks`);
 		}
 	}
-	for (const key of ["chatFontSize", "writingFontSize"] as const) {
+	for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
 		if (runtimeUpdate[key] !== undefined && !isProseFontSize(runtimeUpdate[key])) {
 			throw new Error(
 				`${key} must be a whole number from ${PROSE_FONT_SIZE.min} to ${PROSE_FONT_SIZE.max}`,

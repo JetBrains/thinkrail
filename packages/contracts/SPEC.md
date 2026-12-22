@@ -724,10 +724,11 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, chatFontSize, writingFontSize, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  onboardingDismissed, interfaceFont, codeFont, chatFontSize, writingFontSize, documentFontSize, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; font preferences normalize together through `normalizeFontSettings` (host load, web store, fonts runtime).
-  `chatFontSize` and `writingFontSize` (v149, `PROSE_FONT_SIZE_PROTOCOL_VERSION`) independently accept whole
+  `chatFontSize` and `writingFontSize` (v149, `PROSE_FONT_SIZE_PROTOCOL_VERSION`) and `documentFontSize`
+  (v150, `DOCUMENT_FONT_SIZE_PROTOCOL_VERSION`) independently accept whole
   pixels in `PROSE_FONT_SIZE` (10–48, `isProseFontSize`), falling back to 14 each on missing or invalid stored
   values. Like terminal size they are additive; older hosts get no controls or updates for them. `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
   render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`

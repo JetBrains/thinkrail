@@ -21,6 +21,7 @@ const FAMILY_TOKEN: Record<FontRole, string> = {
 const PROSE_SIZE_TOKENS = {
 	chatFontSize: "--tr-font-size-chat",
 	writingFontSize: "--tr-font-size-writing",
+	documentFontSize: "--tr-font-size-document",
 } as const;
 const CODE_SIZE_TOKEN = "--tr-font-size-code";
 const TERMINAL_SIZE_TOKEN = "--tr-font-size-terminal";
@@ -97,7 +98,7 @@ export function applyFontPreference(preference: FontPreference): void {
 		const choice = role === "interface" ? preference.interfaceFont : preference.codeFont;
 		write(root, FAMILY_TOKEN[role], fontStack(choice, role, faces));
 	}
-	for (const key of ["chatFontSize", "writingFontSize"] as const) {
+	for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
 		const size = preference[key];
 		write(root, PROSE_SIZE_TOKENS[key], size === DEFAULT_FONT_PREFERENCE[key] ? null : `${size}px`);
 	}

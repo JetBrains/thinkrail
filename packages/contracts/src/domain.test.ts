@@ -624,6 +624,7 @@ describe("font settings", () => {
 			codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "MesloLGS NF" }] },
 			chatFontSize: 10,
 			writingFontSize: 48,
+			documentFontSize: 19,
 			codeFontSize: 15,
 			terminalFontSize: 18,
 			codeLigatures: true,
@@ -634,6 +635,7 @@ describe("font settings", () => {
 			normalizeFontSettings({
 				interfaceFont: { family: "Inter" },
 				codeFont: settings.codeFont,
+				documentFontSize: 49,
 				codeFontSize: 99,
 				terminalFontSize: 99,
 				codeLigatures: "yes",
@@ -643,6 +645,7 @@ describe("font settings", () => {
 		expect(normalizeFontSettings({ chatFontSize: 48, writingFontSize: 49 })).toMatchObject({
 			chatFontSize: 48,
 			writingFontSize: 14,
+			documentFontSize: 14,
 		});
 		expect(normalizeFontSettings(null)).toEqual(normalizeFontSettings(DEFAULT_CONFIG));
 		expect(hasControlCharacter("Fira\u0007Code")).toBe(true);

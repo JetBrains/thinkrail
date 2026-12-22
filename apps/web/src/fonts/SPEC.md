@@ -11,7 +11,7 @@ tags: [ui, typography]
 
 ## Responsibility
 
-Turns the host's font settings (`interfaceFont`, `codeFont`, `chatFontSize`, `writingFontSize`, `codeFontSize`, `terminalFontSize`,
+Turns the host's font settings (`interfaceFont`, `codeFont`, `chatFontSize`, `writingFontSize`, `documentFontSize`, `codeFontSize`, `terminalFontSize`,
 `codeLigatures`, `fontWeightOffset` — [[module-contracts]]) and the host's custom font files into the
 user-adjustable typography tokens on `:root`, and tells code surfaces when the result changed. It is the
 only writer of those tokens; the defaults themselves stay in `typography.json` ([[web-typography]]).
@@ -19,7 +19,7 @@ only writer of those tokens; the defaults themselves stay in `typography.json` (
 ## Boundary
 
 - **Owns:** composing a role's stack from its choice; writing exactly the user tokens
-  (`--tr-font-family-{interface,code}`, `--tr-font-size-{chat,writing,code,terminal}`,
+  (`--tr-font-family-{interface,code}`, `--tr-font-size-{chat,writing,document,code,terminal}`,
   `--tr-code-row-height`, `--tr-font-weight-offset`, `--tr-font-ligatures-code`) on
   `document.documentElement`; the custom `FontFace` registry; per-device probes (renders here?
   monospaced?); the versioned first-paint hint; the weight preview used while the Settings slider drags.

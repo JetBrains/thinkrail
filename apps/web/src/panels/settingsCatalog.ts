@@ -3,6 +3,7 @@ import {
 	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
+	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
@@ -410,6 +411,14 @@ export const SETTING = {
 		description: "settings.catalog.writingSize.description",
 		keywords: ["font size", "pixels", "composer", "prompt"],
 		requiresProtocolVersion: PROSE_FONT_SIZE_PROTOCOL_VERSION,
+	},
+	documentFontSize: {
+		id: "document-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.documentSize.label",
+		description: "settings.catalog.documentSize.description",
+		keywords: ["font size", "pixels", "reading", "md", "ipynb"],
+		requiresProtocolVersion: DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	textWeight: {
 		id: "font-weight",
