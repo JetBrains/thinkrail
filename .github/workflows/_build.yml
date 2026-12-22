@@ -21,6 +21,17 @@ on:
       publish:
         required: true
         type: boolean
+    secrets:
+      APPLE_CERTIFICATE_BASE64:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
+      APPLE_API_KEY_BASE64:
+        required: true
+      POSTHOG_PROJECT_KEY:
+        required: true
+      POSTHOG_CLI_API_KEY:
+        required: false
 
 jobs:
   native:

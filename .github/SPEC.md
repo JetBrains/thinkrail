@@ -250,6 +250,15 @@ Apple Keychain and API key are removed even on failure. The optional PostHog per
 (`POSTHOG_CLI_API_KEY`, error-tracking write and organization read) reaches only web build, desktop
 build and packaging, never the smokes. No signing secrets are used by ordinary CI.
 
+The entrypoints reach the signing job through two reusable-workflow hops, and a reusable workflow
+receives no secret its direct caller does not pass — not even a secret of the environment its own job
+declares; an unpassed secret arrives as an empty string with no error. So `nightly.yml`/`stable.yml`
+name each signing secret to `_release.yml`, which names each one again to `_build.yml`, where
+`on.workflow_call.secrets` declares them and marks the mandatory ones `required: true` so a caller
+that forgets one fails validation instead of building unsigned. They are forwarded by name rather than
+with `secrets: inherit`, which would hand every repository and organization secret to a job that runs
+dependency and build hooks.
+
 **Source maps.** When `posthog-cli-api-key` is set, those steps receive
 `THINKRAIL_SOURCEMAPS_RELEASE=<version>` and the CLI credentials (EU host). The web build emits hidden
 maps and runs `posthog-cli sourcemap process --release-mode symbol-set --delete-after` (release
