@@ -55,6 +55,7 @@ interface Scheduler {
 	save: (scheduled: readonly PersistedScheduledSend[]) => void;
 	/** False until the stored records were read: no change may be saved before that. */
 	loaded: boolean;
+	loadFailed: boolean;
 	startedAt: number;
 	records: PersistedScheduledSend[];
 	sending: Set<string>;
@@ -77,6 +78,7 @@ function hydrate(state: Scheduler): boolean {
 		stored = state.load();
 	} catch (error) {
 		log.warn("scheduled sends could not be read", error);
+		state.loadFailed = true;
 		return false;
 	}
 	let missed = false;
@@ -87,6 +89,11 @@ function hydrate(state: Scheduler): boolean {
 	});
 	state.loaded = true;
 	if (missed) persistQuietly(state);
+	if (state.loadFailed) {
+		// Clients got empty lists meanwhile, whichever request or timer recovered the store.
+		const chats = new Map(state.records.map((record) => [record.sessionId, record.workspaceId]));
+		for (const [sessionId, workspaceId] of chats) notify(state, sessionId, workspaceId);
+	}
 	return true;
 }
 
@@ -151,10 +158,7 @@ function arm(state: Scheduler): void {
 
 function retryLoad(state: Scheduler): void {
 	if (scheduler !== state) return;
-	if (hydrate(state)) {
-		const chats = new Map(state.records.map((record) => [record.sessionId, record.workspaceId]));
-		for (const [sessionId, workspaceId] of chats) notify(state, sessionId, workspaceId);
-	}
+	hydrate(state);
 	arm(state);
 }
 
@@ -226,6 +230,7 @@ export function startScheduledSends(host: ScheduledSendsHost): void {
 		load: host.load ?? loadScheduledSends,
 		save: host.save ?? saveScheduledSends,
 		loaded: false,
+		loadFailed: false,
 		startedAt: now(),
 		records: [],
 		sending: new Set(),

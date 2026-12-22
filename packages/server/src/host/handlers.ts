@@ -477,7 +477,9 @@ function removeSettledWorkspace(
 		if (!ws) return { removed: true };
 		if (ws.kind === "default" || isChatWorkspace(ws)) return { removed: false, reason: "unsafe" };
 		const changed = (record: Workspace, seen = known) =>
-			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
+			record.settledOverride === "active" ||
+			unstampedSchedules.has(id) ||
+			(record.lastActiveAt ?? 0) > seen;
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
 		if (hasBusySession(id)) return { removed: false, reason: "running" };
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });

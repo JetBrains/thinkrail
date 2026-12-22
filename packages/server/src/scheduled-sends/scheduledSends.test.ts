@@ -335,6 +335,7 @@ test("an unavailable store refuses changes until its records are read", () => {
 		createdAt: 0,
 	};
 	const saved: PersistedScheduledSend[][] = [];
+	const published: string[] = [];
 	let locked = true;
 	startScheduledSends({
 		load: () => {
@@ -342,15 +343,16 @@ test("an unavailable store refuses changes until its records are read", () => {
 			return [stored];
 		},
 		save: (scheduled) => saved.push([...scheduled]),
-		notify: () => {},
+		notify: (_workspaceId, sessionId) => published.push(sessionId),
 		deliver: async () => "sent",
 	});
 	const schedule = () =>
-		scheduleSend({ sessionId: "s1", workspaceId: "w1", text: "new", sendAt: Date.now() + 90_000 });
+		scheduleSend({ sessionId: "s2", workspaceId: "w1", text: "new", sendAt: Date.now() + 90_000 });
 	expect(schedule).toThrow("could not be read");
 	expect(saved).toEqual([]);
 
 	locked = false;
 	schedule();
 	expect(saved.at(-1)?.map((send) => send.text)).toEqual(["kept", "new"]);
+	expect(published).toEqual(["s1", "s2"]);
 });
