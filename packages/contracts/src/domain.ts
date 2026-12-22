@@ -2261,6 +2261,12 @@ export type FontSettings = Pick<
 	| "fontWeightOffset"
 >;
 
+export function effectiveCodeFontSize(
+	settings: Pick<FontSettings, "codeFontSize" | "contentFontSize">,
+): number {
+	return settings.codeFontSize ?? settings.contentFontSize;
+}
+
 /** Each font field independently: a malformed one falls back to its own default. */
 export function normalizeFontSettings(value: unknown): FontSettings {
 	const record = typeof value === "object" && value !== null ? value : {};

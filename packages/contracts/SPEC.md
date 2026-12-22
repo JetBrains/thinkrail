@@ -138,7 +138,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `CONTENT_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the
   guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isContentFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `isFontChoice`, `isContentFontSize`, `effectiveCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
   `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /

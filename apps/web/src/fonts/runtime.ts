@@ -1,5 +1,6 @@
 import {
 	DEFAULT_CONFIG,
+	effectiveCodeFontSize,
 	FONT_ROLES,
 	FONT_WEIGHT_OFFSET,
 	type FontRole,
@@ -102,7 +103,7 @@ export function applyFontPreference(preference: FontPreference): void {
 		const size = preference[key];
 		write(root, SIZE_TOKENS[key], size === DEFAULT_FONT_PREFERENCE[key] ? null : `${size}px`);
 	}
-	const codeSize = preference.codeFontSize ?? preference.contentFontSize;
+	const codeSize = effectiveCodeFontSize(preference);
 	write(
 		root,
 		CODE_ROW_TOKEN,

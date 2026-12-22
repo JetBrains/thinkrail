@@ -1,11 +1,11 @@
 import {
-	CODE_FONT_SIZE,
+	CONTENT_FONT_SIZE,
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	effectiveCodeFontSize,
 	FONT_WEIGHT_OFFSET,
 	type FontChoice,
 	type FontRole,
-	PROSE_FONT_SIZE,
-	TERMINAL_FONT_SIZE,
-	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
+	type FontSettings,
 } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -111,7 +111,7 @@ export function FontPreview({
 				<div className="flex min-w-0 flex-col gap-4">
 					<span className="text-text-subtle tr-text-eyebrow">
 						{t("settings.appearance.fonts.preview.editor", {
-							size: codeFontSize - CODE_FONT_SIZE.editorDelta,
+							size: codeFontSize - CONTENT_FONT_SIZE.editorDelta,
 						})}
 					</span>
 					<pre className="tr-code-editor m-0 overflow-x-auto rounded-sm border border-border-muted p-8 text-text-default">
@@ -398,36 +398,60 @@ function WeightRow({
 	);
 }
 
-function ProseSizeRow({
-	field,
-}: {
-	field: "chatFontSize" | "writingFontSize" | "documentFontSize";
-}) {
+type SizeField = Extract<keyof FontSettings, `${string}FontSize`>;
+
+export function FontSizeRow({ field }: { field: SizeField }) {
 	const t = useT();
 	const entry = SETTING[field];
-	const supported = useAppStore(
-		(state) => (state.protocolVersion ?? 0) >= entry.requiresProtocolVersion,
-	);
+	const version = useAppStore((state) => state.protocolVersion ?? 0);
 	const value = useAppStore((state) => state[field]);
+	const parent = useAppStore((state) =>
+		field === "terminalFontSize" ? effectiveCodeFontSize(state) : state.contentFontSize,
+	);
 	const reset = useConfigReset(field, "settings.appearance.fonts.changeFailed");
-	if (!supported) return null;
+	if (version < entry.requiresProtocolVersion) return null;
+	const legacy = version < CONTENT_FONT_SIZE_PROTOCOL_VERSION;
+	const code = field === "codeFontSize";
+	const terminal = field === "terminalFontSize";
+	const clearable = terminal || (!legacy && field !== "contentFontSize");
+	const testId = code ? "font-code-size" : terminal ? "font-terminal-size" : entry.id;
+	const label = code
+		? "settings.appearance.fonts.sizeInput"
+		: terminal
+			? "settings.appearance.fonts.terminalSizeInput"
+			: entry.label;
+	const save = (size: number | null) =>
+		saveSettings({ [field]: size }, t("settings.appearance.fonts.changeFailed"));
+	const oldDefault = code ? 13 : 14;
 	return (
 		<SettingsRow
 			{...settingProps(t, entry)}
+			{...(code
+				? {
+						description: t("settings.appearance.fonts.sizeDescription", {
+							delta: CONTENT_FONT_SIZE.editorDelta,
+						}),
+					}
+				: {})}
+			testId={testId}
 			control={
 				<SettingsNumberField
-					label={t(entry.label)}
+					label={t(label)}
 					value={value}
-					min={PROSE_FONT_SIZE.min}
-					max={PROSE_FONT_SIZE.max}
+					min={CONTENT_FONT_SIZE.min}
+					max={legacy && (code || terminal) ? 24 : CONTENT_FONT_SIZE.max}
+					placeholder={clearable ? String(parent) : undefined}
 					unit={t("settings.appearance.fonts.sizeUnit")}
-					testId={`${entry.id}-input`}
-					onCommit={(size) =>
-						saveSettings({ [field]: size }, t("settings.appearance.fonts.changeFailed"))
-					}
+					testId={`${testId}-input`}
+					onCommit={save}
+					onClear={clearable ? () => save(null) : undefined}
 				/>
 			}
-			reset={reset}
+			reset={
+				legacy && !terminal
+					? { changed: value !== oldDefault, onReset: () => void save(oldDefault) }
+					: reset
+			}
 		/>
 	);
 }
@@ -469,9 +493,10 @@ export function InterfaceFontsGroup() {
 			testId="font-interface-group"
 		>
 			<FontRow catalog={catalog} font={font} />
-			<ProseSizeRow field="chatFontSize" />
-			<ProseSizeRow field="writingFontSize" />
-			<ProseSizeRow field="documentFontSize" />
+			<FontSizeRow field="contentFontSize" />
+			<FontSizeRow field="chatFontSize" />
+			<FontSizeRow field="writingFontSize" />
+			<FontSizeRow field="documentFontSize" />
 			<WeightRow
 				value={fontWeightOffset}
 				hints={weightHints}
@@ -484,73 +509,20 @@ export function InterfaceFontsGroup() {
 	);
 }
 
-export function TerminalSizeRow() {
-	const t = useT();
-	const supported = useAppStore(
-		(state) =>
-			state.protocolVersion !== null &&
-			state.protocolVersion >= TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
-	);
-	const codeFontSize = useAppStore((state) => state.codeFontSize);
-	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
-	const reset = useConfigReset("terminalFontSize", "settings.appearance.fonts.changeFailed");
-	if (!supported) return null;
-	const failure = t("settings.appearance.fonts.changeFailed");
-	return (
-		<SettingsRow
-			{...settingProps(t, SETTING.terminalSize)}
-			testId="font-terminal-size"
-			control={
-				<SettingsNumberField
-					label={t("settings.appearance.fonts.terminalSizeInput")}
-					value={terminalFontSize}
-					min={TERMINAL_FONT_SIZE.min}
-					max={TERMINAL_FONT_SIZE.max}
-					placeholder={String(codeFontSize)}
-					unit={t("settings.appearance.fonts.sizeUnit")}
-					testId="font-terminal-size-input"
-					onCommit={(size) => saveSettings({ terminalFontSize: size }, failure)}
-					onClear={() => saveSettings({ terminalFontSize: null }, failure)}
-				/>
-			}
-			reset={reset}
-		/>
-	);
-}
-
 export function CodeFontsGroup() {
 	const t = useT();
 	const catalog = useFontCatalog();
 	const font = useFontChoice("code");
-	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const codeFontSize = useAppStore(effectiveCodeFontSize);
 	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
 	const codeLigatures = useAppStore((state) => state.codeLigatures);
-	const sizeReset = useConfigReset("codeFontSize", "settings.appearance.fonts.changeFailed");
 	const ligaturesReset = useConfigReset("codeLigatures", "settings.appearance.fonts.changeFailed");
 	const failure = t("settings.appearance.fonts.changeFailed");
 	return (
 		<SettingsGroup title={t("settings.appearance.fonts.code.title")} testId="font-code-group">
 			<FontRow catalog={catalog} font={font} />
-			<SettingsRow
-				{...settingProps(t, SETTING.codeSize)}
-				description={t("settings.appearance.fonts.sizeDescription", {
-					delta: CODE_FONT_SIZE.editorDelta,
-				})}
-				testId="font-code-size"
-				control={
-					<SettingsNumberField
-						label={t("settings.appearance.fonts.sizeInput")}
-						value={codeFontSize}
-						min={CODE_FONT_SIZE.min}
-						max={CODE_FONT_SIZE.max}
-						unit={t("settings.appearance.fonts.sizeUnit")}
-						testId="font-code-size-input"
-						onCommit={(size) => saveSettings({ codeFontSize: size }, failure)}
-					/>
-				}
-				reset={sizeReset}
-			/>
-			<TerminalSizeRow />
+			<FontSizeRow field="codeFontSize" />
+			<FontSizeRow field="terminalFontSize" />
 			<SettingsRow
 				{...settingProps(t, SETTING.ligatures)}
 				testId="font-ligatures-row"

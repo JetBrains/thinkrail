@@ -1,6 +1,7 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
 	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
@@ -396,6 +397,14 @@ export const SETTING = {
 		keywords: ["font", "typeface"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
+	contentFontSize: {
+		id: "content-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.contentSize.label",
+		description: "settings.catalog.contentSize.description",
+		keywords: ["default", "font size", "pixels", "reading"],
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	},
 	chatFontSize: {
 		id: "chat-font-size",
 		section: SettingsSection.Text,
@@ -444,14 +453,14 @@ export const SETTING = {
 		keywords: ["font", "fallback", "characters"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
-	codeSize: {
+	codeFontSize: {
 		id: "code-size",
 		section: SettingsSection.Text,
 		label: "settings.catalog.codeSize.label",
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
-	terminalSize: {
+	terminalFontSize: {
 		id: "terminal-font-size",
 		section: SettingsSection.Text,
 		label: "settings.catalog.terminalSize.label",

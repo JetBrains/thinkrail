@@ -53,11 +53,19 @@ describe("config defaults", () => {
 		expect(isConfigDefault("settleIdleDays", null)).toBe(false);
 	});
 
-	test("the terminal size resets to null, which follows the code size", () => {
-		expect(configResetPatch("terminalFontSize")).toEqual({ terminalFontSize: null });
-		expect(isConfigDefault("terminalFontSize", null)).toBe(true);
-		expect(isConfigDefault("terminalFontSize", DEFAULT_CONFIG.codeFontSize)).toBe(false);
-		expect(isConfigDefault("terminalFontSize", 18)).toBe(false);
+	test("content resets to 14 and a pinned override resets to inheritance", () => {
+		expect(configResetPatch("contentFontSize")).toEqual({ contentFontSize: 14 });
+		for (const field of [
+			"chatFontSize",
+			"writingFontSize",
+			"documentFontSize",
+			"codeFontSize",
+			"terminalFontSize",
+		] as const) {
+			expect(configResetPatch(field)).toEqual({ [field]: null });
+			expect(isConfigDefault(field, null)).toBe(true);
+			expect(isConfigDefault(field, DEFAULT_CONFIG.contentFontSize)).toBe(false);
+		}
 	});
 
 	test("the theme resets as the fixed/dark pair", () => {

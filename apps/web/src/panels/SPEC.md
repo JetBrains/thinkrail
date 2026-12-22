@@ -1414,20 +1414,18 @@ a project picker, the prompt hero, and the reused
   has no entry in `settingDefaults`.
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
-  Interface font picker; **Chat size** and **Writing size** (from `PROSE_FONT_SIZE_PROTOCOL_VERSION`), **Document size** (from `DOCUMENT_FONT_SIZE_PROTOCOL_VERSION`), independently resettable so reading files, following a conversation and composing need not use the same size; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
+  Interface font picker; **Content text size** (from `CONTENT_FONT_SIZE_PROTOCOL_VERSION`, 14 px by default); **Chat size** and **Writing size** (from `PROSE_FONT_SIZE_PROTOCOL_VERSION`), **Document size** (from `DOCUMENT_FONT_SIZE_PROTOCOL_VERSION`), independently resettable so reading files, following a conversation and composing need not use the same size; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
   weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
   drag — window blur, a cancelled touch — `discard`s the draft back to the authoritative weight, a save
   still in flight included, and previews that, unsaved) — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
-  picker, monospaced only; **Code size**, a 10–24 `SettingsNumberField`; **Terminal size**
-  (`TerminalSizeRow`, from `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`), a 10–24 field whose empty value saves
-  `null` and follows the code size, shown as its placeholder — Reset empties it too; **Ligatures**; Code
+  picker, monospaced only; **Code size**; **Terminal size** (from `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`); **Ligatures**; Code
   fallback fonts; then an inert preview on the chat canvas — a chat message in the chat prose system,
   buttons, an editor sample in `.tr-code-editor` and a terminal sample in `.tr-code-terminal` labelled with
   the effective terminal size), the **Line width** group (below;
-  any protocol) and **Custom fonts**. Every row with a default carries the kit's Changed/Reset: a font
+  any protocol) and **Custom fonts**. Size fields accept whole pixels from 10 to 48. Empty overrides show the inherited size as a placeholder (Content, or effective Code for Terminal). Clear and Reset both restore inheritance; typing the current inherited size pins it. Older hosts retain numeric prose and Code resets and the 24 px Code/Terminal limit. Every row with a default carries the kit's Changed/Reset: a font
   resets its family (fallbacks kept), a fallback row clears its chips. Fallback chips are added through
   the same picker, never typed (a free-text CSS stack proved unclear in review); in their row the chip
   removes and **Add** are its buttons, left to right, and Enter on the row with no chips opens Add. Fonts and both line widths have this page of their own (user,

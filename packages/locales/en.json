@@ -3976,6 +3976,8 @@
 	"settings.catalog.apiKeyProviders.label": "Providers with an API key",
 	"settings.catalog.chatModel.description": "New chats start with this model and effort.",
 	"settings.catalog.codeFont.label": "Code font",
+	"settings.catalog.contentSize.label": "Content text size",
+	"settings.catalog.contentSize.description": "Default for chat, writing, documents and code. Clear an individual size to use this default.",
 	"settings.catalog.chatSize.label": "Chat size",
 	"settings.catalog.chatSize.description": "Messages you send and replies you read.",
 	"settings.catalog.writingSize.label": "Writing size",

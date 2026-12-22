@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
@@ -123,6 +124,13 @@ describe("availableSettings", () => {
 			expect(ids(LATEST)).toContain(id);
 			expect(older).not.toContain(id);
 		}
+	});
+
+	test("the shared size is hidden on hosts with only independent sizes", () => {
+		const older = ids({ ...LATEST, protocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toContain("document-font-size");
+		expect(older).not.toContain("content-font-size");
+		expect(ids(LATEST)).toContain("content-font-size");
 	});
 
 	test("document size requires its own host capability", () => {
