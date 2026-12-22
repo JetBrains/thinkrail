@@ -56,7 +56,7 @@ test("the hint keeps only the custom files the preference names", () => {
 	expect(hint.files.map((entry) => entry.fileName)).toEqual(["FiraCode.woff2", "Meslo.ttf"]);
 });
 
-test("legacy hints inherit old defaults while keeping custom sizes, faces and terminal pins", () => {
+test("legacy hints inherit the old Code default while keeping explicit sizes and faces", () => {
 	const face = file("FiraCode.woff2", "Fira Code");
 	const codeFont = { family: { name: "Fira Code" }, fallbacks: [] };
 	const preference = {
@@ -69,7 +69,7 @@ test("legacy hints inherit old defaults while keeping custom sizes, faces and te
 	};
 	store.set("thinkrail-fonts", JSON.stringify({ version: 1, preference, files: [face] }));
 	expect(readFontsHint()).toEqual({
-		preference: { ...DEFAULT_FONT_PREFERENCE, codeFont, writingFontSize: 20, terminalFontSize: 13 },
+		preference: { ...DEFAULT_FONT_PREFERENCE, ...preference, codeFontSize: null },
 		files: [face],
 	});
 });

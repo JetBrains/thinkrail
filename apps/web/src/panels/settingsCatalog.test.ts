@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
 	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
-	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
-	PROSE_FONT_SIZE_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
@@ -118,26 +116,18 @@ describe("availableSettings", () => {
 		expect(none).toContain("feedback-discord");
 	});
 
-	test("chat and writing sizes require a host that stores them", () => {
-		const older = ids({ ...LATEST, protocolVersion: PROSE_FONT_SIZE_PROTOCOL_VERSION - 1 });
-		for (const id of ["chat-font-size", "writing-font-size"]) {
+	test("content and all prose sizes share one host capability", () => {
+		const older = ids({ ...LATEST, protocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toEqual(expect.arrayContaining(["code-size", "terminal-font-size"]));
+		for (const id of [
+			"content-font-size",
+			"chat-font-size",
+			"writing-font-size",
+			"document-font-size",
+		]) {
 			expect(ids(LATEST)).toContain(id);
 			expect(older).not.toContain(id);
 		}
-	});
-
-	test("the shared size is hidden on hosts with only independent sizes", () => {
-		const older = ids({ ...LATEST, protocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
-		expect(older).toContain("document-font-size");
-		expect(older).not.toContain("content-font-size");
-		expect(ids(LATEST)).toContain("content-font-size");
-	});
-
-	test("document size requires its own host capability", () => {
-		const older = ids({ ...LATEST, protocolVersion: DOCUMENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
-		expect(older).toContain("writing-font-size");
-		expect(older).not.toContain("document-font-size");
-		expect(ids(LATEST)).toContain("document-font-size");
 	});
 
 	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {

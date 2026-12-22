@@ -2297,9 +2297,6 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 
 export function normalizeLegacyFontSettings(value: unknown): FontSettings {
 	const fonts = normalizeFontSettings(value);
-	for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
-		if (fonts[key] === 14) fonts[key] = null;
-	}
 	if (fonts.codeFontSize === 13 || (fonts.codeFontSize ?? 0) > 24) fonts.codeFontSize = null;
 	if ((fonts.terminalFontSize ?? 0) > 24) fonts.terminalFontSize = null;
 	return fonts;

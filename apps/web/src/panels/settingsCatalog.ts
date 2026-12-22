@@ -4,7 +4,6 @@ import {
 	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
-	DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
@@ -16,7 +15,6 @@ import {
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	PI_PACKAGES_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
-	PROSE_FONT_SIZE_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
@@ -411,7 +409,7 @@ export const SETTING = {
 		label: "settings.catalog.chatSize.label",
 		description: "settings.catalog.chatSize.description",
 		keywords: ["font size", "pixels", "reading"],
-		requiresProtocolVersion: PROSE_FONT_SIZE_PROTOCOL_VERSION,
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	writingFontSize: {
 		id: "writing-font-size",
@@ -419,7 +417,7 @@ export const SETTING = {
 		label: "settings.catalog.writingSize.label",
 		description: "settings.catalog.writingSize.description",
 		keywords: ["font size", "pixels", "composer", "prompt"],
-		requiresProtocolVersion: PROSE_FONT_SIZE_PROTOCOL_VERSION,
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	documentFontSize: {
 		id: "document-font-size",
@@ -427,7 +425,7 @@ export const SETTING = {
 		label: "settings.catalog.documentSize.label",
 		description: "settings.catalog.documentSize.description",
 		keywords: ["font size", "pixels", "reading", "md", "ipynb"],
-		requiresProtocolVersion: DOCUMENT_FONT_SIZE_PROTOCOL_VERSION,
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	textWeight: {
 		id: "font-weight",

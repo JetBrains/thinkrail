@@ -728,15 +728,15 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   onboardingDismissed, interfaceFont, codeFont, contentFontSize, chatFontSize, writingFontSize, documentFontSize, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
   bag; font preferences normalize together through `normalizeFontSettings` (host load, web store, fonts runtime).
-  From v151 (`CONTENT_FONT_SIZE_PROTOCOL_VERSION`), `contentFontSize` is the shared default (14 px).
+  From v149 (`CONTENT_FONT_SIZE_PROTOCOL_VERSION`), `contentFontSize` is the shared default (14 px).
   All sizes use `CONTENT_FONT_SIZE` (whole 10–48 px, `isContentFontSize`). `chatFontSize`, `writingFontSize`,
   `documentFontSize` and `codeFontSize` default to `null`, following content. `terminalFontSize` defaults
   to `null`, following effective code. A number pins an override even when equal to the inherited value.
   Missing or malformed values normalize independently. Only pre-inheritance persisted preferences (host config
-  and browser first-paint hints) use `normalizeLegacyFontSettings` to translate the old defaults to inheritance
+  and browser first-paint hints) use `normalizeLegacyFontSettings` to translate the old Code default to inheritance
   and enforce the original Code and Terminal limits. The editor and source diffs subtract `editorDelta`.
-  Earlier hosts have numeric Code (v102), Chat and Writing (v149), Document (v150) and nullable Terminal
-  (v143); clients must not send the new field, new clears or Code/Terminal sizes above 24 to them. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  Earlier hosts have numeric Code (v102) and nullable Terminal (v143); clients must not send the four
+  new fields, Code clears or Code/Terminal sizes above 24 to them. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides

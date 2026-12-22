@@ -95,10 +95,9 @@ saved a config gets the new default.
 
 Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained.
 
-Version 2 uses the contracts' shared `normalizeLegacyFontSettings` to convert old Chat, Writing and Document
-values of 14 and Code values of 13 to inherited sizes. Every save used to write those defaults, so deliberate
-pins at exactly those sizes are indistinguishable. Preserve other valid overrides, including explicit Terminal
-sizes. Once stamped, even a number matching a former default stays pinned.
+Version 2 uses the contracts' shared `normalizeLegacyFontSettings` to convert the old Code default of
+13 to inheritance. Every save used to write that default, so a deliberate pin at 13 is indistinguishable.
+Preserve other valid overrides, including explicit Terminal sizes. Once stamped, even a number matching a former default stays pinned.
 
 Config validation normalizes the closed theme mode plus complete opaque system pair, the closed
 composer-growth preference, the closed Windows terminal-shell preference (invalid/absent →

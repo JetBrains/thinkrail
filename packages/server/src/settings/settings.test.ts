@@ -1361,7 +1361,7 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 	});
 });
 
-test("only legacy defaults become inherited; later explicit pins survive a restart", () => {
+test("only the legacy Code default becomes inherited; explicit sizes survive a restart", () => {
 	const file = join(dataDir, "config.json");
 	for (const configVersion of [undefined, 1]) {
 		writeFileSync(
@@ -1378,9 +1378,9 @@ test("only legacy defaults become inherited; later explicit pins survive a resta
 		resetConfigCache();
 		expect(getConfig()).toMatchObject({
 			contentFontSize: 14,
-			chatFontSize: null,
+			chatFontSize: 14,
 			writingFontSize: 20,
-			documentFontSize: null,
+			documentFontSize: 14,
 			codeFontSize: null,
 			terminalFontSize: 13,
 		});

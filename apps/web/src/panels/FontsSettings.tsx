@@ -413,7 +413,7 @@ export function FontSizeRow({ field }: { field: SizeField }) {
 	const legacy = version < CONTENT_FONT_SIZE_PROTOCOL_VERSION;
 	const code = field === "codeFontSize";
 	const terminal = field === "terminalFontSize";
-	const clearable = terminal || (!legacy && field !== "contentFontSize");
+	const clearable = field !== "contentFontSize" && !(legacy && code);
 	const testId = code ? "font-code-size" : terminal ? "font-terminal-size" : entry.id;
 	const label = code
 		? "settings.appearance.fonts.sizeInput"
@@ -422,7 +422,6 @@ export function FontSizeRow({ field }: { field: SizeField }) {
 			: entry.label;
 	const save = (size: number | null) =>
 		saveSettings({ [field]: size }, t("settings.appearance.fonts.changeFailed"));
-	const oldDefault = code ? 13 : 14;
 	return (
 		<SettingsRow
 			{...settingProps(t, entry)}
@@ -439,7 +438,7 @@ export function FontSizeRow({ field }: { field: SizeField }) {
 					label={t(label)}
 					value={value}
 					min={CONTENT_FONT_SIZE.min}
-					max={legacy && (code || terminal) ? 24 : CONTENT_FONT_SIZE.max}
+					max={legacy ? 24 : CONTENT_FONT_SIZE.max}
 					placeholder={clearable ? String(parent) : undefined}
 					unit={t("settings.appearance.fonts.sizeUnit")}
 					testId={`${testId}-input`}
@@ -447,11 +446,7 @@ export function FontSizeRow({ field }: { field: SizeField }) {
 					onClear={clearable ? () => save(null) : undefined}
 				/>
 			}
-			reset={
-				legacy && !terminal
-					? { changed: value !== oldDefault, onReset: () => void save(oldDefault) }
-					: reset
-			}
+			reset={legacy && code ? { changed: value !== 13, onReset: () => void save(13) } : reset}
 		/>
 	);
 }

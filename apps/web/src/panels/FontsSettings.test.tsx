@@ -66,19 +66,23 @@ function captureSaves(): AppConfigUpdate[] {
 	return sent;
 }
 
-test("old hosts get numeric resets and no nullable code or prose updates", async () => {
+test("old hosts get a numeric Code reset and no new size controls", async () => {
 	const sent = captureSaves();
 	const protocolVersion = CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1;
 	Object.assign(serverState, { protocolVersion });
-	expect(renderToStaticMarkup(<FontSizeRow field="contentFontSize" />)).toBe("");
+	for (const field of [
+		"contentFontSize",
+		"chatFontSize",
+		"writingFontSize",
+		"documentFontSize",
+	] as const) {
+		expect(renderToStaticMarkup(<FontSizeRow field={field} />)).toBe("");
+	}
 	const code = await mountRow({ protocolVersion, codeFontSize: 19 }, "codeFontSize");
 	expect(code.field.max).toBe(24);
 	expect(code.field.onClear).toBeUndefined();
 	code.reset.onReset();
-	const chat = await mountRow({ protocolVersion, chatFontSize: 16 }, "chatFontSize");
-	expect(chat.field.onClear).toBeUndefined();
-	chat.reset.onReset();
-	expect(sent).toEqual([{ codeFontSize: 13 }, { chatFontSize: 14 }]);
+	expect(sent).toEqual([{ codeFontSize: 13 }]);
 });
 
 test("the terminal size row is hidden from a host that does not store it", () => {
