@@ -143,6 +143,33 @@ test("JSON tree diff marks change-holding nodes and summarizes changes on hover"
 	await expect(tooltip).toContainText("features[1]Added");
 });
 
+test("JSON move tooltips keep full paths and original indices under long keys", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const { worktreePath } = await createWorkspaceViaDialog(page);
+	const key = "k".repeat(100);
+	const data = (items: number[]) => JSON.stringify({ [key]: items });
+	commitFile(worktreePath, "move.json", data([1, 2, 3]), "add array fixture");
+	writeFileSync(join(worktreePath, "move.json"), data([3, 1, 2]));
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("changes-scope-trigger").click();
+	await page.getByTestId("changes-scope-uncommitted").click();
+	await page.getByTestId("change-item").filter({ hasText: "move.json" }).dblclick();
+	await page.getByTestId("view-toggle-json").click();
+	const tree = page.getByTestId("json-diff");
+	const tip = page.getByRole("tooltip");
+	await tree.locator('[data-json-pointer=""] > [data-json-nested-changes]').hover();
+	await expect(tip).toContainText(`${key}[0]`);
+	await expect(tip).toContainText(`Moved from /${key}/2`);
+	await page.mouse.move(0, 0, { steps: 4 });
+	await tree.getByRole("button", { name: "Expand JSON node" }).click();
+	await page.mouse.move(0, 0, { steps: 4 });
+	await expect(tip).toHaveCount(0);
+	await tree.locator(`[data-json-pointer="/${key}/0"] > div`).hover();
+	await expect(tip).toContainText(`Moved from /${key}/2`);
+});
+
 test("Rendered markdown diff of a large repetitive file never blocks the main thread", async ({
 	page,
 }) => {

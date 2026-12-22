@@ -29,15 +29,11 @@ function tint(mark: JsonDiffMark | undefined): string {
 	return "";
 }
 
-function preview(label: string): string {
-	return label.length > 96 ? `${label.slice(0, 96)}…` : label;
-}
-
 function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 	if (mark.kind === "added") return t("viewer.json.change.added");
 	if (mark.kind === "removed") return t("viewer.json.change.removed");
 	if (mark.kind === "moved" && mark.oldPointer !== undefined) {
-		return t("viewer.json.change.movedFrom", { pointer: preview(mark.oldPointer) });
+		return t("viewer.json.change.movedFrom", { pointer: mark.oldPointer });
 	}
 	if (mark.kind === "moved") return t("viewer.json.change.moved");
 	return t("viewer.json.change.changed");
@@ -46,7 +42,8 @@ function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 function valueLabel(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.length}]`;
 	if (value !== null && typeof value === "object") return `{${Object.keys(value).length}}`;
-	return preview(jsonPrimitiveLabel(value));
+	const label = jsonPrimitiveLabel(value);
+	return label.length > 96 ? `${label.slice(0, 96)}…` : label;
 }
 
 function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: number }) {
@@ -57,7 +54,7 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 	return (
 		<div className="whitespace-pre-wrap wrap-anywhere">
 			<span className="tr-code-document text-primary">
-				{preview(jsonPathLabel(change.path.slice(depth)))}
+				{jsonPathLabel(change.path.slice(depth))}
 			</span>
 			{replacement ? null : <span className="px-4 text-text-muted">{ownChangeLabel(t, mark)}</span>}
 			{mark.kind === "added" ? (
@@ -227,7 +224,7 @@ export function JsonTree({
 						align="start"
 						className="max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(var(--container-md),var(--radix-tooltip-content-available-width))] overflow-auto wrap-anywhere"
 					>
-						{ownLabel ? <div>{ownLabel}</div> : null}
+						{ownLabel ? <div className="whitespace-pre-wrap wrap-anywhere">{ownLabel}</div> : null}
 						{nested?.first.map((change) => (
 							<NestedChangeLine
 								key={change.order}

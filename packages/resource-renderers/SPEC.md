@@ -482,8 +482,8 @@ CSV/TSV headers and cells and JSON tree keys and values are file content, not in
 **Code size** (`tr-code-document`) in both previews and rendered diffs, without the source editor's size
 reduction. Fixed CSV/TSV header cells scroll within 40% of the table viewport so large headings cannot
 hide the first data row. JSON rows wrap even unbroken strings, with a separate disclosure beyond four lines so a single
-value cannot bury its siblings. Nested-change tooltips abbreviate long labels and scroll within the
-available space; the tree retains the full data. Row numbers, disclosure controls and
+value cannot bury its siblings. Nested-change tooltips abbreviate values but wrap full paths and move sources so distinct indices
+remain identifiable. They scroll within the available space; the tree retains the full data. Row numbers, disclosure controls and
 review markers stay compact.
 
 `thinkrail/csv` parses CSV/TSV locally with an RFC-4180 state machine, including escaped quotes, CRLF, and
