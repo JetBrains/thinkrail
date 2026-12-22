@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
+	PROSE_FONT_SIZE_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
@@ -113,6 +114,14 @@ describe("availableSettings", () => {
 		expect(none).not.toContain("chat-model");
 		expect(none).not.toContain("software-updates");
 		expect(none).toContain("feedback-discord");
+	});
+
+	test("chat and writing sizes require a host that stores them", () => {
+		const older = ids({ ...LATEST, protocolVersion: PROSE_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		for (const id of ["chat-font-size", "writing-font-size"]) {
+			expect(ids(LATEST)).toContain(id);
+			expect(older).not.toContain(id);
+		}
 	});
 
 	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {

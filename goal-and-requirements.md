@@ -220,7 +220,8 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   colours in `~/.thinkrail/themes`, live on save ([[submodule-web-themes]]).
 - **Fonts** — the interface and code fonts are the user's choice among the bundled faces, the fonts
   installed on the host machine, and font files added in Settings (kept in `~/.thinkrail/fonts`), with
-  fallback fonts, a code size (the terminal's own size optional), code ligatures and one text-weight knob;
+  fallback fonts, independent chat and long-form writing sizes without scaling controls, a code size
+  (the terminal's own size optional), code ligatures and one text-weight knob;
   one choice per host, applied at once in every window, and a font missing on a device falls back to the
   bundled face with a warning ([[submodule-web-fonts]], [[submodule-server-fonts]]).
 - **Density** — one slider makes every list row, header strip and settings row denser or roomier in five

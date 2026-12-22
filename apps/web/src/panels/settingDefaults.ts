@@ -45,6 +45,8 @@ export type ValueConfigKey = Extract<
 	| "locale"
 	| "interfaceFont"
 	| "codeFont"
+	| "chatFontSize"
+	| "writingFontSize"
 	| "codeFontSize"
 	| "terminalFontSize"
 	| "codeLigatures"

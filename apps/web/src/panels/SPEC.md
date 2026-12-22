@@ -1414,7 +1414,7 @@ a project picker, the prompt hero, and the reused
   has no entry in `settingDefaults`.
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
-  Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
+  Interface font picker; **Chat size** and **Writing size** (from `PROSE_FONT_SIZE_PROTOCOL_VERSION`, independently resettable so reading and composing need not use the same size); **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
   weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
   drag — window blur, a cancelled touch — `discard`s the draft back to the authoritative weight, a save
   still in flight included, and previews that, unsaved) — when a chosen
