@@ -20,6 +20,7 @@ import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { highlightRanges } from "@/components/MatchHighlight";
 import { useNow } from "@/components/useNow";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { fileName, relativeTime } from "@/lib";
@@ -52,24 +53,6 @@ const SCOPE_MENU_LABELS = {
 } satisfies Record<HistoryScope["kind"], MessageKey>;
 
 type HitRanges = readonly (readonly [number, number])[] | undefined;
-
-function Highlight({ text, ranges }: { text: string; ranges: HitRanges }) {
-	if (!ranges || ranges.length === 0) return <>{text}</>;
-	const parts: ReactNode[] = [];
-	let at = 0;
-	for (const [start, end] of ranges) {
-		if (start < at || end > text.length) continue;
-		if (start > at) parts.push(<span key={`t${at}`}>{text.slice(at, start)}</span>);
-		parts.push(
-			<mark key={`m${start}`} className="rounded-xs bg-primary-soft text-text-default">
-				{text.slice(start, end)}
-			</mark>,
-		);
-		at = end;
-	}
-	if (at < text.length) parts.push(<span key={`t${at}`}>{text.slice(at)}</span>);
-	return <>{parts}</>;
-}
 
 function firstLineWithRanges(
 	text: string,
@@ -245,7 +228,7 @@ function PromptRow({
 				className="flex min-w-0 flex-1 items-center gap-8 overflow-hidden text-left"
 			>
 				<span className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-ellipsis">
-					<Highlight text={firstLine.line} ranges={firstLine.ranges} />
+					{highlightRanges(firstLine.line, firstLine.ranges)}
 				</span>
 				{showChip ? (
 					<span className="shrink-0 rounded-full border border-border-default bg-container-workspace-bg px-4 text-text-muted tr-text-metadata">
@@ -365,7 +348,7 @@ function MessageRow({
 					{unmapped ? <span>{t("chat.history.unmapped")}</span> : null}
 				</span>
 				<span className="overflow-hidden whitespace-nowrap text-ellipsis">
-					<Highlight text={hit.snippet} ranges={hit.snippetRanges} />
+					{highlightRanges(hit.snippet, hit.snippetRanges)}
 				</span>
 			</button>
 			<DeleteChatButton
@@ -413,7 +396,7 @@ function HistoryPreview({
 			{item ? (
 				<>
 					<div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words p-8 tr-text-ui text-text-default">
-						<Highlight text={item.hit.text} ranges={item.hit.ranges} />
+						{highlightRanges(item.hit.text, item.hit.ranges)}
 					</div>
 					<div className="shrink-0 border-t border-border-default px-8 py-4 text-text-muted tr-text-metadata">
 						{item.kind === "prompt" ? (

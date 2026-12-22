@@ -76,6 +76,19 @@ describe("parseHistoryQuery", () => {
 		]);
 	});
 
+	test("a trailing | is a literal term of its own", () => {
+		const bar = [{ kind: "fuzzy", text: "|", negate: false }] as const;
+		const foo = { kind: "fuzzy", text: "foo", negate: false } as const;
+		expect(parseHistoryQuery("foo |").groups).toEqual([[foo], [...bar]]);
+		expect(parseHistoryQuery("foo | bar |").groups).toEqual([
+			[foo, { kind: "fuzzy", text: "bar", negate: false }],
+			[...bar],
+		]);
+		expect(match("foo |", "plain foo")).toBeNull();
+		const text = "foo | grep";
+		expect(marked(text, match("foo |", text)?.ranges ?? [])).toBe("[foo] [|] grep");
+	});
+
 	test("folds case and diacritics, and a blank or operator-only query is empty", () => {
 		expect(parseHistoryQuery("CAFÉ").groups).toEqual([
 			[{ kind: "fuzzy", text: "cafe", negate: false }],
@@ -101,6 +114,18 @@ describe("matchHistoryQuery", () => {
 		const decomposed = "Café au lait";
 		expect(marked(decomposed, match("cafe", decomposed)?.ranges ?? [])).toBe("[Café] au lait");
 		expect(match("CAFÉ", "cafe")).not.toBeNull();
+	});
+
+	test("matches whole characters outside the BMP, never halves of two", () => {
+		expect(match("🚀", "😀🪀")).toBeNull();
+		expect(match("!'🚀", "😀🪀")).not.toBeNull();
+		const text = "😀 ship 🚀 it 🪀";
+		expect(marked(text, match("🚀", text)?.ranges ?? [])).toBe("😀 ship [🚀] it 🪀");
+		expect(marked(text, match("s🚀i", text)?.ranges ?? [])).toBe("😀 [s]hip [🚀] [i]t 🪀");
+		expect(marked(text, match("🚀🪀", text)?.ranges ?? [])).toBe("😀 ship [🚀] it [🪀]");
+		expect(match("🚀", text)?.focus).toEqual([8, 10]);
+		const accented = "Café 🚀";
+		expect(marked(accented, match("e🚀", accented)?.ranges ?? [])).toBe("Caf[é] [🚀]");
 	});
 
 	test("a fuzzy term's characters must fall within a bounded span", () => {

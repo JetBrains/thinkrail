@@ -93,6 +93,8 @@ to preserve).
     folding, one owner), and ranges map back to raw offsets through its `at`. Matching is always
     case-insensitive: fzf's smart-case is deliberately left out because the overlay seeds its query from
     the draft, whose capitals would otherwise silently narrow recall.
+  - **Whole characters** — a fuzzy term matches character by character, so a character outside the BMP (an
+    emoji) counts as one and matches only itself, never two halves from different characters.
   - **Scoring** ports fzf's algorithm under `--scheme=history` (match 16, gap −3/−1, boundary and
     non-word bonus 8 with no extra weight for whitespace or delimiters, camelCase/digit 7, consecutive
     4, first character ×2). Exact, prefix and suffix terms take fzf's linear `calculateScore`; a fuzzy

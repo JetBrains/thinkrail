@@ -1803,8 +1803,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   presence doubles as the zoomed/compact signal. **Preview body:** the hit's full `text` — never the
   row's truncated first line (`PromptRow`) or snippet (`MessageRow`) — is what makes the preview worth
   having: a long prompt's tail, cut off in the list, reads in full here. `whitespace-pre-wrap
-  break-words`, scrollable (`overflow-y-auto`), matched characters highlighted via `Highlight` reused
-  **verbatim** (the same helper the rows use) so highlighting can never drift between a row and its own
+  break-words`, scrollable (`overflow-y-auto`), matched characters highlighted via the shared
+  `components/highlightRanges` (the same helper the rows use) so highlighting can never drift between a row and its own
   preview. **Preview footer** (muted, small): for a prompt hit, chat title (when set) / a workspace chip
   whenever `workspaceId` is present (unlike `PromptRow`'s chip, never scope-gated — a single detail pane
   has room a dense list row doesn't) / relative time, `·`-joined; for a message hit,
@@ -1840,11 +1840,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   scope badge, and the local key `history.sort` (`Alt+S`, rebindable). Like a scope change it resets the
   selection; every open starts at best match; a click hands focus back to the query. The badge renders
   only from v148 (`selectSupportsHistorySort`): an older host would ignore the field, so the control would
-  do nothing. **Navigation aliases**: `history.previous` (`Ctrl+P`) and `history.next` (`Ctrl+N`) step
-  the selection like `↑`/`↓` — literal Control on every platform, as in fzf. They are local keys of scope
-  `history`, so inside the overlay `Ctrl+N` wins over the global new-chat chord it shares on
-  Windows/Linux, and the shortcut list says so; outside it that chord is unchanged. A browser tab cannot
-  claim `Ctrl+N` (the browser keeps it); the desktop app can. fzf's `Ctrl+J`/`Ctrl+K` are deliberately
+  do nothing. The same rule drops `history.sort` from the resolved local keys, so its chord stays free there. **Navigation aliases**: `history.previous` (`Ctrl+P`) and `history.next` (`Ctrl+N`) step
+  the selection like `↑`/`↓`, on literal Control as in fzf. `Ctrl+N` is a default on Apple platforms only:
+  on Windows/Linux it is the global new-workspace chord, and a local default never equals a global one.
+  `history.next` has no default there; `↓` steps down and the command stays rebindable. fzf's `Ctrl+J`/`Ctrl+K` are deliberately
   not defaults: on Windows/Linux they are the app's right-panel and search chords, and a local default
   would put a yield note on every recording of the search chord. Both stay bindable to these commands. **The history button** shows its pressed state while the overlay is open
   (`aria-pressed` + the ghost button's `selected` styling, `Composer`'s `historyOpen` prop).

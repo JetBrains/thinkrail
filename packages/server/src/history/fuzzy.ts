@@ -86,10 +86,19 @@ class Subject {
 	private readonly raw: string;
 	private readonly at: (index: number) => number;
 
-	constructor(content: PreparedContent) {
-		this.raw = content.raw;
-		this.folded = content.fold.text;
-		this.at = content.fold.at;
+	constructor(raw: string, folded: string, at: (index: number) => number) {
+		this.raw = raw;
+		this.folded = folded;
+		this.at = at;
+	}
+
+	static of(content: PreparedContent): Subject {
+		return new Subject(content.raw, content.fold.text, content.fold.at);
+	}
+
+	/** The same text under a one-unit-per-character encoding; `starts` maps its indices to `folded`'s. */
+	encoded(text: string, starts: readonly number[]): Subject {
+		return new Subject(this.raw, text, (index) => this.at(starts[index] ?? this.folded.length));
 	}
 
 	rawIndex(index: number): number {
@@ -149,6 +158,7 @@ export function parseHistoryQuery(query: string): HistoryQuery {
 		joinNext = false;
 	}
 	if (current.length > 0) groups.push(current);
+	if (joinNext) groups.push([{ kind: "fuzzy", text: "|", negate: false }]);
 	return { groups };
 }
 
@@ -413,10 +423,51 @@ function matchFuzzy(subject: Subject, term: string): TermHit | null {
 	return window && window.score > best.score ? window : best;
 }
 
+const SURROGATE = /[\ud800-\udfff]/;
+const CHARACTER_TOKEN_BASE = 0xdc00;
+const OTHER_CHARACTER = "\ud800";
+
+/**
+ * A character outside the BMP is two code units, and the passes above step unit by unit. Such a term is
+ * matched under an encoding where each of its surrogate characters is one lone surrogate (the text's
+ * other ones share a filler), so no pass can take half a character.
+ */
+function matchFuzzyCharacters(subject: Subject, term: string): TermHit | null {
+	const tokens = new Map<string, string>();
+	let encodedTerm = "";
+	for (const character of term) {
+		let token = character;
+		if (SURROGATE.test(character)) {
+			if (!subject.folded.includes(character)) return null;
+			token = tokens.get(character) ?? String.fromCharCode(CHARACTER_TOKEN_BASE + tokens.size);
+			tokens.set(character, token);
+		}
+		encodedTerm += token;
+	}
+	const starts: number[] = [];
+	const parts: string[] = [];
+	let at = 0;
+	for (const character of subject.folded) {
+		starts.push(at);
+		parts.push(SURROGATE.test(character) ? (tokens.get(character) ?? OTHER_CHARACTER) : character);
+		at += character.length;
+	}
+	starts.push(at);
+	const hit = matchFuzzy(subject.encoded(parts.join(""), starts), encodedTerm);
+	if (!hit) return null;
+	const positions = hit.positions.flatMap((position) => {
+		const start = starts[position] ?? 0;
+		return (starts[position + 1] ?? at) - start === 2 ? [start, start + 1] : [start];
+	});
+	return { score: hit.score, positions };
+}
+
 function matchTerm(subject: Subject, term: HistoryTerm): TermHit | null {
 	switch (term.kind) {
 		case "fuzzy":
-			return matchFuzzy(subject, term.text);
+			return SURROGATE.test(term.text)
+				? matchFuzzyCharacters(subject, term.text)
+				: matchFuzzy(subject, term.text);
 		case "exact":
 			return matchExact(subject, term.text);
 		case "prefix":
@@ -446,7 +497,7 @@ export function isEmptyHistoryQuery(query: HistoryQuery): boolean {
 }
 
 export function matchHistoryQuery(query: HistoryQuery, text: string): HistoryMatch | null {
-	const subject = new Subject(prepareContent(text));
+	const subject = Subject.of(prepareContent(text));
 	let score = 0;
 	const positions = new Set<number>();
 	let focus: HistoryRange | null = null;

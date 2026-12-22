@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
-import { KEYBINDINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { FUZZY_HISTORY_PROTOCOL_VERSION, KEYBINDINGS_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { REVIEW_SURFACE_COMMANDS } from "@thinkrail/resource-renderers";
 import {
 	keybindingLabel,
 	keybindingList,
+	matchKeybinding,
+	matchLocal,
 	resolveKeybindings,
 	SHORTCUT_CATALOG,
 	shortcutRows,
@@ -67,6 +69,38 @@ test("resolves once per change of overrides or switched-off extensions", () => {
 	expect(off).not.toBe(first);
 	expect(off.byId.get("hint-mode.show")?.enabled).toBe(false);
 	expect(selectKeybindings({ ...state, keybindingOverrides: {} })).not.toBe(off);
+});
+
+test("the history sort key exists only for a host that sorts history", () => {
+	onPlatform("Linux x86_64", () => {
+		const state = {
+			protocolVersion: FUZZY_HISTORY_PROTOCOL_VERSION,
+			keybindingOverrides: { "chat.history": ["Alt+KeyS"] },
+			disabledExtensions: [],
+		};
+		const press = {
+			type: "keydown",
+			key: "s",
+			code: "KeyS",
+			altKey: true,
+			ctrlKey: false,
+			metaKey: false,
+			shiftKey: false,
+			repeat: false,
+		};
+		const sorts = selectKeybindings(state);
+		expect(matchLocal(sorts, ["history"], press, { textEntry: true })).toBe("history.sort");
+		const older = selectKeybindings({
+			...state,
+			protocolVersion: FUZZY_HISTORY_PROTOCOL_VERSION - 1,
+		});
+		expect(matchLocal(older, ["history"], press, { textEntry: true })).toBeNull();
+		expect(matchKeybinding(older, press)).toBe("chat.history");
+		const listed = (keybindings: typeof older) =>
+			shortcutRows({ desktop: true, keybindings }).some(({ id }) => id === "history.sort");
+		expect(listed(sorts)).toBe(true);
+		expect(listed(older)).toBe(false);
+	});
 });
 
 test("the local keymap follows the resolved table: the same object until a rebind", () => {

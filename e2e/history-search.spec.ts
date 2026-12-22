@@ -783,7 +783,7 @@ test("with the scope picker open a press closes only the picker, and a press on 
 	await expect(overlay).toBeHidden();
 });
 
-test("fuzzy recall highlights the matched characters, Alt+S switches best match and recent, Ctrl+N/Ctrl+P step the selection, and the history button reads pressed while open", async ({
+test("fuzzy recall highlights the matched characters, Alt+S switches best match and recent, Ctrl+P (and Ctrl+N on macOS) step the selection, and the history button reads pressed while open", async ({
 	page,
 }) => {
 	const input = await openSeededClosedChat(page, [
@@ -823,7 +823,7 @@ test("fuzzy recall highlights the matched characters, Alt+S switches best match 
 	await expect(prompts).toHaveText([/migrate the zebra index/, /fix thezebra parser/]);
 
 	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");
-	await query.press("Control+n");
+	await query.press(process.platform === "darwin" ? "Control+n" : "ArrowDown");
 	await expect(prompts.nth(1)).toHaveAttribute("data-selected", "true");
 	await query.press("Control+p");
 	await expect(prompts.nth(0)).toHaveAttribute("data-selected", "true");

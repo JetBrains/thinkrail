@@ -19,7 +19,7 @@ import {
 	SHORTCUT_CATALOG,
 } from "../keybindings";
 import { isTextEntryTarget } from "../lib";
-import { useAppStore } from "../store";
+import { selectSupportsHistorySort, useAppStore } from "../store";
 import { supportsKeybindings } from "../transport";
 
 type KeybindingSource = Pick<
@@ -43,9 +43,17 @@ export const LOCAL_SETS: readonly LocalCommandSet[] = [
 	},
 ];
 
+const HISTORY_SORT_COMMAND = "history.sort";
+
+const LOCAL_SETS_WITHOUT_HISTORY_SORT = LOCAL_SETS.map((set) => ({
+	...set,
+	commands: set.commands.filter(({ id }) => id !== HISTORY_SORT_COMMAND),
+}));
+
 let resolvedFor: {
 	overrides: KeybindingOverrides;
 	disabled: readonly string[];
+	historySort: boolean;
 	keybindings: ResolvedKeybindings;
 } | null = null;
 
@@ -54,16 +62,21 @@ export function selectKeybindings(state: KeybindingSource): ResolvedKeybindings 
 		? state.keybindingOverrides
 		: NO_OVERRIDES;
 	const disabled = state.disabledExtensions;
-	if (resolvedFor?.overrides === overrides && resolvedFor.disabled === disabled) {
+	const historySort = selectSupportsHistorySort(state);
+	if (
+		resolvedFor?.overrides === overrides &&
+		resolvedFor.disabled === disabled &&
+		resolvedFor.historySort === historySort
+	) {
 		return resolvedFor.keybindings;
 	}
 	const keybindings = resolveKeybindings({
 		platform: browserPlatform(),
 		overrides,
 		extensions: webExtensionCommands(disabled),
-		local: LOCAL_SETS,
+		local: historySort ? LOCAL_SETS : LOCAL_SETS_WITHOUT_HISTORY_SORT,
 	});
-	resolvedFor = { overrides, disabled, keybindings };
+	resolvedFor = { overrides, disabled, historySort, keybindings };
 	return keybindings;
 }
 

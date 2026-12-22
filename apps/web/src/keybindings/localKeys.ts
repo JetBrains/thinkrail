@@ -160,7 +160,7 @@ export const APP_LOCAL_COMMANDS: readonly LocalCommandDefaults[] = [
 	local("history", "saveTemplate", letter("S", { mod: true })),
 	local("history", "deleteChat", DELETE),
 	local("history", "previous", letter("P", { ctrl: true })),
-	local("history", "next", letter("N", { ctrl: true })),
+	local("history", "next", { ...letter("N", { ctrl: true }), platform: "apple" }),
 	local("history", "sort", letter("S", { alt: true })),
 	local("palette", "startWork", ...enter({ mod: true })),
 	local("palette", "ask", ...enter({ alt: true })),
