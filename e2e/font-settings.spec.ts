@@ -32,6 +32,7 @@ const ABSENT_FAMILY = "ThinkRail Absent Mono";
 const FONT_TOKENS = [
 	"--tr-font-family-interface",
 	"--tr-font-family-code",
+	"--tr-font-size-content",
 	"--tr-font-size-chat",
 	"--tr-font-size-writing",
 	"--tr-font-size-document",
@@ -114,6 +115,14 @@ test("chat and writing sizes persist independently without enlarging controls", 
 		const dialog = await openFonts(page);
 		const chat = dialog.getByTestId("chat-font-size-input");
 		const writing = dialog.getByTestId("writing-font-size-input");
+		const content = dialog.getByTestId("content-font-size-input");
+		await expect(content).toHaveValue("14");
+		await content.fill("20");
+		await content.press("Enter");
+		await expect(chat).toHaveAttribute("placeholder", "20");
+		await expect(writing).toHaveAttribute("placeholder", "20");
+		await expect(sent).toHaveCSS("font-size", "20px");
+		await expect(input).toHaveCSS("font-size", "20px");
 		await chat.fill("49");
 		await expect(chat).toHaveAttribute("aria-invalid", "true");
 		await chat.fill("23");
@@ -127,7 +136,7 @@ test("chat and writing sizes persist independently without enlarging controls", 
 		await expect(sent).toHaveCSS("font-size", "23px");
 		await expect(reply.locator("h2")).toHaveCSS("font-size", "23px");
 		await expect(reply.locator("p code")).toHaveCSS("font-size", "22px");
-		await expect(reply.locator("pre code")).toHaveCSS("font-size", "13px");
+		await expect(reply.locator("pre code")).toHaveCSS("font-size", "20px");
 		await expect(input).toHaveCSS("font-size", "48px");
 		await expect(page.getByTestId("chat-input-sizer")).toHaveCSS("font-size", "48px");
 		expect(
@@ -146,10 +155,15 @@ test("chat and writing sizes persist independently without enlarging controls", 
 		await expect(prompt).toBeHidden();
 		const reopened = await openFonts(page);
 		await reopened.getByTestId("settings-reset-chat-font-size").click();
-		await expect(chat).toHaveValue("14");
+		await expect(chat).toHaveValue("");
+		await expect(chat).toHaveAttribute("placeholder", "20");
 		await expect(writing).toHaveValue("48");
 		await reopened.getByTestId("settings-reset-writing-font-size").click();
-		await expect(writing).toHaveValue("14");
+		await expect(writing).toHaveValue("");
+		await expect(input).toHaveCSS("font-size", "20px");
+		await expect(sent).toHaveCSS("font-size", "20px");
+		await reopened.getByTestId("settings-reset-content-font-size").click();
+		await expect(content).toHaveValue("14");
 		await closeSettings(page);
 		await expect(input).toHaveCSS("font-size", "14px");
 		await expect(sent).toHaveCSS("font-size", "14px");
@@ -170,7 +184,14 @@ test("Document size scales Markdown and notebook prose independently of notebook
 	await expect(heading).toHaveCSS("font-size", "24px");
 	const dialog = await openFonts(page);
 	const size = dialog.getByTestId("document-font-size-input");
-	await expect(size).toHaveValue("14");
+	await expect(size).toHaveValue("");
+	const content = dialog.getByTestId("content-font-size-input");
+	await content.fill("21");
+	await content.press("Enter");
+	await expect(size).toHaveAttribute("placeholder", "21");
+	await closeSettings(page);
+	await expect(heading).toHaveCSS("font-size", "36px");
+	await openFonts(page);
 	await size.fill("28");
 	await size.press("Enter");
 	await expect.poll(() => rootToken(page, "--tr-font-size-document")).toBe("28px");
@@ -180,7 +201,7 @@ test("Document size scales Markdown and notebook prose independently of notebook
 	await expect.poll(() => rootToken(page, "--tr-font-size-code")).toBe("18px");
 	await expect(dialog.getByTestId("font-preview").locator(".tr-prose-chat")).toHaveCSS(
 		"font-size",
-		"14px",
+		"21px",
 	);
 	await closeSettings(page);
 	await expect(heading).toHaveCSS("font-size", "48px");
@@ -204,9 +225,9 @@ test("Document size scales Markdown and notebook prose independently of notebook
 	await expect(prose).toHaveCSS("font-size", "28px");
 	const reopened = await openFonts(page);
 	await reopened.getByTestId("settings-reset-document-font-size").click();
-	await expect(size).toHaveValue("14");
+	await expect(size).toHaveValue("");
 	await closeSettings(page);
-	await expect(prose).toHaveCSS("font-size", "14px");
+	await expect(prose).toHaveCSS("font-size", "21px");
 	await expect(source).toHaveCSS("font-size", "18px");
 	await expect(output).toHaveCSS("font-size", "18px");
 });
@@ -228,13 +249,13 @@ test("CSV and TSV data follow Code size while row numbers stay compact", async (
 	] as const) {
 		await page.getByTestId("file-node").filter({ hasText: file }).dblclick();
 		const cell = table.getByRole("button", { name, exact: true });
-		await expect(cell).toHaveCSS("font-size", "13px");
+		await expect(cell).toHaveCSS("font-size", "14px");
 		await updateHostSettings(baseURL, { codeFontSize: 24 });
 		await expect(header).toHaveCSS("font-size", "24px");
 		await expect(cell).toHaveCSS("font-size", "24px");
 		await expect(number).toHaveCSS("font-size", "13px");
 		await updateHostSettings(baseURL, { codeFontSize: DEFAULT_CONFIG.codeFontSize });
-		await expect(cell).toHaveCSS("font-size", "13px");
+		await expect(cell).toHaveCSS("font-size", "14px");
 	}
 });
 
@@ -249,7 +270,7 @@ test("JSON tree data follow Code size without resizing disclosure controls", asy
 	const tree = page.getByTestId("json-view");
 	const value = tree.getByRole("button").filter({ hasText: "sample-project" });
 	const toggle = tree.locator('[data-json-pointer="/features"] button[aria-expanded]');
-	await expect(value).toHaveCSS("font-size", "13px");
+	await expect(value).toHaveCSS("font-size", "14px");
 	const before = await toggle.evaluate((el) => [el.clientWidth, el.clientHeight]);
 	await updateHostSettings(baseURL, { codeFontSize: 24 });
 	await expect(value).toHaveCSS("font-size", "24px");
@@ -259,7 +280,7 @@ test("JSON tree data follow Code size without resizing disclosure controls", asy
 	const nested = tree.getByRole("button").filter({ hasText: '"anchors"' });
 	await expect(nested).toHaveCSS("font-size", "24px");
 	await updateHostSettings(baseURL, { codeFontSize: DEFAULT_CONFIG.codeFontSize });
-	await expect(nested).toHaveCSS("font-size", "13px");
+	await expect(nested).toHaveCSS("font-size", "14px");
 });
 
 test("rendered table and JSON diffs use the full Code size for old and new values", async ({
@@ -308,9 +329,9 @@ test("font settings write the typography tokens, reach every window, and survive
 	expect(await rootToken(page, "--tr-font-size-code")).toBe("");
 
 	const size = dialog.getByTestId("font-code-size-input");
-	await size.fill("25");
+	await size.fill("49");
 	await expect(size).toHaveAttribute("aria-invalid", "true");
-	await expect(dialog.getByText("Use 10–24")).toBeVisible();
+	await expect(dialog.getByText("Use 10–48")).toBeVisible();
 	await size.fill("15");
 	await size.press("Enter");
 	await expect(size).toHaveValue("15");
@@ -528,7 +549,7 @@ test("the terminal follows the code size by default and takes a size of its own 
 	page,
 }) => {
 	await openWorkspaceTerminal(page);
-	await expect.poll(() => terminalFontSize(page)).toBe("13px");
+	await expect.poll(() => terminalFontSize(page)).toBe("14px");
 	expect(await rootToken(page, "--tr-font-size-terminal")).toBe("");
 	const atCodeSize = await terminalGrid(page);
 	expect(atCodeSize.fits).toBe(true);
@@ -537,17 +558,17 @@ test("the terminal follows the code size by default and takes a size of its own 
 	const preview = dialog.getByTestId("font-preview");
 	const size = dialog.getByTestId("font-terminal-size-input");
 	await expect(size).toHaveValue("");
-	await expect(size).toHaveAttribute("placeholder", "13");
+	await expect(size).toHaveAttribute("placeholder", "14");
 	await expect(dialog.getByTestId("settings-reset-terminal-font-size")).toHaveCount(0);
-	await size.fill("25");
+	await size.fill("49");
 	await expect(size).toHaveAttribute("aria-invalid", "true");
 	await size.fill("18");
 	await size.press("Enter");
 	await expect.poll(() => rootToken(page, "--tr-font-size-terminal")).toBe("18px");
 	await expect(preview.locator("pre.tr-code-terminal")).toHaveCSS("font-size", "18px");
 	await expect(preview.getByText("Terminal · 18 px")).toBeVisible();
-	await expect(preview.locator("pre.tr-code-block")).toHaveCSS("font-size", "13px");
-	await expect(preview.locator("pre.tr-code-editor")).toHaveCSS("font-size", "11px");
+	await expect(preview.locator("pre.tr-code-block")).toHaveCSS("font-size", "14px");
+	await expect(preview.locator("pre.tr-code-editor")).toHaveCSS("font-size", "12px");
 	expect(await rootToken(page, "--tr-font-size-code")).toBe("");
 	await closeSettings(page);
 
@@ -566,7 +587,7 @@ test("the terminal follows the code size by default and takes a size of its own 
 	await expect.poll(() => terminalFontSize(page)).toBe("18px");
 	const reopened = await openFonts(page);
 	await expect(reopened.getByTestId("font-terminal-size-input")).toHaveValue("18");
-	await expect(reopened.getByTestId("font-code-size-input")).toHaveValue("13");
+	await expect(reopened.getByTestId("font-code-size-input")).toHaveValue("");
 	await expect(reopened.getByTestId("settings-reset-terminal-font-size")).toBeVisible();
 });
 
@@ -585,7 +606,7 @@ test("clearing the terminal size makes the terminal follow the code size again",
 	await size.press("Enter");
 	await expect.poll(() => rootToken(page, "--tr-font-size-terminal")).toBe("");
 	await expect(size).toHaveValue("");
-	await expect.poll(() => terminalFontSize(page)).toBe("13px");
+	await expect.poll(() => terminalFontSize(page)).toBe("14px");
 
 	const code = dialog.getByTestId("font-code-size-input");
 	await code.fill("16");
@@ -595,4 +616,26 @@ test("clearing the terminal size makes the terminal follow the code size again",
 	await expect(dialog.getByTestId("font-preview").getByText("Terminal · 16 px")).toBeVisible();
 	await expect.poll(() => terminalFontSize(page)).toBe("16px");
 	expect(await rootToken(page, "--tr-font-size-terminal")).toBe("");
+	const content = dialog.getByTestId("content-font-size-input");
+	await content.fill("48");
+	await content.press("Enter");
+	await expect(code).toHaveAttribute("placeholder", "48");
+	await expect.poll(() => terminalFontSize(page)).toBe("16px");
+	await code.clear();
+	await code.press("Enter");
+	await expect(size).toHaveAttribute("placeholder", "48");
+	await expect.poll(() => terminalFontSize(page)).toBe("48px");
+	await expect(dialog.locator("pre.tr-code-editor")).toHaveCSS("font-size", "46px");
+	await code.fill("48");
+	await code.press("Enter");
+	await expect(dialog.getByTestId("settings-reset-code-size")).toBeVisible();
+	await page.reload();
+	await waitTerminalReady(page);
+	await openFonts(page);
+	await expect(code).toHaveValue("48");
+	await dialog.getByTestId("settings-reset-content-font-size").click();
+	await expect(content).toHaveValue("14");
+	await expect.poll(() => terminalFontSize(page)).toBe("48px");
+	await dialog.getByTestId("settings-reset-code-size").click();
+	await expect.poll(() => terminalFontSize(page)).toBe("14px");
 });
