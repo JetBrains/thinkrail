@@ -109,8 +109,7 @@ export interface ComposerUpload {
 const COMPOSER_EDITOR_LIMIT_CLASS = {
 	compact: "max-h-[calc(6lh+var(--space-8)+var(--space-8))]",
 	roomy: "max-h-[calc(10lh+var(--space-8)+var(--space-8))]",
-	"half-chat":
-		"max-h-[calc(50cqh-var(--space-16)-var(--space-16)-var(--space-4)-var(--space-4)-var(--space-4)-var(--space-4))]",
+	"half-chat": "",
 } satisfies Record<ComposerGrowthLimit, string>;
 
 const WIDE_ONLY = "@max-md:hidden";
@@ -1139,7 +1138,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										? "grid-rows-[minmax(0,1fr)_auto_auto]"
 										: "grid-rows-[minmax(0,1fr)_auto]",
 								),
-						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
+						!collapsed && expanded && "max-h-[50cqh]",
 					)}
 				>
 					{islandStatus ? (
@@ -1198,7 +1197,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
-										"col-span-4 col-start-1 row-start-1 min-h-0",
+										"col-span-4 col-start-1 row-start-1 min-h-0 self-stretch",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
 									),
 						)}

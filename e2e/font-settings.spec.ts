@@ -172,6 +172,48 @@ test("chat and writing sizes persist independently without enlarging controls", 
 	}
 });
 
+test("large drafts scroll inside the chat in every growth mode and placement", async ({
+	page,
+	baseURL,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 650 });
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	const chat = page.getByTestId("chat-view");
+	const input = page.getByTestId("chat-input");
+	const shell = page.getByTestId("chat-composer-shell");
+	const send = page.getByTestId("chat-send");
+	await updateHostSettings(baseURL, { writingFontSize: 48 });
+	await expect(input).toHaveCSS("font-size", "48px");
+	const draft = "A long draft\n".repeat(14);
+	try {
+		for (const order of ["oldest-first", "newest-first"]) {
+			for (const mode of ["roomy", "compact", "half-chat"]) {
+				await openSettingsSection(page, "chat");
+				await page.getByTestId(`chat-order-${order}`).click();
+				const growth = page.getByTestId(`composer-growth-${mode}`);
+				await growth.click();
+				await expect(growth).toHaveAttribute("data-active", "true");
+				await closeSettings(page);
+				await expect(chat).toHaveAttribute("data-message-order", order);
+				await input.fill(draft);
+				await expect(input).toBeInViewport({ ratio: 0.99 });
+				await expect(send).toBeInViewport({ ratio: 0.99 });
+				await expect(shell).toBeInViewport({ ratio: 0.99 });
+				expect(
+					await input.evaluate(
+						(el) =>
+							el.clientHeight >= parseFloat(getComputedStyle(el).lineHeight) &&
+							el.scrollHeight > el.clientHeight,
+					),
+				).toBe(true);
+			}
+		}
+	} finally {
+		await updateHostSettings(baseURL, { composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit });
+	}
+});
+
 test("Document size scales Markdown and notebook prose independently of notebook code and output", async ({
 	page,
 }) => {
