@@ -167,17 +167,6 @@ jobs:
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
           [[ $status == behind || $status == identical ]] || exit 1
           bun .github/scripts/release.ts check "$CHANNEL" "$VERSION" artifacts
-          if [[ $CHANNEL == stable ]]; then
-            tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
-            latest=$(bash .github/scripts/next-version.sh latest-stable "--tags=${tags//$'\n'/ }")
-            [[ -n $latest ]] || { echo '::error::Cannot establish published Stable baseline'; exit 1; }
-            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/v$latest...$GITHUB_SHA" --jq .status)
-            [[ $status == ahead || $status == identical ]] || {
-              echo "::error::Stable source does not include v$latest"
-              exit 1
-            }
-          fi
       - name: Create the tag or confirm that it already names this commit
         run: |
           set -euo pipefail

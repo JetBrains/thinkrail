@@ -268,14 +268,17 @@ The CLI binary embeds its own map instead ([[module-cli]]).
 Release policy runs on the repository's pinned Bun without installing dependencies in preparation
 or publication. The build action produces the files; the release helper checks the same inventory at
 staging and publication, drives `gh` and reads back public downloads independently of authentication.
-Native verification is independent of the packager. Only the publisher needs `contents: write`. It requires all five builds, checks source ancestry and
-feed ordering and resolves the latest published Stable tag again on each Stable attempt. A Stable
-candidate must include that commit, even when a failed publisher retries an older build with a higher
-version. The publisher computes `SHA256SUMS` over the exact final asset set and creates or verifies the tag
-before publishing. Both channels stay in draft until GitHub reports all assets uploaded with the
-expected sizes and SHA-256 digests. Rerun just the failed publisher to reuse the same signed bytes
-and notes; only incomplete draft uploads can be replaced. Only Linux is unsigned. Unknown or missing
+Native verification is independent of the packager. Only the publisher needs `contents: write`.
+It requires all five builds, checks source ancestry against `main` and feed ordering, computes
+`SHA256SUMS` over the exact final asset set and creates or verifies the tag before publishing. Both
+channels stay in draft until GitHub reports all assets uploaded with the expected sizes and SHA-256
+digests. Only incomplete draft uploads can be replaced. Only Linux is unsigned. Unknown or missing
 assets fail publication. Only the Windows build receives `id-token: write` for Azure.
+
+**Retrying publication.** Rerun just the failed publisher to reuse the signed bytes and notes.
+For manual Stable releases, first check whether another Stable shipped since the original build.
+If it did, start a fresh workflow on `main` instead. A GitHub rerun keeps the original commit even
+when rerunning all jobs; a higher version alone does not mean the build includes the intervening fix.
 
 ## Signing and notarization
 
