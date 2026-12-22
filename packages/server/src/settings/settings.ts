@@ -15,6 +15,7 @@ import {
 	isLineWidth,
 	isLocalePreference,
 	isProjectsFolder,
+	isProseFontSize,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
@@ -28,6 +29,7 @@ import {
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
+	PROSE_FONT_SIZE,
 	type PullRequestFilter,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
@@ -90,6 +92,8 @@ const ACCEPTED_UPDATE_KEYS = {
 	onboardingDismissed: true,
 	interfaceFont: true,
 	codeFont: true,
+	chatFontSize: true,
+	writingFontSize: true,
 	codeFontSize: true,
 	terminalFontSize: true,
 	codeLigatures: true,
@@ -285,6 +289,13 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	] as const) {
 		if (value !== undefined && !isFontChoice(value)) {
 			throw new Error(`${name} must be a font family or null plus up to 8 distinct fallbacks`);
+		}
+	}
+	for (const key of ["chatFontSize", "writingFontSize"] as const) {
+		if (runtimeUpdate[key] !== undefined && !isProseFontSize(runtimeUpdate[key])) {
+			throw new Error(
+				`${key} must be a whole number from ${PROSE_FONT_SIZE.min} to ${PROSE_FONT_SIZE.max}`,
+			);
 		}
 	}
 	if (runtimeUpdate.codeFontSize !== undefined && !isCodeFontSize(runtimeUpdate.codeFontSize)) {

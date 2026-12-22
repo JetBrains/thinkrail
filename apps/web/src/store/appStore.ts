@@ -1393,6 +1393,8 @@ interface AppState {
 	installUserThemes: (snapshot: UserThemesSnapshot | null) => void;
 	interfaceFont: FontChoice;
 	codeFont: FontChoice;
+	chatFontSize: number;
+	writingFontSize: number;
 	codeFontSize: number;
 	terminalFontSize: number | null;
 	codeLigatures: boolean;
@@ -2948,6 +2950,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	installUserThemes: (snapshot) => set({ userThemes: snapshot }),
 	interfaceFont: DEFAULT_CONFIG.interfaceFont,
 	codeFont: DEFAULT_CONFIG.codeFont,
+	chatFontSize: DEFAULT_CONFIG.chatFontSize,
+	writingFontSize: DEFAULT_CONFIG.writingFontSize,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
 	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,

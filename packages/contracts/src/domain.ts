@@ -1467,6 +1467,7 @@ export interface FontChoice {
 export const FONT_FAMILY_NAME_MAX_LENGTH = 128;
 export const FONT_FALLBACKS_MAX = 8;
 /** `editorDelta`: the editor and diffs render this many px below the code size. */
+export const PROSE_FONT_SIZE = { min: 10, max: 48, default: 14 } as const;
 export const CODE_FONT_SIZE = { min: 10, max: 24, default: 13, editorDelta: 2 } as const;
 export const TERMINAL_FONT_SIZE = { min: 10, max: 24 } as const;
 export const FONT_WEIGHT_OFFSET = { min: -70, max: 130, step: 10, default: 0 } as const;
@@ -1517,6 +1518,15 @@ export function isFontChoice(value: unknown): value is FontChoice {
 		fallbacks.length <= FONT_FALLBACKS_MAX &&
 		fallbacks.every(isFontFamilyRef) &&
 		new Set(fallbacks.map(fontFamilyRefKey)).size === fallbacks.length
+	);
+}
+
+export function isProseFontSize(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= PROSE_FONT_SIZE.min &&
+		value <= PROSE_FONT_SIZE.max
 	);
 }
 
@@ -1719,6 +1729,8 @@ export interface AppConfig extends ThemePreference {
 	onboardingDismissed: boolean;
 	/** All UI, chat and documents; the brand face is not user-changeable. */
 	interfaceFont: FontChoice;
+	chatFontSize: number;
+	writingFontSize: number;
 	/** The editor, diffs, code blocks and the terminal. */
 	codeFont: FontChoice;
 	/** Code blocks, and the terminal unless it has its own size, in px; the editor and diffs render 2 px smaller. */
@@ -2242,6 +2254,8 @@ export const DEFAULT_CONFIG: AppConfig = {
 	onboardingDismissed: false,
 	interfaceFont: { family: null, fallbacks: [] },
 	codeFont: { family: null, fallbacks: [] },
+	chatFontSize: PROSE_FONT_SIZE.default,
+	writingFontSize: PROSE_FONT_SIZE.default,
 	codeFontSize: CODE_FONT_SIZE.default,
 	terminalFontSize: null,
 	codeLigatures: false,
@@ -2254,6 +2268,8 @@ export type FontSettings = Pick<
 	AppConfig,
 	| "interfaceFont"
 	| "codeFont"
+	| "chatFontSize"
+	| "writingFontSize"
 	| "codeFontSize"
 	| "terminalFontSize"
 	| "codeLigatures"
@@ -2265,6 +2281,8 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 	const record = typeof value === "object" && value !== null ? value : {};
 	const interfaceFont = Reflect.get(record, "interfaceFont");
 	const codeFont = Reflect.get(record, "codeFont");
+	const chatFontSize = Reflect.get(record, "chatFontSize");
+	const writingFontSize = Reflect.get(record, "writingFontSize");
 	const codeFontSize = Reflect.get(record, "codeFontSize");
 	const terminalFontSize = Reflect.get(record, "terminalFontSize");
 	const codeLigatures = Reflect.get(record, "codeLigatures");
@@ -2272,6 +2290,10 @@ export function normalizeFontSettings(value: unknown): FontSettings {
 	return {
 		interfaceFont: isFontChoice(interfaceFont) ? interfaceFont : DEFAULT_CONFIG.interfaceFont,
 		codeFont: isFontChoice(codeFont) ? codeFont : DEFAULT_CONFIG.codeFont,
+		chatFontSize: isProseFontSize(chatFontSize) ? chatFontSize : DEFAULT_CONFIG.chatFontSize,
+		writingFontSize: isProseFontSize(writingFontSize)
+			? writingFontSize
+			: DEFAULT_CONFIG.writingFontSize,
 		codeFontSize: isCodeFontSize(codeFontSize) ? codeFontSize : DEFAULT_CONFIG.codeFontSize,
 		terminalFontSize: isTerminalFontSize(terminalFontSize)
 			? terminalFontSize
