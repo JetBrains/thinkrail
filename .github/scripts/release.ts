@@ -150,14 +150,16 @@ export async function advertised(read = download) {
 }
 
 function gh(...args: string[]) {
-	const result = Bun.spawnSync(["gh", "release", ...args, "--repo", repo]);
+	const result = Bun.spawnSync(
+		args[0] === "api" ? ["gh", ...args] : ["gh", "release", ...args, "--repo", repo],
+	);
 	const message = result.stderr.toString().trim();
 	if (!result.success && args[0] === "view" && message === "release not found") return "null";
 	if (!result.success) throw new Error(message || `gh release ${args[0]} failed`);
 	return result.stdout.toString();
 }
 
-type Asset = { name: string; size: number; digest: string; state: string };
+type Asset = { name: string; size: number; digest: string; state: string; apiUrl: string };
 type Release = {
 	tagName: string;
 	isDraft: boolean;
@@ -166,9 +168,8 @@ type Release = {
 	assets: Asset[];
 };
 function view(run: typeof gh, tag: string, prerelease: boolean) {
-	const fields = "tagName,isDraft,isPrerelease,isImmutable";
 	const info: Release | null = JSON.parse(
-		run("view", tag, "--json", tag === feed ? fields : `${fields},assets`),
+		run("view", tag, "--json", "tagName,isDraft,isPrerelease,isImmutable,assets"),
 	);
 	if (info)
 		assert(
@@ -254,30 +255,30 @@ export async function deliver(
 	);
 	const local = (name: string) => new Response(Bun.file(join(dir, name)));
 	for (const name of names) regular(join(dir, name));
-	async function preflight() {
-		for (const t of platforms) {
-			const candidate = parse(localManifest(join(dir, t.manifest)), t, version);
-			const text = await current(t, read);
-			if (text !== undefined) {
-				const active = parse(text, t);
-				assert(
-					Bun.semver.order(version, active.version) > 0 || isDeepStrictEqual(active, candidate),
-					`Stale or conflicting update: ${t.manifest}`,
+	async function checkManifest(t: Target) {
+		const candidate = parse(localManifest(join(dir, t.manifest)), t, version);
+		const text = await current(t, read);
+		if (text === undefined) return;
+		const active = parse(text, t);
+		assert(
+			Bun.semver.order(version, active.version) > 0 || isDeepStrictEqual(active, candidate),
+			`Stale or conflicting update: ${t.manifest}`,
+		);
+		return text;
+	}
+	for (const t of platforms) {
+		await checkManifest(t);
+		if (!publish) {
+			const name = t.archive(version);
+			const remote = await read(name);
+			if (remote)
+				assert.equal(
+					await digest(remote),
+					await digest(local(name)),
+					`Immutable archive conflict: ${name}`,
 				);
-			}
-			if (!publish) {
-				const name = t.archive(version);
-				const remote = await read(name);
-				if (remote)
-					assert.equal(
-						await digest(remote),
-						await digest(local(name)),
-						`Immutable archive conflict: ${name}`,
-					);
-			}
 		}
 	}
-	await preflight();
 	if (!publish) return;
 	const files = new Map<string, string>();
 	for (const name of names) files.set(name, await digest(local(name)));
@@ -297,32 +298,45 @@ export async function deliver(
 			"--prerelease",
 			"--latest=false",
 		);
-	const info = view(run, feed, true);
-	assert(
-		info && !info.isDraft && info.isImmutable === false,
-		"Expected a mutable desktop-updates prerelease",
-	);
-	await preflight();
-	async function ensure(name: string, manifest: boolean) {
+	async function ensure(name: string, target?: Target) {
+		const expected = files.get(name);
 		await retry(async () => {
-			const before = await read(name);
-			if (before && (await digest(before)) === files.get(name)) return;
-			assert(!before || manifest, `Immutable archive conflict: ${name}`);
-			let failure: unknown;
-			try {
-				run("upload", feed, join(dir, name), ...(manifest ? ["--clobber"] : []));
-			} catch (error) {
-				failure = error;
+			const info = view(run, feed, true);
+			assert(
+				info && !info.isDraft && info.isImmutable === false,
+				"Expected a mutable desktop-updates prerelease",
+			);
+			const asset = info.assets.find((a) => a.name === name);
+			if (asset?.state === "uploaded" && asset.digest === `sha256:${expected}`) return;
+			const previous = target && (await checkManifest(target));
+			if (asset?.state === "starter" && asset.size === 0) {
+				const prefix = `https://api.github.com/repos/${repo}/releases/assets/`;
+				assert(asset.apiUrl.startsWith(prefix) && /^\d+$/.test(asset.apiUrl.slice(prefix.length)));
+				run("api", asset.apiUrl, "--method", "DELETE");
+			} else if (asset) {
+				assert(target, `Immutable archive conflict: ${name}`);
+				assert(
+					asset.state === "uploaded" &&
+						previous !== undefined &&
+						asset.digest === `sha256:${await digest(new Response(previous))}`,
+					`Unconfirmed current manifest: ${name}`,
+				);
 			}
-			await retry(async () => {
-				const after = await read(name);
-				if (!after || (await digest(after)) !== files.get(name))
-					throw failure ?? new Error(`Public verification failed: ${name}`);
-			}, 4);
+			run(
+				"upload",
+				feed,
+				join(dir, name),
+				...(target && asset?.state === "uploaded" ? ["--clobber"] : []),
+			);
 		});
+		await retry(async () => {
+			const after = await read(name);
+			assert(after && (await digest(after)) === expected, `Public verification failed: ${name}`);
+		}, 4);
 	}
-	for (const t of platforms) await ensure(t.archive(version), false);
-	for (const t of platforms) await ensure(t.manifest, true);
+	for (const t of platforms) await ensure(t.archive(version));
+	for (const t of platforms) await checkManifest(t);
+	for (const t of platforms) await ensure(t.manifest, t);
 }
 
 if (import.meta.main) {

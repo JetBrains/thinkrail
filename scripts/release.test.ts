@@ -86,11 +86,17 @@ function fixture(channel = "nightly", invalid = false) {
 					isDraft: false,
 					isImmutable: false,
 					isPrerelease: true,
+					assets: Array.from(remote, ([name, bytes]) => ({
+						name,
+						state: "uploaded",
+						size: Buffer.byteLength(bytes),
+						digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`,
+					})),
 				});
 			const path = files[0];
 			if (cmd !== "upload" || !path) throw new Error("unexpected feed command");
 			const name = basename(path);
-			expect(files.includes("--clobber")).toBe(name.endsWith(".json"));
+			expect(files.includes("--clobber")).toBe(name.endsWith(".json") && remote.has(name));
 			writes.push(name);
 			remote.set(name, readFileSync(path, "utf8"));
 		} else {
@@ -262,6 +268,81 @@ test("wait for public visibility instead of clobbering a freshly uploaded manife
 	});
 	expect(stale).toBe(0);
 	expect(f.writes.filter((name) => name.endsWith(".json"))).toHaveLength(5);
+});
+
+test("recover only the empty starter by asset ID after a failed archive upload", async () => {
+	const f = fixture();
+	const apiUrl = "https://api.github.com/repos/JetBrains/thinkrail/releases/assets/123";
+	let name = "",
+		deletes = 0,
+		size = 1;
+	const run = (...args: string[]) => {
+		if (args[0] === "api") {
+			expect(args).toEqual(["api", apiUrl, "--method", "DELETE"]);
+			deletes++;
+			return "";
+		}
+		if (args[1] === "desktop-updates" && !deletes) {
+			if (args[0] === "upload") {
+				name = basename(args[2] ?? "");
+				throw new Error("502");
+			}
+			if (name)
+				return JSON.stringify({
+					...JSON.parse(f.run(...args)),
+					assets: [{ name, size, state: "starter", apiUrl }],
+				});
+		}
+		return f.run(...args);
+	};
+	await expect(f.publish(run)).rejects.toThrow("Immutable");
+	expect(deletes).toBe(0);
+	size = 0;
+	await f.publish(run);
+	expect(deletes).toBe(1);
+	expect(f.remote.size).toBe(10);
+});
+
+test("a successful or ambiguous manifest write never repeats on prolonged stale reads", async () => {
+	for (const ambiguous of [false, true]) {
+		const f = fixture();
+		const name = "canary-macos-arm64-update.json";
+		const old = readFileSync(join(f.dir, name), "utf8").replaceAll("nightly.10", "nightly.9");
+		f.remote.set(name, old);
+		const stale = async (key: string) => (key === name ? new Response(old) : f.read(key));
+		await expect(
+			f.publish((...args) => {
+				const value = f.run(...args);
+				if (
+					ambiguous &&
+					args[0] === "upload" &&
+					args[1] === "desktop-updates" &&
+					args[2]?.endsWith(name)
+				)
+					throw new Error("lost response");
+				return value;
+			}, stale),
+		).rejects.toThrow("Public verification failed");
+		await expect(f.publish(f.run, stale)).rejects.toThrow("Public verification failed");
+		await f.publish();
+		expect(f.writes.filter((n) => n === name)).toHaveLength(1);
+	}
+});
+
+test("a retry cannot overwrite an intervening higher version", async () => {
+	const f = fixture();
+	const name = "canary-macos-arm64-update.json";
+	const newer = readFileSync(join(f.dir, name), "utf8").replaceAll("nightly.10", "nightly.11");
+	await expect(
+		f.publish((...args) => {
+			if (args[0] === "upload" && args[1] === "desktop-updates" && args[2]?.endsWith(name)) {
+				f.remote.set(name, newer);
+				throw new Error("lost response");
+			}
+			return f.run(...args);
+		}),
+	).rejects.toThrow("Stale or conflicting");
+	expect(f.remote.get(name)).toBe(newer);
 });
 
 test("reject oversized and malformed UTF-8 before public writes", async () => {

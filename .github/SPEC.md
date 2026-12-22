@@ -269,7 +269,9 @@ Release policy runs on the repository's pinned Bun without installing dependenci
 or publication. The build action produces the files; the release helper checks the same inventory at
 staging and publication, drives `gh` and reads back public downloads independently of authentication.
 Native verification is independent of the packager. Only the publisher needs `contents: write`. It requires all five builds, checks source ancestry and
-feed ordering, computes `SHA256SUMS` over the exact final asset set and creates or verifies the tag
+feed ordering and resolves the latest published Stable tag again on each Stable attempt. A Stable
+candidate must include that commit, even when a failed publisher retries an older build with a higher
+version. The publisher computes `SHA256SUMS` over the exact final asset set and creates or verifies the tag
 before publishing. Both channels stay in draft until GitHub reports all assets uploaded with the
 expected sizes and SHA-256 digests. Rerun just the failed publisher to reuse the same signed bytes
 and notes; only incomplete draft uploads can be replaced. Only Linux is unsigned. Unknown or missing
@@ -300,7 +302,9 @@ under an immutable version-qualified name and changes only `artifact.file` in it
 product release, promote the selected channel to the mutable `desktop-updates` prerelease. Upload
 and publicly verify all five archives before replacing any manifest. Reject downgrades, conflicting
 same-version metadata or different bytes under an existing archive name. Bounded retries recheck
-public bytes after ambiguous uploads; interrupted promotions can resume without overwriting archives.
+public bytes without repeating a successful upload. Before retrying an ambiguous write, reconcile the
+authenticated digest and recheck ordering against the manifest being replaced. Only empty `starter`
+placeholders may be discarded; completed archives remain immutable.
 
 **Checksum sidecar.** Since Electrobun 2.0.7 the build also emits
 `<channel>-<platform>-checksum.json` with the build `hash` and the SHA-256 and size of the *uncompressed*
