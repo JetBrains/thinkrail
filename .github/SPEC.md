@@ -241,6 +241,8 @@ the stamp step never echoes it.
 The version itself comes from `.github/scripts/next-version.sh`, the one public version policy. It reads
 `git tag -l` unless `--tags` supplies the list. The release controller passes the git tags plus the
 versions its update feed still advertises, so deleting a release and its tag never frees that number.
+Only published releases in the channel count for release notes and Nightly's unchanged-source check:
+a tag created before an upload failed reserves the number but does not mean users received the build.
 `--tags` is therefore a consumed interface, not a test-only hook.
 
 The protected `release-signing` environment allows only branch `main`, without an approval per

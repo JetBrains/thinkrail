@@ -49,13 +49,20 @@ jobs:
       - id: compute
         name: Resolve the release version against tags and advertised updates
         env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.channel == 'nightly' }}
           PUBLISH: ${{ inputs.publish }}
           BUMP: ${{ inputs.bump }}
           EXPLICIT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           policy=.github/scripts/next-version.sh
-          previous=$(bash "$policy" "latest-$CHANNEL")
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft == false and .prerelease == $PRERELEASE) | .tag_name")
+          previous=''
+          if [[ -n $published ]]; then
+            previous=$(bash "$policy" "latest-$CHANNEL" "--tags=${published//$'\n'/ }")
+          fi
           if [[ $CHANNEL == nightly && $PUBLISH == true && -n $previous ]]; then
             count=$(git rev-list "v$previous..HEAD" --count)
             if [[ $count == 0 ]]; then
