@@ -2,12 +2,12 @@ import { isAbsolute } from "node:path";
 import {
 	type AppConfig,
 	type AppConfigUpdate,
-	CODE_FONT_SIZE,
 	COMPOSER_GROWTH_LIMITS,
+	CONTENT_FONT_SIZE,
 	type ExtensionSettingValues,
 	FONT_WEIGHT_OFFSET,
-	isCodeFontSize,
 	isComposerGrowthLimit,
+	isContentFontSize,
 	isFontChoice,
 	isFontWeightOffset,
 	isJbcentralQuotaRefreshSeconds,
@@ -15,7 +15,6 @@ import {
 	isLineWidth,
 	isLocalePreference,
 	isProjectsFolder,
-	isProseFontSize,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
@@ -23,19 +22,16 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
-	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
-	PROSE_FONT_SIZE,
 	type PullRequestFilter,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
-	TERMINAL_FONT_SIZE,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
@@ -92,6 +88,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	onboardingDismissed: true,
 	interfaceFont: true,
 	codeFont: true,
+	contentFontSize: true,
 	chatFontSize: true,
 	writingFontSize: true,
 	documentFontSize: true,
@@ -292,25 +289,19 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 			throw new Error(`${name} must be a font family or null plus up to 8 distinct fallbacks`);
 		}
 	}
-	for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
-		if (runtimeUpdate[key] !== undefined && !isProseFontSize(runtimeUpdate[key])) {
-			throw new Error(
-				`${key} must be a whole number from ${PROSE_FONT_SIZE.min} to ${PROSE_FONT_SIZE.max}`,
-			);
-		}
-	}
-	if (runtimeUpdate.codeFontSize !== undefined && !isCodeFontSize(runtimeUpdate.codeFontSize)) {
+	for (const key of [
+		"contentFontSize",
+		"chatFontSize",
+		"writingFontSize",
+		"documentFontSize",
+		"codeFontSize",
+		"terminalFontSize",
+	] as const) {
+		const value = runtimeUpdate[key];
+		const nullable = key !== "contentFontSize";
+		if (value === undefined || (nullable && value === null) || isContentFontSize(value)) continue;
 		throw new Error(
-			`codeFontSize must be a whole number from ${CODE_FONT_SIZE.min} to ${CODE_FONT_SIZE.max}`,
-		);
-	}
-	if (
-		runtimeUpdate.terminalFontSize !== undefined &&
-		runtimeUpdate.terminalFontSize !== null &&
-		!isTerminalFontSize(runtimeUpdate.terminalFontSize)
-	) {
-		throw new Error(
-			`terminalFontSize must be a whole number from ${TERMINAL_FONT_SIZE.min} to ${TERMINAL_FONT_SIZE.max}, or null`,
+			`${key} must be a whole number from ${CONTENT_FONT_SIZE.min} to ${CONTENT_FONT_SIZE.max}${nullable ? ", or null" : ""}`,
 		);
 	}
 	if (

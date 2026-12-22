@@ -82,7 +82,7 @@ Analytics config preserves a saved boolean preference and a valid `analyticsCons
 independently; absent/malformed values default false. A preference-only write never implies completion.
 Settings owns initial preference priming and preference-plus-confirmation writes.
 
-Every config save stamps `configVersion` (currently `1`); load strips it, so it never reaches `AppConfig`
+Every config save stamps `configVersion` (currently `2`); load strips it, so it never reaches `AppConfig`
 or the wire. A config without it was written before version 1, and version 1's one step loads its stored
 question panel height 60 (the old default) as 70 ([[submodule-server-settings]]); the next save stamps the
 version, so a 60 chosen later stays. A later value migration bumps the version and adds its own step. A
@@ -95,9 +95,10 @@ saved a config gets the new default.
 
 Config validation normalizes `disabledSubagents` like `disabledExtensions`: absent/non-array → `[]`, malformed entries dropped, non-blank names deduped, unknown names retained.
 
-The font fields normalize through the contracts' `normalizeFontSettings`, each to its own default; an absent or
-malformed `terminalFontSize` loads as `null` (follow the code size). That field is additive, so no config
-version step: an older host that loads a newer config keeps it as an unknown extension field and saves it back.
+Font fields normalize through `normalizeFontSettings`. Version 2 converts old Chat, Writing and Document
+values of 14 and Code values of 13 to inherited sizes. Every save used to write those defaults, so deliberate
+pins at exactly those sizes are indistinguishable. Preserve other valid overrides, including explicit Terminal
+sizes. Once stamped, even a number matching a former default stays pinned.
 
 Config validation normalizes the closed theme mode plus complete opaque system pair, the closed
 composer-growth preference, the closed Windows terminal-shell preference (invalid/absent →

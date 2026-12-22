@@ -329,7 +329,7 @@ test("empty and multi-key valid updates persist and publish", () => {
 	});
 	expect(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))).toEqual({
 		...next,
-		configVersion: 1,
+		configVersion: 2,
 	});
 	expect(published).toEqual([DEFAULT_CONFIG, next]);
 });
@@ -926,11 +926,11 @@ test("the old default question panel height 60 becomes 70 once; any other stored
 
 	stored({ ...DEFAULT_CONFIG, questionPanelHeight: 60 });
 	updateConfig({ theme: "acme.dark" });
-	expect(onDisk()).toMatchObject({ questionPanelHeight: 70, configVersion: 1 });
+	expect(onDisk()).toMatchObject({ questionPanelHeight: 70, configVersion: 2 });
 	expect(getConfig()).not.toHaveProperty("configVersion");
 
 	updateConfig({ questionPanelHeight: 60 });
-	expect(onDisk()).toMatchObject({ questionPanelHeight: 60, configVersion: 1 });
+	expect(onDisk()).toMatchObject({ questionPanelHeight: 60, configVersion: 2 });
 	resetConfigCache();
 	expect(getConfig().questionPanelHeight).toBe(60);
 	expect(getConfig()).not.toHaveProperty("configVersion");
@@ -1318,7 +1318,8 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 	expect(getConfig()).toMatchObject({
 		interfaceFont: { family: null, fallbacks: [] },
 		codeFont: { family: null, fallbacks: [] },
-		codeFontSize: 13,
+		contentFontSize: 14,
+		codeFontSize: null,
 		codeLigatures: false,
 		fontWeightOffset: 0,
 	});
@@ -1360,6 +1361,45 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 	});
 });
 
+test("only legacy defaults become inherited; later explicit pins survive a restart", () => {
+	const file = join(dataDir, "config.json");
+	for (const configVersion of [undefined, 1]) {
+		writeFileSync(
+			file,
+			JSON.stringify({
+				configVersion,
+				chatFontSize: 14,
+				writingFontSize: 20,
+				documentFontSize: 14,
+				codeFontSize: 13,
+				terminalFontSize: 13,
+			}),
+		);
+		resetConfigCache();
+		expect(getConfig()).toMatchObject({
+			contentFontSize: 14,
+			chatFontSize: null,
+			writingFontSize: 20,
+			documentFontSize: null,
+			codeFontSize: null,
+			terminalFontSize: 13,
+		});
+	}
+	updateConfig({ chatFontSize: 14, codeFontSize: 13, terminalFontSize: 48 });
+	updateConfig({ contentFontSize: 32, writingFontSize: null });
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({
+		contentFontSize: 32,
+		chatFontSize: 14,
+		writingFontSize: null,
+		codeFontSize: 13,
+		terminalFontSize: 48,
+	});
+	updateConfig({ codeFontSize: 48, terminalFontSize: null });
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({ codeFontSize: 48, terminalFontSize: null });
+});
+
 test("invalid font updates are rejected before persistence or broadcast", () => {
 	const published: AppConfig[] = [];
 	setSettingsPublisher((config) => published.push(config));
@@ -1370,15 +1410,20 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 			"codeFont must be a font family",
 		],
 		[{ interfaceFont: { family: null } }, "interfaceFont must be a font family"],
+		[{ contentFontSize: null }, "contentFontSize must be a whole number from 10 to 48"],
+		[
+			{ contentFontSize: 49, chatFontSize: 20 },
+			"contentFontSize must be a whole number from 10 to 48",
+		],
 		[{ chatFontSize: 9 }, "chatFontSize must be a whole number from 10 to 48"],
 		[{ documentFontSize: 49 }, "documentFontSize must be a whole number from 10 to 48"],
 		[{ writingFontSize: 49 }, "writingFontSize must be a whole number from 10 to 48"],
 		[{ writingFontSize: 14.5 }, "writingFontSize must be a whole number from 10 to 48"],
-		[{ codeFontSize: 9 }, "codeFontSize must be a whole number from 10 to 24"],
-		[{ terminalFontSize: 9 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
-		[{ terminalFontSize: 25 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
-		[{ terminalFontSize: 13.5 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
-		[{ terminalFontSize: "18" }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ codeFontSize: 9 }, "codeFontSize must be a whole number from 10 to 48, or null"],
+		[{ terminalFontSize: 9 }, "terminalFontSize must be a whole number from 10 to 48, or null"],
+		[{ terminalFontSize: 49 }, "terminalFontSize must be a whole number from 10 to 48, or null"],
+		[{ terminalFontSize: 13.5 }, "terminalFontSize must be a whole number from 10 to 48, or null"],
+		[{ terminalFontSize: "18" }, "terminalFontSize must be a whole number from 10 to 48, or null"],
 		[{ fontWeightOffset: 25 }, "fontWeightOffset must be a multiple of 10 from -70 to 130"],
 		[{ codeLigatures: "on" }, "codeLigatures must be a boolean"],
 	] as const) {
@@ -1393,7 +1438,7 @@ test("the terminal size follows the code size by default, round-trips, and clear
 	expect(getConfig().terminalFontSize).toBeNull();
 	expect(updateConfig({ terminalFontSize: 18 }).terminalFontSize).toBe(18);
 	resetConfigCache();
-	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 18 });
+	expect(getConfig()).toMatchObject({ codeFontSize: null, terminalFontSize: 18 });
 
 	expect(updateConfig({ terminalFontSize: null }).terminalFontSize).toBeNull();
 	resetConfigCache();
@@ -1417,9 +1462,9 @@ test("an older client's saves, which never name the terminal size, leave a store
 	updateConfig({ codeFontSize: 16 });
 	updateConfig({ codeLigatures: true, fontWeightOffset: 30 });
 	updateConfig({ codeFontSize: DEFAULT_CONFIG.codeFontSize });
-	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
+	expect(getConfig()).toMatchObject({ codeFontSize: null, terminalFontSize: 20 });
 	resetConfigCache();
-	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
+	expect(getConfig()).toMatchObject({ codeFontSize: null, terminalFontSize: 20 });
 });
 
 test("per-name subagent intents merge against live state, retain unknown names and persist", async () => {

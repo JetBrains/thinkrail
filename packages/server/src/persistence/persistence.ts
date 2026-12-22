@@ -718,13 +718,24 @@ function storedKeybindings(value: unknown): KeybindingOverrides {
 	return result;
 }
 
-const CONFIG_VERSION = 1;
+const CONFIG_VERSION = 2;
 const OLD_QUESTION_PANEL_HEIGHT_DEFAULT = 60;
 
-function storedQuestionPanelHeight(value: Record<string, unknown>): number {
+function storedFontSettings(value: Record<string, unknown>, version: number) {
+	const fonts = normalizeFontSettings(value);
+	if (version < 2) {
+		for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
+			if (fonts[key] === 14) fonts[key] = null;
+		}
+		if (fonts.codeFontSize === 13 || (fonts.codeFontSize ?? 0) > 24) fonts.codeFontSize = null;
+		if ((fonts.terminalFontSize ?? 0) > 24) fonts.terminalFontSize = null;
+	}
+	return fonts;
+}
+
+function storedQuestionPanelHeight(value: Record<string, unknown>, version: number): number {
 	const height = value.questionPanelHeight;
 	if (!isQuestionPanelHeight(height)) return DEFAULT_CONFIG.questionPanelHeight;
-	const version = typeof value.configVersion === "number" ? value.configVersion : 0;
 	return version < 1 && height === OLD_QUESTION_PANEL_HEIGHT_DEFAULT
 		? DEFAULT_CONFIG.questionPanelHeight
 		: height;
@@ -733,6 +744,7 @@ function storedQuestionPanelHeight(value: Record<string, unknown>): number {
 export function loadConfig(): AppConfig {
 	const value = readJson<Record<string, unknown> | null>("config.json", null, isRecord);
 	if (!value) return structuredClone(DEFAULT_CONFIG);
+	const version = typeof value.configVersion === "number" ? value.configVersion : 0;
 	const extensions = { ...value };
 	delete extensions.configVersion;
 	delete extensions.chatMessageOrder;
@@ -759,7 +771,7 @@ export function loadConfig(): AppConfig {
 		composerGrowthLimit: isComposerGrowthLimit(value.composerGrowthLimit)
 			? value.composerGrowthLimit
 			: DEFAULT_CONFIG.composerGrowthLimit,
-		questionPanelHeight: storedQuestionPanelHeight(value),
+		questionPanelHeight: storedQuestionPanelHeight(value, version),
 		chatLineWidth: isLineWidth(value.chatLineWidth)
 			? value.chatLineWidth
 			: DEFAULT_CONFIG.chatLineWidth,
@@ -831,7 +843,7 @@ export function loadConfig(): AppConfig {
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,
-		...normalizeFontSettings(value),
+		...storedFontSettings(value, version),
 		keybindings: storedKeybindings(value.keybindings),
 		pullRequestFilters: storedPullRequestFilters(value.pullRequestFilters),
 	};

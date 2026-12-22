@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	ACCEPTED_IMAGE_TYPES,
 	base64EncodedLength,
-	CODE_FONT_SIZE,
+	CONTENT_FONT_SIZE,
 	clampToCodePoints,
 	compareResourceHistory,
 	confirmedEditPath,
@@ -13,7 +13,7 @@ import {
 	hasControlCharacter,
 	IMAGE_MAX_BASE64_BYTES,
 	interruptedResource,
-	isCodeFontSize,
+	isContentFontSize,
 	isDelegationRunDetails,
 	isFontChoice,
 	isFontFamilyRef,
@@ -25,7 +25,6 @@ import {
 	isPlanReviewResult,
 	isQuestionPanelHeight,
 	isRetriedAttempt,
-	isTerminalFontSize,
 	isValidTemplateName,
 	isWindowsDeviceName,
 	JBCENTRAL_QUOTA_REFRESH_SECONDS,
@@ -38,7 +37,6 @@ import {
 	resourceHistoryCursor,
 	resourceOutcome,
 	resourceTallyTotal,
-	TERMINAL_FONT_SIZE,
 	TODO_NUDGE_PREFIX,
 	tallyResources,
 } from "./domain";
@@ -622,6 +620,7 @@ describe("font settings", () => {
 		const settings = {
 			interfaceFont: { family: { builtin: "code" as const }, fallbacks: [] },
 			codeFont: { family: { name: "Fira Code" }, fallbacks: [{ name: "MesloLGS NF" }] },
+			contentFontSize: 21,
 			chatFontSize: 10,
 			writingFontSize: 48,
 			documentFontSize: 19,
@@ -644,18 +643,20 @@ describe("font settings", () => {
 		).toEqual({ ...normalizeFontSettings(DEFAULT_CONFIG), codeFont: settings.codeFont });
 		expect(normalizeFontSettings({ chatFontSize: 48, writingFontSize: 49 })).toMatchObject({
 			chatFontSize: 48,
-			writingFontSize: 14,
-			documentFontSize: 14,
+			contentFontSize: 14,
+			writingFontSize: null,
+			documentFontSize: null,
+			codeFontSize: null,
 		});
 		expect(normalizeFontSettings(null)).toEqual(normalizeFontSettings(DEFAULT_CONFIG));
 		expect(hasControlCharacter("Fira\u0007Code")).toBe(true);
 		expect(hasControlCharacter("Fira Code")).toBe(false);
 	});
 
-	test("code size and weight offset are bounded integers", () => {
-		expect(isCodeFontSize(CODE_FONT_SIZE.default)).toBe(true);
-		expect(isCodeFontSize(9)).toBe(false);
-		expect(isCodeFontSize(13.5)).toBe(false);
+	test("content sizes and weight offset are bounded integers", () => {
+		expect(isContentFontSize(CONTENT_FONT_SIZE.default)).toBe(true);
+		expect(isContentFontSize(9)).toBe(false);
+		expect(isContentFontSize(13.5)).toBe(false);
 		expect(isFontWeightOffset(-70)).toBe(true);
 		expect(isFontWeightOffset(130)).toBe(true);
 		expect(isFontWeightOffset(15)).toBe(false);
@@ -663,17 +664,17 @@ describe("font settings", () => {
 	});
 
 	test("the terminal size is a bounded integer or null, and anything else follows the code size", () => {
-		expect(isTerminalFontSize(TERMINAL_FONT_SIZE.min)).toBe(true);
-		expect(isTerminalFontSize(TERMINAL_FONT_SIZE.max)).toBe(true);
-		expect(isTerminalFontSize(null)).toBe(false);
+		expect(isContentFontSize(10)).toBe(true);
+		expect(isContentFontSize(48)).toBe(true);
+		expect(isContentFontSize(null)).toBe(false);
 		expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 		const { terminalFontSize: _absent, ...older } = DEFAULT_CONFIG;
 		expect(normalizeFontSettings(older).terminalFontSize).toBeNull();
 		expect(normalizeFontSettings({ terminalFontSize: 18 }).terminalFontSize).toBe(18);
-		for (const value of [null, 9, 25, 13.5, "18", Number.NaN, {}]) {
+		for (const value of [null, 9, 49, 13.5, "18", Number.NaN, {}]) {
 			expect(normalizeFontSettings({ terminalFontSize: value }).terminalFontSize).toBeNull();
 		}
-		expect(normalizeFontSettings({ codeFontSize: 15, terminalFontSize: 25 })).toMatchObject({
+		expect(normalizeFontSettings({ codeFontSize: 15, terminalFontSize: 49 })).toMatchObject({
 			codeFontSize: 15,
 			terminalFontSize: null,
 		});
