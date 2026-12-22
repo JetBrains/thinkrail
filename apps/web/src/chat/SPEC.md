@@ -784,8 +784,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
-  100%. Both composer placements reserve the measured one-line minimum plus gutters and any header
-  on the flex item beside the dock; the question body scrolls rather than pushing Send out of view. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
+  100%. Both placements reserve the collapsed island's intrinsic height or the expanded one-line shell plus
+  its measured attachment/error strip, gutters and any header. The strip scrolls beyond a quarter of the
+  panel; the question body and draft scroll rather than pushing Send out of view. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
   reading position while detached, so opening, collapsing and closing the dock need no scroll code.
   *Rejected:* a self-subscribing dock component in `ChatView` sharing the plan page's
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope

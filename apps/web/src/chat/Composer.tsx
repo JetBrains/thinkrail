@@ -476,6 +476,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const footerBubblesRef = useRef<HTMLDivElement>(null);
+	const stripRef = useRef<HTMLDivElement>(null);
 	const islandRowRef = useRef<HTMLDivElement>(null);
 	const modelBubbleRef = useRef<HTMLSpanElement>(null);
 	const islandBubblesRef = useRef<HTMLDivElement>(null);
@@ -510,6 +511,10 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			const chrome = shell.getBoundingClientRect().height - editor.getBoundingClientRect().height;
 			const stack = shell.closest<HTMLElement>("[data-composer-stack]");
 			stack?.style.setProperty("--composer-min-height", `${chrome + oneLineHeight}px`);
+			stack?.style.setProperty(
+				"--composer-strip-height",
+				`${stripRef.current?.getBoundingClientRect().height ?? 0}px`,
+			);
 		}
 		setDraftNeedsExpansion(value.includes("\n") || sizer.scrollHeight > oneLineHeight + 1);
 	}, [value]);
@@ -522,6 +527,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		observer.observe(sizer);
 		if (sizer.parentElement) observer.observe(sizer.parentElement);
 		if (shellRef.current) observer.observe(shellRef.current);
+		if (stripRef.current) observer.observe(stripRef.current);
 		return () => observer.disconnect();
 	}, [measureDraftExpansion]);
 
@@ -1087,23 +1093,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : null}
 
-			<PromptImageChips
-				controller={attachedImages}
-				handleRef={chipsRef}
-				onField={refocusField}
-				onTabOut={(backward) => (backward ? pickerRef.current?.focus() : refocusField())}
-				leading={
-					submitError ? (
-						<FileChip
-							data-testid="composer-command-error"
-							tone="error"
-							icon={false}
-							title={submitError}
-							label={submitError}
-						/>
-					) : null
-				}
-			/>
+			<div ref={stripRef} className="max-h-[25cqh] shrink-0 overflow-y-auto">
+				<PromptImageChips
+					controller={attachedImages}
+					handleRef={chipsRef}
+					onField={refocusField}
+					onTabOut={(backward) => (backward ? pickerRef.current?.focus() : refocusField())}
+					leading={
+						submitError ? (
+							<FileChip
+								data-testid="composer-command-error"
+								tone="error"
+								icon={false}
+								title={submitError}
+								label={submitError}
+							/>
+						) : null
+					}
+				/>
+			</div>
 
 			<div
 				ref={islandRowRef}

@@ -1068,7 +1068,7 @@ export default function ChatView({
 	);
 
 	const stackClass =
-		"flex min-h-0 flex-col has-[[data-collapsed=false]]:min-h-[calc(var(--composer-min-height,0px)+2*var(--chat-gutter)+var(--stack-header,0px)+1px)]";
+		"flex min-h-0 flex-col has-[[data-collapsed=true]]:shrink-0 has-[[data-collapsed=false]]:min-h-[calc(var(--composer-min-height,0px)+var(--composer-strip-height,0px)+2*var(--chat-gutter)+var(--stack-header,0px)+1px)]";
 	const panel = (
 		<div
 			ref={setChatRoot}

@@ -227,29 +227,58 @@ test("a click hands the keyboard to the clicked option even where clicks do not 
 	}
 });
 
-test("a tall questionnaire leaves room for a large draft and its controls", async ({ page }) => {
-	await page.setViewportSize({ width: 1280, height: 720 });
-	await openFixtureProject(page);
-	const session = seedTallQuestionnaire("large reply", "ask-large-reply");
-	try {
-		await selectOldestFirst(page);
-		await enterDefaultWorkspace(page);
-		await hideAuxiliaryWorkbench(page);
-		await openPersistedChatAfterInput(page, "large reply");
-		const chat = page.getByTestId("chat-view");
-		await expect(chat.getByTestId("ask-dock-body")).toBeVisible();
-		await chat.evaluate((el) => el.style.setProperty("--tr-font-size-writing", "48px"));
-		const input = chat.getByTestId("chat-input");
-		await page.setViewportSize({ width: 1280, height: 550 });
-		await input.fill("A long reply\n".repeat(10));
-		await expect(input).toHaveCSS("font-size", "48px");
-		await expect(chat.getByTestId("chat-send")).toBeInViewport({ ratio: 0.99 });
-		await expect(chat.getByTestId("chat-composer-shell")).toBeInViewport({ ratio: 0.99 });
-		await expect(chat.getByTestId("ask-continue")).toBeInViewport({ ratio: 0.99 });
-	} finally {
-		rmSync(session.path, { force: true });
-	}
-});
+for (const order of ["oldest-first", "newest-first"]) {
+	test(`a tall questionnaire leaves room for collapsed and attached replies (${order})`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await openFixtureProject(page);
+		const session = seedTallQuestionnaire("large reply", "ask-large-reply");
+		try {
+			await openChatSettings(page);
+			await page.getByTestId(`chat-order-${order}`).click();
+			await closeSettings(page);
+			await enterDefaultWorkspace(page);
+			await hideAuxiliaryWorkbench(page);
+			await openPersistedChatAfterInput(page, "large reply");
+			const chat = page.getByTestId("chat-view");
+			await expect(chat.getByTestId("ask-dock-body")).toBeVisible();
+			await chat.evaluate((el) => el.style.setProperty("--tr-font-size-writing", "48px"));
+			const input = chat.getByTestId("chat-input");
+			await page.setViewportSize({ width: 1280, height: 550 });
+			const dock = chat.getByTestId("chat-dock");
+			const shell = chat.getByTestId("chat-composer-shell");
+			const checkFit = async () => {
+				await expect(shell).toBeInViewport({ ratio: 0.99 });
+				await expect(chat.getByTestId("ask-continue")).toBeInViewport({ ratio: 0.99 });
+				await expect
+					.poll(async () => {
+						const a = await box(shell);
+						const b = await box(dock);
+						return order === "oldest-first" ? a.y - b.y - b.height : b.y - a.y - a.height;
+					})
+					.toBeGreaterThanOrEqual(-1);
+			};
+			await chat.evaluate((el) => el.style.setProperty("--question-panel-height", "100"));
+			await expect(chat.getByTestId("chat-composer")).toHaveAttribute("data-collapsed", "true");
+			await checkFit();
+			await chat.evaluate((el) => el.style.removeProperty("--question-panel-height"));
+			await input.fill("A long reply\n".repeat(10));
+			await expect(input).toHaveCSS("font-size", "48px");
+			await checkFit();
+			await page.getByTestId("composer-attach-input").setInputFiles({
+				name: "design.pdf",
+				mimeType: "application/pdf",
+				buffer: Buffer.from("%PDF-1.7 attachment fixture\n"),
+			});
+			await expect(chat.getByTestId("composer-file")).toBeVisible();
+			await expect(chat.getByTestId("chat-send")).toBeInViewport({ ratio: 0.99 });
+			await checkFit();
+		} finally {
+			rmSync(session.path, { force: true });
+		}
+	});
+}
 
 test("a tall questionnaire docks above the composer with pinned controls and a scrolling body", async ({
 	page,
