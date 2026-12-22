@@ -313,6 +313,35 @@ async function expectWrappedJson(row: Locator) {
 	expect(metrics.height).toBeGreaterThan(metrics.line * 1.5);
 }
 
+test("long JSON values expand independently of review selection and stay short in summaries", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	writeFileSync(
+		join(workspace.worktreePath, "sample.json"),
+		JSON.stringify({ blob: "A".repeat(200_000), after: 1 }),
+	);
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "sample.json" }).dblclick();
+	const tree = page.getByTestId("json-view");
+	const blob = tree.locator('[data-json-pointer="/blob"]');
+	await expect(tree.locator('[data-json-pointer="/after"]')).toBeInViewport();
+	await blob.getByRole("button", { name: "Show more" }).click();
+	expect(await blob.evaluate((e) => e.clientHeight)).toBeGreaterThan(1000);
+	await blob.getByRole("button", { name: "Show less" }).click();
+	await expect(tree.locator('[data-json-pointer="/after"]')).toBeInViewport();
+	await revealWorkbenchTool(page, "changes");
+	await page.getByTestId("change-item").filter({ hasText: "sample.json" }).dblclick();
+	await page.getByTestId("view-toggle-json").click();
+	const diff = page.getByTestId("json-diff");
+	await expect(diff.getByRole("button", { name: "Show more" })).toBeVisible();
+	await diff.locator('[data-json-pointer=""] > [data-json-nested-changes]').hover();
+	const tooltip = page.getByTestId("json-change-tooltip");
+	await expect(tooltip).toContainText("AAAA");
+	expect(await tooltip.evaluate((e) => e.scrollHeight)).toBeLessThan(1000);
+});
+
 test("JSON tree data follow Code size without resizing disclosure controls", async ({
 	page,
 	baseURL,

@@ -5,7 +5,7 @@ import {
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReviewThread } from "../../registry";
 import {
 	type JsonDiffMark,
@@ -29,11 +29,15 @@ function tint(mark: JsonDiffMark | undefined): string {
 	return "";
 }
 
+function preview(label: string): string {
+	return label.length > 96 ? `${label.slice(0, 96)}…` : label;
+}
+
 function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 	if (mark.kind === "added") return t("viewer.json.change.added");
 	if (mark.kind === "removed") return t("viewer.json.change.removed");
 	if (mark.kind === "moved" && mark.oldPointer !== undefined) {
-		return t("viewer.json.change.movedFrom", { pointer: mark.oldPointer });
+		return t("viewer.json.change.movedFrom", { pointer: preview(mark.oldPointer) });
 	}
 	if (mark.kind === "moved") return t("viewer.json.change.moved");
 	return t("viewer.json.change.changed");
@@ -42,7 +46,7 @@ function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 function valueLabel(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.length}]`;
 	if (value !== null && typeof value === "object") return `{${Object.keys(value).length}}`;
-	return jsonPrimitiveLabel(value);
+	return preview(jsonPrimitiveLabel(value));
 }
 
 function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: number }) {
@@ -53,7 +57,7 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 	return (
 		<div className="whitespace-pre-wrap wrap-anywhere">
 			<span className="tr-code-document text-primary">
-				{jsonPathLabel(change.path.slice(depth))}
+				{preview(jsonPathLabel(change.path.slice(depth)))}
 			</span>
 			{replacement ? null : <span className="px-4 text-text-muted">{ownChangeLabel(t, mark)}</span>}
 			{mark.kind === "added" ? (
@@ -86,6 +90,54 @@ function subtreeHasThread(
 	return (
 		threadsFor(node).length > 0 ||
 		node.children.some((child) => subtreeHasThread(child, threadsFor))
+	);
+}
+
+function JsonRowText({
+	children,
+	disabled,
+	onSelect,
+}: {
+	children: ReactNode;
+	disabled: boolean;
+	onSelect: () => void;
+}) {
+	const t = useT();
+	const text = useRef<HTMLButtonElement>(null);
+	const [long, setLong] = useState(false);
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		const element = text.current;
+		if (!element?.firstElementChild || open) return;
+		const observer = new ResizeObserver(() => {
+			setLong(element.scrollHeight > element.clientHeight + 1);
+		});
+		observer.observe(element);
+		observer.observe(element.firstElementChild);
+		return () => observer.disconnect();
+	}, [open]);
+	return (
+		<div className="min-w-0 flex-1">
+			{long ? (
+				<button
+					type="button"
+					aria-expanded={open}
+					className="block tr-text-metadata text-primary focus-visible:focus-ring-inset"
+					onClick={() => setOpen(!open)}
+				>
+					{open ? t("chat.turn.showLess") : t("chat.turn.showMore")}
+				</button>
+			) : null}
+			<button
+				type="button"
+				disabled={disabled}
+				onClick={onSelect}
+				ref={text}
+				className={`block w-full whitespace-pre-wrap wrap-anywhere text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none ${open ? "" : "max-h-[4lh] overflow-hidden"}`}
+			>
+				<span className="block">{children}</span>
+			</button>
+		</div>
 	);
 }
 
@@ -141,17 +193,12 @@ export function JsonTree({
 			{nested ? (
 				<span aria-hidden className="size-6 shrink-0 self-center rounded-full bg-feedback-info" />
 			) : null}
-			<button
-				type="button"
-				disabled={node.pointer.length === 0}
-				className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
-				onClick={() => onSelect(node)}
-			>
+			<JsonRowText disabled={node.pointer.length === 0} onSelect={() => onSelect(node)}>
 				{node.key !== undefined ? (
 					<span className="text-primary">{JSON.stringify(node.key)}: </span>
 				) : null}
 				{renderValue ? renderValue(node, mark) : summary(node)}
-			</button>
+			</JsonRowText>
 			{threads.length > 0 ? (
 				<span className="flex shrink-0 gap-2">
 					{threads.map((entry) => (

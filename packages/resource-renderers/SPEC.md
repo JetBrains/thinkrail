@@ -480,8 +480,9 @@ swipe/divider/opacity overlay geometry use inline values.
 
 CSV/TSV headers and cells and JSON tree keys and values are file content, not interface labels. They follow
 **Code size** (`tr-code-document`) in both previews and rendered diffs, without the source editor's size
-reduction. JSON rows and nested-change summaries wrap even unbroken strings rather than hiding data
-behind ellipses; tall summaries scroll within the available space. Row numbers, disclosure controls and
+reduction. JSON rows wrap even unbroken strings, with a separate disclosure beyond four lines so a single
+value cannot bury its siblings. Nested-change tooltips abbreviate long labels and scroll within the
+available space; the tree retains the full data. Row numbers, disclosure controls and
 review markers stay compact.
 
 `thinkrail/csv` parses CSV/TSV locally with an RFC-4180 state machine, including escaped quotes, CRLF, and
