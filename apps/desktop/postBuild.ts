@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { channel, version } from "@thinkrail/shared/version";
@@ -6,16 +7,37 @@ import { brandWindowsExecutable } from "./src/windowsExecutableIdentity";
 
 const desktopDir = import.meta.dir;
 
-if (process.env.ELECTROBUN_OS === "win") {
+function bundlePath(): string {
 	const buildDir = process.env.ELECTROBUN_BUILD_DIR;
 	const appName = process.env.ELECTROBUN_APP_NAME;
 	const buildEnvironment = process.env.ELECTROBUN_BUILD_ENV;
 	if (!buildDir || !appName || !buildEnvironment) {
-		throw new Error("Windows postBuild requires build output metadata");
+		throw new Error("postBuild requires build output metadata");
 	}
 
 	const bundleName = buildEnvironment === "stable" ? appName : `${appName}-${buildEnvironment}`;
-	const bundleDir = join(buildDir, bundleName);
+	return join(buildDir, bundleName);
+}
+
+if (process.env.ELECTROBUN_OS === "macos") {
+	const plist = join(`${bundlePath()}.app`, "Contents", "Info.plist");
+	const result = spawnSync(
+		"/usr/bin/plutil",
+		[
+			"-replace",
+			"NSMicrophoneUsageDescription",
+			"-string",
+			"ThinkRail uses the microphone only while you dictate with voice input.",
+			plist,
+		],
+		{ stdio: "inherit" },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0) throw new Error(`could not set microphone usage in ${plist}`);
+}
+
+if (process.env.ELECTROBUN_OS === "win") {
+	const bundleDir = bundlePath();
 	const icon = readFileSync(windowsIconPath);
 	const identity = windowsFileIdentity({ version, channel });
 	for (const [path, originalFilename] of [
