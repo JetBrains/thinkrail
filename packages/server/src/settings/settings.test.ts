@@ -1400,6 +1400,45 @@ test("only the legacy Code default becomes inherited; explicit sizes survive a r
 	expect(getConfig()).toMatchObject({ codeFontSize: 48, terminalFontSize: null });
 });
 
+test("a rollback CLI saving a theme preserves pins unless it changes the legacy sizes", () => {
+	const file = join(dataDir, "config.json");
+	const onDisk = () => JSON.parse(readFileSync(file, "utf8"));
+	const rollback = (codeFontSize = 13, terminalFontSize: number | null = null) => {
+		writeFileSync(
+			file,
+			JSON.stringify({
+				...onDisk(),
+				configVersion: 1,
+				theme: "acme.dark",
+				codeFontSize,
+				terminalFontSize,
+			}),
+		);
+		resetConfigCache();
+		const config = getConfig();
+		expect(config).not.toHaveProperty("codeFontSizePin");
+		expect(config).not.toHaveProperty("terminalFontSizePin");
+		return config;
+	};
+	updateConfig({ contentFontSize: 18, codeFontSize: 36, terminalFontSize: 48 });
+	expect(rollback()).toMatchObject({
+		theme: "acme.dark",
+		contentFontSize: 18,
+		codeFontSize: 36,
+		terminalFontSize: 48,
+	});
+	expect(rollback(16)).toMatchObject({ codeFontSize: 16, terminalFontSize: 48 });
+	updateConfig({ codeFontSize: 13, terminalFontSize: 48 });
+	expect(rollback(13, 22)).toMatchObject({ codeFontSize: 13, terminalFontSize: 22 });
+	updateConfig({ codeFontSize: null, terminalFontSize: null });
+	expect(rollback()).toMatchObject({ codeFontSize: null, terminalFontSize: null });
+	writeFileSync(
+		file,
+		JSON.stringify({ ...onDisk(), codeFontSizePin: 49, terminalFontSizePin: 32.5 }),
+	);
+	expect(rollback()).toMatchObject({ codeFontSize: null, terminalFontSize: null });
+});
+
 test("invalid font updates are rejected before persistence or broadcast", () => {
 	const published: AppConfig[] = [];
 	setSettingsPublisher((config) => published.push(config));

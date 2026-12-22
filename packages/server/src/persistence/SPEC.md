@@ -99,6 +99,13 @@ Version 2 uses the contracts' shared `normalizeLegacyFontSettings` to convert th
 13 to inheritance. Every save used to write that default, so a deliberate pin at 13 is indistinguishable.
 Preserve other valid overrides, including explicit Terminal sizes. Once stamped, even a number matching a former default stays pinned.
 
+For rollback, save disk-only `codeFontSizePin` and `terminalFontSizePin` copies only when legacy
+normalization would lose the override (Code 13 or sizes above 24). The old CLI preserves unknown
+fields but rewrites the known sizes and stamps version 1. Restore a valid copy only beside its exact
+legacy fallback (13 or null); other old-CLI choices win independently. Choosing that fallback intentionally
+in the old CLI is indistinguishable from an unrelated save. Version 2 reads the regular fields, and every
+save regenerates the copies so clears cannot resurrect old pins.
+
 Config validation normalizes the closed theme mode plus complete opaque system pair, the closed
 composer-growth preference, the closed Windows terminal-shell preference (invalid/absent →
 `DEFAULT_CONFIG.terminalWindowsShell`), the question panel height (whole `40–100` percent), chat/file line

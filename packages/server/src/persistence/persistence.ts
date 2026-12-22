@@ -20,6 +20,7 @@ import {
 	type ExtensionSettingValues,
 	type HostEnvironment,
 	isComposerGrowthLimit,
+	isContentFontSize,
 	isJbcentralQuotaRefreshSeconds,
 	isKeybindingChord,
 	isLineWidth,
@@ -730,12 +731,26 @@ function storedQuestionPanelHeight(value: Record<string, unknown>, version: numb
 		: height;
 }
 
+function storedFonts(value: Record<string, unknown>, version: number) {
+	if (version >= 2) return normalizeFontSettings(value);
+	const fonts = normalizeLegacyFontSettings(value);
+	if (value.codeFontSize === 13 && isContentFontSize(value.codeFontSizePin)) {
+		fonts.codeFontSize = value.codeFontSizePin;
+	}
+	if (value.terminalFontSize === null && isContentFontSize(value.terminalFontSizePin)) {
+		fonts.terminalFontSize = value.terminalFontSizePin;
+	}
+	return fonts;
+}
+
 export function loadConfig(): AppConfig {
 	const value = readJson<Record<string, unknown> | null>("config.json", null, isRecord);
 	if (!value) return structuredClone(DEFAULT_CONFIG);
 	const version = typeof value.configVersion === "number" ? value.configVersion : 0;
 	const extensions = { ...value };
 	delete extensions.configVersion;
+	delete extensions.codeFontSizePin;
+	delete extensions.terminalFontSizePin;
 	delete extensions.chatMessageOrder;
 	delete extensions.layout;
 	delete extensions.themeMode;
@@ -832,14 +847,21 @@ export function loadConfig(): AppConfig {
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,
-		...(version < 2 ? normalizeLegacyFontSettings(value) : normalizeFontSettings(value)),
+		...storedFonts(value, version),
 		keybindings: storedKeybindings(value.keybindings),
 		pullRequestFilters: storedPullRequestFilters(value.pullRequestFilters),
 	};
 }
 
 export function saveConfig(config: AppConfig): void {
-	writeJsonAtomic("config.json", { ...config, configVersion: CONFIG_VERSION });
+	const legacy = normalizeLegacyFontSettings(config);
+	writeJsonAtomic("config.json", {
+		...config,
+		configVersion: CONFIG_VERSION,
+		codeFontSizePin: legacy.codeFontSize !== config.codeFontSize ? config.codeFontSize : undefined,
+		terminalFontSizePin:
+			legacy.terminalFontSize !== config.terminalFontSize ? config.terminalFontSize : undefined,
+	});
 }
 
 export function loadHostEnvironment(): HostEnvironment {
