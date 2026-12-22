@@ -238,6 +238,30 @@ test("CSV and TSV data follow Code size while row numbers stay compact", async (
 	}
 });
 
+test("JSON tree data follow Code size without resizing disclosure controls", async ({
+	page,
+	baseURL,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "sample.json" }).dblclick();
+	const tree = page.getByTestId("json-view");
+	const value = tree.getByRole("button").filter({ hasText: "sample-project" });
+	const toggle = tree.locator('[data-json-pointer="/features"] button[aria-expanded]');
+	await expect(value).toHaveCSS("font-size", "13px");
+	const before = await toggle.evaluate((el) => [el.clientWidth, el.clientHeight]);
+	await updateHostSettings(baseURL, { codeFontSize: 24 });
+	await expect(value).toHaveCSS("font-size", "24px");
+	await expect(value.getByText('"project":')).toHaveCSS("font-size", "24px");
+	expect(await toggle.evaluate((el) => [el.clientWidth, el.clientHeight])).toEqual(before);
+	await toggle.click();
+	const nested = tree.getByRole("button").filter({ hasText: '"anchors"' });
+	await expect(nested).toHaveCSS("font-size", "24px");
+	await updateHostSettings(baseURL, { codeFontSize: DEFAULT_CONFIG.codeFontSize });
+	await expect(nested).toHaveCSS("font-size", "13px");
+});
+
 test("font settings write the typography tokens, reach every window, and survive a reload", async ({
 	page,
 }) => {

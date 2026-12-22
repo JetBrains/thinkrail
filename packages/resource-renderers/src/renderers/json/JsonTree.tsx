@@ -52,16 +52,18 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 		mark.kind === "changed" && mark.oldValue !== undefined && mark.newValue !== undefined;
 	return (
 		<div className="truncate">
-			<span className="tr-code-text text-primary">{jsonPathLabel(change.path.slice(depth))}</span>
+			<span className="tr-code-document text-primary">
+				{jsonPathLabel(change.path.slice(depth))}
+			</span>
 			{replacement ? null : <span className="px-4 text-text-muted">{ownChangeLabel(t, mark)}</span>}
 			{mark.kind === "added" ? (
-				<span className="tr-code-text text-feedback-success">{valueLabel(mark.newValue)}</span>
+				<span className="tr-code-document text-feedback-success">{valueLabel(mark.newValue)}</span>
 			) : null}
 			{mark.kind === "removed" ? (
-				<span className="tr-code-text text-feedback-error">{valueLabel(mark.oldValue)}</span>
+				<span className="tr-code-document text-feedback-error">{valueLabel(mark.oldValue)}</span>
 			) : null}
 			{replacement ? (
-				<span className="pl-4 tr-code-text">
+				<span className="pl-4 tr-code-document">
 					<span className="text-feedback-error">{valueLabel(mark.oldValue)}</span>
 					<span className="px-4 text-text-subtle">→</span>
 					<span className="text-feedback-success">{valueLabel(mark.newValue)}</span>
@@ -142,7 +144,7 @@ export function JsonTree({
 			<button
 				type="button"
 				disabled={node.pointer.length === 0}
-				className="min-w-0 flex-1 truncate text-left tr-code-text text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
+				className="min-w-0 flex-1 truncate text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
 				onClick={() => onSelect(node)}
 			>
 				{node.key !== undefined ? (
