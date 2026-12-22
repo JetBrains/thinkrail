@@ -205,9 +205,9 @@ that deep.
 
 The two systems share their canonical definitions: `chat.h1` and `doc.h3` are both `{ "$ref":
 "heading.md" }`. `body.chat` and `doc.body` are independent of `body.reading`, which also sizes entity titles.
-The generator shifts chat headings, table text and inline code by the difference between the chosen chat size
-and its default, keeping the hierarchy intact without changing the shared styles. Document headings, tables
-and inline code scale proportionally to `doc.body`, even inside nested lists. Fenced code stays independent.
+Headings, table text and inline code scale proportionally to their own system's body size, even inside
+nested lists. This preserves both hierarchies at small and large sizes without changing the shared styles.
+Fenced code stays independent.
 
 `strong` / `b` gets **weight 500 only** in both systems — family, size, line-height, tracking, transform
 and colour inherit from the enclosing element, so bold in a heading keeps the heading's size and bold in

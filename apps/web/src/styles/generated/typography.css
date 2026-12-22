@@ -365,7 +365,7 @@
 }
 .tr-prose-chat h1 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s18) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 18 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -374,7 +374,7 @@
 }
 .tr-prose-chat h2 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s14) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 14 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-compact);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -383,7 +383,7 @@
 }
 .tr-prose-chat h3 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s12) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 12 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-default);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -392,7 +392,7 @@
 }
 .tr-prose-chat h4 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s12) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 12 / 14);
 	font-weight: var(--tr-font-weight-medium);
 	line-height: var(--tr-line-height-default);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -401,7 +401,7 @@
 }
 .tr-prose-chat h5 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s12) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 12 / 14);
 	font-weight: var(--tr-font-weight-medium);
 	line-height: var(--tr-line-height-default);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -410,7 +410,7 @@
 }
 .tr-prose-chat h6 {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s10) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 10 / 14);
 	font-weight: var(--tr-font-weight-medium);
 	line-height: var(--tr-line-height-default);
 	letter-spacing: var(--tr-letter-spacing-wide);
@@ -419,7 +419,7 @@
 }
 .tr-prose-chat :not(pre) > code {
 	font-family: var(--tr-font-family-code);
-	font-size: calc(var(--tr-font-size-s13) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 13 / 14);
 	font-weight: var(--tr-font-weight-regular);
 	line-height: var(--tr-line-height-relaxed);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -457,7 +457,7 @@
 }
 .tr-prose-chat :is(table, td) {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s12) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 12 / 14);
 	font-weight: var(--tr-font-weight-light);
 	line-height: var(--tr-line-height-metadata);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -466,7 +466,7 @@
 }
 .tr-prose-chat th {
 	font-family: var(--tr-font-family-interface);
-	font-size: calc(var(--tr-font-size-s12) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 12 / 14);
 	font-weight: var(--tr-font-weight-semibold);
 	line-height: var(--tr-line-height-default);
 	letter-spacing: var(--tr-letter-spacing-normal);
@@ -475,7 +475,7 @@
 }
 .tr-prose-chat :is(td, th) > code {
 	font-family: var(--tr-font-family-code);
-	font-size: calc(var(--tr-font-size-s11) + var(--tr-font-size-chat) - 14px);
+	font-size: calc(var(--tr-font-size-chat) * 11 / 14);
 	font-weight: var(--tr-font-weight-regular);
 	line-height: var(--tr-line-height-code);
 	letter-spacing: var(--tr-letter-spacing-normal);

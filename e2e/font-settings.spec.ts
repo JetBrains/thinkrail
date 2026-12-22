@@ -135,7 +135,9 @@ test("chat and writing sizes persist independently without enlarging controls", 
 		await page.reload();
 		await expect(sent).toHaveCSS("font-size", "23px");
 		await expect(reply.locator("h2")).toHaveCSS("font-size", "23px");
-		await expect(reply.locator("p code")).toHaveCSS("font-size", "22px");
+		expect(
+			await reply.locator("p code").evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
+		).toBeCloseTo((23 * 13) / 14);
 		await expect(reply.locator("pre code")).toHaveCSS("font-size", "20px");
 		await expect(input).toHaveCSS("font-size", "48px");
 		await expect(page.getByTestId("chat-input-sizer")).toHaveCSS("font-size", "48px");

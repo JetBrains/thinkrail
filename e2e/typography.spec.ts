@@ -202,7 +202,8 @@ test("the chat prose system stays compact", async ({ page }) => {
 	const measured = await page.evaluate(() => {
 		const host = document.createElement("div");
 		host.className = "tr-prose-chat";
-		host.innerHTML = "<h1>h1</h1><h2>h2</h2><h3>h3</h3><p>body</p><pre><code>code</code></pre>";
+		host.innerHTML =
+			"<h1>h1</h1><h2>h2</h2><h3>h3</h3><h6>h6</h6><p>body</p><table><tr><td>x <code>y</code></td></tr></table><pre><code>code</code></pre>";
 		document.body.appendChild(host);
 		const size = (sel: string) =>
 			Number.parseFloat(getComputedStyle(host.querySelector(sel) as Element).fontSize);
@@ -215,11 +216,21 @@ test("the chat prose system stays compact", async ({ page }) => {
 			preLigatures: getComputedStyle(host.querySelector("pre code") as Element)
 				.fontVariantLigatures,
 		};
+		const scales = [10, 48].map((px) => {
+			host.style.setProperty("--tr-font-size-chat", `${px}px`);
+			return { px, sizes: ["h1", "h3", "h6", "td", "td code"].map(size), block: size("pre code") };
+		});
 		host.remove();
-		return out;
+		return { out, scales };
 	});
 
-	expect(measured).toEqual({ body: 14, h1: 18, h2: 14, h3: 12, pre: 14, preLigatures: "none" });
+	expect(measured.out).toEqual({ body: 14, h1: 18, h2: 14, h3: 12, pre: 14, preLigatures: "none" });
+	for (const { px, sizes, block } of measured.scales) {
+		for (const [index, base] of [18, 12, 10, 12, 11].entries()) {
+			expect(sizes[index]).toBeCloseTo((base * px) / 14);
+		}
+		expect(block).toBe(14);
+	}
 });
 
 test("the user-adjustable tokens on :root reach exactly the surfaces they govern", async ({

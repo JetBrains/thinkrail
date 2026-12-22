@@ -514,10 +514,9 @@ const HEADER = (version: string) => `/*
 
 function styleSize(t: Typography, id: string, system?: string): string {
 	const token = (name: string) => `var(${cssVarName(t, "font-size", name)})`;
-	if (system === "chat" && id !== "chat")
-		return `calc(${token(id)} + ${token("chat")} - ${fontSizePx(t, "chat")}px)`;
-	if (system === "doc" && id !== "document")
-		return `calc(${token("document")} * ${fontSizePx(t, id)} / ${fontSizePx(t, "document")})`;
+	const body = system === "doc" ? "document" : system === "chat" ? "chat" : undefined;
+	if (body && id !== body)
+		return `calc(${token(body)} * ${fontSizePx(t, id)} / ${fontSizePx(t, body)})`;
 	return token(id);
 }
 
