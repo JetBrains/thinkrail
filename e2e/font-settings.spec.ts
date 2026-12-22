@@ -34,6 +34,7 @@ const FONT_TOKENS = [
 	"--tr-font-family-code",
 	"--tr-font-size-chat",
 	"--tr-font-size-writing",
+	"--tr-font-size-document",
 	"--tr-font-size-code",
 	"--tr-font-size-terminal",
 	"--tr-font-weight-offset",
@@ -155,6 +156,59 @@ test("chat and writing sizes persist independently without enlarging controls", 
 	} finally {
 		rmSync(session.path, { force: true });
 	}
+});
+
+test("Document size scales Markdown and notebook prose independently of notebook code and output", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: "DIAGRAM.md" }).dblclick();
+	const preview = page.getByTestId("markdown-preview");
+	const heading = preview.getByRole("heading", { name: "Diagram demo" });
+	await expect(heading).toHaveCSS("font-size", "24px");
+	const dialog = await openFonts(page);
+	const size = dialog.getByTestId("document-font-size-input");
+	await expect(size).toHaveValue("14");
+	await size.fill("28");
+	await size.press("Enter");
+	await expect.poll(() => rootToken(page, "--tr-font-size-document")).toBe("28px");
+	const code = dialog.getByTestId("font-code-size-input");
+	await code.fill("18");
+	await code.press("Enter");
+	await expect.poll(() => rootToken(page, "--tr-font-size-code")).toBe("18px");
+	await expect(dialog.getByTestId("font-preview").locator(".tr-prose-chat")).toHaveCSS(
+		"font-size",
+		"14px",
+	);
+	await closeSettings(page);
+	await expect(heading).toHaveCSS("font-size", "48px");
+	await expect(preview.locator("pre code").filter({ hasText: "plain-fence-stays-code" })).toHaveCSS(
+		"font-size",
+		"18px",
+	);
+	await page.getByTestId("file-node").filter({ hasText: "sample.ipynb" }).dblclick();
+	const notebook = page.getByTestId("notebook-view");
+	const prose = notebook.locator("p").filter({ hasText: "Rendered markdown cell" });
+	const source = notebook.locator("pre code").filter({ hasText: "print" });
+	const output = notebook.locator("pre").filter({ hasText: /^notebook-output\s*$/ });
+	await expect(prose).toHaveCSS("font-size", "28px");
+	await expect(notebook.getByRole("heading", { name: "Notebook fixture" })).toHaveCSS(
+		"font-size",
+		"48px",
+	);
+	await expect(source).toHaveCSS("font-size", "18px");
+	await expect(output).toHaveCSS("font-size", "18px");
+	await page.reload();
+	await expect(prose).toHaveCSS("font-size", "28px");
+	const reopened = await openFonts(page);
+	await reopened.getByTestId("settings-reset-document-font-size").click();
+	await expect(size).toHaveValue("14");
+	await closeSettings(page);
+	await expect(prose).toHaveCSS("font-size", "14px");
+	await expect(source).toHaveCSS("font-size", "18px");
+	await expect(output).toHaveCSS("font-size", "18px");
 });
 
 test("font settings write the typography tokens, reach every window, and survive a reload", async ({
