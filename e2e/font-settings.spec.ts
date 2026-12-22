@@ -301,6 +301,18 @@ test("CSV and TSV data follow Code size while row numbers stay compact", async (
 	}
 });
 
+async function expectWrappedJson(row: Locator) {
+	await expect(row).toBeVisible();
+	const metrics = await row.evaluate((el) => ({
+		width: el.clientWidth,
+		contentWidth: el.scrollWidth,
+		height: el.clientHeight,
+		line: Number.parseFloat(getComputedStyle(el).lineHeight),
+	}));
+	expect(metrics.contentWidth).toBeLessThanOrEqual(metrics.width + 1);
+	expect(metrics.height).toBeGreaterThan(metrics.line * 1.5);
+}
+
 test("JSON tree data follow Code size without resizing disclosure controls", async ({
 	page,
 	baseURL,
@@ -321,6 +333,10 @@ test("JSON tree data follow Code size without resizing disclosure controls", asy
 	await toggle.click();
 	const nested = tree.getByRole("button").filter({ hasText: '"anchors"' });
 	await expect(nested).toHaveCSS("font-size", "24px");
+	await page.setViewportSize({ width: 1280, height: 650 });
+	await updateHostSettings(baseURL, { codeFontSize: 48 });
+	await expect(value).toHaveCSS("font-size", "48px");
+	await expectWrappedJson(value);
 	await updateHostSettings(baseURL, { codeFontSize: DEFAULT_CONFIG.codeFontSize });
 	await expect(nested).toHaveCSS("font-size", "14px");
 });
@@ -337,7 +353,7 @@ test("rendered table and JSON diffs use the full Code size for old and new value
 	);
 	writeFileSync(
 		join(workspace.worktreePath, "sample.json"),
-		'{"project":"renamed","features":["tree","anchors"]}\n',
+		'{"project":"renamed-with-a-long-unbroken-project-name","features":["tree","anchors"]}\n',
 	);
 	await updateHostSettings(baseURL, { codeFontSize: 20 });
 	await revealWorkbenchTool(page, "changes");
@@ -355,9 +371,21 @@ test("rendered table and JSON diffs use the full Code size for old and new value
 	await page.getByTestId("change-item").filter({ hasText: "sample.json" }).dblclick();
 	await page.getByTestId("view-toggle-json").click();
 	const project = page.getByTestId("json-diff").locator('[data-json-pointer="/project"]');
-	for (const label of ['"sample-project"', '"renamed"']) {
+	for (const label of ['"sample-project"', '"renamed-with-a-long-unbroken-project-name"']) {
 		await expect(project.getByText(label, { exact: true })).toHaveCSS("font-size", "20px");
 	}
+	await updateHostSettings(baseURL, { codeFontSize: 48 });
+	const row = project.getByRole("button").filter({ hasText: "sample-project" });
+	await expect(row).toHaveCSS("font-size", "48px");
+	await expectWrappedJson(row);
+	await page
+		.getByTestId("json-diff")
+		.locator('[data-json-pointer=""] > [data-json-nested-changes]')
+		.hover();
+	const tooltip = page.getByTestId("json-change-tooltip");
+	await expect(tooltip).toContainText("renamed-with-a-long-unbroken-project-name");
+	await expectWrappedJson(tooltip.locator(":scope > div").first());
+	await expect(tooltip).toBeInViewport({ ratio: 0.99 });
 });
 
 test("font settings write the typography tokens, reach every window, and survive a reload", async ({

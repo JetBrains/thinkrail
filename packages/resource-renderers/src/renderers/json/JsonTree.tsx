@@ -51,7 +51,7 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 	const replacement =
 		mark.kind === "changed" && mark.oldValue !== undefined && mark.newValue !== undefined;
 	return (
-		<div className="truncate">
+		<div className="whitespace-pre-wrap wrap-anywhere">
 			<span className="tr-code-document text-primary">
 				{jsonPathLabel(change.path.slice(depth))}
 			</span>
@@ -144,7 +144,7 @@ export function JsonTree({
 			<button
 				type="button"
 				disabled={node.pointer.length === 0}
-				className="min-w-0 flex-1 truncate text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
+				className="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
 				onClick={() => onSelect(node)}
 			>
 				{node.key !== undefined ? (
@@ -174,7 +174,12 @@ export function JsonTree({
 			{ownLabel || nested ? (
 				<Tooltip>
 					<TooltipTrigger asChild>{row}</TooltipTrigger>
-					<TooltipContent side="bottom" align="start" className="max-w-md">
+					<TooltipContent
+						data-testid="json-change-tooltip"
+						side="bottom"
+						align="start"
+						className="max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(var(--container-md),var(--radix-tooltip-content-available-width))] overflow-auto wrap-anywhere"
+					>
 						{ownLabel ? <div>{ownLabel}</div> : null}
 						{nested?.first.map((change) => (
 							<NestedChangeLine
