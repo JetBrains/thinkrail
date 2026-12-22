@@ -22,7 +22,19 @@ test("datetime-local values round-trip as local time to the minute", () => {
 	expect(toDateTimeLocal(NOW)).toBe("2026-12-14T22:15");
 	expect(fromDateTimeLocal("2026-12-14T22:15")).toBe(new Date(2026, 11, 14, 22, 15).getTime());
 	expect(fromDateTimeLocal("")).toBeNull();
+	expect(fromDateTimeLocal("2026-12-14T24:00")).toBeNull();
 	expect(fromDateTimeLocal("2026-02-30T10:00")).toBeNull();
+});
+
+test("rejects a local time skipped by daylight saving", () => {
+	const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+	try {
+		process.env.TZ = "America/New_York";
+		expect(fromDateTimeLocal("2027-03-14T02:15")).toBeNull();
+		expect(fromDateTimeLocal("2027-03-14T03:15")).not.toBeNull();
+	} finally {
+		process.env.TZ = zone;
+	}
 });
 
 test("a custom time must be in the future and within the host's limit", () => {
@@ -34,6 +46,6 @@ test("a custom time must be in the future and within the host's limit", () => {
 test("time until reads in minutes, then hours, then days", () => {
 	expect(formatUntil(NOW + 25 * 60_000, NOW, "en")).toBe("in 25 minutes");
 	expect(formatUntil(NOW + 3 * 3_600_000, NOW, "en")).toBe("in 3 hours");
-	expect(formatUntil(NOW + 30 * 3_600_000, NOW, "en")).toBe("tomorrow");
+	expect(formatUntil(NOW + 30 * 3_600_000, NOW, "en")).toBe("in 2 days");
 	expect(formatUntil(NOW - 5_000, NOW, "en")).toBe("this minute");
 });

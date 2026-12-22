@@ -46,7 +46,7 @@ export function fromDateTimeLocal(value: string): number | null {
 		number,
 	];
 	const date = new Date(year, month - 1, day, hours, minutes, 0, 0);
-	return date.getMonth() === month - 1 && date.getDate() === day ? date.getTime() : null;
+	return toDateTimeLocal(date.getTime()) === value ? date.getTime() : null;
 }
 
 export type CustomTimeProblem = "past" | "tooFar" | null;
@@ -82,5 +82,6 @@ export function formatUntil(sendAt: number, now: number, locale: string): string
 	if (minutes < 60) return format.format(minutes, "minute");
 	const hours = Math.round(minutes / 60);
 	if (hours < 24) return format.format(hours, "hour");
-	return format.format(Math.round(hours / 24), "day");
+	const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+	return format.format((day(new Date(sendAt)) - day(new Date(now))) / (24 * HOUR), "day");
 }

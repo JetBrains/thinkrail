@@ -5,6 +5,7 @@ import { localeOf, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { inputClass } from "@thinkrail/ui/input";
 import { useState } from "react";
+import { useNow } from "@/components/useNow";
 import {
 	customTimeProblem,
 	formatSendAt,
@@ -24,6 +25,7 @@ const PRESET_LABELS: Record<SchedulePresetId, MessageKey> = {
 };
 
 const PROBLEM_LABELS = {
+	invalid: "chat.sendLater.invalid",
 	past: "chat.sendLater.past",
 	tooFar: "chat.sendLater.tooFar",
 } as const satisfies Record<string, MessageKey>;
@@ -43,13 +45,15 @@ export interface SendLaterMenuProps {
 export function SendLaterMenu({ disabled, now: pinnedNow, onPick, onBack }: SendLaterMenuProps) {
 	const t = useT();
 	const locale = localeOf(t);
-	const [openedAt] = useState(() => pinnedNow ?? Date.now());
-	const [custom, setCustom] = useState(() => toDateTimeLocal(openedAt + HOUR));
-	const now = pinnedNow ?? openedAt;
+	const clock = useNow();
+	const now = pinnedNow ?? clock;
+	const [custom, setCustom] = useState(() => toDateTimeLocal(now + HOUR));
+
 	const customAt = fromDateTimeLocal(custom);
-	const problem = customAt === null ? null : customTimeProblem(customAt, Date.now());
+	const problem =
+		customAt === null ? (custom ? "invalid" : null) : customTimeProblem(customAt, now);
 	const pickCustom = () => {
-		if (customAt === null || customTimeProblem(customAt, Date.now()) !== null) return;
+		if (customAt === null || customTimeProblem(customAt, pinnedNow ?? Date.now()) !== null) return;
 		onPick(customAt);
 	};
 	return (
@@ -68,13 +72,13 @@ export function SendLaterMenu({ disabled, now: pinnedNow, onPick, onBack }: Send
 				)}
 				<span className="text-text-default tr-text-ui">{t("chat.sendLater.title")}</span>
 			</div>
-			{schedulePresets(now).map((preset, index) => (
+			{schedulePresets(now).map((preset) => (
 				<button
 					key={preset.id}
 					type="button"
 					data-testid={`send-later-${preset.id}`}
 					disabled={disabled}
-					onClick={() => onPick(schedulePresets(Date.now())[index]?.sendAt ?? preset.sendAt)}
+					onClick={() => onPick(preset.sendAt)}
 					className={ROW}
 				>
 					<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">

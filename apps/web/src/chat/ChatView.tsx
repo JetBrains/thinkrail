@@ -797,9 +797,14 @@ export default function ChatView({
 	): Promise<ComposerSubmitDisposition> | ComposerSubmitDisposition => {
 		if (parseNativeChatCommand(text, canRenameChat))
 			return { accepted: false, reason: translate("chat.composer.scheduleCommand") };
-		if (files.length === 0) return requestSchedule(text, attachments, sendAt);
+		const dispatch = (body: string) => {
+			upload.signal.throwIfAborted();
+			upload.onScheduling();
+			return requestSchedule(body, attachments, sendAt);
+		};
+		if (files.length === 0) return dispatch(text);
 		return uploadPromptFiles(workspaceId, files, upload).then(
-			(paths) => requestSchedule(withAttachedFiles(text, paths), attachments, sendAt),
+			(paths) => dispatch(withAttachedFiles(text, paths)),
 			(error: unknown): ComposerSubmitDisposition => ({
 				accepted: false,
 				reason: attachmentFailureText(error),
@@ -814,7 +819,8 @@ export default function ChatView({
 		void unschedule(id)
 			.then(({ removed }) => {
 				if (removed === null) return;
-				restoreQueueContentToDraft({ steering: [removed], followUp: [] });
+				useAppStore.getState().restoreScheduledDraft(sessionId, imageDraft.generation, removed);
+				composerRef.current?.refocus();
 			})
 			.catch((error: unknown) => toast.error(errorText(error)));
 

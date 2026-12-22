@@ -2,6 +2,7 @@ export type { PersistedScheduledSend } from "../persistence";
 export {
 	type DeliveryOutcome,
 	forgetScheduledSends,
+	forgetWorkspaceScheduledSends,
 	listScheduledSends,
 	MISSED_AFTER_MS,
 	PAST_TOLERANCE_MS,

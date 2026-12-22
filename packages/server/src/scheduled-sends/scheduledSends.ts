@@ -280,11 +280,26 @@ export async function sendScheduledNow(sessionId: string, id: string): Promise<v
 
 /** Drops a deleted chat's sends. */
 export function forgetScheduledSends(sessionId: string): void {
+	forgetMatching((record) => record.sessionId === sessionId);
+}
+
+/** Retire all records after workspace removal commits, including missed and failed sends. */
+export function forgetWorkspaceScheduledSends(workspaceId: string): void {
+	forgetMatching((record) => record.workspaceId === workspaceId);
+}
+
+function forgetMatching(matches: (record: PersistedScheduledSend) => boolean): void {
 	const state = scheduler;
 	if (!state) return;
-	const kept = state.records.filter((record) => record.sessionId !== sessionId);
+	const removed = new Map<string, string>();
+	const kept = state.records.filter((record) => {
+		if (!matches(record)) return true;
+		removed.set(record.sessionId, record.workspaceId);
+		return false;
+	});
 	if (kept.length === state.records.length) return;
 	state.records = kept;
 	persistQuietly(state);
 	arm(state);
+	for (const [sessionId, workspaceId] of removed) notify(state, sessionId, workspaceId);
 }

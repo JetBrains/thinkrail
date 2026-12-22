@@ -229,6 +229,7 @@ import {
 } from "../reviews";
 import {
 	type DeliveryOutcome,
+	forgetWorkspaceScheduledSends,
 	listScheduledSends,
 	type PersistedScheduledSend,
 	scheduleSend,
@@ -454,6 +455,7 @@ function archiveWorkspace(id: string, reclaim = true): void {
 	removeWorkspaceReviews(ws.id);
 	forgetWorkspaceChanges(ws.id);
 	forgetWorkspaceTurns(ws.id);
+	forgetWorkspaceScheduledSends(ws.id);
 	removeWorkspaceArtifacts(ws.id);
 	stopWatch(ws.id);
 	closeWorkspaceTerminals(ws.id);

@@ -1821,10 +1821,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **Send later** (`SendLaterMenu`, `SCHEDULED_SEND_PROTOCOL_VERSION`): against a host that schedules,
   the send menu's chevron shows while idle too and opens straight on Send later; while streaming it is
   the last row after Steer · Queue · Interrupt, with a back arrow. Quick picks (30 min, 1 h, 3 h, tomorrow
-  9:00, recomputed at click) and a `datetime-local` custom time (future, within
+  9:00, refreshed with the clock and submitted as displayed) and a `datetime-local` custom time (future, within
   `SCHEDULED_SEND_MAX_AHEAD_MS`) call `Composer`'s `onSchedule`, which takes the draft exactly like a send
   (`submitDraft`: chips, templates, the accepted/refused disposition). `ChatView` uploads files first,
-  refuses native `/compact` and `/name`, and calls `session.schedule`; a refusal stays in the composer
+  refuses native `/compact` and `/name`, and calls `session.schedule`. Only file copying can be canceled. A refusal stays in the composer
   like a failed send. There is no per-message model: the chat's model at send time is used.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages

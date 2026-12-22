@@ -19,6 +19,7 @@ import type {
 	Project,
 	ProviderStatusReport,
 	ProviderWarning,
+	QueuedMessageContent,
 	RefreshedModels,
 	ResourceKind,
 	ResourceMeta,
@@ -87,6 +88,7 @@ import { t } from "@thinkrail/locales/react";
 import { create } from "zustand";
 import type { LoginState } from "../auth";
 import { assistantFailure } from "../chat/assistantFailure";
+import { withRestoredDraft } from "../chat/attachments";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
 import type { HydratedRuntime } from "../chat/hydrate";
 import { insertRoundCloser, settledRunSlice } from "../chat/roundCloser";
@@ -1727,6 +1729,11 @@ interface AppState {
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
+	restoreScheduledDraft: (
+		sessionId: string,
+		generation: string,
+		message: QueuedMessageContent,
+	) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
 	pasteIntoComposer: (sessionId: string, text: string) => void;
@@ -5199,6 +5206,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
+	restoreScheduledDraft: (sessionId, generation, message) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => {
+				if (rt.promptImages.generation !== generation) return rt;
+				const images = (message.images ?? []).map((content, index) => ({
+					id: randomId("scheduled-image"),
+					name: `queued-image-${index + 1}`,
+					content,
+				}));
+				return {
+					...rt,
+					draft: withRestoredDraft(message.text, rt.draft),
+					promptImages: { ...rt.promptImages, images: [...images, ...rt.promptImages.images] },
+				};
+			}),
+		),
 	setChatDraft: (sessionId, draft) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
 	consumeComposerEdit: (sessionId, editId) =>

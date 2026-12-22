@@ -17,7 +17,8 @@ reaches pi.
 ## Boundary
 
 - **Public surface (barrel):** `startScheduledSends(host)` / `stopScheduledSends()`, `scheduleSend`,
-  `listScheduledSends`, `unscheduleSend`, `sendScheduledNow`, `forgetScheduledSends`, the
+  `listScheduledSends`, `unscheduleSend`, `sendScheduledNow`, `forgetScheduledSends`,
+  `forgetWorkspaceScheduledSends`, the
   `ScheduledSendsHost` seam, `MISSED_AFTER_MS` and `PAST_TOLERANCE_MS`.
 - **Allowed deps:** `contracts` (`ScheduledSend`, limits), `persistence` (`loadScheduledSends` /
   `saveScheduledSends`), `log`, `@thinkrail/shared/codedError`.
@@ -44,6 +45,8 @@ reaches pi.
 - `sendScheduledNow` clears a `missed` / `failed` mark (or skips the wait) and delivers at once.
   `unscheduleSend` returns the complete content (text and images) for Edit, and `null` for a record that is
   gone or already `sending`. `forgetScheduledSends` drops a deleted chat's records.
+  `forgetWorkspaceScheduledSends` drops every record for a removed workspace. Both publish the
+  remaining list for each affected chat so the web store drops empty entries.
 
 ## Validation
 

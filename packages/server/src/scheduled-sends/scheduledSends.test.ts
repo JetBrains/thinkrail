@@ -5,6 +5,7 @@ import type { PersistedScheduledSend } from "../persistence";
 import {
 	type DeliveryOutcome,
 	forgetScheduledSends,
+	forgetWorkspaceScheduledSends,
 	listScheduledSends,
 	MISSED_AFTER_MS,
 	scheduleSend,
@@ -227,4 +228,29 @@ test("a deleted chat's sends are forgotten", () => {
 	forgetScheduledSends("s1");
 	expect(listScheduledSends("s1")).toEqual([]);
 	expect(h.saved.at(-1)?.map((s) => s.sessionId)).toEqual(["s2"]);
+});
+
+test("workspace cleanup retires failed and pending records and clears web lists", async () => {
+	const h = start([], {
+		outcome: async () => {
+			throw new Error("refused");
+		},
+	});
+	for (const sessionId of ["a", "b", "other"]) {
+		scheduleSend({
+			sessionId,
+			workspaceId: sessionId === "other" ? "w2" : "w1",
+			text: "later",
+			images: [IMAGE],
+			sendAt: h.clock.now + 60_000,
+		});
+	}
+	await sendScheduledNow("a", listScheduledSends("a")[0]?.id ?? "");
+	expect(listScheduledSends("a")[0]?.failure).toBe("failed");
+	forgetWorkspaceScheduledSends("w1");
+	expect(h.saved.at(-1)?.map((record) => record.sessionId)).toEqual(["other"]);
+	expect(h.published.slice(-2)).toEqual([
+		{ sessionId: "a", scheduled: [] },
+		{ sessionId: "b", scheduled: [] },
+	]);
 });

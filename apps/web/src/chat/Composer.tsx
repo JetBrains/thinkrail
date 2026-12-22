@@ -103,6 +103,7 @@ export type SubmitBehavior = "send" | "steer" | "followUp" | "interrupt";
 export type ComposerSubmitDisposition = { accepted: true } | { accepted: false; reason: string };
 
 export interface ComposerUpload {
+	onScheduling: () => void;
 	signal: AbortSignal;
 	onCopied: (id: string, path: string) => void;
 }
@@ -683,13 +684,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			recallIdxRef.current = null;
 			setSlotSession(null);
 		};
+		let scheduling = false;
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
 			disposition = deliver(
 				text,
 				images.map(({ name, content }) => ({ name, content })),
 				files,
-				{ signal: upload.signal, onCopied: attachedImages.markCopied },
+				{
+					signal: upload.signal,
+					onCopied: attachedImages.markCopied,
+					onScheduling: () => {
+						scheduling = true;
+						attachedImages.markScheduling(upload);
+					},
+				},
 			);
 		} catch {
 			disposition = failed;
@@ -699,6 +708,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			return;
 		}
 		const release = attachedImages.holdForUpload(upload);
+		if (scheduling) attachedImages.markScheduling(upload);
 		void disposition
 			.catch(() => failed)
 			.then((settled) => {
@@ -853,7 +863,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (isImeComposing(e.nativeEvent)) return;
-		if (uploading && e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+		if (
+			uploading &&
+			!attachedImages.scheduling &&
+			e.key === "Escape" &&
+			!e.altKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			!e.shiftKey
+		) {
 			e.preventDefault();
 			attachedImages.cancelUpload();
 			return;
