@@ -35,6 +35,7 @@ import {
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
+	normalizeLegacyFontSettings,
 	normalizeThemePreference,
 	type Project,
 	type PullRequestFilter,
@@ -721,18 +722,6 @@ function storedKeybindings(value: unknown): KeybindingOverrides {
 const CONFIG_VERSION = 2;
 const OLD_QUESTION_PANEL_HEIGHT_DEFAULT = 60;
 
-function storedFontSettings(value: Record<string, unknown>, version: number) {
-	const fonts = normalizeFontSettings(value);
-	if (version < 2) {
-		for (const key of ["chatFontSize", "writingFontSize", "documentFontSize"] as const) {
-			if (fonts[key] === 14) fonts[key] = null;
-		}
-		if (fonts.codeFontSize === 13 || (fonts.codeFontSize ?? 0) > 24) fonts.codeFontSize = null;
-		if ((fonts.terminalFontSize ?? 0) > 24) fonts.terminalFontSize = null;
-	}
-	return fonts;
-}
-
 function storedQuestionPanelHeight(value: Record<string, unknown>, version: number): number {
 	const height = value.questionPanelHeight;
 	if (!isQuestionPanelHeight(height)) return DEFAULT_CONFIG.questionPanelHeight;
@@ -843,7 +832,7 @@ export function loadConfig(): AppConfig {
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,
-		...storedFontSettings(value, version),
+		...(version < 2 ? normalizeLegacyFontSettings(value) : normalizeFontSettings(value)),
 		keybindings: storedKeybindings(value.keybindings),
 		pullRequestFilters: storedPullRequestFilters(value.pullRequestFilters),
 	};

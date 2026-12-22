@@ -83,8 +83,10 @@ descriptor, both specified there. `sharesHostFonts()` is true in the
 desktop shell and on a loopback origin, where an installed family that does not render Latin is a symbol
 font rather than a missing one.
 
-The first-paint hint (`thinkrail-fonts`, version 1) holds the preference and only the custom files it
-names, in the stable preference adapter (localStorage in a browser); `initializeFonts` applies it before
+The first-paint hint (`thinkrail-fonts`, version 2) holds the preference and only the custom files it
+names, in the stable preference adapter (localStorage in a browser). Version 1 hints without a content
+size use the same legacy normalization as host persistence, avoiding a size jump on startup. Hints already
+carrying a content size preserve explicit pins even at the old defaults. `initializeFonts` applies it before
 React, like the theme hint, and the shell rewrites it once the host's settings and custom-font snapshot
 are known. Below `FONTS_PROTOCOL_VERSION` the shell clears custom faces and applies the defaults.
 

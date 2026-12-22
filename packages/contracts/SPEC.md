@@ -139,7 +139,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
   `isFontChoice`, `isContentFontSize`, `effectiveCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
-  `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
+  `normalizeFontSettings` / `normalizeLegacyFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
   `fonts.installed` from `FONTS_PROTOCOL_VERSION`, v102, with `USER_FONTS_ROUTE`, `USER_FONT_UPLOAD_HEADER` and
@@ -731,7 +731,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   All sizes use `CONTENT_FONT_SIZE` (whole 10–48 px, `isContentFontSize`). `chatFontSize`, `writingFontSize`,
   `documentFontSize` and `codeFontSize` default to `null`, following content. `terminalFontSize` defaults
   to `null`, following effective code. A number pins an override even when equal to the inherited value.
-  Missing or malformed values normalize independently. The editor and source diffs subtract `editorDelta`.
+  Missing or malformed values normalize independently. Only pre-inheritance persisted preferences (host config
+  and browser first-paint hints) use `normalizeLegacyFontSettings` to translate the old defaults to inheritance
+  and enforce the original Code and Terminal limits. The editor and source diffs subtract `editorDelta`.
   Earlier hosts have numeric Code (v102), Chat and Writing (v149), Document (v150) and nullable Terminal
   (v143); clients must not send the new field, new clears or Code/Terminal sizes above 24 to them. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`

@@ -77,6 +77,7 @@ export {
 	MAX_SEARCH_PREVIEW_BYTES,
 	MAX_SEARCH_QUERY_LENGTH,
 	normalizeFontSettings,
+	normalizeLegacyFontSettings,
 	normalizeThemePreference,
 	OTHER_AGENT_SKILL_GROUPS,
 	PLAN_REVIEW_VERDICTS,
