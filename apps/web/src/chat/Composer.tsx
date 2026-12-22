@@ -508,7 +508,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		const editor = sizer.parentElement;
 		if (shell && editor) {
 			const chrome = shell.getBoundingClientRect().height - editor.getBoundingClientRect().height;
-			shell.style.setProperty("--composer-min-height", `${chrome + oneLineHeight}px`);
+			const stack = shell.closest<HTMLElement>("[data-composer-stack]");
+			stack?.style.setProperty("--composer-min-height", `${chrome + oneLineHeight}px`);
 		}
 		setDraftNeedsExpansion(value.includes("\n") || sizer.scrollHeight > oneLineHeight + 1);
 	}, [value]);

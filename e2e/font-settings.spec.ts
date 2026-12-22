@@ -288,6 +288,34 @@ test("Document size scales Markdown and notebook prose independently of notebook
 	await expect(output).toHaveCSS("font-size", "18px");
 });
 
+test("long CSV and TSV headers leave data visible at maximum Code size", async ({
+	page,
+	baseURL,
+}) => {
+	await page.setViewportSize({ width: 1280, height: 600 });
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const heading = "Total amount paid in local currency before discounts and taxes";
+	for (const [file, separator] of [
+		["sample.csv", ","],
+		["sample.tsv", "\t"],
+	] as const) {
+		writeFileSync(
+			join(workspace.worktreePath, file),
+			`${heading}${separator}id\n42${separator}1\n`,
+		);
+	}
+	await revealWorkbenchTool(page, "files");
+	await updateHostSettings(baseURL, { codeFontSize: 48 });
+	const table = page.getByTestId("csv-view");
+	for (const file of ["sample.csv", "sample.tsv"]) {
+		await page.getByTestId("file-node").filter({ hasText: file }).dblclick();
+		const header = table.getByRole("button", { name: heading });
+		await expect(header).toHaveCSS("font-size", "48px");
+		await expect(table.getByRole("button", { name: "42" })).toBeInViewport({ ratio: 0.99 });
+	}
+});
+
 test("CSV and TSV data follow Code size while row numbers stay compact", async ({
 	page,
 	baseURL,

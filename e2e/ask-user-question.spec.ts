@@ -227,6 +227,30 @@ test("a click hands the keyboard to the clicked option even where clicks do not 
 	}
 });
 
+test("a tall questionnaire leaves room for a large draft and its controls", async ({ page }) => {
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await openFixtureProject(page);
+	const session = seedTallQuestionnaire("large reply", "ask-large-reply");
+	try {
+		await selectOldestFirst(page);
+		await enterDefaultWorkspace(page);
+		await hideAuxiliaryWorkbench(page);
+		await openPersistedChatAfterInput(page, "large reply");
+		const chat = page.getByTestId("chat-view");
+		await expect(chat.getByTestId("ask-dock-body")).toBeVisible();
+		await chat.evaluate((el) => el.style.setProperty("--tr-font-size-writing", "48px"));
+		const input = chat.getByTestId("chat-input");
+		await page.setViewportSize({ width: 1280, height: 550 });
+		await input.fill("A long reply\n".repeat(10));
+		await expect(input).toHaveCSS("font-size", "48px");
+		await expect(chat.getByTestId("chat-send")).toBeInViewport({ ratio: 0.99 });
+		await expect(chat.getByTestId("chat-composer-shell")).toBeInViewport({ ratio: 0.99 });
+		await expect(chat.getByTestId("ask-continue")).toBeInViewport({ ratio: 0.99 });
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
 test("a tall questionnaire docks above the composer with pinned controls and a scrolling body", async ({
 	page,
 }) => {

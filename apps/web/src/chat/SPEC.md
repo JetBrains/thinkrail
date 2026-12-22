@@ -210,7 +210,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   parent (an activity step) keeps its inset out of the cap, so no block crosses a pane gutter. Wider
   content scrolls inside the block. The bounded scroller is the inline-size container, so `cqw` excludes
   its scrollbar; `--chat-transcript-width` is a registered `<length-percentage>` (`tokens.css`), so its
-  `ch` resolves once at `ChatView` and a block in a code font reads the rows' width. A content-width card's
+  `ch` resolves once against Chat typography at `ChatView` before the panel restores interface type.
+  A block in a code font therefore reads the rows' width. A content-width card's
   header is inline-size-contained, so a long summary never sizes the card. Fit to pane off keeps every
   block at column width. Content without intrinsic width (Monaco, iframe and diff file previews) stays
   column width; growing it would take JS measurement. *Rejected:* #732's ResizeObserver-driven gutter
@@ -783,7 +784,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
-  100%. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
+  100%. Both composer placements reserve the measured one-line minimum plus gutters and any header
+  on the flex item beside the dock; the question body scrolls rather than pushing Send out of view. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
   reading position while detached, so opening, collapsing and closing the dock need no scroll code.
   *Rejected:* a self-subscribing dock component in `ChatView` sharing the plan page's
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
