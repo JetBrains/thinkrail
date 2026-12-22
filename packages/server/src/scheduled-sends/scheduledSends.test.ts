@@ -324,3 +324,33 @@ test("a clock that jumps ahead sends within the recheck interval, not after the 
 		jest.useRealTimers();
 	}
 });
+
+test("an unavailable store refuses changes until its records are read", () => {
+	const stored = {
+		id: "a",
+		sessionId: "s1",
+		workspaceId: "w1",
+		text: "kept",
+		sendAt: Date.now() + 60_000,
+		createdAt: 0,
+	};
+	const saved: PersistedScheduledSend[][] = [];
+	let locked = true;
+	startScheduledSends({
+		load: () => {
+			if (locked) throw new Error("EBUSY");
+			return [stored];
+		},
+		save: (scheduled) => saved.push([...scheduled]),
+		notify: () => {},
+		deliver: async () => "sent",
+	});
+	const schedule = () =>
+		scheduleSend({ sessionId: "s1", workspaceId: "w1", text: "new", sendAt: Date.now() + 90_000 });
+	expect(schedule).toThrow("could not be read");
+	expect(saved).toEqual([]);
+
+	locked = false;
+	schedule();
+	expect(saved.at(-1)?.map((send) => send.text)).toEqual(["kept", "new"]);
+});

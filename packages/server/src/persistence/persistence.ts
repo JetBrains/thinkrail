@@ -679,9 +679,16 @@ function isPersistedScheduledSend(value: unknown): value is PersistedScheduledSe
 	);
 }
 
+/** Throws while the file can be neither read nor set aside, so nothing overwrites the records in it. */
 export function loadScheduledSends(): PersistedScheduledSend[] {
-	const raw = readJson<{ scheduled?: unknown }>(SCHEDULED_SENDS_FILE, {}, isRecord);
-	return Array.isArray(raw.scheduled) ? raw.scheduled.filter(isPersistedScheduledSend) : [];
+	const load = loadSessionMetadata(SCHEDULED_SENDS_FILE, (raw) => (isRecord(raw) ? raw : null));
+	if (load.kind === "missing") return [];
+	if (load.kind === "set-aside") {
+		if (load.setAsidePath !== null) return [];
+		throw new Error(`${load.file} is unavailable.`, { cause: load.error });
+	}
+	const { scheduled } = load.value as { scheduled?: unknown };
+	return Array.isArray(scheduled) ? scheduled.filter(isPersistedScheduledSend) : [];
 }
 
 export function saveScheduledSends(scheduled: readonly PersistedScheduledSend[]): void {

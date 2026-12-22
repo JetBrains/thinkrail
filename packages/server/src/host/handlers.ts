@@ -466,6 +466,10 @@ function removeSettledWorkspace(
 	id: string,
 	seenActiveAt: number | undefined,
 ): Promise<SettledRemovalResult> {
+	if (unstampedSchedules.has(id)) {
+		stampScheduledWork(id);
+		return Promise.resolve({ removed: false, reason: "changed" });
+	}
 	const known = Math.max(seenActiveAt ?? 0, observedWorkspaceActivity(id) ?? 0);
 	return withChangeLock(id, async (): Promise<SettledRemovalResult> => {
 		const current = () => listAllWorkspaceRecords().find((workspace) => workspace.id === id);
@@ -551,6 +555,20 @@ export async function deliverScheduledSend(
 		followUpSession(send.sessionId, send.text, send.images),
 	);
 	return "sent";
+}
+
+/** Workspaces with a schedule whose activity stamp was not saved. */
+const unstampedSchedules = new Set<string>();
+
+/** A removal reviewed before a schedule must see new work. The schedule itself is already accepted here. */
+function stampScheduledWork(workspaceId: string): void {
+	try {
+		recordWorkspaceActivity(workspaceId);
+		unstampedSchedules.delete(workspaceId);
+	} catch (error) {
+		unstampedSchedules.add(workspaceId);
+		log.warn("workspace activity could not be saved after a schedule", error);
+	}
 }
 
 function scheduledSessionWorkspace(sessionId: string): string {
@@ -1581,8 +1599,7 @@ const handlers: WsHandlers = {
 			...(p.images ? { images: p.images } : {}),
 			sendAt: p.sendAt,
 		});
-		// A removal reviewed before this must see new work in the workspace.
-		recordWorkspaceActivity(workspaceId);
+		stampScheduledWork(workspaceId);
 		return send;
 	},
 	"session.listScheduled": (p) => listScheduledSends(p.sessionId),

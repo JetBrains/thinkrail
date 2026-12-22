@@ -722,7 +722,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			.finally(release);
 	};
 
-	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
+	const holdText = (text: string) => {
+		const held = readDraft();
+		const next = withRestoredDraft(text, held);
+		onChange(next);
+		setSlotSession((session) => session && rebaseTemplateSlotSession(held, next, session));
+	};
 
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);

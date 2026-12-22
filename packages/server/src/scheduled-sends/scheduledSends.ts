@@ -35,6 +35,7 @@ export interface ScheduledSendsHost {
 	/** One chat's complete list changed; `host` pushes it on `session.scheduled`. */
 	notify: (workspaceId: string, sessionId: string, scheduled: ScheduledSend[]) => void;
 	now?: () => number;
+	/** Throws while the store is unavailable; the load is then tried again. */
 	load?: () => PersistedScheduledSend[];
 	save?: (scheduled: readonly PersistedScheduledSend[]) => void;
 }
@@ -50,7 +51,11 @@ export interface ScheduleInput {
 interface Scheduler {
 	host: ScheduledSendsHost;
 	now: () => number;
+	load: () => PersistedScheduledSend[];
 	save: (scheduled: readonly PersistedScheduledSend[]) => void;
+	/** False until the stored records were read: no change may be saved before that. */
+	loaded: boolean;
+	startedAt: number;
 	records: PersistedScheduledSend[];
 	sending: Set<string>;
 	chains: Map<string, Promise<void>>;
@@ -61,7 +66,28 @@ let scheduler: Scheduler | null = null;
 
 function active(): Scheduler {
 	if (!scheduler) throw new Error("Scheduled sends are not running.");
+	if (!hydrate(scheduler)) throw new Error("Scheduled sends could not be read.");
 	return scheduler;
+}
+
+function hydrate(state: Scheduler): boolean {
+	if (state.loaded) return true;
+	let stored: PersistedScheduledSend[];
+	try {
+		stored = state.load();
+	} catch (error) {
+		log.warn("scheduled sends could not be read", error);
+		return false;
+	}
+	let missed = false;
+	state.records = stored.map((record) => {
+		if (record.failure || record.sendAt >= state.startedAt - MISSED_AFTER_MS) return record;
+		missed = true;
+		return { ...record, failure: "missed" as const };
+	});
+	state.loaded = true;
+	if (missed) persistQuietly(state);
+	return true;
 }
 
 function toWire(state: Scheduler, record: PersistedScheduledSend): ScheduledSend {
@@ -107,6 +133,11 @@ function persistQuietly(state: Scheduler): void {
 function arm(state: Scheduler): void {
 	if (state.timer !== undefined) clearTimeout(state.timer);
 	state.timer = undefined;
+	if (!state.loaded) {
+		state.timer = setTimeout(() => retryLoad(state), RECHECK_MS);
+		state.timer.unref?.();
+		return;
+	}
 	let next: number | undefined;
 	for (const record of state.records) {
 		if (record.failure || state.sending.has(record.id)) continue;
@@ -116,6 +147,15 @@ function arm(state: Scheduler): void {
 	const delay = Math.min(Math.max(next - state.now(), 0), RECHECK_MS);
 	state.timer = setTimeout(() => fireDue(state), delay);
 	state.timer.unref?.();
+}
+
+function retryLoad(state: Scheduler): void {
+	if (scheduler !== state) return;
+	if (hydrate(state)) {
+		const chats = new Map(state.records.map((record) => [record.sessionId, record.workspaceId]));
+		for (const [sessionId, workspaceId] of chats) notify(state, sessionId, workspaceId);
+	}
+	arm(state);
 }
 
 function fireDue(state: Scheduler): void {
@@ -180,26 +220,20 @@ async function deliver(state: Scheduler, id: string): Promise<void> {
 export function startScheduledSends(host: ScheduledSendsHost): void {
 	stopScheduledSends();
 	const now = host.now ?? Date.now;
-	const save = host.save ?? saveScheduledSends;
-	const loaded = (host.load ?? loadScheduledSends)();
-	const startedAt = now();
-	let missed = false;
-	const records = loaded.map((record) => {
-		if (record.failure || record.sendAt >= startedAt - MISSED_AFTER_MS) return record;
-		missed = true;
-		return { ...record, failure: "missed" as const };
-	});
 	const state: Scheduler = {
 		host,
 		now,
-		save,
-		records,
+		load: host.load ?? loadScheduledSends,
+		save: host.save ?? saveScheduledSends,
+		loaded: false,
+		startedAt: now(),
+		records: [],
 		sending: new Set(),
 		chains: new Map(),
 		timer: undefined,
 	};
 	scheduler = state;
-	if (missed) persistQuietly(state);
+	hydrate(state);
 	arm(state);
 }
 

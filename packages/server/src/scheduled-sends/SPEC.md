@@ -64,3 +64,5 @@ A save that fails leaves the in-memory list as it was and rejects the request.
 `scheduled-sends.json` is `{ version: 1, scheduled: PersistedScheduledSend[] }`, written atomically by
 `persistence`. A record carries its chat's `workspaceId` and its images; the wire shape (`ScheduledSend`)
 carries only `imageCount`. Malformed records are dropped on load; an unreadable file is set aside.
+While the file can be neither read nor set aside, the scheduler refuses changes and reads it again every 30 s,
+so the stored records are never overwritten.
