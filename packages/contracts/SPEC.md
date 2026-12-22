@@ -177,7 +177,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   sides agree here rather than each re-deriving `startsWith`) + **`isRetriedAttempt(messages, index)`**
   (the one shared reading of pi's persisted-but-superseded auto-retry attempts — the client's hydration
   hides their turns, the host's history indexer skips their text; both consume the index slot so jump
-  anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
+  anchors stay aligned) from `domain`. **`confirmedEditPath(details)`** reads pi's successful edit
+  result for host attribution and client navigation. Only matching single-file unified patch headers
+  followed by a hunk identify a spelling; preserve spaces, reject ambiguous headers and control
+  characters. This is not permission to open a path: each caller retains its containment checks.
+  **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
   badge and glance uses) + **`isSessionActivelyWorking(state)`** (activity stamping)
   from `piProtocol`. Host and web use **`blocksWorkspaceSettle(state)`**: active work or the optional

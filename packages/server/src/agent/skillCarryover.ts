@@ -1,7 +1,5 @@
 import { readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
@@ -11,6 +9,7 @@ import {
 	stripFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@thinkrail/contracts";
+import { resolvePiReadPath } from "../piPaths";
 
 export const SKILL_CARRYOVER_CUSTOM_TYPE = "thinkrail/skill-carryover";
 const SKILL_CARRYOVER_SKILL_TOKENS = 5_000;
@@ -19,7 +18,6 @@ const SKILL_CARRYOVER_WINDOW_SHARE = 0.1;
 
 const CHARS_PER_TOKEN = 4;
 const PI_VIRTUAL_MODEL_API = "pi-virtual";
-const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 const SEPARATOR = "\n\n";
 
 export const SKILL_CARRYOVER_PREAMBLE =
@@ -59,12 +57,8 @@ function canonicalPath(path: string): string {
 }
 
 function readTarget(path: string, cwd: string): string | undefined {
-	const spaced = path.replace(UNICODE_SPACES, " ");
-	const bare = spaced.startsWith("@") ? spaced.slice(1) : spaced;
-	const expanded = bare === "~" || bare.startsWith("~/") ? join(homedir(), bare.slice(1)) : bare;
 	try {
-		const local = expanded.startsWith("file://") ? fileURLToPath(expanded) : expanded;
-		return canonicalPath(resolve(cwd, local));
+		return canonicalPath(resolvePiReadPath(path, cwd));
 	} catch {
 		return undefined;
 	}

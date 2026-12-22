@@ -203,8 +203,10 @@ re-opened transcripts provider-valid.
   - `modelDefaults` — `piDefaultModelRef()` reads pi's global `defaultProvider`/`defaultModel`, undefined when
     either is unset or the file is unreadable. `preferredDefaultModel(available)`: pi's `defaultModelPerProvider` in pi's order,
     then any available model whose id is one of those defaults, else the first available model. Pi does
-    not export that map, so the host mirrors it under a parity test against the installed dist; the first
-    pass is what pi's own `findInitialModel` would pick. The same-id pass covers a provider whose own
+    not export that map, so the host mirrors it under a parity test against the installed dist. Unlike
+    pi 1.11's `findInitialModel`, host picks use static preferences even for Radius: no account-dependent
+    cost change or network wait. Pi may consult the account when resolving its own fallback; the host's
+    availability guard still applies. The same-id pass covers a provider whose own
     default the account filter removed: Sign in with ChatGPT serves `openai` models from the
     `openai-codex` set, so it lands on the Codex default instead of catalog order.
   - `modelsFile` — the one owner of pi's shared `getAgentDir()/models.json` IO for the settings adapters
@@ -294,7 +296,11 @@ re-opened transcripts provider-valid.
     `"openai-responses"`, served by pi like any hand-written one, so the pi CLI sees the same models.
     The form owns the provider-level API; an omitted draft API preserves the saved choice, or defaults
     a new provider to Chat Completions. Other values are refused before writing. Manually configured
-    Responses providers are listed too. Switching APIs refuses a selected model whose explicit
+    Responses providers are listed too. pi identifies `models[]` entries by type and ID. The form lists,
+    matches by ID and replaces only chat models (`type` omitted or `"chat"`). Saves preserve non-chat
+    entries and their separate `classifierModelOverrides` and `imageModelOverrides`, even when IDs
+    coincide. Origin checks still cover all model types and override maps.
+    Switching APIs refuses a selected chat model whose explicit
     `models[].api` would still route it differently, directing the user to `models.json`;
     unchanged-API edits preserve those handwritten overrides. pi does not apply an `api` inside
     `modelOverrides`, so that unmanaged field is preserved without blocking a switch. Only `custom-*`
@@ -989,9 +995,11 @@ re-opened transcripts provider-valid.
     exists for — the agent parking a new output where it disappears — is always a new file. Elsewhere
     nothing is refused: an edit the user asked for (`~/.zshrc`) goes through and is not an artifact, and a
     workspace that itself lives under `/tmp` (the e2e fixtures) is inside its own folder. A shell
-    command's writes cannot be gated; the rule asks for them. The path is resolved the way pi's tools do it
-    (leading `@` dropped, `~` expanded, relative to `ctx.cwd`). One of `buildResourceLoader`'s shared
-    factories and of the delegated-child base set.
+    command's writes cannot be gated; the rule asks for them. The guard checks exactly what pi `write` creates:
+    `src/piPaths.ts` mirrors the private `utils/paths.js` and `tools/path-utils.js` without importing pi.
+    It preserves a leading `@` and all spaces, handles Windows shell drives, `~` and `file://`, and
+    resolves relative to `ctx.cwd`. A write never falls back to an existing alternate spelling. One of
+    `buildResourceLoader`'s shared factories and of the delegated-child base set.
   - `imageGuard` — the oversized-image guard: an inline extension (`oversizedImageGuard`, one of
     `buildResourceLoader`'s shared factories and the whole delegated-child base set) hooked on pi's
     **`context` event** (fired before every LLM
@@ -1095,8 +1103,13 @@ re-opened transcripts provider-valid.
     (`display: false`) right after the `compactionSummary` in every request while the branch has a
     compaction. It restores each skill pi loaded (`before_agent_start`'s `systemPromptOptions.skills`)
     that has a load — a `parseSkillBlock` user block or a successful `read` resolving to that skill's
-    `filePath` (after pi's `@`/`~`/`file://` handling and symlinks) — before the latest cut, unless the
+    `filePath` (after pi path resolution and symlinks) — before the latest cut, unless the
     loads at or after it already show the whole file; reads of other `SKILL.md` files do not count.
+    Like `edit`, `read` tries the literal spelling first, then pi's macOS screenshot, NFD and curly
+    apostrophe variants, then the same sequence with Unicode spaces replaced by plain spaces. Only
+    the argument (a file URL's decoded path), not cwd or an expanded home, varies. Only ENOENT permits
+    fallback; even a dangling link wins. Reconstruction probes the current filesystem, falling back to
+    the original spelling if all are absent; malformed file URLs give no evidence.
     Any load before the cut, an excerpt included, is invocation evidence. In the kept tail each load
     counts by the lines it showed, computed like pi's `read` (1-indexed `offset`, `limit`, and
     `details.truncation.outputLines` when truncated; a `/skill:` block shows all): only when their union
@@ -1781,7 +1794,7 @@ section formats it parses are a pi-sensitive seam ([[pi-compatibility]]).
 
 Pi owns provider retry; the host never adds one. Pi retries only errors that match its retryable
 patterns: "Anthropic stream ended before message_stop" does, "Could not parse Anthropic SSE event" does
-not. `patches/@earendil-works%2Fpi-ai@1.10.0.patch` (root `patchedDependencies`, upstream
+not. `patches/@earendil-works%2Fpi-ai@1.11.0.patch` (root `patchedDependencies`, upstream
 earendil-works/pi#10390, #564) fixes the remaining defect in pi-ai's `anthropic-messages` SSE parser
 that ends a turn with that parse error:
 
