@@ -499,7 +499,7 @@ const HEADER = (version: string) => `/*
  * Contains every typography value the UI is allowed to use: primitive custom properties, the \`<body>\`
  * base, one class per semantic text style, and one prose system per markdown surface.
  *
- * The user-adjustable tokens (the selectable families, code and terminal sizes, weight offset, code
+ * The user-adjustable tokens (the selectable families, text sizes, weight offset, code
  * ligatures) hold their DEFAULTS here; only the web \`fonts\` module overrides them, on \`:root\`.
  *
  * Two cascade layers, both deliberate. The \`<body>\` base sits in \`@layer base\` (after Tailwind's
@@ -510,10 +510,13 @@ const HEADER = (version: string) => `/*
  * layer and silently win instead.
  */\n`;
 
-function declarations(t: Typography, style: Style, indent = "\t"): string {
+function declarations(t: Typography, style: Style, indent = "\t", chat = false): string {
+	const size = `var(${cssVarName(t, "font-size", style.fontSize)})`;
+	const chatSize = `var(${cssVarName(t, "font-size", "chat")})`;
+	const relative = chat && style.fontSize !== "chat";
 	const lines = [
 		`font-family: var(${cssVarName(t, "font-family", style.fontFamily)});`,
-		`font-size: var(${cssVarName(t, "font-size", style.fontSize)});`,
+		`font-size: ${relative ? `calc(${size} + ${chatSize} - ${t.fontSizes.chat}px)` : size};`,
 		`font-weight: var(${cssVarName(t, "font-weight", style.fontWeight)});`,
 		`line-height: var(${cssVarName(t, "line-height", style.lineHeight)});`,
 		`letter-spacing: var(${cssVarName(t, "letter-spacing", style.letterSpacing)});`,
@@ -621,7 +624,14 @@ export function renderCss(t: Typography): string {
 		for (const name of Object.keys(styles)) {
 			const selector = PROSE_SELECTORS[name] ?? "";
 			out.push(`.${root}${selector} {`);
-			out.push(declarations(t, resolveStyle(t, `${system}.${name}`)));
+			out.push(
+				declarations(
+					t,
+					resolveStyle(t, `${system}.${name}`),
+					"\t",
+					system === "chat" && name !== "codeBlock",
+				),
+			);
 			out.push("}");
 		}
 		out.push(`/* Bold: weight only — every other property inherits from the parent element. */`);

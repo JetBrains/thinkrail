@@ -1194,7 +1194,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						className={cn(
-							"relative overflow-hidden rounded-sm tr-text-ui",
+							"relative overflow-hidden rounded-sm tr-text-writing",
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
@@ -1208,7 +1208,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							data-testid="chat-input-sizer"
 							aria-hidden
 							className={cn(
-								"invisible w-full tr-text-ui",
+								"invisible w-full tr-text-writing",
 								collapsed
 									? cn("whitespace-nowrap px-4", island.editorInset)
 									: "whitespace-pre-wrap break-words px-12 py-8",
@@ -1223,7 +1223,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-hidden
 								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
 							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-writing">
 									{promptTint.map((segment) => (
 										<span
 											key={segment.start}
@@ -1243,7 +1243,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-hidden
 								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
 							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-writing">
 									{withOffsets(highlightSegments(value, slots, slotIdx)).map((seg) => (
 										<span
 											key={seg.start}
@@ -1297,7 +1297,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 												: t("chat.composer.placeholder")
 							}
 							className={cn(
-								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
+								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-writing text-text-default outline-none placeholder:text-text-muted",
 								collapsed
 									? cn("overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
 									: cn(

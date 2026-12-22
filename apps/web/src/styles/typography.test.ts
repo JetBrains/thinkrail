@@ -55,16 +55,18 @@ describe("typography source", () => {
 		}
 	});
 
-	it("holds 24 canonical definitions and 30 aliases (54 styles)", () => {
+	it("holds 26 canonical definitions and 30 aliases (56 styles)", () => {
 		const styles = allStyles(typography);
-		expect(styles).toHaveLength(54);
-		expect(styles.filter((s) => !s.ref)).toHaveLength(24);
+		expect(styles).toHaveLength(56);
+		expect(styles.filter((s) => !s.ref)).toHaveLength(26);
 		expect(styles.filter((s) => s.ref)).toHaveLength(30);
 		expect(styles.filter((s) => s.prose)).toHaveLength(28);
 	});
 
 	it("pins the primitive token values", () => {
 		expect(typography.fontSizes).toEqual({
+			chat: DEFAULT_CONFIG.chatFontSize,
+			writing: DEFAULT_CONFIG.writingFontSize,
 			s10: 10,
 			s11: 11,
 			s12: 12,
@@ -237,7 +239,9 @@ describe("prose systems", () => {
 		expect(resolveStyle(typography, "chat.h1")).toEqual(resolveStyle(typography, "doc.h3"));
 		expect(rawStyle(typography, "chat.h1")).toEqual({ $ref: "heading.md" });
 		expect(rawStyle(typography, "doc.h3")).toEqual({ $ref: "heading.md" });
-		for (const id of ["chat.body", "doc.body", "chat.blockquote", "doc.list", "title.entity"])
+		for (const id of ["chat.body", "chat.blockquote", "chat.list"])
+			expect(resolveStyle(typography, id), id).toEqual(resolveStyle(typography, "body.chat"));
+		for (const id of ["doc.body", "doc.list", "title.entity"])
 			expect(resolveStyle(typography, id), id).toEqual(resolveStyle(typography, "body.reading"));
 	});
 });

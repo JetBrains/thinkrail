@@ -18,6 +18,10 @@ const FAMILY_TOKEN: Record<FontRole, string> = {
 	interface: "--tr-font-family-interface",
 	code: "--tr-font-family-code",
 };
+const PROSE_SIZE_TOKENS = {
+	chatFontSize: "--tr-font-size-chat",
+	writingFontSize: "--tr-font-size-writing",
+} as const;
 const CODE_SIZE_TOKEN = "--tr-font-size-code";
 const TERMINAL_SIZE_TOKEN = "--tr-font-size-terminal";
 const CODE_ROW_TOKEN = "--tr-code-row-height";
@@ -64,6 +68,7 @@ function denseCodeRowHeight(root: HTMLElement): number {
 function revisionOf(root: HTMLElement): string {
 	const tokens = [
 		...FONT_ROLES.map((role) => FAMILY_TOKEN[role]),
+		...Object.values(PROSE_SIZE_TOKENS),
 		CODE_SIZE_TOKEN,
 		TERMINAL_SIZE_TOKEN,
 		WEIGHT_OFFSET_TOKEN,
@@ -91,6 +96,10 @@ export function applyFontPreference(preference: FontPreference): void {
 	for (const role of FONT_ROLES) {
 		const choice = role === "interface" ? preference.interfaceFont : preference.codeFont;
 		write(root, FAMILY_TOKEN[role], fontStack(choice, role, faces));
+	}
+	for (const key of ["chatFontSize", "writingFontSize"] as const) {
+		const size = preference[key];
+		write(root, PROSE_SIZE_TOKENS[key], size === DEFAULT_FONT_PREFERENCE[key] ? null : `${size}px`);
 	}
 	const sized = preference.codeFontSize !== DEFAULT_FONT_PREFERENCE.codeFontSize;
 	write(root, CODE_SIZE_TOKEN, sized ? `${preference.codeFontSize}px` : null);

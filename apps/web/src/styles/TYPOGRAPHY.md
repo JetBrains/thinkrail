@@ -50,13 +50,13 @@ surfaces it governs.
 |---|---|
 | `fontFamilies` | `interface` (Geist Variable, all proportional UI + reading text) · `code` (JetBrains Mono Variable, code only, followed by the system fallback chain described under [Fonts](#fonts); both `userSelectable`, `code` with `ligatures: none`) · `brand` → **Orbitron Variable** (self-hosted `@fontsource-variable/orbitron`, a distinct display face for the brand role — `wordmark` + `hero`; it was formerly a `$ref` to `interface`). Orbitron is **latin-only** and `brand.hero` renders a project's own name, so the stack falls back to the *interface* face before any system font — a non-Latin name lands on Geist (cyrillic/latin-ext/vietnamese, already bundled) rather than on whatever the OS supplies |
 | `fontWeights` | `light` 370 · `regular` 400 · `medium` 500 · `semibold` 600 · `brand` 400 · `button` 470 — the bases the weight offset shifts (`fontWeightOffset.exclude`: `brand`) |
-| `fontSizes` | `s10` `s11` `s12` `s13` `s14` `s16` `s18` `s20` `s24` `s44` (px); `codeSize` names the code size (`s13`) |
+| `fontSizes` | `s10` `s11` `s12` `s13` `s14` `s16` `s18` `s20` `s24` `s44` `chat` `writing` (px); `codeSize` names the code size (`s13`) |
 | `lineHeights` | `compact` 1.25 · `metadata` 1.25 (12px→15px) · `ui` 1.3 (14px→18.2px) · `code` 1.4 · `relaxed` 1.4 (13px→18.2px) · `default` 1.3 (14px→18.2px) · `reading` 1.45 (14px→20.3px) |
 | `letterSpacings` | `normal` · `loose` 0.02em · `wide` 0.05em · `widest` 0.1em · `brand` 0.5px |
 
 The leading scale is deliberately **dense** (1.25–1.4): Geist’s x-height at 14px is 7.4px (cap height 9.9px), so
 the former 1.5–1.6 left an empty band between lines taller than the letters themselves — it read as
-near double spacing. Reading prose — `body.reading`: chat, user messages, documents — is the deliberate exception at
+near double spacing. Reading prose — `body.chat` for conversation turns and `body.reading` for documents — is the deliberate exception at
 `reading` 1.45: at the dense value long replies read as a compressed wall, so reading text keeps more leading
 than UI chrome. Monaco and the Pierre diff surface read `--tr-line-height-default` and stay dense; both use a whole-pixel code row (Pierre's virtualizer needs the exact row height). `codeRow` in `typography.json` names its font size — the default dense code size — and line height, and the generator emits the pre-rounded `--tr-code-row-height`, which Pierre's CSS and its virtualizer both read, because CSS `round()` is missing before Safari 15.4. Values are short exact decimals on purpose: the production minifier rounds custom properties to
 five decimals, so a repeating ratio such as 18/14 can never land on a whole pixel (it shipped as `17.9999px`).
@@ -89,11 +89,11 @@ artwork) · **heading** (`xl`, `lg`, `md`, `sm` — the shared document heading 
 (`dialog`, `card`→dialog, `section`, `compact`, `entity`→body.reading)
 · **ui** (`default`, `metadata`, `eyebrow`, `labelPill`→eyebrow, `caption` — the 10px/compact uppercase
 badge and tile-initial style (row status badges, the topbar project initial), where `eyebrow`'s 18px line would
-not fit, `action`→title.compact, `button` — the shared button label, `ui.default` one weight step heavier, `emphasis`→title.compact) · **body** (`reading`) · **code** (`text` — the base 13px inline code style, `block` — fenced code at the user's code size, `editor` — code at the dense editor size, `terminal` — the terminal and terminal-like chat output (bash results, background command logs) at the terminal size, `document`, `otp`, `textSmall` — an 11px code style for
+not fit, `action`→title.compact, `button` — the shared button label, `ui.default` one weight step heavier, `emphasis`→title.compact) · **body** (`reading`, `chat`, `writing`) · **code** (`text` — the base 13px inline code style, `block` — fenced code at the user's code size, `editor` — code at the dense editor size, `terminal` — the terminal and terminal-like chat output (bash results, background command logs) at the terminal size, `document`, `otp`, `textSmall` — an 11px code style for
 inline code in table cells). `proseSystems` holds one entry per markdown surface, almost entirely aliases
 into the above. Dead aliases are not retained: prose points directly to the semantic style it uses.
 
-**24 canonical definitions + 30 aliases = 54 styles.**
+**26 canonical definitions + 30 aliases = 56 styles.**
 
 One prose rule is deliberately *not* a semantic style: `<strong>` / `<b>` gets **weight only**
 (`--tr-font-weight-medium`), emitted by the generator into each prose system. A complete style there
@@ -131,6 +131,7 @@ The generator derives one class per semantic style, mechanically:
 | `ui.default` · `ui.metadata` | `.tr-text-ui` · `.tr-text-metadata` |
 | `ui.eyebrow` · `ui.labelPill` · `ui.caption` · `ui.action` · `ui.button` · `ui.emphasis` | `.tr-text-eyebrow` · `.tr-text-label-pill` · `.tr-text-caption` · `.tr-text-action` · `.tr-text-button` · `.tr-text-emphasis` |
 | `body.reading` | `.tr-text-reading` |
+| `body.chat` / `body.writing` | `.tr-text-chat` / `.tr-text-writing` |
 | `code.text` · `code.block` · `code.editor` · `code.terminal` · `code.document` · `code.otp` · `code.textSmall` | `.tr-code-text` · `.tr-code-block` · `.tr-code-editor` · `.tr-code-terminal` · `.tr-code-document` · `.tr-code-otp` · `.tr-code-text-small` |
 | `proseSystems.<id>.*` | `.tr-prose-<id>` + one element selector each |
 
@@ -203,8 +204,9 @@ uppercase — the convention every markdown renderer settles on, since documents
 that deep.
 
 The two systems share their canonical definitions: `chat.h1` and `doc.h3` are both `{ "$ref":
-"heading.md" }`, body copy everywhere is `body.reading`. Only 3 of the 28 prose entries are canonical
-definitions of their own.
+"heading.md" }`. Chat uses `body.chat` rather than changing `body.reading`, which also sizes documents and entity titles.
+The generator shifts chat headings, table text and inline code by the difference between the chosen chat size
+and its default, keeping the hierarchy intact without changing the shared styles. Fenced code stays independent.
 
 `strong` / `b` gets **weight 500 only** in both systems — family, size, line-height, tracking, transform
 and colour inherit from the enclosing element, so bold in a heading keeps the heading's size and bold in
@@ -266,6 +268,8 @@ typography value; the font picker's preview rows are the one [permitted exceptio
 |---|---|---|
 | `--tr-font-family-interface` | `var(--tr-font-family-interface-default)` (`userSelectable`) | every interface style, the `<body>` base, preflight |
 | `--tr-font-family-code` | `var(--tr-font-family-code-default)` (`userSelectable`) | every code style, Monaco, xterm, Pierre, mermaid, preflight |
+| `--tr-font-size-chat` | 14px | Conversation prose and sent messages, not UI labels |
+| `--tr-font-size-writing` | 14px | Long-form inputs, including prompt sizers and highlight layers |
 | `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems (`code.block`, `code.document`), and through `--tr-font-size-terminal` the terminal |
 | `--tr-font-size-terminal` | `var(--tr-font-size-code)` (follows `codeSize`) | `code.terminal`: xterm, chat bash output and background command logs; written only for the user's own terminal size |
 | `--tr-font-weight-offset` | `0` | every weight primitive but `fontWeightOffset.exclude` (`brand`): `calc(<base> + offset)` |
@@ -285,7 +289,7 @@ unresolved (`calc(13px - 2px)`), so it resolves it through an element's computed
   the terminal can also take a size of its own (`terminalFontSize`), and `code.terminal` equals
   `code.block` but for that size, so at the defaults chat terminal output stays the 13px it was as
   `code.text`;
-  inline code — `code.text` (13px) in prose and UI, `code.textSmall` (11px) — keeps its fixed size, so it
+  inline code outside chat — `code.text` (13px) in documents and UI, `code.textSmall` (11px) — keeps its fixed size, so it
   stays in proportion with the text around it.
 - **Ligatures default off** for every code surface (chat and document code blocks used to draw
   JetBrains Mono's); the setting turns them on. xterm never draws them.

@@ -104,7 +104,7 @@ export function SubagentResult({
 				onOpen={actions?.resultOpener({ kind: "subagent", childSessionId: details.childSessionId })}
 			>
 				{report ? (
-					<div className="tr-text-reading text-text-default">
+					<div className="tr-text-chat text-text-default">
 						<Markdown text={report} />
 					</div>
 				) : null}

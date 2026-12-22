@@ -1735,7 +1735,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     order the composer sits at the latest edge too: `ChatView` passes it (with `HistoryOverlay`) to
     `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
     row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
-    between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
+    between them, so collapsing and expanding keep the one element. Both islands use minimum heights: the writing line can grow without scaling the adjacent controls. The header island starts at 24px to fit
     the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
     stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
     header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
@@ -2068,7 +2068,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag; everything else is
   `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the tests pin
   `segments.map(s => s.text).join("") === value` in every case. The backdrop's inner mirror div matches the
-  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
+  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-writing` typography class, a
   `border border-transparent` of the same width so the content box lines up,
   `whitespace-pre-wrap break-words` — spelled out explicitly since a `<div>`, unlike a `<textarea>`,
   doesn't soft-wrap this way by default) so each `SlotSegment`'s tint span
