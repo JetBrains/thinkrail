@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, unlink } from "node:fs/promises";
+import { link, lstat, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, normalize } from "node:path";
 import type { WsErrorCode } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
@@ -26,6 +26,9 @@ export interface SpawnerFs {
 	stat(path: string): Promise<SpawnerFileStat | null>;
 	/** Unlinks a file; an absent one is not an error. */
 	remove(path: string): Promise<void>;
+	/** Hard-links whatever `path` is, a symlink as itself, at `name`; an absent `path` is not an error. */
+	link(path: string, name: string): Promise<void>;
+	rename(from: string, to: string): Promise<void>;
 }
 
 export interface OsUserSpawnerOptions {
@@ -65,6 +68,14 @@ export const nodeSpawnerFs: SpawnerFs = {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
 	},
+	async link(path, name) {
+		try {
+			await link(path, name);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		}
+	},
+	rename,
 };
 
 function refuse(code: WsErrorCode, message: string): never {
@@ -84,6 +95,32 @@ export function runtimeDirFor(osUser: string): string {
 /** Where the person's host reads its gateway link: their own 0600 copy in their runtime directory. */
 function gatewaySecretPathFor(osUser: string): string {
 	return `${runtimeDirFor(osUser)}/${GATEWAY_SECRET_NAME}`;
+}
+
+/** The gateway's own name for a person's socket: beside their directory, where only root can write. */
+export function heldSocketFor(personDir: string): string {
+	return `${personDir}.sock`;
+}
+
+/** Points `held` at the socket the person's host bound at `path`; false while that is not their 0600 socket. */
+export async function holdSocket(
+	fs: SpawnerFs,
+	path: string,
+	held: string,
+	uid: number,
+): Promise<boolean> {
+	const candidate = `${held}.new`;
+	try {
+		await fs.remove(candidate);
+		await fs.link(path, candidate);
+		const stat = await fs.stat(candidate);
+		const own = stat?.isSocket === true && stat.uid === uid && (stat.mode & 0o077) === 0;
+		if (own) await fs.rename(candidate, held);
+		await fs.remove(candidate);
+		return own;
+	} catch {
+		return refuse("SPAWNER_COMMAND_FAILED", "the person's socket could not be linked");
+	}
 }
 
 function unitFor(osUser: string): string {
@@ -186,11 +223,10 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		);
 	}
 
-	async function socketReady(path: string, uid: number): Promise<boolean> {
+	async function socketHeld(path: string, held: string, uid: number): Promise<boolean> {
 		const deadline = now() + SOCKET_TIMEOUT_MS;
 		for (;;) {
-			const stat = await fs.stat(path);
-			if (stat?.isSocket && stat.uid === uid && (stat.mode & 0o077) === 0) return true;
+			if (await holdSocket(fs, path, held, uid)) return true;
 			if (now() >= deadline) return false;
 			await sleep(SOCKET_POLL_MS);
 		}
@@ -246,11 +282,12 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			gatewaySecretPathFor(user),
 		]);
 		if ((await unitState(user)) === "stopped") await start(spec);
-		if (!(await socketReady(spec.socketPath, uid))) {
+		const held = heldSocketFor(runtimeDirFor(user));
+		if (!(await socketHeld(spec.socketPath, held, uid))) {
 			await run(["systemctl", "stop", unitFor(user)]);
 			refuse("SPAWNER_START_TIMEOUT", "the person's host did not open its socket in time");
 		}
-		return { socketPath: spec.socketPath };
+		return { socketPath: held };
 	}
 
 	function serial<T>(personId: string, task: () => Promise<T>): Promise<T> {

@@ -159,6 +159,7 @@ export class PersonHosts {
 			const answer = await fetch(`http://localhost${GATEWAY_MODELS_ROUTE}`, {
 				unix: reached.socketPath,
 				method: head.method,
+				redirect: "manual",
 				headers: {
 					"Content-Type": "application/json",
 					[GATEWAY_PRINCIPAL_HEADER]: signGatewayPrincipal(reached.link.secret, head, personId),

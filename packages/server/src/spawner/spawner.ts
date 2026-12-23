@@ -1,6 +1,7 @@
 export interface PersonHostSpec {
 	personId: string;
 	osUser: string;
+	/** Where the person's host binds its socket, in a directory they control; never connected to by this name. */
 	socketPath: string;
 	dataDir: string;
 	/** The gateway's own copy of the person's gateway link, installed beside the socket for the host to read. */
@@ -13,7 +14,10 @@ export type PersonHostStatus = "running" | "stopped" | "missing";
 /** Starts, stops and reports one person's own host; every backend (OS user, container) implements it. */
 export interface HostSpawner {
 	readonly kind: string;
-	/** Idempotent: provisions what is missing, starts the host if stopped, resolves once its socket is up. */
+	/**
+	 * Idempotent: provisions what is missing, starts the host if stopped, resolves once its socket is up, with
+	 * the path the gateway connects to, which the person can neither replace nor redirect.
+	 */
 	ensure(spec: PersonHostSpec): Promise<{ socketPath: string }>;
 	stop(personId: string): Promise<void>;
 	status(personId: string): Promise<PersonHostStatus>;

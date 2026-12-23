@@ -29,6 +29,8 @@ const HOP_BY_HOP = new Set([
 ]);
 const WEBSOCKET_HANDSHAKE = /^sec-websocket-/;
 const MAX_QUEUED_MESSAGES = 256;
+/** What a stopped (going away) or crashed (no close frame) host leaves on its sockets. */
+const HOST_GONE: ReadonlySet<number> = new Set([1001, 1006]);
 
 /** The `Cookie` header without the gateway's own cookies, or null when nothing else is left. */
 export function withoutGatewayCookies(header: string | null): string | null {
@@ -120,6 +122,11 @@ const sendableCode = (code: number): number =>
 /** Relays upgraded sockets and remembers them per person, so removing a person ends theirs at once. */
 export class SocketRelay {
 	readonly #open = new Map<string, Set<ServerWebSocket<RelayedSocket>>>();
+	readonly #onHostLost: (host: ReachedHost) => void;
+
+	constructor(onHostLost: (host: ReachedHost) => void) {
+		this.#onHostLost = onHostLost;
+	}
 
 	data(req: Request, url: URL, host: ReachedHost, personId: string): RelayedSocket {
 		return {
@@ -166,7 +173,12 @@ export class SocketRelay {
 				const frame = event.data as string | ArrayBuffer;
 				if (ws.send(frame) === 0) ws.close(1013, "slow consumer");
 			};
-			upstream.onclose = (event) => ws.close(sendableCode(event.code), event.reason);
+			upstream.onclose = (event) => {
+				if (ws.readyState === WebSocket.OPEN && HOST_GONE.has(event.code)) {
+					this.#onHostLost(data.host);
+				}
+				ws.close(sendableCode(event.code), event.reason);
+			};
 			upstream.onerror = () => {
 				log.debug("a relayed socket's host side failed");
 				ws.close(1011);

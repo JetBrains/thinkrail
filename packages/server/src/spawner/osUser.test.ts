@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
@@ -7,6 +7,8 @@ import {
 	type CommandResult,
 	type CommandRunner,
 	createOsUserSpawner,
+	heldSocketFor,
+	holdSocket,
 	nodeSpawnerFs,
 	OS_USER_PATTERN,
 	osUserForPerson,
@@ -22,6 +24,7 @@ const PERSON = "person-olya";
 const USER = osUserForPerson(PERSON);
 const UNIT = `thinkrail-host-${USER}`;
 const SOCKET = `${runtimeDirFor(USER)}/host.sock`;
+const HELD = `/run/thinkrail/${USER}.sock`;
 const LINK = `/var/lib/thinkrail-gateway/links/${USER}.json`;
 
 const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
@@ -89,6 +92,15 @@ function world(options: WorldOptions = {}) {
 				: (files.get(path) ?? null),
 		remove: async (path) => {
 			files.delete(path);
+		},
+		link: async (path, name) => {
+			const file = files.get(path);
+			if (file) files.set(name, file);
+		},
+		rename: async (from, to) => {
+			const file = files.get(from);
+			if (file) files.set(to, file);
+			files.delete(from);
 		},
 	};
 
@@ -174,7 +186,7 @@ describe("createOsUserSpawner", () => {
 	test("provisions a new person: user, runtime dir, transient unit, socket", async () => {
 		const { spawner, calls } = world();
 
-		expect(await spawner.ensure(spec())).toEqual({ socketPath: SOCKET });
+		expect(await spawner.ensure(spec())).toEqual({ socketPath: HELD });
 		expect(calls).toEqual([
 			["systemd-run", "--version"],
 			["getent", "passwd", USER],
@@ -194,7 +206,7 @@ describe("createOsUserSpawner", () => {
 		await spawner.ensure(spec());
 		calls.length = 0;
 
-		expect(await spawner.ensure(spec())).toEqual({ socketPath: SOCKET });
+		expect(await spawner.ensure(spec())).toEqual({ socketPath: HELD });
 		expect(calls).toEqual([
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
@@ -214,6 +226,7 @@ describe("createOsUserSpawner", () => {
 		await spawner.ensure(spec());
 		expect(calls.filter(([command]) => command === "systemd-run")).toEqual([startArgv()]);
 		expect(files.get(SOCKET)?.uid).toBe(1001);
+		expect(files.get(HELD)?.uid).toBe(1001);
 	});
 
 	test("concurrent ensures for one person provision it once", async () => {
@@ -304,8 +317,9 @@ describe("createOsUserSpawner", () => {
 			() => ({ uid: 4242, mode: 0o600, isSocket: true }),
 			(uid: number) => ({ uid, mode: 0o600, isSocket: false }),
 		]) {
-			const { spawner } = world({ hostOpensSocket: opened });
+			const { spawner, files } = world({ hostOpensSocket: opened });
 			expect(await codeOf(spawner.ensure(spec()))).toBe("SPAWNER_START_TIMEOUT");
+			expect([...files.keys()]).toEqual([SOCKET]);
 		}
 	});
 
@@ -364,5 +378,62 @@ describe.skipIf(process.platform === "win32")("nodeSpawnerFs", () => {
 		await nodeSpawnerFs.remove(path);
 		await nodeSpawnerFs.remove(path);
 		expect(await nodeSpawnerFs.stat(path)).toBeNull();
+	});
+});
+
+describe.skipIf(process.platform !== "linux")("holdSocket", () => {
+	const uid = process.getuid?.() ?? -1;
+	let dir = "";
+	const servers: { stop(force: boolean): void }[] = [];
+	const serve = (path: string, name: string) => {
+		servers.push(Bun.serve({ unix: path, fetch: () => new Response(name) }));
+		chmodSync(path, 0o600);
+	};
+	const ask = async (path: string) => (await fetch("http://localhost/", { unix: path })).text();
+	const setUp = () => {
+		dir = mkdtempSync(join(tmpdir(), "trsp-"));
+		const path = join(dir, "host.sock");
+		const other = join(dir, "other.sock");
+		serve(path, "own");
+		serve(other, "other");
+		const swap = () => {
+			unlinkSync(path);
+			symlinkSync(other, path);
+		};
+		return { path, held: heldSocketFor(join(dir, "person")), swap };
+	};
+	afterEach(() => {
+		for (const server of servers.splice(0)) server.stop(true);
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("refuses a link in the socket's place and keeps what it held", async () => {
+		const { path, held, swap } = setUp();
+		expect(await holdSocket(nodeSpawnerFs, path, held, uid)).toBe(true);
+		swap();
+
+		expect(await holdSocket(nodeSpawnerFs, path, held, uid)).toBe(false);
+		expect(await ask(held)).toBe("own");
+		expect(await nodeSpawnerFs.stat(`${held}.new`)).toBeNull();
+	});
+
+	test("holds what it checked when the path is swapped in between", async () => {
+		const { path, held, swap } = setUp();
+		const swapsAfterLink: SpawnerFs = {
+			...nodeSpawnerFs,
+			link: async (from, name) => {
+				await nodeSpawnerFs.link(from, name);
+				swap();
+			},
+		};
+
+		expect(await holdSocket(swapsAfterLink, path, held, uid)).toBe(true);
+		expect(await ask(held)).toBe("own");
+	});
+
+	test("refuses a socket that somebody else owns", async () => {
+		const { path, held } = setUp();
+		expect(await holdSocket(nodeSpawnerFs, path, held, uid + 1)).toBe(false);
+		expect(await nodeSpawnerFs.stat(held)).toBeNull();
 	});
 });

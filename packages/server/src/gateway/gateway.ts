@@ -173,7 +173,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
 		modelOrigin: () => `http://127.0.0.1:${llmPort}`,
 	});
-	const relay = new SocketRelay();
+	const relay = new SocketRelay((host) => hosts.forget(host.link.personId));
 	const sessions = new HostSessions(people);
 	const accessRoutes = createAccessRoutes({
 		onChanged: () => {},

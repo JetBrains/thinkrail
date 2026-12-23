@@ -99,13 +99,16 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   that — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a
   host's, so `/gateway/models` stays socket-only.
 - **Forwarding.** HTTP is forwarded with `fetch({ unix })` to the host's socket (`PersonHosts.reach`:
-  `spawner.ensure` once, however many requests ask, then the known socket), bodies streamed both ways and
+  `spawner.ensure` once, however many requests ask, then the socket it answered: a path the person can
+  neither replace nor redirect, [[submodule-server-spawner]] § The held socket), bodies streamed both ways and
   `decompress: false`; a WebSocket upgrade is accepted and relayed message by message to a Bun client over
   `ws+unix://<socket>:<path>`. Each request and each relayed upgrade carries a fresh
   `x-thinkrail-gateway-principal` for the visitor, method and target, replacing any the browser sent. The
   gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
   dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
-  forgets the host and ensures it once more; anything else answers 502, a start that fails 503.
+  forgets the host and ensures it once more; anything else forgets it too and answers 502, a start that
+  fails 503. A host that crashes or goes away under an open relayed WebSocket is forgotten as well, so the
+  next request finds the socket of the host its supervisor restarted.
 - **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
   `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
   answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),
@@ -156,20 +159,21 @@ can reach TCP loopback ([[remote-access]] Decision 3).
 - **The person's host side:** after each start, and for every running host when providers or a person's
   access change, the gateway `PUT`s `/gateway/models` on the host's socket, signed as the host's own
   person, with `{ providers: [{ id, name, kind, baseUrl: <proxy>/llm/<id>, apiKey: <token>, models }] }`
-  (empty while revoked); the host writes them as `gateway-<id>` pi providers ([[submodule-server-agent]]
-  `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
+  (empty while revoked), never following a redirect the host answers; the host writes them as `gateway-<id>`
+  pi providers ([[submodule-server-agent]] `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
   Central and custom endpoints keep working there beside the team's.
 
 ## Runtime: root, for now
 
 The gateway runs as root: `thinkrail gateway` refuses otherwise. Provisioning (`useradd`, the runtime
 directories, `systemd-run`) needs root, and so does reaching a person's socket afterwards: it sits in
-`/run/thinkrail/<user>/`, mode 0700 and owned by the person, so only that person and root can open it. The
+`/run/thinkrail/<user>/`, mode 0700 and owned by the person, and the gateway connects to its own hard link
+beside that directory ([[submodule-server-spawner]] § The held socket), which only root can make. The
 commands run directly (`runCommand`, never a shell). The sudoers alternative in
 [[submodule-server-spawner]] § Privileges covers every provisioning command for a dedicated
 `thinkrail-gateway` user, but not that connect; a non-root gateway needs the person's runtime directory
-group-traversable by a gateway group (setgid) and the socket group-writable, which neither the spawner nor
-`serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
+group-traversable by a gateway group (setgid), the socket group-writable and a link directory of its own,
+which neither the spawner nor `serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
 the gateway, run people's agents.
 
 ## Open
