@@ -103,6 +103,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   edge in one Zustand write; route validation and capability reads never observe a partial welcome.
   `installSpeechStatus` replaces `speech` whole on each `speech.changed` push. **`selectHostAdmin`** is
   whether this connection may manage the host: an `owner` role, or any connection to a pre-v149 host.
+  **`selectMayAddProjects`** is whether it may add a project from a host folder (`project.open` and its
+  siblings are `execute`): a `full` or `owner` role, or no principal (a pre-v149 host, or before a welcome).
   `installProjectSnapshot` remains the project-only primitive for focused
   callers. **`projects`** is the open rail in the host's order (`compareProjectRank` over `Project.rank`, so
   every repository listing and fallback follows the user's arrangement), while **`recentProjects`** is the

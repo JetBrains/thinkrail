@@ -36,6 +36,14 @@ describe("METHOD_POLICIES", () => {
 			"attachments.copyLocal",
 			"fs.openExternally",
 			"workspace.openIn",
+			"project.open",
+			"project.inspect",
+			"project.init",
+			"project.create",
+			"project.cloneDestination",
+			"project.clone",
+			"project.cancelClone",
+			"dialog.selectDirectory",
 		];
 		for (const method of execute)
 			expect([method, policyOf(method).access]).toEqual([method, "execute"]);

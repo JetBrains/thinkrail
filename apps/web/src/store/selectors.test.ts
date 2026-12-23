@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	type AccessRole,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	type ExtensionCatalogEntry,
@@ -56,6 +57,7 @@ import {
 	selectLayoutTabPlaced,
 	selectLayoutTabPlacement,
 	selectLayoutToolShowing,
+	selectMayAddProjects,
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
@@ -1397,4 +1399,13 @@ test("a manual compaction waits for the agent and for a compaction already runni
 			"s1",
 		),
 	).toBe("compacting");
+});
+
+test("adding a project is offered to roles that run commands, and to a host older than people", () => {
+	const may = (role: AccessRole | null) =>
+		selectMayAddProjects({ accessPrincipal: { kind: "person", personId: "p1", name: "P", role } });
+	expect(
+		[null, "viewer", "prompter", "full", "owner"].map((role) => may(role as AccessRole)),
+	).toEqual([false, false, false, true, true]);
+	expect(selectMayAddProjects({ accessPrincipal: null })).toBe(true);
 });

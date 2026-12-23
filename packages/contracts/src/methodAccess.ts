@@ -54,17 +54,17 @@ const TERMINAL_BY_ID = ["terminal", "id"] as const;
 export const METHOD_POLICIES: {
 	readonly [M in WsMethodName]: MethodPolicy<ParamPath<WsParams<M>>>;
 } = {
-	"project.open": host("write"),
+	"project.open": host("execute"),
 	"project.list": host("read"),
 	"project.close": on("write", PROJECT_BY_ID),
 	"project.rename": on("write", PROJECT_BY_ID),
 	"project.move": on("write", PROJECT_BY_ID, ["project", "targetId"]),
-	"project.inspect": host("read"),
-	"project.init": host("write"),
-	"project.create": host("write"),
-	"project.cloneDestination": host("read"),
-	"project.clone": host("write"),
-	"project.cancelClone": host("write"),
+	"project.inspect": host("execute"),
+	"project.init": host("execute"),
+	"project.create": host("execute"),
+	"project.cloneDestination": host("execute"),
+	"project.clone": host("execute"),
+	"project.cancelClone": host("execute"),
 	"project.hasSpecs": on("read", PROJECT_ID),
 	"project.setTrust": on("admin", PROJECT_BY_ID),
 	"project.acknowledgeSkills": on("admin", PROJECT_BY_ID),
@@ -172,7 +172,7 @@ export const METHOD_POLICIES: {
 	"terminal.close": on("write", WORKSPACE_ID),
 	"terminal.resolvePaths": on("read", TERMINAL_BY_ID),
 
-	"dialog.selectDirectory": host("write"),
+	"dialog.selectDirectory": host("execute"),
 	"skill.list": on("read", PROJECT_ID),
 	"skills.state": on("read", WORKSPACE_ID),
 	"extension.list": host("read"),

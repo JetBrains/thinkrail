@@ -270,6 +270,14 @@ export function selectHostAdmin(
 	return state.accessPrincipal?.role === "owner";
 }
 
+/** Whether this connection may add a project from a host folder: a role that runs commands, or a host older than people. */
+export function selectMayAddProjects(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+}): boolean {
+	const principal = state.accessPrincipal;
+	return principal === null || principal.role === "full" || principal.role === "owner";
+}
+
 export function selectSupportsMcp(state: ProtocolState): boolean {
 	return state.protocolVersion !== null && state.protocolVersion >= MCP_PROTOCOL_VERSION;
 }

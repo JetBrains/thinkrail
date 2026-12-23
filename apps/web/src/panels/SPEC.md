@@ -563,7 +563,8 @@ and grow the card rather than covering the icon or crowding the title. **"Open p
 in the no-projects state** — where, with "Start a new project", it's the only possible action; once a
 project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
-**`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
+**`AddProjectMenu`** dropdown off it (absent, like every other way to add or reopen a project, unless
+`selectMayAddProjects`; same menu as the projects-rail "+": Start a new project… (when the
 caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
 path… / Clone repository… (from `PROJECT_CLONE_PROTOCOL_VERSION`) / Recents). Recents is the store's `recentProjects`: one last-opened path list
 containing open + closed records with no status badge (the server omits closed records
