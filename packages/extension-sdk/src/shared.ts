@@ -6,8 +6,6 @@ export const SDK_PACKAGE = "@thinkrail/extension-sdk";
 
 export const UI_MODULES = ["button", "theme", "utils"] as const;
 
-export type UiModule = (typeof UI_MODULES)[number];
-
 export const SHARED_SPECIFIERS = [
 	"react",
 	"react/jsx-runtime",

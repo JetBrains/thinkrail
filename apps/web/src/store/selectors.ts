@@ -1849,24 +1849,6 @@ export function selectSkillsStale(
 	);
 }
 
-export interface TerminalState {
-	activeWorkspaceId: string | null;
-	terminalsByWorkspace: Record<string, TerminalTab[]>;
-	activeTerminalByWorkspace: Record<string, string | null>;
-}
-
-const NO_TERMINALS: TerminalTab[] = [];
-
-export function selectWorkspaceTerminals(state: TerminalState): TerminalTab[] {
-	if (!state.activeWorkspaceId) return NO_TERMINALS;
-	return state.terminalsByWorkspace[state.activeWorkspaceId] ?? NO_TERMINALS;
-}
-
-export function selectActiveTerminalId(state: TerminalState): string | null {
-	if (!state.activeWorkspaceId) return null;
-	return state.activeTerminalByWorkspace[state.activeWorkspaceId] ?? null;
-}
-
 export function selectReviewDraftCount(
 	state: { reviewsByWorkspace: Record<string, { comments: { status: string }[] }> },
 	workspaceId: string | null,
