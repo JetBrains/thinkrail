@@ -42,14 +42,15 @@ import { E2eWire, E2eWireTransientError } from "./fixtures/wire";
 
 const PORT = E2E_RESTART_PORT;
 const BASE = `http://localhost:${PORT}`;
-const DATA_DIR = E2E_RESTART_DATA_DIR;
-const REPO = join(DATA_DIR, "sample-project");
-const AGENT_DIR = join(DATA_DIR, "pi-agent");
-const HOME_DIR = join(DATA_DIR, "home");
-const PICK_POINTER = join(DATA_DIR, "pick-dir");
+const RESTART_DIR = E2E_RESTART_DATA_DIR;
+const DATA_DIR = join(RESTART_DIR, "data");
+const REPO = join(RESTART_DIR, "sample-project");
+const AGENT_DIR = join(RESTART_DIR, "pi-agent");
+const HOME_DIR = join(RESTART_DIR, "home");
+const PICK_POINTER = join(RESTART_DIR, "pick-dir");
 const HOST_LOG = E2E_RESTART_HOST_LOG;
-const CENTRAL_STATE = join(DATA_DIR, "central-state");
-const CENTRAL_LOG = join(DATA_DIR, "central-invocations.log");
+const CENTRAL_STATE = join(RESTART_DIR, "central-state");
+const CENTRAL_LOG = join(RESTART_DIR, "central-invocations.log");
 const CENTRAL_ARTIFACT = jbcentralExtensionPath({
 	env: { HOME: HOME_DIR, USERPROFILE: HOME_DIR },
 });
@@ -59,9 +60,10 @@ const bunExecutable = resolveBunExecutable();
 const hostPath = hermeticE2ePath(E2E_FAKE_BIN_DIR);
 
 function seedState(): void {
-	rmSync(DATA_DIR, { recursive: true, force: true });
+	rmSync(RESTART_DIR, { recursive: true, force: true });
 	rmSync(HOST_LOG, { force: true });
 	mkdirSync(REPO, { recursive: true });
+	mkdirSync(DATA_DIR, { recursive: true });
 	mkdirSync(HOME_DIR, { recursive: true });
 	writeFileSync(join(DATA_DIR, "config.json"), JSON.stringify(E2E_BASE_CONFIG));
 	gitQuiet(REPO, "init", "-b", "main");
@@ -155,7 +157,7 @@ async function stopHost(signal: NodeJS.Signals = "SIGKILL"): Promise<void> {
 
 test.afterEach(async () => {
 	await stopHost();
-	rmSync(DATA_DIR, { recursive: true, force: true });
+	rmSync(RESTART_DIR, { recursive: true, force: true });
 });
 
 function activeCard(page: Page) {
