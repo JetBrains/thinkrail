@@ -1050,6 +1050,30 @@ re-opened transcripts provider-valid.
     that metadata. The fallback is a host protection budget, not a claim that every Anthropic endpoint
     has the same provider limit. Pure rules are unit-tested; an in-process pi session probe verifies
     repeated outgoing contexts are bounded while the stored transcript retains every image.
+  - `subagentMentions` — `@`-tagged subagents.
+    - **Catalog.** `listSessionMentionAgents` merges the live session's taggable agents. The built-in
+      `Agent` tool's agents count only while that tool is active, minus `disabledSubagents`. The npm
+      `pi-subagents` agents count only while its `subagent` tool is active (discovery seam:
+      `pi-compatibility.md`).
+    - **Merging.** A definition file both systems read is one `pi` entry, matched by real path, because
+      a bare name prefers the installed package. Two different definitions sharing a name get the
+      tokens `pi/name` and `thinkrail/name`, written through `formatMentionToken`; a name it cannot
+      write is left out.
+    - **Summary.** Each entry's summary is computed once here: the description's first sentence,
+      without a "Use this agent when/for" opener, at most 160 characters.
+    - **Sending.** `sendWithSubagentMentions` keeps only mentions (and spellings) the live catalog
+      still offers.
+    - **Binding.** The tags are bound to that send's own `stage`, the identity its input keeps while
+      staged, queued or requeued, never to its text.
+      - A direct prompt claims them when its own user message starts, through the wrapped
+        `stage().run`, whatever text pi expanded it to.
+      - A steer or follow-up registers them in `trackQueueInput` under the text pi queued, and the
+        message pi delivers for it claims them.
+      - `drainEntryQueue` releases queued tags; a requeued keeper registers again. A refused send
+        releases them, and a binding no message claims is garbage with its stage.
+    - **Record.** The claim writes the record with the message's timestamp. Delivery is described in
+      `pi-compatibility.md` (Subagent mention delivery).
+    - **Scope.** Parent sessions only; children never see the hook.
   - `skillCatalog` — the skill-listing budget (#1210): an inline extension in `buildResourceLoader`'s
     shared factories and the opt-in `childExtensionFactories` — never the tool-free base set, since it
     registers `skill_search` (pi-delegation decision #25), so a child gets it only with `extensions: true`

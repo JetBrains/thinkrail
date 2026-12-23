@@ -24,6 +24,7 @@ import type {
 	AgentSettlement,
 	ContextBreakdown,
 	ImageContent,
+	MentionAgent,
 	Model,
 	QueuedMessageContent,
 	QueueLane,
@@ -41,6 +42,7 @@ import type {
 	SessionStats,
 	SessionSummary,
 	SlashCommandInfo,
+	SubagentMention,
 	ThinkingLevel,
 	TranscriptMessage,
 	WireModel,
@@ -52,6 +54,7 @@ import {
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
 	isSessionWorking,
+	isSubagentMentionMessage,
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
@@ -158,6 +161,19 @@ import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
+import { listSubagentDefinitionFiles } from "./subagentCatalog";
+import {
+	createMentionTracker,
+	listPiAgents,
+	mentionRecord,
+	mergeMentionAgents,
+	PI_SUBAGENT_TOOL,
+	piSubagentsRoot,
+	subagentMentionsExtension,
+	type TagBinding,
+	THINKRAIL_AGENT_TOOL,
+	validateMentions,
+} from "./subagentMentions";
 import {
 	assessRespondability,
 	buildToolResponseMessage,
@@ -916,6 +932,56 @@ function piResourceTrustFor(workspaceId: string): boolean {
 	return skillAdmissionResolver(workspaceId).piResourceTrusted;
 }
 
+const mentionTracker = createMentionTracker();
+
+/** The agents a chat can tag right now: the built-in `Agent` tool's and, when its `subagent` tool is active, the npm pi-subagents'. */
+export async function listSessionMentionAgents(sessionId: string): Promise<MentionAgent[]> {
+	const { session, workspaceId } = mustGetEntry(sessionId);
+	const active = new Set(session.getActiveToolNames());
+	const cwd = session.sessionManager.getCwd();
+	const trusted = piResourceTrustFor(workspaceId);
+	const builtin = active.has(THINKRAIL_AGENT_TOOL)
+		? listSubagentDefinitionFiles(cwd, trusted).filter((agent) => subagentEnabled(agent.name))
+		: [];
+	const piTool = active.has(PI_SUBAGENT_TOOL)
+		? session.getAllTools().find((tool) => tool.name === PI_SUBAGENT_TOOL)
+		: undefined;
+	const piRoot = piTool ? piSubagentsRoot(piTool.sourceInfo.path) : undefined;
+	const pi = piRoot ? await listPiAgents(piRoot, cwd, trusted) : [];
+	return mergeMentionAgents(builtin, pi);
+}
+
+/**
+ * Sends a message with its validated tags bound to that send's own stage, so they travel with its input through
+ * staging, pi's queue and requeues, and are claimed by the user message it becomes (contracts SPEC § Subagent
+ * mentions). A refused send releases them.
+ */
+export async function sendWithSubagentMentions(
+	sessionId: string,
+	mentions: readonly SubagentMention[] | undefined,
+	stage: StageInput,
+	send: (stage: StageInput) => Promise<void>,
+): Promise<void> {
+	if (!mentions || mentions.length === 0) return send(stage);
+	const valid = validateMentions(mentions, await listSessionMentionAgents(sessionId));
+	if (valid.length === 0) return send(stage);
+	const binding: TagBinding = { mentions: valid, state: "waiting" };
+	const tagged: StageInput = (mode) => {
+		const observation = stage(mode);
+		return {
+			...observation,
+			run: (submit) => observation.run(() => mentionTracker.submitWith(binding, submit)),
+		};
+	};
+	mentionTracker.bind(tagged, binding);
+	try {
+		await send(tagged);
+	} catch (error) {
+		mentionTracker.withdraw(sessionId, binding);
+		throw error;
+	}
+}
+
 const enabledByDefault = (): boolean => true;
 let subagentsEnabledResolver: (workspaceId: string) => boolean = enabledByDefault;
 export function setSubagentsEnabledResolver(
@@ -1543,6 +1609,17 @@ async function prepareSessionEntry(
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
 		}
+		if (event.type === "message_start" && isSubagentMentionMessage(event.message)) {
+			mentionTracker.landed(session.sessionId, event.message.details);
+		}
+		if (event.type === "message_start" && event.message.role === "user") {
+			const claimed = mentionTracker.claim(session.sessionId, event.message);
+			if (claimed) {
+				void session
+					.sendCustomMessage(mentionRecord(claimed), { triggerTurn: false })
+					.catch((error: unknown) => log.warn("a subagent mention record was not kept", error));
+			}
+		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
@@ -1840,6 +1917,7 @@ async function createParentSessionInternal(
 					...mcpHost.extensions,
 					extraUsageModelSelectExtension(sessionId),
 					withoutSpecRule(workspaceId),
+					subagentMentionsExtension(() => mentionTracker.claimedFor(sessionId)),
 				],
 				{ ...toolResponseSessionServices(toolResponseWaiters), workspaceFiles },
 			),
@@ -2677,6 +2755,7 @@ function trackQueueInput(
 			stageInput: stageInput ?? entry.queueExtension?.(),
 			...(images?.length ? { images: [...images] } : {}),
 		});
+		mentionTracker.queue(entry.session.sessionId, stageInput, text);
 	};
 }
 
@@ -3400,6 +3479,7 @@ function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = t
 	}
 	for (const item of extensions) item.stageInput?.().finish(false);
 	entry.session.clearQueue();
+	mentionTracker.drainQueued(entry.session.sessionId);
 	hostMessages.sort((a, b) => a.id - b.id);
 	return { content, ids, extensions, hostMessages, stages };
 }
@@ -4086,6 +4166,7 @@ function disposeSession(sessionId: string): Promise<void> {
 	entry.unsubscribeCommands();
 	clearEntryQueue(entry);
 	sessions.delete(sessionId);
+	mentionTracker.forget(sessionId);
 	disposePiSessionAfterShutdown(entry);
 	publishSessionResourcesChanged(entry.workspaceId, sessionId);
 	log.debug(`session ${sessionId} disposed`);

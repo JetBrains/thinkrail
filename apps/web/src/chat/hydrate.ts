@@ -7,6 +7,7 @@ import {
 	isControlMessage,
 	isRetriedAttempt,
 	isSubagentCompletionMessage,
+	isSubagentMentionMessage,
 	isTodoReviewFixMessage,
 	readToolResponseMessage,
 } from "@thinkrail/contracts";
@@ -105,6 +106,13 @@ export function messagesToRuntime(
 			turns.push({
 				kind: "continuationRequest",
 				id: turnId,
+				details: message.details,
+				timestamp: message.timestamp,
+			});
+		} else if (isSubagentMentionMessage(message)) {
+			turns.push({
+				kind: "mentionRecord",
+				id: transcriptTurnId(message, index, options),
 				details: message.details,
 				timestamp: message.timestamp,
 			});
