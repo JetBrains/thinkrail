@@ -208,9 +208,11 @@ real `version_mismatch`). The test serves `shell.html` from the lane host and in
 the desktop's preloads would (`page.addInitScript`): the host-list bridge in the page, backed by the
 harness's HTTP API through `exposeFunction`, and in each surface frame a surface bridge whose messages
 are `postMessage`s, so the shell's and the surfaces' origin checks run for real. The lane host listens
-on `localhost`, so the harness names entry points by `localhost` too — frames share cookies only within
-one site. It asserts the tree lists every host with its status, the shell's `navigate` reaches the local
-surface, that surface hides Projects, switching to the second host and back keeps the local surface's
+on `localhost`, and frames share cookies only within one site, but an entry point serves neither that name
+nor a page another port frames ([[submodule-channel-link]] § Entry point). So `fixtures/frameableEntry.ts`
+stands in front of it on `localhost` and passes each request on as the desktop's own webview sends it; the
+entry point's origin rule is covered by its unit test, not here. It asserts the tree lists every host with
+its status, the shell's `navigate` reaches the local surface, that surface hides Projects, switching to the second host and back keeps the local surface's
 terminal tab and the very same page, and the stale host shows "Needs update" with both releases.
 
 ## Custom model servers

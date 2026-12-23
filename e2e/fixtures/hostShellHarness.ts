@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { acceptChannel, type ChannelTransport, createChannelKeys } from "@thinkrail/channel";
+import { serveEntryPoint } from "@thinkrail/channel/link";
 import {
 	type AccessWhoami,
 	base64UrlToBytes,
@@ -17,6 +18,7 @@ import { version } from "@thinkrail/shared/version";
 import { newDeviceIdentity } from "../../apps/desktop/src/hosts/deviceKeys";
 import { HostManager } from "../../apps/desktop/src/hosts/manager";
 import { HostStore } from "../../apps/desktop/src/hosts/store";
+import { frameableEntry } from "./frameableEntry";
 
 const rootDir = resolve(import.meta.dir, "../..");
 const [laneOrigin = "", ownerToken = "", staticDir = ""] = process.argv.slice(2);
@@ -153,6 +155,7 @@ const hosts = new HostManager({
 	},
 	homeDir: dir,
 	deviceName: "E2E desktop",
+	serveEntry: (link) => frameableEntry(serveEntryPoint(link)),
 });
 await hosts.start();
 const claimLink = await startSecondHost();
@@ -164,20 +167,6 @@ const added = await hosts.addByLink({
 if (!added.ok) throw new Error(`pairing with the second host failed: ${JSON.stringify(added)}`);
 hosts.select("local");
 
-const sameSite = (url: string | undefined) => url?.replace("//127.0.0.1:", "//localhost:");
-
-function shownState() {
-	const state = hosts.state();
-	return {
-		...state,
-		hosts: state.hosts.map((host) => ({
-			...host,
-			...(host.surfaceUrl ? { surfaceUrl: sameSite(host.surfaceUrl) } : {}),
-			...(host.surfaceOrigin ? { surfaceOrigin: sameSite(host.surfaceOrigin) } : {}),
-		})),
-	};
-}
-
 type Call = { method: string; arg?: unknown };
 const api = Bun.serve({
 	hostname: "127.0.0.1",
@@ -187,7 +176,7 @@ const api = Bun.serve({
 		const id = typeof arg === "string" ? arg : "";
 		switch (method) {
 			case "getState":
-				return Response.json(shownState());
+				return Response.json(hosts.state());
 			case "select":
 				hosts.select(id);
 				return Response.json(null);
