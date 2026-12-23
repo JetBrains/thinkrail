@@ -6,7 +6,7 @@ export function tail(text: string, maxBytes: number, maxLines: number): Backgrou
 	let start = Math.max(0, bytes.length - maxBytes);
 	while (start < bytes.length && ((bytes[start] ?? 0) & 0xc0) === 0x80) start++;
 	const bounded = bytes.subarray(start).toString("utf8");
-	let lines = 1;
+	let lines = bounded.endsWith("\n") ? 0 : 1;
 	let lineStart = 0;
 	for (let i = bounded.length - 1; i >= 0; i--) {
 		if (bounded[i] === "\n" && ++lines > maxLines) {
