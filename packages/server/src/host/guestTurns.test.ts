@@ -5,6 +5,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/provid
 import {
 	type ChatContinuation,
 	type ChatCreateResult,
+	METHOD_POLICIES,
 	TODO_NUDGE_PREFIX,
 	type Workspace,
 } from "@thinkrail/contracts";
@@ -124,7 +125,7 @@ async function addComment(client: Client, chat: Chat): Promise<string> {
 	return comment.id;
 }
 
-/** The methods that can start a turn in a chat, and what a guest sends to start one. */
+/** Every write method that can start a turn, and what a guest sends to start one. */
 const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
 	"session.prompt": send("session.prompt"),
 	"session.steer": async (chat) => {
@@ -148,6 +149,25 @@ const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
 			toolCallId: await askQuestion(chat, "session.respondToTool"),
 			response: answer,
 		}),
+	"workspace.startCreate": (chat) =>
+		misha.send("workspace.startCreate", {
+			projectId: chat.project.id,
+			kickoff: { text: "run it" },
+		}),
+	"workspace.retryCreation": async (chat) => {
+		const { id } = await misha.request<{ id: string }>("workspace.startCreate", {
+			projectId: chat.project.id,
+			baseRef: "missing-ref",
+			kickoff: { text: "run it" },
+		});
+		const failed = async () =>
+			(await host.request<{ id: string; state: string }[]>("workspace.listCreations", {})).some(
+				(creation) => creation.id === id && creation.state === "failed",
+			);
+		while (!(await failed())) await Bun.sleep(20);
+		Bun.spawnSync(["git", "-C", chat.workspace.worktreePath, "branch", "missing-ref"]);
+		misha.send("workspace.retryCreation", { id });
+	},
 	"todo.requestFix": (chat) =>
 		misha.send("todo.requestFix", {
 			workspaceId: chat.workspace.id,
@@ -188,7 +208,101 @@ const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
 	},
 };
 
+const STARTS_NO_TURN = [
+	"project.open",
+	"project.close",
+	"project.rename",
+	"project.move",
+	"project.init",
+	"project.create",
+	"project.clone",
+	"project.cancelClone",
+	"project.setSkillEnabled",
+	"project.setGroupEnabled",
+	"workspace.create",
+	"workspace.dismissCreation",
+	"workspace.rename",
+	"workspace.openExisting",
+	"workspace.push",
+	"workspace.deleteRemoteBranch",
+	"workspace.remove",
+	"workspace.setSkillOverride",
+	"workspace.setSubagentsOverride",
+	"workspace.setSubagentMaxConcurrent",
+	"workspace.setDiffBase",
+	"workspace.settle",
+	"workspace.unsettle",
+	"workspace.removeSettled",
+	"workspace.markUnread",
+	"workspace.markRead",
+	"workspace.reveal",
+	"chat.create",
+	"chat.delete",
+	"pr.generate",
+	"pr.ready",
+	"pr.merge",
+	"pr.reopen",
+	"pr.open",
+	"fs.copy",
+	"fs.delete",
+	"fs.rename",
+	"fs.move",
+	"fs.reveal",
+	"artifacts.restore",
+	"artifacts.discard",
+	"change.revert",
+	"change.undo",
+	"todo.add",
+	"todo.update",
+	"todo.remove",
+	"todo.review",
+	"todo.generateSummary",
+	"terminal.reserve",
+	"terminal.close",
+	"dialog.selectDirectory",
+	"extension.query",
+	"packages.reveal",
+	"locales.reveal",
+	"themes.reveal",
+	"fonts.reveal",
+	"session.create",
+	"session.clearQueue",
+	"session.removeQueued",
+	"session.abort",
+	"session.dispose",
+	"session.delete",
+	"session.rename",
+	"session.setModel",
+	"session.disableServerFallback",
+	"session.setThinkingLevel",
+	"session.compact",
+	"session.reloadResources",
+	"session.extUiReply",
+	"session.acknowledgeCompletion",
+	"backgroundCommand.stop",
+	"subagent.stop",
+	"subagent.stopAll",
+	"feedback.respond",
+	"feedback.survey.submit",
+	"history.repeat",
+	"repeatHint.report",
+	"review.commentAdd",
+	"review.commentUpdate",
+	"review.commentDelete",
+	"review.fileDone",
+	"review.close",
+	"mcp.setSessionOverride",
+	"mcp.reconnect",
+];
+
 describe("a guest's turn, whichever method starts it", () => {
+	test("every write method is known to start a turn or not", () => {
+		const writes = Object.entries(METHOD_POLICIES)
+			.filter(([, policy]) => policy.access === "write")
+			.map(([method]) => method);
+		expect([...Object.keys(STARTS_TURN), ...STARTS_NO_TURN].sort()).toEqual(writes.sort());
+	});
+
 	for (const [method, start] of Object.entries(STARTS_TURN)) {
 		test(`${method} asks the owner before a command`, async () => {
 			const chat = await workspaceChat();

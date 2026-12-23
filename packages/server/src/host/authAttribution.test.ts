@@ -240,12 +240,14 @@ test("an agent's workspace spawn starts its chat on the kickoff but sends no cou
 		workspace,
 		{ text: `${PRIVATE}-spawn`, model, thinkingLevel: "high" },
 		"agent",
+		"host",
 	);
 	expect(getConfig().recentModels).toEqual([]);
 	const asked = await workspaceCreationHandoff(
 		workspace,
 		{ text: `${PRIVATE}-user`, model },
 		undefined,
+		"host",
 	);
 	const ids = [spawned.sessionId, asked.sessionId].filter((id) => id !== undefined);
 	sessionIds.push(...ids);

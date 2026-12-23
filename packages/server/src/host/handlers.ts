@@ -562,7 +562,12 @@ async function sendUserMessage(
 
 const creationClients = new Map<string, string>();
 
-export const workspaceCreationHandoff: CreationHandoff = async (workspace, kickoff, origin) => {
+export const workspaceCreationHandoff: CreationHandoff = async (
+	workspace,
+	kickoff,
+	origin,
+	sender,
+) => {
 	const clientKey = creationClients.get(workspace.id) ?? "";
 	creationClients.delete(workspace.id);
 	provisionInitialTerminal(workspace);
@@ -584,7 +589,7 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 		preflighted = resolve;
 	});
 	const send = (stage: StageInput) =>
-		promptSession(sessionId, "host", kickoff.text, kickoff.images, {
+		promptSession(sessionId, sender, kickoff.text, kickoff.images, {
 			onPreflight: preflighted,
 			stage,
 		});
@@ -989,7 +994,16 @@ const handlers: WsHandlers = {
 		const creation = startWorkspaceCreation(p.projectId, {
 			...(p.name ? { name: p.name } : {}),
 			...(p.baseRef ? { baseRef: p.baseRef } : {}),
-			...(p.kickoff ? { kickoff: p.kickoff } : {}),
+			...(p.kickoff
+				? {
+						kickoff: p.kickoff,
+						sender: senderOf(
+							ctx.principal,
+							{ kind: "project", id: p.projectId },
+							authorOf(ctx.principal),
+						),
+					}
+				: {}),
 		});
 		creationClients.set(creation.id, ctx.clientKey);
 		void observeSetupAction("worktree_create", () => awaitWorkspaceCreation(creation.id)).catch(
@@ -999,7 +1013,9 @@ const handlers: WsHandlers = {
 	},
 	"workspace.listCreations": () => listWorkspaceCreations(),
 	"workspace.retryCreation": (p, ctx) => {
-		const creation = retryWorkspaceCreation(p.id);
+		const projectId = listWorkspaceCreations().find(({ id }) => id === p.id)?.projectId ?? "";
+		const guests = requestGuests(ctx.principal, { kind: "project", id: projectId });
+		const creation = retryWorkspaceCreation(p.id, guests);
 		creationClients.set(creation.id, ctx.clientKey);
 		return creation;
 	},

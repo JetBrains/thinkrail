@@ -373,10 +373,12 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **Senders.** Every write method that can start a turn hands the agent a `TurnSender` (`senderOf`): the
   author (`authorOf`: the person, the device and its name; none for an owner-token holder before the host
   has an owner person) and `guests`, the principal itself when it does not reach `execute` on the chat
-  ([[submodule-server-agent]] § Shared chats). `guestTurns.test.ts` proves that a guest's turn asks the owner,
-  whichever method starts it. What the host starts later keeps the guests: a plan review's guests drive its
-  reviewer and its automatic fix, *Continue in workspace* carries the source chat's guests into the new
-  chat, and a review comment remembers the guests who wrote or edited it, so it asks whoever sends it.
+  ([[submodule-server-agent]] § Shared chats). `guestTurns.test.ts` lists every write method as starting a
+  turn or not and proves that a guest's turn asks the owner, so a new method has to be sorted there. What
+  the host starts later keeps the guests: a workspace creation's record holds its kickoff's sender (a guest
+  who retries joins it), a plan review's guests drive its reviewer and its automatic fix, *Continue in
+  workspace* and an agent's `start_workspace` carry the source chat's guests into the new chat, and a
+  review comment remembers the guests who wrote or edited it, so it asks whoever sends it.
 - **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
   grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
   unread. `workspace.settle` ignores such a principal's `observedUnread`, so a workspace with an unread
