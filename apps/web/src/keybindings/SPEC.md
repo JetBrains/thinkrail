@@ -36,7 +36,7 @@ binding does.
   `actsIn`, `resolveKeybindings`, `ResolvedKeybindings`, `ResolvedCommand`, `ResolvedChord`,
   `KeybindingConflict`, `ExtensionCommandSet`, `matchKeybinding`, `pressesChord`, `keybindingShortcut`,
   `keybindingShortcuts`, `keybindingKeys`, `keybindingLabel`, `keybindingLabels`, `keybindingAria`,
-  `SHORTCUT_CATALOG`,
+  `localIds`, `SHORTCUT_CATALOG`,
   `SHORTCUT_SURFACES`, `SHORTCUT_SURFACE_TITLES`, `ShortcutSurface`, `ShortcutRow`,
   `ShortcutConflictView`, `shortcutRows`, `shortcutKeyCaps`, `DESKTOP_KEYS`.
 - **Allowed deps:** `contracts` (the shared chord shape check `isKeybindingChord`, `isModifierKeyCode`,

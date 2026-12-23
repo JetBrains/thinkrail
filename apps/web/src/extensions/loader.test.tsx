@@ -573,6 +573,20 @@ describe("installed shell contributions", () => {
 		).toBe(overlay.globalOverlay);
 		expect(webOnlyExtensions(new Set()).some((extension) => extension.name === name)).toBe(false);
 	});
+	test("an extension cannot take the id of a host command that only a cheatsheet row names", async () => {
+		const name = "review.surface";
+		const { commands, shortcuts } = shellDescriptor(name);
+		const taken = `${name}.comment`;
+		for (const invalid of [
+			{ commands: [{ ...commands[0], id: taken }] },
+			{ shortcuts: [{ ...shortcuts[0], id: taken }] },
+		]) {
+			fakeEnvironment({ importModule: async () => ({ default: { name, ...invalid } }) });
+			expect(await loadWebExtensions([{ name, url: "taken", api: "1.1" }])).toMatchObject([
+				{ status: "failed", reason: "export" },
+			]);
+		}
+	});
 	test("an invalid update drops its previous commands, panel and cards, not siblings or bundled identities", async () => {
 		registerWebExtensions();
 		const name = "bad-update";

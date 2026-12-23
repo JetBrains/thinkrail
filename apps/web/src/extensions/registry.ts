@@ -41,6 +41,16 @@ export interface RegisteredPanel {
 	generation?: number;
 }
 
+/** One id per panel: a package name may contain dots, so the panel's own are escaped. */
+export function panelKey({
+	extension,
+	panel,
+}: Pick<RegisteredPanel, "extension" | "panel">): string {
+	return `${extension}.${panel.replace(/[%.]/g, encodeDot)}`;
+}
+
+const encodeDot = (char: string) => (char === "." ? "%2E" : "%25");
+
 export function registerWebExtensions(): void {
 	snapshot = undefined;
 	reserveBundledNames(webExtensions.map(({ name }) => name));

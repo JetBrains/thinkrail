@@ -12,6 +12,7 @@ export {
 	enabledWebExtensions,
 	extensionPanels,
 	findExtensionPanel,
+	panelKey,
 	type RegisteredPanel,
 	registerWebExtensions,
 	useExtensionPanels,

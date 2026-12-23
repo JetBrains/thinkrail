@@ -10,6 +10,7 @@ import {
 	APP_LOCAL_COMMANDS,
 	isAppLocalScope,
 	KEYBINDINGS,
+	localIds,
 	SHORTCUT_CATALOG,
 	SHORTCUT_SURFACES,
 } from "../keybindings";
@@ -39,7 +40,7 @@ function message(value: unknown) {
 const hostIds = new Set([
 	...Object.keys(KEYBINDINGS),
 	...APP_LOCAL_COMMANDS.map(({ id }) => id),
-	...SHORTCUT_CATALOG.map(({ id }) => id),
+	...SHORTCUT_CATALOG.flatMap((entry) => [entry.id, ...localIds(entry)]),
 ]);
 const hostAreas = new Set<string>(["thinkrail", ...SHORTCUT_SURFACES]);
 

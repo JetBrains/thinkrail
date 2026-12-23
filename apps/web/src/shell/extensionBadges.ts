@@ -2,7 +2,7 @@ import type { ExtensionQueryParams, Workspace } from "@thinkrail/contracts";
 import type { PanelBadgeValue } from "@thinkrail/extension-api/web";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { extensionPanels, type RegisteredPanel } from "../extensions";
+import { extensionPanels, panelKey, type RegisteredPanel } from "../extensions";
 import { type ActionBadge, type ChatAction, tupleKey } from "../lib";
 import {
 	isChatWorkspace,
@@ -34,10 +34,6 @@ export function parseBadgeValue(value: unknown): BadgeRead {
 	if (!isRecord(value)) return null;
 	const { count } = value;
 	return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? { count } : null;
-}
-
-export function chatActionId(panel: RegisteredPanel): string {
-	return `${panel.extension}.${panel.panel}`;
 }
 
 export function badgeProjectOf(workspace: Workspace | null): string | null {
@@ -272,7 +268,7 @@ export function useBadgedChatActions(
 						.filter(
 							(panel) =>
 								panel.declaration.badge !== undefined &&
-								actions.some((action) => action.id === chatActionId(panel)),
+								actions.some((action) => action.id === panelKey(panel)),
 						)
 						.map((panel) => ({ panel, projectId })),
 		[actions, projectId],
@@ -282,7 +278,7 @@ export function useBadgedChatActions(
 		const badges = new Map<string, ActionBadge>();
 		targets.forEach(({ panel }, index) => {
 			const badge = actionBadge(t, panel, reads[index] ?? null);
-			if (badge) badges.set(chatActionId(panel), badge);
+			if (badge) badges.set(panelKey(panel), badge);
 		});
 		if (badges.size === 0) return actions;
 		return actions.map((action) => {

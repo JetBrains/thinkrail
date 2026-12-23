@@ -30,6 +30,7 @@ import {
 	enabledWebExtensions,
 	extensionPanels,
 	findExtensionPanel,
+	panelKey,
 	registerWebExtensions,
 	webExtensionCommands,
 	webExtensions,
@@ -385,4 +386,16 @@ test("session insights declares its project-scoped Sessions panel, a per-session
 		const loaded = await declaration?.load();
 		expect(typeof loaded?.default).toBe("function");
 	}
+});
+
+test("two panels never share a key, whatever dots their packages and panels have", () => {
+	const keys = [
+		{ extension: "tools", panel: "git.log" },
+		{ extension: "tools.git", panel: "log" },
+		{ extension: "tools", panel: "git%2Elog" },
+	].map(panelKey);
+	expect(new Set(keys).size).toBe(3);
+	expect(panelKey({ extension: "session-insights", panel: "sessions" })).toBe(
+		"session-insights.sessions",
+	);
 });

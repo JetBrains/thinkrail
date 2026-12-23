@@ -51,7 +51,7 @@ import type { EditorInfo, NativePageZoomBridge, Workspace } from "@thinkrail/con
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import type { Command, CommandShortcut } from "../commands";
-import type { RegisteredPanel } from "../extensions";
+import { panelKey, type RegisteredPanel } from "../extensions";
 import {
 	DESKTOP_KEYS,
 	FOCUS_GROUP_BINDINGS,
@@ -418,7 +418,7 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 			const { declaration } = panel;
 			if (!declaration.scopes.includes("project")) continue;
 			commands.push({
-				id: `view.extension.${panel.extension}.${panel.panel}`,
+				id: `view.extension.${panelKey(panel)}`,
 				title: t("commands.view.openPanel", { panel: t(declaration.title) }),
 				group: "view",
 				icon: declaration.icon,

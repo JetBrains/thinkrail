@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { badgedName, CountBadge } from "../components/CountBadge";
 import { reportBoundaryError } from "../components/ErrorBoundary";
-import type { RegisteredPanel } from "../extensions";
+import { panelKey, type RegisteredPanel } from "../extensions";
 import { type ActionBadge, type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
 import {
 	selectChatFirstPrompt,
@@ -13,7 +13,7 @@ import {
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
-import { chatActionId, selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
+import { selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
 import {
 	openExtensionPanel,
 	openExtensionPanelHere,
@@ -74,7 +74,7 @@ export function chatActionsOf(t: Translator, panels: readonly RegisteredPanel[])
 		if (!chatAction) return [];
 		return [
 			{
-				id: chatActionId(panel),
+				id: panelKey(panel),
 				label: t(chatAction.label ?? title),
 				menuLabel: t(chatAction.menuLabel),
 				icon,
@@ -162,7 +162,7 @@ export function leftRailItems(
 	return [
 		...railed.map(
 			(panel): AuxiliaryRailItem => ({
-				key: `extension:${panel.extension}.${panel.panel}`,
+				key: `extension:${panelKey(panel)}`,
 				placement: "top",
 				render: (control) => <ExtensionRailButton panel={panel} control={control} />,
 			}),

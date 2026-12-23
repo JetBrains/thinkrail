@@ -55,7 +55,12 @@ export function extensionPanelState(input: {
 	if (!supportsExtensionQuery(protocolVersion)) return { kind: "unsupported" };
 	if (input.disabled.includes(panel.extension)) return { kind: "disabled" };
 	if (catalog === "loading" || catalog === "failed") return { kind: catalog };
-	const entry = catalog.find((candidate) => candidate.name === panel.extension);
+	const installed = panel.generation !== undefined;
+	const entry = catalog.find(
+		(candidate) =>
+			candidate.name === panel.extension &&
+			(!installed || (candidate.kind === "installed" && candidate.web !== undefined)),
+	);
 	return entry ? { kind: "ready", panel, entry } : { kind: "missing" };
 }
 
