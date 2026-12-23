@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import {
 	chmodSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	realpathSync,
@@ -76,11 +77,17 @@ function machine(onModels?: () => Response) {
 	let host: Server<undefined> | null = null;
 	let starts = 0;
 	const start = () => {
+		rmSync(bound, { force: true });
 		host = listenAs(`host ${++starts}`, bound, [], onModels);
 	};
 	const die = () => {
 		host?.stop(true);
 		host = null;
+	};
+	const crash = () => {
+		linkSync(bound, `${bound}.dead`);
+		die();
+		renameSync(`${bound}.dead`, bound);
 	};
 	const swapForLink = () => {
 		symlinkSync(join(root, "docker.sock"), `${bound}.swap`);
@@ -102,6 +109,7 @@ function machine(onModels?: () => Response) {
 		fs,
 		start,
 		die,
+		crash,
 		swapForLink,
 		bindAt: (at: string) => (bound = at),
 	};
@@ -275,6 +283,20 @@ describe.skipIf(process.platform !== "linux").each([["os-user", osUsers]] as con
 			await open.closed;
 
 			expect(await send()).toBe("host 2");
+		});
+
+		test("is found again by a page that only reconnects its WebSocket while the host restarts", async () => {
+			const on = machine();
+			const { connect } = await openHost(on, backend(on));
+			const open = connect();
+			expect(await open.answer).toBe("host 1");
+
+			on.crash();
+			await open.closed;
+			expect(await connect().answer).toBe("closed");
+			on.start();
+
+			expect(await connect().answer).toBe("host 2");
 		});
 
 		test("is where the models push ends, whatever redirect their host answers", async () => {

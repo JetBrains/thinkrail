@@ -107,8 +107,9 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
   dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
   forgets the host and ensures it once more; anything else forgets it too and answers 502, a start that
-  fails 503. A host that crashes or goes away under an open relayed WebSocket is forgotten as well, so the
-  next request finds the socket of the host its supervisor restarted.
+  fails 503. A host that crashes or goes away under an open relayed WebSocket, or does not answer a new
+  one, is forgotten as well, so a page that only reconnects its WebSocket also finds the socket of the host
+  its supervisor restarted.
 - **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
   `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
   answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),

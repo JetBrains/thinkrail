@@ -173,14 +173,16 @@ export class SocketRelay {
 				const frame = event.data as string | ArrayBuffer;
 				if (ws.send(frame) === 0) ws.close(1013, "slow consumer");
 			};
+			const hostLost = () => {
+				if (ws.readyState === WebSocket.OPEN) this.#onHostLost(data.host);
+			};
 			upstream.onclose = (event) => {
-				if (ws.readyState === WebSocket.OPEN && HOST_GONE.has(event.code)) {
-					this.#onHostLost(data.host);
-				}
+				if (HOST_GONE.has(event.code)) hostLost();
 				ws.close(sendableCode(event.code), event.reason);
 			};
 			upstream.onerror = () => {
 				log.debug("a relayed socket's host side failed");
+				hostLost();
 				ws.close(1011);
 			};
 		},
