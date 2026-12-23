@@ -74,6 +74,7 @@ describe("a badge's answer", () => {
 		for (const malformed of [
 			null,
 			"3",
+			Object.assign([], { count: 3 }),
 			{ count: "3" },
 			{ count: -1 },
 			{ count: 1.5 },

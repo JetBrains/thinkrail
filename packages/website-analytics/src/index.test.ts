@@ -772,6 +772,12 @@ describe("website analytics", () => {
 			expect(beforeSend(firstParty)).toBe(firstParty);
 		});
 
+		test("drops an array masquerading as a first-party frame", () => {
+			const frame = Object.assign([], { filename: "https://site.example/main.js" });
+			const properties = { $exception_list: [{ stacktrace: { frames: [frame] } }] };
+			expect(beforeSend({ event: "$exception", properties })).toBeNull();
+		});
+
 		test.each([
 			["has no stack trace", { event: "$exception", properties: { $exception_list: [{}] } }],
 			["has no exception list", { event: "$exception", properties: {} }],
