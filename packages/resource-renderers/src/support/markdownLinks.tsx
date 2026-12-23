@@ -81,7 +81,7 @@ function scrollToAnchor(id: string): void {
 	const slug = decodeURIComponent(id);
 	(
 		document.getElementById(`${DOCUMENT_ID_PREFIX}${slug}`) ?? document.getElementById(slug)
-	)?.scrollIntoView({ behavior: "smooth", block: "start" });
+	)?.scrollIntoView({ behavior: "smooth", block: "start", inline: "start" });
 }
 
 const WEB_URL = /^(?:https?:)?\/\//i;
