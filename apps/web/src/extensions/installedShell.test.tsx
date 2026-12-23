@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
 import { parseHTML } from "linkedom";
-import { act, useEffect, useLayoutEffect } from "react";
+import { act, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExtensionOverlays } from "../shell/ExtensionOverlays";
 import { deliverExtensionCommand, keyboardClaimed } from "../shell/extensionCommands";
@@ -170,6 +170,84 @@ test("an already mounted shell follows late registration, disable, replacement a
 		expect(panels).toEqual([]);
 	} finally {
 		await act(async () => root.unmount());
+		await syncWebExtensions([]);
+		setLoaderEnvironment(browserLoaderEnvironment);
+		useAppStore.setState(old.store);
+		globals.window = old.window;
+		globals.IS_REACT_ACT_ENVIRONMENT = old.act;
+	}
+});
+
+test("an overlay hidden while a lazy part loads keeps its subscription and takes the keyboard back when it shows again", async () => {
+	const globals = globalThis as {
+		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
+		window?: unknown;
+	};
+	const old = {
+		window: globals.window,
+		act: globals.IS_REACT_ACT_ENVIRONMENT,
+		store: useAppStore.getState(),
+	};
+	const { window } = parseHTML("<html><body></body></html>");
+	globals.window = window;
+	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	const root = createRoot(window.document.body);
+	const name = "lazy-overlay";
+	const seen: string[] = [];
+	let load: (module: { default: () => null }) => void = () => {};
+	const Part = lazy(
+		() =>
+			new Promise<{ default: () => null }>((resolve) => {
+				load = resolve;
+			}),
+	);
+	useAppStore.setState({
+		protocolVersion: PROTOCOL_VERSION,
+		disabledExtensions: ["hint-mode"],
+		extensionCatalog: [],
+	});
+	setLoaderEnvironment({
+		...browserLoaderEnvironment,
+		baseUrl: () => "https://example.test/",
+		importModule: async () => ({
+			default: {
+				name,
+				globalOverlay: ({ onCommand, claimKeyboard }: GlobalOverlayProps) => {
+					const [open, setOpen] = useState(false);
+					useEffect(
+						() =>
+							onCommand((id) => {
+								seen.push(id);
+								claimKeyboard(true);
+								setOpen(true);
+							}),
+						[onCommand, claimKeyboard],
+					);
+					return open ? <Part /> : null;
+				},
+			},
+		}),
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<Suspense fallback={null}>
+					<ExtensionOverlays />
+				</Suspense>,
+			),
+		);
+		await act(async () => {
+			await syncWebExtensions([{ name, url: "lazy", api: "1.1" }]);
+		});
+		await act(async () => deliverExtensionCommand(name, "first"));
+		expect(keyboardClaimed()).toBe(false);
+		await act(async () => load({ default: () => null }));
+		expect(keyboardClaimed()).toBe(true);
+		await act(async () => deliverExtensionCommand(name, "second"));
+		expect(seen).toEqual(["first", "second"]);
+	} finally {
+		await act(async () => root.unmount());
+		expect(keyboardClaimed()).toBe(false);
 		await syncWebExtensions([]);
 		setLoaderEnvironment(browserLoaderEnvironment);
 		useAppStore.setState(old.store);

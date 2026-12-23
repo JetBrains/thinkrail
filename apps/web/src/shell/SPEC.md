@@ -621,7 +621,8 @@ transition. ChatView's `/name` command is the independent keyboard entry point t
   tail of `Shell`, renders the `globalOverlay` of every web extension not in the store's
   `disabledExtensions` ([[submodule-web-extensions]]), so switching one off unmounts it and its listeners
   at once. Each overlay has its own quiet error boundary and mount per installed generation. Unmount
-  also drops its command subscriptions and keyboard claim; a throwing listener releases its claim and
+  also takes its command subscriptions and keyboard claim out of force. They stay with the instance, because
+  Suspense hides and shows an overlay through the same cleanup without re-running its passive effects; a throwing listener releases its claim and
   is reported without blocking the other listeners. It hands each the host helpers an extension cannot import: `isTextEntry` (`lib`'s
   `isTextEntryTarget`), `activeLayer` (`shortcutLayers.ts`: the last open modal dialog or open menu in
   document order — Radix portals append — else the document), the browser platform, and the command

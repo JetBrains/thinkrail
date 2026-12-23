@@ -18,9 +18,8 @@ export function createOverlayCommands(extension: string) {
 		mount() {
 			overlays.set(extension, overlay);
 			return () => {
+				// Keep the listeners and claim: Suspense runs this on hiding and never re-runs passive effects.
 				if (overlays.get(extension) === overlay) overlays.delete(extension);
-				overlay.listeners.clear();
-				overlay.claimed = false;
 			};
 		},
 		onCommand(listener: CommandListener) {
