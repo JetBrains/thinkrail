@@ -68,7 +68,7 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
   workaround covers to the native callback that reports it, per renderer.
 - **The updater is upstream code the desktop mirrors.** Diff the statuses, messages and error delivery the
   `updates` controller maps (`UpdateStatusType`, the reconciliation messages, whether a failed call rejects
-  or resolves) and the files a channel build emits; a new feed file changes the private pipeline's
+  or resolves) and the files a channel build emits; a new feed file changes the release pipeline's
   contract in `.github/SPEC.md`.
 - **Synthetic probes do not reach native input.** A DOM `dblclick` or `click` dispatched from
   `executeJavascript` cannot confirm behavior Electrobun implements on OS events. Say "source evidence"
@@ -82,8 +82,8 @@ A newly published (or dropped) target touches more than the pin. Follow #894:
 `.github/actions/build-binary/action.yml` (collector aliases, update manifest, archive names),
 `apps/desktop/src/updates/enablement.ts` (updater allow-list), `packages/artifact-tests`
 (`releaseArtifacts.test.ts`, `installerScripts.test.ts`), `install.sh`, the `.github/SPEC.md` asset
-table and runners, and the README platform table. The macOS signing matrix lives in the private
-`thinkrail-signing` pipeline; call out the follow-up in the PR instead of claiming it is done.
+table and runners, the `.github/workflows/_release.yml` matrix, `.github/scripts/release.ts`
+and the README platform table. Verify signing on the affected native runners before cutover.
 
 ## Verification ladder
 

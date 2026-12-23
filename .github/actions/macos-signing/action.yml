@@ -1,0 +1,47 @@
+name: Set up macOS signing
+description: Import the release identity and App Store Connect key for this job. Run macos-cleanup.sh with always() afterwards.
+
+runs:
+  using: composite
+  steps:
+    - name: Prepare temporary Apple signing credentials
+      shell: bash
+      run: |
+        set -euo pipefail
+        : "${APPLE_CERTIFICATE_BASE64:?}" "${APPLE_CERTIFICATE_PASSWORD:?}" "${APPLE_API_KEY_BASE64:?}"
+        : "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}"
+        [[ $APPLE_API_KEY_ID =~ ^[A-Za-z0-9]+$ && $APPLE_API_ISSUER =~ ^[A-Za-z0-9-]+$ ]]
+
+        umask 077
+        dir="${RUNNER_TEMP:?}/thinkrail-macos-signing"
+        mkdir "$dir"
+        keychain="$dir/signing.keychain-db"
+        key="$dir/AuthKey_${APPLE_API_KEY_ID}.p8"
+        identity='Developer ID Application: JETMINDS UK HUB LIMITED (R2J7UPFH59)'
+        printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$dir/signing.p12"
+        printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$key"
+        unset APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
+        test -s "$key"
+
+        security list-keychains -d user > "$dir/search-list"
+        keychains=("$keychain")
+        while read -r path; do
+          keychains+=("${path//\"/}")
+        done < "$dir/search-list"
+        password=$(openssl rand -hex 32)
+        security create-keychain -p "$password" "$keychain"
+        security set-keychain-settings -lut 21600 "$keychain"
+        security unlock-keychain -p "$password" "$keychain"
+        security import "$dir/signing.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+        rm "$dir/signing.p12"
+        unset APPLE_CERTIFICATE_PASSWORD
+        security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+        security list-keychains -d user -s "${keychains[@]}"
+        security find-identity -v -p codesigning "$keychain" | grep -F "\"$identity\""
+
+        {
+          echo "ELECTROBUN_DEVELOPER_ID=$identity"
+          echo "ELECTROBUN_APPLEAPIKEYPATH=$key"
+          echo "ELECTROBUN_APPLEAPIKEY=$APPLE_API_KEY_ID"
+          echo "ELECTROBUN_APPLEAPIISSUER=$APPLE_API_ISSUER"
+        } >> "$GITHUB_ENV"

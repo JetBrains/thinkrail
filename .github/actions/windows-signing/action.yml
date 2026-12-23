@@ -1,0 +1,14 @@
+name: Prepare Windows signing
+description: Prepare x64 SignTool and Azure Artifact Signing for the CLI and Electrobun.
+runs:
+  using: composite
+  steps:
+    - name: Prepare Windows signing tools
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/../../scripts/windows-setup.ps1"'
+    - name: Sign in to Azure with GitHub OIDC
+      uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+      with:
+        client-id: ${{ env.AZURE_CLIENT_ID }}
+        tenant-id: ${{ env.AZURE_TENANT_ID }}
+        subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
