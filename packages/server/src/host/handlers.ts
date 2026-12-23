@@ -319,6 +319,7 @@ import {
 import {
 	notePlacement,
 	reads,
+	readsHost,
 	recordFor,
 	sees,
 	senderOf,
@@ -349,7 +350,7 @@ import {
 	extensionsUpdate,
 } from "./extensions";
 import { nudgeBaseRefWorkspaces } from "./fsNudge";
-import { buildHistoryScope } from "./historyScope";
+import { assertHistoryScope, buildHistoryScope } from "./historyScope";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { dropLogin, recordLoginStart } from "./loginAnalytics";
 import {
@@ -2054,6 +2055,7 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"history.search": (p, ctx) => {
+		assertHistoryScope(p.scope);
 		const { filter, labels } = buildHistoryScope(
 			p.scope,
 			listProjects(),
@@ -2062,7 +2064,10 @@ const handlers: WsHandlers = {
 		);
 		return getHistoryIndex().search({
 			query: p.query,
-			filter,
+			filter: readsHost(ctx.principal)
+				? filter
+				: (cwd, sessionId) =>
+						filter(cwd, sessionId) && reads(ctx.principal, { kind: "session", id: sessionId }),
 			labels,
 			limit: clampLimit(p.limit),
 		});

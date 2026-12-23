@@ -379,6 +379,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   who retries joins it), a plan review's guests drive its reviewer and its automatic fix, *Continue in
   workspace* and an agent's `start_workspace` carry the source chat's guests into the new chat, and a
   review comment remembers the guests who wrote or edited it, so it asks whoever sends it.
+- **History search.** `history.search` answers, counts and pages only transcripts of chats the principal
+  reads (the `session.list` rule), and refuses a scope that names anything but its own kind's id
+  (`assertHistoryScope`): authorization checks the ids a request names, the search follows its `kind`.
 - **Unread stays the owner's.** `session.acknowledgeCompletion` from a principal without a host write
   grant answers the current record unacknowledged: a guest reading a chat does not clear the owner's
   unread. `workspace.settle` ignores such a principal's `observedUnread`, so a workspace with an unread
