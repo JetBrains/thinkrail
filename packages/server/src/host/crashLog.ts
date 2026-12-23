@@ -27,7 +27,7 @@ const SECRET_ASSIGNMENT = new RegExp(
 	"gi",
 );
 
-function redactSecrets(text: string): string {
+export function redactSecrets(text: string): string {
 	return text
 		.replace(/(\b[a-z][a-z\d+.-]{0,31}:\/\/)[^/\s@]+@/gi, `$1${REDACTED}@`)
 		.replace(
