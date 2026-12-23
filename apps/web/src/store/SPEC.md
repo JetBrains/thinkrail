@@ -962,8 +962,9 @@ app-wide **`artifactsShowIgnored`** toggle and **`artifactsView`** (`setArtifact
 "smart" | "list" | "tree"`, `null` until the user picks one); the seen watermarks, the open folders (Smart's
 group and chip ids included), the toggle and the view hydrate from per-client preferences
 (`hydrateArtifactsPreferences`). **`selectArtifactsView`** resolves the view the panel shows (an explicit
-choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and the
-`outputs` extension, `OUTPUTS_EXTENSION`, not in `disabledExtensions` — else Smart when
+choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and an
+enabled extension whose catalog entry `publishes`, whatever its name; while the catalog is unread, or on a
+host that marks no publisher, the `outputs` extension not in `disabledExtensions` — else Smart when
 **`supportsArtifactRoles`** holds, else List), and **`selectArtifactsRoundFilter`** maps it to what the
 chat divider's artifacts chip lists (`published`, `results` or `all`).
 **`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an
