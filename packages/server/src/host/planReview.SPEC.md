@@ -91,6 +91,12 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
   post-ack failure test in `planReview.test.ts`.
+- **A failure reason travels only as closed diagnostics.** A resolved run can fail without rejecting, so
+  `ReviewSubagentRun` carries the child's error message; the host filters it before it reaches a tool card,
+  a toast or the support log. `reviewFailureDetail` adds the reviewer through the analytics catalog bucket
+  (a custom model id can be a filesystem path) and keeps only an HTTP status behind a recognised prefix and
+  whole allowlisted error codes, read from a bounded prefix with quoted spans dropped. Unknown prose falls
+  back to the run status and the reviewer, which is what `log/SPEC.md` requires of any durable message.
 - **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
   (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
   `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
