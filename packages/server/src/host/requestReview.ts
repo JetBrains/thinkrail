@@ -13,7 +13,7 @@ import {
 	sendReviewFixToSession,
 	setRequestReviewHandler,
 } from "../agent";
-import type { AdditionalAnalyticsCapture } from "../analytics";
+import { type AdditionalAnalyticsCapture, bucketProviderModel } from "../analytics";
 import { logger } from "../log";
 import {
 	addComment,
@@ -502,22 +502,49 @@ const SAFE_REVIEW_ERROR_CODES = new Set([
 	"timeout",
 ]);
 
+/** Only this much of a provider message is read: the rest can be a file body the provider echoed back. */
+const MAX_REVIEW_ERROR_SCAN = 2_048;
+
+/**
+ * Drop double-quoted and backticked spans.
+ *
+ * A provider quotes the payload it rejected, so an echoed file body can contain text that looks like a
+ * diagnostic. Single quotes are left alone: ordinary error prose uses them as apostrophes.
+ */
+function withoutQuotedSpans(text: string): string {
+	let out = "";
+	let quote = "";
+	for (const ch of text) {
+		if (quote) {
+			if (ch === quote) quote = "";
+			continue;
+		}
+		if (ch === '"' || ch === "`") {
+			quote = ch;
+			continue;
+		}
+		out += ch;
+	}
+	return out;
+}
+
 /**
  * The parts of a failed run's error that may travel with the message.
  *
  * The run status alone ("error") says nothing about whether the cause was the provider, the network or
- * the subagent itself. The underlying message cannot be carried verbatim: it reaches the user's tool card
- * and the queue logs the failure to the durable support file, where `log/SPEC.md` allows only closed
- * diagnostics. A provider error can also echo the file contents it rejected. So this keeps an HTTP status
- * and any recognised error code, and drops prose it does not recognise.
+ * the subagent itself. The message cannot be carried verbatim: it reaches the user's tool card and the
+ * queue logs the failure to the durable support file, where `log/SPEC.md` allows only closed diagnostics.
+ * So this reads an HTTP status behind a recognised prefix and whole allowlisted error codes, and drops
+ * everything else. One linear pass over a bounded prefix, so a huge echoed value cannot stall the loop.
  */
 function safeReviewDiagnostics(message: string | undefined): string[] {
 	if (!message) return [];
+	const scanned = withoutQuotedSpans(message.slice(0, MAX_REVIEW_ERROR_SCAN)).toLowerCase();
 	const parts: string[] = [];
-	const status = /\b([45]\d{2})\b/.exec(message);
+	const status = /(?:http|status|code|returned|error)[^0-9]{0,10}([45]\d{2})\b/.exec(scanned);
 	if (status) parts.push(`HTTP ${status[1]}`);
-	for (const code of message.toLowerCase().match(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? []) {
-		if (SAFE_REVIEW_ERROR_CODES.has(code) && !parts.includes(code)) parts.push(code);
+	for (const token of scanned.split(/[^a-z0-9_]+/)) {
+		if (SAFE_REVIEW_ERROR_CODES.has(token) && !parts.includes(token)) parts.push(token);
 	}
 	return parts;
 }
@@ -530,10 +557,14 @@ function safeReviewDiagnostics(message: string | undefined): string[] {
  */
 export function reviewFailureDetail(
 	run: { status: string; errorMessage?: string },
-	model: { provider: string; id: string } | undefined,
+	model: { provider: string; id: string } | null | undefined,
 ): string {
 	const parts = safeReviewDiagnostics(run.errorMessage);
-	if (model) parts.push(`reviewer ${model.provider}/${model.id}`);
+	if (model) {
+		// Through the catalog bucket: a custom model id can be a filesystem path, and this text is logged.
+		const bucket = bucketProviderModel(model.provider, model.id);
+		parts.push(`reviewer ${bucket.provider}/${bucket.model}`);
+	}
 	return parts.length > 0 ? ` ${parts.join("; ")}` : "";
 }
 
