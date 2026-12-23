@@ -534,7 +534,10 @@ test("todo_update reports paused items and suggests the next step after done", a
 			cwd,
 		)) as AgentToolResult<{ paused: { id: string }[] }>;
 		expect(flipped.details.paused.map((t) => t.id)).toEqual([a.details.todo.id]);
+		expect(flipped.details).toMatchObject({ startedId: b.details.todo.id });
 		expect(text(flipped)).toContain("paused:");
+		const edit = await run("todo_update", { id: b.details.todo.id, note: "note" }, cwd);
+		expect(edit.details).not.toHaveProperty("startedId");
 
 		const done = await run("todo_update", { id: b.details.todo.id, status: "done" }, cwd);
 		expect(text(done)).toContain(`next: ${a.details.todo.id}`);

@@ -87,10 +87,13 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   the review is enqueued; the run then fails on a detached path (provider error, invalid output, abort) with
   no chat of its own to show it. `startPlanReview` clears the `reviewing` mark and calls
   `reviewFailedPublisher` (`ReviewFailedPayload`, broadcast on `review.failed`) so the plan page can raise a
-  toast — the panel spec's requirement that the toast carry failure. The payload carries the owning
+  toast even if sidecar cleanup fails. Both detached and awaited failures and aborts defer cancellation
+  of just that item's pending mark, replacement and done edge until the sidecar recovers. The payload carries the owning
   `sessionId` so only that plan's view toasts (not every plan in the workspace); split views of one session
   dedupe on the toast body. The awaited tool path needs no publish: it rejects to the worker. Pinned by the
-  post-ack failure test in `planReview.test.ts`.
+  post-ack failure test in `planReview.test.ts`. Review All and automatic batches also publish a
+  snapshot refusal for just the affected step, without counting it as started or skipping siblings.
+  Other start errors propagate to the caller (logged at detached boundaries).
 - **The round cap is configured, the counter is factual.** `autoCycles` counts fix rounds delivered
   (`AUTO_CYCLES_TERMINAL`, -1, once the human decides); `recordVerdict` grants another round while
   `reviewAutoFix` is on, the item is not terminal, and `spent < reviewAutoFixRounds` (default 3, read at
@@ -109,7 +112,9 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `itemOpenFindings` is empty; otherwise it clears the mark, leaves the record, and reports
   `approve-blocked` so the worker is told to resolve what it fixed. Round 2 of a fix cycle is a separate
   run from round 1, so nothing structural stops an approve from landing over an unresolved `sent`
-  finding — only this check does.
+  finding — only this check does. Under the review lock, drain artifact reconciliation **before**
+  reading blockers (worker resolutions do not take this lock), then revalidate pending immediately
+  before recording the decision.
 - **The tool path awaits artifact reconciliation before it snapshots the change set.** `request_review`
   fires immediately after `todo_update`, while `maybeAttachChangeArtifacts` may still be committing the
   step's work. `handleRequestReview` awaits `settleChangeArtifacts` (the same barrier `listTodos` uses)
@@ -124,7 +129,7 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   compute the same `canAutoFix`; the tool path reports it in the tool result text, the button path acts
   on it by sending the fix. Without a shared cap the tool path loops fix → review → fix forever.
 - **The static tool guidance is policy-neutral; the tool result carries the next action.** `composeText`
-  can say either “fix and request_review again” or “do NOT fix now — report to the user” depending on
+  can say either “fix, resolve addressed comments and mark done for host re-review” or “do NOT fix now — report to the user” depending on
   `canAutoFix`. So `requestReviewTool`'s description/promptGuidelines must NOT hardcode “always fix and
   re-review” — they tell the worker to follow the tool result's stated next action, so a stronger
   system-level prompt can't override the configured stop.
@@ -174,7 +179,28 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   from only the active tools' guidelines, dropping the tool also drops its guidance — no stale "always
   request_review" instruction survives a disable. It gates only the tool: the Review button
   (`startPlanReview`) and its downstream auto-fix / auto-re-review are independent and always available.
-- **One review per plan at a time, one per step ever.** Both entry points serialize on the plan's chain
+- **The host owns automatic follow-up.** After the artifact barrier, check only completed ids
+  (including deferred done edges; see [[submodule-server-todos]]) and claim synchronously. Never
+  dispatch with an unclosed window. Recheck a completion that raced fix delivery once on claim
+  release, not when a tool was merely awaiting reconciliation. Pauses preserve the check, not proof.
+  A positive round needs a new commit, changed live identity or a completed work window by which
+  the worker resolved the round's findings with no blockers. Human dismissal and summaries don't
+  qualify. Verify findings only at start; revalidate eligibility there before consuming evidence.
+  Include this step's prior findings (even resolved, outdated or delivered then archived) as history.
+- **Supersession.** Drain artifacts and check pending at dispatch, settlement (even failure) and
+  under the lock before recording. Reopening invalidates live and automatic reviews (including
+  tool-won ones); changed live bytes or new commits beyond an automatic snapshot also supersede it.
+  Explicit commit reviews retain their watermark. Discard superseded runs and recheck on release
+  or next done, even before round one. Allow one immediate replacement per start or completion;
+  further churn publishes `review.failed` and retains demand. Caller/child abort wins, including
+  during settlement or while a replacement queues. Emit `review_decided` only for persisted verdicts.
+- **Receipts are not verdicts.** A competing tool gets `pending` without joining or releasing the
+  claim. Check duplicate and start on one snapshot. Return `completed` for an automatic verdict on
+  this done revision or the same assistant entry's duplicate initial request; never replay a fix or
+  call `publishReview` for receipts alone. Unreadable snapshots fail closed; failures and blocked
+  approvals don't stamp completion. Results and failures use the start title (including adopted
+  commit subjects), never a per-child `listTodos` Git decoration.
+- **One review per plan at a time, one claim per step.** Both entry points serialize on the plan's chain
   (`planReviewQueue.onPlanChain`): the button path via `enqueuePlanReview` (fire-and-forget), the worker's
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
   request racing a button review of a different step — from opening two provider streams at once; the
@@ -182,18 +208,19 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 ## Boundary
 
-- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
-  `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
+- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?, autoReReviewed?, batch?)`,
+  `maybeAutoReReview(workspaceId, sessionId, runSubagent?, completed?, replacement?)` and its detached
+  `scheduleAutoReReview` wrapper, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
-  `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
+  `releaseItemReview` / `onItemReviewReleased` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
-  `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
-  `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
+  `notifyExtUi`), `todos`, `reviews`, `settings`, `workspaces` (activity),
+  and host siblings `ackSend` / `reviewLock` / `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
   automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so
-  `planReviewQueue` — which has no imports at all — is where both sides read the in-flight state);
+  `planReviewQueue` — which has no agent dependency — is where both sides read the in-flight state);
   reaching into `todos/reviews.ts` or `reviews/*` internals past their barrels.
-- **Testing:** `planReview.test.ts` injects a stub runner through `startPlanReview`'s last parameter and
+- **Testing:** `planReview.test.ts` injects a stub runner through `startPlanReview` and
   drives the real record → file-findings → deliver path against a faux-model worker session, so the
   verdict semantics are covered with no provider. One integration test omits the stub so the real
   `runReviewSubagent` creates a delegated child (faux model, scripted verdict) and exercises child

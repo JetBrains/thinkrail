@@ -8,7 +8,9 @@ export {
 export { buildReviewFixDetails, renderPackage, toReviewFixComment } from "./packageRender";
 export {
 	addComment,
+	agentVerifiedFindings,
 	anchorProblem,
+	archivedReviewComments,
 	buildSendPackage,
 	clearReview,
 	deleteComment,

@@ -88,7 +88,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   keeps the host's English as the fallback. It exists only for host-owned validation the user fixes by
   changing input, never adds a `WsErrorCode`, and `WsErrorReasons` closes the reasons per code
   (`WsErrorDetailFor<C>` is what `CodedError` accepts): today every `PROJECT_CLONE_INVALID` and the
-  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, and `NOT_GIT`'s `not-repository`.
+  host-worded `PROJECT_CLONE_FAILED` messages of `projects/clone.ts`, `NOT_GIT`'s `not-repository`,
+  and `RESOURCE_UNAVAILABLE`'s `review-snapshot` for unreadable or oversized live review inputs
+  and `review-unstable` for repeated changes during review. `review.failed` can carry the same
+  optional `errorCode` and `errorDetail` alongside its fallback `message`.
   Raw Git, agent, tool and provider text is never given a reason and shows verbatim (the
   `PROJECT_CLONE_FAILED` "Git clone failed: …" carries none). Params are display data and never reach
   analytics. The field is optional both ways — an older client ignores it and an older host never sends
@@ -490,6 +493,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     findings) is what the chat card renders — the host resolves each finding's `path`/lines from its
     anchor at send time so the client re-parses nothing. See [[submodule-server-todos]] +
     [[submodule-web-chat]].
+- The `request_review` tool's `details` carry either a strict `PlanReviewResult` verdict or a
+  `PlanReviewReceipt` for a redundant request (`pending` or `completed`, neither implying approval).
 - **domain.ts** — app entities: `Project` (git repo + unique `slug` + optional **`closed: true`** — the
   persisted open-rail membership bit; absence means open for backward compatibility, and closing never
   changes the project's id or deletes its workspace associations — plus optional **`rank`**, the host-owned

@@ -1,7 +1,7 @@
 import type { ReviewComment, ReviewSnapshot } from "@thinkrail/contracts";
 import { logger } from "../log";
 import { getProjects } from "../projects";
-import { getReviewSnapshot } from "../reviews";
+import { archivedReviewComments, getReviewSnapshot } from "../reviews";
 import {
 	clearAllPendingReviews,
 	dropTodoReviewVerdict,
@@ -45,9 +45,13 @@ export function releaseItemFix(sessionId: string, todoId: string): void {
 	activeFixItems.delete(activeFixKey(sessionId, todoId));
 }
 
+export function itemFixActive(sessionId: string, id: string): boolean {
+	return activeFixItems.has(activeFixKey(sessionId, id));
+}
+
 /** See host/SPEC.md for the active-review contract. */
 export function isItemUnderActiveReview(sessionId: string, id: string): boolean {
-	return activeFixItems.has(activeFixKey(sessionId, id)) || itemReviewActive(sessionId, id);
+	return itemFixActive(sessionId, id) || itemReviewActive(sessionId, id);
 }
 
 function isFindingStale(workspaceId: string, comment: ReviewComment): boolean {
@@ -71,24 +75,38 @@ export function markClientStale<T extends ReviewSnapshot>(snapshot: T, workspace
 	};
 }
 
-async function itemFindings(p: ItemRef): Promise<ReviewComment[]> {
-	return (await getReviewSnapshot(p.workspaceId)).comments.filter(
-		(c) =>
-			c.author === "agent" &&
-			c.origin?.todoId === p.id &&
-			c.origin.sessionId === p.sessionId &&
-			!isFindingStale(p.workspaceId, c),
-	);
+function belongsToItem(p: ItemRef, c: ReviewComment): boolean {
+	return c.author === "agent" && c.origin?.todoId === p.id && c.origin.sessionId === p.sessionId;
+}
+
+export async function itemFindings(p: ItemRef, includeHistory = false): Promise<ReviewComment[]> {
+	const { comments } = await getReviewSnapshot(p.workspaceId);
+	const findings = comments.filter((c) => belongsToItem(p, c));
+	if (!includeHistory) return findings.filter((c) => !isFindingStale(p.workspaceId, c));
+	for (const comment of archivedReviewComments(p.workspaceId)) {
+		if (comment.sentAt !== undefined && belongsToItem(p, comment)) findings.push(comment);
+	}
+	return findings;
 }
 
 export async function itemFixFindings(p: ItemRef): Promise<ReviewComment[]> {
-	return (await itemFindings(p)).filter((c) => c.status === "draft");
+	const { comments } = await getReviewSnapshot(p.workspaceId);
+	return comments.filter((c) => c.status === "draft" && blocksItemApproval(p, c));
 }
 
 /** The approve gate's set — WIDER than the fix candidates: a `sent` finding the worker fixed without
  * resolving is still unresolved, and only `resolve_comment`/dismiss closes one. See host/SPEC.md. */
+export function blocksItemApproval(p: ItemRef, c: ReviewComment): boolean {
+	return (
+		(c.status === "draft" || c.status === "sent") &&
+		belongsToItem(p, c) &&
+		!isFindingStale(p.workspaceId, c)
+	);
+}
+
 export async function itemOpenFindings(p: ItemRef): Promise<ReviewComment[]> {
-	return (await itemFindings(p)).filter((c) => c.status === "draft" || c.status === "sent");
+	const { comments } = await getReviewSnapshot(p.workspaceId);
+	return comments.filter((c) => blocksItemApproval(p, c));
 }
 
 /**

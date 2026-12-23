@@ -2334,9 +2334,10 @@ the review map instead of reading as "nothing else changed"; `chat/planMarkdown`
 own section. The kebab menu (`plan-menu`, a
   `DropdownMenu`) holding **Copy** (clipboard) / **Save .md** (browser download) — both compiling through
   `chat/planMarkdown` — and, when the plan has reviewable items, **Review All** (`plan-review-all`): fires
-  `todo.reviewAll`, which agent-reviews every *unsettled* reviewable item on the plan's serial chain, one
+  `todo.reviewAll`, which queues eligible *unsettled* reviewable items on the plan's serial chain, one
   at a time (disabled when none are unsettled; a toast reports how many started, the per-row `Reviewing…`
-  pulses track progress), plus **Open draft PR** (`plan-open-draft-pr`, hidden once a PR exists). **The header
+  pulses track progress). Zero starts do not imply all steps are reviewed: the host may have deferred
+  or refused targets. The menu also offers **Open draft PR** (`plan-open-draft-pr`, hidden once a PR exists). **The header
   also owns the plan's finish line — Open PR** (`plan-open-pr`, task-open-pr): a deterministic
   host-side flow (push + `gh`, NEVER an agent prompt) that, **for first-time creation only**
   (`openReview` absent), goes through the **compose dialog** (`PrComposeDialog.tsx`,

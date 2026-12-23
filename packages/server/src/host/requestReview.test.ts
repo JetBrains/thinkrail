@@ -71,7 +71,9 @@ const CHANGES: PlanReviewResult = {
 test("composeText tracks the fix budget: a live cycle tells the worker to fix, a spent one to wait", () => {
 	const on = composeText(CHANGES, { kind: "changes", canAutoFix: true });
 	expect(on).toContain("REQUEST_CHANGES");
-	expect(on).toContain("request_review again");
+	expect(on).toContain("resolve_comment");
+	expect(on).toContain("re-review automatically");
+	expect(on).not.toContain("request_review again");
 	expect(on).toContain("[f1] (a.ts:4-6) off-by-one");
 
 	const off = composeText(CHANGES, { kind: "changes", canAutoFix: false });
@@ -91,6 +93,7 @@ test("an approve the host refused to settle tells the worker to resolve, not tha
 	expect(text).toContain("NOT settled");
 	expect(text).toContain("2 earlier findings");
 	expect(text).toContain("resolve_comment");
+	expect(text).toContain("request_review again");
 });
 
 test("composeText for approve names the step and never asks for a fix", () => {

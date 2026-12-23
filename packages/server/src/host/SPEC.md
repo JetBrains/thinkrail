@@ -540,16 +540,16 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   it for the tool path — so Review All starts N steps but runs them serially and a tool request queues
   behind an in-flight button review of a different step. N concurrent provider streams is what the chain
   exists to prevent. The same module holds the per-item claim both entry points check, so a step already
-  under review is refused rather than reviewed twice with two verdicts racing onto one record. `todo.reviewAll` reports `{ total }` — the count it actually started — and `alreadyRunning`
-  only when it started nothing while the plan's chain is still busy. The module is pure mechanics with an
-  injected runner (no agent dep), which is also how `planReview.test.ts` drives the whole verdict →
-  record → deliver path without a provider.
-  **Auto re-review** (`maybeAutoReReview`, tee'd off the reconcile hook on `isTodoToolEnd`): after a fix
-  lands and the worker re-marks the step done, exactly the items with a delivered, not yet re-reviewed round
-  (`autoCycles > 0` — terminal is negative — not `reviewing`, `status: "done"`) get re-reviewed. The trigger accepts either a
-  fresh commit delta on a `changes_requested` record OR a record reset to `unreviewed` — the latter is
-  the path-list fallback (`todos/artifacts.ts` drops the record when the redo can't be committed), where
-  a surviving spent cycle is itself the "a fix landed" signal, there being no sha to watermark against.
+  under review refuses another button start; a competing tool gets a wait receipt. `todo.reviewAll`
+  skips deferred replacements at listing and start (a step can finish or reopen during Git decoration).
+  Each child uses its snapshot title, not another listing. Both batches report snapshot refusals
+  individually and continue; other start failures propagate. Review All reports `{ total }` actually
+  started and `alreadyRunning` only when it started nothing while the chain is busy.
+  **Auto re-review** (`maybeAutoReReview`): the tool-end hook and `todo.update` schedule only newly
+  closed work windows and targeted windowless done edges. Wire completion reconciles existing review
+  windows, not ordinary edits; reattach the chat before scheduling or leave demand intact. Compare
+  against the delivered watermark even if closure maintenance failed or a verdict was removed.
+  Require a fresh delta, verified fix or outstanding replacement (see `planReview.SPEC.md`).
   An eligible item is **enqueued onto the plan's serial chain even when another review is already running**
   (a fix landing while Review All reviews a different step), and the per-item claim dedupes — it must not be
   dropped when the chain is busy, or a step fixed mid-review would stay `changes_requested` at
@@ -677,8 +677,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   the per-item latches are in-memory; `pending` marks are a disk sidecar. `createServer` calls
   **`reconcilePendingReviewsOnBoot`** once, before the server accepts connections: it walks every project's
   every workspace and calls `todos`' `clearAllPendingReviews(worktreePath)`, which sweeps every session's
-  sidecar and drops every `pending` entry unconditionally — safe because nothing has been enqueued in this
-  fresh process yet, so every mark found necessarily predates it. Without this, a review in flight at the
+  sidecar and drops every `pending` entry, logging and skipping any failing session. No work has been
+  enqueued yet, so every mark predates this process. Without this, a review in flight at the
   last shutdown would spin `Reviewing…` forever and Review All would skip the item forever (its own
   `reviewing !== true` filter);
   `ackSend.ts` (the send-ack policy — see "Get right"); `titleTool.ts` (the **`set_title` host**, installed through agent's `setTitleToolHost` — the
@@ -1405,9 +1405,8 @@ enabled/confirmed choice before entering analytics attribution.
 
 A finding is anchored to `side:"worktree"` (the live file — it follows the code inline). When a *later*
 plan step overwrites the reviewed lines, `reanchor` degrades it to `outdated` (`reviews.ts` reanchor),
-but `maybeAutoReReview` triggers on SHA-watermark growth, or (the path-list fallback's equivalent, no
-sha to watermark) the record reading `unreviewed` while a spent auto cycle still stands on record — see
-`todos/SPEC.md`'s auto-cycle durability. The **derived `stale`** condition guards
+but file-based `maybeAutoReReview` requires SHA-watermark growth or a live fingerprint change against
+the delivered round, even after verdict removal — see `todos/SPEC.md`'s auto-cycle durability. The **derived `stale`** condition guards
 this — `anchorState === "outdated"` AND the finding's origin sha superseded on its step
 (`todos.reviewedShaSuperseded`). Every agent finding carries `origin` (step + session + reviewed sha,
 stamped by `fileFinding` from the review the verdict belongs to); `isFindingStale` drops stale findings

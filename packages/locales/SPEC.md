@@ -242,5 +242,5 @@ composite phrases that embed a translated count fragment (`chat.trust.untrustedN
 skill" list), RTL layout (`dir`), a first-paint locale hint (until the host answers and the translation
 loads, a non-English language renders English for a moment), and translating the rest of the server error
 text: only host-owned validation errors that carry a `WsErrorDetail` reason ([[module-contracts]]) are worded
-from catalog keys today (`hostErrors.<code>.<reason>`: the clone dialog's refusals and `NOT_GIT`); the
+from catalog keys today (`hostErrors.<code>.<reason>`: clone refusals, `NOT_GIT` and live review snapshot failures, including repeated changes); the
 Files tree's "already exists" and package and MCP validations are next.

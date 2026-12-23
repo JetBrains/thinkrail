@@ -136,7 +136,7 @@ function saveArchive(workspaceId: string, snapshot: ReviewSnapshot): void {
 	saveFile(archiveReviewFile(workspaceId, snapshot.review.id), snapshot);
 }
 
-function archivedReviewFiles(): string[] {
+function archivedReviewFiles(workspaceId?: string): string[] {
 	let workspaceDirs: Dirent[];
 	try {
 		workspaceDirs = readdirSync(archiveRoot(), { withFileTypes: true });
@@ -146,6 +146,7 @@ function archivedReviewFiles(): string[] {
 	}
 	const files: string[] = [];
 	for (const workspace of workspaceDirs) {
+		if (workspaceId !== undefined && workspace.name !== workspaceId) continue;
 		if (!workspace.isDirectory() || !SAFE_ID.test(workspace.name)) continue;
 		const dir = join(archiveRoot(), workspace.name);
 		try {
@@ -157,6 +158,56 @@ function archivedReviewFiles(): string[] {
 		}
 	}
 	return files;
+}
+
+function* archivedReviews(workspaceId?: string) {
+	for (const file of archivedReviewFiles(workspaceId)) {
+		let snapshot: ReviewSnapshot | null = null;
+		try {
+			snapshot = readSnapshot(file);
+		} catch (error) {
+			log.warn(`archived review could not be read (${reviewReadFailure(error)})`);
+			continue;
+		}
+		if (snapshot?.review.status !== "closed") continue;
+		yield { file, snapshot };
+	}
+}
+
+export function* archivedReviewComments(workspaceId: string) {
+	for (const { snapshot } of archivedReviews(workspaceId)) yield* snapshot.comments;
+}
+
+export function agentVerifiedFindings(
+	workspaceId: string,
+	sessionId: string,
+	todoId: string,
+	reviewId: string,
+	findingIds: string[],
+	completedAt: number,
+	blocksApproval: (comment: ReviewComment) => boolean,
+): boolean {
+	const active = openSnapshot(workspaceId);
+	if (active?.comments.some(blocksApproval)) return false;
+	const review =
+		active?.review.id === reviewId
+			? active
+			: readSnapshot(archiveReviewFile(workspaceId, reviewId));
+	if (!review || !findingIds.length) return false;
+	const remaining = new Set(findingIds);
+	for (const c of review.comments) {
+		if (
+			c.status === "resolved" &&
+			c.resolvedBy === "agent" &&
+			c.sessionId === sessionId &&
+			c.origin?.sessionId === sessionId &&
+			c.origin.todoId === todoId &&
+			c.resolvedAt !== undefined &&
+			c.resolvedAt <= completedAt
+		)
+			remaining.delete(c.id);
+	}
+	return !remaining.size;
 }
 
 function persistAndPublish(workspaceId: string, snapshot: ReviewSnapshot): void {
@@ -622,15 +673,7 @@ export function resolveCommentFromAgent(
 		return comment;
 	}
 
-	for (const file of archivedReviewFiles()) {
-		let snapshot: ReviewSnapshot | null = null;
-		try {
-			snapshot = readSnapshot(file);
-		} catch (error) {
-			log.warn(`archived review could not be read (${reviewReadFailure(error)})`);
-			continue;
-		}
-		if (snapshot?.review.status !== "closed") continue;
+	for (const { file, snapshot } of archivedReviews()) {
 		const comment = applyAgentResolution(snapshot, sessionId, commentId, note);
 		if (!comment) continue;
 		saveFile(file, snapshot);

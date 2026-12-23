@@ -2,7 +2,7 @@ import { logger } from "../log";
 
 const log = logger("review");
 const chains = new Map<string, Promise<void>>();
-const active = new Set<string>();
+const active = new Map<string, (() => void) | undefined>();
 
 const planKey = (workspaceId: string, sessionId: string): string =>
 	JSON.stringify([workspaceId, sessionId]);
@@ -19,12 +19,20 @@ export function itemReviewActive(sessionId: string, itemId: string): boolean {
 export function claimItemReview(sessionId: string, itemId: string): boolean {
 	const item = itemKey(sessionId, itemId);
 	if (active.has(item)) return false;
-	active.add(item);
+	active.set(item, undefined);
 	return true;
 }
 
+export function onItemReviewReleased(sessionId: string, itemId: string, check: () => void): void {
+	const item = itemKey(sessionId, itemId);
+	if (active.has(item)) active.set(item, check);
+}
+
 export function releaseItemReview(sessionId: string, itemId: string): void {
-	active.delete(itemKey(sessionId, itemId));
+	const item = itemKey(sessionId, itemId);
+	const check = active.get(item);
+	active.delete(item);
+	check?.();
 }
 
 /** Serialize `run` onto the plan's chain and resolve with its result — the one-review-per-plan ordering
@@ -55,14 +63,13 @@ export function enqueuePlanReview(
 	itemId: string,
 	run: () => Promise<void>,
 ): boolean {
-	const item = itemKey(sessionId, itemId);
 	if (!claimItemReview(sessionId, itemId)) return false;
 	onPlanChain(workspaceId, sessionId, run)
 		.catch((err) => {
 			log.warn(`plan review failed (${itemId})`, err);
 		})
 		.finally(() => {
-			active.delete(item);
+			releaseItemReview(sessionId, itemId);
 		});
 	return true;
 }
