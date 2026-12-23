@@ -46,6 +46,7 @@ test("selects real Bun and preserves the physical runtime resources without reti
 		urlSchemes: ["thinkrail"],
 	});
 	expect(config.runtime).toEqual({ exitOnLastWindowClosed: true });
+	expect(config.release).toEqual({ baseUrl: "https://updates.thinkrail.ai", generatePatch: false });
 	expect(config.build).toMatchObject({
 		mainProcess: "bun",
 		bun: { entrypoint: "src/entry.ts", version: rootManifest.packageManager.replace(/^bun@/, "") },

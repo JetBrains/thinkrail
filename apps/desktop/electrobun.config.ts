@@ -28,7 +28,7 @@ export default {
 		exitOnLastWindowClosed: true,
 	},
 	release: {
-		baseUrl: "https://github.com/JetBrains/thinkrail/releases/download/desktop-updates",
+		baseUrl: "https://updates.thinkrail.ai",
 		generatePatch: false,
 	},
 	build: {
