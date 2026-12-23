@@ -14,7 +14,12 @@ import {
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
-import { CONTAINER_HOME, type CommandRunner, createContainerSpawner } from "../spawner";
+import {
+	CONTAINER_HOME,
+	type CommandRunner,
+	createContainerSpawner,
+	nodeSpawnerFs,
+} from "../spawner";
 import { createGateway, type RunningGateway } from "./gateway";
 
 const root = mkdtempSync("/tmp/trpi-ctr-");
@@ -125,6 +130,8 @@ beforeAll(async () => {
 				stat: async (path) =>
 					existsSync(path) ? { isSocket: true, uid: 1000, mode: 0o600 } : null,
 				remove: async (path) => rmSync(path, { force: true }),
+				link: nodeSpawnerFs.link,
+				rename: nodeSpawnerFs.rename,
 			},
 		}),
 		personSocket: (osUser) => `${socketRoot}/${osUser}/host.sock`,

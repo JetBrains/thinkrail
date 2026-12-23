@@ -225,6 +225,7 @@ export class PersonHosts {
 		try {
 			const answer = await fetch(`http://localhost${head.path}`, {
 				unix: reached.socketPath,
+				redirect: "manual",
 				headers: {
 					[GATEWAY_PRINCIPAL_HEADER]: signGatewayPrincipal(reached.link.secret, head, owner),
 				},
@@ -233,6 +234,7 @@ export class PersonHosts {
 			const body = (await answer.json()) as Partial<GatewayGuest>;
 			return { granted: body.granted === true, invited: body.invited === true };
 		} catch (error) {
+			this.forget(owner);
 			log.warn("a person's host could not be asked about a guest", error);
 			return refused;
 		}
