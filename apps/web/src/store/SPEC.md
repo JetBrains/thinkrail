@@ -114,7 +114,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
   authors and viewers name this connection by. **`markTranscriptsStale`** resets chats' synced generations,
   so a chat whose events the client stopped hearing (`client.subscribe`) re-reads its transcript when
-  shown.
+  shown, and no read already on its way installs.
   `installProjectSnapshot` remains the project-only primitive for focused
   callers. **`projects`** is the open rail in the host's order (`compareProjectRank` over `Project.rank`, so
   every repository listing and fallback follows the user's arrangement), while **`recentProjects`** is the
@@ -533,7 +533,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   connected generation and advances the revision so two reads cannot regress one another. A **running**
   summary merges instead: assistant turns newer than the snapshot's newest (by message `timestamp`) stay
   after it with their correlation id, and live tool results and responses the snapshot lacks stay. Because the
-  wire keeps order, that snapshot also installs over a crossed revision, unless the chat settled meanwhile.
+  wire keeps order, that snapshot also installs over a crossed revision, unless the read began before
+  **`snapshotFloor`**: the revision at which the chat last settled or was marked stale.
   It marks only `runningSnapshotGeneration`, so the settled chat is read once more. An assistant `message_end`
   whose start the client missed appends its turn while the chat runs, unless a turn already has its
   `timestamp`. When the latest

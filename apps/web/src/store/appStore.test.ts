@@ -2649,6 +2649,36 @@ test("a running snapshot never revives a run that settled before it arrived", ()
 	expect(rt("away").isStreaming).toBe(false);
 });
 
+test("a running snapshot installs over crossed events in a chat this client thought idle", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	const expectedRevision = rt("away").eventRevision;
+	store.handlePiEvent(replyUpdate(20, "live"), "away");
+
+	expect(
+		store.reconcileSession(runningSummary, snapshotOf([10, "first"]), expectedRevision, 3),
+	).toBe(true);
+	expect(replyTexts("away")).toEqual(["first", "live"]);
+	expect(rt("away").isStreaming).toBe(true);
+});
+
+test("a read sent before the client stopped hearing a chat no longer installs", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	store.handlePiEvent(agentStart, "away");
+	const expectedRevision = rt("away").eventRevision;
+	store.markTranscriptsStale(["away"]);
+
+	for (const isStreaming of [true, false]) {
+		const summary = { ...runningSummary, isStreaming };
+		expect(store.reconcileSession(summary, snapshotOf([10, "old"]), expectedRevision, 3)).toBe(
+			false,
+		);
+	}
+	expect(rt("away").runningSnapshotGeneration).toBe(0);
+	expect(rt("away").syncedConnectionGeneration).toBe(0);
+});
+
 test("markTranscriptsStale asks again for a chat read while it ran", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "away", null, "medium");

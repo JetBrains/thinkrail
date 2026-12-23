@@ -69,6 +69,7 @@ export function usePresenceReport(sessionId: string, draft: string): void {
 const interest = new Map<string, number>();
 let interestOptIns = 0;
 let subscribed: string | null = null;
+let heard: readonly string[] | null = null;
 
 function syncInterest(): void {
 	const generation = connectedHost();
@@ -77,8 +78,15 @@ function syncInterest(): void {
 	const key = `${generation}:${sessionIds === null ? "all" : sessionIds.join(",")}`;
 	if (subscribed === key) return;
 	const narrowedHere = subscribed?.startsWith(`${generation}:`) === true;
+	const heardBefore = narrowedHere ? heard : null;
 	subscribed = key;
+	heard = sessionIds;
 	if (sessionIds === null && !narrowedHere) return;
+	if (heardBefore !== null) {
+		const state = useAppStore.getState();
+		const hears = sessionIds ?? Object.keys(state.sessions);
+		state.markTranscriptsStale(hears.filter((id) => !heardBefore.includes(id)));
+	}
 	void getTransport()
 		.request("client.subscribe", { sessionIds })
 		.catch(() => {});

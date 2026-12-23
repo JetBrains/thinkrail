@@ -797,6 +797,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
   stale (`markTranscriptsStale`) and re-reads its transcript when shown again, also in mid-run. `useShownChat`
   is a layout effect so the subscribe leaves before the chat's own read: no event falls between the two.
+  Every chat it starts to hear on a narrowed connection is marked stale too: the phone loads chats it never
+  showed, and a server's detail reads a hidden chat, so a loaded transcript does not mean a heard one.
 
 ## Interaction seams
 

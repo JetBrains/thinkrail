@@ -671,6 +671,8 @@ export interface SessionRuntime {
 	eventRevision: number;
 	syncedConnectionGeneration: number;
 	runningSnapshotGeneration: number;
+	/** A read begun before this event revision may no longer install. */
+	snapshotFloor: number;
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
@@ -710,6 +712,7 @@ function newRuntime(
 		eventRevision: 0,
 		syncedConnectionGeneration,
 		runningSnapshotGeneration: 0,
+		snapshotFloor: 0,
 		stats: null,
 		commands: [],
 		draft: "",
@@ -5092,6 +5095,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 						...runtime,
 						syncedConnectionGeneration: 0,
 						runningSnapshotGeneration: 0,
+						eventRevision: runtime.eventRevision + 1,
+						snapshotFloor: runtime.eventRevision + 1,
 					};
 				}
 			}
@@ -5104,7 +5109,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (
 				!current ||
 				(current.eventRevision !== expectedEventRevision &&
-					!(summary.isStreaming && current.isStreaming)) ||
+					!(summary.isStreaming && expectedEventRevision >= current.snapshotFloor)) ||
 				s.removedWorkspaceIds[summary.workspaceId] ||
 				isSessionDeleted(s, summary.workspaceId, summary.sessionId) ||
 				!selectWorkspaceSessionIds(s, summary.workspaceId).includes(summary.sessionId)
@@ -5225,9 +5230,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				if (!runtime) continue;
 				if (sessions === s.sessions) sessions = { ...sessions };
 				const next = reduceSessionEvent(runtime, event);
+				const eventRevision = runtime.eventRevision + 1;
 				sessions[sessionId] = {
 					...next,
-					eventRevision: runtime.eventRevision + 1,
+					eventRevision,
+					snapshotFloor: event.type === "agent_settled" ? eventRevision : runtime.snapshotFloor,
 					statsRefreshTick: runtime.statsRefreshTick + (invalidatesSessionStats(event) ? 1 : 0),
 				};
 			}

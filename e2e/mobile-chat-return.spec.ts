@@ -143,6 +143,17 @@ test.beforeEach(async ({ page }) => {
 	await page.getByTestId("mobile-start-chat").tap();
 });
 
+test.afterEach(async ({ page }) => {
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		for (const { workspaceId, sessionId } of await wire.request("session.stateList", {})) {
+			await wire.request("session.delete", { workspaceId, sessionId });
+		}
+	} finally {
+		wire.close();
+	}
+});
+
 test("a question asked while the phone shows Files is on screen after Back", async ({ page }) => {
 	const question = page.getByTestId("ask-question-text").first();
 	callTool(await send(page, "Ask me while I watch."), "ask_user_question", ASK);
@@ -193,4 +204,57 @@ test("work finished while the phone shows Files is on screen after Back, and the
 	await expect(scroll).toHaveAttribute("data-streaming", "false");
 	await expect(scroll.getByText("It says hello to you.", { exact: true })).toHaveCount(1);
 	await expect(scroll.getByText("Opening the readme now.")).toHaveCount(1);
+});
+
+test("a question asked in a chat the phone loaded but never showed is on screen when it opens", async ({
+	page,
+}) => {
+	const away = await send(page, "Ask me while another chat is open.");
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	const loaded = new Set<string>();
+	page.on("websocket", (socket) => {
+		const reads = new Map<string, string>();
+		socket.on("framesent", ({ payload }) => {
+			const frame = JSON.parse(payload.toString());
+			if (frame.method === "session.getMessages") reads.set(frame.id, frame.params.sessionId);
+		});
+		socket.on("framereceived", ({ payload }) => {
+			const sessionId = reads.get(JSON.parse(payload.toString()).id);
+			if (sessionId) loaded.add(sessionId);
+		});
+	});
+	try {
+		const running = (await wire.request("session.stateList", {})).find(
+			({ state }) => state.execution === "running",
+		);
+		if (!running) throw new Error("no running chat");
+		const { workspaceId } = running;
+		const other = await wire.request("session.create", { workspaceId });
+		const asked = held.length + 1;
+		const prompted = wire.request("session.prompt", {
+			sessionId: other.sessionId,
+			text: "Say hello.",
+		});
+		const hello = await heldReply(asked);
+		write(hello, { content: "Hello from the other chat." });
+		finish(hello, "stop");
+		await prompted;
+
+		const inbox = page.getByTestId("mobile-inbox-item");
+		await page.getByTestId("mobile-tab-inbox").tap();
+		await inbox.first().tap();
+		const scroll = page.getByTestId("chat-scroll");
+		await expect(scroll.getByText("Hello from the other chat.")).toBeVisible();
+		await page.reload();
+		await expect(scroll.getByText("Hello from the other chat.")).toBeVisible();
+		await expect.poll(() => loaded.has(running.sessionId)).toBe(true);
+
+		callTool(away, "ask_user_question", ASK);
+		await expect(page.getByTestId("mobile-inbox-count")).toHaveText("1");
+		await page.getByTestId("mobile-tab-inbox").tap();
+		await inbox.first().tap();
+		await expect(page.getByTestId("ask-question-text").first()).toHaveText("Which rollout?");
+	} finally {
+		wire.close();
+	}
 });
