@@ -5,7 +5,7 @@ import { expect, type Page } from "@playwright/test";
 const ASSETS = fileURLToPath(new URL("../../apps/web/dist/assets/", import.meta.url));
 let bundledCss: string | undefined;
 
-function readBundledCss(): string {
+export function readBundledCss(): string {
 	const file = readdirSync(ASSETS).find((name) => /^index-.+\.css$/.test(name));
 	if (!file) throw new Error("the ordinary web build is missing: run `bun run build:web`");
 	return readFileSync(`${ASSETS}${file}`, "utf8");

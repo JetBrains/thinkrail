@@ -1,25 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { placeUtilities, utilityClasses } from "./hostUtilities";
+import { placeUtilities, selectors, utilityClass } from "./hostUtilities";
 
-describe("utilityClasses", () => {
-	test("names the styled class of every selector, not the classes a variant looks at", () => {
-		expect(utilityClasses(".p-8")).toEqual(["p-8"]);
-		expect(utilityClasses(".checked\\:opacity-100:checked")).toEqual(["checked\\:opacity-100"]);
-		expect(utilityClasses(".\\@container, .\\[a\\:b\\,c\\]")).toEqual([
-			"\\@container",
-			"\\[a\\:b\\,c\\]",
+describe("selectors and utilityClass", () => {
+	const classes = (list: string) => selectors(list).map(utilityClass);
+
+	test("name the styled class of every selector, not the classes a variant looks at", () => {
+		expect(classes(".p-8")).toEqual(["p-8"]);
+		expect(classes(".checked\\:opacity-100:checked")).toEqual(["checked\\:opacity-100"]);
+		expect(classes(".\\@container, .\\[a\\:b\\,c\\]")).toEqual(["\\@container", "\\[a\\:b\\,c\\]"]);
+		expect(classes(".group-hover\\/row\\:block:is(:where(.group\\/row, .other):hover *)")).toEqual([
+			"group-hover\\/row\\:block",
 		]);
-		expect(
-			utilityClasses(".group-hover\\/row\\:block:is(:where(.group\\/row, .other):hover *)"),
-		).toEqual(["group-hover\\/row\\:block"]);
-		expect(utilityClasses("&:hover")).toEqual([]);
+		expect(classes("&:hover")).toEqual([undefined]);
 	});
 });
 
 function merged(app: string[], ...extensions: string[][]): string[] {
 	const result = [...app];
-	const list = (rules: string[]) => rules.map((rule) => rule.split("+"));
-	for (const { name, before } of placeUtilities(list(app), extensions.map(list)).reverse())
+	for (const { name, before } of placeUtilities(app, extensions).reverse())
 		result.splice(before, 0, `*${name}`);
 	return result;
 }
@@ -43,9 +41,8 @@ describe("placeUtilities", () => {
 		expect(merged([], ["b", "a"])).toEqual(["*b", "*a"]);
 	});
 
-	test("adds nothing the app already has, and only the new class of a merged rule", () => {
+	test("adds nothing the app already has", () => {
 		expect(merged(["a", "b", "c"], ["a", "c"])).toEqual(["a", "b", "c"]);
-		expect(merged(["a", "b", "c"], ["a+new", "c"])).toEqual(["a", "*new", "b", "c"]);
 	});
 
 	test("a class two extensions bring follows what precedes it in either", () => {

@@ -113,7 +113,8 @@ such command is the extension's own and unscoped.
   depends on one global order of rules, which no arrangement of whole sheets reproduces: below the app's
   rules every variant of a shared class loses, above them the app's own variants do. So when such a sheet
   loads, the classes the app's `utilities` layer lacks are inserted into it, each after everything that
-  precedes it in any sheet; app rules never move and a class the app has is never repeated. The set is
+  precedes it in any sheet; app rules keep their order and a class the app has is never repeated. The app's joined rules (one `@media`
+  block, one selector list) are first split per class, because a missing one can belong inside them. The set is
   recomputed when a sheet comes or goes, so extensions may share a class. Prefixed sheets are left alone.
   A dev hot update of the app's CSS drops the inserted rules until reload. `e2e/unbundled` holds the
   outcome to the ordinary app's computed styles.

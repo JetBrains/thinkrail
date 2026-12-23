@@ -2,7 +2,7 @@ const UTILITIES = "utilities";
 /** The layer `thinkrail-extension build --host-utilities` writes to (packages/extension-sdk/src/builder/styles.ts). */
 const EXTENSION_UTILITIES = "utilities.extensions";
 
-function selectors(list: string): string[] {
+export function selectors(list: string): string[] {
 	const found: string[] = [];
 	let depth = 0;
 	let start = 0;
@@ -19,13 +19,9 @@ function selectors(list: string): string[] {
 	return [...found, list.slice(start)];
 }
 
-function utilityClass(selector: string): string | undefined {
+/** The class a selector styles: its first one, which Tailwind puts before any variant. */
+export function utilityClass(selector: string): string | undefined {
 	return /^\s*\.((?:\\.|[^\s.:#>+~()[\]\\])+)/.exec(selector)?.[1];
-}
-
-/** The class each selector in a list styles: its first one, which Tailwind puts before any variant. */
-export function utilityClasses(selectorText: string): string[] {
-	return selectors(selectorText).flatMap((selector) => utilityClass(selector) ?? []);
 }
 
 export interface PlacedUtility {
@@ -40,18 +36,18 @@ export interface PlacedUtility {
  * app rule. Classes no sheet relates stay alphabetical: the result does not depend on load order.
  */
 export function placeUtilities(
-	app: readonly (readonly string[])[],
-	extensions: readonly (readonly (readonly string[])[])[],
+	app: readonly (string | undefined)[],
+	extensions: readonly (readonly string[])[],
 ): PlacedUtility[] {
 	const known = new Map<string, number>();
-	app.forEach((classes, index) => {
-		for (const name of classes) known.set(name, index);
+	app.forEach((name, index) => {
+		if (name !== undefined) known.set(name, index);
 	});
 	const missing = new Map<string, { before: number; waiting: number; next: Set<string> }>();
 	for (const sheet of extensions) {
 		let before = 0;
 		let previous: string | undefined;
-		for (const name of new Set(sheet.flat())) {
+		for (const name of new Set(sheet)) {
 			const index = known.get(name);
 			if (index !== undefined) {
 				before = Math.max(before, index + 1);
@@ -87,24 +83,29 @@ export function placeUtilities(
 	return placed.sort((left, right) => left.before - right.before);
 }
 
-function ruleClasses(rule: CSSRule): string[] {
-	if (rule instanceof CSSStyleRule) return utilityClasses(rule.selectorText);
-	return rule instanceof CSSGroupingRule ? [...rule.cssRules].flatMap(ruleClasses) : [];
+interface Utility {
+	readonly name: string | undefined;
+	readonly text: string;
 }
 
-/** Drops the other classes the optimizer merged into a rule: a second copy of theirs could win elsewhere. */
-function keepUtility(rule: CSSRule, name: string): void {
+/**
+ * A rule as one rule per class. The optimizer joins neighbours that share a condition or a body, and a
+ * missing class can belong between two of them.
+ */
+function utilitiesOf(rule: CSSRule): Utility[] {
+	const text = rule.cssText;
 	if (rule instanceof CSSStyleRule) {
-		const kept = selectors(rule.selectorText).filter((selector) => utilityClass(selector) === name);
-		rule.selectorText = kept.join(",");
-	} else if (rule instanceof CSSGroupingRule) {
-		for (let index = rule.cssRules.length - 1; index >= 0; index--) {
-			const nested = rule.cssRules[index];
-			if (!nested) continue;
-			if (ruleClasses(nested).includes(name)) keepUtility(nested, name);
-			else rule.deleteRule(index);
-		}
+		const body = text.slice(text.indexOf("{", rule.selectorText.length));
+		return selectors(rule.selectorText).map((selector) => ({
+			name: utilityClass(selector),
+			text: `${selector.trim()} ${body}`,
+		}));
 	}
+	if (!(rule instanceof CSSGroupingRule)) return [{ name: undefined, text }];
+	const condition = text.slice(0, text.indexOf("{"));
+	return [...rule.cssRules]
+		.flatMap(utilitiesOf)
+		.map((utility) => ({ name: utility.name, text: `${condition}{ ${utility.text} }` }));
 }
 
 function layerOf(sheet: CSSStyleSheet | null, name: string): CSSLayerBlockRule | undefined {
@@ -114,7 +115,21 @@ function layerOf(sheet: CSSStyleSheet | null, name: string): CSSLayerBlockRule |
 }
 
 const linked = new Set<HTMLLinkElement>();
+const separated = new WeakSet<CSSLayerBlockRule>();
 let inserted: { layer: CSSLayerBlockRule; rules: Set<CSSRule> } | undefined;
+
+function separateUtilities(layer: CSSLayerBlockRule): void {
+	if (separated.has(layer)) return;
+	for (let index = layer.cssRules.length - 1; index >= 0; index--) {
+		const rule = layer.cssRules[index];
+		const utilities = rule ? utilitiesOf(rule) : [];
+		if (utilities.length < 2) continue;
+		// Inserted before the joined rule goes, so a failure leaves it in force.
+		for (const { text } of utilities.toReversed()) layer.insertRule(text, index + 1);
+		layer.deleteRule(index);
+	}
+	separated.add(layer);
+}
 
 function appUtilities(): CSSLayerBlockRule | undefined {
 	for (const sheet of document.styleSheets) {
@@ -138,25 +153,23 @@ function mergeUtilities(): void {
 	}
 	const sheets = [...linked].flatMap((link) => {
 		const own = layerOf(link.sheet, EXTENSION_UTILITIES);
-		return own ? [[...own.cssRules].map((rule) => ({ rule, classes: ruleClasses(rule) }))] : [];
+		return own ? [[...own.cssRules].flatMap(utilitiesOf)] : [];
 	});
 	const layer = sheets.length > 0 ? appUtilities() : undefined;
 	if (!layer) return;
-	const placed = placeUtilities(
-		[...layer.cssRules].map(ruleClasses),
-		sheets.map((sheet) => sheet.map(({ classes }) => classes)),
-	);
+	separateUtilities(layer);
 	const rules = new Set<CSSRule>();
 	inserted = { layer, rules };
+	const placed = placeUtilities(
+		[...layer.cssRules].map((rule) => utilitiesOf(rule)[0]?.name),
+		sheets.map((sheet) => sheet.flatMap(({ name }) => name ?? [])),
+	);
 	for (const { name, before } of placed.reverse()) {
-		const source = sheets.find((sheet) => sheet.some(({ classes }) => classes.includes(name)));
-		for (const { rule, classes } of (source ?? []).toReversed()) {
-			if (!classes.includes(name)) continue;
-			layer.insertRule(rule.cssText, before);
+		const source = sheets.find((sheet) => sheet.some((utility) => utility.name === name)) ?? [];
+		for (const { text } of source.filter((utility) => utility.name === name).reverse()) {
+			layer.insertRule(text, before);
 			const added = layer.cssRules[before];
-			if (!added) continue;
-			rules.add(added);
-			keepUtility(added, name);
+			if (added) rules.add(added);
 		}
 	}
 }
