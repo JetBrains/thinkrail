@@ -41,7 +41,6 @@ import {
 } from "../todos";
 import { recordWorkspaceActivity } from "../workspaces";
 import { ackSend } from "./ackSend";
-import { redactSecrets } from "./crashLog";
 import { resolveNewChatModel } from "./newChatModel";
 import {
 	claimItemReview,
@@ -485,30 +484,56 @@ async function recordVerdict(
 
 export type ReviewRunner = typeof runReviewSubagent;
 
-/** A failure detail longer than this is truncated: the message reaches the user's tool card. */
-const MAX_REVIEW_FAILURE_DETAIL = 500;
+/** Error codes a provider may report that are safe to name: a closed vocabulary, no free text. */
+const SAFE_REVIEW_ERROR_CODES = new Set([
+	"api_error",
+	"authentication_error",
+	"context_length_exceeded",
+	"insufficient_quota",
+	"invalid_request_error",
+	"model_not_found",
+	"not_found_error",
+	"overloaded_error",
+	"permission_error",
+	"rate_limit_error",
+	"rate_limit_exceeded",
+	"request_too_large",
+	"server_error",
+	"timeout",
+]);
 
 /**
- * Why a review failed, in the message the user actually sees.
+ * The parts of a failed run's error that may travel with the message.
  *
  * The run status alone ("error") says nothing about whether the cause was the provider, the network or
- * the subagent itself, and the underlying message was being dropped one layer down. This carries it,
- * redacted with the same redactor the crash report uses, and names the reviewer the host resolved so a
- * model-specific failure is visible. Returns "" when there is nothing to add, so the original message is
- * unchanged for a run that failed without a message.
+ * the subagent itself. The underlying message cannot be carried verbatim: it reaches the user's tool card
+ * and the queue logs the failure to the durable support file, where `log/SPEC.md` allows only closed
+ * diagnostics. A provider error can also echo the file contents it rejected. So this keeps an HTTP status
+ * and any recognised error code, and drops prose it does not recognise.
+ */
+function safeReviewDiagnostics(message: string | undefined): string[] {
+	if (!message) return [];
+	const parts: string[] = [];
+	const status = /\b([45]\d{2})\b/.exec(message);
+	if (status) parts.push(`HTTP ${status[1]}`);
+	for (const code of message.toLowerCase().match(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? []) {
+		if (SAFE_REVIEW_ERROR_CODES.has(code) && !parts.includes(code)) parts.push(code);
+	}
+	return parts;
+}
+
+/**
+ * Why a review failed, appended to the message the user actually sees.
+ *
+ * Names the reviewer the host resolved, plus the closed diagnostics above. Returns "" when there is
+ * nothing safe to add, so the original message is unchanged for a run that failed without a message.
  */
 export function reviewFailureDetail(
 	run: { status: string; errorMessage?: string },
 	model: { provider: string; id: string } | undefined,
 ): string {
-	const parts: string[] = [];
-	const message = run.errorMessage?.trim();
-	if (message) {
-		parts.push(redactSecrets(message).slice(0, MAX_REVIEW_FAILURE_DETAIL));
-	}
-	if (model) {
-		parts.push(`reviewer ${model.provider}/${model.id}`);
-	}
+	const parts = safeReviewDiagnostics(run.errorMessage);
+	if (model) parts.push(`reviewer ${model.provider}/${model.id}`);
 	return parts.length > 0 ? ` ${parts.join("; ")}` : "";
 }
 
