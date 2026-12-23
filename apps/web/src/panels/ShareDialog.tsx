@@ -9,6 +9,7 @@ import {
 	type PendingJoin,
 	SHARE_EXPIRY_MINUTES,
 	SHARE_PROTOCOL_VERSION,
+	SHARE_ROLES,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
@@ -38,11 +39,9 @@ interface ChatTarget {
 	readonly sessionId: string;
 }
 
-const SHARE_ROLES: readonly AccessRole[] = ["viewer", "prompter", "full"];
 const SHARE_HINTS: Partial<Record<AccessRole, MessageKey>> = {
 	viewer: "share.roles.viewerHint",
 	prompter: "share.roles.prompterHint",
-	full: "share.roles.fullHint",
 };
 const EXPIRY_LABEL: Record<string, MessageKey> = {
 	"60": "settings.people.inviteDialog.expiry1h",

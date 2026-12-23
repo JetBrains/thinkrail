@@ -77,8 +77,8 @@ outcome, never reported to Error Tracking.
   device gave) and its first device, and signs it in.
 - **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, scope?,
   grantExpiresAt?, createdAt, expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single
-  use. An invite with a **scope** is a **share** ([[remote-access]] Decision 2): it grants its role (never
-  `owner`) on that project, workspace or chat only, until `grantExpiresAt` (`grantTtlMinutes` after the
+  use. An invite with a **scope** is a **share** ([[remote-access]] Decision 2): it grants its role (`viewer` or
+  `prompter`) on that project, workspace or chat only, until `grantExpiresAt` (`grantTtlMinutes` after the
   invite was made; absent, without end), and no host grant. The host checks that the scope names
   something it holds before it mints one. The link carries the
   token and the host's `linkFingerprint` in its fragment (`/join#k=<token>&fp=<fingerprint>`), so neither

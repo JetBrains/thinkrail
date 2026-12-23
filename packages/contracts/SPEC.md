@@ -425,7 +425,7 @@ or a path that is not in that method's params fails to compile.
 - **Scopes.** `AccessScope { kind: "project" | "workspace" | "session", id }` (`ACCESS_SCOPE_KINDS`,
   `isAccessScope`, `sameScope`); `AccessScopedGrant { role, scope, expiresAt? }`, listed on
   `AccessPerson.grants` and `AccessPrincipalSummary.grants` (live ones only). `AccessInviteParams` gains
-  `scope` (a share: the role on that scope only, never `owner`) and `grantTtlMinutes` (the access ends
+  `scope` (a share: one of `SHARE_ROLES`, `viewer` or `prompter`, `isShareRole`, on that scope only) and `grantTtlMinutes` (the access ends
   that long after the invite; absent, never); `AccessInviteSummary` and `PendingJoin` carry the `scope`
   (and `grantExpiresAt`). `SHARE_EXPIRY_MINUTES` are the Share dialog's choices (1 hour, 1 day, 7 days,
   never). **`access.revokeGrant`** (`AccessRevokeGrantParams { personId, scope }`, host admin) → `Ack`.

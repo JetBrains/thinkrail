@@ -271,8 +271,10 @@ export {
 	ACCESS_SCOPE_KINDS,
 	GUEST_APPROVAL_OPTIONS,
 	isAccessScope,
+	isShareRole,
 	PRESENCE_TYPING_MS,
 	SHARE_EXPIRY_MINUTES,
+	SHARE_ROLES,
 	sameScope,
 } from "./share";
 export type * from "./speech";
