@@ -320,7 +320,8 @@ extensions' own specs unchanged. `resetState` restores that set between tests.
   (`fixtures/nativeStyles.ts`), so `bun run build:web` must have run. Both are measured in one task:
   only CSS can differ. `unbundled/cascade.spec.ts` covers the states no spec visits (hover, focus, width):
   each extension's classes must have the ordinary build's rules in its order.
-- `unbundled/` holds the specs that make sense only in this mode; the default config ignores it.
+- `unbundled/` holds the specs that make sense only in this mode; the source, binary and desktop runs ignore it
+  (`SEPARATE_SUITES`).
 - `THINKRAIL_E2E_STANDALONE_EXTENSIONS=<folder>` reuses a staged set while iterating. Keep it outside the
   repository: inside, a missing dependency would resolve to the workspace's.
 

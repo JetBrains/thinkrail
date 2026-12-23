@@ -131,3 +131,6 @@ export const E2E_RESTART_HOST_LOG = join(
 	tmpdir(),
 	`thinkrail-e2e-restart-${E2E_STATE_KEY}-host.log`,
 );
+
+/** Suites with a config of their own; the source, binary and desktop runs of the browser suite skip them. */
+export const SEPARATE_SUITES = ["workflows/**", "unbundled/**"];
