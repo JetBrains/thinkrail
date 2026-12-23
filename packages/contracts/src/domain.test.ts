@@ -308,7 +308,14 @@ describe("isDelegationRunDetails", () => {
 	});
 
 	test("rejects every optional display field when present with a non-string value", () => {
-		for (const field of ["roleName", "roleSource", "model", "activity", "abortReason"]) {
+		for (const field of [
+			"roleName",
+			"roleSource",
+			"model",
+			"modelWarning",
+			"activity",
+			"abortReason",
+		]) {
 			expect(isDelegationRunDetails({ ...valid, [field]: { malformed: true } })).toBe(false);
 		}
 	});

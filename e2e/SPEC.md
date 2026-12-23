@@ -195,7 +195,7 @@ Each test removes the skills, templates, `AGENTS.md` and
 ## Chat resource controls
 
 `subagent-settings.spec.ts` exercises Settings → Subagents through the real host: existing global and
-workspace delegation/concurrency controls, phone containment, and global role switches. Holding the
+workspace delegation/concurrency controls, phone containment, global role switches and independent shared/per-role model and effort defaults, including reset and unavailable-model policy. Holding the
 client's own `settings.changed` push proves a role switch renders only the authoritative push; reload
 proves persistence. One two-window test holds the peer's pushes so it switches a different role off from
 the same stale snapshot; both windows then converge with both roles off.

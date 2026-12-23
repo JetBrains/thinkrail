@@ -25,16 +25,20 @@ export function useModelCatalog(active = true): {
 			void readModels();
 			return;
 		}
-		const state = useAppStore.getState();
-		if (state.modelsRefreshing) return;
-		const providerVersion = state.beginModelsRefresh();
-		getTransport()
-			.request("model.refresh", { force: true })
-			.then((r) => useAppStore.getState().finishModelsRefresh(providerVersion, r))
-			.catch(() => useAppStore.getState().finishModelsRefresh(providerVersion, null));
+		refreshModels(true);
 	}, []);
 
 	return { models, refreshing, refresh, fresh };
+}
+
+export function refreshModels(force: boolean) {
+	const state = useAppStore.getState();
+	if (state.modelsRefreshing) return;
+	const providerVersion = state.beginModelsRefresh();
+	getTransport()
+		.request("model.refresh", force ? { force } : {})
+		.then((r) => useAppStore.getState().finishModelsRefresh(providerVersion, r))
+		.catch(() => useAppStore.getState().finishModelsRefresh(providerVersion, null));
 }
 
 function readModels(): Promise<void> {

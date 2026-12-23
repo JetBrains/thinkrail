@@ -6,6 +6,7 @@ import type { AgentDefinition } from "./definitions";
 import {
 	buildChildSystemPrompt,
 	RECURSION_GUARD_TOOLS,
+	resolveDefinitionThinking,
 	resolveModelRef,
 	toSpawnMapping,
 } from "./mapping";
@@ -596,4 +597,108 @@ test("a pinned model that matches nothing throws loud", () => {
 	}
 	expect(message).toContain("Available models: anthropic/claude-opus-4-5");
 	expect(message).not.toContain("Leave model out");
+});
+
+const defaults = {
+	role: { model: { provider: "openai", id: "gpt-5" }, effort: "low" },
+	global: { model: { provider: "anthropic", id: "claude-opus-4-5" }, effort: "high" },
+	unavailable: "fallback",
+} as const;
+const withDefaults = { cwd: "/tmp/x", availableModels: AVAILABLE, defaults };
+
+test("default and blank use role fields; inherit and parent bypass both, never definition pins", () => {
+	for (const model of ["DEFAULT", "", "  "]) {
+		expect(toSpawnMapping(definition(), { ...withDefaults, model }).session).toMatchObject({
+			model: defaults.role.model,
+			thinkingLevel: "low",
+		});
+	}
+	for (const model of ["Inherit", "PARENT"]) {
+		const mapped = toSpawnMapping(definition(), { ...withDefaults, model });
+		expect(mapped.session.model).toBeUndefined();
+		expect(mapped.session.thinkingLevel).toBeUndefined();
+		expect(
+			toSpawnMapping(definition({ thinking: "off" }), { ...withDefaults, model }).session
+				.thinkingLevel,
+		).toBe("off");
+		const pinned = toSpawnMapping(definition({ model: "opus" }), { ...withDefaults, model });
+		expect(pinned.session.model).toEqual(defaults.global.model);
+		expect(pinned.session.thinkingLevel).toBeUndefined();
+		expect(
+			toSpawnMapping(definition({ model: "opus:medium" }), { ...withDefaults, model }).session
+				.thinkingLevel,
+		).toBe("medium");
+	}
+});
+
+test("normal selection resolves each field independently without consulting shadowed GUI models", () => {
+	const options = {
+		...withDefaults,
+		defaults: {
+			...defaults,
+			role: { model: { provider: "gone", id: "gpt-5" }, effort: "global" },
+			unavailable: "stop",
+		},
+	} as const;
+	expect(toSpawnMapping(definition(), { ...options, model: "opus" }).session.thinkingLevel).toBe(
+		"high",
+	);
+	expect(
+		toSpawnMapping(definition(), { ...options, model: "opus:medium" }).session.thinkingLevel,
+	).toBe("medium");
+	expect(
+		toSpawnMapping(definition({ model: "opus" }), { ...options, model: "missing:xhigh" }).session
+			.thinkingLevel,
+	).toBe("high");
+	expect(
+		toSpawnMapping(definition({ thinking: "off" }), { ...options, model: "opus:medium" }).session
+			.thinkingLevel,
+	).toBe("off");
+	expect(() => toSpawnMapping(definition(), { ...withDefaults, model: "missing" })).toThrow(
+		'requests model "missing"',
+	);
+	expect(() => toSpawnMapping(definition({ model: "missing" }), withDefaults)).toThrow(
+		'pins model "missing"',
+	);
+	const role = { model: "global", effort: "low" } as const;
+	expect(
+		toSpawnMapping(definition(), { ...withDefaults, defaults: { ...defaults, role } }).session,
+	).toMatchObject({ model: defaults.global.model, thinkingLevel: "low" });
+});
+
+test("GUI identities are exact; a miss retries whole groups or stops, preserving fixed thinking", () => {
+	const role = { model: { provider: "openai", id: "gpt" }, effort: "low" } as const;
+	const global = { model: { provider: "OPENAI", id: "gpt-5" }, effort: "high" } as const;
+	const first = toSpawnMapping(definition(), { ...withDefaults, defaults: { ...defaults, role } });
+	expect(first.session).toMatchObject({ model: defaults.global.model, thinkingLevel: "high" });
+	expect(first.modelWarning).toContain("openai/gpt");
+	const options = { ...withDefaults, defaults: { ...defaults, role, global } };
+	const both = toSpawnMapping(definition(), options);
+	expect(both.session.model).toBeUndefined();
+	expect(both.session.thinkingLevel).toBeUndefined();
+	expect(both.modelWarning).toContain("openai/gpt");
+	expect(both.modelWarning).toContain("OPENAI/gpt-5");
+	expect(toSpawnMapping(definition({ thinking: "off" }), options).session.thinkingLevel).toBe(
+		"off",
+	);
+	for (const model of [role.model, "global"] as const) {
+		const selected = { ...options.defaults, role: { ...role, model } };
+		expect(
+			toSpawnMapping(definition(), { ...options, defaults: selected }).session.thinkingLevel,
+		).toBeUndefined();
+		expect(() =>
+			toSpawnMapping(definition(), { ...options, defaults: { ...selected, unavailable: "stop" } }),
+		).toThrow("Delegation stopped");
+	}
+});
+
+test("definition effort locks follow spawn resolution, not the spelling of colon IDs", () => {
+	const pin = { model: "openai/gpt-5:high" };
+	expect(resolveDefinitionThinking(pin, AVAILABLE)).toBe("high");
+	expect(resolveDefinitionThinking({ ...pin, thinking: "off" }, AVAILABLE)).toBe("off");
+	expect(resolveDefinitionThinking(pin, [])).toBeUndefined();
+	for (const ids of [["gpt-5:high"], ["gpt-5:high-a"], ["gpt-5:high-a", "gpt-5:high-b"]]) {
+		const models = [...AVAILABLE, ...ids.map((id) => ({ provider: "openai", id }))];
+		expect(resolveDefinitionThinking(pin, models)).toBeUndefined();
+	}
 });

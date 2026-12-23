@@ -3,6 +3,7 @@ import {
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
+	SUBAGENT_DEFAULTS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -98,6 +99,10 @@ describe("availableSettings", () => {
 		const available = ids(LATEST);
 		expect(available).toContain("chat-model");
 		expect(available).toContain("subagents-workspace");
+		expect(available).toContain("subagent-defaults");
+		expect(
+			ids({ ...LATEST, protocolVersion: SUBAGENT_DEFAULTS_PROTOCOL_VERSION - 1 }),
+		).not.toContain("subagent-defaults");
 		expect(available).toContain("feedback-survey");
 		expect(available).not.toContain("windows-shell");
 		expect(ids({ ...LATEST, hostPlatform: "win32" })).toContain("windows-shell");

@@ -2901,6 +2901,25 @@ test("resource handlers scope every read/control to a registered workspace and a
 	}
 });
 
+test("subagent.list projects resolved model suffixes as fixed thinking without changing the pin", async () => {
+	const cleanup = await setupDefaultModelRuntime();
+	try {
+		const dir = join(dataDir, "agent", "agents");
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "pinned.md"),
+			"---\nname: pinned\ndescription: Test\nmodel: handler/handler-model:high\n---\nTest",
+		);
+		const entries = (await handleRequest("subagent.list", {}, CTX)) as SubagentCatalogEntry[];
+		expect(entries.find((entry) => entry.name === "pinned")).toMatchObject({
+			model: "handler/handler-model:high",
+			thinking: "high",
+		});
+	} finally {
+		cleanup();
+	}
+});
+
 test("subagent.list admits only pi-resource-trusted workspace metadata and never arbitrary cwd", async () => {
 	const define = (dir: string, name: string, extra = "") => {
 		mkdirSync(dir, { recursive: true });

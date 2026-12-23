@@ -791,7 +791,7 @@ a project picker, the prompt hero, and the reused
   **`reconcileModel`** (model only — effort is decided by the host's clamp, below): re-point to the same
   `{provider,id}` (the refreshed object, whose `thinkingLevels` may differ). What it does when the catalog
   has no such model turns on **`catalogFresh`** — the store's `modelsFresh`, true only for the installed
-  result of an awaited forced refresh the host reported **`complete`** (a capped wait can answer with a
+  result of an awaited refresh the host reported **`complete`** (a capped wait can answer with a
   current-but-unsettled list, which is no basis for a verdict), dropped by the next `model.list` install from any consumer (whose
   handler answers from before the detached refresh it starts) *and* dropped up front by any consumer
   activating. On a fresh catalog it returns **`"unavailable"`** — a verdict, not a replacement: the dialog
@@ -1503,10 +1503,27 @@ a project picker, the prompt hero, and the reused
   definitions stay listed and new names default enabled; no prompt, path or editor is exposed. Copy states
   global scope, new-launch-only enforcement (ongoing work continues), trusted-project scope and manual
   Refresh after file edits. `useSubagentCatalog` reads `subagent.list` on mount, Refresh, workspace/trust
-  change and each welcome; a context-keyed lifetime shows loading at once and discards superseded
-  responses. Loading, empty and retryable failure are explicit. A role switch sends one
+  change, each welcome, each `providerVersion` change (even across two empty model lists) and
+  model availability changes (the host resolves suffix locks against settled models). Workspace, trust, welcome and manual
+  roster refresh immediately replace the list with loading. Within that context, provider/model changes
+  keep role model pickers and their queries mounted but replace effort and its Reset with loading until
+  locks return. Discard superseded responses. Loading, empty and retryable
+  failure are explicit. A role switch sends one
   `subagent.setEnabled({ name, enabled })` request, like the page's other switches: it renders only the
   authoritative `settings.changed` state and toasts a rejection.
+  From `SUBAGENT_DEFAULTS_PROTOCOL_VERSION`, **Subagent defaults** precedes that roster. Model and
+  effort are independent: inherit the parent, follow the explicit new-chat field (absent → parent,
+  never the auto-resolved model), or choose a value. Unavailable default models warn and fall back
+  by default; the second choice stops delegation. Each discovered name, even disabled, has nested
+  rows for parent, shared default or a value. Reset clears one field (`initialSubagentSource`: worker
+  → parent, others → shared); pinned definition fields are read-only. Preview shared/chat values live.
+  Enter and Space on effort and unavailable-policy rows open their menus.
+  The host's `thinking` lock includes resolved model suffixes; never parse colon IDs in the UI.
+  Show exact provider/id even when missing, checking the full catalog, not picker visibility. An absent
+  selection requests an awaited `model.refresh` once per provider generation while unverified.
+  Automatic checks respect pi’s four-hour throttle; only manual Refresh forces it. Show Unverified until a
+  complete, nonempty fresh catalog confirms absence. An incomplete result must not loop. Send
+  only the edited field via `saveSettings`, never a role snapshot; settings pushes own the display.
   The **shell-owned injected Layout section** (`shell/LayoutSettings`) has three groups. **Presets** is
   one `SettingsList` (`layout-presets`) of Balanced/Focus/Review and the named custom presets. A row's
   primary applies it on Enter or a click, through one "Apply this layout?" confirm (`layout-apply-confirm`),

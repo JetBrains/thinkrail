@@ -1,5 +1,6 @@
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 
 export type AgentCatalog = SubagentCatalogEntry[] | "loading" | "failed";
@@ -13,24 +14,41 @@ export function useSubagentCatalog(
 	read = readCatalog,
 ) {
 	const [refreshVersion, setRefreshVersion] = useState(0);
-	const key = JSON.stringify([workspaceId, trusted, welcomeGeneration, refreshVersion]);
-	const [loaded, setLoaded] = useState<{ key: string; catalog: AgentCatalog } | null>(null);
+	const providerVersion = useAppStore((s) => s.providerVersion);
+	const models = useAppStore((s) => s.models);
+	const context = useMemo(
+		() => ({ workspaceId, trusted, welcomeGeneration, refreshVersion }),
+		[workspaceId, trusted, welcomeGeneration, refreshVersion],
+	);
+	const identities = JSON.stringify(models.map(({ provider, id }) => [provider, id]));
+	const locks = useMemo(() => ({ providerVersion, identities }), [providerVersion, identities]);
+	const [loaded, setLoaded] = useState<{
+		context: typeof context;
+		locks: typeof locks;
+		catalog: AgentCatalog;
+	} | null>(null);
 	useEffect(() => {
 		let active = true;
-		read(workspaceId).then(
+		read(context.workspaceId).then(
 			(entries) => {
-				if (active) setLoaded({ key, catalog: entries });
+				if (active) setLoaded({ context, locks, catalog: entries });
 			},
 			() => {
-				if (active) setLoaded({ key, catalog: "failed" });
+				if (active) setLoaded({ context, locks, catalog: "failed" });
 			},
 		);
 		return () => {
 			active = false;
 		};
-	}, [key, workspaceId, read]);
+	}, [context, locks, read]);
+	const current = loaded?.context === context ? loaded : null;
+	const catalog: AgentCatalog =
+		current && (current.locks === locks || Array.isArray(current.catalog))
+			? current.catalog
+			: "loading";
 	return {
-		catalog: loaded?.key === key ? loaded.catalog : ("loading" as AgentCatalog),
+		catalog,
+		checkingLocks: Array.isArray(catalog) && current?.locks !== locks,
 		refresh: () => setRefreshVersion((version) => version + 1),
 	};
 }

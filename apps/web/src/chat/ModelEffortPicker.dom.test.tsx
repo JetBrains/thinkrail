@@ -195,7 +195,10 @@ if (process.env.THINKRAIL_MODEL_PICKER_DOM_CHILD !== "1") {
 		});
 		return dispatched;
 	}
-	async function mount(overrides: Partial<ModelEffortPickerProps> = {}, query = "") {
+	type MountOptions =
+		| Partial<Extract<ModelEffortPickerProps, { level: string }>>
+		| { modelOnly: NonNullable<ModelEffortPickerProps["modelOnly"]>; current: null };
+	async function mount(overrides: MountOptions = {}, query = "") {
 		const container = dom.document.createElement("div");
 		dom.document.body.append(container);
 		root = createRoot(container);
@@ -204,17 +207,17 @@ if (process.env.THINKRAIL_MODEL_PICKER_DOM_CHILD !== "1") {
 		const props: ModelEffortPickerProps = {
 			models: catalog,
 			current,
-			level: "off",
 			preferences: preferences(),
 			onSelect(selection) {
 				selections.push(selection);
 				props.current = selection.model;
 				render();
 			},
-			onSelectLevel() {},
 			refreshing: false,
 			onRefresh() {},
-			...overrides,
+			...(overrides.modelOnly
+				? overrides
+				: { level: "off" as const, onSelectLevel() {}, ...overrides }),
 		};
 		function render() {
 			root?.render(
@@ -327,6 +330,43 @@ if (process.env.THINKRAIL_MODEL_PICKER_DOM_CHILD !== "1") {
 		expect(scrolled.includes(selected())).toBe(true);
 	});
 
+	test("model-only sources and explicit choices close without applying effort", async () => {
+		let follows = false;
+		const picker = await mount({
+			current: null,
+			modelOnly: {
+				label: "Parent",
+				sources: [
+					{ id: "parent", label: "Parent", active: true, onSelect() {} },
+					{
+						id: "chat",
+						label: "Chat",
+						active: false,
+						onSelect() {
+							follows = true;
+						},
+					},
+				],
+			},
+		});
+		expect(selected().getAttribute("data-testid")).toBe("model-source-parent");
+		await event(element('[data-testid="model-source-chat"]'), "click");
+		expect(follows).toBe(true);
+		expect(picker.selections).toEqual([]);
+		expect(dom.document.querySelector("[cmdk-list]")).toBeNull();
+		await picker.open(`${current.id} off`);
+		await event(row(current), "click");
+		expect(picker.selections).toEqual([{ model: current }]);
+		expect(dom.document.querySelector("[cmdk-list]")).toBeNull();
+		await picker.open();
+		for (const id of [
+			"thinking-selector",
+			"thinking-section",
+			"thinking-reset",
+			"model-set-default",
+		])
+			expect(dom.document.querySelector(`[data-testid="${id}"]`)).toBeNull();
+	});
 	test("a prefilled canonical-ID search is preserved instead of forcing the current model", async () => {
 		const target = catalog[0] as WireModel;
 		await mount({}, target.id);
