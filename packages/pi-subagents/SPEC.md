@@ -134,7 +134,11 @@ self-commit fragments the parent's history and detaches the work from whatever t
 ThinkRail, the per-plan-step commit map); the parent/host owns
 committing, git-read stays open. User-authored definitions keep the community `.md` + frontmatter convention
 (`name`, `description`, `tools`, `model`, `thinking`, `max_turns`, `inherit_project_context`,
-`skills`, `extensions`; body = system prompt). Malformed files are skipped, never fatal. All four
+`skills`, `extensions`; body = system prompt). Malformed files are skipped, never fatal. The
+list fields (`tools`, `skills`) accept the inline forms (`tools: read, grep`,
+`skills: [alpha, beta]`) and the YAML block-sequence form (a bare `tools:` line followed by
+`- read` items); a block list is never dropped silently, since an absent `tools` means the
+default tool set. All four
 builtins set `extensions: true` (the embedder's curated child set — inert under pure-pi
 zero-config) with the spec READ tools (`spec_search`/`spec_grep`/`spec_get`/`spec_graph`) allowlisted for the
 read-only roles and web tools (`web_search`/`fetch_content`) for the scout. The reviewer alone opts
