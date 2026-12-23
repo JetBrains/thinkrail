@@ -1546,7 +1546,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `/` menus (hidden) and template-slot Tab — so a cancel gives back exactly the held text; Esc, Shift+Tab to
   the chips and the other focus moves still work. Whatever reaches the composer meanwhile merges instead of being lost —
   restored queue text (Stop, Edit on a queued message, a failed queued send) goes above the held text
-  (`withRestoredDraft`, the one rule), restored images join as new chips, history Insert / Insert-and-send,
+  (`lib`'s `withRestoredDraft`, the one rule), restored images join as new chips, history Insert / Insert-and-send,
   a suggestion and a template add their text the same way, and an extension's composer edit waits for the
   hold to end. An accepted answer removes only what it sent — the held text (`withoutSentDraft`) and the
   chips present at submit; a refused one, or `onSubmit` throwing (*Couldn't send*), keeps everything with
@@ -1709,7 +1709,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     column again closes a floating card. ✓N reveals the **Resources tool** (`requestToolView`), where
     finished work lives, and is no card opener (*Superseded (2026-12, user-settled):* opening the card on
     the newest finish's kind with its `+N done` expanded — the card now shows only current work). The
-    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove). Below
+    queue bubble keeps its own popover, `QueueCard` (per-row edit/remove); so does the **scheduled**
+    bubble (clock glyph, after the queue), whose `ScheduledCard` lists the chat's `scheduledSends`
+    (store slice fed by `session.listScheduled` on connect and the `session.scheduled` push) with
+    time · countdown and per-row Send now / Edit / Remove — Edit takes the message (images too) back into
+    the draft after checking the combined image budget. The host holds the row until the draft is restored. A `missed` or `failed` send turns the bubble to `!` in warning tone; a
+    `sending` row locks its actions. The rows carry the shell's focus-recovery markup and land on Edit, never
+    on Remove or Send now; a locked row holds the focus itself. Focus events of the bubbles and of the model
+    bubble are marked (`composerFocus`), not stopped, so they never expand the composer but still reach the
+    shell. Below
     the `@md` chat width subagents and commands merge into one "stack N" bubble, which opens the card
     too (subagents first); MCP attention and the queue stay separate. Resource bubbles carry
     `data-resources-opener`, so pressing one while the card floats re-targets it instead of dismissing
@@ -1837,6 +1845,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
   held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
   streaming sends; a later preflight rejection of an already queued send leaves it available for recovery.
+  **Send later** (`SendLaterMenu`, `SCHEDULED_SEND_PROTOCOL_VERSION`): against a host that schedules,
+  the send menu's chevron shows while idle too and opens straight on Send later; while streaming it is
+  the last row after Steer · Queue · Interrupt, with a back arrow. A menu left open when the run ends
+  switches to Send later. Quick picks (30 min, 1 h, 3 h, tomorrow
+  9:00, refreshed with the clock and submitted as displayed) and a `datetime-local` custom time (future, within
+  `SCHEDULED_SEND_MAX_AHEAD_MS`) call `Composer`'s `onSchedule`, which takes the draft exactly like a send
+  (`submitDraft`: chips, templates, the accepted/refused disposition). `ChatView` uploads files first,
+  refuses native `/compact` and `/name`, and calls `session.schedule`. Only file copying can be canceled. A refusal stays in the composer
+  like a failed send. There is no per-message model: the chat's model at send time is used.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,

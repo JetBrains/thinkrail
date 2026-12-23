@@ -19,7 +19,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
-	type FocusEvent,
 	forwardRef,
 	type KeyboardEvent,
 	type MouseEvent,
@@ -32,6 +31,7 @@ import {
 	useState,
 } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
+import { withRestoredDraft } from "@/lib";
 import {
 	applyTemplateSlotEdit,
 	beginTemplateSlotSession,
@@ -39,6 +39,7 @@ import {
 	highlightSegments,
 	type ParsedTemplate,
 	promptTintClass,
+	rebaseTemplateSlotSession,
 	replaceSlashArgument,
 	type SlashCommandItem,
 	SlashCommandMenu,
@@ -57,7 +58,8 @@ import {
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
-import { withoutSentDraft, withRestoredDraft } from "./attachments";
+import { withoutSentDraft } from "./attachments";
+import { isOutsideComposer, markOutsideComposer } from "./composerFocus";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -93,6 +95,7 @@ import {
 } from "./promptImages";
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "./pullRequestArguments";
 import type { PullRequestCompletion } from "./pullRequestCompletion";
+import { SendLaterMenu } from "./SendLaterMenu";
 import { composerShiftTabOut, composerTranscriptStep } from "./transcriptNavigation";
 import type { ChatAttachment } from "./types";
 import type { ModelPreferences } from "./useModelPreferences";
@@ -102,6 +105,7 @@ export type SubmitBehavior = "send" | "steer" | "followUp" | "interrupt";
 export type ComposerSubmitDisposition = { accepted: true } | { accepted: false; reason: string };
 
 export interface ComposerUpload {
+	onScheduling: () => void;
 	signal: AbortSignal;
 	onCopied: (id: string, path: string) => void;
 }
@@ -193,8 +197,6 @@ export function islandNeedsOwnRow({
 }): boolean {
 	return bubbles > 0 && model + bubbles + 2 * space + ISLAND_MIN_WIDTH > available;
 }
-
-const stopFocus = (event: FocusEvent) => event.stopPropagation();
 
 function contentWidth(element: HTMLElement): number {
 	const style = getComputedStyle(element);
@@ -371,6 +373,14 @@ interface ComposerProps {
 		files: PromptFile[],
 		upload: ComposerUpload,
 	) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
+	/** Present when the host can send later: schedules the draft for `sendAt` instead of sending it now. */
+	onSchedule?: (
+		text: string,
+		attachments: ChatAttachment[],
+		files: PromptFile[],
+		upload: ComposerUpload,
+		sendAt: number,
+	) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 	onAbort: () => void;
 	onEnterTranscript?: () => void;
 	onShiftTabOut?: () => boolean;
@@ -402,6 +412,8 @@ export interface ComposerHandle {
 	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: () => void;
+	/** Refocuses after text went above the draft (`withRestoredDraft`), and moves the template slots with it. */
+	refocusRestored: (draft: string) => void;
 }
 
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(
@@ -430,6 +442,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		onSelectModel,
 		onSelectThinking,
 		onSubmit,
+		onSchedule,
 		onAbort,
 		onEnterTranscript,
 		onShiftTabOut,
@@ -469,6 +482,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const mentionMenu = useRef<HTMLDivElement>(null);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
+	const [sendLaterView, setSendLaterView] = useState(false);
 	const recallIdxRef = useRef<number | null>(null);
 	const [slotSession, setSlotSession] = useState<TemplateSlotSessionState | null>(null);
 	const slots = slotSession?.slots ?? null;
@@ -626,7 +640,27 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		pickerRef.current?.open(query);
 	};
 
-	const submitText = (raw: string, behavior: SubmitBehavior) => {
+	const submitText = (raw: string, behavior: SubmitBehavior) =>
+		submitDraft(raw, (text, attachments, sentFiles, upload) =>
+			onSubmit(text, attachments, behavior, sentFiles, upload),
+		);
+
+	const scheduleText = (raw: string, sendAt: number) => {
+		if (!onSchedule) return;
+		submitDraft(raw, (text, attachments, sentFiles, upload) =>
+			onSchedule(text, attachments, sentFiles, upload, sendAt),
+		);
+	};
+
+	const submitDraft = (
+		raw: string,
+		deliver: (
+			text: string,
+			attachments: ChatAttachment[],
+			files: PromptFile[],
+			upload: ComposerUpload,
+		) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>,
+	) => {
 		if (!canSubmit(raw)) return;
 		const text = raw.trim();
 		const modelQuery = parseModelCommand(text);
@@ -652,14 +686,21 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			recallIdxRef.current = null;
 			setSlotSession(null);
 		};
+		let scheduling = false;
 		let disposition: ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 		try {
-			disposition = onSubmit(
+			disposition = deliver(
 				text,
 				images.map(({ name, content }) => ({ name, content })),
-				behavior,
 				files,
-				{ signal: upload.signal, onCopied: attachedImages.markCopied },
+				{
+					signal: upload.signal,
+					onCopied: attachedImages.markCopied,
+					onScheduling: () => {
+						scheduling = true;
+						attachedImages.markScheduling(upload);
+					},
+				},
 			);
 		} catch {
 			disposition = failed;
@@ -669,6 +710,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			return;
 		}
 		const release = attachedImages.holdForUpload(upload);
+		if (scheduling) attachedImages.markScheduling(upload);
 		void disposition
 			.catch(() => failed)
 			.then((settled) => {
@@ -678,7 +720,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			.finally(release);
 	};
 
-	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));
+	const holdText = (text: string) => {
+		const held = readDraft();
+		const next = withRestoredDraft(text, held);
+		onChange(next);
+		setSlotSession((session) => session && rebaseTemplateSlotSession(held, next, session));
+	};
 
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);
@@ -793,10 +840,28 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			if (slot) focusSelection(slot.start, slot.end);
 			else focusSelection(caret);
 		},
+		refocusRestored: (draft: string) => {
+			const session = slotSession && rebaseTemplateSlotSession(value, draft, slotSession);
+			setSlotSession(session);
+			const slot = session?.slots[session.activeIndex];
+			if (slot) focusSelection(slot.start, slot.end);
+			else focusSelection(caret);
+		},
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {
 		submitText(finalizeTemplateSlotSession(value, slotSession), behavior);
+	};
+
+	const scheduleDraft = (sendAt: number) => {
+		setSendMenuOpen(false);
+		scheduleText(finalizeTemplateSlotSession(value, slotSession), sendAt);
+		ref.current?.focus({ preventScroll: true });
+	};
+
+	const toggleSendMenu = (open: boolean) => {
+		setSendMenuOpen(open);
+		setSendLaterView(open && !isStreaming);
 	};
 
 	const stepSlot = (direction: 1 | -1) => {
@@ -809,7 +874,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (isImeComposing(e.nativeEvent)) return;
-		if (uploading && e.key === "Escape" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+		if (
+			uploading &&
+			!attachedImages.scheduling &&
+			e.key === "Escape" &&
+			!e.altKey &&
+			!e.ctrlKey &&
+			!e.metaKey &&
+			!e.shiftKey
+		) {
 			e.preventDefault();
 			attachedImages.cancelUpload();
 			return;
@@ -923,7 +996,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	const questionWarning = awaitingResponse && focusInside;
-	const sendMenu = isStreaming && (!collapsed || focusInside);
+	const sendMenu = (isStreaming || onSchedule !== undefined) && (!collapsed || focusInside);
 	const islandStatus =
 		collapsed && value === "" && !questionWarning
 			? activity
@@ -967,12 +1040,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			aria-label={t("chat.composer.label")}
 			onDragOver={onDragOver}
 			onDrop={onDrop}
-			onFocus={() => {
+			onFocus={(event) => {
+				if (isOutsideComposer(event)) return;
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = null;
 				setFocusInside(true);
 			}}
-			onBlur={() => {
+			onBlur={(event) => {
+				if (isOutsideComposer(event)) return;
 				if (blurTimer.current) clearTimeout(blurTimer.current);
 				blurTimer.current = setTimeout(() => {
 					blurTimer.current = null;
@@ -1114,8 +1189,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						ref={modelBubbleRef}
 						role="none"
 						className="flex shrink-0 @max-xs:hidden"
-						onFocus={stopFocus}
-						onBlur={stopFocus}
+						onFocus={markOutsideComposer}
+						onBlur={markOutsideComposer}
 					>
 						<ModelEffortPicker
 							{...pickerProps}
@@ -1397,7 +1472,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 												island.send,
 												sendMenu && "rounded-r-none",
 											)
-										: isStreaming
+										: sendMenu
 											? "rounded-r-none pr-4"
 											: "pr-12",
 								)}
@@ -1411,7 +1486,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								</kbd>
 							</button>
 							{sendMenu ? (
-								<Popover open={sendMenuOpen} onOpenChange={setSendMenuOpen}>
+								<Popover open={sendMenuOpen} onOpenChange={toggleSendMenu}>
 									<IconTooltip label={t("chat.composer.sendOptions")} wrapTrigger>
 										<PopoverTrigger asChild>
 											<button
@@ -1431,33 +1506,57 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 										</PopoverTrigger>
 									</IconTooltip>
 									<PopoverContent side={top ? "bottom" : "top"} align="end" className="w-320 p-4">
-										<div className="flex flex-col gap-2">
-											{STREAMING_SEND_MODES.map((mode) => (
-												<button
-													key={mode.behavior}
-													type="button"
-													data-testid={mode.testid}
-													disabled={!canSend}
-													onClick={() => {
-														setSendMenuOpen(false);
-														submit(mode.behavior);
-													}}
-													className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
-												>
-													<span className="flex w-full items-baseline justify-between gap-8">
+										{sendLaterView || !isStreaming ? (
+											<SendLaterMenu
+												disabled={!canSend}
+												onPick={scheduleDraft}
+												{...(isStreaming ? { onBack: () => setSendLaterView(false) } : {})}
+											/>
+										) : (
+											<div className="flex flex-col gap-2">
+												{STREAMING_SEND_MODES.map((mode) => (
+													<button
+														key={mode.behavior}
+														type="button"
+														data-testid={mode.testid}
+														disabled={!canSend}
+														onClick={() => {
+															setSendMenuOpen(false);
+															submit(mode.behavior);
+														}}
+														className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
+													>
+														<span className="flex w-full items-baseline justify-between gap-8">
+															<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">
+																{t(mode.name)}
+															</span>
+															<span className="shrink-0 text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+																{mode.command === null ? keyCap("Enter") : keys.label(mode.command)}
+															</span>
+														</span>
+														<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+															{t(mode.meaning)}
+														</span>
+													</button>
+												))}
+												{onSchedule ? (
+													<button
+														type="button"
+														data-testid="send-mode-later"
+														disabled={!canSend}
+														onClick={() => setSendLaterView(true)}
+														className="group flex w-full flex-col gap-2 rounded-sm px-8 py-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:pointer-events-none"
+													>
 														<span className="text-text-default tr-text-ui group-disabled:text-control-disabled-text">
-															{t(mode.name)}
+															{t("chat.composer.mode.later")}
 														</span>
-														<span className="shrink-0 text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
-															{mode.command === null ? keyCap("Enter") : keys.label(mode.command)}
+														<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
+															{t("chat.composer.mode.laterMeaning")}
 														</span>
-													</span>
-													<span className="text-text-muted tr-text-metadata group-disabled:text-control-disabled-text">
-														{t(mode.meaning)}
-													</span>
-												</button>
-											))}
-										</div>
+													</button>
+												) : null}
+											</div>
+										)}
 									</PopoverContent>
 								</Popover>
 							) : null}

@@ -96,6 +96,8 @@ export {
 	resourceOutcome,
 	resourceRecordId,
 	resourceTallyTotal,
+	SCHEDULED_SEND_LIMIT,
+	SCHEDULED_SEND_MAX_AHEAD_MS,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SETTLED_REMOVAL_DAYS,

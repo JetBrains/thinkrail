@@ -320,7 +320,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   handler and publisher `createServer` installed is scoped to the server's lifetime and returns to its
   module default, so a later server in the same process (the unit suite boots many) never inherits a
   stopped one's policy or publish path; `shutdown()` memoizes one asynchronous graceful
-  path: bounded `settleSessionsForShutdown()` + awaited `shutdownAnalytics()` + `stopWorkspaceCreations()`
+  path: `stopScheduledSends()` (no due message may start a run now), then bounded `settleSessionsForShutdown()` + awaited `shutdownAnalytics()` + `stopWorkspaceCreations()`
   (running checkouts are killed so the next start reports them `interrupted`) first, then
   `turnTracker.drain()` for the receipts those settlements started, then
   `settleCredentialWritesForShutdown()` — pi's `ModelRuntime.settleCredentialWrites()` on the active
@@ -1220,7 +1220,10 @@ enabled/confirmed choice before entering analytics attribution.
   await (opening a PR is work, so it reactivates a parked row) and persists any returned PR against the
   exact post-dirty-read branch reported by `openPr` (then strips that host-only context from the wire), so
   an external checkout switch during the mutation can neither drop nor misattach the created PR; accepting
-  a button/auto plan review stamps activity synchronously too. **Review refresh:** after a
+  a button/auto plan review stamps activity synchronously too. An accepted
+  `session.schedule` stamps activity as well. If that write fails, the schedule stays accepted and the workspace counts
+  as changed in every removal check until a later removal request writes the stamp. Scheduling is refused once the
+  workspace is dropped, even while its sessions still abort. **Review refresh:** after a
   `workspace.list` reply and on a five-minute timer the host refreshes the `review` snapshot of the rows
   whose PR state can still change the partition — live rows on every pass, **idle-settled rows at most
   every 30 minutes** (a PR opened for a dormant branch from outside ThinkRail must still bring it back,
