@@ -1,0 +1,146 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	bytesToBase64Url,
+	type ChannelRelease,
+	encodeChannelAdmission,
+	SPEECH_SOCKET_ROUTE,
+} from "@thinkrail/contracts";
+import { utf8 } from "../bytes";
+import type { ChannelStream } from "../channel";
+import { testIdentity } from "../fixtures/identity";
+import { acceptChannel } from "../handshake";
+import { encodeHttpResponseHead, HTTP_STREAM_KIND } from "../http";
+import { writeStreamMessage } from "../messages";
+import { memoryTransportPair } from "../transport";
+import { type EntryPoint, serveEntryPoint } from "./entryPoint";
+import { openHostLink } from "./hostLink";
+
+const RELEASE: ChannelRelease = { version: "1.0.0", protocolVersion: 1 };
+const cleanup: (() => void)[] = [];
+let entry: EntryPoint;
+let cookie: string;
+let authority: string;
+let otherPort: string;
+let opened = 0;
+
+function answerAsHost(stream: ChannelStream): void {
+	opened += 1;
+	if (stream.kind !== HTTP_STREAM_KIND) {
+		void writeStreamMessage(stream, "host");
+		return;
+	}
+	void stream.write(encodeHttpResponseHead({ status: 200, headers: [] }));
+	void stream.write(utf8("host"));
+	stream.end();
+}
+
+beforeAll(async () => {
+	const identity = await testIdentity();
+	const link = openHostLink({
+		route: "https://host.example:4443",
+		pins: {
+			signingPublicKey: bytesToBase64Url(identity.keys.signingPublicKey),
+			channelPublicKey: bytesToBase64Url(identity.keys.staticPublicKey),
+		},
+		deviceKeys: (await testIdentity()).keys,
+		release: RELEASE,
+		connect() {
+			const [device, host] = memoryTransportPair();
+			void acceptChannel({
+				transport: host,
+				keys: identity.keys,
+				admit: async () => ({ ok: true, payload: encodeChannelAdmission({ release: RELEASE }) }),
+			}).then((channel) => channel.onStream(answerAsHost));
+			return device;
+		},
+	});
+	cleanup.push(() => link.close());
+	entry = serveEntryPoint(link);
+	cleanup.push(() => entry.stop());
+	const landing = await fetch(entry.url, { redirect: "manual" });
+	cookie = (landing.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+	authority = `127.0.0.1:${entry.port}`;
+	otherPort = `http://127.0.0.1:${entry.port === 65535 ? 1 : entry.port + 1}`;
+});
+
+afterAll(() => {
+	for (const close of cleanup.splice(0).reverse()) close();
+});
+
+const ClientWebSocket = WebSocket as unknown as new (
+	url: string,
+	options: { headers: Record<string, string> },
+) => WebSocket;
+
+function socket(path: string, headers: Record<string, string>): Promise<string> {
+	const client = new ClientWebSocket(`ws://${authority}${path}`, {
+		headers: { Cookie: cookie, ...headers },
+	});
+	return new Promise<string>((resolve) => {
+		client.onmessage = (event) => resolve(String(event.data));
+		client.onerror = () => resolve("refused");
+		client.onclose = () => resolve("refused");
+	}).finally(() => client.close());
+}
+
+async function request(method: string, headers: Record<string, string>): Promise<number> {
+	const response = await fetch(`${entry.origin}/attachments/a.txt`, {
+		method,
+		headers: { Cookie: cookie, ...headers },
+	});
+	await response.arrayBuffer();
+	return response.status;
+}
+
+const SOCKETS = ["/ws", SPEECH_SOCKET_ROUTE];
+const METHODS = ["GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS"];
+
+describe("a credentialed request the entry point serves", () => {
+	const served: [string, () => Record<string, string>][] = [
+		["its own page's", () => ({ Origin: entry.origin, "Sec-Fetch-Site": "same-origin" })],
+		["one without an Origin", () => ({})],
+	];
+	for (const [name, headers] of served) {
+		test(name, async () => {
+			for (const path of SOCKETS) expect(await socket(path, headers()), path).toBe("host");
+			for (const method of METHODS) expect(await request(method, headers()), method).toBe(200);
+		});
+	}
+});
+
+describe("a credentialed request that never reaches the host", () => {
+	const refused: [string, () => Record<string, string>][] = [
+		["from another loopback port", () => ({ Origin: otherPort })],
+		["from an opaque origin", () => ({ Origin: "null" })],
+		["from a website", () => ({ Origin: "https://evil.example" })],
+		["from localhost", () => ({ Origin: `http://localhost:${entry.port}` })],
+		["from https on its port", () => ({ Origin: `https://${authority}` })],
+		[
+			"to a rebound name",
+			() => ({
+				Host: `evil.example:${entry.port}`,
+				Origin: `http://evil.example:${entry.port}`,
+			}),
+		],
+		["to a rebound name without an Origin", () => ({ Host: `evil.example:${entry.port}` })],
+		["to another port's Host", () => ({ Host: new URL(otherPort).host })],
+		["embedded by another loopback port", () => ({ "Sec-Fetch-Site": "same-site" })],
+	];
+	for (const [name, headers] of refused) {
+		test(name, async () => {
+			const before = opened;
+			for (const path of SOCKETS) expect(await socket(path, headers()), path).toBe("refused");
+			for (const method of METHODS) expect(await request(method, headers()), method).toBe(403);
+			expect(opened).toBe(before);
+		});
+	}
+
+	test("with the credential in the URL", async () => {
+		const response = await fetch(entry.url, {
+			headers: { Origin: otherPort },
+			redirect: "manual",
+		});
+		expect(response.status).toBe(403);
+		expect(response.headers.get("set-cookie")).toBeNull();
+	});
+});

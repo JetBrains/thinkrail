@@ -85,6 +85,16 @@ function cookieValue(headers: Headers, name: string): string | null {
 	return null;
 }
 
+/** Sent to this entry point by name, and by no page of another origin (another loopback port included). */
+function fromOwnOrigin(headers: Headers, own: URL): boolean {
+	const source = headers.get("origin");
+	return (
+		headers.get("host") === own.host &&
+		(source === null || source === own.origin) &&
+		headers.get("sec-fetch-site") !== "same-site"
+	);
+}
+
 function forwardedHeaders(headers: Headers): HttpHeaders {
 	const out: HttpHeaders = [];
 	headers.forEach((value, name) => {
@@ -237,6 +247,9 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 		hostname: "127.0.0.1",
 		port: options.port ?? 0,
 		fetch(req, srv) {
+			if (!fromOwnOrigin(req.headers, new URL(`http://127.0.0.1:${srv.port}`))) {
+				return new Response("forbidden", { status: 403 });
+			}
 			const url = new URL(req.url);
 			const queried = url.searchParams.get(ENTRY_TOKEN_PARAM);
 			if (!holds(queried) && !holds(cookieValue(req.headers, cookie))) {

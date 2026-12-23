@@ -69,6 +69,15 @@ as the stream head), so the unchanged web app runs against the remote host:
   carrying its random token: `?entry=<token>` (a `GET` page load is redirected without it, setting the
   `HttpOnly; SameSite=Strict` cookie `tr_entry_<port>`, per port because cookies ignore ports), or that
   cookie. `EntryPoint.url` is the page to open; anything else is 401.
+- **Own origin only.** The cookie does not tell pages apart: all ports of `127.0.0.1` are one *site*, so a
+  page of the local host or of another entry point sends it too. Every request and upgrade is therefore
+  403, whatever its credential, unless its `Host` is exactly `127.0.0.1:<port>` (DNS rebinding) and its
+  `Origin`, when present, is the entry point's own; `null` is refused. An absent `Origin` passes (page
+  loads, the CLI). An embed (`<script>`, `<img>`, a frame) carries none either, so
+  `Sec-Fetch-Site: same-site` (a page of another loopback port) is refused as well; other sites never get
+  the `Strict` cookie. This is the host guard's rule ([[submodule-server-host]] § Get right) with a single
+  accepted name, restated because this package cannot import the server, and applied here because the
+  host never sees a browser socket's headers. The entry point adds no CORS headers.
 - **What crosses.** `Cookie`, `Authorization` and hop-by-hop headers never leave the machine (the
   browser sends this machine's cookies for `127.0.0.1`, the local host's owner cookie among them), and
   `Set-Cookie` never reaches the page; `Host` does, so a `/view` page's policy names the entry
@@ -83,6 +92,9 @@ as the stream head), so the unchanged web app runs against the remote host:
 
 ## Verification
 
+`entryPoint.test.ts` sends credentialed requests of every method and both sockets to an entry point over
+an in-memory host: its own page and callers without an `Origin` are served; another loopback port, an
+opaque or foreign origin and a rebound `Host` get 403 and open no stream.
 `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
