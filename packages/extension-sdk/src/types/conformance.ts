@@ -17,7 +17,6 @@ import type * as UiKeyboard from "./ui/keyboard";
 import type * as UiKeycaps from "./ui/keycaps";
 import type * as UiLocalKeys from "./ui/local-keys";
 import type * as UiPopover from "./ui/popover";
-import type * as UiResizable from "./ui/resizable";
 import type * as UiSkeleton from "./ui/skeleton";
 import type * as UiTextarea from "./ui/textarea";
 import type * as UiTheme from "./ui/theme";
@@ -103,7 +102,6 @@ export type AllowListedValues = [
 	Expect<Equal<ValueExports<typeof UiKeycaps>, SharedExportName<`${Sdk}/ui/keycaps`>>>,
 	Expect<Equal<ValueExports<typeof UiLocalKeys>, SharedExportName<`${Sdk}/ui/local-keys`>>>,
 	Expect<Equal<ValueExports<typeof UiPopover>, SharedExportName<`${Sdk}/ui/popover`>>>,
-	Expect<Equal<ValueExports<typeof UiResizable>, SharedExportName<`${Sdk}/ui/resizable`>>>,
 	Expect<Equal<ValueExports<typeof UiSkeleton>, SharedExportName<`${Sdk}/ui/skeleton`>>>,
 	Expect<Equal<ValueExports<typeof UiTextarea>, SharedExportName<`${Sdk}/ui/textarea`>>>,
 	Expect<Equal<ValueExports<typeof UiToggleSegment>, SharedExportName<`${Sdk}/ui/toggle-segment`>>>,

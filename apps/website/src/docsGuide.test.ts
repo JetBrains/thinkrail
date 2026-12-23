@@ -535,9 +535,9 @@ describe("the guide's facts about the sample and the SDK", () => {
 		expect(flat(reference.text)).toContain("lists under the extension's `shadowed`");
 	});
 
-	test("names the server descriptor fields gated on API 1.2, and the loader's messages", () => {
+	test("names the server descriptor fields gated on API 1.1, and the loader's messages", () => {
 		const loader = read("packages/server/src/extensions/installed/loader.ts");
-		const fields = /const API_1_2_FIELDS = \[([^\]]+)\]/.exec(loader)?.[1];
+		const fields = /const API_1_1_FIELDS = \[([^\]]+)\]/.exec(loader)?.[1];
 		const names = [...(fields ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1] as string);
 		expect(names.length).toBeGreaterThan(0);
 		const listed = codeSpans(guardedLines(reference, "built-in-only-fields").join(" "));
@@ -546,10 +546,10 @@ describe("the guide's facts about the sample and the SDK", () => {
 			expect(declaredKeys("ServerExtension")).toContain(name);
 		}
 		expect(loader).toMatch(
-			/return `"\$\{key\}" is not part of extension API \$\{api\}; requires 1\.2`;/,
+			/return `"\$\{key\}" is not part of extension API \$\{api\}; requires 1\.1`;/,
 		);
 		expect(flat(reference.text)).toContain(
-			'"queries" is not part of extension API 1.1; requires 1.2',
+			'"queries" is not part of extension API 1.0; requires 1.1',
 		);
 		const notADescriptor = /const notADescriptor = "([^"]+)";/.exec(loader)?.[1];
 		expect(notADescriptor).toBe("its default export is not a defineServerExtension descriptor");

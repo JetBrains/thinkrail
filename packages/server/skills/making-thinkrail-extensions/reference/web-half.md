@@ -36,7 +36,7 @@ messages: host keys can change, and extensions cannot register their own transla
 Supply your own text for extension-specific labels. In API 1.0, only `summary` receives the
 translator, as its second argument.
 
-## Shell UI (manifest API 1.2)
+## Shell UI (manifest API 1.1)
 
 Only `name` is required. For older manifests the host requires `toolRenderers` and ignores extra web fields.
 Use existing host message keys for `title`, `description` and shell labels, not literal text. A bad
@@ -64,9 +64,9 @@ Shared at runtime, never bundled. Check your SDK's `shared-modules.json` for exa
 - `@thinkrail/extension-sdk/ui/button` (`Button`, `IconButton`, `withIconClass`),
   `@thinkrail/extension-sdk/ui/utils` (`cn`), `@thinkrail/extension-sdk/ui/theme` (`onThemeSwap`);
 - `@thinkrail/extension-sdk/resources` — `ResourcePreview`, `FramedResourcePreview`,
-  `useResourceScope`, `useOptionalResourceHost`; API 1.2 adds `HtmlViewportSwitch`, `outputFileIcon`,
+  `useResourceScope`, `useOptionalResourceHost`; API 1.1 adds `HtmlViewportSwitch`, `outputFileIcon`,
   `outputFileLabel`, `MermaidView`, `Collapsible` and `ToolFileLink`. Use the host's Mermaid renderer;
-- in API 1.2, `@thinkrail/extension-sdk/i18n` (`useT()`, `localeOf(t)`, types `Translator` and
+- in API 1.1, `@thinkrail/extension-sdk/i18n` (`useT()`, `localeOf(t)`, types `Translator` and
   `MessageKey`) and more UI modules, including `…/ui/dialog`, `…/ui/textarea` and `…/ui/keyboard`.
 
 Anything else (an icon set such as `@remixicon/react`, a chart library) is bundled into `dist/web.js`:

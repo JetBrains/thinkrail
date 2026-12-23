@@ -62,7 +62,8 @@ const stateOf = (runtime: InstalledExtensions, source: string) =>
 	runtime.records().find((record) => record.source === source);
 
 describe("installed server API gates", () => {
-	it.each(["1.0", "1.1"])("refuses 1.2 hooks for a %s manifest", async (api) => {
+	it("refuses 1.1 hooks for a 1.0 manifest", async () => {
+		const api = "1.0";
 		const { root, declare, runtime } = setup();
 		const fields = [
 			"queries: () => ({})",
@@ -90,7 +91,7 @@ describe("installed server API gates", () => {
 		}
 	});
 
-	it("refuses malformed 1.2 contributions and supersession outside direct dependencies", async () => {
+	it("refuses malformed 1.1 contributions and supersession outside direct dependencies", async () => {
 		const { root, declare, runtime } = setup();
 		const fields = [
 			"queries: {}",
@@ -104,7 +105,7 @@ describe("installed server API gates", () => {
 			...fields.map((field, i) =>
 				writeExtension(join(root, String(i)), {
 					name: `fixture-${i}`,
-					api: "1.2",
+					api: "1.1",
 					extra: { devDependencies: { "dev-only": "*" }, dependencies: { "../invalid": "*" } },
 					files: {
 						"server/index.ts": `export default {name: "fixture-${i}", extensions: [], ${field}}`,
@@ -894,7 +895,7 @@ describe("status file", () => {
 		const before = Date.now();
 		await runtime.reconcile();
 		const status = statusOf(dataDir);
-		expect(status.api).toBe("1.2");
+		expect(status.api).toBe("1.1");
 		expect(status.declarations).toBe(join(dataDir, "extensions.json"));
 		expect(Date.parse(status.updatedAt)).toBeGreaterThanOrEqual(before - 1_000);
 		expect(status.fileError).toBeUndefined();

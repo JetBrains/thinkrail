@@ -17,7 +17,7 @@ Read the entry with `node <skill dir>/scripts/extensions.mjs status <folder>` (o
 | `ParseError` / `SyntaxError` | a syntax error in a server file |
 | `must be the package name` | the descriptor's `name` differs from `package.json` `name` — make them equal |
 | `not a defineServerExtension descriptor` / `does not default-export` | `server/index.ts` needs `export default { … } satisfies ServerExtension` with a type-only SDK import |
-| `requires 1.2` | remove the new hook, or target 1.2 with a matching host, manifest and SDK and rebuild |
+| `requires 1.1` | remove the new hook, or target 1.1 with a matching host, manifest and SDK and rebuild |
 | `must name direct npm dependencies` | list only vanilla pi packages you depend on directly in `supersedesPackages` |
 | `is already installed from <source>` | another declared folder or package has the same name: rename this one, or remove the other declaration |
 | `skill package … declares no pi.skills directories` / cannot resolve | fix `skillPackages` and `"pi": { "skills": [...] }` (server-half.md § Skills) |
@@ -40,7 +40,7 @@ Extensions (an extension's on/off state is not in the status file).
 
 ## `state: "loaded"` but no panel or overlay
 
-Check that the extension is enabled, the manifest targets API 1.2 and the web bundle loads. Older
+Check that the extension is enabled, the manifest targets API 1.1 and the web bundle loads. Older
 manifests ignore shell contributions. Verify host message keys and package-prefixed command IDs
 (web-half.md § Shell UI). A web error need not stop the server half.
 
@@ -84,7 +84,7 @@ cd <extension folder> && npm install --save-dev --omit=peer ~/thinkrail-extensio
 - `bun install` may run the checkout's own setup scripts (git hooks); it changes no tracked file, and
   nothing in the checkout needs editing.
 - The packed SDK carries the checkout's version, which may be ahead of npm; that is expected — its API
-  is the checkout's (for example `"1.2"`), and the manifest's `api` must equal it. Check that the host
+  is the checkout's (for example `"1.1"`), and the manifest's `api` must equal it. Check that the host
   supports that API before building.
 - `npm install --save-dev <tarball>` records a `file:` dev dependency in `package.json`; replace it with `"~<api>.0"`
   once the SDK is published, before sharing the extension.

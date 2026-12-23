@@ -7,7 +7,7 @@ description: Use when the user asks you to make, change, rebuild, switch off or 
 
 A ThinkRail extension is an npm-style package with a `thinkrail` manifest. Its **server half** gives the
 agent tools (pi `registerTool`), boolean settings and skills. Its **web half** can draw chat cards,
-even for tools from elsewhere (pi, MCP). API 1.2 also supports panels, commands, shortcuts and a
+even for tools from elsewhere (pi, MCP). API 1.1 also supports panels, commands, shortcuts and a
 global overlay. Either half can stand alone; for a panel that queries local data, use both.
 
 The user asked you to write it **and install it**: do both, without asking for a confirmation click.
@@ -32,10 +32,10 @@ node <this skill's directory>/scripts/extensions.mjs where
 
 `where` prints the data dir (`$THINKRAIL_DATA_DIR`, which ThinkRail gives every agent shell; otherwise
 `~/.thinkrail`), the paths of `extensions.json` and `status.json`, `api` — the extension API this
-ThinkRail loads (for example `"1.2"`) — and `hostReported`, when the host last wrote its status. If both
+ThinkRail loads (for example `"1.1"`) — and `hostReported`, when the host last wrote its status. If both
 are `null`, ThinkRail is older than this skill or not running: target `"1.0"` for compatibility and
-verify in Settings → Extensions. A 1.2 host still loads 1.0 and 1.1 extensions. Using `props.t` in a card
-requires API 1.1 or newer. Only use 1.2 features with a 1.2 manifest and host.
+verify in Settings → Extensions. A 1.1 host still loads 1.0 extensions. Using `props.t` in a card
+requires API 1.1 or newer. Only use 1.1 features with a 1.1 manifest and host.
 
 ### 2. Check that the SDK can be installed
 

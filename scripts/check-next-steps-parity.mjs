@@ -124,7 +124,7 @@ async function standalone() {
 		names,
 	);
 	const descriptors = catalog.map(({ name, web, tools }) => {
-		assert.equal(web.api, "1.2");
+		assert.equal(web.api, "1.1");
 		assert(web.styles);
 		return { name, ...web, serverTools: tools };
 	});

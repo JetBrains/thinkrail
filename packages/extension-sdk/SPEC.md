@@ -12,7 +12,7 @@ tags: [extensions, sdk, publishing]
 ## Responsibility
 
 The one published package an outside author builds a ThinkRail extension with — the "SDK" of
-[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.2**: the server and
+[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.1**: the server and
 web contracts, type declarations for the modules the app shares with extension web halves, the
 `thinkrail-extension build` command, the manifest of shared export names and the theme file. It is the
 published face of `extension-api`, `ui`, `locales` and `resource-renderers`, which stay private.
@@ -27,7 +27,7 @@ extension that value-imports it must still provide the SDK at runtime.
 
 - `./server` — `defineServerExtension` (identity) and the named server types of
   [[module-extension-api]]. Runtime is `dist/server.js`; pi types come from the optional peer
-  `@earendil-works/pi-coding-agent`. `ServerExtension` requires `name` and `extensions`; API 1.2
+  `@earendil-works/pi-coding-agent`. `ServerExtension` requires `name` and `extensions`; API 1.1
   adds `supersedesPackages` (direct vanilla pi dependencies, only while enabled), `queries`, its
   optional payload `apiVersion`, `history?: true`, `WorkspaceFiles.checkArtifacts` and
   `ArtifactTool.published`. Settings remain boolean with extension-supplied copy.
@@ -50,18 +50,22 @@ extension that value-imports it must still provide the SDK at runtime.
   `title`, `description`, `toolRenderers`, `globalOverlay`, `commands`, `shortcuts` and `panels` are
   optional. The façade exports the associated types (including `PanelHost` with host-owned chat
   rendering), `ToolRenderProps`, `ToolRegistrationOptions` and the helpers `strArg`, `numArg`,
-  `resultText`, not private parsing helpers. Installed manifests before 1.2 still require
+  `resultText`, not private parsing helpers. Installed manifests before 1.1 still require
   `toolRenderers` and ignore other web contributions; the server refuses the new hooks and withholds
-  `checkArtifacts` ([[submodule-server-extensions-installed]]). The 1.0 and 1.1 snapshots stay frozen.
+  `checkArtifacts` ([[submodule-server-extensions-installed]]). The 1.0 snapshot stays frozen.
 - `./i18n` — `useT`, `localeOf`, and types `Translator` and `MessageKey`. The app owns language and
   overrides. Message keys themselves are not versioned SDK exports; no extension catalogs.
 - `./resources` — `FramedResourcePreview`, `ResourcePreview`, `useResourceScope` and
   `useOptionalResourceHost`, whose `ResourceHost` is narrowed to `markdown` (`{ text, className? }`),
-  `openFile` and `openComparison`. API 1.2 adds `HtmlViewportSwitch`, `outputFileIcon`,
+  `openFile` and `openComparison`. API 1.1 adds `HtmlViewportSwitch`, `outputFileIcon`,
   `outputFileLabel`, `MermaidView`, `Collapsible` and `ToolFileLink`. The host supplies the rendering
   implementations; extensions do not bundle another Mermaid runtime.
 - `./ui/*` — only the subpaths and names selected for extension UI, including buttons, input and
   dialog controls, menus, toolbars, focus, keyboard, fonts and theme helpers. Not the whole UI kit.
+  Overlay façades (`dialog`, `dropdown-menu`, `popover`, `tooltip`) declare their own props over
+  `src/types/overlay.ts`. A third-party library's prop types never enter a snapshot: upgrading Radix would
+  otherwise be an API break. A wrapper that is only such a library, like resizable panels, is not shared;
+  the extension bundles it.
 - Each shared SDK subpath's `default` condition is a generated stub that reads the host object (so a non-SDK
   bundler gets the same runtime error as an SDK build), never code of its own.
 - The exact export names per specifier are the allow-list, generated into `assets/shared-modules.json`
@@ -82,7 +86,7 @@ extension that value-imports it must still provide the SDK at runtime.
   (the theme file) and `assets/extension.css` (the stylesheet template).
 - Versioning: the package's `major.minor` is the extension API it builds (`EXTENSION_API_VERSION` in
   `src/shared.ts`); patch releases change no promise, so an extension depends on `~<major.minor>.0`
-  (`~1.2.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
+  (`~1.1.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
   refuses. The first changeset is a major bump from `0.0.0` to `1.0.0`. Enforced twice from one
   rule, `tools/version.ts` (`versionMismatch`): `tools/shared.test.ts` fails when `package.json`'s
   `major.minor` differs from `EXTENSION_API_VERSION`, and `check:extension-packages` fails when the

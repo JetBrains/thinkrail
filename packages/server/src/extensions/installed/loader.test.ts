@@ -158,11 +158,11 @@ module.exports = { name: "kinds", extensions: [() => "${version}"], probe: { hel
 		["queries", "queries: () => ({})"],
 		["apiVersion", "apiVersion: 1"],
 		["supersedesPackages", 'supersedesPackages: ["@thinkrail/pi-session-insights"]'],
-	])("refuses a 1.1 descriptor that declares %s", async (key, field) => {
+	])("refuses a 1.0 descriptor that declares %s", async (key, field) => {
 		const root = tempDir();
 		const entry = writeEntry(root, `export default { name: "hooks", extensions: [], ${field} };\n`);
-		await expect(loadServerDescriptor(entry, join(root, "host"), { api: "1.1" })).rejects.toThrow(
-			`"${key}" is not part of extension API 1.1`,
+		await expect(loadServerDescriptor(entry, join(root, "host"), { api: "1.0" })).rejects.toThrow(
+			`"${key}" is not part of extension API 1.0`,
 		);
 	});
 

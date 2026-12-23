@@ -160,7 +160,7 @@ describe("followInstalledWebExtensions", () => {
 });
 
 test("extensionApiFit says which side of the extension API rule an extension is on", () => {
-	expect(EXTENSION_API_VERSION).toBe("1.2");
+	expect(EXTENSION_API_VERSION).toBe("1.1");
 	expect(extensionApiFit("1.1")).toBe("compatible");
 	expect(extensionApiFit("1.0")).toBe("compatible");
 	expect(extensionApiFit("1.4")).toBe("needsNewerApp");

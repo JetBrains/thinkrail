@@ -21,7 +21,6 @@ export const SHARED_SOURCES: Record<SharedSpecifier, string> = {
 	"@thinkrail/extension-sdk/ui/keycaps": "@thinkrail/ui/keycaps",
 	"@thinkrail/extension-sdk/ui/local-keys": "@thinkrail/ui/local-keys",
 	"@thinkrail/extension-sdk/ui/popover": "@thinkrail/ui/popover",
-	"@thinkrail/extension-sdk/ui/resizable": "@thinkrail/ui/resizable",
 	"@thinkrail/extension-sdk/ui/skeleton": "@thinkrail/ui/skeleton",
 	"@thinkrail/extension-sdk/ui/textarea": "@thinkrail/ui/textarea",
 	"@thinkrail/extension-sdk/ui/toggle-segment": "@thinkrail/ui/toggle-segment",

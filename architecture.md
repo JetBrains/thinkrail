@@ -452,7 +452,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     extension's manifest, a published SDK whose `major.minor` is that API, a frozen per-version snapshot
     of its surface, and all-or-nothing loading; a security story — installing is
     the consent, global scope only, no isolation, an unreviewed npm-keyword catalog, each an accepted
-    risk. API 1.2 admits queries, shell contributions and direct-dependency supersession. Local history
+    risk. API 1.1 admits queries, shell contributions and direct-dependency supersession. Local history
     requires an explicit declaration. Earlier manifests retain their tool-only contract.
     The server half is imported through pi's public loader so its pi imports stay the host's single
     instance in every launcher. Rejected: a logical extension inside

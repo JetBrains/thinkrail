@@ -396,9 +396,9 @@ describe("settings and search jumps", () => {
 	});
 });
 
-test("installed 1.2 titles, setting copy and search targets follow the same keys without inventing chat cards", () => {
-	const ask = { ...ASK, kind: "installed" as const, web: { api: "1.2", url: "ask.js" } };
-	const hint = { ...ask, name: "hint-mode", tools: [], web: { api: "1.2", url: "hint.js" } };
+test("installed 1.1 titles, setting copy and search targets follow the same keys without inventing chat cards", () => {
+	const ask = { ...ASK, kind: "installed" as const, web: { api: "1.1", url: "ask.js" } };
+	const hint = { ...ask, name: "hint-mode", tools: [], web: { api: "1.1", url: "hint.js" } };
 	const items = extensionItems(
 		t,
 		input({

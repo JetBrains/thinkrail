@@ -1,7 +1,7 @@
 # @thinkrail/extension-sdk
 
 Build extensions for [ThinkRail](https://thinkrail.ai/), the agentic IDE built on pi. An extension
-can have a server half, a web half, or both. Extension API **1.2** exposes the same descriptors
+can have a server half, a web half, or both. Extension API **1.1** exposes the same descriptors
 ThinkRail uses for its built-in extensions. Built-in names and contributions take precedence.
 
 - `@thinkrail/extension-sdk/server` — `ServerExtension` for tools, skills, boolean settings and
@@ -31,7 +31,7 @@ See the [reference](https://thinkrail.ai/docs/extension-reference/) for descript
 	"keywords": ["thinkrail-extension"],
 	"type": "module",
 	"thinkrail": {
-		"api": "1.2",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -39,14 +39,14 @@ See the [reference](https://thinkrail.ai/docs/extension-reference/) for descript
 	},
 	"scripts": { "build": "thinkrail-extension build --prefix weather" },
 	"peerDependencies": { "@earendil-works/pi-coding-agent": "*", "typebox": "*" },
-	"devDependencies": { "@thinkrail/extension-sdk": "~1.2.0", "@types/react": "^19.3.0", "typescript": "^5.9.0" }
+	"devDependencies": { "@thinkrail/extension-sdk": "~1.1.0", "@types/react": "^19.3.0", "typescript": "^5.9.0" }
 }
 ```
 
-- Keep the SDK in `devDependencies`, using `~1.2.0`, never a caret range. The SDK's `major.minor`
-  is the API it builds, and a later minor needs a host that supports it. A 1.2 host still loads
-  1.0 and 1.1 packages: it ignores extra web fields and rejects new server hooks for those manifests.
-  Update the SDK and manifest together and rebuild to use 1.2 features.
+- Keep the SDK in `devDependencies`, using `~1.1.0`, never a caret range. The SDK's `major.minor`
+  is the API it builds, and a later minor needs a host that supports it. A 1.1 host still loads
+  1.0 packages: it ignores extra web fields and rejects new server hooks for those manifests.
+  Update the SDK and manifest together and rebuild to use 1.1 features.
 - `server` is TypeScript source, loaded by ThinkRail as pi loads extensions. Keep pi and typebox as
   peer dependencies: ThinkRail provides them.
 - `web` and `styles` are what `thinkrail-extension build` writes. The web entry is `web/index.tsx`
@@ -93,7 +93,7 @@ npx thinkrail-extension build --prefix weather
 - `--css <file>` appends your own stylesheet; `--no-minify` keeps the output readable.
 - The bundle fails to load outside ThinkRail or in a ThinkRail with a different API major, with an
   error saying so. `react-dom/client` and `react/compiler-runtime` are rejected: the app owns the React
-  root, and the React Compiler is not supported in API 1.2.
+  root, and the React Compiler is not supported in API 1.1.
 - The bundle imports nothing: an import of a package that is not installed, or of a Node built-in the
   bundle uses, fails the build.
 - Only the names in `@thinkrail/extension-sdk/shared-modules.json` exist. A named import of any other

@@ -11,11 +11,6 @@ import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
 import { inputClass } from "@thinkrail/extension-sdk/ui/input";
 import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
-import {
-	ResizableHandle,
-	ResizablePanel,
-	ResizablePanelGroup,
-} from "@thinkrail/extension-sdk/ui/resizable";
 import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
 import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
 import { cn } from "@thinkrail/extension-sdk/ui/utils";
@@ -27,6 +22,7 @@ import { DetailsSplit } from "../DetailsSplit";
 import { DetailsPanel } from "../details/DetailsPanel";
 import { formatClock, formatCount, formatDay, formatDuration, formatSpan } from "../format";
 import { keyLabels, PANEL_COMMANDS, PANEL_KEYS, PANEL_SCOPE } from "../keys";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "../resizable";
 import { usePanelRowHeight, useViewport } from "../rowHeight";
 import { type LoadedTrace, searchTrace } from "../session/api";
 import { BandMenu } from "./BandMenu";

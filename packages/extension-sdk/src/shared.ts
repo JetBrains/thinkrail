@@ -1,4 +1,4 @@
-export const EXTENSION_API_VERSION = "1.2";
+export const EXTENSION_API_VERSION = "1.1";
 
 export const HOST_OBJECT = "__thinkrailExtensionHost";
 
@@ -19,7 +19,6 @@ export const UI_MODULES = [
 	"keycaps",
 	"local-keys",
 	"popover",
-	"resizable",
 	"skeleton",
 	"textarea",
 	"toggle-segment",

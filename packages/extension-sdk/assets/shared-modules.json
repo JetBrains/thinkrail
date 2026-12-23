@@ -1,5 +1,5 @@
 {
-	"api": "1.2",
+	"api": "1.1",
 	"modules": {
 		"react": [
 			"Activity",
@@ -111,11 +111,6 @@
 			"PopoverAnchor",
 			"PopoverContent",
 			"PopoverTrigger"
-		],
-		"@thinkrail/extension-sdk/ui/resizable": [
-			"ResizableHandle",
-			"ResizablePanel",
-			"ResizablePanelGroup"
 		],
 		"@thinkrail/extension-sdk/ui/skeleton": ["LoadingRegion"],
 		"@thinkrail/extension-sdk/ui/textarea": ["Textarea"],

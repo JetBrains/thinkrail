@@ -41,6 +41,7 @@
 			"react": "19.3.1",
 			"react-dom": "19.3.1",
 			"react-markdown": "10.1.0",
+			"react-resizable-panels": "2.1.9",
 			"react-virtuoso": "4.18.19",
 			"remark-gfm": "4.0.1",
 			"resedit": "3.1.0",

@@ -110,7 +110,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `ComponentType<GlobalOverlayProps>` the host mounts once while the extension is enabled; its props are the
   host helpers an extension cannot import — `isTextEntry(target)`, `activeLayer()` (the topmost open modal
   dialog or menu, else the document), `platform`, and the command channel below — so the SDK stays
-  independent of app integration. API 1.2 admits these contributions for installed packages under their
+  independent of app integration. API 1.1 admits these contributions for installed packages under their
   manifest identity; older manifests still contribute tool renderers only ([[submodule-web-extensions]]).
 - **Commands** are the extension's rebindable keybindings: `ExtensionCommand` is `{ id, title, scope?, chords }`,
   each `ExtensionChord` a physical `code`, a display `key` (a `KeyboardEvent.key`-style value, capped like a
@@ -218,7 +218,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `skillPackages` specifiers and optional `supersedesPackages` (npm names of vanilla pi packages whose
   extensions the host leaves out of its sessions while this extension is on — a user's vanilla install of
   the same capability), plus optional `apiVersion` and `queries`. `queries` (with its `apiVersion`) and
-  `supersedesPackages` require API 1.2 for installed descriptors. Only a directly depended-on vanilla
+  `supersedesPackages` require API 1.1 for installed descriptors. Only a directly depended-on vanilla
   package can be superseded, never another ThinkRail extension. The identity
   helper preserves factories, order and optional-field absence; loading and skill resolution remain host
   responsibilities.
@@ -277,7 +277,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `./web` stays the built-ins' contract: an installed web half receives only the allow-listed part of
   it, as `@thinkrail/extension-sdk/web` (below). It has no dependencies, is browser-safe, and only `apps/web/src/extensions` and
   `packages/server/src/extensions/installed` may import it (boundary-checked). It holds the canonical:
-  - `EXTENSION_API_VERSION` (`"1.2"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
+  - `EXTENSION_API_VERSION` (`"1.1"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
     `SHARED_SPECIFIERS` / `SharedSpecifier` (extension API v1's shared modules, in order). The published
     SDK keeps a runtime copy of the three, which its `tools/shared.test.ts` compares with these.
   - `SHARED_MODULE_EXPORTS` / `SharedExportName<S>` (`src/sharedModules.ts`) — **the allow-list that is

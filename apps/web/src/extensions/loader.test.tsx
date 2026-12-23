@@ -500,13 +500,13 @@ describe("installed shell contributions", () => {
 			toolRenderers: { historic: { renderer: () => null } },
 		};
 		fakeEnvironment({ importModule: async () => ({ default: candidate }) });
-		for (const api of [undefined, "1.0", "1.1"]) {
+		for (const api of [undefined, "1.0"]) {
 			await syncWebExtensions([{ ...descriptor, api }]);
 			expect(webExtensionTitle(name)).toBeUndefined();
 			expect(findExtensionPanel(name, "view")).toBeUndefined();
 			expect(getToolRenderer("historic")).toBe(candidate.toolRenderers.historic.renderer);
 		}
-		await syncWebExtensions([{ ...descriptor, api: "1.2" }]);
+		await syncWebExtensions([{ ...descriptor, api: "1.1" }]);
 		expect(webExtensionTitle(name)).toBe(candidate.title);
 		expect(findExtensionPanel(name, "view")?.declaration.rail).toEqual({ command: `${name}.show` });
 		expect(
@@ -522,14 +522,14 @@ describe("installed shell contributions", () => {
 		expect(findExtensionPanel(name, "view")).toBeUndefined();
 		expect(getToolRenderer("historic")).toBe(DefaultToolRenderer);
 	});
-	test("a pure overlay is a valid 1.2 half and never appears as another bundled Settings switch", async () => {
+	test("a pure overlay is a valid 1.1 half and never appears as another bundled Settings switch", async () => {
 		const name = "overlay-only";
 		const overlay = { name, title: "hintMode.title", globalOverlay: () => null };
 		fakeEnvironment({ importModule: async () => ({ default: overlay }) });
-		expect(await loadWebExtensions([{ name, url: "old", api: "1.1" }])).toMatchObject([
+		expect(await loadWebExtensions([{ name, url: "old", api: "1.0" }])).toMatchObject([
 			{ status: "failed", reason: "export" },
 		]);
-		expect(await loadWebExtensions([{ name, url: "new", api: "1.2" }])).toEqual([
+		expect(await loadWebExtensions([{ name, url: "new", api: "1.1" }])).toEqual([
 			{ name, status: "loaded", tools: [] },
 		]);
 		expect(
@@ -551,8 +551,8 @@ describe("installed shell contributions", () => {
 				default: url.endsWith("sibling") ? shellDescriptor(sibling) : next,
 			}),
 		});
-		const descriptor = { name, url: "candidate", api: "1.2" };
-		await loadWebExtensions([descriptor, { name: sibling, url: "sibling", api: "1.2" }]);
+		const descriptor = { name, url: "candidate", api: "1.1" };
+		await loadWebExtensions([descriptor, { name: sibling, url: "sibling", api: "1.1" }]);
 		const panel = findExtensionPanel(sibling, "view");
 		expect(panel).toBeDefined();
 		expect(findExtensionPanel(name, "view")).toBeDefined();
@@ -597,8 +597,8 @@ describe("installed shell contributions", () => {
 		fakeEnvironment({
 			importModule: async (url) => (url.endsWith("alpha") ? first.promise : { default: b }),
 		});
-		const alpha = { name: "alpha", url: "alpha", api: "1.2" };
-		const beta = { name: "beta", url: "beta", api: "1.2" };
+		const alpha = { name: "alpha", url: "alpha", api: "1.1" };
+		const beta = { name: "beta", url: "beta", api: "1.1" };
 		const pending = syncWebExtensions([alpha, beta]);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		const panel = findExtensionPanel("beta", "view");

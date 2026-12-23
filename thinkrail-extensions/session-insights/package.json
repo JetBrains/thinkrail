@@ -17,6 +17,7 @@
 		"@thinkrail/pi-session-insights": "workspace:*",
 		"@xyflow/react": "catalog:",
 		"react": "catalog:",
+		"react-resizable-panels": "catalog:",
 		"react-virtuoso": "catalog:"
 	},
 	"devDependencies": {

@@ -34,7 +34,7 @@ pi package is an optional dependency of the server half: it can compose one, but
 an extension that only changes how something looks in chat has no server half at all. In the plain pi
 command line a ThinkRail extension does nothing by itself.
 
-API 1.2 uses the same descriptors as ThinkRail's built-in extensions. Palette needs just one tool,
+API 1.1 uses the same descriptors as ThinkRail's built-in extensions. Palette needs just one tool,
 one boolean setting and one card. A plain pi package, with a `pi` manifest and no `thinkrail` one,
 still installs from the same dialog; this guide is not about those.
 
@@ -118,7 +118,7 @@ and `bugs` with your own.
 		"LICENSE"
 	],
 	"thinkrail": {
-		"api": "1.2",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -140,7 +140,7 @@ and `bugs` with your own.
 	"devDependencies": {
 		"@earendil-works/pi-coding-agent": "1.11.0",
 		"@remixicon/react": "4.9.0",
-		"@thinkrail/extension-sdk": "~1.2.0",
+		"@thinkrail/extension-sdk": "~1.1.0",
 		"@types/bun": "1.4.4",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
@@ -155,8 +155,8 @@ and `bugs` with your own.
 The `thinkrail` manifest:
 
 - `api` is the extension API version the extension was built for, as `major.minor`. The SDK you build
-  with decides it: `@thinkrail/extension-sdk` 1.2 builds only `"api": "1.2"`, which is why the SDK
-  range is `~1.2.0` and never a caret range. See [Versions](#versions).
+  with decides it: `@thinkrail/extension-sdk` 1.1 builds only `"api": "1.1"`, which is why the SDK
+  range is `~1.1.0` and never a caret range. See [Versions](#versions).
 - `server` is the server half's entry, `web` the built web half (a `.js` or `.mjs` file) and `styles` its
   built stylesheet (a `.css` file). At least one of `server` and `web` is required; `styles` is allowed
   only with `web`. Each path is relative to the package root and must stay inside the package.
@@ -330,7 +330,7 @@ export default defineWebExtension({
 ```
 
 Set `name` to the package name, as on the server half; ThinkRail registers the cards under the package
-name. Only `name` is required in API 1.2. For a panel instead of a card, declare `panels` and use
+name. Only `name` is required in API 1.1. For a panel instead of a card, declare `panels` and use
 its `host.query` to call a method on your server half. See the [web descriptor](/docs/extension-reference/#web-descriptor).
 
 <!-- guard: card-precedence -->
@@ -410,7 +410,7 @@ returned, `details` included) and `status` (`"running"`, `"done"` or `"error"`),
 `details.ts` reads `result.details` defensively: a card also renders failed calls and calls in
 transcripts written by an older version of your tool.
 
-Since API 1.1, every renderer also receives `props.t`, the same translator as `summary`. Call it during
+From API 1.1, every renderer also receives `props.t`, the same translator as `summary`. Call it during
 render to follow the user's language and translation overrides. For example,
 `props.t?.("nextSteps.list.empty")` looks up the message the Next Steps card shows when its list is
 empty. Host keys can change, so supply your own text for labels specific to your card, as Palette does.
@@ -433,9 +433,9 @@ makes it.
 - `@thinkrail/extension-sdk/i18n`: `useT` and `localeOf`
 - `@thinkrail/extension-sdk/ui/<module>` for `attention-line`, `button`, `dialog`, `diff-stat-badge`,
   `dropdown-menu`, `focus`, `fonts`, `input`, `keyboard`, `keycaps`, `local-keys`, `popover`,
-  `resizable`, `skeleton`, `textarea`, `theme`, `toggle-segment`, `toolbar`, `tooltip` and `utils`
+  `skeleton`, `textarea`, `theme`, `toggle-segment`, `toolbar`, `tooltip` and `utils`
 
-That is the full list of shared modules in extension API 1.2, and only the names the
+That is the full list of shared modules in extension API 1.1, and only the names the
 [reference](/docs/extension-reference/#shared-modules) lists exist at runtime, even where React's
 own type declarations show more. Importing any other name fails the build, whether by name or by
 reading it from `import * as React` in your own code. Read from a default import, it builds and is
@@ -614,11 +614,11 @@ A card names which halves exist, not the tools: those are declared in code the s
 ## Versions
 
 `api` in the manifest is the extension API version you built against, and `@thinkrail/extension-sdk`
-releases follow it: SDK 1.2.x builds API `1.2`. Depend on the SDK as `~1.2.0`, never with a caret
-range: `^1.2.0` would let npm install a later 1.x that requires a newer ThinkRail. ThinkRail loads
+releases follow it: SDK 1.1.x builds API `1.1`. Depend on the SDK as `~1.1.0`, never with a caret
+range: `^1.1.0` would let npm install a later 1.x that requires a newer ThinkRail. ThinkRail loads
 an extension when the major part equals its own and the minor part is not newer than its own.
-A 1.2 host still loads 1.0 and 1.1 extensions without a rebuild. For those manifests it ignores
-extra web fields and rejects 1.2 server hooks. To use them, update the SDK and manifest together
+A 1.1 host still loads 1.0 extensions without a rebuild. For those manifests it ignores
+extra web fields and rejects 1.1 server hooks. To use them, update the SDK and manifest together
 and rebuild.
 
 On a mismatch neither half runs. The extension stays installed, and its row in

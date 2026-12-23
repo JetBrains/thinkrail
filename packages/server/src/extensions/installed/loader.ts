@@ -92,7 +92,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isFunctionList = (value: unknown): boolean =>
 	Array.isArray(value) && value.every((entry) => typeof entry === "function");
 
-const API_1_2_FIELDS = [
+const API_1_1_FIELDS = [
 	"history",
 	"queries",
 	"apiVersion",
@@ -117,11 +117,11 @@ function shapeError(value: unknown, api: string, packageJson: unknown): string |
 	for (const key of ["title", "description"] as const) {
 		if (value[key] !== undefined && typeof value[key] !== "string") return `"${key}" must be text`;
 	}
-	const current = isExtensionApiCompatible("1.2", api);
+	const current = isExtensionApiCompatible("1.1", api);
 	if (!current) {
-		for (const key of API_1_2_FIELDS) {
+		for (const key of API_1_1_FIELDS) {
 			if (value[key] !== undefined)
-				return `"${key}" is not part of extension API ${api}; requires 1.2`;
+				return `"${key}" is not part of extension API ${api}; requires 1.1`;
 		}
 	}
 	if (value.queries !== undefined && typeof value.queries !== "function") {
@@ -160,7 +160,7 @@ function shapeError(value: unknown, api: string, packageJson: unknown): string |
 			for (const key of ["presented", "picked", "published"]) {
 				if (tool[key] === undefined) continue;
 				if (key === "published" && !current)
-					return `"published" is not part of extension API ${api}; requires 1.2`;
+					return `"published" is not part of extension API ${api}; requires 1.1`;
 				if (typeof tool[key] !== "function") return `"${key}" must be a function`;
 			}
 		}
@@ -267,7 +267,7 @@ export async function loadServerDescriptor(
 	const extension = loaded.descriptor as ServerExtension;
 	// Older session factories (including catalog probes) get the original workspace file API.
 	const factory = extension.sessionExtensions;
-	if (factory && !isExtensionApiCompatible("1.2", api)) {
+	if (factory && !isExtensionApiCompatible("1.1", api)) {
 		return {
 			...extension,
 			sessionExtensions(session) {

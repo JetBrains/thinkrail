@@ -132,8 +132,8 @@ A folder source is never copied: it loads from where it is, and nothing under it
   host's own (`===`; a jiti namespace is a Proxy, so members are compared, never namespaces), else the load
   fails — the loader proves on every load that the extension resolution yields the host's single pi. The
   descriptor's shape is then validated field by field. **Gate on the package's manifest API, not the host version.**
-  1.0 and 1.1 still refuse `queries`, `apiVersion`, `history`, `supersedesPackages` and artifact
-  `published`; their session factories do not receive `workspaceFiles.checkArtifacts`. In 1.2
+  A 1.0 manifest still refuses `queries`, `apiVersion`, `history`, `supersedesPackages` and artifact
+  `published`; its session factories do not receive `workspaceFiles.checkArtifacts`. In 1.1
   `queries` is a synchronous table factory (not invoked at load), `apiVersion` a positive integer
   identifying query payloads, and `history: true` opts in to a read-only local history adapter.
   `supersedesPackages` may name only direct npm dependencies in the package's own `dependencies`,
@@ -155,7 +155,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   and after each npm/git install inside one — the runtime atomically rewrites `status.json`:
 
   ```json
-  { "api": "1.2", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
+  { "api": "1.1", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
     "fileError": "<why extensions.json was refused — only then>",
     "extensions": [{ "source": "<as declared>", "name": "…", "version": "…",
                      "state": "loaded | failed | incompatible | installing", "error": "…", "tools": ["…"],

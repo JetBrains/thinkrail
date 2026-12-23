@@ -19,7 +19,6 @@ import * as UiKeyboard from "@thinkrail/ui/keyboard";
 import * as UiKeycaps from "@thinkrail/ui/keycaps";
 import * as UiLocalKeys from "@thinkrail/ui/local-keys";
 import * as UiPopover from "@thinkrail/ui/popover";
-import * as UiResizable from "@thinkrail/ui/resizable";
 import * as UiSkeleton from "@thinkrail/ui/skeleton";
 import * as UiTextarea from "@thinkrail/ui/textarea";
 import * as uiTheme from "@thinkrail/ui/theme";
@@ -119,10 +118,6 @@ export function installExtensionHost(): ExtensionHost {
 		"@thinkrail/extension-sdk/ui/popover": allowed(
 			UiPopover,
 			exports["@thinkrail/extension-sdk/ui/popover"],
-		),
-		"@thinkrail/extension-sdk/ui/resizable": allowed(
-			UiResizable,
-			exports["@thinkrail/extension-sdk/ui/resizable"],
 		),
 		"@thinkrail/extension-sdk/ui/skeleton": allowed(
 			UiSkeleton,

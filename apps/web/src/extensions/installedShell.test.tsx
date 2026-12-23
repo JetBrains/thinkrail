@@ -34,8 +34,8 @@ test("an already mounted shell follows late registration, disable, replacement a
 	const id = `${name}.open`;
 	const scope = `${name}.panel`;
 	const seen: string[] = [];
-	const descriptor = { name, url: "first", api: "1.2" };
-	const broken = { name: "broken-overlay", url: "broken", api: "1.2" };
+	const descriptor = { name, url: "first", api: "1.1" };
+	const broken = { name: "broken-overlay", url: "broken", api: "1.1" };
 	const disabled = ["hint-mode"];
 	useAppStore.setState({
 		protocolVersion: PROTOCOL_VERSION,

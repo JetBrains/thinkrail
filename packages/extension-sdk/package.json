@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/extension-sdk",
-	"version": "1.2.0",
+	"version": "1.1.0",
 	"description": "Build ThinkRail extensions: the server and web contracts, type declarations for the UI the app shares with extensions, and the `thinkrail-extension build` command.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -107,10 +107,6 @@
 		"./ui/popover": {
 			"types": "./dist/types/ui/popover.d.ts",
 			"default": "./dist/host/ui/popover.js"
-		},
-		"./ui/resizable": {
-			"types": "./dist/types/ui/resizable.d.ts",
-			"default": "./dist/host/ui/resizable.js"
 		},
 		"./ui/skeleton": {
 			"types": "./dist/types/ui/skeleton.d.ts",

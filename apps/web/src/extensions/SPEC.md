@@ -26,7 +26,7 @@ ones loaded at runtime ([[module-thinkrail-extensions]] § Installed extensions)
   `SHARED_MODULE_EXPORTS` allow-lists for that specifier (`allowed(namespace, names)`, typed so a name
   the module does not export fails `tsc`), so an installed bundle cannot reach — and the app cannot
   accidentally promise — anything outside extension API v1. A React specifier has no `default`: the
-  SDK's stub falls back to the picked object itself. API 1.2 adds selected UI, translation and resource helpers, including
+  SDK's stub falls back to the picked object itself. API 1.1 adds selected UI, translation and resource helpers, including
   host-rendered content. `host.test.ts` pins
   the keys, the frozen objects, each module's exact name set and the app's own values.
 - **Loader:** `loader.ts` turns host-provided descriptors `{ name, api?, url, styles?, shadowed?, serverTools? }` into registered tools and shell contributions and back.
@@ -51,7 +51,7 @@ scope lacks the extension's `name.` prefix, and the tests pin that every bundled
 lists them under the same switch ([[module-thinkrail-extensions]]). `webExtensionTitle(name)` is the
 `title` key a web half declares, which translates an extension's name wherever a row names it
 (its catalog row, a pi package it supersedes) over the server's English `title`. Settings → Extensions reads
-`useWebExtensions()` for one more fact: a built-in or API 1.2 web half with tool renderers adds **chat cards**.
+`useWebExtensions()` for one more fact: a built-in or API 1.1 web half with tool renderers adds **chat cards**.
 Composer suggestions are the one *tool-registered* affordance the switch hides: each registration carries
 its extension's `name` (an installed one's is its descriptor `name`), so the chat hides a switched-off
 extension's chips while its past rows keep rendering ([[submodule-web-chat]]). Removing an installed
@@ -65,8 +65,8 @@ update or removal propagates without a settings broadcast or reconnect. Each ins
 has a fresh mount identity; moving a slot or changing another extension preserves that identity.
 
 `supportsShellContributions` reads the manifest `api` carried **on the web half**, never the running
-app's version or the server's query payload version. Through 1.1 or when absent, `toolRenderers` is
-required and no other contribution fields are read. Starting at 1.2, renderers are optional, the
+app's version or the server's query payload version. Before 1.1 or when absent, `toolRenderers` is
+required and no other contribution fields are read. Starting at 1.1, renderers are optional, the
 export name must match the host identity and `contributions.tsx` checks `title`, `description`,
 `commands`, `shortcuts`, `panels` and `globalOverlay` before publishing any of them. Titles, labels
 and keywords must be host message keys. Command and shortcut ids are unique within the descriptor;

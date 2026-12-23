@@ -137,7 +137,7 @@ describe("the runtime registry", () => {
 		root = tempDir();
 		const dataDir = join(root, "data");
 		mkdirSync(dataDir);
-		const folders = ["1.0", "1.1", "1.2"].map((api) =>
+		const folders = ["1.0", "1.1"].map((api) =>
 			writeExtension(join(dataDir, api), {
 				name: `batch-${api}`,
 				api,
@@ -153,11 +153,7 @@ describe("the runtime registry", () => {
 		stop = startInstalledExtensions({ dataDir, onChange: () => {} });
 		await installedExtensions()?.reconcile();
 		const catalog = await listExtensionCatalog(new Set());
-		expect(catalog.slice(-3).map(({ tools }) => tools)).toEqual([
-			["undefined"],
-			["undefined"],
-			["function"],
-		]);
+		expect(catalog.slice(-2).map(({ tools }) => tools)).toEqual([["undefined"], ["function"]]);
 	});
 
 	it("exposes installed query versions and retires only replaced or removed tables", async () => {
@@ -167,7 +163,7 @@ describe("the runtime registry", () => {
 		const write = (version: number, history: boolean) =>
 			writeExtension(join(dataDir, "queries"), {
 				name: "insights-test",
-				api: "1.2",
+				api: "1.1",
 				web: "web.js",
 				files: {
 					"server/index.ts": `export default {
@@ -199,7 +195,7 @@ describe("the runtime registry", () => {
 		await runtime.reconcile();
 		expect((await listExtensionCatalog(new Set())).at(-1)).toMatchObject({
 			apiVersion: 1,
-			web: { api: "1.2" },
+			web: { api: "1.1" },
 		});
 		expect(signals).toHaveLength(0);
 		const query = (method: string) => dispatcher.query({ extension: "insights-test", method });
@@ -327,7 +323,7 @@ describe("the runtime registry", () => {
 		mkdirSync(dataDir);
 		const folder = writeExtension(join(root, "shadow-ext"), {
 			name: "shadow-ext",
-			api: "1.2",
+			api: "1.1",
 			web: "dist/web.js",
 			files: { "server/index.ts": SHADOWING_DESCRIPTOR },
 		});

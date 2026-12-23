@@ -1810,7 +1810,7 @@ a project picker, the prompt hero, and the reused
   order (host order; packages user scope first, then by name). Each item carries its **kind badge** —
   **Built in** (host built-in or web-only), **Community** (an installed ThinkRail extension), **pi package**
   — its title (the registered web half's translated `title` when available, else the host's) and
-  description (the web half’s key or the same known `MessageKey` map for bundled and API 1.2 names, else the host’s copy), what it **adds**,
+  description (the web half’s key or the same known `MessageKey` map for bundled and API 1.1 names, else the host’s copy), what it **adds**,
   its **attention** state, its switch state and the actions its kind allows. No contract or server change:
   every datum was already on the wire.
   - **Adds** is derived from the host catalog and live web registry: its tools, `/command`s, a package's enabled skills
@@ -1893,7 +1893,7 @@ a project picker, the prompt hero, and the reused
   while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from the catalog under
   `settings.extensions.<name>.<key>.title` (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
   extension's with its descriptor's own `title` / `description` (literal text) and only
-  while it loads. Installed API 1.2 counterparts reuse known setting translations and catalog jump ids
+  while it loads. Installed API 1.1 counterparts reuse known setting translations and catalog jump ids
   (Rich previews), without a duplicate search hit. The list, details and search follow late web titles
   and current language. Other details include a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi

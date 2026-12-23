@@ -6,7 +6,7 @@ order: 20
 ---
 
 This page lists the rules the [authoring guide](/docs/build-an-extension/) walks through. Everything on
-it is extension API **1.2**, built with `@thinkrail/extension-sdk` 1.2.
+it is extension API **1.1**, built with `@thinkrail/extension-sdk` 1.1.
 
 ## The thinkrail manifest
 
@@ -16,7 +16,7 @@ The manifest is the `thinkrail` object in the package's `package.json`. Together
 <!-- guard: manifest-fields -->
 | Field | Value |
 | --- | --- |
-| `api` | Required. The extension API version the extension was built for, `major.minor`, for example `"1.2"`. |
+| `api` | Required. The extension API version the extension was built for, `major.minor`, for example `"1.1"`. |
 | `server` | The server half's entry: a `.ts`, `.mts`, `.cts`, `.js`, `.mjs` or `.cjs` file. Write it as an ES module: a CommonJS entry cannot use ThinkRail's pi and typebox. |
 | `web` | The built web half: one ESM file ending in `.js` or `.mjs`. |
 | `styles` | The built stylesheet of the web half, ending in `.css`. Only together with `web`. |
@@ -34,7 +34,7 @@ ThinkRail does not load, and the catalog does not list, a package whose `package
 
 - has a `name` that is not a valid npm package name;
 - has a `thinkrail` value that is not an object;
-- has an `api` that is not two numbers joined by a dot (`1.2`, `1.12`);
+- has an `api` that is not two numbers joined by a dot (`1.1`, `1.12`);
 - declares neither `server` nor `web`, or declares `styles` without `web`;
 - has a `server`, `web` or `styles` path that is absolute, contains a `..` segment, a backslash or a
   NUL character, starts with a URL scheme or a drive letter, or does not end in one of the suffixes in
@@ -59,7 +59,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"packageJson": {
 			"name": "@jane/palette-cards",
 			"keywords": ["thinkrail-extension"],
-			"thinkrail": { "api": "1.2", "web": "./dist/web.js", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "web": "./dist/web.js", "styles": "./dist/web.css" }
 		},
 		"valid": true
 	},
@@ -67,7 +67,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "styles without a web half",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.2", "server": "./server/index.ts", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "server": "./server/index.ts", "styles": "./dist/web.css" }
 		},
 		"valid": false
 	},
@@ -75,7 +75,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "the web source instead of the built file",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.2", "web": "./web/index.tsx" }
+			"thinkrail": { "api": "1.1", "web": "./web/index.tsx" }
 		},
 		"valid": false
 	},
@@ -83,7 +83,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "a path outside the package",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.2", "server": "../shared/server.ts" }
+			"thinkrail": { "api": "1.1", "server": "../shared/server.ts" }
 		},
 		"valid": false
 	},
@@ -102,7 +102,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 
 `thinkrail-extension build` applies the rules above and refuses to build when:
 
-- `api` is not exactly the SDK's own API version (`1.2` for SDK 1.2);
+- `api` is not exactly the SDK's own API version (`1.1` for SDK 1.1);
 - the `server` file does not exist;
 - `typebox` or an `@earendil-works/*` package is in `dependencies` instead of `peerDependencies`, with
   or without a server half.
@@ -143,8 +143,8 @@ load error in each chat; other extensions are not affected.
 
 <!-- guard: built-in-only-fields -->
 `history`, `queries`, `apiVersion`, `supersedesPackages` and the artifact callback `published` require
-manifest API 1.2. A 1.0 or 1.1 manifest with one of these fails to load; for example, the row says
-`"queries" is not part of extension API 1.1; requires 1.2`. A default export that is not an object with
+manifest API 1.1. A 1.0 manifest with one of these fails to load; for example, the row says
+`"queries" is not part of extension API 1.0; requires 1.1`. A default export that is not an object with
 a text `name` and an `extensions` list fails with an error that starts "its default export is not a
 defineServerExtension descriptor".
 
@@ -154,7 +154,7 @@ The services a chat passes to `sessionExtensions`:
 | Service | Meaning |
 | --- | --- |
 | `setting(key)` | The current value of one of your declared settings; throws for a key you did not declare. Read it inside a factory. |
-| `workspaceFiles` | `check(path, cwd)`, which rejects a file the app may not show; `scratchDir`, a git-ignored folder for generated files; `artifactsDir`, the folder for files the person keeps; and `ensureArtifactsDir(cwd)`, to call before writing there. In 1.2, `checkArtifacts(paths, cwd)` returns a path or an error per file. Publish only the validated paths. |
+| `workspaceFiles` | `check(path, cwd)`, which rejects a file the app may not show; `scratchDir`, a git-ignored folder for generated files; `artifactsDir`, the folder for files the person keeps; and `ensureArtifactsDir(cwd)`, to call before writing there. In 1.1, `checkArtifacts(paths, cwd)` returns a path or an error per file. Publish only the validated paths. |
 | `expectToolResponse(toolCallId)` | Announces a call of an interactive tool that this extension will run and wait on. |
 | `awaitToolResponse(toolCallId, signal)` | Waits for the person's answer: `{ kind: "response", value }`, `{ kind: "deferred" }` or `{ kind: "abandoned" }`. |
 
@@ -187,7 +187,7 @@ Installation is consent to run code on the user's machine; extensions are not sa
 The default export of the `web` file, made with `defineWebExtension` from
 `@thinkrail/extension-sdk/web`, has the fields
 `{ name, title, description, toolRenderers, globalOverlay, commands, shortcuts, panels }`.
-Set `name` to the package name. All other fields are optional in API 1.2. For 1.0 and 1.1 manifests
+Set `name` to the package name. All other fields are optional in API 1.1. For 1.0 manifests
 ThinkRail requires `toolRenderers` and ignores extra web fields.
 
 Use existing ThinkRail message keys for `title`, `description` and shell labels. An invalid shell
@@ -254,7 +254,7 @@ streaming state changes.
 
 A web half receives these modules from the app at runtime instead of bundling them. The build replaces
 each import with a lookup on the app; at build time the SDK provides their type declarations. Extension
-API 1.2 is exactly these modules and, in each, exactly these names; any other name is not shared, even
+API 1.1 is exactly these modules and, in each, exactly these names; any other name is not shared, even
 when React's type declarations offer it. Importing such a name fails the build, by name or read from a namespace
 import in your own code (inside a dependency that is only a warning). Read from a default import
 (`React.unstable_…`), it builds and is `undefined` at runtime. Later API minors may add modules and names; only a new major removes one.
@@ -280,7 +280,6 @@ import in your own code (inside a dependency that is only a warning). Read from 
 - `@thinkrail/extension-sdk/ui/keycaps`: `Keycaps`
 - `@thinkrail/extension-sdk/ui/local-keys`: `useLocalKeys`
 - `@thinkrail/extension-sdk/ui/popover`: `Popover`, `PopoverAnchor`, `PopoverContent`, `PopoverTrigger`
-- `@thinkrail/extension-sdk/ui/resizable`: `ResizableHandle`, `ResizablePanel`, `ResizablePanelGroup`
 - `@thinkrail/extension-sdk/ui/skeleton`: `LoadingRegion`
 - `@thinkrail/extension-sdk/ui/textarea`: `Textarea`
 - `@thinkrail/extension-sdk/ui/toggle-segment`: `ToggleSegment`

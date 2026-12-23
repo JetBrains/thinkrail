@@ -73,7 +73,7 @@ A tool whose call waits for the person to answer in its card:
 - web: register the card with `options: { interactive: true }` and call
   `props.interaction?.respond(value)`; `props.interaction.state` says whether it still accepts input.
 
-## Queries and artifacts (manifest API 1.2)
+## Queries and artifacts (manifest API 1.1)
 
 Declare `queries: (services) => ({ "rows.list": async (params) => … })` with an optional positive integer
 `apiVersion` for your payload format. Return JSON-serializable values. The host builds the table

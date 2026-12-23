@@ -7,11 +7,6 @@ import {
 } from "@remixicon/react";
 import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
 import { Button } from "@thinkrail/extension-sdk/ui/button";
-import {
-	ResizableHandle,
-	ResizablePanel,
-	ResizablePanelGroup,
-} from "@thinkrail/extension-sdk/ui/resizable";
 import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
 import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { PanelHost } from "@thinkrail/extension-sdk/web";
@@ -28,6 +23,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { FigureBadge } from "../FigureCell";
 import { formatClock, formatCount, formatDuration, formatShare, formatTokens } from "../format";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "../resizable";
 import { usePanelRowHeight, useViewport } from "../rowHeight";
 import { ShareBar } from "../ShareBar";
 import { loadRequestDiff } from "../session/api";

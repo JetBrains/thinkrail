@@ -57,7 +57,7 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   extension's `<inline:…>` entries from a pi `LoadExtensionsResult`, for the parent loader's
   `extensionsOverride`, so a disabled extension is absent rather than present-and-empty),
   `omitSupersededPackages(result, isDisabled, registry)` (composed between the two: drops the extensions of the
-  vanilla npm packages an enabled extension names in `supersedesPackages` (installed: API 1.2,
+  vanilla npm packages an enabled extension names in `supersedesPackages` (installed: API 1.1,
   direct dependencies only). `packageNameOf` identifies the `name` of the
   nearest `package.json` above each loaded file — memoized per folder — so an npm, git or local install
   of the package is left out alike; ThinkRail manifests, inline entries, pi built-in slots and host dev paths are never touched, and a disabled superseding

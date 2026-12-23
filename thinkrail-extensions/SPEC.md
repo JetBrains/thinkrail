@@ -184,7 +184,7 @@ configuration after the agent directory is set ([[module-ext-web-access]]).
 
 ## Installed extensions
 
-The contract for an extension authored outside this repository. Distribution determines discovery and precedence, not capabilities. API 1.2 admits the shell contributions, artifact publication and checks, queries and supersession. Older manifests retain tool-only web registration and rejection of query and supersession hooks. Installing is consent, not a sandbox: history access must be declared separately from extension storage and workspace artifact services. Supersession applies only to a directly depended-on vanilla pi package, never to shipped features. Removal or replacement ends a descriptor's lifetime just as disabling does for live contributions; a disabled card still renders history. The **ThinkRail extension is the unit**; a pi package is an optional dependency its
+The contract for an extension authored outside this repository. Distribution determines discovery and precedence, not capabilities. API 1.1 admits the shell contributions, artifact publication and checks, queries and supersession. Older manifests retain tool-only web registration and rejection of query and supersession hooks. Installing is consent, not a sandbox: history access must be declared separately from extension storage and workspace artifact services. Supersession applies only to a directly depended-on vanilla pi package, never to shipped features. Removal or replacement ends a descriptor's lifetime just as disabling does for live contributions; a disabled card still renders history. The **ThinkRail extension is the unit**; a pi package is an optional dependency its
 server half composes, because a UI-only extension has none and the agent backend may change.
 
 **Where it is built**
@@ -223,7 +223,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
 {
   "keywords": ["thinkrail-extension"],
   "thinkrail": {
-    "api": "1.2",
+    "api": "1.1",
     "server": "./server/index.ts",
     "web": "./dist/web.js",
     "styles": "./dist/web.css",
@@ -330,11 +330,11 @@ builds and publishes it ships separately.
   "extensions": [
     {
       "name": "thinkrail-ext-weather",
-      "version": "1.2.0",
+      "version": "1.1.0",
       "title": "Weather",
       "description": "Forecasts in chat.",
       "author": "Jane Doe",
-      "api": "1.2",
+      "api": "1.1",
       "halves": ["server", "web"],
       "install": "npm:thinkrail-ext-weather",
       "npm": "https://www.npmjs.com/package/thinkrail-ext-weather",
