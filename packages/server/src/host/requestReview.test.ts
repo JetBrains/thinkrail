@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PlanReviewResult } from "@thinkrail/contracts";
-import { composeText, parseVerdict } from "./requestReview";
+import { composeText, parseVerdict, reviewFailureDetail } from "./requestReview";
 
 const ID = "t_1";
 const TITLE = "Wire login redirect";
@@ -26,6 +26,20 @@ test("parseVerdict extracts a fenced json verdict and stamps host-owned id/title
 		startLine: 4,
 		endLine: 6,
 	});
+});
+
+test("parseVerdict reads a reviewer's backslashes as path separators", () => {
+	const result = parseVerdict(
+		JSON.stringify({
+			verdict: "request_changes",
+			findings: [{ id: "f1", path: "src\\x.ts", startLine: 2, body: "b" }],
+			readingOrder: [{ path: "C:\\repo\\src\\x.ts", why: "w" }],
+		}),
+		ID,
+		TITLE,
+	);
+	expect(result?.findings[0]?.path).toBe("src/x.ts");
+	expect(result?.readingOrder).toEqual([{ path: "C:/repo/src/x.ts", why: "w" }]);
 });
 
 test("parseVerdict accepts an approve with no findings and no fence (bare json)", () => {
@@ -103,4 +117,32 @@ test("parseVerdict defaults a finding's kind and drops absent location fields", 
 		TITLE,
 	);
 	expect(result?.findings[0]).toEqual({ id: "f1", kind: "inline", body: "no location" });
+});
+
+test("reviewFailureDetail carries the subagent's own error and the resolved reviewer", () => {
+	const detail = reviewFailureDetail(
+		{ status: "error", errorMessage: "  provider returned 529 overloaded  " },
+		{ provider: "anthropic", id: "claude-sonnet-4-5" },
+	);
+	expect(detail).toBe(" provider returned 529 overloaded; reviewer anthropic/claude-sonnet-4-5");
+});
+
+test("reviewFailureDetail redacts credentials the subagent surfaced", () => {
+	const detail = reviewFailureDetail(
+		{
+			status: "error",
+			errorMessage: "call failed with Authorization: Bearer sk-live-abc123def456",
+		},
+		undefined,
+	);
+	expect(detail).not.toContain("sk-live-abc123def456");
+	expect(detail).toContain("[REDACTED]");
+});
+
+test("reviewFailureDetail bounds a long message and stays empty when there is nothing to add", () => {
+	const long = reviewFailureDetail({ status: "error", errorMessage: "x".repeat(2000) }, undefined);
+	expect(long.length).toBeLessThanOrEqual(501);
+
+	expect(reviewFailureDetail({ status: "error" }, undefined)).toBe("");
+	expect(reviewFailureDetail({ status: "aborted", errorMessage: "   " }, undefined)).toBe("");
 });
