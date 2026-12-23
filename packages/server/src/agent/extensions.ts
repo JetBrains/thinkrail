@@ -503,6 +503,40 @@ interface LoaderInputs {
 	session: HostSessionServices | undefined;
 }
 
+/** The host's own dev extensions, which a binary composes inline, are never a user's package to supersede. */
+function vanillaPackageOf(devExtensionPaths: readonly string[], file: string): string | null {
+	return devExtensionPaths.includes(file) ? null : packageNameOf(file);
+}
+
+const devExtensionPathsNow = (): readonly string[] =>
+	bundled ? [] : resolveDevPaths().extensionPaths;
+
+function supersedableNames(registry: readonly ServerExtensionEntry[]): Set<string> {
+	return new Set(registry.flatMap(({ extension }) => extension.supersedesPackages ?? []));
+}
+
+/** Whether a chat here would load a package some registry extension supersedes, on or off. */
+async function resolvesSupersedable(
+	registry: readonly ServerExtensionEntry[],
+	{ cwd, settingsManager, getAdmission }: LoaderInputs,
+): Promise<boolean> {
+	const supersedable = supersedableNames(registry);
+	if (supersedable.size === 0) return false;
+	settingsManager.setProjectTrusted(getAdmission().piResourceTrusted);
+	await settingsManager.reload();
+	const packageManager = new DefaultPackageManager({
+		cwd,
+		agentDir: getAgentDir(),
+		settingsManager,
+	});
+	const { extensions } = await packageManager.resolve(async () => "skip");
+	const devPaths = devExtensionPathsNow();
+	return extensions.some(({ path, enabled }) => {
+		const name = enabled ? vanillaPackageOf(devPaths, path) : null;
+		return name !== null && supersedable.has(name);
+	});
+}
+
 export async function buildResourceLoader(
 	cwd: string,
 	settingsManager: SettingsManager,
@@ -521,6 +555,7 @@ export async function buildResourceLoader(
 	};
 	let registry = serverExtensions();
 	let inner: ResourceLoader | undefined;
+	let filtered = excludedExtensionPaths.length > 0;
 	const current = (): ResourceLoader => {
 		if (!inner) throw new Error("the resource loader has not loaded yet");
 		return inner;
@@ -538,11 +573,17 @@ export async function buildResourceLoader(
 		extendResources: (paths) => current().extendResources(paths),
 		reload: async (options) => {
 			const latest = serverExtensions();
-			if (!inner || latest !== registry) {
-				registry = latest;
-				inner = createRegistryLoader(registry, loader, inputs);
-			}
-			await inner.reload(options);
+			const load = async (filter: boolean): Promise<void> => {
+				if (!inner || latest !== registry || filter !== filtered) {
+					registry = latest;
+					filtered = filter;
+					inner = createRegistryLoader(registry, loader, inputs, filtered);
+				}
+				await inner.reload(options);
+			};
+			await load(excludedExtensionPaths.length > 0 || (await resolvesSupersedable(latest, inputs)));
+			// That load itself installed a declared package that is superseded: load again without running it.
+			if (!filtered && loaderSupersedes.get(loader)?.omitted) await load(true);
 		},
 	};
 	await loader.reload();
@@ -624,6 +665,7 @@ function createRegistryLoader(
 		extraFactories,
 		session,
 	}: LoaderInputs,
+	filterPaths: boolean,
 ): ResourceLoader {
 	let disabledAtReload = disabledExtensions();
 	const isDisabledAtReload = (name: string): boolean => disabledAtReload.has(name);
@@ -655,10 +697,10 @@ function createRegistryLoader(
 		disabledAtReload,
 	);
 	const agentDir = getAgentDir();
-	const devExtensionPaths = bundled ? [] : resolveDevPaths().extensionPaths;
-	// These are host factories in a binary, never a user's vanilla package to supersede.
-	const vanillaPackage = (file: string) =>
-		devExtensionPaths.includes(file) ? null : packageNameOf(file);
+	const devExtensionPaths = [...devExtensionPathsNow()];
+	const vanillaPackage = (file: string) => vanillaPackageOf(devExtensionPaths, file);
+	const supersedable = supersedableNames(registry);
+	const leftOut = new Set<string>();
 	const superseded: SupersededAtLoad = { present: new Set(), omitted: "" };
 	loaderSupersedes.set(owner, superseded);
 	const common = {
@@ -670,7 +712,10 @@ function createRegistryLoader(
 		extensionsOverride: (result: LoadExtensionsResult) => {
 			recordProviderOwners(result);
 			recordLoadedExtensions(result);
-			superseded.present = supersedablePackagesIn(result, registry, vanillaPackage);
+			superseded.present = new Set([
+				...leftOut,
+				...supersedablePackagesIn(result, registry, vanillaPackage),
+			]);
 			superseded.omitted = omittedKey(superseded.present, isDisabledAtReload);
 			return preferRegistryTools(
 				omitSupersededPackages(
@@ -707,7 +752,7 @@ function createRegistryLoader(
 		}
 	};
 
-	if (excludedExtensionPaths.length === 0) {
+	if (!filterPaths) {
 		const loader = new DefaultResourceLoader({
 			...common,
 			additionalExtensionPaths: devExtensionPaths,
@@ -729,6 +774,7 @@ function createRegistryLoader(
 		const excluded = new Set(excludedExtensionPaths.map(piResourcePathKey));
 		const next: string[] = [];
 		const metadata = new Map<string, PathMetadata>();
+		leftOut.clear();
 		for (const resource of resolvedResources.extensions) {
 			if (!resource.enabled) continue;
 			if (resource.path.startsWith(BUILTIN_EXTENSION_PREFIX)) {
@@ -736,6 +782,16 @@ function createRegistryLoader(
 				continue;
 			}
 			if (excluded.has(piResourcePathKey(resource.path))) continue;
+			// `extensionsOverride` is too late: pi has run the factory by then, and its event handlers stay.
+			const name = vanillaPackage(resource.path);
+			if (
+				name !== null &&
+				supersedable.has(name) &&
+				supersedingExtension(name, isDisabledAtReload, registry)
+			) {
+				leftOut.add(name);
+				continue;
+			}
 			next.push(resource.path);
 			metadata.set(resolve(resource.path), resource.metadata);
 		}

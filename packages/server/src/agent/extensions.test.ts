@@ -1367,6 +1367,12 @@ describe("registry extensions", () => {
 		for (const dir of [project, home, agentDir, dataDir, folder])
 			mkdirSync(dir, { recursive: true });
 		const vanilla = writeFixturePiPackage(join(root, "vanilla"));
+		const runs = globalThis as { supersededRuns?: number };
+		runs.supersededRuns = 0;
+		writeFileSync(
+			join(vanilla, "extensions", "probe.ts"),
+			"export default () => void globalThis.supersededRuns++;\n",
+		);
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [vanilla] }));
 		writeFileSync(
 			join(folder, "package.json"),
@@ -1395,6 +1401,9 @@ describe("registry extensions", () => {
 			const vanillaLoaded = () =>
 				loader.getExtensions().extensions.some((extension) => extension.tools.has("fixture_hello"));
 			expect(vanillaLoaded()).toBe(false);
+			// Leaving it out of the result is not enough: its factory must never have run.
+			expect(runs.supersededRuns).toBe(0);
+			expect(loader.getSkills().skills.map(({ name }) => name)).toContain("triage");
 			expect(loader.getExtensions().extensions.map((entry) => entry.resolvedPath)).toContain(
 				createRequire(import.meta.url).resolve("pi-todos/index.ts"),
 			);
@@ -1402,10 +1411,16 @@ describe("registry extensions", () => {
 			expect(isLoaderPolicyStale(loader)).toBe(true);
 			await loader.reload();
 			expect(vanillaLoaded()).toBe(true);
+			expect(runs.supersededRuns).toBe(1);
 			disabled.clear();
 			expect(isLoaderPolicyStale(loader)).toBe(true);
+			await loader.reload();
+			expect(vanillaLoaded()).toBe(false);
+			expect(runs.supersededRuns).toBe(1);
+			expect(isLoaderPolicyStale(loader)).toBe(false);
 		} finally {
 			stop();
+			delete runs.supersededRuns;
 			setDisabledExtensionsResolver(() => new Set());
 			restore();
 			rmSync(root, { recursive: true, force: true });
@@ -1648,7 +1663,8 @@ describe("pi packages", () => {
 		const original = DefaultPackageManager.prototype.resolve;
 		const resolveSpy = spyOn(DefaultPackageManager.prototype, "resolve").mockImplementation(
 			async function (this: DefaultPackageManager, ...args) {
-				if (!existsSync(pkg)) {
+				// Only a resolve that may install does: "skip" leaves a missing package alone.
+				if (args[0] === undefined && !existsSync(pkg)) {
 					mkdirSync(pkg, { recursive: true });
 					writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "late", pi: {} }));
 				}
@@ -1667,6 +1683,42 @@ describe("pi packages", () => {
 		} finally {
 			resolveSpy.mockRestore();
 			setInstalledPackagesListener(previousListener);
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("leaves out a superseded package that the chat's own load has just installed", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-superseded-late-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "pi-agent");
+		for (const dir of [project, home, agentDir]) mkdirSync(dir, { recursive: true });
+		const restore = stubSkillEnv(home, agentDir);
+		const pkg = join(root, "pkgs", "late");
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
+		const original = DefaultPackageManager.prototype.resolve;
+		const resolveSpy = spyOn(DefaultPackageManager.prototype, "resolve").mockImplementation(
+			async function (this: DefaultPackageManager, ...args) {
+				if (args[0] === undefined && !existsSync(pkg)) {
+					writeFixturePiPackage(pkg, { name: "@thinkrail/pi-session-insights" });
+				}
+				return original.apply(this, args);
+			},
+		);
+		try {
+			const settingsManager = createPiSettings(project, agentDir, {
+				projectTrusted: true,
+				packages: "enabled",
+			});
+			const loader = await buildResourceLoader(project, settingsManager, () => ctx(true));
+			expect(existsSync(pkg)).toBe(true);
+			expect(
+				loader.getExtensions().extensions.some((extension) => extension.tools.has("fixture_hello")),
+			).toBe(false);
+			expect(isLoaderPolicyStale(loader)).toBe(false);
+		} finally {
+			resolveSpy.mockRestore();
 			restore();
 			rmSync(root, { recursive: true, force: true });
 		}
