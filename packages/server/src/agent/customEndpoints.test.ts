@@ -145,6 +145,15 @@ test("model listings read every reported limit, skip non-chat models and reject 
 				{ id: "litellm", max_input_tokens: 128_000, max_output_tokens: 8_192, mode: "chat" },
 				{ id: "router", context_length: 200_000, architecture: { input_modalities: ["image"] } },
 				{ id: "llama", meta: { n_ctx: 32_768, n_ctx_train: 131_072 } },
+				{
+					id: "rapid-vl",
+					owned_by: "rapid-mlx",
+					max_model_len: 262_144,
+					capabilities: ["text", "vision", "tools"],
+				},
+				{ id: "rapid-text", owned_by: "rapid-mlx", capabilities: ["text"] },
+				{ id: "rapid-rerank", owned_by: "rapid-mlx", capabilities: ["rerank"] },
+				{ id: "other-caps", owned_by: "someone", capabilities: ["rerank"] },
 				{ id: "bare" },
 				{ id: "bare" },
 				{ id: "embed", mode: "embedding" },
@@ -157,6 +166,9 @@ test("model listings read every reported limit, skip non-chat models and reject 
 		model("litellm", { contextWindow: 128_000, maxTokens: 8_192 }),
 		model("router", { contextWindow: 200_000, vision: true }),
 		model("llama", { contextWindow: 32_768 }),
+		model("rapid-vl", { contextWindow: 262_144, vision: true, tools: true }),
+		model("rapid-text", { vision: false, tools: false }),
+		model("other-caps"),
 		model("bare"),
 	]);
 	expect(parseModelList({ models: [] })).toBeNull();

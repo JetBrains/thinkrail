@@ -312,7 +312,9 @@ re-opened transcripts provider-valid.
       only on a 404 for a base without `/v1`, `<base>/v1/models` once (whose failure is reported unless it
       is also a 404). The only standard part of that
       listing is the model ids, so limits come from what servers add to it — `max_model_len` (vLLM, sglang),
-      `max_input_tokens` / `max_output_tokens` (LiteLLM), `context_length`, llama.cpp `meta.n_ctx` — and from
+      `max_input_tokens` / `max_output_tokens` (LiteLLM), `context_length`, llama.cpp `meta.n_ctx`, Rapid-MLX
+      `capabilities` (`vision`, `tools`; read only when `owned_by` is `rapid-mlx`, and an entry without `text` —
+      embedding, rerank, image — is dropped) — and from
       same-origin best-effort extras run in parallel (3s each): llama.cpp `/props` (per-slot `n_ctx`, an
       `enable_thinking` template, which sets both `reasoning` and `chatTemplateThinking`, `supports_tools`),
       Ollama `/api/version` then `/api/show` per model (a Modelfile `num_ctx` when one is set, capabilities;
