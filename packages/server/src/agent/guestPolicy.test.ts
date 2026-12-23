@@ -59,6 +59,29 @@ describe("guestCallNeedsOwner", () => {
 		expect(guestCallNeedsOwner("read", { path: 42 }, workspace)).toBe(true);
 	});
 
+	test("a write where the host or git loads code from asks, however it is spelled; a read there does not", () => {
+		mkdirSync(join(workspace, ".pi"));
+		symlinkSync(".pi", join(workspace, "config"));
+		for (const path of [
+			".pi/extensions/a.ts",
+			".PI/settings.json",
+			"src/../.pi/mcp.json",
+			"config/extensions/a.ts",
+			join(workspace, ".agents/skills/a/SKILL.md"),
+			"packages/app/.pi/extensions/a.ts",
+			".husky/pre-push",
+			".git",
+		]) {
+			for (const tool of ["edit", "write"]) {
+				expect([path, guestCallNeedsOwner(tool, { path }, workspace)]).toEqual([path, true]);
+			}
+			expect([path, guestCallNeedsOwner("read", { path }, workspace)]).toEqual([path, false]);
+		}
+		for (const path of [".pirate/a.ts", "src/pi/a.ts", ".github/a.yml", ".gitignore"]) {
+			expect([path, guestCallNeedsOwner("write", { path }, workspace)]).toEqual([path, false]);
+		}
+	});
+
 	test("shell and background commands, MCP, web, host and unknown tools ask; chat tools do not", () => {
 		for (const tool of [
 			"bash",

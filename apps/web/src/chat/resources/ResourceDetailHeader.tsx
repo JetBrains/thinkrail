@@ -183,7 +183,7 @@ export function ResourceDetailHeader({ subject, ...props }: ResourceDetailHeader
 				authoritative={props.authoritative}
 				actions={props.actions}
 				onSetEnabled={(name, enabled) => props.onMcpSetEnabled?.(name, enabled)}
-				onReconnect={(name) => props.onMcpReconnect?.(name)}
+				onReconnect={props.onMcpReconnect}
 				onOpenSettings={() => props.onOpenMcpSettings?.()}
 			/>
 		);
