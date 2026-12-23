@@ -24,7 +24,7 @@ function environment(imports: string[]): LoaderEnvironment {
 			imports.push(url.slice(FIXTURES.length));
 			return import(url);
 		},
-		linkStylesheet: () => ({ ready: Promise.resolve(), remove: () => {} }),
+		linkStylesheet: () => ({ ready: Promise.resolve(), adopt: () => {}, remove: () => {} }),
 		report: () => {},
 	};
 }

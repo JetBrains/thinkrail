@@ -109,7 +109,7 @@ async function standalone() {
 			assert(asset);
 			const css = readFileSync(asset.path, "utf8");
 			assert(css.includes("@layer utilities.extensions") && css.includes("var(--"), url);
-			return { ready: Promise.resolve(), remove() {} };
+			return { ready: Promise.resolve(), adopt() {}, remove() {} };
 		},
 		importModule: async (url) => {
 			const asset = resolveExtensionAsset(runtime.records(), new URL(url).pathname);

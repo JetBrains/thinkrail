@@ -35,7 +35,10 @@ export type WebExtensionLoadResult =
 export const PRE_RENDER_WAIT_MS = 1000;
 
 export interface Stylesheet {
+	/** Settles when the sheet has loaded, or was removed before it could. */
 	ready: Promise<void>;
+	/** Puts the sheet's native utilities into the app's cascade; only for an extension that is being registered. */
+	adopt(): void;
 	remove(): void;
 }
 
@@ -51,24 +54,20 @@ function linkStylesheet(url: string): Stylesheet {
 	link.rel = "stylesheet";
 	link.href = url;
 	link.dataset.thinkrailExtension = url;
+	let settle = () => {};
 	const ready = new Promise<void>((resolve, reject) => {
-		link.onload = () => {
-			try {
-				// Removed before it loaded: nothing to place, and its rules must not come back.
-				if (link.isConnected) adoptHostUtilities(link);
-				resolve();
-			} catch (error) {
-				reject(error);
-			}
-		};
+		settle = resolve;
+		link.onload = () => resolve();
 		link.onerror = () => reject(new Error("extension stylesheet failed to load"));
 	});
 	document.head.append(link);
 	return {
 		ready,
+		adopt: () => adoptHostUtilities(link),
 		remove() {
 			link.remove();
 			dropHostUtilities(link);
+			settle();
 		},
 	};
 }
@@ -94,6 +93,8 @@ interface LoaderState {
 	installed: readonly RegisteredExtension[];
 	environment: LoaderEnvironment;
 	stylesheets: Map<string, Stylesheet>;
+	/** Linked by a load that has not registered yet. */
+	pendingStylesheets: Map<string, Stylesheet>;
 	generations: Map<string, number>;
 	inflight: Map<string, Promise<WebExtensionLoadResult>>;
 	results: ReadonlyMap<string, WebExtensionLoadResult>;
@@ -107,6 +108,7 @@ const state: LoaderState = import.meta.hot?.data.webExtensionLoader ?? {
 	slots: new Map(),
 	installed: [],
 	stylesheets: new Map(),
+	pendingStylesheets: new Map(),
 	generations: new Map(),
 	inflight: new Map(),
 	results: new Map(),
@@ -227,6 +229,12 @@ function webExtensionOf(module: unknown, descriptor: InstalledWebExtension): Web
 	return { ...extension, toolRenderers };
 }
 
+/** A load that was superseded, unloaded or failed leaves nothing on the page, even if its bundle never settles. */
+function dropPendingStylesheet(name: string): void {
+	state.pendingStylesheets.get(name)?.remove();
+	state.pendingStylesheets.delete(name);
+}
+
 async function fetchExtension(
 	descriptor: InstalledWebExtension,
 	environment: LoaderEnvironment,
@@ -237,6 +245,7 @@ async function fetchExtension(
 	const stylesheet = descriptor.styles
 		? environment.linkStylesheet(new URL(descriptor.styles, base).href)
 		: undefined;
+	if (stylesheet) state.pendingStylesheets.set(descriptor.name, stylesheet);
 	const imported = environment
 		.importModule(new URL(descriptor.url, base).href)
 		.catch((error: unknown) => Promise.reject(new LoadError("import", error)));
@@ -278,6 +287,12 @@ async function runLoad(
 			stylesheet?.remove();
 			return superseded(name);
 		}
+		try {
+			stylesheet?.adopt();
+		} catch (error) {
+			throw new LoadError("styles", error);
+		}
+		state.pendingStylesheets.delete(name);
 		state.stylesheets.get(name)?.remove();
 		if (stylesheet) state.stylesheets.set(name, stylesheet);
 		else state.stylesheets.delete(name);
@@ -292,6 +307,7 @@ async function runLoad(
 		if (!current()) return superseded(name);
 		const failure = error instanceof LoadError ? error : new LoadError("import", error);
 		environment.report(failure.cause, failure.reason);
+		dropPendingStylesheet(name);
 		state.stylesheets.get(name)?.remove();
 		state.stylesheets.delete(name);
 		state.slots.set(name, undefined);
@@ -309,6 +325,7 @@ function loadOne(descriptor: InstalledWebExtension): Promise<WebExtensionLoadRes
 	state.generations.set(name, generation);
 	if (!state.slots.has(name)) state.slots.set(name, undefined);
 	reserveInstalledOwner(name);
+	dropPendingStylesheet(name);
 	setResult(name, { name, status: "loading" });
 	const load = runLoad(descriptor, generation);
 	state.inflight.set(name, load);
@@ -328,6 +345,7 @@ export function unloadWebExtension(name: string): boolean {
 	const known = state.results.has(name);
 	state.generations.set(name, (state.generations.get(name) ?? 0) + 1);
 	state.inflight.delete(name);
+	dropPendingStylesheet(name);
 	state.stylesheets.get(name)?.remove();
 	state.stylesheets.delete(name);
 	state.slots.delete(name);

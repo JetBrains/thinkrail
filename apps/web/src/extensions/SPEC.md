@@ -111,8 +111,7 @@ such command is the extension's own and unscoped.
 - **Native utilities join the app's cascade** (`hostUtilities.ts`). A sheet built with
   `--host-utilities` carries unprefixed classes in the layer `utilities.extensions`. Tailwind's result
   depends on one global order of rules, which no arrangement of whole sheets reproduces: below the app's
-  rules every variant of a shared class loses, above them the app's own variants do. So when such a sheet
-  loads, the classes the app's `utilities` layer lacks are inserted into it, each after everything that
+  rules every variant of a shared class loses, above them the app's own variants do. So when such an extension registers, the classes the app's `utilities` layer lacks are inserted into it, each after everything that
   precedes it in any sheet; app rules keep their order and a class the app has is never repeated. The app's joined rules (one `@media`
   block, one selector list) are first split per class, because a missing one can belong inside them. The set is
   recomputed when a sheet comes or goes, so extensions may share a class. Prefixed sheets are left alone.
@@ -125,6 +124,8 @@ such command is the extension's own and unscoped.
   contesting one name and lasts until the first loads (normally milliseconds, from the host's own
   origin); closing it would need the server descriptor to carry tool names for a reserved slot to claim.
   The server half's precedence is unaffected. `loader.test.tsx` pins it.
+- **A sheet belongs to its load.** Until the extension registers, its link is pending: superseding,
+  unloading or failing the load removes it at once, though the bundle may never settle.
 - **Reporting** is a classifier: `clientErrorReport("rejection", error, "extension-load:<reason>")`;
   the message reaches the caller's result only, never error tracking.
 - **Before first render, bounded.** `PRE_RENDER_WAIT_MS` (1000 ms) caps how long bootstrap holds the

@@ -48,6 +48,7 @@ const FIXTURES = new URL("./fixtures/", import.meta.url).href;
 
 interface FakeLink {
 	url: string;
+	adopted: boolean;
 	removed: boolean;
 }
 
@@ -60,10 +61,13 @@ function fakeEnvironment(
 		baseUrl: () => FIXTURES,
 		importModule: overrides.importModule ?? ((url) => import(url)),
 		linkStylesheet: (url) => {
-			const link = { url, removed: false };
+			const link = { url, adopted: false, removed: false };
 			links.push(link);
 			return {
 				ready: overrides.failStyles ? Promise.reject(new Error("css 404")) : Promise.resolve(),
+				adopt: () => {
+					link.adopted = true;
+				},
 				remove: () => {
 					link.removed = true;
 				},
@@ -104,7 +108,7 @@ describe("web extension loader", () => {
 			status: "loaded",
 			tools: ["weather", "forecast"],
 		});
-		expect(links).toEqual([{ url: `${FIXTURES}weather.css`, removed: false }]);
+		expect(links).toEqual([{ url: `${FIXTURES}weather.css`, adopted: true, removed: false }]);
 		expect(getToolRenderer("weather")).not.toBe(DefaultToolRenderer);
 		expect(resolveProminence("weather").prominence).toBe("primary");
 		expect(isInteractiveTool("weather")).toBe(true);
@@ -226,6 +230,38 @@ describe("web extension loader", () => {
 		expect(result).toMatchObject({ status: "failed", reason: "styles" });
 		expect(links[0]?.removed).toBe(true);
 		expect(getToolRenderer("sibling_tool")).toBe(DefaultToolRenderer);
+	});
+
+	test("a stylesheet goes with its extension even while the bundle never settles, and joins the app only on registration", async () => {
+		let release: (module: unknown) => void = () => {};
+		const { links } = fakeEnvironment({
+			importModule: (url) =>
+				url.endsWith("stuck.js")
+					? new Promise((resolve) => {
+							release = resolve;
+						})
+					: import(url),
+		});
+		const styles = "weather-v1.css";
+		void loadWebExtensions([{ name: "stuck", url: "stuck.js", styles }]);
+		await Bun.sleep(0);
+		expect(links).toMatchObject([{ adopted: false, removed: false }]);
+		unloadWebExtension("stuck");
+		expect(links).toMatchObject([{ adopted: false, removed: true }]);
+
+		void loadWebExtensions([{ name: "stuck", url: "stuck.js", styles }]);
+		const [result] = await loadWebExtensions([{ name: "stuck", url: "weather-v1.js", styles }]);
+		expect(result?.status).toBe("loaded");
+		const settled = [
+			{ adopted: false, removed: true },
+			{ adopted: false, removed: true },
+			{ adopted: true, removed: false },
+		];
+		expect(links).toMatchObject(settled);
+		release({ default: { name: "stuck", toolRenderers: {} } });
+		await Bun.sleep(0);
+		expect(links).toMatchObject(settled);
+		unloadWebExtension("stuck");
 	});
 
 	test("loading a name again replaces its renderers and stylesheet; unload removes both", async () => {
