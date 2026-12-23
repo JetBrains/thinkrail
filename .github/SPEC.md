@@ -311,6 +311,16 @@ public bytes without repeating a successful upload. Before retrying an ambiguous
 authenticated digest and recheck ordering against the manifest being replaced. Only empty `starter`
 placeholders may be discarded; completed archives remain immutable.
 
+**Feed address.** Desktop builds ship `https://updates.thinkrail.ai`, never a GitHub URL: a shipped
+address cannot be changed, while the repository can move. The host is a Cloudflare Single Redirect, set up
+like `vibecoding.thinkrail.ai` ([[module-website]]): a proxied originless `192.0.2.1` record, hostname
+match, target `concat("https://github.com/JetBrains/thinkrail/releases/download/desktop-updates",
+http.request.uri.path)`, query preserved. The status is 302, not 301, so no client pins the storage behind
+it. GitHub stays the only storage, and publication writes and verifies there directly. Moving the repository
+means editing that rule. Older builds (0.6.0, 0.7.0-nightly.1 and before) carry the GitHub address and
+depend on GitHub's transfer redirects. The zone is part of the update path: guard Cloudflare access like
+signing access.
+
 **Checksum sidecar.** Since Electrobun 2.0.7 the build also emits
 `<channel>-<platform>-checksum.json` with the build `hash` and the SHA-256 and size of the *uncompressed*
 update tar, and a client built on 2.0.7 or later requests it whenever a check finds a newer build. Unlike
@@ -339,6 +349,14 @@ or complete no-agent browser gates. New automated coverage stays narrow around a
 regressions and the existing public artifact-output contract tests; no dedicated updater CI matrix is required.
 
 ## CLI installation and other automation
+
+**Installer address.** The published commands and the CLI binary use `https://install.thinkrail.ai`, with the
+same Cloudflare mechanism, 302 status and access care as the desktop feed address above. Three rules match the
+hostname and path: `/` and `/install.sh` go to `install.sh` on `main`, `/install.ps1` to its counterpart, and
+`/releases` or `/releases/…` to the same path under `https://api.github.com/repos/JetBrains/thinkrail`, query
+preserved. The installers themselves name the repository and download from GitHub directly: they are fetched
+from `main` on every run, so nothing in them outlives a move. A move therefore edits the three rules and the
+installers' default repository. CLIs released earlier carry GitHub URLs and depend on its redirects.
 
 Root `install.sh` and `install.ps1` remain CLI-only consumers: validate channel/version identity, resolve the
 requested release, validate its tag against the selected channel's exact grammar before constructing any
