@@ -1341,7 +1341,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   reach another browser; `terminal.data` may carry `truncated` when the host had to drop held output,
   `terminal.detached` says another client took the tab over) / **`search.textResults`** (the addressed
   Find in Files stream — `TextSearchBatch`es sent only to the socket whose `search.text` they answer,
-  never broadcast or replayed; a client drops a batch whose `seq` is not its latest) / the **workspace lifecycle
+  never broadcast or replayed; a client drops a batch whose `seq` is not its latest. In `done`, `limit`
+  means the matching-line cap and `file-limit` means the searched chat file list was truncated. Older
+  clients can still show the counts and only show “Nothing found” for `complete`) / the **workspace lifecycle
   trio** — **`workspace.created`**
   / **`workspace.updated`** / **`workspace.removed`** — registry membership changes fanned out to every
   client so it stays shared domain state (architecture #9), all emitted by the server's `workspaces`

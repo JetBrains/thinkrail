@@ -198,7 +198,8 @@ watched — and answers at once — `{ seq }` or
   once and later ones at most `TEXT_SEARCH_BUDGET.flushMs` after they arrive, even while git is still
   scanning.
 - **End:** the final batch carries `done: { reason, files, lines }` — `complete`, `limit` when
-  `TEXT_SEARCH_LIMITS.lines` matching lines were reached (the process is killed), or `failed` (git exited
+  `TEXT_SEARCH_LIMITS.lines` matching lines were reached (the process is killed), `file-limit` when a
+  chat search exhausted a truncated file list, even with no matches, or `failed` (git exited
   abnormally, timed out or could not launch, a chat's folder could not be listed, or the root's Default
   could not be provisioned; git's "no match" exit is `complete`). A failure is logged through `logger("search")` with `TEXT_SEARCH_TIMEOUT` or
   `TEXT_SEARCH_FAILED`, never with git's stderr; a cancelled search is not a failure.

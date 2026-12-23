@@ -57,8 +57,8 @@ preview renders.
   and forgets the request key, so the same query can be retried (an edit, or the next ⌘⇧F).
 - **Window (`FindInFilesDialog`)**: a Radix dialog at the top of the viewport — the query field with the
   `Aa` / `W` toggles (`⌥C` / `⌥W`, `aria-pressed`), a scope line ("in <workspace>") with the status (counts
-  once `done`, searching, failed, offline, older host, or no workspace), the limit banner when the host
-  stopped at `TEXT_SEARCH_LIMITS.lines`, the results as a `listbox` of one group per file (a `fieldset`
+  once `done`, searching, failed, offline, older host, or no workspace), a limit banner that distinguishes
+  the matching-line cap from an incomplete chat folder scan, and the results as a `listbox` of one group per file (a `fieldset`
   labelled by its header: name, directory, count) with `option` rows (line number, the cut line with
   `highlightRanges`), the selected match's preview below
   (`renderPreview`, keyed by workspace + path so changing the match within a file only re-reveals), and a
@@ -76,6 +76,7 @@ only without Alt/Ctrl/⌘ (the arrows without Shift too), so `Alt+↓` bound to 
   `tabIndex=-1` and `mousedown`-prevented so focus never leaves the field, so the field is the listbox's
   `combobox` (`aria-controls`, `aria-activedescendant` naming the selected option's id) and the status is
   a polite live region, as in the palette — a screen reader hears the selected match and the counts.
+  An incomplete scan announces the limit even with zero hits; only a complete scan can say “Nothing found.”
   Strings are `en.json` keys; icons are Remix; typography is `tr-code-text` for the query and lines.
 - **Host state**: the dialog is told `ready`, `offline` or `unsupported` (a host before `search.text`,
   [[submodule-web-shell]] derives it from `supportsTextSearch`); only `ready` sends requests, the other two
