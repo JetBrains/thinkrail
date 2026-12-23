@@ -141,7 +141,9 @@ export function commandTitle(t: Translator, list: KeybindingList, command: strin
 
 export function scopeText(t: Translator, scope: string, kind: "where" | "inside"): string {
 	if (isAppLocalScope(scope)) return t(LOCAL_SCOPES[scope][kind]);
-	const extension = currentWebExtensions().find(({ name }) => scope.startsWith(`${name}.`));
+	const extension = currentWebExtensions().find(({ commands }) =>
+		commands?.some((command) => command.scope === scope),
+	);
 	const name = extension?.title ? t(extension.title) : (extension?.name ?? scope);
 	return t(
 		kind === "where"

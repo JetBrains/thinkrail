@@ -573,6 +573,40 @@ describe("installed shell contributions", () => {
 		).toBe(overlay.globalOverlay);
 		expect(webOnlyExtensions(new Set()).some((extension) => extension.name === name)).toBe(false);
 	});
+	test("keeps inherited panel members and getter chords", async () => {
+		const name = "class-panel";
+		class View {
+			title = "common.retry";
+			icon = () => null;
+			scopes = ["project"];
+			body = () => null;
+			async load() {
+				return { default: this.body };
+			}
+		}
+		class Chord {
+			get code() {
+				return "KeyY";
+			}
+			get key() {
+				return "Y";
+			}
+			get mod() {
+				return true;
+			}
+		}
+		const view = new View();
+		const commands = [{ id: `${name}.show`, title: "common.retry", chords: [new Chord()] }];
+		fakeEnvironment({
+			importModule: async () => ({ default: { name, commands, panels: { view } } }),
+		});
+		await loadWebExtensions([{ name, url: "class", api: "1.1" }]);
+		const loaded = findExtensionPanel(name, "view")?.declaration.load();
+		expect((await loaded)?.default).toBe(view.body);
+		const set = webExtensionCommands([]).find(({ extension }) => extension === name);
+		expect(set?.commands[0]?.chords).toEqual([{ code: "KeyY", key: "Y", mod: true }]);
+	});
+
 	test("an extension cannot take the id of a host command that only a cheatsheet row names", async () => {
 		const name = "review.surface";
 		const { commands, shortcuts } = shellDescriptor(name);

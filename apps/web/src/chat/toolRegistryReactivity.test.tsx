@@ -119,6 +119,36 @@ describe("installed tool registrations", () => {
 		}
 	});
 
+	test("a recorded call a panel shows follows its card's update without the panel rendering", async () => {
+		const shown: string[] = [];
+		const card = (label: string) => ({
+			previewed: {
+				renderer: () => {
+					shown.push(label);
+					return null;
+				},
+			},
+		});
+		setInstalledToolRenderers("cards", card("first"));
+		const view = await mount(
+			<ToolCallPreview
+				toolName="previewed"
+				toolCallId="p1"
+				args={{}}
+				result={undefined}
+				status="done"
+				streaming={false}
+			/>,
+		);
+		try {
+			await act(async () => setInstalledToolRenderers("cards", card("second")));
+			expect(shown).toEqual(["first", "second"]);
+		} finally {
+			await view.unmount();
+			removeInstalledToolRenderers("cards");
+		}
+	});
+
 	test("publish a new immutable snapshot per change and keep built-ins ahead of installed ones", () => {
 		const builtIn = renderer("built-in");
 		registerToolRenderer("shared_name", builtIn);

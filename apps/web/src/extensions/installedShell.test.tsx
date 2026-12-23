@@ -1,13 +1,19 @@
 import { expect, test } from "bun:test";
 import { PROTOCOL_VERSION } from "@thinkrail/contracts";
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
+import { currentTranslator } from "@thinkrail/locales/react";
 import { parseHTML } from "linkedom";
 import { act, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ExtensionOverlays } from "../shell/ExtensionOverlays";
 import { deliverExtensionCommand, keyboardClaimed } from "../shell/extensionCommands";
 import { useOpenableExtensionPanels } from "../shell/extensionPanelHost";
-import { currentKeybindings, useKeybindingList, useLocalKeymap } from "../shell/keybindingState";
+import {
+	currentKeybindings,
+	scopeText,
+	useKeybindingList,
+	useLocalKeymap,
+} from "../shell/keybindingState";
 import { useAppStore } from "../store";
 import { browserLoaderEnvironment, setLoaderEnvironment, syncWebExtensions } from "./loader";
 
@@ -253,5 +259,29 @@ test("an overlay hidden while a lazy part loads keeps its subscription and takes
 		useAppStore.setState(old.store);
 		globals.window = old.window;
 		globals.IS_REACT_ACT_ENVIRONMENT = old.act;
+	}
+});
+
+test("a local scope is named after the extension that declares it, not one whose name it starts with", async () => {
+	const scope = "tools.git.panel";
+	const command = { id: "tools.git.open", title: "common.retry", scope, chords: [] };
+	setLoaderEnvironment({
+		...browserLoaderEnvironment,
+		baseUrl: () => "https://example.test/",
+		importModule: async (url) => ({
+			default: url.endsWith("/git")
+				? { name: "tools.git", commands: [command] }
+				: { name: "tools", globalOverlay: () => null },
+		}),
+	});
+	try {
+		await syncWebExtensions([
+			{ name: "tools", url: "tools", api: "1.1" },
+			{ name: "tools.git", url: "git", api: "1.1" },
+		]);
+		expect(scopeText(currentTranslator(), scope, "where")).toContain("tools.git");
+	} finally {
+		await syncWebExtensions([]);
+		setLoaderEnvironment(browserLoaderEnvironment);
 	}
 });

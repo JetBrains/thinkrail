@@ -55,6 +55,18 @@ function chord(value: unknown): value is ExtensionChord {
 	);
 }
 
+/** Fields are read one by one: a declaration may be a class instance or use getters, which a spread loses. */
+function chordOf({ code, key, mod, ctrl, alt, shift }: ExtensionChord): ExtensionChord {
+	return {
+		code,
+		key,
+		...(mod === undefined ? {} : { mod }),
+		...(ctrl === undefined ? {} : { ctrl }),
+		...(alt === undefined ? {} : { alt }),
+		...(shift === undefined ? {} : { shift }),
+	};
+}
+
 function panel(value: unknown, commands: readonly ExtensionCommand[]): value is PanelDeclaration {
 	if (!record(value)) return false;
 	const { title, keywords, icon, scopes, chatAction, wide, rail, badge, load } = value;
@@ -143,7 +155,7 @@ export function shellContributions(
 			checked.push({
 				id,
 				title,
-				chords: chords.map((key) => ({ ...key })),
+				chords: chords.map(chordOf),
 				...(scope === undefined ? {} : { scope }),
 			});
 		}
@@ -168,7 +180,7 @@ export function shellContributions(
 			ids.add(id);
 			const [first, ...rest] = keys;
 			if (!first) return null;
-			checked.push({ id, title, keys: [{ ...first }, ...rest.map((key) => ({ ...key }))] });
+			checked.push({ id, title, keys: [chordOf(first), ...rest.map(chordOf)] });
 		}
 		result.shortcuts = checked;
 	}
@@ -177,9 +189,16 @@ export function shellContributions(
 		const checked = nullProto<Record<string, PanelDeclaration>>();
 		for (const [id, value] of Object.entries(panels)) {
 			if (!id || !panel(value, result.commands ?? [])) return null;
-			const Icon = value.icon;
+			const { title, keywords, icon: Icon, scopes, chatAction, wide, rail, badge } = value;
 			checked[id] = {
-				...value,
+				title,
+				scopes,
+				...(keywords === undefined ? {} : { keywords }),
+				...(chatAction === undefined ? {} : { chatAction }),
+				...(wide === undefined ? {} : { wide }),
+				...(rail === undefined ? {} : { rail }),
+				...(badge === undefined ? {} : { badge }),
+				load: () => value.load(),
 				icon: (props) => (
 					<ExtensionContributionBoundary reportId="extension-icon">
 						<Icon {...props} />
