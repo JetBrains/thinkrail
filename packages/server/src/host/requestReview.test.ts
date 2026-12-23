@@ -119,20 +119,31 @@ test("parseVerdict defaults a finding's kind and drops absent location fields", 
 	expect(result?.findings[0]).toEqual({ id: "f1", kind: "inline", body: "no location" });
 });
 
-test("reviewFailureDetail names the reviewer and the provider status, not its prose", () => {
+test("reviewFailureDetail names the provider status behind a recognised prefix, not its prose", () => {
 	const detail = reviewFailureDetail(
 		{ status: "error", errorMessage: "  provider returned 529 overloaded: upstream refused  " },
-		{ provider: "anthropic", id: "claude-sonnet-4-5" },
-	);
-	expect(detail).toBe(" HTTP 529; reviewer anthropic/claude-sonnet-4-5");
-});
-
-test("reviewFailureDetail keeps a recognised error code and drops the rest of the message", () => {
-	const detail = reviewFailureDetail(
-		{ status: "error", errorMessage: "request failed: rate_limit_error from the gateway" },
 		undefined,
 	);
-	expect(detail).toBe(" rate_limit_error");
+	expect(detail).toBe(" HTTP 529");
+});
+
+test("reviewFailureDetail keeps allowlisted codes, including the ones with no underscore", () => {
+	expect(
+		reviewFailureDetail({ status: "error", errorMessage: "gateway code: timeout" }, undefined),
+	).toBe(" timeout");
+	expect(
+		reviewFailureDetail(
+			{ status: "error", errorMessage: "request failed: rate_limit_error from the gateway" },
+			undefined,
+		),
+	).toBe(" rate_limit_error");
+});
+
+test("reviewFailureDetail ignores a diagnostic that only appears inside a quoted payload", () => {
+	const echoed = 'invalid_request_error: the body "model_not_found" was rejected';
+	expect(reviewFailureDetail({ status: "error", errorMessage: echoed }, undefined)).toBe(
+		" invalid_request_error",
+	);
 });
 
 test("reviewFailureDetail never carries file contents or credentials a provider echoed back", () => {
@@ -140,4 +151,19 @@ test("reviewFailureDetail never carries file contents or credentials a provider 
 	expect(reviewFailureDetail({ status: "error", errorMessage: echoed }, undefined)).toBe("");
 	expect(reviewFailureDetail({ status: "error" }, undefined)).toBe("");
 	expect(reviewFailureDetail({ status: "aborted", errorMessage: "   " }, undefined)).toBe("");
+});
+
+test("reviewFailureDetail buckets a custom reviewer id instead of printing a path", () => {
+	const detail = reviewFailureDetail(
+		{ status: "error" },
+		{ provider: "private-provider", id: "/Users/someone/models/reviewer.gguf" },
+	);
+	expect(detail).toBe(" reviewer custom/custom");
+	expect(detail).not.toContain("/Users");
+});
+
+test("reviewFailureDetail reads only a bounded prefix of a huge echoed value", () => {
+	const started = performance.now();
+	expect(reviewFailureDetail({ status: "error", errorMessage: "a".repeat(41_000) }, null)).toBe("");
+	expect(performance.now() - started).toBeLessThan(50);
 });
