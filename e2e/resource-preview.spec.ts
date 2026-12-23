@@ -316,3 +316,25 @@ test("a card row previews a subagent's task, latest step and last message", asyn
 		rmSync(seeded.path, { force: true });
 	}
 });
+
+test("Escape over a card row leaves the next preview its hover delay", async ({ page }) => {
+	const seeded = await openPreviewChat(page, "preview delay");
+	try {
+		await revealWorkbenchTool(page, "resources");
+		await page.getByTestId("chat-scroll").filter({ visible: true }).click();
+		await page.getByTestId("island-bubble-subagents").click();
+		const card = page.getByTestId("resources-card");
+		const preview = page.getByTestId("resource-preview");
+		await card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]').hover();
+		await expect(preview).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(card).toHaveCount(0);
+		await page.waitForTimeout(600);
+		await page
+			.locator('[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]')
+			.hover();
+		await expect(preview).toHaveAttribute("data-state", "delayed-open");
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});

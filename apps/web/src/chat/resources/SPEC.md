@@ -98,9 +98,10 @@ list rows. The card and roster take one `preview: ResourcePreview` from the pare
 props-only); the preview opens away from the composer in the card and to the left of the roster's pane,
 clearing the list it belongs to. Built on the owned `Tooltip` (open delay, collision handling, a
 non-hoverable pass-through surface), like the island's activity preview. Over the floating card one
-`Escape` closes the preview and the card (`useTooltipEscape`, [[module-ui]]), which also cancels a pending
-open. The docked card and the roster have nothing to dismiss beneath the preview, so there `Escape` stops
-at it: let through, it would reach the shell and move focus off the row.
+`Escape` closes the preview and the card, which also cancels a pending open. The preview leaves its own
+dismissal to Radix, which restores the hover delay for the next one. The docked card and the roster have
+nothing to dismiss beneath the preview, so there `Escape` stops at it: let through, it would reach the
+shell and move focus off the row.
 
 Elapsed time is coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration,
 or a settled row's run time — a command's finish minus start, a subagent's host-reported `durationMs`

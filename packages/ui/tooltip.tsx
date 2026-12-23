@@ -28,17 +28,6 @@ function TooltipContent({
 	);
 }
 
-function useTooltipEscape(open: boolean, setOpen: (open: false) => void) {
-	useEffect(() => {
-		if (!open) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape") flushSync(() => setOpen(false));
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [open, setOpen]);
-}
-
 function IconTooltip({
 	label,
 	shortcut,
@@ -69,7 +58,14 @@ function IconTooltip({
 		if (next && quietFocus.current) return;
 		setOpen(next);
 	};
-	useTooltipEscape(open, setOpen);
+	useEffect(() => {
+		if (!open) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key === "Escape") flushSync(() => setOpen(false));
+		};
+		window.addEventListener("keydown", onKeyDown, true);
+		return () => window.removeEventListener("keydown", onKeyDown, true);
+	}, [open]);
 	return (
 		<Tooltip
 			open={open}
@@ -103,4 +99,4 @@ function IconTooltip({
 	);
 }
 
-export { IconTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, useTooltipEscape };
+export { IconTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };

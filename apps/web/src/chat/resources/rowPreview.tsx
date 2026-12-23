@@ -16,9 +16,10 @@ import type {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
+import { yieldEscapeToIme } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger, useTooltipEscape } from "@thinkrail/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
 import {
 	type FocusEvent,
 	type ReactElement,
@@ -112,7 +113,7 @@ export function RowPreview({
 	subject,
 	target,
 	side,
-	overDismissable,
+	onEscape,
 	now,
 	children,
 }: {
@@ -120,7 +121,7 @@ export function RowPreview({
 	subject: ResourceDetailSubject;
 	target: ResourceOpenTarget;
 	side: ResourcePreviewSide;
-	overDismissable: boolean;
+	onEscape: (() => void) | undefined;
 	now: number;
 	children: ReactElement;
 }) {
@@ -128,7 +129,6 @@ export function RowPreview({
 	const [offset, setOffset] = useState(PREVIEW_GAP_PX);
 	const anchor = useRef<HTMLElement | null>(null);
 	const quietFocus = useRef(false);
-	useTooltipEscape(open && overDismissable, setOpen);
 	const report = preview.onOpenChange;
 	const { resource, resourceId } = target;
 	useEffect(() => {
@@ -169,6 +169,7 @@ export function RowPreview({
 				align="start"
 				sideOffset={offset}
 				collisionPadding={8}
+				onEscapeKeyDown={yieldEscapeToIme(() => onEscape?.())}
 				data-testid="resource-preview"
 				data-kind={subject.kind}
 				data-pass-through=""
