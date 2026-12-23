@@ -211,6 +211,13 @@ additions remain visible; the host never rewrites the user's repository or globa
   target-path bytes, read with `readlink` and charged to the budget, without following the target,
   matching the diff. Invalid UTF-8, NUL-bearing, and
   magic-typed untracked files omit counts exactly as their `ResourceMeta` does) for the Changes tree's `+/−` badges.
+  When a staged deletion and an untracked replacement share a path, compare the live entry to the
+  scope's original tree, not the index. Return one net change, or none for an identical replacement,
+  without changing the user's staged deletion. Share one scratch index across literal path batches
+  bounded like `check-ignore`; parse each diff's raw records and counts together. Pin the initial
+  worktree diff and every batch to the same resolved original OID. Disable split indexes for scratch
+  commands so Git cannot expire the real index's shared backing file. Refresh scratch stat data even
+  when the user's diffs disable refresh, and isolate literal paths from inherited glob and case modes.
   Untracked files are read asynchronously in 64 KiB chunks, at most 2MB each and 32MB per call in path
   order, plus one overflow byte to detect growth after the size check. The total budget charges bytes
   actually read, including files that grow past a cap; files past either cap omit their count, so a

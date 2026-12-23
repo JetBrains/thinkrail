@@ -278,6 +278,133 @@ test("git numstat preserves tabs and newlines in a literal path", async () => {
 	]);
 });
 
+test("a staged deletion with a replacement shows only the net worktree change", async () => {
+	seedWorkspace();
+	const file = join(repo, "README.md");
+	git(repo, "rm", "--cached", "README.md");
+	const index = readFileSync(join(repo, ".git/index"));
+	for (const kind of ["uncommitted", "branch"] as const) {
+		const changes = async () => (await gitStatus("w1", { kind })).changes;
+		writeFileSync(file, "# repo\n");
+		expect(await changes()).toEqual([]);
+		writeFileSync(file, "# repo\nnew\n");
+		expect(await changes()).toEqual([
+			{ path: "README.md", status: "modified", added: 1, removed: 0 },
+		]);
+		writeFileSync(file, "");
+		expect(await changes()).toEqual([
+			{ path: "README.md", status: "modified", added: 0, removed: 1 },
+		]);
+		writeFileSync(file, "\0binary");
+		expect(await changes()).toEqual([{ path: "README.md", status: "modified" }]);
+	}
+	expect(readFileSync(join(repo, ".git/index"))).toEqual(index);
+});
+
+test("replacement diffs preserve the real split index and unrelated staging", async () => {
+	seedWorkspace();
+	git(repo, "config", "core.splitIndex", "true");
+	git(repo, "config", "splitIndex.sharedIndexExpire", "now");
+	writeFileSync(join(repo, "other.txt"), "staged\n");
+	git(repo, "add", "other.txt");
+	git(repo, "rm", "--cached", "README.md");
+	const staged = () => {
+		const result = Bun.spawnSync(["git", "diff", "--cached", "--name-status"], { cwd: repo });
+		expect(result.success).toBe(true);
+		return result.stdout.toString();
+	};
+	const before = staged();
+	expect(before).toContain("D\tREADME.md");
+	expect(before).toContain("A\tother.txt");
+	await gitStatus("w1");
+	expect(staged()).toBe(before);
+});
+
+test("identical replacements stay clean when normal diffs disable index refresh", async () => {
+	seedWorkspace();
+	git(repo, "config", "diff.autoRefreshIndex", "false");
+	git(repo, "rm", "--cached", "README.md");
+	expect((await gitStatus("w1")).changes).toEqual([]);
+});
+
+posix.each(["diff", "read-tree"])("replacement diffs pin HEAD before %s", async (command) => {
+	seedWorkspace();
+	git(repo, "branch", "earlier");
+	commitOnFeature("README.md", "changed\n", "new base");
+	git(repo, "rm", "--cached", "README.md");
+	writeFileSync(join(repo, "README.md"), "# repo\n");
+	const executable = JSON.stringify(Bun.which("git"));
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin);
+	const wrapper = join(bin, "git");
+	writeFileSync(
+		wrapper,
+		`#!/bin/sh
+case " $* " in
+  *" ${command} "*) ${executable} -C ${JSON.stringify(repo)} symbolic-ref HEAD refs/heads/earlier || exit 1;;
+esac
+exec ${executable} "$@"
+`,
+	);
+	chmodSync(wrapper, 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	const { changes } = await gitStatus("w1", { kind: "uncommitted" });
+	expect(tryCurrentBranch(repo)).toBe("earlier");
+	expect(changes).toEqual([{ path: "README.md", status: "modified", added: 1, removed: 1 }]);
+});
+
+test.each([
+	"GIT_LITERAL_PATHSPECS",
+	"GIT_ICASE_PATHSPECS",
+	"GIT_GLOB_PATHSPECS",
+	"GIT_NOGLOB_PATHSPECS",
+])("replacement diffs tolerate inherited %s", async (key) => {
+	seedWorkspace();
+	git(repo, "rm", "--cached", "README.md");
+	writeFileSync(join(repo, "README.md"), "edited\n");
+	const previous = process.env[key];
+	try {
+		process.env[key] = "1";
+		expect((await gitStatus("w1")).changes).toEqual([
+			{ path: "README.md", status: "modified", added: 1, removed: 1 },
+		]);
+	} finally {
+		if (previous === undefined) delete process.env[key];
+		else process.env[key] = previous;
+	}
+});
+
+posix("replacement diffs batch long paths and keep counts from every batch", async () => {
+	seedWorkspace();
+	const paths = Array.from({ length: 150 }, (_, i) => `${"a".repeat(180)}-${i}`);
+	for (const path of paths) writeFileSync(join(repo, path), "before\n");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "long paths");
+	git(repo, "rm", "--cached", "--", ...paths);
+	for (const path of paths) writeFileSync(join(repo, path), "after\nextra\n");
+	const executable = Bun.which("git");
+	const bin = join(dataDir, "bin");
+	mkdirSync(bin);
+	const wrapper = join(bin, "git");
+	writeFileSync(
+		wrapper,
+		`#!/bin/sh\nargs="$*"\n[ "\${#args}" -lt 25000 ] || exit 1\nexec ${JSON.stringify(executable)} "$@"\n`,
+	);
+	chmodSync(wrapper, 0o755);
+	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	const { changes } = await gitStatus("w1");
+	expect(changes).toEqual(
+		paths
+			.sort((a, b) => a.localeCompare(b))
+			.map((path) => ({
+				path,
+				status: "modified",
+				added: 2,
+				removed: 1,
+			})),
+	);
+});
+
 test("gitStatus attaches per-file +/- counts, incl. untracked line counts", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "README.md"), "# repo\nline two\nline three\n");

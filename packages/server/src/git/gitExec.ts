@@ -72,6 +72,29 @@ export function setSyncGitTimeoutForTests(timeoutMs: number | undefined): void {
 	syncTimeoutMs = timeoutMs ?? SYNC_TIMEOUT_MS;
 }
 
+const PATHS_PER_RUN = 512;
+const MAX_ARGS_CHARS = 24_000;
+
+export function pathArgBatches(paths: Iterable<string>): string[][] {
+	const batches: string[][] = [];
+	let current: string[] = [];
+	let length = 0;
+	for (const arg of paths) {
+		if (
+			current.length === PATHS_PER_RUN ||
+			(current.length > 0 && length + arg.length + 1 > MAX_ARGS_CHARS)
+		) {
+			batches.push(current);
+			current = [];
+			length = 0;
+		}
+		current.push(arg);
+		length += arg.length + 1;
+	}
+	if (current.length > 0) batches.push(current);
+	return batches;
+}
+
 export function nonInteractiveGitEnv(
 	base: Record<string, string | undefined> = process.env,
 ): Record<string, string | undefined> {
