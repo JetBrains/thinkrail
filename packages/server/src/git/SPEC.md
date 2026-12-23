@@ -39,7 +39,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   kill is `TerminateProcess` and git cannot remove `index.lock`; an async caller spells that `null` as an
   unbounded `timeoutMs`. `renameWorkspace`'s `branch -m` also passes `null`: a kill between deleting the old ref and
   creating the new one leaves the worktree without a branch, and nothing here can recover it. Known gap: a Windows read that refreshes the index (`status`, `diff`) and hits its deadline
-  can still leave `index.lock` behind. **A timeout is not an answer, so sync git throws on it by default:**
+  can still leave `index.lock` behind. **A timeout is not an answer, so sync git throws on it by default,** and the async range, commit-list and
+  divergence reads raise the same error through `throwOnTimeout`:
   `git`/`gitBytes` throw a **`GitTimeoutError`** (`CodedError("GIT_TIMEOUT")`, so error tracking tells a
   hung git apart without message text) worded `Could not <opts.action>: timed out …` (default action
   `run git <subcommand>`; `opts.consequence` appends a sentence). Most sync callers read `!ok` or empty
