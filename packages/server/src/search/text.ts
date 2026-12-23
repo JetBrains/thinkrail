@@ -10,7 +10,7 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import { gitAsyncStream, nonInteractiveGitEnv } from "../git";
 import { logger } from "../log";
 import { type FileList, isHiddenFromSearch, listRootFiles, SEARCH_HIDDEN_DIRS } from "./files";
-import type { SearchRoot } from "./providers";
+import type { FileStat, SearchRoot } from "./providers";
 
 const log = logger("search");
 
@@ -250,6 +250,7 @@ export type TextClassifier = (bytes: Uint8Array) => boolean;
 export interface TextSearchOptions {
 	isText: TextClassifier;
 	files?: (root: string) => Promise<FileList>;
+	stat?: FileStat;
 }
 
 export async function searchText(
@@ -348,7 +349,9 @@ export async function searchText(
 			if (signal.aborted) break;
 			let fits = shown.get(record.path);
 			if (fits === undefined) {
-				fits = (await shownBytes(join(root.root, record.path), options.isText)) !== null;
+				fits =
+					options.stat?.(root.root, record.path) !== "missing" &&
+					(await shownBytes(join(root.root, record.path), options.isText)) !== null;
 				shown.set(record.path, fits);
 			}
 			if (fits && take(record)) {

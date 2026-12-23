@@ -10,7 +10,7 @@ import {
 import { CodedError } from "@thinkrail/shared/codedError";
 import { gitAsync } from "../git";
 import {
-	assertOutsideChatsRoot,
+	assertFolderAdoptable,
 	assertProjectPathAllowed,
 	openProject,
 	resolveProjectPath,
@@ -84,7 +84,7 @@ export function inspectCloneDestination(parentPath: string, requestedName: strin
 	)
 		invalid("name-invalid", "Enter a single valid folder name, without path separators.");
 	const resolved = resolveProjectPath(parentPath.trim());
-	assertOutsideChatsRoot(join(resolved, name), "used as a clone destination");
+	assertFolderAdoptable(join(resolved, name), "used as a clone destination");
 	let parent: string | null = null;
 	try {
 		parent = realpathSync.native(resolved);

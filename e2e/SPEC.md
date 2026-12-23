@@ -184,7 +184,7 @@ credentials or remote repositories are used.
 ## Worktree directory
 
 `workspaces.spec.ts` sets Settings → Workspaces → Worktree directory through **Browse…** (the
-`THINKRAIL_PICK_DIR` pointer names a disposable folder under the data dir, after a relative draft is refused
+`THINKRAIL_PICK_DIR` pointer names a disposable folder under the lane's folder, after a relative draft is refused
 inline), then checks that the next workspace's worktree is `<root>/sample-project/<branch>` while the one
 created before stays under `<dataDir>/worktrees`. Its `finally` clears the setting over the wire, removes the
 folder and prunes the fixture's worktree registry, since `config.json` survives the per-test reset. The
@@ -855,7 +855,7 @@ sample, `extension-examples/palette`, never npm or thinkrail.ai.
     `e2e:full`'s no-agent phase clears the variable. With it set, the fake-engine `voice-input.spec.ts`
     skips itself, because its host would have no fixture manifest.
 
-Playwright starts the host (`webServer`) before `globalSetup`, so global setup clears the lane's data dir
+Playwright starts the host (`webServer`) before `globalSetup`, so global setup clears the lane's folder
 while a live host writes its logs there; it removes the dir with `removeTree`, which retries the resulting
 `ENOTEMPTY` instead of failing the lane.
 
@@ -881,6 +881,9 @@ last in each lane, those replies passed 5 s often enough to be the suite's most 
 nothing is lost. `revealWorkbenchTool` repeats its read-then-click until the rail control reads pressed,
 because the app may reveal a tool itself between the read and the click (Review once the active diff gains
 its first comment, 250 ms after the last click), and the stale click would then hide it again.
+
+Each lane has one disposable folder (`E2E_LANE_DIR`) with the host's data dir as `data/` inside it, beside
+the fixture repositories: the host refuses a project inside its own data dir.
 
 Every concurrent lane derives a distinct data dir, HOME, pi-agent dir, fixture repository, binary cache,
 desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,

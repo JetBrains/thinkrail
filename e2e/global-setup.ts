@@ -27,6 +27,7 @@ import {
 	E2E_GH_SCENARIO,
 	E2E_HOME_DIR,
 	E2E_INSTALLED_FONTS,
+	E2E_LANE_DIR,
 	E2E_PI_AGENT_DIR,
 	E2E_PI_MODELS_SEED,
 	E2E_PICK_DIR_POINTER,
@@ -62,7 +63,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 	const centralMode = isRealCentralE2e();
 	try {
 		const globalCentralArtifact = centralMode ? findGlobalCentralArtifact() : undefined;
-		removeTree(E2E_DATA_DIR);
+		removeTree(E2E_LANE_DIR);
 		mkdirSync(E2E_DATA_DIR, { recursive: true });
 		writeFileSync(join(E2E_DATA_DIR, "config.json"), JSON.stringify(E2E_BASE_CONFIG));
 		writeFileSync(
@@ -116,7 +117,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		declareStandaloneExtensions();
 	} catch (error) {
 		if (!centralMode) throw error;
-		removeTree(E2E_DATA_DIR);
+		removeTree(E2E_LANE_DIR);
 		throw centralSetupFailure(error);
 	}
 
@@ -149,7 +150,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 			}
 		})
 		.catch((error: unknown) => {
-			removeTree(E2E_DATA_DIR);
+			removeTree(E2E_LANE_DIR);
 			throw centralSetupFailure(error);
 		});
 }

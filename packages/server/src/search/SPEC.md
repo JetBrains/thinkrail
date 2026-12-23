@@ -227,6 +227,8 @@ images, HTML, markdown), the same path as a preview tab; a plan has no preview.
   the request, spec snapshots build off the request (and only when read), plans are re-parsed only when
   changed, and the history index keeps its build budget. A throwing provider or history read is logged
   (`log`, error type only) and answers its group `failed`.
+- A repository text match is shown only when the injected `stat` does not answer `"missing"`, so `git grep`
+  shows no line of a file `fs` refuses to read (the host's own state).
 - Hit ids are stable (`kind:id[:locator]`) so the browser can keep a selection across replies; a
   transcript hit's locator is its message's pi entry id (`HistoryEntry.entryId`), never its index,
   which compaction shifts (`messageIndex` stays the jump target).

@@ -9,7 +9,7 @@ import {
 	revealWorkbenchTool,
 } from "./fixtures/app";
 import { git } from "./fixtures/git";
-import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_LANE_DIR } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
@@ -23,7 +23,7 @@ function storedChats(): { container: { kind: string } | null; chats: Workspace[]
 }
 
 function seedRepo(name: string): string {
-	const repo = join(E2E_DATA_DIR, name);
+	const repo = join(E2E_LANE_DIR, name);
 	rmSync(repo, { recursive: true, force: true });
 	mkdirSync(repo, { recursive: true });
 	git(repo, "init", "-b", "main");

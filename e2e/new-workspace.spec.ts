@@ -9,10 +9,10 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { git, gitAs, gitText } from "./fixtures/git";
-import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
+import { E2E_FIXTURE_REPO, E2E_LANE_DIR, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
 
 function seedRemoteProject(name: string, withUpstream = false) {
-	const root = join(E2E_DATA_DIR, name);
+	const root = join(E2E_LANE_DIR, name);
 	const repo = join(root, "repo");
 	const origin = join(root, "origin.git");
 	rmSync(root, { recursive: true, force: true });
@@ -364,13 +364,13 @@ test("a slow checkout runs in the background while the rest of the app stays usa
 });
 
 test("a base whose fetch fails reports git's error, not a request timeout", async ({ page }) => {
-	const remote = join(E2E_DATA_DIR, "dangling-head-remote.git");
-	const repo = join(E2E_DATA_DIR, "dangling-head-fixture");
+	const remote = join(E2E_LANE_DIR, "dangling-head-remote.git");
+	const repo = join(E2E_LANE_DIR, "dangling-head-fixture");
 	for (const path of [remote, repo]) rmSync(path, { recursive: true, force: true });
 	mkdirSync(remote, { recursive: true });
 	git(remote, "init", "--bare", "-b", "main");
 	git(E2E_FIXTURE_REPO, "push", remote, "main");
-	git(E2E_DATA_DIR, "clone", remote, repo);
+	git(E2E_LANE_DIR, "clone", remote, repo);
 	git(repo, "remote", "set-head", "origin", "main");
 	git(repo, "update-ref", "-d", "refs/remotes/origin/main");
 	rmSync(remote, { recursive: true, force: true });

@@ -11,7 +11,7 @@ import {
 	settingsDialog,
 } from "./fixtures/app";
 import { git, gitText } from "./fixtures/git";
-import { E2E_DATA_DIR } from "./fixtures/paths";
+import { E2E_DATA_DIR, E2E_LANE_DIR } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
 function persistedWorkspaces(): Workspace[] {
@@ -88,7 +88,7 @@ test.afterEach(async ({ baseURL }) => {
 });
 
 function seedUpstream(): string {
-	const root = join(E2E_DATA_DIR, "open-project-upstream");
+	const root = join(E2E_LANE_DIR, "open-project-upstream");
 	rmSync(root, { recursive: true, force: true });
 	const work = join(root, "work");
 	mkdirSync(work, { recursive: true });
@@ -109,7 +109,7 @@ test("a chat without a project clones a repository after approval and starts a w
 	test.setTimeout(300_000);
 	await openAppFresh(page);
 	const upstream = seedUpstream();
-	const folder = join(E2E_DATA_DIR, "open-project-clones");
+	const folder = join(E2E_LANE_DIR, "open-project-clones");
 	rmSync(folder, { recursive: true, force: true });
 	await setProjectsFolder(page.url(), folder);
 	await page.getByTestId("welcome-action").filter({ hasText: "Chat without a project" }).click();

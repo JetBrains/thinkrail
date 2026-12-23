@@ -372,7 +372,7 @@ export function createSearchService(readers: SearchReaders): SearchService {
 					{ query, caseSensitive: params.caseSensitive, wholeWord: params.wholeWord },
 					(batch) => send({ root: scope, ...batch }),
 					controller.signal,
-					{ files: walkedFiles, isText: readers.isText },
+					{ files: walkedFiles, isText: readers.isText, stat: readers.stat },
 				);
 			})()
 				.catch((error: unknown) => {

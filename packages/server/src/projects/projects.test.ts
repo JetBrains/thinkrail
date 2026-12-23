@@ -85,18 +85,21 @@ async function withoutUserGitConfig<T>(run: () => T | Promise<T>): Promise<Await
 	}
 }
 
+let tempRoot: string;
 let dataDir: string;
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-proj-test-")));
+	tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-proj-test-")));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
 });
 
 afterEach(() => {
 	setProjectPublisher(null);
 	setPiTrustSeed(null);
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 });
@@ -120,7 +123,7 @@ function seedWorkspace(worktreePath: string, kind?: "default" | "external"): voi
 }
 
 test("openProject refuses a checkout already attached as an external workspace", () => {
-	const attached = join(dataDir, "auth checkout");
+	const attached = join(tempRoot, "auth checkout");
 	makeRepo(attached);
 	seedWorkspace(attached, "external");
 
@@ -129,7 +132,7 @@ test("openProject refuses a checkout already attached as an external workspace",
 });
 
 test("openProject refuses a ThinkRail-managed worktree dir, whatever symlinks the path carries", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const managed = join(dataDir, "worktrees", "repo", "workspace-1");
 	git(repo, "worktree", "add", "-b", "workspace-1", managed);
@@ -140,7 +143,7 @@ test("openProject refuses a ThinkRail-managed worktree dir, whatever symlinks th
 });
 
 test("openProject still reopens a closed project whose own Default workspace holds its cwd", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = openProject(repo);
 	seedWorkspace(project.path, "default");
@@ -151,7 +154,7 @@ test("openProject still reopens a closed project whose own Default workspace hol
 });
 
 test("openProject refuses a plain folder with the not-a-repository reason and its path", () => {
-	const plain = join(dataDir, "plain");
+	const plain = join(tempRoot, "plain");
 	mkdirSync(plain);
 	let failure: unknown;
 	try {
@@ -168,23 +171,23 @@ test("openProject refuses a plain folder with the not-a-repository reason and it
 });
 
 test("inspectProjectPath: a path that doesn't exist is `missing`", () => {
-	expect(inspectProjectPath(join(dataDir, "nope"))).toEqual({ kind: "missing" });
+	expect(inspectProjectPath(join(tempRoot, "nope"))).toEqual({ kind: "missing" });
 });
 
 test("inspectProjectPath: a file is `notDirectory`", () => {
-	const file = join(dataDir, "a-file.txt");
+	const file = join(tempRoot, "a-file.txt");
 	writeFileSync(file, "not a dir\n");
 	expect(inspectProjectPath(file)).toEqual({ kind: "notDirectory" });
 });
 
 test("inspectProjectPath: a plain directory is `initable`", () => {
-	const dir = join(dataDir, "plain");
+	const dir = join(tempRoot, "plain");
 	mkdirSync(dir);
 	expect(inspectProjectPath(dir)).toEqual({ kind: "initable" });
 });
 
 test("inspectProjectPath: a git repo (and any subdirectory) is `repo`", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const sub = join(repo, "src", "deep");
 	mkdirSync(sub, { recursive: true });
@@ -193,7 +196,7 @@ test("inspectProjectPath: a git repo (and any subdirectory) is `repo`", () => {
 });
 
 test("host-home paths resolve consistently across inspect, open, and init", async () => {
-	const home = join(dataDir, "host-home");
+	const home = join(tempRoot, "host-home");
 	const repo = join(home, "repo");
 	const plain = join(home, "plain");
 	makeRepo(repo);
@@ -221,7 +224,7 @@ test("host-home paths resolve consistently across inspect, open, and init", asyn
 test.skipIf(process.platform !== "win32")(
 	"on Windows a home path may use the native separator",
 	() => {
-		const home = join(dataDir, "host-home");
+		const home = join(tempRoot, "host-home");
 		const repo = join(home, "repo");
 		makeRepo(repo);
 		const savedUserProfile = process.env.USERPROFILE;
@@ -249,7 +252,7 @@ test("relative project paths are rejected instead of using the host process cwd"
 });
 
 test("initProject: initialises a plain folder, commits its contents, and opens it", async () => {
-	const dir = join(dataDir, "plain");
+	const dir = join(tempRoot, "plain");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "hello.txt"), "hi\n");
 
@@ -262,19 +265,19 @@ test("initProject: initialises a plain folder, commits its contents, and opens i
 });
 
 test("initProject: an empty folder gets an empty initial commit (a HEAD), so worktrees work", async () => {
-	const dir = join(dataDir, "empty");
+	const dir = join(tempRoot, "empty");
 	mkdirSync(dir);
 
 	await withoutUserGitConfig(() => initProject(dir));
 	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
 	expect(gitOut(dir, "ls-tree", "-r", "HEAD", "--name-only")).toBe("");
-	const wt = join(dataDir, "wt");
+	const wt = join(tempRoot, "wt");
 	git(dir, "worktree", "add", wt, "-b", "feature");
 	expect(existsSync(wt)).toBe(true);
 });
 
 test("createProject: makes the folder and missing parents, bootstraps a repo, and opens it", async () => {
-	const parent = join(dataDir, "nested", "parent");
+	const parent = join(tempRoot, "nested", "parent");
 
 	const project = await withoutUserGitConfig(() => createProject(parent, " my-app ", " My  App "));
 	const path = join(parent, "my-app");
@@ -285,7 +288,7 @@ test("createProject: makes the folder and missing parents, bootstraps a repo, an
 });
 
 test("createProject: preserves Unicode parent and project names on disk and in saved records", async () => {
-	const parent = join(dataDir, "中文测试");
+	const parent = join(tempRoot, "中文测试");
 	const path = join(parent, "项目-🚀");
 	const project = await withoutUserGitConfig(() => createProject(parent, "项目-🚀"));
 
@@ -297,22 +300,22 @@ test("createProject: preserves Unicode parent and project names on disk and in s
 });
 
 test("createProject: reuses an empty folder but rejects a non-empty one or a file", async () => {
-	mkdirSync(join(dataDir, "empty"));
-	expect((await withoutUserGitConfig(() => createProject(dataDir, "empty"))).path).toBe(
-		realpathSync(join(dataDir, "empty")),
+	mkdirSync(join(tempRoot, "empty"));
+	expect((await withoutUserGitConfig(() => createProject(tempRoot, "empty"))).path).toBe(
+		realpathSync(join(tempRoot, "empty")),
 	);
 
-	mkdirSync(join(dataDir, "full"));
-	writeFileSync(join(dataDir, "full", "a.txt"), "a\n");
-	await expect(createProject(dataDir, "full")).rejects.toThrow("already exists and isn't empty");
-	expect(existsSync(join(dataDir, "full", ".git"))).toBe(false);
+	mkdirSync(join(tempRoot, "full"));
+	writeFileSync(join(tempRoot, "full", "a.txt"), "a\n");
+	await expect(createProject(tempRoot, "full")).rejects.toThrow("already exists and isn't empty");
+	expect(existsSync(join(tempRoot, "full", ".git"))).toBe(false);
 
-	writeFileSync(join(dataDir, "file"), "x\n");
-	await expect(createProject(dataDir, "file")).rejects.toThrow("Not a folder");
+	writeFileSync(join(tempRoot, "file"), "x\n");
+	await expect(createProject(tempRoot, "file")).rejects.toThrow("Not a folder");
 });
 
 test("createProject: a folder inside an enclosing repo becomes its own project", async () => {
-	const outer = join(dataDir, "outer");
+	const outer = join(tempRoot, "outer");
 	makeRepo(outer);
 
 	const project = await withoutUserGitConfig(() => createProject(outer, "inner"));
@@ -326,10 +329,10 @@ async function withFailingCommitHook<T>(
 	hookBody: string,
 	run: () => T | Promise<T>,
 ): Promise<Awaited<T>> {
-	const hooks = join(dataDir, "hooks");
+	const hooks = join(tempRoot, "hooks");
 	mkdirSync(hooks, { recursive: true });
 	writeFileSync(join(hooks, "pre-commit"), `#!/bin/sh\n${hookBody}\nexit 1\n`, { mode: 0o755 });
-	const config = join(dataDir, "gitconfig");
+	const config = join(tempRoot, "gitconfig");
 	writeFileSync(config, `[core]\n\thooksPath = "${hooks.replaceAll("\\", "/")}"\n`);
 	const keys = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"] as const;
 	const saved = keys.map((key) => process.env[key]);
@@ -348,7 +351,7 @@ async function withFailingCommitHook<T>(
 }
 
 test("createProject: a failed bootstrap removes the folder it made, but nothing written into it meanwhile", async () => {
-	const parent = join(dataDir, "parent");
+	const parent = join(tempRoot, "parent");
 	await expect(withFailingCommitHook(":", () => createProject(parent, "clean"))).rejects.toThrow(
 		"git commit failed",
 	);
@@ -364,7 +367,7 @@ test("createProject: a failed bootstrap removes the folder it made, but nothing 
 
 test("createProject: rejects names that are not one plain folder name", async () => {
 	for (const name of ["", "  ", ".", "..", "a/b", "a\\b"]) {
-		await expect(createProject(dataDir, name)).rejects.toThrow("Invalid project folder name");
+		await expect(createProject(tempRoot, name)).rejects.toThrow("Invalid project folder name");
 	}
 	await expect(createProject("relative", "app")).rejects.toThrow(
 		"must be absolute or start with ~/",
@@ -372,7 +375,7 @@ test("createProject: rejects names that are not one plain folder name", async ()
 });
 
 test("initProject: commits even with no configured git identity (the -c fallback)", async () => {
-	const dir = join(dataDir, "noid");
+	const dir = join(tempRoot, "noid");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "file.txt"), "x\n");
 
@@ -382,7 +385,7 @@ test("initProject: commits even with no configured git identity (the -c fallback
 });
 
 test("initProject: an existing repo is opened, not re-initialised (dedupe, history preserved)", async () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const originalHead = gitOut(repo, "rev-parse", "HEAD");
 
@@ -398,7 +401,7 @@ const posix = test.skipIf(process.platform === "win32");
 async function withGitWrapper<T>(caseBody: string, run: () => T | Promise<T>): Promise<Awaited<T>> {
 	const executable = Bun.which("git");
 	if (!executable) throw new Error("git not found");
-	const bin = join(dataDir, "bin");
+	const bin = join(tempRoot, "bin");
 	mkdirSync(bin, { recursive: true });
 	writeFileSync(
 		join(bin, "git"),
@@ -416,7 +419,7 @@ async function withGitWrapper<T>(caseBody: string, run: () => T | Promise<T>): P
 }
 
 posix("a timed-out top-level probe is an error, never an init offer for a real repo", async () => {
-	const repo = join(dataDir, "slow-repo");
+	const repo = join(tempRoot, "slow-repo");
 	makeRepo(repo);
 	writeFileSync(join(repo, "untracked.txt"), "keep me untracked\n");
 	const head = gitOut(repo, "rev-parse", "HEAD");
@@ -440,7 +443,7 @@ posix("a timed-out top-level probe is an error, never an init offer for a real r
 });
 
 posix("initProject keeps a .git it did not create when the initial commit fails", async () => {
-	const dir = join(dataDir, "has-git-dir");
+	const dir = join(tempRoot, "has-git-dir");
 	mkdirSync(join(dir, ".git"), { recursive: true });
 	writeFileSync(join(dir, ".git", "sentinel"), "user data\n");
 	writeFileSync(join(dir, "file.txt"), "x\n");
@@ -453,7 +456,7 @@ posix("initProject keeps a .git it did not create when the initial commit fails"
 });
 
 posix("initProject shows git's own error when the initial commit fails", async () => {
-	const dir = join(dataDir, "add-stderr");
+	const dir = join(tempRoot, "add-stderr");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "file.txt"), "x\n");
 
@@ -468,7 +471,7 @@ posix("initProject shows git's own error when the initial commit fails", async (
 });
 
 posix("a repository git refuses to trust is an error, never an init offer", async () => {
-	const repo = join(dataDir, "untrusted-repo");
+	const repo = join(tempRoot, "untrusted-repo");
 	makeRepo(repo);
 	const head = gitOut(repo, "rev-parse", "HEAD");
 
@@ -485,7 +488,7 @@ posix("a repository git refuses to trust is an error, never an init offer", asyn
 });
 
 posix("initProject removes the .git it created when the initial commit fails", async () => {
-	const dir = join(dataDir, "fresh");
+	const dir = join(tempRoot, "fresh");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "file.txt"), "x\n");
 
@@ -499,7 +502,7 @@ posix("initProject removes the .git it created when the initial commit fails", a
 posix(
 	"a git identity probe that times out fails the init instead of committing as ThinkRail",
 	async () => {
-		const dir = join(dataDir, "slow-identity");
+		const dir = join(tempRoot, "slow-identity");
 		mkdirSync(dir);
 		writeFileSync(join(dir, "file.txt"), "x\n");
 
@@ -521,7 +524,7 @@ posix(
 );
 
 posix("initProject keeps the host event loop running while git adds and commits", async () => {
-	const dir = join(dataDir, "slow-init");
+	const dir = join(tempRoot, "slow-init");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "hello.txt"), "hi\n");
 
@@ -550,12 +553,12 @@ const firstAddFailsLate = (marker: string) =>
 posix(
 	"an overlapping init waits for the in-flight bootstrap and its cleanup, then re-evaluates",
 	async () => {
-		const dir = join(dataDir, "contended");
+		const dir = join(tempRoot, "contended");
 		mkdirSync(dir);
 		writeFileSync(join(dir, "file.txt"), "x\n");
 
 		await withoutUserGitConfig(() =>
-			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
+			withGitWrapper(firstAddFailsLate(join(tempRoot, "add-delayed")), async () => {
 				const settled: string[] = [];
 				const first = initProject(dir).finally(() => settled.push("first"));
 				await untilExists(join(dir, ".git", "HEAD"));
@@ -579,11 +582,11 @@ posix(
 posix(
 	"overlapping requests for a folder createProject is bootstrapping wait for its cleanup",
 	async () => {
-		const parent = join(dataDir, "parent");
+		const parent = join(tempRoot, "parent");
 		const dir = join(parent, "app");
 
 		await withoutUserGitConfig(() =>
-			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
+			withGitWrapper(firstAddFailsLate(join(tempRoot, "add-delayed")), async () => {
 				const first = createProject(parent, "app");
 				await untilExists(join(dir, ".git", "HEAD"));
 				expect(() => openProject(dir)).toThrow(
@@ -605,10 +608,10 @@ posix(
 );
 
 posix("the initial commit cannot start git's automatic maintenance", async () => {
-	const dir = join(dataDir, "no-gc");
+	const dir = join(tempRoot, "no-gc");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "hello.txt"), "hi\n");
-	const calls = join(dataDir, "commit-calls.log");
+	const calls = join(tempRoot, "commit-calls.log");
 
 	await withGitWrapper(`*" commit "*) printf '%s\\n' "$*" >> ${JSON.stringify(calls)};;`, () =>
 		withoutUserGitConfig(() => initProject(dir)),
@@ -618,7 +621,7 @@ posix("the initial commit cannot start git's automatic maintenance", async () =>
 });
 
 test("legacy project records default to open in both projections", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	writeFileSync(
 		join(dataDir, "projects.json"),
@@ -630,7 +633,7 @@ test("legacy project records default to open in both projections", () => {
 });
 
 test("close/reopen preserves the stable project identity and workspace associations", async () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = openProject(repo);
 	const workspaceRecord = { id: "ws1", projectId: project.id, worktreePath: "/kept" };
@@ -671,7 +674,7 @@ test("closeProject rejects an unknown id instead of reporting a success with no 
 });
 
 test("renameProject changes only the display name, publishes it, and survives close/reopen", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = openProject(repo);
 	const published: string[] = [];
@@ -753,9 +756,9 @@ test("moveProject ignores closed projects and renumbers the open ones when neigh
 
 test("opening puts a new or reopened project on top without disturbing the others' order", () => {
 	const [first, second, third] = [
-		join(dataDir, "first"),
-		join(dataDir, "second"),
-		join(dataDir, "third"),
+		join(tempRoot, "first"),
+		join(tempRoot, "second"),
+		join(tempRoot, "third"),
 	] as const;
 	for (const repo of [first, second, third]) makeRepo(repo);
 	const a = openProject(first);
@@ -775,7 +778,7 @@ test("opening puts a new or reopened project on top without disturbing the other
 });
 
 test("setProjectTrust: persists a revocable, fail-closed trust decision", async () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = await initProject(repo);
 
@@ -794,7 +797,7 @@ test("setProjectTrust: persists a revocable, fail-closed trust decision", async 
 });
 
 test("setProjectTrust: pi-level resource trust needs its own explicit grant, and a revoke clears both", async () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = await initProject(repo);
 	const published: Array<{ trusted: boolean | undefined; piResourceTrust: string | undefined }> =
@@ -840,7 +843,7 @@ function storedProjects(): Array<
 }
 
 test("a record that predates pi-level trust is not grandfathered: it stays as stored and reads untrusted", () => {
-	const repo = join(dataDir, "legacy");
+	const repo = join(tempRoot, "legacy");
 	makeRepo(repo);
 	const root = realpathSync(repo);
 	writeProjects([{ id: "legacy", name: "legacy", path: root, slug: "legacy", lastOpened: 1 }]);
@@ -857,8 +860,8 @@ test("a record that predates pi-level trust is not grandfathered: it stays as st
 });
 
 test("a newly added project starts untrusted unless pi already trusts its path", async () => {
-	const plain = join(dataDir, "plain");
-	const piTrusted = join(dataDir, "pi-trusted");
+	const plain = join(tempRoot, "plain");
+	const piTrusted = join(tempRoot, "pi-trusted");
 	makeRepo(plain);
 	makeRepo(piTrusted);
 	const trustedRoot = realpathSync(piTrusted);
@@ -870,7 +873,7 @@ test("a newly added project starts untrusted unless pi already trusts its path",
 });
 
 test("MCP approvals and per-project overrides persist in the project record and clear cleanly", () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
 	const project = openProject(repo);
 
@@ -901,7 +904,7 @@ test("MCP approvals and per-project overrides persist in the project record and 
 });
 
 test("MCP tool grants: deduplicated per server, reset by a new target, removed with the last tool", () => {
-	const repo = join(dataDir, "mcp-grants");
+	const repo = join(tempRoot, "mcp-grants");
 	makeRepo(repo);
 	const project = openProject(repo);
 
@@ -927,9 +930,9 @@ test("MCP tool grants: deduplicated per server, reset by a new target, removed w
 });
 
 test("recent projects omit closed records whose folders are definitively gone", async () => {
-	const repo = join(dataDir, "repo");
+	const repo = join(tempRoot, "repo");
 	makeRepo(repo);
-	const blocker = join(dataDir, "blocker");
+	const blocker = join(tempRoot, "blocker");
 	writeFileSync(blocker, "not a folder");
 	const closed = (id: string, path: string, lastOpened: number) => ({
 		id,
@@ -942,11 +945,11 @@ test("recent projects omit closed records whose folders are definitively gone", 
 	writeFileSync(
 		join(dataDir, "projects.json"),
 		JSON.stringify([
-			closed("missing", join(dataDir, "missing"), 5),
+			closed("missing", join(tempRoot, "missing"), 5),
 			closed("file", blocker, 4),
 			closed("nested", join(blocker, "child"), 3),
 			closed("kept", repo, 2),
-			{ id: "open-gone", name: "o", path: join(dataDir, "unplugged"), slug: "o", lastOpened: 1 },
+			{ id: "open-gone", name: "o", path: join(tempRoot, "unplugged"), slug: "o", lastOpened: 1 },
 		]),
 	);
 
@@ -957,7 +960,7 @@ test("recent projects omit closed records whose folders are definitively gone", 
 });
 
 test("recent projects follow the last completed folder check of a closed record", async () => {
-	const folder = join(dataDir, "moved");
+	const folder = join(tempRoot, "moved");
 	writeFileSync(
 		join(dataDir, "projects.json"),
 		JSON.stringify([
@@ -975,7 +978,7 @@ test("recent projects follow the last completed folder check of a closed record"
 });
 
 test("a folder check that outlasts the budget neither blocks the refresh nor repeats", async () => {
-	const hung = join(dataDir, "hung");
+	const hung = join(tempRoot, "hung");
 	hungStatPaths.add(hung);
 	writeFileSync(
 		join(dataDir, "projects.json"),
@@ -995,7 +998,7 @@ test("a folder check that outlasts the budget neither blocks the refresh nor rep
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 	"recent projects keep a closed record whose folder cannot be inspected",
 	async () => {
-		const locked = join(dataDir, "locked");
+		const locked = join(tempRoot, "locked");
 		const folder = join(locked, "repo");
 		mkdirSync(folder, { recursive: true });
 		writeFileSync(
@@ -1016,7 +1019,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 );
 
 test("a skill group switch records an explicit project choice in exactly one list", () => {
-	const dir = join(dataDir, "skills project");
+	const dir = join(tempRoot, "skills project");
 	makeRepo(dir);
 	const { id } = openProject(dir);
 	const on = setProjectGroupEnabled(id, "personal", true);
@@ -1025,4 +1028,12 @@ test("a skill group switch records an explicit project choice in exactly one lis
 	const off = setProjectGroupEnabled(id, "personal", false);
 	expect(off.enabledGroups).toEqual([]);
 	expect(off.disabledGroups).toEqual(["personal"]);
+});
+
+test("a folder of a repository that holds the data dir does not open that repository", () => {
+	makeRepo(tempRoot);
+	const inner = join(tempRoot, "notes");
+	mkdirSync(inner);
+	expect(() => openProject(inner)).toThrow("cannot be opened as a project");
+	expect(getProjects()).toEqual([]);
 });

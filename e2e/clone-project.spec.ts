@@ -18,7 +18,7 @@ import {
 } from "@thinkrail/contracts";
 import { closeSettings, openAppFresh, openSettingsSection } from "./fixtures/app";
 import { commitFile, git, gitText } from "./fixtures/git";
-import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
+import { E2E_FIXTURE_REPO, E2E_LANE_DIR, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
 function parseFrame(message: string | Buffer): Record<string, unknown> {
@@ -54,7 +54,7 @@ function seedRepository(root: string) {
 let root: string;
 
 test.beforeEach(() => {
-	root = realpathSync(mkdtempSync(join(E2E_DATA_DIR, "clone-project-")));
+	root = realpathSync(mkdtempSync(join(E2E_LANE_DIR, "clone-project-")));
 });
 
 test.afterEach(async ({ baseURL }) => {
