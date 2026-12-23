@@ -28,6 +28,7 @@ import {
 	type Workspace,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
+import { LOCAL_OWNER, type Principal } from "../access";
 import { configurePiRuntime, configurePiRuntimeFactory, setSessionManagerFactory } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
@@ -36,6 +37,7 @@ import { resetChatsStoreForTests } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { setTrashImplementationForTests } from "../trash";
 import { resetChatIdCache } from "../workspaces";
+import { workspaceFor } from "./accessGate";
 import { createServer, type RunningServer } from "./server";
 import { CLOSE_OPCODE, rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
@@ -308,6 +310,24 @@ describe("filtered catalogs and pushes", () => {
 			}
 		});
 	}
+
+	test("a chat guest sees a workspace's settled questions only for chats it reads", () => {
+		const question = { runId: null, interactionId: "ask" };
+		const workspace: Workspace = {
+			...chatA.workspace,
+			settledQuestions: { [chatA.sessionId]: question, [chatB.sessionId]: question },
+		};
+		const reader = (id: string): Principal => ({
+			id: "olya",
+			kind: "person",
+			grants: [{ role: "viewer", on: { kind: "session", id } }],
+		});
+		expect(workspaceFor(reader(chatA.sessionId), workspace).settledQuestions).toEqual({
+			[chatA.sessionId]: question,
+		});
+		expect(workspaceFor(reader("elsewhere"), workspace)).not.toHaveProperty("settledQuestions");
+		expect(workspaceFor(LOCAL_OWNER, workspace)).toBe(workspace);
+	});
 
 	test("a chat's images are read by the session they belong to", async () => {
 		const share = guest("viewer", { kind: "session", id: chatA.sessionId });

@@ -4,6 +4,7 @@ import type {
 	MethodAccess,
 	SessionState,
 	SessionStateRecord,
+	Workspace,
 } from "@thinkrail/contracts";
 import {
 	AccessDeniedError,
@@ -141,6 +142,16 @@ export function recordFor(
 ): SessionStateRecord {
 	const state = stateFor(principal, record.state);
 	return state === record.state ? record : { ...record, state };
+}
+
+/** The workspace as the principal may see it: questions it was settled with name only chats it reads. */
+export function workspaceFor(principal: Principal | undefined, workspace: Workspace): Workspace {
+	const { settledQuestions, ...rest } = workspace;
+	if (!settledQuestions) return workspace;
+	const questions = Object.entries(settledQuestions);
+	const shown = questions.filter(([id]) => reads(principal, { kind: "session", id }));
+	if (shown.length === questions.length) return workspace;
+	return shown.length ? { ...rest, settledQuestions: Object.fromEntries(shown) } : rest;
 }
 
 /** Who sent a message or answer, for its `thinkrail-author` entry and the guest tool policy. */

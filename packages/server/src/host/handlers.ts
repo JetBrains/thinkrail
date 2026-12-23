@@ -312,7 +312,15 @@ import {
 	unsettleWorkspace,
 	workspaceDiffStats,
 } from "../workspaces";
-import { notePlacement, reads, recordFor, sees, senderOf, stateFor } from "./accessGate";
+import {
+	notePlacement,
+	reads,
+	recordFor,
+	sees,
+	senderOf,
+	stateFor,
+	workspaceFor,
+} from "./accessGate";
 import { accessWire, authorOf } from "./accessWire";
 import { ackSend } from "./ackSend";
 import { copyLocalAttachment } from "./attachments";
@@ -996,7 +1004,9 @@ const handlers: WsHandlers = {
 			await listWorkspaces(p.projectId, { includeDiffStats: p.includeDiffStats ?? true })
 		)
 			.filter((workspace) => sees(ctx.principal, { kind: "workspace", id: workspace.id }))
-			.map((workspace) => ({ ...workspace, ...provisionInitialTerminal(workspace) }));
+			.map((workspace) =>
+				workspaceFor(ctx.principal, { ...workspace, ...provisionInitialTerminal(workspace) }),
+			);
 		void scheduleLifecyclePass(p.projectId).catch(() =>
 			log.warn(`settled lifecycle pass failed for project ${p.projectId}`),
 		);

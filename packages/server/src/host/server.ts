@@ -258,6 +258,7 @@ import {
 	refusedRoute,
 	resourceLocator,
 	sees,
+	workspaceFor,
 } from "./accessGate";
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import {
@@ -1434,14 +1435,24 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				: event.kind === "updated"
 					? WS_CHANNELS.workspaceUpdated
 					: WS_CHANNELS.workspaceRemoved;
-		const data =
-			event.kind === "removed" ? { projectId: event.projectId, id: event.id } : event.workspace;
-		publishScoped(
+		if (event.kind === "removed") {
+			publishScoped(
+				channel,
+				{ projectId: event.projectId, id: event.id },
+				{ projectId: event.projectId, catalog: true },
+			);
+			return;
+		}
+		const { workspace } = event;
+		const full = JSON.stringify({ channel, data: workspace });
+		fanOut(
 			channel,
-			data,
-			event.kind === "removed"
-				? { projectId: event.projectId, catalog: true }
-				: { workspaceId: event.workspace.id, projectId: event.workspace.projectId, catalog: true },
+			admitsScope({ workspaceId: workspace.id, projectId: workspace.projectId, catalog: true }),
+			(socket) => {
+				const shown = workspaceFor(socket.data.principal, workspace);
+				const frame = shown === workspace ? full : JSON.stringify({ channel, data: shown });
+				pushTo(channel, frame)(socket);
+			},
 		);
 	};
 	setWorkspacePublisher(publishWorkspaceEvent);

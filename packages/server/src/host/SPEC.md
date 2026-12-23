@@ -368,6 +368,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   who may not answer it `needsInput: null` and `awaitingOther: true` instead (`stateFor`; the record is
   serialized at most twice per publish). `admin` is host admin — the guest tool approval goes to owner
   clients only — and `execute` reaches the chat at execute (MCP confirmations).
+- **Settled questions name only readable chats.** `workspace.list` and the workspace pushes drop a
+  `settledQuestions` entry whose chat the principal does not read (`workspaceFor`).
 - **Senders.** `session.prompt` / `steer` / `followUp`, `respondToTool` / `answerQuestion` and an
   `extUiReply` hand the agent a `SessionSender` (`senderOf`): the author (`authorOf`: the person, the
   device and its name; none for an owner-token holder before the host has an owner person) and `guest`,
