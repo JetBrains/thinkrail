@@ -764,7 +764,8 @@ release. Downloading and installation each require an explicit user action; clos
 normally installs nothing. Same-version and downgrade manifests are ineligible.
 
 Production checks are enabled only in packaged supported stable/canary applications whose stamped release
-metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority; development
+metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority, and its address
+belongs to a domain we control ([[module-ci-release]] § Desktop updater qualification); development
 and standard artifact-test seams expose no updater. Installations stay on their packaged channel, while the UI
 calls Electrobun's canary channel **nightly**. Release qualification belongs to [[module-ci-release]].
 
