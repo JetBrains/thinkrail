@@ -174,6 +174,11 @@ harness-installed React DevTools hook (`e2e/perf`, see [[module-browser-e2e]]). 
 build flag in product code and give area totals only; the hook sees every component with zero source
 change. `dist/` therefore has no profiler timers (`actualStartTime` is absent from `dist/assets`).
 
+**`build:unbundled` is the app without its built-in extensions**, for tests only: `vite build --mode
+unbundled` (`unbundledExtensions.ts`) empties `extensions/bundled.ts` and drops their `@source` line, into
+`dist-unbundled/`. It exists because emptying a registry at runtime still ships their code and classes,
+which hid a layout broken in every installed copy (`e2e:unbundled`, [[module-browser-e2e]]).
+
 ### Dependency graph
 
 - `navigation` → `store`, `transport`, `contracts` (type-only); neither dependency imports it, and `main.tsx` initializes the integration; `shell`'s deep-link opener calls its `supersedePendingRoute`

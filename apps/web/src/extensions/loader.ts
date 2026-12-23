@@ -13,6 +13,7 @@ import { nullProto } from "../lib";
 import { clientErrorReport, getTransport, reportClientError } from "../transport";
 import { supportsShellContributions } from "./compatibility";
 import { isComponentType, shellContributions } from "./contributions";
+import { adoptHostUtilities, dropHostUtilities } from "./hostUtilities";
 
 export interface InstalledWebExtension {
 	api?: string | undefined;
@@ -51,11 +52,25 @@ function linkStylesheet(url: string): Stylesheet {
 	link.href = url;
 	link.dataset.thinkrailExtension = url;
 	const ready = new Promise<void>((resolve, reject) => {
-		link.onload = () => resolve();
+		link.onload = () => {
+			try {
+				// Removed before it loaded: nothing to place, and its rules must not come back.
+				if (link.isConnected) adoptHostUtilities(link);
+				resolve();
+			} catch (error) {
+				reject(error);
+			}
+		};
 		link.onerror = () => reject(new Error("extension stylesheet failed to load"));
 	});
 	document.head.append(link);
-	return { ready, remove: () => link.remove() };
+	return {
+		ready,
+		remove() {
+			link.remove();
+			dropHostUtilities(link);
+		},
+	};
 }
 
 export const browserLoaderEnvironment: LoaderEnvironment = {

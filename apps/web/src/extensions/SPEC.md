@@ -14,7 +14,8 @@ tags: [public-surface-checked]
 The one place web extensions reach the chat tool registry — built-in ones composed statically, installed
 ones loaded at runtime ([[module-thinkrail-extensions]] § Installed extensions).
 
-- **Built-in:** `registry.ts` owns their ordered list; `registerWebExtensions()` feeds each descriptor's
+- **Built-in:** `bundled.ts` is their ordered list, alone in its module so a build can leave them out
+  (§ [[module-web]] `build:unbundled`), and `registry.ts` composes it; `registerWebExtensions()` feeds each descriptor's
   tool entries into chat's registry in order, preserving its last-registration-wins behavior and fallback
   renderer. Re-registering the same list replaces entries rather than accumulating them. The app-local
   registrations (`chat/tools/register`) arrive later with `ChatView`'s lazy chunk and name other tools.
@@ -107,6 +108,15 @@ such command is the extension's own and unscoped.
   and yields `{ status: "failed", reason, message }` with `reason` one of `import` (network, syntax or a
   throwing top level — the browser does not tell them apart), `export` or `styles`. One extension's
   failure never touches another's or the app.
+- **Native utilities join the app's cascade** (`hostUtilities.ts`). A sheet built with
+  `--host-utilities` carries unprefixed classes in the layer `utilities.extensions`. Tailwind's result
+  depends on one global order of rules, which no arrangement of whole sheets reproduces: below the app's
+  rules every variant of a shared class loses, above them the app's own variants do. So when such a sheet
+  loads, the classes the app's `utilities` layer lacks are inserted into it, each after everything that
+  precedes it in any sheet; app rules never move and a class the app has is never repeated. The set is
+  recomputed when a sheet comes or goes, so extensions may share a class. Prefixed sheets are left alone.
+  A dev hot update of the app's CSS drops the inserted rules until reload. `e2e/unbundled` holds the
+  outcome to the ordinary app's computed styles.
 - **Accepted window for a contested name.** Precedence among installed extensions is by host-list order
   among the renderers currently registered. While the first-listed bundle is still loading, or after it
   failed, a later extension's card is drawn for a tool name both declare — over a result the server

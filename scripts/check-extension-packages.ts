@@ -9,7 +9,6 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -313,9 +312,8 @@ function assertLoads(fixture: string, bundle: string, manifest: string, name: st
 // Compose distribution metadata only: no source rewrites, path aliases or workspace links.
 // Each package installs its own production dependencies; the build parent supplies the packed
 // SDK, compilers and host peers, and is removed from the resolution chain before either loader runs.
-function checkStandaloneParity(fixture: string, scratch: string) {
-	const runtime = join(scratch, "standalone");
-	mkdirSync(runtime);
+function buildStandaloneExtensions(fixture: string, scratch: string, runtime: string): void {
+	mkdirSync(runtime, { recursive: true });
 	const sourceRoot = join(repoRoot, "thinkrail-extensions");
 	const pi = new Map(publishablePiPackages().map((pkg) => [pkg.name, pkg]));
 	const names = readdirSync(sourceRoot).filter((name) =>
@@ -407,7 +405,8 @@ function checkStandaloneParity(fixture: string, scratch: string) {
 			build,
 		);
 		const folder = join(runtime, name);
-		renameSync(build, folder);
+		cpSync(build, folder, { recursive: true, verbatimSymlinks: true });
+		rmSync(build, { recursive: true });
 		for (const dep of [
 			"@thinkrail/extension-sdk",
 			"@earendil-works",
@@ -419,10 +418,13 @@ function checkStandaloneParity(fixture: string, scratch: string) {
 				fail(`${name} installs a runtime copy of ${dep}`);
 		}
 	}
+}
+
+function checkStandaloneParity(runtime: string): void {
 	for (const mode of ["bundled", "installed"]) {
 		const log = run(
 			"bun",
-			[join(repoRoot, "scripts/check-next-steps-parity.mjs"), runtime, mode],
+			[join(repoRoot, "scripts/check-extension-parity.mjs"), runtime, mode],
 			repoRoot,
 			{
 				...process.env,
@@ -506,7 +508,15 @@ try {
 		["install", "--no-audit", "--no-fund", "--loglevel=error", "--legacy-peer-deps"],
 		fixture,
 	);
-	checkStandaloneParity(fixture, scratch);
+	const stage = process.argv.includes("--stage") ? process.argv.at(-1) : undefined;
+	const standalone = stage ?? join(scratch, "standalone");
+	buildStandaloneExtensions(fixture, scratch, standalone);
+	if (stage) {
+		console.log(`check-extension-packages: staged the built-in extensions as packages in ${stage}`);
+		rmSync(scratch, { recursive: true, force: true });
+		process.exit(0);
+	}
+	checkStandaloneParity(standalone);
 	const sdkDir = join(fixture, "node_modules/@thinkrail/extension-sdk");
 	if (!existsSync(join(sdkDir, "dist/cli.js"))) fail("the SDK did not install into the fixture");
 

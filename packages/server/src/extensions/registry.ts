@@ -22,7 +22,7 @@ export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
 	{ specifier: "@thinkrail/ext-session-insights/server", extension: sessionInsights },
 ];
 
-const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];
+export const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];
 
 export function builtinExtensionNames(): string[] {
 	return [

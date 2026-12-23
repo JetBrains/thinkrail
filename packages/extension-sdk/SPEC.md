@@ -164,9 +164,12 @@ extension that value-imports it must still provide the SDK at runtime.
   `@tailwindcss/node` + `@tailwindcss/oxide` compile and lightningcss minifies. The output holds only the
   prefixed utilities, pointing at the app's runtime variables. The app's `tr-*` typography classes are
   used unprefixed and come from the app's sheet.
-  Alternatively `--host-utilities` emits unprefixed native fallback utilities in `utilities.extensions`,
-  below the host's direct rules in `utilities`. This allows the same source to run without the app's
-  source scan. No `--css` or `--prefix` with this mode; the rules are global, not scoped to a panel.
+  Alternatively `--host-utilities` emits unprefixed native utilities in the layer `utilities.extensions`.
+  The layer is the marker by which the app gives the classes it lacks their place in its own cascade
+  ([[submodule-web-extensions]]); left where it is, the layer would lose to every app utility, and any
+  variant (`first:`, `@3xl:`) of a class the app has would stop working. So the same source looks the same
+  without the app's source scan. No `--css` or `--prefix` with this mode; the rules are global, not scoped
+  to a panel.
 
 Every path the build reports (`files[].path`, the CLI summary and build-error messages) is relative to the extension folder and uses `/` on every platform, matching the manifest.
 
