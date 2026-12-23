@@ -169,7 +169,19 @@ describe("web extension loader", () => {
 		expect(getToolRenderer("junk_tool")).toBe(DefaultToolRenderer);
 	});
 
+	test("rejects a renderer array instead of registering its indices as tool names", async () => {
+		fakeEnvironment({
+			importModule: async () => ({
+				default: { name: "junk", toolRenderers: [{ renderer: () => null }] },
+			}),
+		});
+		const [result] = await loadWebExtensions([{ name: "junk", url: "junk.js" }]);
+		expect(result).toMatchObject({ status: "failed", reason: "export" });
+		expect(getToolRenderer("0")).toBe(DefaultToolRenderer);
+	});
+
 	test.each([
+		["array options", []],
 		["an unknown chrome", { chrome: "floating" }],
 		["a non-boolean dock", { dock: "yes" }],
 		["a summary that is not a function", { summary: "text" }],
