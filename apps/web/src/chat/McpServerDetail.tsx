@@ -243,26 +243,40 @@ export function McpServerDetail({
 	servers: readonly string[];
 	toolCount: number | undefined;
 }) {
-	const { turns, toolResults, syncedConnectionGeneration, eventRevision, isStreaming, installed } =
-		useAppStore(
-			useShallow((s) => {
-				const runtime = s.sessions[sessionId] ?? EMPTY_RUNTIME;
-				return {
-					turns: runtime.turns,
-					toolResults: runtime.toolResults,
-					syncedConnectionGeneration: runtime.syncedConnectionGeneration,
-					eventRevision: runtime.eventRevision,
-					isStreaming: runtime.isStreaming,
-					installed: s.sessions[sessionId] !== undefined,
-				};
-			}),
-		);
+	const {
+		turns,
+		toolResults,
+		syncedConnectionGeneration,
+		runningSnapshotGeneration,
+		eventRevision,
+		isStreaming,
+		installed,
+	} = useAppStore(
+		useShallow((s) => {
+			const runtime = s.sessions[sessionId] ?? EMPTY_RUNTIME;
+			return {
+				turns: runtime.turns,
+				toolResults: runtime.toolResults,
+				syncedConnectionGeneration: runtime.syncedConnectionGeneration,
+				runningSnapshotGeneration: runtime.runningSnapshotGeneration,
+				eventRevision: runtime.eventRevision,
+				isStreaming: runtime.isStreaming,
+				installed: s.sessions[sessionId] !== undefined,
+			};
+		}),
+	);
 	const connection = useAppStore((s) => s.status);
 	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
 	useTranscriptSync({
 		workspaceId,
 		sessionId,
-		runtime: { turns, syncedConnectionGeneration, eventRevision, isStreaming },
+		runtime: {
+			turns,
+			syncedConnectionGeneration,
+			runningSnapshotGeneration,
+			eventRevision,
+			isStreaming,
+		},
 		status: connection,
 		connectionGeneration,
 		enabled: installed,

@@ -88,9 +88,10 @@ test("synchronizeTranscript compare-and-installs one canonical snapshot", async 
 	expect(installed).toEqual([[hostSummary, hydrated, 9, 6]]);
 });
 
-test("synchronizeTranscript defers a reconnect-only streaming snapshot without hydrating it", async () => {
-	let hydrated = false;
-	let reconciled = false;
+test("synchronizeTranscript installs a running chat's snapshot after a reconnect", async () => {
+	const running = summary({ isStreaming: true });
+	const hydrated = { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
+	const installed: unknown[][] = [];
 	const outcome = await synchronizeTranscript(
 		{
 			workspaceId: "workspace-1",
@@ -100,28 +101,28 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 			reason: "reconnect",
 		},
 		{
-			read: async () => ({
-				result: { summary: summary({ isStreaming: true }), messages: [] },
-				syncedTick: 0,
-			}),
-			hydrate: () => {
-				hydrated = true;
-				return { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
-			},
+			read: async () => ({ result: { summary: running, messages: [] }, syncedTick: 0 }),
+			hydrate: () => hydrated,
 			state: () => ({
 				status: "connected",
 				connectionGeneration: 6,
-				reconcileSession: () => {
-					reconciled = true;
+				reconcileSession: (...args: unknown[]) => {
+					installed.push(args);
 					return true;
 				},
 			}),
 		},
 	);
 
-	expect(outcome).toBe("deferred-streaming");
-	expect(hydrated).toBe(false);
-	expect(reconciled).toBe(false);
+	expect(outcome).toBe("applied");
+	expect(installed).toEqual([[running, hydrated, 9, 6]]);
+});
+
+test("a running chat's snapshot satisfies the read until the run settles", () => {
+	const read = { syncedConnectionGeneration: 0, runningSnapshotGeneration: 5 };
+	expect(transcriptSyncNeed(runtime({ ...read, isStreaming: true }), 5)).toBeNull();
+	expect(transcriptSyncNeed(runtime({ ...read, isStreaming: true }), 6)?.reason).toBe("reconnect");
+	expect(transcriptSyncNeed(runtime({ ...read, isStreaming: false }), 5)?.reason).toBe("reconnect");
 });
 
 test("synchronizeTranscript defers a streaming compaction snapshot without hydrating it", async () => {

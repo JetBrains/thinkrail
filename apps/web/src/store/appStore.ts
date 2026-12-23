@@ -670,6 +670,7 @@ export interface SessionRuntime {
 	thinkingLevel: ThinkingLevel;
 	eventRevision: number;
 	syncedConnectionGeneration: number;
+	runningSnapshotGeneration: number;
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
@@ -708,6 +709,7 @@ function newRuntime(
 		thinkingLevel,
 		eventRevision: 0,
 		syncedConnectionGeneration,
+		runningSnapshotGeneration: 0,
 		stats: null,
 		commands: [],
 		draft: "",
@@ -725,6 +727,12 @@ function newRuntime(
 }
 
 export const EMPTY_RUNTIME: SessionRuntime = newRuntime(null, "medium");
+
+type AssistantTurn = Extract<ChatTurn, { kind: "assistant" }>;
+
+function isAssistantTurn(turn: ChatTurn): turn is AssistantTurn {
+	return turn.kind === "assistant";
+}
 
 function clearTurnStreaming(turns: ChatTurn[]): ChatTurn[] {
 	if (!turns.some((t) => t.kind === "assistant" && t.streaming)) return turns;
@@ -812,6 +820,13 @@ function reconcileCompactionTurns(
 				}
 			: turn,
 	);
+}
+
+function repliesNewerThan(hydrated: ChatTurn[], current: ChatTurn[]): AssistantTurn[] {
+	const newest = hydrated
+		.filter(isAssistantTurn)
+		.reduce((latest, turn) => Math.max(latest, turn.message.timestamp), 0);
+	return current.filter(isAssistantTurn).filter((turn) => turn.message.timestamp > newest);
 }
 
 type RetrySource = Extract<ChatTurn, { kind: "retry" }>["source"];
@@ -1022,8 +1037,13 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					],
 				};
 			}
-			if (event.message.role !== "assistant" || !rt.currentAssistantId) return rt;
-			const id = rt.currentAssistantId;
+			if (event.message.role !== "assistant") return rt;
+			const { timestamp } = event.message;
+			const missedStart =
+				rt.isStreaming &&
+				!rt.turns.some((turn) => isAssistantTurn(turn) && turn.message.timestamp === timestamp);
+			if (!rt.currentAssistantId && !missedStart) return rt;
+			const id = rt.currentAssistantId ?? randomUuid();
 			const turn: ChatTurn = { kind: "assistant", id, message: event.message, streaming: false };
 			return {
 				...rt,
@@ -5067,7 +5087,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 			const sessions = { ...s.sessions };
 			for (const sessionId of stale) {
 				const runtime = sessions[sessionId];
-				if (runtime) sessions[sessionId] = { ...runtime, syncedConnectionGeneration: 0 };
+				if (runtime) {
+					sessions[sessionId] = {
+						...runtime,
+						syncedConnectionGeneration: 0,
+						runningSnapshotGeneration: 0,
+					};
+				}
 			}
 			return { sessions };
 		}),
@@ -5077,7 +5103,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 			const current = s.sessions[summary.sessionId];
 			if (
 				!current ||
-				current.eventRevision !== expectedEventRevision ||
+				(current.eventRevision !== expectedEventRevision &&
+					!(summary.isStreaming && current.isStreaming)) ||
 				s.removedWorkspaceIds[summary.workspaceId] ||
 				isSessionDeleted(s, summary.workspaceId, summary.sessionId) ||
 				!selectWorkspaceSessionIds(s, summary.workspaceId).includes(summary.sessionId)
@@ -5086,17 +5113,27 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
-			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
+			const running = summary.isStreaming;
+			const kept = running ? repliesNewerThan(hydrated.turns, current.turns) : [];
+			const turns = [...reconcileCompactionTurns(current.turns, hydrated.turns, running), ...kept];
+			const keepsCurrent = kept.some((turn) => turn.id === current.currentAssistantId);
 			const runtime: SessionRuntime = {
 				...preserved,
 				turns,
-				toolResults: hydrated.toolResults,
-				toolResponses: hydrated.toolResponses,
-				currentAssistantId: null,
-				attemptAssistantId: null,
-				isStreaming: summary.isStreaming,
-				runStartedAt: summary.isStreaming ? current.runStartedAt : null,
-				idleTurnCount: summary.isStreaming ? null : turns.length,
+				toolResults: running
+					? { ...current.toolResults, ...hydrated.toolResults }
+					: hydrated.toolResults,
+				toolResponses: running
+					? { ...current.toolResponses, ...hydrated.toolResponses }
+					: hydrated.toolResponses,
+				currentAssistantId: keepsCurrent ? current.currentAssistantId : null,
+				attemptAssistantId:
+					running && current.attemptAssistantId
+						? (turns.findLast(isAssistantTurn)?.id ?? null)
+						: null,
+				isStreaming: running,
+				runStartedAt: running ? current.runStartedAt : null,
+				idleTurnCount: running ? null : turns.length,
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,
@@ -5105,10 +5142,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
 					current.hostState,
 				eventRevision: current.eventRevision + 1,
-				syncedConnectionGeneration: Math.max(
-					current.syncedConnectionGeneration,
-					connectionGeneration,
-				),
+				...(running
+					? { runningSnapshotGeneration: connectionGeneration }
+					: {
+							syncedConnectionGeneration: Math.max(
+								current.syncedConnectionGeneration,
+								connectionGeneration,
+							),
+						}),
 				...(hydrated.turnIdByMessageIndex
 					? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
 					: {}),

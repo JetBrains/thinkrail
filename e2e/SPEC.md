@@ -1025,6 +1025,9 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   chat in the Inbox with its badge; another opens the Resources screen from the chat's `⋯` menu and from the
   Resources card's Open all, over a faked running command; the last pins that the host serves the manifest (its icons as PNG),
   `/sw.js`, and that the worker registers and activates.
+  `e2e/mobile-chat-return.spec.ts` leaves a running phone chat for Files and comes back in mid-run, against a
+  local model server whose replies the test holds: a question asked meanwhile is on screen, and work
+  finished meanwhile shows once while the live reply streams on.
   `e2e/share.spec.ts` is the shared-chat gate (§ Share).
   `e2e/remote-control.spec.ts` is the phone's Web Push and Remote control gate (§ Phone: Web Push and
   Remote control).

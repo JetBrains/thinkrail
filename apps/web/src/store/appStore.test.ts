@@ -2556,9 +2556,108 @@ test("reconcileSession replaces stale host state while preserving browser-local 
 	expect(after.readingAnchor).toEqual({ rowId: "row-1", offset: -24 });
 	expect(after.queue).toEqual({ steering: [], followUp: ["continue afterward"] });
 	expect(after.thinkingLevel).toBe("high");
-	expect(after.syncedConnectionGeneration).toBe(7);
+	expect(after.runningSnapshotGeneration).toBe(7);
+	expect(after.syncedConnectionGeneration).toBe(before.syncedConnectionGeneration);
 	expect(after.eventRevision).toBe(before.eventRevision + 1);
 	expect(after.statsRefreshTick).toBe(before.statsRefreshTick);
+});
+
+const runningSummary: SessionSummary = {
+	sessionId: "away",
+	workspaceId: "ws1",
+	title: "Chat",
+	model: null,
+	thinkingLevel: "medium",
+	isStreaming: true,
+	messageCount: 1,
+	updatedAt: 2,
+	live: true,
+};
+const replyAt = (timestamp: number, text: string) =>
+	({ role: "assistant", content: [{ type: "text", text }], timestamp }) as unknown as Extract<
+		ChatTurn,
+		{ kind: "assistant" }
+	>["message"];
+const replyStart = (timestamp: number) =>
+	({ type: "message_start", message: replyAt(timestamp, "") }) as unknown as PiEvent;
+const replyUpdate = (timestamp: number, text: string) =>
+	({
+		type: "message_update",
+		assistantMessageEvent: { type: "text_delta", partial: replyAt(timestamp, text) },
+	}) as unknown as PiEvent;
+const replyEnd = (timestamp: number, text: string) =>
+	({ type: "message_end", message: replyAt(timestamp, text) }) as unknown as PiEvent;
+const snapshotOf = (...replies: [number, string][]): HydratedRuntime => ({
+	...emptyHydration(),
+	turns: replies.map(([timestamp, text]) => ({
+		kind: "assistant",
+		id: `snapshot-${timestamp}`,
+		message: replyAt(timestamp, text),
+		streaming: false,
+	})),
+});
+const replyTexts = (sessionId: string) =>
+	rt(sessionId).turns.flatMap((turn) =>
+		turn.kind === "assistant"
+			? turn.message.content.flatMap((block) => (block.type === "text" ? [block.text] : []))
+			: [],
+	);
+
+test("a running snapshot keeps the reply still streaming, which its later deltas continue", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	store.handlePiEvents(
+		[agentStart, replyStart(20), replyUpdate(20, "second ha"), toolUpdate("t1", "half")].map(
+			(event) => ({ sessionId: "away", event }),
+		),
+	);
+	const streamingId = rt("away").currentAssistantId;
+
+	expect(store.reconcileSession(runningSummary, snapshotOf([10, "first"]), 0, 3)).toBe(true);
+	expect(replyTexts("away")).toEqual(["first", "second ha"]);
+	expect(rt("away").currentAssistantId).toBe(streamingId);
+	expect(rt("away").toolResults.t1).toEqual({ status: "running", raw: "half" });
+
+	store.handlePiEvent(replyUpdate(20, "second half"), "away");
+	store.handlePiEvent(replyEnd(20, "second half"), "away");
+	expect(replyTexts("away")).toEqual(["first", "second half"]);
+});
+
+test("a running snapshot replaces a partial reply that finished while its events were not heard", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	store.handlePiEvent(agentStart, "away");
+	store.handlePiEvent(replyStart(10), "away");
+	store.handlePiEvent(replyUpdate(10, "fir"), "away");
+
+	store.reconcileSession(runningSummary, snapshotOf([10, "first"]), rt("away").eventRevision, 3);
+	expect(replyTexts("away")).toEqual(["first"]);
+
+	store.handlePiEvent(replyEnd(10, "first"), "away");
+	store.handlePiEvent(replyEnd(20, "started while away"), "away");
+	expect(replyTexts("away")).toEqual(["first", "started while away"]);
+});
+
+test("a running snapshot never revives a run that settled before it arrived", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	store.handlePiEvent(agentStart, "away");
+	const expectedRevision = rt("away").eventRevision;
+	store.handlePiEvent(agentSettled(), "away");
+
+	expect(store.reconcileSession(runningSummary, snapshotOf(), expectedRevision, 3)).toBe(false);
+	expect(rt("away").isStreaming).toBe(false);
+});
+
+test("markTranscriptsStale asks again for a chat read while it ran", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "away", null, "medium");
+	store.reconcileSession(runningSummary, snapshotOf(), rt("away").eventRevision, 3);
+	expect(rt("away").runningSnapshotGeneration).toBe(3);
+
+	store.markTranscriptsStale(["away"]);
+	expect(rt("away").runningSnapshotGeneration).toBe(0);
+	expect(rt("away").syncedConnectionGeneration).toBe(0);
 });
 
 test("setChatReadingAnchor stores a detached reading position and skips an identical write", () => {

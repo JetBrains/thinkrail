@@ -269,6 +269,7 @@ const ChatTranscript = forwardRef<
 				hostState: rt.hostState,
 				turnIdByMessageIndex: rt.turnIdByMessageIndex,
 				syncedConnectionGeneration: rt.syncedConnectionGeneration,
+				runningSnapshotGeneration: rt.runningSnapshotGeneration,
 				eventRevision: rt.eventRevision,
 			};
 		}),

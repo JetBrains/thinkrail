@@ -1,5 +1,5 @@
 import { SHARE_PROTOCOL_VERSION } from "@thinkrail/contracts";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { selectSelfPersonId, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
@@ -103,7 +103,7 @@ export function useChatInterest(): void {
 
 /** Names a chat this client shows, for `useChatInterest`; one it stops showing re-reads its transcript later. */
 export function useShownChat(sessionId: string | null): void {
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (sessionId === null) return;
 		interest.set(sessionId, (interest.get(sessionId) ?? 0) + 1);
 		syncInterest();

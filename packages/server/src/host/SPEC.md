@@ -1718,7 +1718,8 @@ enabled/confirmed choice before entering analytics attribution.
     a quarantined socket takes no new snapshot, and the reconciler clears what it held. They never
     carry over to a reconnect.
   - **Rejected.** Assistant `message_end` does not discard a held partial. A mid-stream client that
-    missed `message_start` needs that partial to create the turn; `message_end` alone renders nothing.
+    missed `message_start` needs that partial to show the reply while it streams; `message_end` alone
+    creates the turn only in a chat the client knows is running.
     Stateless skipping was rejected too, because a tool that goes quiet would show stale output until
     it ends. Dropping held frames at the next session boundary was rejected for the same reason.
   - **Bound.** One frame per pending stream key; there is no byte budget. Quarantine stays the safety

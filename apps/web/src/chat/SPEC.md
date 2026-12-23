@@ -112,10 +112,12 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   muted notice. These states are assertable via `data-testid="compaction-notice"` +
   `data-status="running|done|failed|cancelled"`. A successful live end asks the app-integration transcript
   synchronizer to read Pi's canonical summary-plus-tail; reconnect does the same for a runtime from an older
-  connection generation. **No snapshot is installed while its host summary is streaming**, whether the need
-  came from reconnect or compaction: Pi's persisted `session.messages` omits the in-flight assistant partial,
-  and a revision fence cannot protect an update already folded before the read began. The synchronizer waits
-  for settlement and re-reads rather than deleting that partial and clearing its correlation id. A pending
+  connection generation, and for a chat the phone stopped hearing (§ Shared chats). **A read that finds the
+  run still going is installed at once** as a running snapshot, and read again at settlement: a run waiting on
+  the user's answer never settles by itself, so waiting would hide the very question it waits on. Pi's
+  `session.messages` omits the in-flight assistant partial, so `reconcileSession` merges rather than replaces
+  (the store SPEC). A compaction-only need still waits for settlement: that chat heard every event and only
+  its marker row changes. A pending
   connection-generation sync dominates even when the same read also satisfies an unresolved compaction need.
   Transient transcript-read failures retry with a bounded backoff; only exhaustion
   raises the refresh error, and a new generation/compaction key gets a fresh budget. Store reconciliation
@@ -793,7 +795,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   chat shows `AwaitingOtherLine` while `hostState.awaitingOther` holds.
 - **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat screen it shows
   (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
-  stale (`markTranscriptsStale`) and re-reads its transcript when shown again.
+  stale (`markTranscriptsStale`) and re-reads its transcript when shown again, also in mid-run. `useShownChat`
+  is a layout effect so the subscribe leaves before the chat's own read: no event falls between the two.
 
 ## Interaction seams
 
