@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { HOST_OBJECT, SHARED_SPECIFIERS, type SharedModulesManifest } from "../shared";
@@ -148,6 +148,28 @@ describe("thinkrail-extension build", () => {
 		await expect(buildExtension({ ...options, css: "web/vendor.css" })).rejects.toThrow(
 			"--host-utilities",
 		);
+	});
+
+	it("keeps the app's class a new variant must follow, and no other", async () => {
+		const { root } = setup({
+			"web/index.tsx": 'export const card = <div className="md:px-24 hover:flex" />;',
+		});
+		const hostClasses = join(root, "host-classes.json");
+		writeFileSync(
+			hostClasses,
+			JSON.stringify(["flex", "px-8", "text-left", "lg:px-12", "nonsense"]),
+		);
+		await buildExtension({
+			root,
+			hostUtilities: true,
+			assetsDir: ASSETS,
+			hostClasses: pathToFileURL(hostClasses),
+		});
+		const css = readFileSync(join(root, "dist/web.css"), "utf8");
+		const last = css.indexOf(".text-left");
+		expect(last).toBeGreaterThan(-1);
+		expect(css.indexOf(".md\\:px-24")).toBeGreaterThan(last);
+		for (const other of [".flex{", ".px-8{", ".lg\\:px-12"]) expect(css).not.toContain(other);
 	});
 
 	it("loads inside a host of the same API major and refuses any other", async () => {

@@ -26,6 +26,8 @@ export interface BuildOptions {
 	css?: string | undefined;
 	minify?: boolean | undefined;
 	assetsDir: URL;
+	/** The list `tools/build.ts` writes beside the CLI; read for `hostUtilities` only. */
+	hostClasses?: URL | undefined;
 }
 
 export interface BuildOutput {
@@ -139,6 +141,10 @@ export async function buildExtension(options: BuildOptions): Promise<BuildOutput
 				outFile: styles.temp,
 				minify,
 				assetsDir: options.assetsDir,
+				hostClasses:
+					options.hostUtilities && options.hostClasses
+						? (JSON.parse(readFileSync(options.hostClasses, "utf8")) as string[])
+						: undefined,
 			});
 			for (const path of stylesheet.dependencies)
 				read.push({ label: "a stylesheet the build reads", path });

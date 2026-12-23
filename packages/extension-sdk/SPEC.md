@@ -168,7 +168,9 @@ extension that value-imports it must still provide the SDK at runtime.
   The layer is the marker by which the app gives the classes it lacks their place in its own cascade
   ([[submodule-web-extensions]]); left where it is, the layer would lose to every app utility, and any
   variant (`first:`, `@3xl:`) of a class the app has would stop working. So the same source looks the same
-  without the app's source scan. No `--css` or `--prefix` with this mode; the rules are global, not scoped
+  without the app's source scan. The sheet also keeps, for each of its classes, the last class of the app's
+  shared components before it in Tailwind's order (`dist/host-classes.json`, written per SDK build), so a
+  variant passed to a shared button lands after the button's own class. No `--css` or `--prefix` with this mode; the rules are global, not scoped
   to a panel.
 
 Every path the build reports (`files[].path`, the CLI summary and build-error messages) is relative to the extension folder and uses `/` on every platform, matching the manifest.

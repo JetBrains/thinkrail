@@ -17,8 +17,8 @@ stylesheet to "styles". Extension API ${EXTENSION_API_VERSION}.
 Options:
   --prefix <letters>  Tailwind prefix for the extension's utilities (a–z only).
                       Write classes as <prefix>:p-8.
-  --host-utilities    Instead of --prefix, emit native utility fallbacks below
-                      the host utilities. Cannot be combined with --css.
+  --host-utilities    Instead of --prefix, emit native utilities, which the
+                      app orders among its own. Cannot be combined with --css.
   --entry <file>      Web entry (default: ${DEFAULT_ENTRIES.join(" or ")}).
   --css <file>        Extra stylesheet appended to the generated one.
   --cwd <dir>         Extension folder (default: the current folder).
@@ -72,6 +72,7 @@ async function main(argv: string[]): Promise<number> {
 		css: values.css,
 		minify: values.minify,
 		assetsDir: new URL("../assets/", import.meta.url),
+		hostClasses: new URL("./host-classes.json", import.meta.url),
 	});
 	for (const warning of result.warnings) console.warn(`warning: ${warning}`);
 	if (result.files.length === 0) {
