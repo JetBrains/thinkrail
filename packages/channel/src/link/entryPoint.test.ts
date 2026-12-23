@@ -99,6 +99,7 @@ describe("a credentialed request the entry point serves", () => {
 	const served: [string, () => Record<string, string>][] = [
 		["its own page's", () => ({ Origin: entry.origin, "Sec-Fetch-Site": "same-origin" })],
 		["one without an Origin", () => ({})],
+		["a top-level page load", () => ({ "Sec-Fetch-Site": "none", "Sec-Fetch-Dest": "document" })],
 	];
 	for (const [name, headers] of served) {
 		test(name, async () => {
@@ -125,6 +126,14 @@ describe("a credentialed request that never reaches the host", () => {
 		["to a rebound name without an Origin", () => ({ Host: `evil.example:${entry.port}` })],
 		["to another port's Host", () => ({ Host: new URL(otherPort).host })],
 		["embedded by another loopback port", () => ({ "Sec-Fetch-Site": "same-site" })],
+		[
+			"framed through another site's redirect",
+			() => ({ "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "iframe" }),
+		],
+		[
+			"loaded as a script through another site's redirect",
+			() => ({ "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Dest": "script" }),
+		],
 	];
 	for (const [name, headers] of refused) {
 		test(name, async () => {

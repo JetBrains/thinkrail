@@ -85,13 +85,21 @@ function cookieValue(headers: Headers, name: string): string | null {
 	return null;
 }
 
+/** Whether a page of another origin embeds this: another loopback port, directly or through a redirect elsewhere. */
+function foreignEmbed(headers: Headers): boolean {
+	const site = headers.get("sec-fetch-site");
+	return (
+		site === "same-site" || (site === "cross-site" && headers.get("sec-fetch-dest") !== "document")
+	);
+}
+
 /** Sent to this entry point by name, and by no page of another origin (another loopback port included). */
 function fromOwnOrigin(headers: Headers, own: URL): boolean {
 	const source = headers.get("origin");
 	return (
 		headers.get("host") === own.host &&
 		(source === null || source === own.origin) &&
-		headers.get("sec-fetch-site") !== "same-site"
+		!foreignEmbed(headers)
 	);
 }
 

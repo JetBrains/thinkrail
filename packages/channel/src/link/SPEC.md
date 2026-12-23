@@ -74,10 +74,12 @@ as the stream head), so the unchanged web app runs against the remote host:
   403, whatever its credential, unless its `Host` is exactly `127.0.0.1:<port>` (DNS rebinding) and its
   `Origin`, when present, is the entry point's own; `null` is refused. An absent `Origin` passes (page
   loads, the CLI). An embed (`<script>`, `<img>`, a frame) carries none either, so
-  `Sec-Fetch-Site: same-site` (a page of another loopback port) is refused as well; other sites never get
-  the `Strict` cookie. This is the host guard's rule ([[submodule-server-host]] § Get right) with a single
-  accepted name, restated because this package cannot import the server, and applied here because the
-  host never sees a browser socket's headers. The entry point adds no CORS headers.
+  `Sec-Fetch-Site: same-site` (a page of another loopback port) is refused as well. So is `cross-site` for
+  anything but a top-level page: a loopback page's embed that a redirect on another site sends here is
+  marked so, yet Chromium still adds the `Strict` cookie, and a framed surface could be clicked through.
+  This is the host guard's rule ([[submodule-server-host]] § Get right) with a single accepted name,
+  restated because this package cannot import the server, and applied here because the host never sees a
+  browser socket's headers. The entry point adds no CORS headers.
 - **What crosses.** `Cookie`, `Authorization` and hop-by-hop headers never leave the machine (the
   browser sends this machine's cookies for `127.0.0.1`, the local host's owner cookie among them), and
   `Set-Cookie` never reaches the page; `Host` does, so a `/view` page's policy names the entry
