@@ -29,6 +29,7 @@ import {
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
+	AUTO_CYCLES_TERMINAL,
 	approveTodoReview,
 	cancelTodoReview,
 	listTodos,
@@ -40,6 +41,7 @@ import {
 } from "../todos";
 import { recordWorkspaceActivity } from "../workspaces";
 import { ackSend } from "./ackSend";
+import { redactSecrets } from "./crashLog";
 import { resolveNewChatModel } from "./newChatModel";
 import {
 	claimItemReview,
@@ -56,7 +58,14 @@ import {
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
 import { withReviewLock } from "./reviewLock";
-import { claimItemFix, itemFixFindings, itemOpenFindings, releaseItemFix } from "./todoReview";
+import { runObservation } from "./runAnalytics";
+import {
+	claimItemFix,
+	itemFixFindings,
+	itemOpenFindings,
+	releaseItemFix,
+	reviewDeliveryFailure,
+} from "./todoReview";
 
 const log = logger("review");
 
@@ -88,6 +97,10 @@ export function itemTitleOf(
 	});
 }
 
+function agentPath(path: string): string {
+	return path.replaceAll("\\", "/");
+}
+
 export function parseVerdict(
 	finalText: string | undefined,
 	itemId: string,
@@ -103,13 +116,13 @@ export function parseVerdict(
 		return null;
 	}
 	if (typeof parsed !== "object" || parsed === null) return null;
-	const candidate = { ...(parsed as object), itemId, itemTitle };
+	const candidate = { ...parsed, itemId, itemTitle };
 	if (!isPlanReviewResult(candidate)) return null;
 	const findings: ReviewFixComment[] = candidate.findings.map((f) => ({
 		id: f.id,
 		kind: f.kind ?? "inline",
 		body: f.body,
-		...(f.path ? { path: f.path } : {}),
+		...(f.path ? { path: agentPath(f.path) } : {}),
 		...(f.startLine !== undefined ? { startLine: f.startLine } : {}),
 		...(f.endLine !== undefined ? { endLine: f.endLine } : {}),
 	}));
@@ -121,7 +134,12 @@ export function parseVerdict(
 		itemTitle,
 		...(candidate.summary !== undefined ? { summary: candidate.summary } : {}),
 		...(candidate.readingOrder !== undefined
-			? { readingOrder: candidate.readingOrder.map((step) => ({ path: step.path, why: step.why })) }
+			? {
+					readingOrder: candidate.readingOrder.map((step) => ({
+						path: agentPath(step.path),
+						why: step.why,
+					})),
+				}
 			: {}),
 		findings,
 	};
@@ -160,7 +178,7 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
 		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
-		: "The automated fix cycle is spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
+		: "The automatic fix rounds are spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
 	return `${head} ${next}${rationale}${findings}`;
 }
 
@@ -244,40 +262,52 @@ async function unfileFindings(
 	for (const f of filed) await deleteComment(params.workspaceId, f.id).catch(() => {});
 }
 
-/** Own the whole button-path critical section: file the reviewer's findings, record cycle 1, select
+/** Own the whole button-path critical section: file the reviewer's findings, record the round, select
  * them, and mark them `sent` — all in ONE `withReviewLock` hold — then deliver the structured
  * `todo-review-fix` message to the worker chat. Filing and reservation share the lock so no interleaved
  * Review send can mark the just-filed drafts `sent` in a gap and leave the worker a generic request with
  * no canonical ids (which would strand a later approve). Failure semantics split on whether filing
  * completed: a *filing* failure throws (nothing recorded yet, so the caller cancels the review — and
- * `fileFindings` already compensated its partial persist); any *post-filing* failure records cycle 2 to
- * give the auto cycle back, rolls any marked findings to draft, and returns the terminal outcome. The
- * caller must not have recorded the cycle before calling this. See host/SPEC.md and planReview.SPEC.md. */
+ * `fileFindings` already compensated its partial persist); any *post-filing* failure records
+ * AUTO_CYCLES_TERMINAL to end the automatic rounds, rolls any marked findings to draft, and returns the terminal outcome.
+ * The caller must not have recorded the round before calling this. See host/SPEC.md and planReview.SPEC.md. */
 async function deliverFixToWorker(
 	params: ReviewParams,
 	note: string,
 	reviewedSha: string,
 	raw: ReviewFixComment[],
-	record: (autoCycles: number) => { item: Todo },
+	round: number,
+	record: (autoCycles: number) => ReturnType<typeof recordAgentChangesRequested>,
 	capture: AdditionalAnalyticsCapture | null,
 	recordGuide: () => Promise<void>,
 ): Promise<VerdictOutcome> {
 	let marked: string[] = [];
 	let sent: ReviewComment[] = [];
 	let filed: ReviewFixComment[] = [];
-	let recorded = false;
+	let terminateRound: (() => void) | undefined;
+	const rollback = reviewDeliveryFailure((err) => {
+		try {
+			if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
+		} finally {
+			terminateRound?.();
+		}
+		notifyExtUi(
+			params.sessionId,
+			`Fix send failed: ${err instanceof Error ? err.message : String(err)} — the findings stay in Review for you.`,
+			"error",
+		);
+	});
 	try {
 		const prepared = await withReviewLock(params.workspaceId, async () => {
 			const snapshot = await getReviewSnapshot(params.workspaceId);
 			filed = (await fileFindings(params, reviewedSha, raw, capture)).filed;
 			let item: Todo;
 			try {
-				item = record(1).item;
+				({ item, terminateRound } = record(round));
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
 			}
-			recorded = true;
 			await recordGuide();
 			const findings: ReviewComment[] = await itemFixFindings(params);
 			const sentIds = findings.map((c) => c.id);
@@ -301,18 +331,19 @@ async function deliverFixToWorker(
 				}),
 			};
 		});
-		await ackSend(sendReviewFixToSession(params.sessionId, prepared.text, prepared.details));
-		captureReviewCommentsSent(capture, sent);
+		await ackSend(
+			runObservation.send(params.sessionId, "internal", (stage) =>
+				sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
+					stage,
+					onDropped: rollback,
+					onDelivered: () => captureReviewCommentsSent(capture, sent),
+				}),
+			),
+		);
 		return { kind: "changes", canAutoFix: true, findings: filed };
 	} catch (err) {
-		if (!recorded) throw err;
-		if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
-		notifyExtUi(
-			params.sessionId,
-			`Fix send failed: ${err instanceof Error ? err.message : String(err)} — the findings stay in Review for you.`,
-			"error",
-		);
-		record(2);
+		if (!terminateRound) throw err;
+		rollback(err);
 		return { kind: "changes", canAutoFix: false, findings: filed };
 	} finally {
 		releaseItemFix(params.sessionId, params.id);
@@ -340,7 +371,7 @@ async function recordVerdict(
 				at: Date.now(),
 			});
 		} catch (error) {
-			log.warn(`review guide was not recorded for ${params.workspaceId}`, error as Error);
+			log.warn(`review guide was not recorded for ${params.workspaceId}`, error);
 		}
 	};
 	if (result.verdict === "approve") {
@@ -364,7 +395,10 @@ async function recordVerdict(
 	}
 	decided("changes_requested");
 	const spent = todoReviewAutoCycles(params) ?? 0;
-	const canAutoFix = getConfig().reviewAutoFix !== false && spent < 1;
+	const { reviewAutoFix, reviewAutoFixRounds } = getConfig();
+	const canAutoFix =
+		reviewAutoFix !== false && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds;
+	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
 	const record = (autoCycles: number) =>
 		recordAgentChangesRequested({
@@ -373,13 +407,13 @@ async function recordVerdict(
 			autoCycles,
 		});
 	if (!canAutoFix) {
-		// Auto-fix off / cycle spent: file + record under the lock so a concurrent send can't mark one
+		// Auto-fix off / rounds spent: file + record under the lock so a concurrent send can't mark one
 		// draft `sent` between two writes (defeating fileFindings' compensation), and a record-write failure
 		// deletes the just-filed drafts rather than stranding them past the cancel. See planReview.SPEC.md.
 		const findings = await withReviewLock(params.workspaceId, async () => {
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 			try {
-				record(2);
+				record(AUTO_CYCLES_TERMINAL);
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -390,7 +424,7 @@ async function recordVerdict(
 		return { kind: "changes", canAutoFix: false, findings };
 	}
 	if (!deliverFix) {
-		// Tool path: file the findings, mark them sent to the worker, and record the cycle as one locked
+		// Tool path: file the findings, mark them sent to the worker, and record the round as one locked
 		// transaction, so a concurrent clear or a non-draft collision can't strand open findings whose
 		// canonical ids the worker never received. `fileFindings` compensates a mid-loop persist failure;
 		// a mark failure deletes the just-filed drafts; a record failure rolls the sent findings back and
@@ -409,7 +443,7 @@ async function recordVerdict(
 				throw err;
 			}
 			try {
-				record(1);
+				record(round);
 			} catch (err) {
 				await unfileFindings(params, filed, true);
 				throw err;
@@ -422,14 +456,15 @@ async function recordVerdict(
 	}
 	// Button path: when we win the fix claim, deliverFixToWorker files + records + marks-sent + sends as
 	// one transaction (see its doc) so an interleaved Review send can't strand the findings; it records
-	// the cycle itself. If we lost the claim (another fix is in flight) we only file the findings for the
-	// user, under the lock, and record the terminal cycle here. See planReview.SPEC.md.
+	// the round itself. If we lost the claim (another fix is in flight) we only file the findings for the
+	// user, under the lock, and record the terminal mark here. See planReview.SPEC.md.
 	if (claimItemFix(params.sessionId, params.id))
 		return deliverFixToWorker(
 			params,
 			note,
 			reviewedSha,
 			result.findings,
+			round,
 			record,
 			capture,
 			recordGuide,
@@ -437,7 +472,7 @@ async function recordVerdict(
 	const findings = await withReviewLock(params.workspaceId, async () => {
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 		try {
-			record(2);
+			record(AUTO_CYCLES_TERMINAL);
 		} catch (err) {
 			await unfileFindings(params, filed, false);
 			throw err;
@@ -449,6 +484,33 @@ async function recordVerdict(
 }
 
 export type ReviewRunner = typeof runReviewSubagent;
+
+/** A failure detail longer than this is truncated: the message reaches the user's tool card. */
+const MAX_REVIEW_FAILURE_DETAIL = 500;
+
+/**
+ * Why a review failed, in the message the user actually sees.
+ *
+ * The run status alone ("error") says nothing about whether the cause was the provider, the network or
+ * the subagent itself, and the underlying message was being dropped one layer down. This carries it,
+ * redacted with the same redactor the crash report uses, and names the reviewer the host resolved so a
+ * model-specific failure is visible. Returns "" when there is nothing to add, so the original message is
+ * unchanged for a run that failed without a message.
+ */
+export function reviewFailureDetail(
+	run: { status: string; errorMessage?: string },
+	model: { provider: string; id: string } | undefined,
+): string {
+	const parts: string[] = [];
+	const message = run.errorMessage?.trim();
+	if (message) {
+		parts.push(redactSecrets(message).slice(0, MAX_REVIEW_FAILURE_DETAIL));
+	}
+	if (model) {
+		parts.push(`reviewer ${model.provider}/${model.id}`);
+	}
+	return parts.length > 0 ? ` ${parts.join("; ")}` : "";
+}
 
 async function runReview(
 	params: ReviewParams,
@@ -478,7 +540,9 @@ async function runReview(
 		signal,
 	);
 	if (run.status !== "completed") {
-		throw new Error(`The review subagent did not complete (${run.status}).`);
+		throw new Error(
+			`The review subagent did not complete (${run.status}).${reviewFailureDetail(run, model)}`,
+		);
 	}
 	const parsed = parseVerdict(run.finalText, params.id, itemTitle);
 	if (!parsed) throw new Error("The review subagent did not return a valid verdict.");
@@ -554,8 +618,8 @@ export function startPlanReview(
 	return started;
 }
 
-/** After a fix lands (the worker re-marks the step done), re-review exactly the items still inside their
- * one auto cycle — see host/SPEC.md ("auto re-review") for why `unreviewed` counts as a fresh delta.
+/** After a fix lands (the worker re-marks the step done), re-review exactly the items whose automatic fix
+ * round was delivered and not yet re-reviewed (`autoCycles` > 0; terminal is negative) — see host/SPEC.md ("auto re-review") for why `unreviewed` counts as a fresh delta.
  * Eligible items are enqueued onto the plan's serial chain even while another review runs; the per-item
  * claim dedupes, so a fix landing mid-review is not dropped. */
 export async function maybeAutoReReview(
@@ -569,14 +633,14 @@ export async function maybeAutoReReview(
 		for (const item of items) {
 			const r = item.review;
 			if (r?.reviewing || item.status !== "done") continue;
-			if (todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) !== 1) continue;
+			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
 			startPlanReview(workspaceId, sessionId, item.id, runSubagent);
 		}
 	} catch (err) {
-		console.warn(`auto re-review skipped (${workspaceId}/${sessionId}): ${err}`);
+		log.warn(`auto re-review skipped (${workspaceId}/${sessionId})`, err);
 	}
 }
 
