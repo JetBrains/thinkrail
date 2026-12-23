@@ -1710,7 +1710,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     bubble (clock glyph, after the queue), whose `ScheduledCard` lists the chat's `scheduledSends`
     (store slice fed by `session.listScheduled` on connect and the `session.scheduled` push) with
     time · countdown and per-row Send now / Edit / Remove — Edit takes the message (images too) back into
-    the draft like a queued edit. A `missed` or `failed` send turns the bubble to `!` in warning tone; a
+    the draft after checking the combined image budget. The host holds the row until the draft is restored. A `missed` or `failed` send turns the bubble to `!` in warning tone; a
     `sending` row locks its actions. The rows carry the shell's focus-recovery markup and land on Edit, never
     on Remove or Send now; a locked row holds the focus itself. Focus events of the bubbles and of the model
     bubble are marked (`composerFocus`), not stopped, so they never expand the composer but still reach the

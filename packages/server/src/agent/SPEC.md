@@ -591,12 +591,10 @@ re-opened transcripts provider-valid.
     `prompt`/`steer`/`followUp` (with images) /
     — the optional `onPreflight` fires at Pi admission (started, queued or handled), not when the
     host stages the send. It lets a caller record acceptance before the agent's turn ends
-    — **both `promptSession` and `followUpSession` resolve the delivery mode against the session's
-    LIVE `isStreaming`, never the caller's belief about it**: `prompt()` throws mid-turn (so it falls
-    back to `steer`), and pi's `followUp()` only *enqueues* into a queue that a run already in flight
-    drains (so on an idle session it falls back to `prompt`, else the message parks forever — the way a
-    `review.sendBatch` into a re-attached review chat marked its comments sent to an agent that never
-    saw them) / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
+    — **`promptSession`** steers a streaming session. **`followUpSession`** supplies Pi's
+    `streamingBehavior: "followUp"` so it selects the lane after input processing. `onQueueInput`
+    tracks images at enqueue. Scheduled follow-ups use `claimFollowUp` to recheck admission and keep
+    the durable record during settlement. `hasSessionTranscript` checks the live manager's file. / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
     while the host snapshots its reconciled transient mirror first and returns complete per-message text +
     images. Pi emits the emptying `queue_update`). Its optional text-only precondition rejects before
     touching Pi whenever either tracked lane has queued images; manual compaction uses that guard, while

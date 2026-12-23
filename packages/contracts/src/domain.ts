@@ -26,6 +26,7 @@ export interface ScheduledSend {
 	sendAt: number;
 	createdAt: number;
 	failure?: ScheduledSendFailure;
+	editing?: boolean;
 	/** Being handed to the chat right now: it can no longer be edited or removed. */
 	sending?: true;
 }

@@ -651,7 +651,9 @@ export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): voi
 }
 
 /** A `ScheduledSend` as stored: its chat's workspace and the images the wire shape only counts. */
-export interface PersistedScheduledSend extends Omit<ScheduledSend, "imageCount"> {
+export interface PersistedScheduledSend extends ScheduledSend {
+	claim?: number;
+	retryAt?: number;
 	workspaceId: string;
 	images?: ImageContent[];
 }
@@ -689,10 +691,6 @@ export function loadScheduledSends(): PersistedScheduledSend[] {
 	}
 	const { scheduled } = load.value as { scheduled?: unknown };
 	return Array.isArray(scheduled) ? scheduled.filter(isPersistedScheduledSend) : [];
-}
-
-export function saveScheduledSends(scheduled: readonly PersistedScheduledSend[]): void {
-	writeJsonAtomic(SCHEDULED_SENDS_FILE, { version: 1, scheduled });
 }
 
 export interface PersistedTerminalTab {

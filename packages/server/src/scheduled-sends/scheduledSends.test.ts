@@ -278,7 +278,7 @@ test("stopping closes delivery: waiting sends stay stored, an accepted one is re
 	await settle();
 	expect(h.isOpen()).toBe(true);
 
-	stopScheduledSends();
+	void stopScheduledSends();
 	expect(h.isOpen()).toBe(false);
 	accepted.resolve("sent");
 	await settle();
@@ -298,7 +298,7 @@ test("a send stopped before its chat took it stays stored without a failure", as
 	});
 	void sendScheduledNow("s1", id);
 	await settle();
-	stopScheduledSends();
+	void stopScheduledSends();
 	attached.resolve("stopped");
 	await settle();
 	expect(h.saved.at(-1)).toMatchObject([{ text: "first" }]);
@@ -355,4 +355,84 @@ test("an unavailable store refuses changes until its records are read", () => {
 	schedule();
 	expect(saved.at(-1)?.map((send) => send.text)).toEqual(["kept", "new"]);
 	expect(published).toEqual(["s1", "s2"]);
+});
+
+test("a failed claim never dispatches and an abandoned claim stays held", async () => {
+	const record = {
+		id: "x",
+		sessionId: "s",
+		workspaceId: "w",
+		text: "hold",
+		createdAt: 0,
+		sendAt: 100,
+	};
+	let sent = false;
+	startScheduledSends({
+		now: () => 100,
+		load: () => [record],
+		save: () => {
+			throw new Error("full");
+		},
+		notify: () => {},
+		deliver: async () => {
+			sent = true;
+			return "sent";
+		},
+	});
+	await settle();
+	expect(sent).toBe(false);
+	const h = start([{ ...record, claim: process.pid }]);
+	await settle();
+	expect(h.delivered).toEqual([]);
+	expect(listScheduledSends("s")[0]?.failure).toBe("failed");
+});
+
+test("cleanup survives an unavailable load and a rejected write", () => {
+	let locked = true;
+	let full = true;
+	const records = ["a", "b", "c"].map((id) => ({
+		id,
+		sessionId: id,
+		workspaceId: id,
+		text: id,
+		createdAt: 0,
+		sendAt: 0,
+		failure: "failed" as const,
+	}));
+	let saved = records.map((r) => r.id);
+	startScheduledSends({
+		load: () => {
+			if (locked) throw new Error("locked");
+			return records;
+		},
+		save: (rows) => {
+			if (full) throw new Error("full");
+			saved = rows.map((r) => r.id);
+		},
+		notify: () => {},
+		deliver: async () => "sent",
+	});
+	forgetScheduledSends("a");
+	locked = false;
+	forgetWorkspaceScheduledSends("b");
+	full = false;
+	unscheduleSend("c", "missing");
+	expect(saved).toEqual(["c"]);
+});
+
+test("shutdown waits for the open preflight and a cancelled claim returns to pending", async () => {
+	const outcome = Promise.withResolvers<DeliveryOutcome>();
+	const h = start([], { outcome: () => outcome.promise });
+	scheduleSend({ sessionId: "s", workspaceId: "w", text: "wait", sendAt: h.clock.now });
+	await settle();
+	expect(h.saved.at(-1)?.[0]?.claim).toBe(process.pid);
+	let drained = false;
+	const stop = stopScheduledSends().then(() => {
+		drained = true;
+	});
+	await settle();
+	expect(drained).toBe(false);
+	outcome.resolve("stopped");
+	await stop;
+	expect(h.saved.at(-1)?.[0]?.claim).toBeUndefined();
 });

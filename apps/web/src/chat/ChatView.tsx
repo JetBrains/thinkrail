@@ -1,6 +1,7 @@
 import {
 	type PromptHit,
 	type QueueLane,
+	REQUEST_IMAGE_BASE64_BUDGET,
 	type SessionQueueContent,
 	sameModel,
 	type TemplateInfo,
@@ -21,7 +22,7 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useNow } from "@/components/useNow";
-import { type ChatAction, withRestoredDraft } from "@/lib";
+import { type ChatAction, randomUuid, withRestoredDraft } from "@/lib";
 import {
 	type ParsedTemplate,
 	slashArgument,
@@ -749,41 +750,70 @@ export default function ChatView({
 
 	const scheduleFailureText = (error: unknown): string => {
 		const code = wsErrorCode(error);
+		if (code === "SCHEDULE_TRANSCRIPT") return translate("chat.composer.scheduleTranscript");
 		if (code === "SCHEDULE_LIMIT") return translate("chat.composer.scheduleLimit");
 		if (code === "SCHEDULE_INVALID") return translate("chat.composer.scheduleInvalid");
 		if (code === "WORKSPACE_REMOVING") return translate("chat.view.workspaceRemoving");
 		return translate("chat.composer.scheduleFailed");
 	};
 
-	const requestSchedule = (
+	const uncertainSchedule = useRef<{
+		sessionId: string;
+		operationId: string;
+		text: string;
+		images: string[];
+	} | null>(null);
+	const requestSchedule = async (
 		text: string,
 		attachments: ChatAttachment[],
 		sendAt: number,
 	): Promise<ComposerSubmitDisposition> => {
 		const images = attachments.map((a) => a.content);
-		return getTransport()
-			.request("session.schedule", {
+		const pending = uncertainSchedule.current;
+		const operationId =
+			pending?.sessionId === sessionId &&
+			pending.text === text &&
+			pending.images.length === images.length &&
+			images.every((image, i) => image.data === pending.images[i])
+				? pending.operationId
+				: randomUuid();
+		try {
+			const send = await getTransport().request("session.schedule", {
 				sessionId,
+				operationId,
 				text,
 				sendAt,
-				...(images.length > 0 ? { images } : {}),
-			})
-			.then(
-				(send): ComposerSubmitDisposition => {
-					const current = useAppStore.getState().scheduledSends[sessionId] ?? [];
-					if (!current.some((item) => item.id === send.id)) {
-						useAppStore.getState().applyScheduledSends(
-							sessionId,
-							[...current, send].sort((a, b) => a.sendAt - b.sendAt),
-						);
-					}
-					return { accepted: true };
-				},
-				(error: unknown): ComposerSubmitDisposition => ({
-					accepted: false,
-					reason: scheduleFailureText(error),
-				}),
-			);
+				...(images.length ? { images } : {}),
+			});
+			uncertainSchedule.current = null;
+			const current = useAppStore.getState().scheduledSends[sessionId] ?? [];
+			if (!current.some((item) => item.id === send.id))
+				useAppStore.getState().applyScheduledSends(
+					sessionId,
+					[...current, send].sort((a, b) => a.sendAt - b.sendAt),
+				);
+			return { accepted: true };
+		} catch (error) {
+			if (wsErrorCode(error) === "SCHEDULE_RETIRED") {
+				uncertainSchedule.current = null;
+				return { accepted: true };
+			}
+			if (wsErrorCode(error)) return { accepted: false, reason: scheduleFailureText(error) };
+			const saved = useAppStore
+				.getState()
+				.scheduledSends[sessionId]?.some((item) => item.id === operationId);
+			if (saved) {
+				uncertainSchedule.current = null;
+				return { accepted: true };
+			}
+			uncertainSchedule.current = {
+				sessionId,
+				operationId,
+				text,
+				images: images.map((i) => i.data),
+			};
+			return { accepted: false, reason: translate("chat.composer.scheduleUnconfirmed") };
+		}
 	};
 
 	const onSchedule = (
@@ -813,14 +843,36 @@ export default function ChatView({
 	const unschedule = (id: string) =>
 		getTransport().request("session.unschedule", { sessionId, id });
 
+	const editBudget = () =>
+		REQUEST_IMAGE_BASE64_BUDGET -
+		imageOwner.read().images.reduce((sum, image) => sum + image.content.data.length, 0);
 	const onEditScheduled = (id: string) =>
-		void unschedule(id)
-			.then(({ removed }) => {
-				if (removed === null) return;
+		void getTransport()
+			.request("session.unschedule", { sessionId, id, editBudget: editBudget() })
+			.then(async ({ removed }) => {
+				if (
+					!removed ||
+					useAppStore.getState().sessions[sessionId]?.promptImages.generation !==
+						imageDraft.generation
+				)
+					return;
+				if (
+					(removed.images ?? []).reduce((sum, image) => sum + image.data.length, 0) > editBudget()
+				) {
+					toast.error(translate("chat.promptImages.limitReached"));
+					return;
+				}
 				useAppStore.getState().restoreScheduledDraft(sessionId, imageDraft.generation, removed);
 				composerRef.current?.refocusRestored(readDraft());
+				await unschedule(id);
 			})
-			.catch((error: unknown) => toast.error(errorText(error)));
+			.catch((error: unknown) =>
+				toast.error(
+					wsErrorCode(error) === "SCHEDULE_IMAGES"
+						? translate("chat.promptImages.limitReached")
+						: errorText(error),
+				),
+			);
 
 	const onRemoveScheduled = (id: string) =>
 		void unschedule(id).catch((error: unknown) => toast.error(errorText(error)));

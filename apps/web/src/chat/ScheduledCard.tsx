@@ -26,6 +26,7 @@ function useWhen() {
 	return (send: ScheduledSend, now: number): { label: string; warning: boolean } => {
 		const at = formatSendAt(send.sendAt, now, locale);
 		if (send.sending) return { label: t("chat.scheduled.sending"), warning: false };
+		if (send.editing) return { label: t("chat.scheduled.editing"), warning: true };
 		if (send.failure === "missed")
 			return { label: t("chat.scheduled.missed", { at }), warning: true };
 		if (send.failure === "failed")

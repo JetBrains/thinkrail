@@ -288,15 +288,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
 
 `SCHEDULED_SEND_PROTOCOL_VERSION` (149) gates sending a chat message at a set time; the client offers
 "Send later" only against a host at or above it. A **`ScheduledSend`** is `{ id, sessionId, text,
-imageCount?, sendAt, createdAt, failure?, sending? }` (`sendAt` / `createdAt` epoch ms); **`failure`**
+imageCount?, sendAt, createdAt, failure?, sending?, editing? }` (`sendAt` / `createdAt` epoch ms); **`failure`**
 (`ScheduledSendFailure`) is `missed` (the host was not running at `sendAt`) or `failed` (delivery was
 refused), and `sending` marks a message being handed to the chat. Images stay on the host; the wire
 carries only their count. Limits: **`SCHEDULED_SEND_MAX_AHEAD_MS`** (7 days) and
 **`SCHEDULED_SEND_LIMIT`** (20 per chat); refusals are `SCHEDULE_INVALID` / `SCHEDULE_LIMIT`.
-- **`session.schedule({ sessionId, text, images?, sendAt })` → `ScheduledSend`**.
+- **`session.schedule({ sessionId, text, images?, sendAt, operationId? })` → `ScheduledSend`**. A retry uses the same operation ID. A retired ID returns `SCHEDULE_RETIRED`. A new chat needs a saved transcript (`SCHEDULE_TRANSCRIPT`).
 - **`session.listScheduled({ sessionId })` → `ScheduledSend[]`** in `sendAt` order.
-- **`session.unschedule({ sessionId, id })` → `{ removed: QueuedMessageContent | null }`** — Edit and
-  Remove; `null` when the message is gone or already `sending`.
+- **`session.unschedule({ sessionId, id, editBudget? })` → `{ removed: QueuedMessageContent | null }`**.
+  With a remaining base64 budget, Edit holds the message and returns its content or refuses with
+  `SCHEDULE_IMAGES`. Without a budget, Remove deletes the record. Both return `null` for a missing or busy message.
 - **`session.sendScheduledNow({ sessionId, id })` → `Ack`** — sends now, also retrying `missed` / `failed`.
 - **`session.scheduled`** channel (`ScheduledSendsPayload` `{ sessionId, scheduled }`): one chat's complete
   list after every change, scoped like the chat's other pushes.

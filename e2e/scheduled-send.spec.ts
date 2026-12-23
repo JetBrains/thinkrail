@@ -1,10 +1,32 @@
-import { expect, test } from "@playwright/test";
-import { openWorkspaceChat } from "./fixtures/app";
+import { realpathSync } from "node:fs";
+import { expect, type Page, test } from "@playwright/test";
+import {
+	enterDefaultWorkspace,
+	openFixtureProject,
+	openPersistedChat,
+	openWorkspaceChat,
+} from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
+
+async function openSavedChat(page: Page) {
+	await openFixtureProject(page);
+	const name = "Scheduled work";
+	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name,
+		messages: [
+			{ role: "user", text: "Start this chat", timestamp: 1700000000000 },
+			{ role: "assistant", text: "Ready", timestamp: 1700000001000, stopReason: "stop" },
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, name);
+}
 
 test("a message scheduled for later waits in its bubble across a reload, and Edit or Remove takes it back", async ({
 	page,
 }) => {
-	await openWorkspaceChat(page);
+	await openSavedChat(page);
 	const input = page.getByTestId("chat-input");
 	const bubble = page.getByTestId("island-bubble-scheduled");
 	const rows = page.getByTestId("scheduled-item");
@@ -64,7 +86,7 @@ test("a message scheduled for later waits in its bubble across a reload, and Edi
 test("Edit puts the message above a template draft and keeps its slots in place", async ({
 	page,
 }) => {
-	await openWorkspaceChat(page);
+	await openSavedChat(page);
 	const input = page.getByTestId("chat-input");
 	const bubble = page.getByTestId("island-bubble-scheduled");
 	const rows = page.getByTestId("scheduled-item");
@@ -99,7 +121,7 @@ for (const draft of ["", "A draft that keeps the composer open"]) {
 	test(`removing a scheduled row by keyboard moves focus to the next row's Edit (${draft ? "open" : "collapsed"} composer)`, async ({
 		page,
 	}) => {
-		await openWorkspaceChat(page);
+		await openSavedChat(page);
 		const input = page.getByTestId("chat-input");
 		const bubble = page.getByTestId("island-bubble-scheduled");
 		const rows = page.getByTestId("scheduled-item");
@@ -127,3 +149,13 @@ for (const draft of ["", "A draft that keeps the composer open"]) {
 		await expect(bubble).toBeHidden();
 	});
 }
+
+test("a new chat keeps the draft and explains why it cannot schedule yet", async ({ page }) => {
+	await openWorkspaceChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill("unsaved draft");
+	await page.getByTestId("send-menu").click();
+	await page.getByTestId("send-later-1h").click();
+	await expect(page.getByText(/wait for the first reply/).first()).toBeVisible();
+	await expect(input).toHaveValue("unsaved draft");
+});

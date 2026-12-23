@@ -9,9 +9,11 @@ import {
 import { CodedError } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 import {
-	loadScheduledSends,
 	type PersistedScheduledSend,
-	saveScheduledSends,
+	rememberScheduleDeletion,
+	type ScheduleDeletion,
+	type ScheduleTransaction,
+	withScheduleStore,
 } from "../persistence";
 
 const log = logger("scheduled-sends");
@@ -24,7 +26,7 @@ export const PAST_TOLERANCE_MS = 60 * 1000;
 const RECHECK_MS = 30 * 1000;
 
 /** `stopped`: delivery closed before the message reached its chat, so the record stays for the next start. */
-export type DeliveryOutcome = "sent" | "gone" | "stopped";
+export type DeliveryOutcome = "sent" | "gone" | "stopped" | "retry";
 
 export interface ScheduledSendsHost {
 	/**
@@ -41,6 +43,7 @@ export interface ScheduledSendsHost {
 }
 
 export interface ScheduleInput {
+	operationId?: string;
 	sessionId: string;
 	workspaceId: string;
 	text: string;
@@ -51,11 +54,8 @@ export interface ScheduleInput {
 interface Scheduler {
 	host: ScheduledSendsHost;
 	now: () => number;
-	load: () => PersistedScheduledSend[];
-	save: (scheduled: readonly PersistedScheduledSend[]) => void;
-	/** False until the stored records were read: no change may be saved before that. */
 	loaded: boolean;
-	loadFailed: boolean;
+	pending: ScheduleDeletion[];
 	startedAt: number;
 	records: PersistedScheduledSend[];
 	sending: Set<string>;
@@ -65,40 +65,92 @@ interface Scheduler {
 
 let scheduler: Scheduler | null = null;
 
-function active(): Scheduler {
-	if (!scheduler) throw new Error("Scheduled sends are not running.");
-	if (!hydrate(scheduler)) throw new Error("Scheduled sends could not be read.");
-	return scheduler;
+const activeClaims = new Set<string>();
+
+function claimed(record: PersistedScheduledSend): boolean {
+	if (!record.claim) return false;
+	if (record.claim === process.pid) return activeClaims.has(record.id);
+	try {
+		process.kill(record.claim, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code !== "ESRCH";
+	}
 }
 
-function hydrate(state: Scheduler): boolean {
-	if (state.loaded) return true;
-	let stored: PersistedScheduledSend[];
+function matches(record: PersistedScheduledSend, deletion: ScheduleDeletion) {
+	return "sessionId" in deletion
+		? record.sessionId === deletion.sessionId
+		: record.workspaceId === deletion.workspaceId;
+}
+
+function transaction<T>(state: Scheduler, change: (store: ScheduleTransaction) => T): T {
+	const previous = state.records;
+	let next = previous;
+	const apply = (store: ScheduleTransaction) => {
+		store.records = store.records
+			.filter((r) => !state.pending.some((d) => matches(r, d)))
+			.map((record) => {
+				if (record.claim && !claimed(record)) {
+					const { claim, ...held } = record;
+					return { ...held, failure: "failed" as const };
+				}
+				if (
+					record.failure ||
+					record.claim ||
+					record.editing ||
+					record.retryAt ||
+					record.sendAt >= state.startedAt - MISSED_AFTER_MS
+				)
+					return record;
+				return { ...record, failure: "missed" as const };
+			});
+		const result = change(store);
+		next = store.records;
+		return result;
+	};
+	let result: T;
+	if (state.host.load) {
+		const initial = state.loaded ? previous : state.host.load();
+		result = apply({ records: initial, images: (r) => r.images, retired: () => false });
+		if (initial.length !== next.length || initial.some((r, i) => next[i] !== r))
+			state.host.save?.(next);
+	} else result = withScheduleStore(apply);
+	state.pending = [];
+	state.loaded = true;
+	state.records = next;
+	return result;
+}
+
+function refresh(state: Scheduler): boolean {
+	const previous = state.records;
 	try {
-		stored = state.load();
+		transaction(state, () => {});
 	} catch (error) {
 		log.warn("scheduled sends could not be read", error);
-		state.loadFailed = true;
+		state.loaded = false;
+		arm(state);
 		return false;
 	}
-	let missed = false;
-	state.records = stored.map((record) => {
-		if (record.failure || record.sendAt >= state.startedAt - MISSED_AFTER_MS) return record;
-		missed = true;
-		return { ...record, failure: "missed" as const };
-	});
-	state.loaded = true;
-	if (missed) persistQuietly(state);
-	if (state.loadFailed) {
-		// Clients got empty lists meanwhile, whichever request or timer recovered the store.
-		const chats = new Map(state.records.map((record) => [record.sessionId, record.workspaceId]));
-		for (const [sessionId, workspaceId] of chats) notify(state, sessionId, workspaceId);
+	const chats = new Map([...previous, ...state.records].map((r) => [r.sessionId, r.workspaceId]));
+	for (const [id, workspace] of chats) {
+		const project = (records: PersistedScheduledSend[]) =>
+			records.filter((r) => r.sessionId === id).map((r) => toWire(state, r));
+		if (JSON.stringify(project(previous)) !== JSON.stringify(project(state.records)))
+			notify(state, id, workspace);
 	}
 	return true;
 }
 
+function active(): Scheduler {
+	if (!scheduler) throw new Error("Scheduled sends are not running.");
+	if (!scheduler.loaded && !refresh(scheduler))
+		throw new Error("Scheduled sends could not be read.");
+	return scheduler;
+}
+
 function toWire(state: Scheduler, record: PersistedScheduledSend): ScheduledSend {
-	const imageCount = record.images?.length ?? 0;
+	const imageCount = record.imageCount ?? record.images?.length ?? 0;
 	return {
 		id: record.id,
 		sessionId: record.sessionId,
@@ -106,8 +158,9 @@ function toWire(state: Scheduler, record: PersistedScheduledSend): ScheduledSend
 		sendAt: record.sendAt,
 		createdAt: record.createdAt,
 		...(imageCount > 0 ? { imageCount } : {}),
+		...(record.editing ? { editing: true } : {}),
 		...(record.failure ? { failure: record.failure } : {}),
-		...(state.sending.has(record.id) ? { sending: true as const } : {}),
+		...(record.claim || state.sending.has(record.id) ? { sending: true as const } : {}),
 	};
 }
 
@@ -125,60 +178,52 @@ function notify(state: Scheduler, sessionId: string, workspaceId: string): void 
 	);
 }
 
-function persist(state: Scheduler): void {
-	state.save(state.records);
+function dueAt(r: PersistedScheduledSend) {
+	return r.retryAt ?? r.sendAt;
 }
-
-function persistQuietly(state: Scheduler): void {
-	try {
-		persist(state);
-	} catch (error) {
-		log.warn("scheduled sends could not be saved", error);
-	}
+function eligible(state: Scheduler, r: PersistedScheduledSend) {
+	return (
+		!r.claim &&
+		!r.editing &&
+		!r.failure &&
+		!state.sending.has(r.id) &&
+		!state.records.some((other) => other.sessionId === r.sessionId && other.claim)
+	);
 }
-
 function arm(state: Scheduler): void {
+	if (scheduler !== state) return;
 	if (state.timer !== undefined) clearTimeout(state.timer);
-	state.timer = undefined;
-	if (!state.loaded) {
-		state.timer = setTimeout(() => retryLoad(state), RECHECK_MS);
-		state.timer.unref?.();
-		return;
-	}
-	let next: number | undefined;
-	for (const record of state.records) {
-		if (record.failure || state.sending.has(record.id)) continue;
-		if (next === undefined || record.sendAt < next) next = record.sendAt;
-	}
-	if (next === undefined) return;
-	const delay = Math.min(Math.max(next - state.now(), 0), RECHECK_MS);
+	let delay = RECHECK_MS;
+	if (state.loaded)
+		for (const r of state.records)
+			if (eligible(state, r)) delay = Math.min(delay, Math.max(0, dueAt(r) - state.now()));
 	state.timer = setTimeout(() => fireDue(state), delay);
 	state.timer.unref?.();
 }
-
-function retryLoad(state: Scheduler): void {
-	if (scheduler !== state) return;
-	hydrate(state);
-	arm(state);
-}
-
 function fireDue(state: Scheduler): void {
-	if (scheduler !== state) return;
-	state.timer = undefined;
-	const now = state.now();
+	if (scheduler !== state || !refresh(state)) return;
 	const due = state.records
-		.filter((record) => !record.failure && !state.sending.has(record.id) && record.sendAt <= now)
+		.filter((r) => eligible(state, r) && dueAt(r) <= state.now())
 		.sort((a, b) => a.sendAt - b.sendAt || a.createdAt - b.createdAt);
-	for (const record of due) void enqueueDelivery(state, record);
+	for (const r of due) void enqueueDelivery(state, r);
 	arm(state);
 }
 
 /** One chat's sends go out one after another, in `sendAt` order; different chats do not wait on each other. */
-function enqueueDelivery(state: Scheduler, record: PersistedScheduledSend): Promise<void> {
+function enqueueDelivery(
+	state: Scheduler,
+	record: PersistedScheduledSend,
+	manual = false,
+): Promise<void> {
 	state.sending.add(record.id);
 	notify(state, record.sessionId, record.workspaceId);
 	const previous = state.chains.get(record.sessionId) ?? Promise.resolve();
-	const delivery = previous.then(() => deliver(state, record.id));
+	// Yield between large image payloads so the host can service other requests.
+	const delivery = previous.then(async () => {
+		if (record.imageCount || record.images?.length)
+			await new Promise<void>((resolve) => setImmediate(resolve));
+		await deliver(state, record.id, manual);
+	});
 	state.chains.set(record.sessionId, delivery);
 	void delivery.finally(() => {
 		if (state.chains.get(record.sessionId) === delivery) state.chains.delete(record.sessionId);
@@ -186,51 +231,64 @@ function enqueueDelivery(state: Scheduler, record: PersistedScheduledSend): Prom
 	return delivery;
 }
 
-async function deliver(state: Scheduler, id: string): Promise<void> {
-	const record = state.records.find((candidate) => candidate.id === id);
+async function deliver(state: Scheduler, id: string, manual: boolean): Promise<void> {
 	const isOpen = () => scheduler === state;
-	if (!record || !isOpen()) {
+	const prior = state.records.find((r) => r.id === id);
+	if (!prior || !isOpen()) {
 		state.sending.delete(id);
 		return;
 	}
-	let outcome: DeliveryOutcome | "failed";
 	try {
-		outcome = await state.host.deliver(record, isOpen);
-	} catch (error) {
-		log.warn("a scheduled send was refused", error);
-		outcome = "failed";
-	}
-	state.sending.delete(id);
-	if (!isOpen()) {
-		// A message its chat took must not go out again after the restart.
-		if (scheduler === null && (outcome === "sent" || outcome === "gone")) {
-			state.records = state.records.filter((candidate) => candidate.id !== id);
-			persistQuietly(state);
+		const record = transaction(state, (store) => {
+			const r = store.records.find((item) => item.id === id);
+			if (!r || r.claim || (!manual && (r.failure || r.editing || dueAt(r) > state.now()))) return;
+			if (store.records.some((other) => other.sessionId === r.sessionId && other.claim)) return;
+			const images = store.images(r);
+			store.records = store.records.map((item) =>
+				item === r ? { ...r, claim: process.pid } : item,
+			);
+			return { ...r, ...(images ? { images } : {}) };
+		});
+		if (!record) return;
+		activeClaims.add(id);
+		let outcome: DeliveryOutcome | "failed";
+		try {
+			outcome = await state.host.deliver(record, isOpen);
+		} catch (error) {
+			log.warn("a scheduled send was refused", error);
+			outcome = "failed";
 		}
-		return;
+		transaction(state, (store) => {
+			store.records = store.records.flatMap((r) => {
+				if (r.id !== id || r.claim !== process.pid) return [r];
+				if (outcome === "sent" || outcome === "gone") return [];
+				const { claim, ...rest } = r;
+				if (outcome === "stopped") return [rest];
+				if (outcome === "retry") return [{ ...rest, retryAt: state.now() + RECHECK_MS }];
+				return [{ ...rest, failure: "failed" as const }];
+			});
+		});
+	} catch (error) {
+		state.loaded = false;
+		log.warn("scheduled delivery could not be committed", error);
+	} finally {
+		activeClaims.delete(id);
+		state.sending.delete(id);
+		if (isOpen()) {
+			notify(state, prior.sessionId, prior.workspaceId);
+			arm(state);
+		}
 	}
-	if (outcome === "failed") {
-		state.records = state.records.map((candidate) =>
-			candidate.id === id ? { ...candidate, failure: "failed" } : candidate,
-		);
-	} else {
-		state.records = state.records.filter((candidate) => candidate.id !== id);
-	}
-	persistQuietly(state);
-	notify(state, record.sessionId, record.workspaceId);
-	arm(state);
 }
 
 export function startScheduledSends(host: ScheduledSendsHost): void {
-	stopScheduledSends();
+	void stopScheduledSends();
 	const now = host.now ?? Date.now;
 	const state: Scheduler = {
 		host,
 		now,
-		load: host.load ?? loadScheduledSends,
-		save: host.save ?? saveScheduledSends,
+		pending: [],
 		loaded: false,
-		loadFailed: false,
 		startedAt: now(),
 		records: [],
 		sending: new Set(),
@@ -238,50 +296,56 @@ export function startScheduledSends(host: ScheduledSendsHost): void {
 		timer: undefined,
 	};
 	scheduler = state;
-	hydrate(state);
+	refresh(state);
 	arm(state);
 }
 
-export function stopScheduledSends(): void {
+export async function stopScheduledSends(): Promise<void> {
 	if (!scheduler) return;
 	if (scheduler.timer !== undefined) clearTimeout(scheduler.timer);
+	const chains = [...scheduler.chains.values()];
 	scheduler = null;
+	await Promise.allSettled(chains);
 }
 
 export function scheduleSend(input: ScheduleInput): ScheduledSend {
 	const state = active();
 	const now = state.now();
-	const images = input.images?.length ? [...input.images] : undefined;
-	if (!input.text.trim() && !images) {
-		throw new CodedError("SCHEDULE_INVALID", "A scheduled message needs text or an image.");
-	}
-	if (
-		!Number.isFinite(input.sendAt) ||
-		input.sendAt < now - PAST_TOLERANCE_MS ||
-		input.sendAt > now + SCHEDULED_SEND_MAX_AHEAD_MS
-	) {
-		throw new CodedError("SCHEDULE_INVALID", "The scheduled time is out of range.");
-	}
-	if (sessionRecords(state, input.sessionId).length >= SCHEDULED_SEND_LIMIT) {
-		throw new CodedError("SCHEDULE_LIMIT", "This chat already has the most scheduled messages.");
-	}
-	const record: PersistedScheduledSend = {
-		id: randomUUID(),
-		sessionId: input.sessionId,
-		workspaceId: input.workspaceId,
-		text: input.text,
-		...(images ? { images } : {}),
-		sendAt: Math.round(input.sendAt),
-		createdAt: now,
-	};
-	const before = state.records;
-	state.records = [...before, record];
-	try {
-		persist(state);
-	} catch (error) {
-		state.records = before;
-		throw error;
-	}
+	const record = transaction(state, (store) => {
+		const existing = input.operationId && store.records.find((r) => r.id === input.operationId);
+		if (existing && existing.sessionId !== input.sessionId)
+			throw new CodedError("SCHEDULE_INVALID", "Schedule ID already in use.");
+		if (existing) return existing;
+		if (input.operationId && store.retired(input.operationId))
+			throw new CodedError("SCHEDULE_RETIRED", "This request already completed.");
+		const images = input.images?.length ? [...input.images] : undefined;
+		if (!input.text.trim() && !images) {
+			throw new CodedError("SCHEDULE_INVALID", "A scheduled message needs text or an image.");
+		}
+		if (
+			!Number.isFinite(input.sendAt) ||
+			input.sendAt < now - PAST_TOLERANCE_MS ||
+			input.sendAt > now + SCHEDULED_SEND_MAX_AHEAD_MS
+		) {
+			throw new CodedError("SCHEDULE_INVALID", "The scheduled time is out of range.");
+		}
+		if (
+			store.records.filter((r) => r.sessionId === input.sessionId).length >= SCHEDULED_SEND_LIMIT
+		) {
+			throw new CodedError("SCHEDULE_LIMIT", "This chat already has the most scheduled messages.");
+		}
+		const record: PersistedScheduledSend = {
+			id: input.operationId ?? randomUUID(),
+			sessionId: input.sessionId,
+			workspaceId: input.workspaceId,
+			text: input.text,
+			...(images ? { images } : {}),
+			sendAt: Math.round(input.sendAt),
+			createdAt: now,
+		};
+		store.records = [...store.records, record];
+		return record;
+	});
 	notify(state, record.sessionId, record.workspaceId);
 	arm(state);
 	return toWire(state, record);
@@ -293,65 +357,54 @@ export function listScheduledSends(sessionId: string): ScheduledSend[] {
 	return sessionRecords(state, sessionId).map((record) => toWire(state, record));
 }
 
-/** Takes a send back (Edit / Remove): `null` when it is gone or already on its way. */
 export function unscheduleSend(
 	sessionId: string,
 	id: string,
+	editBudget?: number,
 ): { removed: QueuedMessageContent | null } {
 	const state = active();
-	const record = state.records.find(
-		(candidate) => candidate.id === id && candidate.sessionId === sessionId,
-	);
-	if (!record || state.sending.has(id)) return { removed: null };
-	const before = state.records;
-	state.records = before.filter((candidate) => candidate !== record);
-	try {
-		persist(state);
-	} catch (error) {
-		state.records = before;
-		throw error;
-	}
-	notify(state, sessionId, record.workspaceId);
+	const result = transaction(state, (store) => {
+		const record = store.records.find((r) => r.id === id && r.sessionId === sessionId);
+		if (!record || record.claim || state.sending.has(id)) return null;
+		const images = store.images(record);
+		if (editBudget !== undefined) {
+			if ((images ?? []).reduce((sum, i) => sum + i.data.length, 0) > editBudget)
+				throw new CodedError("SCHEDULE_IMAGES", "The images exceed the composer limit.");
+			store.records = store.records.map((r) => (r === record ? { ...record, editing: true } : r));
+		} else store.records = store.records.filter((r) => r !== record);
+		return {
+			workspaceId: record.workspaceId,
+			content: { text: record.text, ...(images ? { images } : {}) },
+		};
+	});
+	if (result) notify(state, sessionId, result.workspaceId);
 	arm(state);
-	return {
-		removed: { text: record.text, ...(record.images ? { images: record.images } : {}) },
-	};
+	return { removed: result?.content ?? null };
 }
 
-/** Sends a pending, missed or failed send right away; settles when the attempt does. */
 export async function sendScheduledNow(sessionId: string, id: string): Promise<void> {
 	const state = active();
-	const record = state.records.find(
-		(candidate) => candidate.id === id && candidate.sessionId === sessionId,
-	);
-	if (!record || state.sending.has(id)) return;
-	const { failure: _failure, ...retried } = record;
-	state.records = state.records.map((candidate) => (candidate === record ? retried : candidate));
-	await enqueueDelivery(state, retried);
+	if (!refresh(state)) throw new Error("Scheduled sends could not be read.");
+	const r = state.records.find((r) => r.id === id && r.sessionId === sessionId);
+	if (r && !r.claim && !state.sending.has(id)) await enqueueDelivery(state, r, true);
 }
-
-/** Drops a deleted chat's sends. */
 export function forgetScheduledSends(sessionId: string): void {
-	forgetMatching((record) => record.sessionId === sessionId);
+	forget({ sessionId });
 }
-
-/** Retire all records after workspace removal commits, including missed and failed sends. */
 export function forgetWorkspaceScheduledSends(workspaceId: string): void {
-	forgetMatching((record) => record.workspaceId === workspaceId);
+	forget({ workspaceId });
 }
-
-function forgetMatching(matches: (record: PersistedScheduledSend) => boolean): void {
+function forget(deletion: ScheduleDeletion) {
 	const state = scheduler;
 	if (!state) return;
-	const removed = new Map<string, string>();
-	const kept = state.records.filter((record) => {
-		if (!matches(record)) return true;
-		removed.set(record.sessionId, record.workspaceId);
-		return false;
-	});
-	if (kept.length === state.records.length) return;
-	state.records = kept;
-	persistQuietly(state);
+	if (!state.host.load) {
+		try {
+			rememberScheduleDeletion(deletion);
+		} catch (error) {
+			log.warn("scheduled deletion could not be recorded", error);
+		}
+	}
+	state.pending.push(deletion);
+	refresh(state);
 	arm(state);
-	for (const [sessionId, workspaceId] of removed) notify(state, sessionId, workspaceId);
 }

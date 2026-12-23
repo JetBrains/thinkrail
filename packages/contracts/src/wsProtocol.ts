@@ -1461,12 +1461,18 @@ export interface WsMethodMap {
 		result: RemovedQueuedMessage;
 	};
 	"session.schedule": {
-		params: { sessionId: string; text: string; images?: ImageContent[]; sendAt: number };
+		params: {
+			sessionId: string;
+			text: string;
+			images?: ImageContent[];
+			sendAt: number;
+			operationId?: string;
+		};
 		result: ScheduledSend;
 	};
 	"session.listScheduled": { params: { sessionId: string }; result: ScheduledSend[] };
 	"session.unschedule": {
-		params: { sessionId: string; id: string };
+		params: { sessionId: string; id: string; editBudget?: number };
 		result: { removed: QueuedMessageContent | null };
 	};
 	"session.sendScheduledNow": { params: { sessionId: string; id: string }; result: Ack };
@@ -1826,6 +1832,9 @@ export type WsErrorCode =
 	| "PACKAGE_SOURCE_INVALID"
 	| "PACKAGE_OFFLINE"
 	| "SCHEDULE_INVALID"
+	| "SCHEDULE_RETIRED"
+	| "SCHEDULE_IMAGES"
+	| "SCHEDULE_TRANSCRIPT"
 	| "SCHEDULE_LIMIT"
 	| "PACKAGE_UNTRUSTED"
 	| "PACKAGE_UNKNOWN"

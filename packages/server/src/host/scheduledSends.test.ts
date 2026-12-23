@@ -3,7 +3,7 @@ import { deliverScheduledSend, handleRequest } from "./handlers";
 
 const CTX = { clientKey: "client" };
 
-test("a scheduled send whose workspace no longer exists is reported gone, not sent", async () => {
+test("a scheduled send whose workspace cannot be read is retained for retry", async () => {
 	expect(
 		await deliverScheduledSend(
 			{
@@ -16,7 +16,7 @@ test("a scheduled send whose workspace no longer exists is reported gone, not se
 			},
 			() => true,
 		),
-	).toBe("gone");
+	).toBe("retry");
 });
 
 test("scheduling refuses a chat the host does not know", async () => {

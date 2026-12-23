@@ -1352,7 +1352,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		shutdownPromise ??= (async () => {
 			stopHostUpdateChecks();
 			// Before sessions settle, so no due message starts a run that shutdown would cut off.
-			stopScheduledSends();
+			await stopScheduledSends();
 			await Promise.allSettled([
 				settleSessionsForShutdown(),
 				shutdownAnalytics(),
@@ -1432,7 +1432,7 @@ function restoreSeamDefaults(): void {
 	setSessionCreatedPublisher(() => {});
 	setSessionStatePublisher(() => {});
 	setSessionDeletedPublisher(() => {});
-	stopScheduledSends();
+	void stopScheduledSends();
 	setMcpLoginPublisher(() => {});
 	setMcpStatusPublisher(() => {});
 	setSessionResourcesPublisher(() => {});

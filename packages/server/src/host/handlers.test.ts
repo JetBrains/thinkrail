@@ -2302,7 +2302,7 @@ test.each([
 test("scheduling a message is workspace activity, so an older removal review no longer applies", async () => {
 	const cleanup = await setupDefaultModelRuntime();
 	let clock: { mockRestore: () => void } | undefined;
-	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "schedule-activity" }));
+	setSessionManagerFactory((cwd) => SessionManager.create(cwd, join(dataDir, "activity")));
 	startScheduledSends({
 		deliver: async () => "sent",
 		notify: () => {},
@@ -2317,9 +2317,18 @@ test("scheduling a message is workspace activity, so an older removal review no 
 		)) as Workspace;
 		const { sessionId } = (await handleRequest(
 			"session.create",
-			{ workspaceId: workspace.id },
+			{ workspaceId: workspace.id, model: { provider: "handler", id: "handler-model" } },
 			CTX,
 		)) as CreateSessionResult;
+		await expect(
+			handleRequest(
+				"session.schedule",
+				{ sessionId, text: "first", sendAt: Date.now() + 60000 },
+				CTX,
+			),
+		).rejects.toThrow("before scheduling");
+		handlerFaux?.setResponses([fauxAssistantMessage("ready")]);
+		await handleRequest("session.prompt", { sessionId, text: "start" }, CTX);
 		const reviewed = getWorkspace(workspace.id).lastActiveAt ?? 0;
 		// Activity within a minute of the last one is not stored again.
 		const later = Date.now() + 120_000;
@@ -2341,7 +2350,7 @@ test("scheduling a message is workspace activity, so an older removal review no 
 		).toEqual({ removed: false, reason: "changed" });
 	} finally {
 		clock?.mockRestore();
-		stopScheduledSends();
+		await stopScheduledSends();
 		disposeAllSessions();
 		configurePiRuntime(null);
 		setSessionManagerFactory((cwd) => SessionManager.create(cwd));
@@ -2397,7 +2406,7 @@ test("scheduling is refused once the workspace is removed, while its session sti
 		expect(saved.filter((count) => count > 0)).toEqual([]);
 	} finally {
 		release.resolve();
-		stopScheduledSends();
+		await stopScheduledSends();
 		disposeAllSessions();
 		configurePiRuntime(null);
 		setSessionManagerFactory((cwd) => SessionManager.create(cwd));

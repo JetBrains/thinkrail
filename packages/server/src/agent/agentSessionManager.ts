@@ -201,7 +201,10 @@ interface PreflightCallbacks {
 	onPreflightFailure?: (error: unknown) => void;
 }
 
-type SendOptions = PreflightCallbacks & { stage?: StageInput | undefined };
+type SendOptions = PreflightCallbacks & {
+	stage?: StageInput | undefined;
+	claimFollowUp?: () => boolean;
+};
 
 interface InputPreparation {
 	sessionId: string;
@@ -1152,6 +1155,12 @@ function mustGet(sessionId: string): AgentSession {
 
 export function hasSession(sessionId: string): boolean {
 	return sessions.has(sessionId) && !hasDeletionTombstone(sessionId);
+}
+
+export function hasSessionTranscript(sessionId: string): boolean {
+	const entry = mustGetEntry(sessionId);
+	const file = entry.session.sessionManager.getSessionFile();
+	return !!file && existsSync(file);
 }
 
 export function getSessionWorkspaceId(sessionId: string): string | undefined {
@@ -3117,21 +3126,28 @@ export async function promptSession(
 		opts.onPreflight?.();
 		return;
 	}
-	await submitIdlePrompt(entry, text, images, true, opts.stage, opts.onPreflight);
+	await submitPrompt(entry, text, images, true, opts.stage, opts.onPreflight);
 }
 
-async function submitIdlePrompt(
+async function submitPrompt(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
 	answersDialogs: boolean,
 	stage?: StageInput,
 	onPreflight?: () => void,
+	followUp?: { claim?: () => boolean },
 ): Promise<void> {
 	const release = admitPreflight(entry, true);
 	try {
 		await runInputScope(entry, stage?.("scope"), () =>
 			entry.session.prompt(text, {
+				...(followUp
+					? {
+							streamingBehavior: "followUp" as const,
+							...(followUp.claim ? { claimInput: followUp.claim } : {}),
+						}
+					: {}),
 				onQueueInput: trackQueueInput(entry, stage),
 				...(images ? { images } : {}),
 				preflightResult: (disposition) => {
@@ -3178,16 +3194,20 @@ async function followUpEntry(
 	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
-	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp")) {
+		// A scheduled message already has a durable queue. Leave it there until settlement ends.
+		if (opts.claimFollowUp) return;
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
-	const answersDialogs = source === "composer";
-	if (entry.session.isStreaming) {
-		const disposition = await queueNativeInput(entry, "followUp", text, images, opts.stage);
-		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
-		opts.onPreflight?.();
-		return;
 	}
-	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage, opts.onPreflight);
+	await submitPrompt(
+		entry,
+		text,
+		images,
+		source === "composer",
+		opts.stage,
+		opts.onPreflight,
+		opts.claimFollowUp ? { claim: opts.claimFollowUp } : {},
+	);
 }
 
 type HostSendOptions = Pick<SendOptions, "stage"> & {
