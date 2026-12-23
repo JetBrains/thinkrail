@@ -1,5 +1,4 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { HistoryScope, SessionCompletion, Workspace } from "@thinkrail/contracts";
 
 export type ToolResponse =
 	| { kind: "response"; value: unknown }
@@ -51,7 +50,7 @@ export interface ExtensionHostWorkspace {
 	id: string;
 	name: string;
 	/** `worktree`: a ThinkRail-managed worktree, whose record carries no `kind`. */
-	kind: NonNullable<Workspace["kind"]> | "worktree";
+	kind: "default" | "external" | "chat" | "worktree";
 	branch: string;
 }
 
@@ -77,9 +76,19 @@ export interface ExtensionSessionView {
 	locate(cwd: string): ExtensionSessionPlacement | null;
 }
 
+export type ExtensionHistoryScope =
+	| { kind: "chat"; sessionId: string }
+	| { kind: "workspace"; workspaceId: string }
+	| { kind: "project"; projectId: string }
+	| { kind: "all" };
+
+export type ExtensionSessionCompletion =
+	| { completionId: string; outcome: "succeeded" | "interrupted" | "cancelled" }
+	| { completionId: string; outcome: "failed"; failure: "error" | "length" };
+
 export interface ExtensionSessionStatus {
 	live: boolean;
-	completion: SessionCompletion | null;
+	completion: ExtensionSessionCompletion | null;
 }
 
 /** Where a pi entry shows in the host's chat transcript (its display projection). */
@@ -120,7 +129,7 @@ export type ExtensionTurnTree =
 /** Read-only access to local history. Session locations are paths on the host machine. */
 export interface ExtensionHistory {
 	sessionsRoot(): string;
-	sessionScope(scope: HistoryScope): ExtensionSessionView;
+	sessionScope(scope: ExtensionHistoryScope): ExtensionSessionView;
 	childTranscriptDirs(parentSessionId: string, cwd: string): Promise<string[]>;
 	sessionStatus(sessionId: string): ExtensionSessionStatus;
 	/** `null` for a file outside `sessionsRoot()` or an entry no shown message leads to. */

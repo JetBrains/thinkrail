@@ -1316,7 +1316,7 @@ re-opened transcripts provider-valid.
     policy or older setting values reloads when it registers (or once its turn ends) and a change
     mid-reload re-reloads — the fan-out alone would miss both. The loader's `extensionsOverride` composes
     `preferRegistryTools(omitSupersededPackages(omitDisabledRegistryExtensions(result, …, registry), …,
-    registry), registry)`: an enabled registry extension may supersede a vanilla package (installed: API 1.2 and direct dependencies only). The host’s own dev extension paths are excluded from this match, as their bundled inline equivalents are.
+    registry), registry)`: an enabled registry extension may supersede a vanilla package (installed: API 1.1 and direct dependencies only). The host’s own dev extension paths are excluded from this match, as their bundled inline equivalents are.
     It also compares the **superseded
     packages** a loader's last load left out (`omitSupersededPackages`, recorded on the stable outer loader
     with what that load found of the packages any registry extension supersedes, `supersedablePackagesIn`) with what the current
