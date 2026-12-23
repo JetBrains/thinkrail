@@ -1,6 +1,6 @@
 import type { ExtensionFactory, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
 import { GUEST_APPROVAL_OPTIONS, type GuestApprovalOption } from "@thinkrail/contracts";
-import { isInsideWorkspace } from "./artifactsGuard";
+import { isHostLoadedPath, isInsideWorkspace } from "./artifactsGuard";
 import { selectForToolCall } from "./webUiContext";
 
 /** A person whose message or answer a chat's current work follows, who may not run commands there. */
@@ -112,8 +112,9 @@ const CHAT_TOOLS = new Set([
 ]);
 const CHAT_TOOL_PREFIXES = ["todo_", "spec_"];
 const FILE_TOOLS = new Set(["read", "grep", "find", "ls", "edit", "write"]);
+const WRITE_TOOLS = new Set(["edit", "write"]);
 
-/** Whether a call in a guest-driven turn waits for the owner: anything but chat-local tools and files inside the chat. */
+/** Whether a call in a guest-driven turn waits for the owner: anything but chat-local tools and files inside the chat, short of writes where the host loads code from. */
 export function guestCallNeedsOwner(
 	toolName: string,
 	input: Record<string, unknown>,
@@ -128,7 +129,8 @@ export function guestCallNeedsOwner(
 	if (toolName === "background_command") return input.action === "start";
 	if (!FILE_TOOLS.has(toolName)) return true;
 	const path = input.path ?? ".";
-	return typeof path !== "string" || !isInsideWorkspace(path, cwd);
+	if (typeof path !== "string" || !isInsideWorkspace(path, cwd)) return true;
+	return WRITE_TOOLS.has(toolName) && isHostLoadedPath(path, cwd);
 }
 
 const blocked = (reason: string): ToolCallEventResult => ({ block: true, reason });

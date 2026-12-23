@@ -56,6 +56,18 @@ export function isInsideWorkspace(path: string, cwd: string): boolean {
 	}
 }
 
+const HOST_LOADED_FOLDERS = new Set([".pi", ".agents", ".git", ".husky"]);
+
+/** Whether the path is, or sits in, a folder of the session's workspace that the host or git loads code from. */
+export function isHostLoadedPath(path: string, cwd: string): boolean {
+	const target = resolvePiPath(path, cwd);
+	return [relative(cwd, target), relative(realish(cwd), realish(target))].some((rel) =>
+		rel
+			.split(/[\\/]/)
+			.some((name) => HOST_LOADED_FOLDERS.has(name.toLowerCase().replace(/[. ]+$/, ""))),
+	);
+}
+
 export function temporaryWriteTarget(path: string, cwd: string): string | null {
 	let target: string;
 	try {

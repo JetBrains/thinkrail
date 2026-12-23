@@ -1809,7 +1809,12 @@ in the chat (empty: the sender may).
   (`guestCallNeedsOwner`): pi's file tools (`read`, `grep`, `find`, `ls`, `edit`, `write`) on a path inside
   the session's folder (resolved as pi does, symlinks followed — `isInsideWorkspace`), ThinkRail's
   chat-local tools (questions, title, plan, specs, subagents, next steps, outputs, visualize, reviews) and
-  `background_command` reads. **Everything else asks**: `bash`, a background command's start, MCP tools,
+  `background_command` reads. **A write the host or git loads code from asks too** (`isHostLoadedPath`:
+  `.pi`, `.agents`, `.git`, `.husky` at any depth, case-insensitive, links followed), because a project
+  extension runs inside the host. `host` refuses a guest's `fs.*` change there by the same test, and
+  `session.reloadResources` and `mcp.reconnect` need `execute`. *Limit:* a file elsewhere that an
+  approved extension, MCP server or git hook imports is an ordinary file; it runs when they next load.
+  **Everything else asks**: `bash`, a background command's start, MCP tools,
   web tools, tools that reach other workspaces or projects, and installed extensions' tools. *Decision:*
   the product rule names shell commands and writes outside the workspace; reads outside it ask too
   (`~/.ssh` is the same exposure as `cat ~/.ssh`), and unknown tools ask because a new tool is unknown, not

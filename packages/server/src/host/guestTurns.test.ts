@@ -270,7 +270,6 @@ const STARTS_NO_TURN = [
 	"session.disableServerFallback",
 	"session.setThinkingLevel",
 	"session.compact",
-	"session.reloadResources",
 	"session.extUiReply",
 	"session.acknowledgeCompletion",
 	"backgroundCommand.stop",
@@ -286,7 +285,6 @@ const STARTS_NO_TURN = [
 	"review.fileDone",
 	"review.close",
 	"mcp.setSessionOverride",
-	"mcp.reconnect",
 ];
 
 describe("a guest's turn, whichever method starts it", () => {
