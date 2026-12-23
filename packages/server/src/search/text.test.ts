@@ -162,6 +162,31 @@ describe("searchText", () => {
 		expect(done).toEqual({ reason: "complete", files: 3, lines: 4 });
 	});
 
+	test("a readable file marked -diff in .gitattributes is still searched", async () => {
+		const repo = mkdtempSync(join(tmpdir(), "thinkrail-text-diff-"));
+		const git = (...args: string[]) =>
+			Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "ignore", stderr: "ignore" });
+		try {
+			git("init", "-q", "-b", "main");
+			writeFileSync(join(repo, "fixture.txt"), "a unique needle\n");
+			writeFileSync(join(repo, "blob.bin"), Buffer.from([0, ...Buffer.from("needle\n")]));
+			git("add", "fixture.txt", "blob.bin");
+			const diffRoot = { ...root, root: repo };
+			const expected: TextSearchMatch[] = [
+				{ line: 1, column: 10, length: 6, text: "a unique needle", ranges: [[9, 15]] },
+			];
+			for (const attributes of ["fixture.txt -diff\nblob.bin diff\n", ""]) {
+				writeFileSync(join(repo, ".gitattributes"), attributes);
+				const { files, done } = await collect(diffRoot, query("needle"));
+				expect([...files.keys()]).toEqual(["fixture.txt"]);
+				expect(files.get("fixture.txt")).toEqual(expected);
+				expect(done).toEqual({ reason: "complete", files: 1, lines: 1 });
+			}
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+
 	test("a leading U+FEFF survives in a git path and a matched line, so the hit names the exact file and column", async () => {
 		const repo = mkdtempSync(join(tmpdir(), "thinkrail-text-feff-"));
 		try {
