@@ -1357,7 +1357,7 @@ describe("registry extensions", () => {
 		}
 	});
 
-	it("suppresses an installed 1.2 descriptor's direct vanilla package only while enabled", async () => {
+	it("suppresses an installed 1.1 descriptor's direct vanilla package only while enabled", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-installed-supersession-"));
 		const project = join(root, "project");
 		const home = join(root, "home");
@@ -1372,7 +1372,7 @@ describe("registry extensions", () => {
 			join(folder, "package.json"),
 			JSON.stringify({
 				name: "replacement",
-				thinkrail: { api: "1.2", server: "server.ts" },
+				thinkrail: { api: "1.1", server: "server.ts" },
 				dependencies: { "@fixture/pi-tools": "*", "pi-todos": "*" },
 			}),
 		);

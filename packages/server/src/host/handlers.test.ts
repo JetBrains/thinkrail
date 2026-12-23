@@ -1589,6 +1589,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 			hasChildExtensions: false,
 			apiVersion: serverExtensions().find((entry) => entry.extension.name === "session-insights")
 				?.extension.apiVersion,
+			history: true,
 			kind: "builtin",
 		},
 	]);
