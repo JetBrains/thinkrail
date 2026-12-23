@@ -41,6 +41,7 @@ import {
 } from "../todos";
 import { recordWorkspaceActivity } from "../workspaces";
 import { ackSend } from "./ackSend";
+import { redactSecrets } from "./crashLog";
 import { resolveNewChatModel } from "./newChatModel";
 import {
 	claimItemReview,
@@ -484,6 +485,33 @@ async function recordVerdict(
 
 export type ReviewRunner = typeof runReviewSubagent;
 
+/** A failure detail longer than this is truncated: the message reaches the user's tool card. */
+const MAX_REVIEW_FAILURE_DETAIL = 500;
+
+/**
+ * Why a review failed, in the message the user actually sees.
+ *
+ * The run status alone ("error") says nothing about whether the cause was the provider, the network or
+ * the subagent itself, and the underlying message was being dropped one layer down. This carries it,
+ * redacted with the same redactor the crash report uses, and names the reviewer the host resolved so a
+ * model-specific failure is visible. Returns "" when there is nothing to add, so the original message is
+ * unchanged for a run that failed without a message.
+ */
+export function reviewFailureDetail(
+	run: { status: string; errorMessage?: string },
+	model: { provider: string; id: string } | undefined,
+): string {
+	const parts: string[] = [];
+	const message = run.errorMessage?.trim();
+	if (message) {
+		parts.push(redactSecrets(message).slice(0, MAX_REVIEW_FAILURE_DETAIL));
+	}
+	if (model) {
+		parts.push(`reviewer ${model.provider}/${model.id}`);
+	}
+	return parts.length > 0 ? ` ${parts.join("; ")}` : "";
+}
+
 async function runReview(
 	params: ReviewParams,
 	pkg: string,
@@ -512,7 +540,9 @@ async function runReview(
 		signal,
 	);
 	if (run.status !== "completed") {
-		throw new Error(`The review subagent did not complete (${run.status}).`);
+		throw new Error(
+			`The review subagent did not complete (${run.status}).${reviewFailureDetail(run, model)}`,
+		);
 	}
 	const parsed = parseVerdict(run.finalText, params.id, itemTitle);
 	if (!parsed) throw new Error("The review subagent did not return a valid verdict.");
