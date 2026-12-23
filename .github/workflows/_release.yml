@@ -1,0 +1,192 @@
+name: Release
+
+on:
+  workflow_call:
+    secrets:
+      POSTHOG_PROJECT_KEY: { required: true }
+      POSTHOG_CLI_API_KEY: { required: false }
+      APPLE_CERTIFICATE_BASE64: { required: true }
+      APPLE_CERTIFICATE_PASSWORD: { required: true }
+      APPLE_API_KEY_BASE64: { required: true }
+    inputs:
+      channel:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+      bump:
+        type: string
+      version:
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.channel }}
+  cancel-in-progress: false
+
+env:
+  CHANNEL: ${{ inputs.channel }}
+
+jobs:
+  prepare:
+    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.compute.outputs.version }}
+      previous: ${{ steps.compute.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - id: compute
+        name: Resolve the release version against tags and advertised updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.channel == 'nightly' }}
+          PUBLISH: ${{ inputs.publish }}
+          BUMP: ${{ inputs.bump }}
+          EXPLICIT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          policy=.github/scripts/next-version.sh
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.draft == false and .prerelease == $PRERELEASE) | .tag_name")
+          previous=''
+          if [[ -n $published ]]; then
+            previous=$(bash "$policy" "latest-$CHANNEL" "--tags=${published//$'\n'/ }")
+          fi
+          if [[ $CHANNEL == nightly && $PUBLISH == true && -n $previous ]]; then
+            count=$(git rev-list "v$previous..HEAD" --count)
+            if [[ $count == 0 ]]; then
+              echo "No commits since v$previous; skipping nightly."
+              exit 0
+            fi
+          fi
+          advertised=$(bun .github/scripts/release.ts advertised)
+          tags=$(git tag -l)
+          args=("$CHANNEL" "--tags=${tags//$'\n'/ } ${advertised//$'\n'/ }")
+          if [[ $CHANNEL == stable ]]; then
+            args+=("--bump=$BUMP")
+            if [[ $BUMP == explicit ]]; then args+=("--version=$EXPLICIT_VERSION"); fi
+          fi
+          version=$(bash "$policy" "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=${previous:+v$previous}" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: bun-linux-x64, timeout: 25 }
+          - { os: ubuntu-24.04-arm, target: bun-linux-arm64, timeout: 25 }
+    uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      timeout: ${{ matrix.timeout }}
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  macos:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: bun-darwin-arm64, timeout: 60 }
+          - { os: macos-15-intel, target: bun-darwin-x64, timeout: 80 }
+    uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      timeout: ${{ matrix.timeout }}
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/_build.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+    with:
+      os: windows-2022
+      target: bun-windows-x64
+      timeout: 45
+      version: ${{ needs.prepare.outputs.version }}
+      channel: ${{ inputs.channel }}
+      publish: ${{ inputs.publish }}
+
+  publish:
+    needs: [prepare, linux, macos, windows]
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.RELEASES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-bun-*
+          merge-multiple: true
+          path: artifacts
+      - name: Authorize source and preflight the update feed
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [[ $status == behind || $status == identical ]] || exit 1
+          bun .github/scripts/release.ts check "$CHANNEL" "$VERSION" artifacts
+      - name: Create the tag or confirm that it already names this commit
+        run: |
+          set -euo pipefail
+          remote=$(git ls-remote --tags origin "refs/tags/v$VERSION" "refs/tags/v$VERSION^{}" | cut -f1)
+          if [[ -z $remote ]]; then
+            git push origin "$GITHUB_SHA:refs/tags/v$VERSION"
+          elif ! grep -qx "$GITHUB_SHA" <<< "$remote"; then
+            echo "::error::v$VERSION already points at another commit"
+            exit 1
+          fi
+      - name: Publish the verified draft, then promote the desktop feed
+        env:
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        run: |
+          bun .github/scripts/release.ts publish "$CHANNEL" "$VERSION" artifacts "$PREVIOUS" "$GITHUB_SHA"
+          echo "Signed and published v$VERSION." >> "$GITHUB_STEP_SUMMARY"

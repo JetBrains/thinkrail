@@ -65,6 +65,7 @@ import {
 	getSessionMessages,
 	getSessionState,
 	getSessionStats,
+	hasActivelyWorkingSession,
 	hasSession,
 	initializeSessionStates,
 	isHostMessagePending,
@@ -179,8 +180,13 @@ function tmpCwd(prefix: string): string {
 	return dir;
 }
 
-function installAskToolGate(name: string): {
+function installAskToolGate(
+	name: string,
+	hook: "tool_call" | "agent_settled" | "before_agent_start" = "tool_call",
+	dialog = false,
+): {
 	startedPath: string;
+	holdAgain: () => void;
 	release: () => void;
 	remove: () => void;
 } {
@@ -198,8 +204,27 @@ function installAskToolGate(name: string): {
 			'import { setTimeout as sleep } from "node:timers/promises";',
 			'import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";',
 			"export default function (pi: ExtensionAPI) {",
-			'\tpi.on("tool_call", async (event) => {',
-			'\t\tif (event.toolName !== "ask_user_question") return;',
+			...(dialog
+				? [
+						'pi.on("input", async e => {',
+						'  if (e.text === "handled") return { action: "handled" };',
+						'  if (e.text === "stop me") {',
+						`    writeFileSync(${JSON.stringify(`${startedPath}.input`)}, "");`,
+						`    while (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
+						'    pi.sendMessage({customType:"late",content:"WITHDRAWN_DIALOG",display:true},{triggerTurn:true});',
+						"  }",
+						`  if (e.text === "prefix keeper") writeFileSync(${JSON.stringify(`${startedPath}.repeated`)}, "");`,
+						'  if (e.text !== "start") return { action: "transform", text: "prefix " + e.text };',
+						"});",
+					]
+				: []),
+			`\tpi.on("${hook}", async (event, ctx) => {`,
+			...(dialog
+				? [
+						`if (!existsSync(${JSON.stringify(startedPath)})) await ctx.ui.select("Pick", ["yes", "no"]);`,
+					]
+				: []),
+			'\t\tif (event.type === "tool_call" && event.toolName !== "ask_user_question") return;',
 			`\t\twriteFileSync(${JSON.stringify(startedPath)}, "");`,
 			`\t\twhile (!existsSync(${JSON.stringify(releasePath)})) await sleep(2);`,
 			"\t});",
@@ -209,6 +234,10 @@ function installAskToolGate(name: string): {
 	);
 	return {
 		startedPath,
+		holdAgain: () => {
+			rmSync(startedPath);
+			rmSync(releasePath);
+		},
 		release: () => writeFileSync(releasePath, ""),
 		remove: () => rmSync(extensionPath, { force: true }),
 	};
@@ -243,7 +272,7 @@ function installSessionNamer(fileName: string, name: string): { remove: () => vo
 	return { remove: () => rmSync(extensionPath, { force: true }) };
 }
 
-function installInputSwallower(name: string, marker: string): { remove: () => void } {
+function installInputSwallower(name: string, marker: string) {
 	const agentDir = process.env.PI_CODING_AGENT_DIR;
 	if (!agentDir) throw new Error("agent dir not isolated");
 	const extensionPath = join(agentDir, "extensions", `${name}.ts`);
@@ -251,17 +280,27 @@ function installInputSwallower(name: string, marker: string): { remove: () => vo
 	writeFileSync(
 		extensionPath,
 		[
+			'import {existsSync, writeFileSync} from "node:fs";',
 			'import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";',
 			"export default function (pi: ExtensionAPI) {",
-			'\tpi.on("input", (event) => {',
-			`\t\tif (event.text.includes(${JSON.stringify(marker)})) return { action: "handled" };`,
-			"\t\treturn undefined;",
+			'\tpi.on("input", async (event) => {',
+			`\t\tif (!event.text.includes(${JSON.stringify(marker)})) return;`,
+			`\t\twriteFileSync(${JSON.stringify(`${extensionPath}.started`)}, "");`,
+			`\t\twhile (existsSync(${JSON.stringify(`${extensionPath}.hold`)})) await new Promise(resolve=>setTimeout(resolve,2));`,
+			'\t\treturn { action: "handled" };',
 			"\t});",
 			"}",
 			"",
 		].join("\n"),
 	);
-	return { remove: () => rmSync(extensionPath, { force: true }) };
+	return {
+		started: `${extensionPath}.started`,
+		hold: `${extensionPath}.hold`,
+		remove: () => {
+			for (const file of [extensionPath, `${extensionPath}.started`, `${extensionPath}.hold`])
+				rmSync(file, { force: true });
+		},
+	};
 }
 
 function installStalledAskResultHook(name: string): { startedPath: string; remove: () => void } {
@@ -548,6 +587,866 @@ test.each([
 		setSessionManagerFactory(() => SessionManager.inMemory());
 	}
 });
+
+test("an async agent_settled hook cannot expose a provisional completion for Settle", () =>
+	withFreshDataDir(async () => {
+		await initializeSessionStates([]);
+		const gate = installAskToolGate("hold-settlement", "agent_settled");
+		const workspace = { id: "ws-hook", projectId: "project-ws-hook", cwd: tmpCwd("trpi-hook-") };
+		const { sessionId } = await createSession({
+			cwd: workspace.cwd,
+			workspaceId: workspace.id,
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("done")]);
+		const turn = promptSession(sessionId, "Work");
+		try {
+			await waitForPath(gate.startedPath);
+			expect(hasActivelyWorkingSession(workspace.id)).toBe(true);
+			expect((await listSessions(workspace.id, workspace.cwd))[0]?.isStreaming).toBe(true);
+			expect((await listSessionStates([workspace]))[0]?.state).toMatchObject({
+				execution: "running",
+				completion: null,
+				completionUnread: false,
+			});
+			expect(await markWorkspaceRead(workspace)).toEqual([]);
+			gate.release();
+			await turn;
+			await abortSession(sessionId, true);
+			expect(getSessionState(sessionId)).toMatchObject({
+				execution: "idle",
+				completion: { outcome: "succeeded" },
+				completionUnread: true,
+			});
+		} finally {
+			gate.release();
+			gate.remove();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	}));
+
+async function waitForNextSettlement(sessionId: string, count = 2): Promise<void> {
+	for (let i = 0; i < 500; i++) {
+		if (
+			(events.get(sessionId) ?? []).filter(
+				(event) => (event as { type: string }).type === "agent_settled",
+			).length >= count
+		)
+			return;
+		await Bun.sleep(2);
+	}
+	throw new Error("The next turn did not settle");
+}
+
+test.each(["steer", "nudge", "repeat nudge"])(
+	"%s during an async agent_settled hook starts a new turn after the hook",
+	(input) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-input", "agent_settled");
+			const cwd = tmpCwd("trpi-settled-input-");
+			const workspaceId = "ws-settled-input";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([fauxAssistantMessage("FIRST_REPLY"), fauxAssistantMessage("NEXT_REPLY")]);
+			const turn =
+				input === "repeat nudge"
+					? nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send()
+					: promptSession(sessionId, "First");
+			try {
+				await waitForPath(gate.startedPath);
+				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(summary.isStreaming).toBe(true);
+				if (input === "steer") await steerSession(sessionId, "Next");
+				else await nudgeSession(sessionId, "[thinkrail:todo-nudge] next").send();
+				expect(seen(sessionId)).not.toContain("NEXT_REPLY");
+				gate.release();
+				await turn;
+				await waitForNextSettlement(sessionId);
+				expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 0 });
+				expect(seen(sessionId)).toContain("NEXT_REPLY");
+			} finally {
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test("Stop restores both lanes with images during a nudge-started settlement hook", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("stop-settlement", "agent_settled");
+		const cwd = tmpCwd("trpi-stop-hook-");
+		const workspaceId = "ws-stop-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("UNEXPECTED")]);
+		const turn = nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send();
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "next", images);
+			const text = "[thinkrail:todo-nudge] another";
+			await nudgeSession(sessionId, text, images).send();
+			await followUpSession(sessionId, "remove me");
+			expect(await removeQueuedSession(sessionId, "followUp", 1)).toEqual({
+				removed: { text: "remove me" },
+				queue: { steering: ["next"], followUp: [text], hasImages: true },
+			});
+			expect(
+				(await getSessionMessages(sessionId, workspaceId, cwd)).summary.state?.queuedCount,
+			).toBe(2);
+			expect(() => clearQueueSession(sessionId, true)).toThrow(
+				"Cannot restore queued image messages as text",
+			);
+			const restored = await abortSession(sessionId, true);
+			gate.release();
+			await turn;
+			expect(restored).toEqual({
+				steering: [{ text: "next", images }],
+				followUp: [{ text, images }],
+			});
+			expect(seen(sessionId)).not.toContain("UNEXPECTED");
+			expect(getSessionState(sessionId)).toMatchObject({
+				completion: { outcome: "cancelled" },
+				completionUnread: false,
+			});
+		} finally {
+			gate.release();
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test.each(["steer", "prompt", "followUp", "nudge"])(
+	"%s stays behind earlier same-lane input while the Interrupt replacement starts",
+	(method) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-replacement", "before_agent_start");
+			const cwd = tmpCwd("trpi-handoff-order-");
+			const workspaceId = "ws-handoff-order";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const steering = method === "steer" || method === "prompt";
+			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
+			try {
+				await abortSession(sessionId);
+				await (steering ? steerSession : followUpSession)(sessionId, "EARLIER_INPUT");
+				await promptSession(sessionId, "REPLACEMENT");
+				await waitForPath(gate.startedPath);
+				if (method === "nudge") await nudgeSession(sessionId, "LATER_INPUT").send();
+				else if (method === "prompt") await promptSession(sessionId, "LATER_INPUT");
+				else await (steering ? steerSession : followUpSession)(sessionId, "LATER_INPUT");
+				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
+				gate.release();
+				await waitForNextSettlement(sessionId, 1);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(JSON.stringify(messages).match(/REPLACEMENT|EARLIER_INPUT|LATER_INPUT/g)).toEqual([
+					"REPLACEMENT",
+					"EARLIER_INPUT",
+					"LATER_INPUT",
+				]);
+				expect(summary.queue?.[steering ? "steering" : "followUp"]).toEqual([
+					"EARLIER_INPUT",
+					"LATER_INPUT",
+				]);
+			} finally {
+				gate.release();
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test.each(["follow-up", "preparing steer"])(
+	"a host follow-up stays behind an earlier %s during settlement",
+	(scenario) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("hold-host-order", "agent_settled");
+			const preparing = Promise.withResolvers<void>();
+			const allow = Promise.withResolvers<void>();
+			const original = AgentSession.prototype.prompt;
+			const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+				this: AgentSession,
+				text,
+				options,
+			) {
+				if (scenario === "preparing steer" && text === "EARLIER_INPUT") {
+					preparing.resolve();
+					await allow.promise;
+				}
+				return original.call(this, text, options);
+			});
+			const cwd = tmpCwd("trpi-settle-order-");
+			const workspaceId = "ws-settle-order";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
+			const first = promptSession(sessionId, "start");
+			try {
+				await waitForPath(gate.startedPath);
+				if (scenario === "preparing steer") {
+					await steerSession(sessionId, "EARLIER_INPUT");
+					gate.release();
+					await preparing.promise;
+				} else await followUpSession(sessionId, "EARLIER_INPUT");
+				const host = sendHostMessageToSession(sessionId, "test-host", "LATER_HOST", {});
+				allow.resolve();
+				gate.release();
+				await Promise.all([first, host]);
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				expect(JSON.stringify(messages).match(/EARLIER_INPUT|LATER_HOST/g)).toEqual([
+					"EARLIER_INPUT",
+					"LATER_HOST",
+				]);
+			} finally {
+				probe.mockRestore();
+				allow.resolve();
+				gate.release();
+				await first.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test.each(["before", "after", "initially empty", "last removed", "composer drained"])(
+	"Interrupt takes priority over both staged lanes (%s)",
+	(timing) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupt-settlement", "agent_settled");
+			const cwd = tmpCwd("trpi-interrupt-hook-");
+			const workspaceId = "ws-interrupt-hook";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				fauxAssistantMessage("FIRST"),
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("SECOND");
+				},
+			]);
+			const turn = promptSession(sessionId, "First");
+			let interrupt: Promise<void> | undefined;
+			try {
+				await waitForPath(gate.startedPath);
+				if (timing === "last removed") await steerSession(sessionId, "discard");
+				const abortBeforeQueueing = timing !== "before" && timing !== "after";
+				if (abortBeforeQueueing) {
+					await abortSession(sessionId);
+					if (timing === "composer drained") clearQueueSession(sessionId, true);
+					if (timing === "last removed") await removeQueuedSession(sessionId, "steering", 0);
+				}
+				await steerSession(sessionId, "earlier");
+				await followUpSession(sessionId, "later");
+				if (!abortBeforeQueueing) await abortSession(sessionId);
+				if (timing !== "before") {
+					gate.release();
+					await turn;
+				}
+				interrupt = promptSession(sessionId, "interrupt");
+				gate.release();
+				await started.promise;
+				const { summary, messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				const users = messages.filter((message) => message.role === "user");
+				expect(JSON.stringify(users.at(-2))).toContain("interrupt");
+				expect(JSON.stringify(users.at(-1))).toContain("earlier");
+				expect(summary.queue).toEqual({ steering: [], followUp: ["later"] });
+			} finally {
+				gate.release();
+				clearQueueSession(sessionId);
+				finish.resolve();
+				await Promise.allSettled([turn, interrupt]);
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test.each([
+	["steering", "before"],
+	["followUp", "before"],
+	["steering", "after"],
+	["followUp", "after"],
+] as const)(
+	"editing native %s %s the Interrupt replacement preserves keeper order ahead of later staged input",
+	(lane, timing) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupt-edit", "agent_settled");
+			const cwd = tmpCwd("trpi-interrupt-edit-");
+			const workspaceId = "ws-interrupt-edit";
+			const { sessionId } = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(fauxA.getModel()),
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST");
+				},
+				...Array.from({ length: 5 }, () => fauxAssistantMessage("NEXT")),
+			]);
+			const turn = promptSession(sessionId, "start");
+			try {
+				await started.promise;
+				const queue = lane === "steering" ? steerSession : followUpSession;
+				await queue(sessionId, "first");
+				await queue(sessionId, "drop");
+				await queue(sessionId, "second");
+				const aborting = abortSession(sessionId);
+				await queue(sessionId, "later");
+				if (timing === "after") {
+					finish.resolve();
+					await waitForPath(gate.startedPath);
+					await promptSession(sessionId, "replacement");
+				}
+				const edited = await removeQueuedSession(sessionId, lane, 1);
+				finish.resolve();
+				gate.release();
+				await aborting;
+				if (timing === "before") await promptSession(sessionId, "replacement");
+				await turn;
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				const users = messages
+					.filter((message) => message.role === "user")
+					.map((message) => message.content);
+				expect(users).toEqual(
+					["start", "replacement", "first", "second", "later"].map((text) => [
+						{ type: "text", text },
+					]),
+				);
+				const prefix = timing === "after" && lane === "steering" ? ["replacement"] : [];
+				expect(edited.queue[lane]).toEqual([...prefix, "first", "second", "later"]);
+			} finally {
+				finish.resolve();
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test.each([
+	["steering", "handled"],
+	["steering", "missing"],
+	["followUp", "handled"],
+	["followUp", "missing"],
+	["followUp", "handled with host prefix"],
+] as const)(
+	"untouched native %s precedes staged input after a %s replacement",
+	async (lane, timing) => {
+		const gate = installInputSwallower("handled-replacement", "IGNORE");
+		const cwd = tmpCwd("trpi-untouched-");
+		const workspaceId = "ws-untouched";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const resumed = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			() => {
+				resumed.resolve();
+				return fauxAssistantMessage("SECOND");
+			},
+			fauxAssistantMessage("THIRD"),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await started.promise;
+			const send = lane === "steering" ? steerSession : followUpSession;
+			const host = timing === "handled with host prefix";
+			const drops: string[] = [];
+			if (host)
+				await sendHostMessageToSession(
+					sessionId,
+					"test-host",
+					"HOST_PREFIX",
+					{},
+					{ onDropped: () => drops.push("host") },
+				);
+			await send(sessionId, "NATIVE_FIRST");
+			const abort = abortSession(sessionId);
+			await send(sessionId, "STAGED_LAST");
+			finish.resolve();
+			await Promise.all([turn, abort]);
+			if (timing !== "missing") await promptSession(sessionId, "IGNORE");
+			await resumed.promise;
+			await waitForNextSettlement(sessionId);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			expect(drops).toEqual([]);
+			const order: string[] =
+				JSON.stringify(messages).match(/HOST_PREFIX|NATIVE_FIRST|STAGED_LAST/g) ?? [];
+			expect(order).toEqual([...(host ? ["HOST_PREFIX"] : []), "NATIVE_FIRST", "STAGED_LAST"]);
+		} finally {
+			gate.remove();
+			finish.resolve();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	},
+);
+
+test.each(["failed abort", "missing prompt"])(
+	"Interrupt resumes staged sends after a %s",
+	(scenario) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("interrupted-handoff", "agent_settled");
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-hand-off-"),
+				workspaceId: "ws-handoff",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const original = AgentSession.prototype.abort;
+			const delivered = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				fauxAssistantMessage("FIRST"),
+				() => {
+					delivered.resolve();
+					return fauxAssistantMessage("DELIVERED");
+				},
+			]);
+			const turn = promptSession(sessionId, "Work");
+			try {
+				await waitForPath(gate.startedPath);
+				await steerSession(sessionId, "pending");
+				if (scenario === "failed abort") {
+					AgentSession.prototype.abort = async function (this: AgentSession) {
+						if (this.sessionId === sessionId) throw new Error("abort failed");
+						return original.call(this);
+					};
+					await expect(abortSession(sessionId)).rejects.toThrow("abort failed");
+					AgentSession.prototype.abort = original;
+				} else await abortSession(sessionId);
+				gate.release();
+				await turn;
+				await delivered.promise;
+				await waitForNextSettlement(sessionId);
+				expect(getSessionState(sessionId).queuedCount).toBe(0);
+			} finally {
+				AgentSession.prototype.abort = original;
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test("a rejected settlement preflight leaves the image steer recoverable without replay", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("rejected-settlement", "agent_settled");
+		const cwd = tmpCwd("trpi-reject-hook-");
+		const workspaceId = "ws-reject-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		const rejected = Promise.withResolvers<void>();
+		setExtUiPublisher((req) => {
+			if (req.kind === "notify" && req.message.includes("preflight denied")) rejected.resolve();
+		});
+		const original = AgentSession.prototype.prompt;
+		AgentSession.prototype.prompt = async function (this: AgentSession, text, options) {
+			if (this.sessionId === sessionId && text === "recover") throw new Error("preflight denied");
+			return original.call(this, text, options);
+		};
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("SECOND")]);
+		const turn = promptSession(sessionId, "First");
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "recover", images);
+			gate.release();
+			await turn;
+			await rejected.promise;
+			expect(getSessionState(sessionId).queuedCount).toBe(1);
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(false);
+			AgentSession.prototype.prompt = original;
+			await promptSession(sessionId, "unrelated");
+			expect(clearQueueSession(sessionId)).toEqual({
+				steering: [{ text: "recover", images }],
+				followUp: [],
+			});
+		} finally {
+			gate.release();
+			AgentSession.prototype.prompt = original;
+			setExtUiPublisher(() => {});
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test("a deferred custom turn takes the staged steer and Stop restores the pending follow-up image", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("custom-before-input", "agent_settled");
+		const cwd = tmpCwd("trpi-custom-before-input-");
+		const workspaceId = "ws-custom-before-input";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		const started = Promise.withResolvers<string>();
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async (context) => {
+				started.resolve(
+					JSON.stringify(context.messages.filter((message) => message.role === "user")),
+				);
+				await finish.promise;
+				return fauxAssistantMessage("CUSTOM");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await sendHostMessageToSession(sessionId, "test-host", "HOST", {});
+			await steerSession(sessionId, "take this steer", images);
+			await followUpSession(sessionId, "picture", images);
+			gate.release();
+			const request = await started.promise;
+			expect(request).toContain("take this steer");
+			expect(request).not.toContain('"text":"picture"');
+			expect((await getSessionMessages(sessionId, workspaceId, cwd)).summary.queue).toEqual({
+				steering: [],
+				followUp: ["picture"],
+				hasImages: true,
+			});
+			const stopping = abortSession(sessionId, true);
+			finish.resolve();
+			expect(await stopping).toEqual({ steering: [], followUp: [{ text: "picture", images }] });
+		} finally {
+			gate.release();
+			finish.resolve();
+			await turn.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
+test.each(["steering", "followUp"] as const)(
+	"editing %s across settlement leaves the extension select open",
+	(lane) =>
+		withFreshDataDir(async () => {
+			const gate = installAskToolGate("edit-settlement", "agent_settled", true);
+			const dialog = Promise.withResolvers<string>();
+			let dialogId: string | undefined;
+			setExtUiPublisher((request) => {
+				if (request.kind === "select") {
+					dialogId = request.id;
+					dialog.resolve(request.id);
+				}
+			});
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-edit-hook-"),
+				workspaceId: "ws-edit-hook",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const native = Promise.withResolvers<AgentSession>();
+			const original = AgentSession.prototype.prompt;
+			const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementationOnce(function (
+				this: AgentSession,
+				text,
+				options,
+			) {
+				native.resolve(this);
+				return original.call(this, text, options);
+			});
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST");
+				},
+				fauxAssistantMessage("NEXT"),
+			]);
+			const turn = promptSession(sessionId, "start");
+			try {
+				const session = await native.promise;
+				await started.promise;
+				const queue = lane === "steering" ? steerSession : followUpSession;
+				await queue(sessionId, "keeper");
+				await queue(sessionId, "remove");
+				const edited = await removeQueuedSession(sessionId, lane, 1);
+				clearQueueSession(sessionId);
+				finish.resolve();
+				const id = await dialog.promise;
+				expect(edited.queue[lane]).toEqual(["prefix keeper"]);
+				const send =
+					lane === "steering" ? session.steer.bind(session) : session.followUp.bind(session);
+				await send("keeper");
+				await send("remove");
+				const result = await removeQueuedSession(sessionId, lane, 1);
+				expect(result.removed?.text).toBe("prefix remove");
+				expect(result.queue[lane]).toEqual(["prefix keeper"]);
+				expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+				resolveExtUi({ id, value: "yes" });
+				gate.release();
+				await turn;
+				await waitForNextSettlement(sessionId);
+				expect(seen(sessionId)).toContain("NEXT");
+				expect(existsSync(`${gate.startedPath}.repeated`)).toBe(false);
+			} finally {
+				probe.mockRestore();
+				finish.resolve();
+				if (dialogId) resolveExtUi({ id: dialogId, value: null });
+				gate.release();
+				await turn.catch(() => {});
+				gate.remove();
+				setExtUiPublisher(() => {});
+				await removeSession(sessionId);
+			}
+		}),
+);
+
+test.each([
+	["stop", "user"],
+	["stop", "custom"],
+	["remove", "user"],
+	["remove", "custom"],
+	["stop", "admission"],
+	["remove", "admission"],
+] as const)("%s prevents a withdrawn input hook from forwarding at %s", (action, kind) =>
+	withFreshDataDir(async (cwd) => {
+		const gate = installAskToolGate("forward-withdrawal", "agent_settled");
+		const started = join(cwd, "started");
+		const release = join(cwd, "release");
+		const done = join(cwd, "done");
+		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		if (!agentDir) throw new Error("agent dir not isolated");
+		const path = join(agentDir, "extensions", "forward-withdrawal-input.ts");
+		writeFileSync(
+			path,
+			`import {existsSync,writeFileSync} from "node:fs";
+		export default function(pi){
+			pi.on("input",async e=>{
+				if(e.text !== "withdraw" && e.text !== "FORWARDED") return;
+				const forward=()=>pi.sendUserMessage("FORWARDED",{deliverAs:"steer"});
+				if(e.text === "withdraw" && ${kind === "admission"}) forward();
+				if(e.text === "FORWARDED" && ${kind !== "admission"}) return;
+				if(e.text === "FORWARDED" || ${kind !== "admission"}) writeFileSync(${JSON.stringify(started)},"");
+				while(!existsSync(${JSON.stringify(release)})) await new Promise(resolve=>setTimeout(resolve,2));
+				if(e.text === "FORWARDED") { writeFileSync(${JSON.stringify(done)},""); return; }
+				if(${kind === "user"}) forward();
+				if(${kind === "custom"}) pi.sendMessage({customType:"late",content:"FORWARDED",display:true},{triggerTurn:true,deliverAs:"steer"});
+				return {action:"handled"};
+			});
+		}`,
+		);
+		const workspaceId = "ws-forward-withdrawal";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async () => {
+				await finish.promise;
+				return fauxAssistantMessage("SECOND");
+			},
+			fauxAssistantMessage("THIRD"),
+		]);
+		const before = fauxA.state.callCount;
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await followUpSession(sessionId, "next");
+			await steerSession(sessionId, "withdraw");
+			gate.release();
+			await waitForPath(started);
+			if (action === "stop") {
+				const stopped = abortSession(sessionId, true);
+				finish.resolve();
+				expect((await stopped)?.steering).toEqual([{ text: "withdraw" }]);
+				await waitForNextSettlement(sessionId);
+			} else
+				expect((await removeQueuedSession(sessionId, "steering", 0)).removed?.text).toBe(
+					"withdraw",
+				);
+			writeFileSync(release, "");
+			if (kind === "admission") await waitForPath(done);
+			for (let i = 0; i < 500 && getSessionState(sessionId).settleBusy; i++) await Bun.sleep(2);
+			expect(getSessionState(sessionId).settleBusy).toBeUndefined();
+			finish.resolve();
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).not.toContain("FORWARDED");
+			expect(fauxA.state.callCount - before).toBe(2);
+		} finally {
+			writeFileSync(release, "");
+			finish.resolve();
+			gate.release();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+			gate.remove();
+			rmSync(path, { force: true });
+		}
+	}),
+);
+
+test.each(["user", "custom"])("removing a parent leaves its admitted %s turn independent", (kind) =>
+	withFreshDataDir(async (cwd) => {
+		const gate = installAskToolGate("admitted-child", "agent_settled");
+		const release = join(cwd, "release");
+		const agentDir = process.env.PI_CODING_AGENT_DIR;
+		if (!agentDir) throw new Error("agent dir not isolated");
+		const path = join(agentDir, "extensions", "admitted-child-input.ts");
+		writeFileSync(
+			path,
+			`import {existsSync} from "node:fs";
+		export default function(pi){
+			let child=false;
+			pi.on("input",async e=>{
+				if(e.text !== "parent") return;
+				child=true;
+				if(${kind === "user"}) pi.sendUserMessage("CHILD");
+				else pi.sendMessage({customType:"child",content:"CHILD",display:true},{triggerTurn:true});
+				while(!existsSync(${JSON.stringify(release)})) await new Promise(resolve=>setTimeout(resolve,2));
+				pi.sendMessage({customType:"late",content:"WITHDRAWN_PARENT",display:true},{triggerTurn:true});
+				return {action:"handled"};
+			});
+			pi.on("turn_end",()=>{
+				if(!child) return;
+				child=false;
+				pi.sendMessage({customType:"note",content:"CHILD_NOTE",display:true},{triggerTurn:false});
+			});
+		}`,
+		);
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId: "ws-admitted-child",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("FIRST"),
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("SECOND");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await waitForPath(gate.startedPath);
+			await steerSession(sessionId, "parent");
+			gate.release();
+			await started.promise;
+			expect((await removeQueuedSession(sessionId, "steering", 0)).removed?.text).toBe("parent");
+			writeFileSync(release, "");
+			for (let i = 0; i < 500 && getSessionState(sessionId).settleBusy; i++) await Bun.sleep(2);
+			expect(getSessionState(sessionId).settleBusy).toBeUndefined();
+			finish.resolve();
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).toContain("CHILD_NOTE");
+			expect(seen(sessionId)).not.toContain("WITHDRAWN_PARENT");
+		} finally {
+			writeFileSync(release, "");
+			finish.resolve();
+			gate.release();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+			gate.remove();
+			rmSync(path, { force: true });
+		}
+	}),
+);
+
+test("a settlement select closes only for an accepted steer, which runs after the hook", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("dialog-settlement", "agent_settled", true);
+		const dialog = Promise.withResolvers<string>();
+		setExtUiPublisher((request) => {
+			if (request.kind === "select") dialog.resolve(request.id);
+		});
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-dialog-hook-"),
+			workspaceId: "ws-dialog-hook",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("NEXT")]);
+		const turn = promptSession(sessionId, "start");
+		const id = await dialog.promise;
+		try {
+			await steerSession(sessionId, "handled");
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+			const pending = steerSession(sessionId, "stop me");
+			await waitForPath(`${gate.startedPath}.input`);
+			expect(await abortSession(sessionId, true)).toEqual({
+				steering: [{ text: "stop me" }],
+				followUp: [],
+			});
+			gate.release();
+			await pending;
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
+			await steerSession(sessionId, "next");
+			expect(getSessionState(sessionId).needsInput).toBeNull();
+			await waitForPath(gate.startedPath);
+			gate.release();
+			await turn;
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).toContain("NEXT");
+			expect(seen(sessionId)).toContain("prefix next");
+			expect(seen(sessionId)).not.toContain("prefix prefix next");
+			expect(seen(sessionId)).not.toContain("WITHDRAWN_DIALOG");
+		} finally {
+			resolveExtUi({ id, value: null });
+			gate.release();
+			await turn.catch(() => {});
+			gate.remove();
+			setExtUiPublisher(() => {});
+			await removeSession(sessionId);
+		}
+	}));
 
 test("agent_settled carries the final attempt's terminal metadata", async () => {
 	fauxA.setResponses([
@@ -1982,6 +2881,7 @@ test("graceful shutdown preserves an expected question before its tool executes"
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
+		expect(hasActivelyWorkingSession("ws-expected-shutdown")).toBe(true);
 		await settleSessionsForShutdown(25);
 		expect(
 			(await listSessions("ws-expected-shutdown", cwd)).find(
@@ -2253,7 +3153,8 @@ function askToolState(context: TranscriptContext): string {
 
 async function waitForQuestion(sessionId: string): Promise<void> {
 	for (let attempt = 0; attempt < 200; attempt++) {
-		if (getSessionState(sessionId).needsInput?.kind === "tool-response") return;
+		const input = getSessionState(sessionId).needsInput;
+		if (input?.kind === "tool-response" && input.blocksTurn) return;
 		await Bun.sleep(5);
 	}
 	throw new Error("Timed out waiting for the question to need input");
@@ -2396,7 +3297,12 @@ test("a chat created with ask-user-question off leaves a same-name package in ch
 		const dialog = dialogs.find((request) => request.kind === "input");
 		if (!dialog) throw new Error("the external questionnaire never asked");
 		expect(guidanceWhileOff).not.toContain("Call ask_user_question whenever");
-		expect(getSessionState(sessionId).needsInput?.kind).not.toBe("tool-response");
+		expect(getSessionState(sessionId)).toMatchObject({
+			execution: "running",
+			needsInput: { kind: "dialog" },
+			backgroundWork: false,
+		});
+		expect(hasActivelyWorkingSession("ws-ask-new-off-collision")).toBe(true);
 		resolveExtUi({ id: dialog.id, value: "1" });
 		await externalPrompting;
 		expect(seen(sessionId)).toContain("EXTERNAL_QUESTIONNAIRE");
@@ -2817,9 +3723,11 @@ for (const [entryPoint, send] of [
 				await new Promise((resolve) => setTimeout(resolve, 5));
 			}
 			expect(seen(session.sessionId)).toContain('"toolName":"ask_user_question"');
+			await waitForQuestion(session.sessionId);
 			expect(getSessionState(session.sessionId).needsInput).toEqual({
 				interactionId: `tool:${toolCallId}`,
 				kind: "tool-response",
+				blocksTurn: true,
 				toolCallId,
 			});
 
@@ -2845,6 +3753,72 @@ for (const [entryPoint, send] of [
 	});
 }
 
+test.each(["prompt", "followUp"])(
+	"another run cannot release an idle %s held in an input hook",
+	async (kind) => {
+		const gate = installInputSwallower("idle-input-swallower", "HELD");
+		const workspaceId = "ws-idle-input";
+		fauxA.setResponses([gatedQuestionMessage("idle-input-question")]);
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("idle-input-"),
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		writeFileSync(gate.hold, "");
+		const held = (kind === "prompt" ? promptSession : followUpSession)(sessionId, "HELD");
+		let turn: Promise<void> | undefined;
+		try {
+			await waitForPath(gate.started);
+			turn = promptSession(sessionId, "choose");
+			await waitForQuestion(sessionId);
+			expect(getSessionState(sessionId).settleBusy).toBe(true);
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(true);
+			rmSync(gate.hold);
+			await held;
+			expect(hasActivelyWorkingSession(workspaceId)).toBe(false);
+		} finally {
+			gate.remove();
+			await held;
+			await abortSession(sessionId, true);
+			await turn;
+			await removeSession(sessionId);
+		}
+	},
+);
+
+test.each(["prompt", "steer"])(
+	"a staged composer %s supersedes a live question only after admission",
+	async (kind) => {
+		const gate = installInputSwallower("earlier-steer", "HELD");
+		const toolCallId = "staged-question";
+		const cwd = tmpCwd("staged-question-");
+		const workspaceId = "ws-staged-question";
+		fauxA.setResponses([gatedQuestionMessage(toolCallId), fauxAssistantMessage("CONTINUED")]);
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		try {
+			writeFileSync(gate.hold, "");
+			await abortSession(sessionId);
+			await steerSession(sessionId, "HELD");
+			await promptSession(sessionId, "choose");
+			await waitForPath(gate.started);
+			await waitForQuestion(sessionId);
+			await (kind === "prompt" ? promptSession : steerSession)(sessionId, "TYPED_PAST");
+			expect(getSessionState(sessionId).needsInput?.kind).toBe("tool-response");
+			rmSync(gate.hold);
+			await waitForNextSettlement(sessionId, 1);
+			await expectTypedPastTranscript(sessionId, workspaceId, cwd, toolCallId, "TYPED_PAST");
+		} finally {
+			gate.remove();
+			await abortSession(sessionId, true);
+			await removeSession(sessionId);
+		}
+	},
+);
+
 test("input an extension handles (never queued) leaves the live question awaiting", async () => {
 	const swallower = installInputSwallower("ask-input-swallower", "SWALLOWED_BY_EXTENSION");
 	const toolCallId = "question-survives-handled-input";
@@ -2860,13 +3834,18 @@ test("input an extension handles (never queued) leaves the live question awaitin
 	});
 	const prompting = promptSession(session.sessionId, "Choose a library.");
 	try {
-		for (let attempt = 0; attempt < 100; attempt++) {
-			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
-			await new Promise((resolve) => setTimeout(resolve, 5));
+		await waitForQuestion(session.sessionId);
+		for (const send of [steerSession, followUpSession, promptSession]) {
+			writeFileSync(swallower.hold, "");
+			const pending = send(session.sessionId, "SWALLOWED_BY_EXTENSION");
+			await waitForPath(swallower.started);
+			expect(getSessionState(session.sessionId).settleBusy).toBe(true);
+			expect(hasActivelyWorkingSession("ws-handled-input-question")).toBe(true);
+			rmSync(swallower.started);
+			rmSync(swallower.hold);
+			await pending;
+			expect(hasActivelyWorkingSession("ws-handled-input-question")).toBe(false);
 		}
-		expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
-
-		await steerSession(session.sessionId, "SWALLOWED_BY_EXTENSION");
 		expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
 		const { summary } = await getSessionMessages(
 			session.sessionId,
@@ -2889,6 +3868,7 @@ test("input an extension handles (never queued) leaves the live question awaitin
 		expect(transcript).toContain('"answer":"luxon"');
 	} finally {
 		swallower.remove();
+		if (getSessionState(session.sessionId).needsInput) await abortSession(session.sessionId, true);
 		await prompting.catch(() => {});
 		if (hasSession(session.sessionId)) await removeSession(session.sessionId);
 	}
@@ -2984,6 +3964,236 @@ test("removing a queued message while a question is live re-queues the rest with
 		if (hasSession(session.sessionId)) await removeSession(session.sessionId);
 	}
 });
+
+test.each(["deliver", "Stop", "without edit", "missing replacement", "late admission"])(
+	"Interrupt keeps existing and incoming host follow-ups in position: %s",
+	async (outcome) => {
+		const cwd = tmpCwd("trpi-interrupt-host-");
+		const workspaceId = "ws-interrupt-host";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const details = { marker: "kept" };
+		const later = { marker: "late" };
+		const drops: string[] = [];
+		const edit = outcome === "deliver" || outcome === "Stop";
+		const preparing = Promise.withResolvers<void>();
+		const allow = Promise.withResolvers<void>();
+		const original = AgentSession.prototype.prompt;
+		const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+			this: AgentSession,
+			text,
+			options,
+		) {
+			if (outcome === "late admission" && text === "USER_LATE") {
+				preparing.resolve();
+				await allow.promise;
+			}
+			return original.call(this, text, options);
+		});
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			...Array.from({ length: 7 }, () => fauxAssistantMessage("NEXT")),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await started.promise;
+			await followUpSession(sessionId, "USER_BEFORE");
+			await sendHostMessageToSession(sessionId, "test-host", "HOST_KEPT", details, {
+				onDropped: () => drops.push("kept"),
+			});
+			if (edit) await followUpSession(sessionId, "USER_REMOVE");
+			await followUpSession(sessionId, "USER_AFTER");
+			const aborting = abortSession(sessionId);
+			if (edit) {
+				const edited = await removeQueuedSession(sessionId, "followUp", 1);
+				expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
+			}
+			await followUpSession(sessionId, "USER_LATE");
+			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", later, {
+				onDropped: () => drops.push("late"),
+			});
+			const result = arriving.then(
+				() => "sent",
+				() => "dropped",
+			);
+			expect(isHostMessagePending(sessionId, later)).toBe(true);
+			expect(getSessionState(sessionId).queuedCount).toBe(3);
+			expect(isHostMessagePending(sessionId, details)).toBe(true);
+			finish.resolve();
+			await aborting;
+			await turn;
+			if (outcome === "Stop") {
+				expect(await abortSession(sessionId, true)).toEqual({
+					steering: [],
+					followUp: [{ text: "USER_BEFORE" }, { text: "USER_AFTER" }, { text: "USER_LATE" }],
+				});
+				expect(drops).toEqual(["kept", "late"]);
+				expect(await result).toBe("dropped");
+			} else {
+				if (outcome !== "missing replacement") await promptSession(sessionId, "REPLACEMENT");
+				if (outcome === "late admission") {
+					await preparing.promise;
+					const last = sendHostMessageToSession(sessionId, "test-host", "HOST_LAST", {});
+					allow.resolve();
+					await last;
+				}
+				expect(await result).toBe("sent");
+				await waitForNextSettlement(sessionId);
+				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+				const order: string[] =
+					JSON.stringify(messages).match(
+						/REPLACEMENT|USER_BEFORE|USER_AFTER|HOST_KEPT|USER_REMOVE|USER_LATE|HOST_LATE|HOST_LAST/g,
+					) ?? [];
+				expect(order).toEqual([
+					...(outcome === "missing replacement" ? [] : ["REPLACEMENT"]),
+					"USER_BEFORE",
+					"HOST_KEPT",
+					"USER_AFTER",
+					"USER_LATE",
+					"HOST_LATE",
+					...(outcome === "late admission" ? ["HOST_LAST"] : []),
+				]);
+				expect(drops).toEqual([]);
+			}
+			expect(isHostMessagePending(sessionId, details)).toBe(false);
+			expect(isHostMessagePending(sessionId, later)).toBe(false);
+		} finally {
+			probe.mockRestore();
+			allow.resolve();
+			finish.resolve();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	},
+);
+
+test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
+	"a lone host send cannot pass the Interrupt %s",
+	async (scenario) => {
+		const cwd = tmpCwd("trpi-single-host-");
+		const workspaceId = "ws-single-host";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const native = scenario === "native backlog";
+		const sendHost = () => sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
+		let host: Promise<void> | undefined;
+		let queuedAtClaim: number | undefined;
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const original = AgentSession.prototype.prompt;
+		const probe = jest.spyOn(AgentSession.prototype, "prompt").mockImplementation(async function (
+			this: AgentSession,
+			text,
+			options,
+		) {
+			if (!native && text === "USER_BEFORE") {
+				const claim = options?.claimInput;
+				if (scenario === "claimed follow-up" && claim) {
+					return original.call(this, text, {
+						...options,
+						claimInput: (...args) => {
+							const accepted = claim(...args);
+							if (accepted) {
+								queuedAtClaim = getSessionState(sessionId).queuedCount;
+								host = sendHost();
+							}
+							started.resolve();
+							return accepted;
+						},
+					});
+				}
+				started.resolve();
+				await release.promise;
+			}
+			return original.call(this, text, options);
+		});
+		fauxA.setResponses([
+			async () => {
+				if (native) started.resolve();
+				await release.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			fauxAssistantMessage("SECOND"),
+			fauxAssistantMessage("THIRD"),
+		]);
+		try {
+			if (native) {
+				const turn = promptSession(sessionId, "start");
+				await started.promise;
+				await followUpSession(sessionId, "USER_BEFORE");
+				const abort = abortSession(sessionId);
+				release.resolve();
+				await Promise.all([turn, abort]);
+			} else {
+				await abortSession(sessionId);
+				await followUpSession(sessionId, "USER_BEFORE");
+				await promptSession(sessionId, "REPLACEMENT");
+				await started.promise;
+			}
+			if (scenario === "claimed follow-up") {
+				expect(queuedAtClaim).toBe(0);
+				expect(host).toBeDefined();
+			} else {
+				expect(getSessionState(sessionId).queuedCount).toBe(1);
+				host = sendHost();
+			}
+			release.resolve();
+			await host;
+			await waitForNextSettlement(sessionId, native ? 2 : 1);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			expect(JSON.stringify(messages).match(/USER_BEFORE|HOST_LATE/g)).toEqual([
+				"USER_BEFORE",
+				"HOST_LATE",
+			]);
+		} finally {
+			probe.mockRestore();
+			release.resolve();
+			await removeSession(sessionId);
+		}
+	},
+);
+
+test.each(["missing prompt", "failed delivery"])(
+	"a host-only Interrupt handoff reports %s to the sender",
+	async (scenario) => {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-host-only-"),
+			workspaceId: "ws-host-only",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const details = { marker: "host-only" };
+		const spy = jest.spyOn(AgentSession.prototype, "sendCustomMessage");
+		try {
+			fauxA.setResponses([fauxAssistantMessage("RECEIVED")]);
+			await abortSession(sessionId);
+			if (scenario === "failed delivery") spy.mockRejectedValueOnce(new Error("admission failed"));
+			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_ONLY", details);
+			if (scenario === "failed delivery") {
+				await promptSession(sessionId, "replacement");
+				await expect(arriving).rejects.toThrow("admission failed");
+			} else {
+				await arriving;
+				expect(seen(sessionId)).toContain("RECEIVED");
+			}
+			expect(isHostMessagePending(sessionId, details)).toBe(false);
+		} finally {
+			spy.mockRestore();
+			await removeSession(sessionId);
+		}
+	},
+);
 
 test("a queued host message survives an edit of the user's queue in its place and reaches the agent; Stop drops it and tells its sender", async () => {
 	const cwd = tmpCwd("trpi-host-message-queue-");
@@ -4504,6 +5714,71 @@ test("an idle image-only prompt leaves a later image-only steer's queue chip int
 	}
 }, 20000);
 
+test("a staged steer waits for manual compaction and remains restorable until delivery", () =>
+	withFreshDataDir(async () => {
+		const gate = installAskToolGate("compact-settlement", "agent_settled");
+		gate.release();
+		const cwd = tmpCwd("trpi-compact-hook-");
+		mkdirSync(join(cwd, ".pi"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "settings.json"),
+			JSON.stringify({ compaction: { enabled: false, keepRecentTokens: 1, reserveTokens: 4096 } }),
+		);
+		const workspaceId = "ws-compact-hook";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const delivered = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			fauxAssistantMessage("oldest"),
+			fauxAssistantMessage("middle"),
+			fauxAssistantMessage("recent"),
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("SUMMARY");
+			},
+			fauxAssistantMessage("SPLIT TURN SUMMARY"),
+			() => {
+				delivered.resolve();
+				return fauxAssistantMessage("DELIVERED");
+			},
+		]);
+		let compacting: Promise<void> | undefined;
+		try {
+			await promptSession(sessionId, "old context");
+			await promptSession(sessionId, "middle context");
+			gate.holdAgain();
+			const turn = promptSession(sessionId, "recent context");
+			await waitForPath(gate.startedPath);
+			compacting = compactSession(sessionId, "manual");
+			await Promise.race([started.promise, compacting]);
+			await steerSession(sessionId, "after compaction");
+			gate.release();
+			await turn;
+			expect(
+				(await getSessionMessages(sessionId, workspaceId, cwd)).summary.queue?.steering,
+			).toEqual(["after compaction"]);
+			finish.resolve();
+			await compacting;
+			await delivered.promise;
+			expect(
+				JSON.stringify((await getSessionMessages(sessionId, workspaceId, cwd)).messages),
+			).toContain("after compaction");
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+		} finally {
+			gate.release();
+			finish.resolve();
+			await compacting?.catch(() => {});
+			gate.remove();
+			await removeSession(sessionId);
+		}
+	}));
+
 test("compactSession rejects an overlapping manual compaction", async () => {
 	const slow = createFauxCore({
 		provider: "faux-compact-lock",
@@ -4548,6 +5823,10 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 		await promptSession(sessionId, "middle context");
 		await promptSession(sessionId, "recent context");
 
+		const published: SessionStateRecord[] = [];
+		setSessionStatePublisher((record) => {
+			if (record.sessionId === sessionId) published.push(record);
+		});
 		firstCompaction = compactSession(sessionId, "first");
 		firstCompaction.catch(() => {});
 		const deadline = Date.now() + 5000;
@@ -4574,14 +5853,71 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 			status: "rejected",
 			message: "Compaction is already in progress for this session",
 		});
+		expect(published.at(-1)?.state).toMatchObject({ execution: "idle", settleBusy: true });
+		expect(hasActivelyWorkingSession("ws-compact-lock")).toBe(true);
 		releaseCompaction();
 		await firstCompaction;
+		expect(published.at(-1)?.state.settleBusy).toBeUndefined();
+		expect(hasActivelyWorkingSession("ws-compact-lock")).toBe(false);
 	} finally {
+		setSessionStatePublisher(() => {});
 		releaseCompaction();
 		if (sessionId) await removeSession(sessionId);
 		runtime.unregisterProvider("faux-compact-lock");
 	}
 }, 20000);
+
+test.each(["picture", "keeper"])(
+	"Stop restores an idle edit's pending follow-up image (%s) while the steering keeper runs",
+	async (followUp) => {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-edit-idle-stop-"),
+			workspaceId: "ws-edit-idle-stop",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const native = Promise.withResolvers<AgentSession>();
+		const original = AgentSession.prototype.steer;
+		const probe = jest.spyOn(AgentSession.prototype, "steer").mockImplementationOnce(function (
+			this: AgentSession,
+			text,
+			images,
+			options,
+		) {
+			native.resolve(this);
+			return original.call(this, text, images, options);
+		});
+		const images = [
+			{ type: "image", data: "AA==", mimeType: "image/png" },
+		] satisfies ImageContent[];
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("STEER");
+			},
+			fauxAssistantMessage("UNEXPECTED_REPLAY"),
+		]);
+		try {
+			await steerSession(sessionId, "remove");
+			await steerSession(sessionId, "keeper");
+			await (await native.promise).followUp(followUp, images);
+			const removal = removeQueuedSession(sessionId, "steering", 0);
+			await started.promise;
+			const stopping = abortSession(sessionId, true);
+			finish.resolve();
+			const restored = await stopping;
+			await removal;
+			expect(restored).toEqual({ steering: [], followUp: [{ text: followUp, images }] });
+			expect(seen(sessionId)).not.toContain("UNEXPECTED_REPLAY");
+		} finally {
+			probe.mockRestore();
+			finish.resolve();
+			await removeSession(sessionId);
+		}
+	},
+);
 
 test("removeQueuedSession on an idle session never strands the keepers — they deliver via the idle fallback", async () => {
 	fauxA.setResponses([fauxAssistantMessage("PARKED_DELIVERED")]);
@@ -4596,6 +5932,7 @@ test("removeQueuedSession on an idle session never strands the keepers — they 
 	const result = await removeQueuedSession(s.sessionId, "steering", 0);
 	expect(result.removed).toEqual({ text: "parked one" });
 	expect(result.queue).toEqual({ steering: [], followUp: [] });
+	await waitForNextSettlement(s.sessionId, 1);
 	expect(seen(s.sessionId)).toContain("PARKED_DELIVERED");
 	await removeSession(s.sessionId);
 });

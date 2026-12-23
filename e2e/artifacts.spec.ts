@@ -480,7 +480,7 @@ test("Mention in chat from the keyboard puts the path into the open chat's compo
 	await page.getByTestId("artifact-mention").press("Enter");
 	await expect(page.getByTestId("history-overlay")).toHaveCount(0);
 	await expect(page.getByTestId("chat-input")).toBeFocused();
-	await expect(page.getByTestId("chat-input")).toHaveValue(`@${CONTEXT}/plan.md `);
+	await expect(page.getByTestId("chat-input")).toHaveValue(`${CONTEXT}/plan.md `);
 });
 
 test("a workspace without agent runs shows no ignored outputs, and its remove dialog counts its artifacts", async ({

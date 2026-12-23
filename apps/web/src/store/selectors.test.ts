@@ -58,6 +58,7 @@ import {
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
+	selectPromptMayQueue,
 	selectRailPlanSessionId,
 	selectReadyCompletionAck,
 	selectResourcesCardEdge,
@@ -1331,16 +1332,28 @@ describe("the Artifacts view", () => {
 	});
 });
 
+const idleSessionState = {
+	execution: "idle",
+	runId: null,
+	needsInput: null,
+	completion: null,
+	completionUnread: false,
+	queuedCount: 0,
+	backgroundWork: false,
+} as const;
+
+test("only an uncontested idle prompt can append before the user echo", () => {
+	const mayQueue = (runtime: Partial<typeof EMPTY_RUNTIME>) =>
+		selectPromptMayQueue({ sessions: { s1: { ...EMPTY_RUNTIME, ...runtime } } }, "s1");
+	expect(mayQueue({})).toBe(false);
+	expect(mayQueue({ isStreaming: true })).toBe(true);
+	expect(mayQueue({ queue: { steering: ["first"], followUp: [] } })).toBe(true);
+	expect(mayQueue({ queue: { steering: [], followUp: ["first"] } })).toBe(true);
+	expect(mayQueue({ hostState: { ...idleSessionState, settleBusy: true } })).toBe(true);
+});
+
 test("a manual compaction waits for the agent and for a compaction already running", () => {
-	const idle = {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	} as const;
+	const idle = idleSessionState;
 	const state = (runtime: Partial<typeof EMPTY_RUNTIME>) => ({
 		sessions: { s1: { ...EMPTY_RUNTIME, ...runtime } },
 	});

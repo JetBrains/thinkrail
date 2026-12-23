@@ -175,8 +175,9 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
-export const SCHEDULED_SEND_PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const SCHEDULED_SEND_PROTOCOL_VERSION = 149;
+export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
@@ -404,6 +405,11 @@ export function isChatHandoffMessage(message: unknown): message is ChatHandoffMe
 }
 
 export const CHAT_HANDOFF_SUMMARY_MAX_LENGTH = 4000;
+
+export interface WorkspaceSettleObservations {
+	observedUnread: Record<string, string>;
+	observedQuestions: NonNullable<Workspace["settledQuestions"]>;
+}
 
 export interface WorkspaceRemoved {
 	projectId: string;
@@ -1173,7 +1179,10 @@ export interface WsMethodMap {
 		result: Workspace;
 	};
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
-	"workspace.settle": { params: { id: string }; result: Workspace };
+	"workspace.settle": {
+		params: { id: string } & Partial<WorkspaceSettleObservations>;
+		result: Workspace;
+	};
 	"workspace.unsettle": { params: { id: string }; result: Workspace };
 	"workspace.removalCheck": { params: { ids: string[] }; result: WorkspaceRemovalCheck[] };
 	"workspace.removeSettled": {

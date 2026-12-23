@@ -49,6 +49,7 @@ export {
 	backfillWorkspaceActivity,
 	branchMoveOwed,
 	checkWorkspaceRemoval,
+	clearWorkspaceSettledOverride,
 	completeInitialTerminalReservation,
 	ensureWorkspaceScratchDir,
 	forgetWorkspace,

@@ -198,11 +198,12 @@ test("a base on a non-origin remote still counts as the base branch", async () =
 	).toEqual({ reliable: true, value: null });
 });
 
-test("a running session stamps its workspace; idle state changes do not", async () => {
+test("an actively working session stamps its workspace; idle and paused-question updates do not", async () => {
 	const ws = await createWorkspace("p1");
 	const all = JSON.parse(readFileSync(join(dataDir, "workspaces.json"), "utf8")) as Workspace[];
 	for (const record of all) if (record.id === ws.id) record.lastActiveAt = 1;
 	writeFileSync(join(dataDir, "workspaces.json"), JSON.stringify(all));
+	settleWorkspace(ws.id);
 
 	const base: SessionStateRecord = {
 		sessionId: "s1",
@@ -220,11 +221,30 @@ test("a running session stamps its workspace; idle state changes do not", async 
 	};
 	stampSessionActivity(base);
 	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.lastActiveAt).toBe(1);
+	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.settledOverride).toBe("settled");
+
+	stampSessionActivity({
+		...base,
+		state: {
+			...base.state,
+			execution: "running",
+			runId: "r1",
+			needsInput: {
+				interactionId: "tool:q1",
+				kind: "tool-response",
+				toolCallId: "q1",
+				blocksTurn: true,
+			},
+		},
+	});
+	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.lastActiveAt).toBe(1);
+	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.settledOverride).toBe("settled");
 
 	stampSessionActivity({ ...base, state: { ...base.state, execution: "running", runId: "r1" } });
 	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.lastActiveAt ?? 0).toBeGreaterThan(
 		1,
 	);
+	expect(listWorkspaceRecords("p1").find((r) => r.id === ws.id)?.settledOverride).toBeUndefined();
 });
 
 test("the lifecycle pass backfills a legacy row from its worktree and leaves stamped rows alone", async () => {

@@ -119,13 +119,13 @@ The installer downloads the right binary, verifies its SHA-256 checksum, and put
 **macOS / Linux** (also Windows under Git Bash):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash
+curl -fsSL https://install.thinkrail.ai | bash
 ```
 
 **Windows**: the same command works from cmd and PowerShell:
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"
+powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"
 ```
 
 Then run `thinkrail`, optionally with a git repo to open as a project:
@@ -145,16 +145,16 @@ The installer takes `--channel stable|nightly` and `--version`; a pinned version
 selected channel:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel nightly
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel stable --version 0.3.1
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel nightly --version 0.4.0-nightly.2
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel nightly
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel stable --version 0.3.1
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel nightly --version 0.4.0-nightly.2
 ```
 
 On Windows the options are environment variables (`THINKRAIL_CHANNEL`, `THINKRAIL_VERSION`, `THINKRAIL_PREFIX`, `THINKRAIL_NO_MODIFY_PATH`):
 
 ```powershell
-$env:THINKRAIL_CHANNEL='nightly'; irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex   # PowerShell
-set "THINKRAIL_CHANNEL=stable" && set "THINKRAIL_VERSION=0.3.1" && powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"   # cmd
+$env:THINKRAIL_CHANNEL='nightly'; irm https://install.thinkrail.ai/install.ps1 | iex   # PowerShell
+set "THINKRAIL_CHANNEL=stable" && set "THINKRAIL_VERSION=0.3.1" && powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"   # cmd
 ```
 
 If you keep ThinkRail running, it periodically checks for updates and, when it finds one, shows an "Update available" button in the GUI.
@@ -173,7 +173,7 @@ If you prefer a manual install, download a binary and the `SHA256SUMS` from the 
 | Windows x64 | signed setup executable and app binaries | signed `.exe` |
 | Linux x64 / ARM64 | setup tarball, unsigned | unsigned |
 
-JetBrains signs the Windows CLI, the desktop setup executable, and every executable and DLL the desktop app installs. The macOS CLI is signed but not yet notarized. Signed and notarized desktop DMGs must come from the coordinated JetBrains service pipeline; older published DMGs and locally built packages may still be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
+The release pipeline signs the Windows CLI, installer and installed executables and DLLs, and signs and notarizes the macOS CLI, desktop app and DMG. The new publisher is JetMinds UK Hub Limited. Earlier releases may show JetBrains as the publisher. Older DMGs and local builds may be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
 
 ## Analytics & privacy
 

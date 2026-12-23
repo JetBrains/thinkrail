@@ -533,11 +533,13 @@ Voice input ([[submodule-web-speech]]) records in the page through `getUserMedia
 host's loopback origin, a secure context, and navigation rules keep every other origin out of the native
 webview, so granting the microphone to the webview grants it only to ThinkRail's own UI.
 
-- **macOS.** `build.mac.entitlements` carries `com.apple.security.device.audio-input`, which the
-  hardened runtime needs before TCC can prompt. Its string value is the usage text: Electrobun 2.0.8
-  writes it as `NSMicrophoneUsageDescription` into `Info.plist` (verified on a `package:dev` build). The
-  first dictation shows macOS's own prompt, plus the Electrobun WKWebView wrapper's per-origin
-  "Microphone Access" dialog.
+- **macOS.** `build.mac.entitlements` sets `com.apple.security.device.audio-input` to boolean `true`,
+  which the hardened runtime needs before TCC can prompt. Hutch 0.31.0 would also sign a custom usage
+  string as a string entitlement. Instead `postBuild` replaces Hutch's generic
+  `NSMicrophoneUsageDescription` in `Info.plist` with ThinkRail's dictation text before hashing and
+  signing. Unsigned channel builds reuse the hook at `postWrap` for the self-extractor's separate plist
+  ([[electrobun-compatibility]]). The first dictation shows macOS's own prompt, plus the Electrobun
+  WKWebView wrapper's per-origin "Microphone Access" dialog.
 - **TCC attribution.** macOS asks the *responsible* process. A ThinkRail launched from another app's
   terminal (`bun run desktop:dev` inside ThinkRail) is attributed to that parent app. If the parent's
   `Info.plist` has no `NSMicrophoneUsageDescription` (any release before voice input), TCC cannot
@@ -550,10 +552,8 @@ webview, so granting the microphone to the webview grants it only to ThinkRail's
 - **Windows.** `build.win.autoGrantPermissions: ["microphone"]` answers WebView2's permission request
   without a dialog. Auto-grant applies to every origin the webview loads, which here is only ours.
 - **Linux.** Unconfigured. Whether WebKitGTK prompts or grants by default is unverified.
-- **Release signing.** The private pipeline re-signs every Mach-O with its own entitlement plist, so
-  `build.mac.entitlements` does not reach release builds; that plist and its verification must carry
-  `com.apple.security.device.audio-input` too, or TCC denies the microphone without prompting. Check a
-  release with `codesign -d --entitlements - ThinkRail.app`.
+- **Release signing.** Verify the boolean on both the sealed app and `Contents/MacOS/bun` with
+  `codesign -d --entitlements - --xml`, and the usage string in the app's `Contents/Info.plist`.
 - **Unverified.** The Linux behavior is checked on release builds, not in CI.
 
 ## Lifecycle
@@ -719,26 +719,27 @@ Reference: [official v2 migration](https://framework.blackboard.sh/electrobun/gu
 
 Desktop installers ship beside the CLI artifacts for macOS ARM64, macOS x64, Windows x64, Linux x64, and
 Linux ARM64. Nightly maps to Electrobun canary and stable maps to stable. Standard formats are DMG on
-macOS, a setup-EXE-plus-payload ZIP on Windows, and a setup tar.gz on Linux. The private release pipeline
+macOS, a setup-EXE-plus-payload ZIP on Windows, and a setup tar.gz on Linux. The release pipeline
 retains the existing `thinkrail-desktop-*` download aliases; its collector selects the exact framework
-artifact for the channel and native target. The macOS app archive is transferred privately for SRE
-finalization, never published as an updater payload. Runtime updating is integrated below; feed
+artifact for the channel and native target. Runtime updating is integrated below; feed
 publication remains release-owned and gated by the target policy.
 
 ### Signing
 
-Signing and notarization use JetBrains-provided services through the private release coordinator;
-public builds contain neither service credentials nor a new Apple-login/keychain flow. Windows coverage
-signs the setup stub and every PE file in its adjacent payload, so the launcher, `bun.exe`, the framework
-DLLs and the bundled `uninstall` helper that installs and applies updates all carry a JetBrains signature.
-The private pipeline repacks the payload around the signed bytes ([[module-ci-release]]).
+Only `THINKRAIL_RELEASE_SIGNING=1` on a native macOS or Windows `canary` or `stable` package enables
+JetMinds signing. Ordinary builds, dev and Linux require no credentials. The release workflow supplies
+the identity and authentication environment and verifies the artifacts ([[module-ci-release]]).
 
-The native macOS build also exposes Electrobun's standard expanded `.app.tar.zst` as a private signing
-input. The approved JetBrains SRE flow signs the expanded app and finalizes a conventional DMG around it,
-then signs/notarizes/staples that container. It does not mutate Electrobun's compressed self-extractor
-payload or use an incorrect pre-metadata sealing hook. Local framework DMGs remain unsigned build outputs;
-only the private pipeline's verified final DMG is a signed release. The handoff and verification contract
-belong to [[module-ci-release]].
+- **macOS.** `build.mac.bundleMode: "expanded"` ships the runnable app without a self-extractor.
+  Hutch writes final version metadata, signs nested code and the app with Developer ID, notarizes and
+  staples it before creating the `.app.tar.zst`, then creates, signs, notarizes and staples the DMG.
+  Hutch merges the microphone entitlement with its Bun defaults (JIT, unsigned executable memory and
+  disabled library validation). No release hook re-signs or modifies the sealed app.
+- **Windows.** After branding, Hutch signs and verifies payload PEs (including the extensionless
+  `uninstall` helper), wrapper and setup using its Azure Artifact Signing provider. Configuration reads
+  `ELECTROBUN_AZURE_SIGNING_ENDPOINT`, `ELECTROBUN_AZURE_SIGNING_ACCOUNT`,
+  `ELECTROBUN_AZURE_SIGNING_PROFILE` and `ELECTROBUN_WINDOWS_SIGNING_DLIB` only for these builds.
+  The release uses Hutch's signed payload directly, without extracting and repacking it.
 
 Linux uses native WebKitGTK without CEF and declares Ubuntu 24.04+/glibc 2.38 plus `libgtk-3-0`,
 `libwebkit2gtk-4.1-0`, `libayatana-appindicator3-1`, and `librsvg2-2`. Desktop notifications also need
@@ -763,7 +764,8 @@ release. Downloading and installation each require an explicit user action; clos
 normally installs nothing. Same-version and downgrade manifests are ineligible.
 
 Production checks are enabled only in packaged supported stable/canary applications whose stamped release
-metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority; development
+metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority, and its address
+belongs to a domain we control ([[module-ci-release]] § Desktop updater qualification); development
 and standard artifact-test seams expose no updater. Installations stay on their packaged channel, while the UI
 calls Electrobun's canary channel **nightly**. Release qualification belongs to [[module-ci-release]].
 

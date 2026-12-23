@@ -16,7 +16,7 @@ const ENTRY_IMPORTS = /^(?:\.\/src\/[\w.]+\.ts|@earendil-works\/pi-coding-agent)
 
 const IMPORT = /^\s*(?:import|export)\s[^;]*?\bfrom\s+["']([^"']+)["']/gm;
 const ALLOWED_IMPORTS =
-	/^(?:\.\/[\w.]+\.ts|node:(?:fs\/promises|path|crypto|os|buffer)|@earendil-works\/pi-coding-agent)$/;
+	/^(?:\.\/[\w.]+\.ts|node:(?:fs\/promises|path|url|crypto|os|buffer)|@earendil-works\/pi-coding-agent)$/;
 
 describe("the shipped sources stay portable", () => {
 	test.each(shipped)(

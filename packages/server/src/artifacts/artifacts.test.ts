@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	artifactsStoreRoot,
@@ -392,7 +393,7 @@ test("with copies instead of links, a restore keeps the artifact's chat", async 
 	expect(readFileSync(join(root, CONTEXT, "a.md"), "utf8")).toBe("a");
 });
 
-test("a write tool's @-prefixed path names its writer like pi resolves it", async () => {
+test("a literal @ path does not claim another chat's artifact", async () => {
 	await observeArtifactSessionEvent("w1", "s1", { type: "agent_start" });
 	await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });
 	await observeArtifactSessionEvent("w1", "s2", {
@@ -407,7 +408,162 @@ test("a write tool's @-prefixed path names its writer like pi resolves it", asyn
 		toolCallId: "call-1",
 		toolName: "write",
 	});
-	expect((await listArtifacts("w1")).artifacts[0]?.sessionId).toBe("s2");
+	expect((await listArtifacts("w1")).artifacts[0]?.sessionId).toBeUndefined();
+});
+
+test.each(["write", "edit"])(
+	"%s writer attribution uses pi's file URL and spelling rules",
+	async (toolName) => {
+		const plain = `${CONTEXT}/report 1.md`;
+		const literal = `${CONTEXT}/report\u00a01.md`;
+		await observeArtifactSessionEvent("w1", "s1", { type: "agent_start" });
+		write(plain, "old");
+		await reconcileArtifacts("w1");
+		await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });
+		await observeArtifactSessionEvent("w1", "s2", {
+			type: "tool_execution_start",
+			toolCallId: "call-1",
+			toolName,
+			args: { path: pathToFileURL(join(root, literal)).href },
+		});
+		write(plain, "new contents");
+		write(literal, "another file");
+		await observeArtifactSessionEvent("w1", "s2", {
+			type: "tool_execution_end",
+			toolCallId: "call-1",
+			toolName,
+		});
+		const rows = await byPath();
+		expect(rows.get(plain)?.sessionId).toBe(toolName === "edit" ? "s2" : "s1");
+		expect(rows.get(literal)?.sessionId).toBe(toolName === "write" ? "s2" : undefined);
+	},
+);
+
+test.each(["at completion", "before completion"])(
+	"queued edit credits pi's final spelling and round when observed %s",
+	async (observed) => {
+		const curly = `${CONTEXT}/don’t.md`;
+		const straight = `${CONTEXT}/don't.md`;
+		write(curly, "original");
+		reconcileArtifacts("w1");
+		await observeArtifactSessionEvent("w1", "a", { type: "agent_start" });
+		await observeArtifactSessionEvent("w1", "b", { type: "agent_start" });
+		const writeCall = { toolCallId: "write", toolName: "write" };
+		const editCall = { toolCallId: "edit", toolName: "edit" };
+		for (const [sessionId, call] of [
+			["a", writeCall],
+			["b", editCall],
+		] as const) {
+			await observeArtifactSessionEvent("w1", sessionId, {
+				type: "tool_execution_start",
+				...call,
+				args: { path: straight },
+			});
+		}
+		write(straight, "created");
+		await observeArtifactSessionEvent("w1", "a", { type: "tool_execution_end", ...writeCall });
+		expect((await byPath()).get(straight)?.sessionId).toBe("a");
+		write(straight, "edited by b");
+		write(curly, "unrelated change");
+		if (observed === "before completion") await listArtifacts("w1");
+		published.length = 0;
+		await observeArtifactSessionEvent("w1", "b", {
+			type: "tool_execution_end",
+			...editCall,
+			confirmedEditPath: straight,
+		});
+		expect(published).toEqual(["w1"]);
+		resetArtifactsForTests();
+		const rows = await byPath();
+		expect(rows.get(straight)?.sessionId).toBe("b");
+		expect(rows.get(straight)?.rounds?.map((round) => round.sessionId)).toEqual(["a", "b"]);
+		expect(rows.get(curly)?.sessionId).toBeUndefined();
+		expect(rows.get(curly)?.rounds).toBeUndefined();
+	},
+);
+
+test.each(["before", "without"])(
+	"a confirmation delayed by result hooks keeps a later writer, observed %s a scan",
+	async (observed) => {
+		const path = `${CONTEXT}/notes.md`;
+		write(path, "original");
+		reconcileArtifacts("w1");
+		for (const sessionId of ["a", "b"]) {
+			await observeArtifactSessionEvent("w1", sessionId, { type: "agent_start" });
+			await observeArtifactSessionEvent("w1", sessionId, { type: "round_start", at: 100 });
+		}
+		const editCall = { toolCallId: "edit", toolName: "edit" };
+		const writeCall = { toolCallId: "write", toolName: "write" };
+		await observeArtifactSessionEvent("w1", "a", {
+			type: "tool_execution_start",
+			...editCall,
+			args: { path },
+		});
+		write(path, "edited by a");
+		if (observed === "before") await listArtifacts("w1");
+		await observeArtifactSessionEvent("w1", "b", {
+			type: "tool_execution_start",
+			...writeCall,
+			args: { path },
+		});
+		write(path, "written by b");
+		await observeArtifactSessionEvent("w1", "b", { type: "tool_execution_end", ...writeCall });
+		await observeArtifactSessionEvent("w1", "a", {
+			type: "tool_execution_end",
+			...editCall,
+			confirmedEditPath: path,
+		});
+		const record = (await byPath()).get(path);
+		expect(record?.sessionId).toBe("b");
+		expect(record?.rounds?.map((round) => round.sessionId).sort()).toEqual(["a", "b"]);
+	},
+);
+
+test("failed edits and confirmations outside artifacts cannot claim the provisional target", async () => {
+	const path = `${CONTEXT}/report.md`;
+	write(path, "old");
+	reconcileArtifacts("w1");
+	await observeArtifactSessionEvent("w1", "a", { type: "agent_start" });
+	await observeArtifactSessionEvent("w1", "b", { type: "agent_start" });
+	const call = { toolCallId: "call", toolName: "edit" };
+	for (const result of [{ editFailed: true }, { confirmedEditPath: `@${path}` }] as const) {
+		await observeArtifactSessionEvent("w1", "b", {
+			type: "tool_execution_start",
+			...call,
+			args: { path },
+		});
+		write(path, JSON.stringify(result));
+		await observeArtifactSessionEvent("w1", "b", {
+			type: "tool_execution_end",
+			...call,
+			...result,
+		});
+		expect((await byPath()).get(path)?.sessionId).toBeUndefined();
+	}
+});
+
+test("confirmation uses the exact file URL and adds a new round even for the same writer", async () => {
+	const path = `${CONTEXT}/don’t 1.md`;
+	await observeArtifactSessionEvent("w1", "a", { type: "agent_start" });
+	await observeArtifactSessionEvent("w1", "a", { type: "round_start", at: 100 });
+	write(path, "created");
+	reconcileArtifacts("w1");
+	await observeArtifactSessionEvent("w1", "b", { type: "agent_start" });
+	await observeArtifactSessionEvent("w1", "a", { type: "round_start", at: 200 });
+	const end = { type: "tool_execution_end", toolName: "edit", toolCallId: "edit" } as const;
+	const url = pathToFileURL(join(root, path)).href;
+	await observeArtifactSessionEvent("w1", "a", {
+		...end,
+		confirmedEditPath: pathToFileURL(join(root, `${CONTEXT}/don't 1.md`)).href,
+	});
+	expect((await byPath()).get(path)?.rounds).toHaveLength(1);
+	write(path, "edited again");
+	await listArtifacts("w1");
+	await observeArtifactSessionEvent("w1", "a", { ...end, confirmedEditPath: url });
+	expect((await byPath()).get(path)?.rounds).toEqual([
+		{ sessionId: "a", startedAt: 100 },
+		{ sessionId: "a", startedAt: 200 },
+	]);
 });
 
 test("a writer hint ends with its tool call, so a failed edit never names a later writer", async () => {
@@ -423,6 +579,7 @@ test("a writer hint ends with its tool call, so a failed edit never names a late
 		type: "tool_execution_end",
 		toolCallId: "edit-1",
 		toolName: "edit",
+		editFailed: true,
 	});
 	write(`${CONTEXT}/later.md`, "from b's shell");
 	await observeArtifactSessionEvent("w1", "b", {

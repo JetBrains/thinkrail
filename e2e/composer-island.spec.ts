@@ -378,6 +378,9 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 	page,
 }) => {
 	const title = "card rows";
+	await page.clock.install();
+	const freezeTimers = async () =>
+		page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 	const seeded = await openBackgroundChat(page, title);
 	try {
 		const subagents = page.getByTestId("island-bubble-subagents");
@@ -392,21 +395,27 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
 
 		await subagents.click();
+		await expect(row("child-scout")).toBeVisible();
+		await freezeTimers();
 		await row("child-scout").click();
 		await page.keyboard.press("Escape");
+		await page.clock.runFor(400);
 		await expect(card).toHaveCount(0);
-		await page.waitForTimeout(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 
+		await page.clock.resume();
 		await subagents.click();
-		await row("child-scout").click();
+		await expect(row("child-scout")).toBeVisible();
 		const scroll = await box(page.getByTestId("chat-scroll").filter({ visible: true }));
+		await freezeTimers();
+		await row("child-scout").click();
 		await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + 40);
 		await page.mouse.down();
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await page.mouse.up();
+		await page.clock.resume();
 		await expect(card).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 
@@ -673,6 +682,137 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 		rmSync(seeded.path, { force: true });
 	}
 });
+
+for (const [mode, outcome] of [
+	["Interrupt", "removed"],
+	["Interrupt", "delivered"],
+	["idle Send", "removed"],
+	["idle Send", "delivered"],
+	["idle Send", "rejected"],
+] as const) {
+	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+		page,
+	}) => {
+		const socket = await interceptAppWire(page);
+		await openFixtureProject(page);
+		const title = `held ${mode} ${outcome}`;
+		const interrupt = mode === "Interrupt";
+		const prefix = interrupt ? [] : ["earlier steer", "another steer"];
+		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: title,
+			messages: [
+				{ role: "user", text: "Start", timestamp: Date.now() - 2000 },
+				{ role: "assistant", text: "Working", timestamp: Date.now() - 1000 },
+			],
+		});
+		try {
+			await enterDefaultWorkspace(page);
+			await openPersistedChat(page, title);
+			const wire = socket();
+			const push = (event: PiEvent) =>
+				wire.send(
+					JSON.stringify({
+						channel: WS_CHANNELS.piEvent,
+						data: { sessionId: seeded.id, event },
+					} satisfies WsPush),
+				);
+			const text = "replacement while settling";
+			const requests: string[] = [];
+			wire.onMessage((message) => {
+				const frame = JSON.parse(message.toString()) as WsClientMessage;
+				if (!("method" in frame)) return;
+				if (
+					frame.method === "session.abort" ||
+					frame.method === "session.prompt" ||
+					frame.method === "session.removeQueued"
+				) {
+					requests.push(frame.method);
+					if (outcome === "rejected") {
+						wire.send(
+							JSON.stringify({ id: frame.id, ok: false, error: { message: "admission failed" } }),
+						);
+						return;
+					}
+					const queue = { steering: prefix, followUp: [] as string[] };
+					if (frame.method !== "session.abort")
+						push({
+							type: "queue_update",
+							...queue,
+							steering: frame.method === "session.prompt" ? [...prefix, text] : prefix,
+						});
+					wire.send(
+						JSON.stringify({
+							id: frame.id,
+							ok: true,
+							result:
+								frame.method === "session.removeQueued"
+									? { removed: { text }, queue }
+									: { ok: true },
+						}),
+					);
+				}
+			});
+			push({ type: "agent_start" });
+			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const bubble = page.getByTestId("island-bubble-queue");
+			if (!interrupt) {
+				push({ type: "agent_settled", terminal: null });
+				push({ type: "queue_update", steering: prefix, followUp: [] });
+				await expect(page.getByTestId("chat-abort")).toBeHidden();
+				await expect(bubble).toBeVisible();
+			}
+			const input = page.getByTestId("chat-input");
+			await input.fill(text);
+			await input.press(interrupt ? "ControlOrMeta+Shift+Enter" : "Enter");
+			await expect
+				.poll(() => requests)
+				.toEqual(interrupt ? ["session.abort", "session.prompt"] : ["session.prompt"]);
+			await expect(bubble).toBeVisible();
+			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
+				hasText: text,
+			});
+			if (outcome === "rejected") {
+				await expect(input).toHaveValue(text);
+				await expect(copies).toHaveCount(0);
+				return;
+			}
+			if (outcome === "removed") {
+				await bubble.click();
+				await page
+					.getByTestId("queue-item")
+					.filter({ hasText: text })
+					.getByTestId("queue-item-remove")
+					.click();
+				await expect.poll(() => requests.at(-1)).toBe("session.removeQueued");
+				if (interrupt) await expect(bubble).toBeHidden();
+			}
+			if (interrupt) push({ type: "agent_settled", terminal: null });
+			await expect(page.getByTestId("chat-abort")).toBeHidden();
+			if (outcome === "delivered") {
+				push({ type: "queue_update", steering: [], followUp: [] });
+				push({ type: "agent_start" });
+				for (const earlier of prefix)
+					push({
+						type: "message_start",
+						message: {
+							role: "user",
+							content: [{ type: "text", text: earlier }],
+							timestamp: Date.now(),
+						},
+					});
+				push({
+					type: "message_start",
+					message: { role: "user", content: [{ type: "text", text }], timestamp: Date.now() },
+				});
+				await expect(bubble).toBeHidden();
+				await expect(page.getByTestId("chat-abort")).toBeVisible();
+			}
+			await expect(copies).toHaveCount(outcome === "removed" ? 0 : 1);
+		} finally {
+			rmSync(seeded.path, { force: true });
+		}
+	});
+}
 
 test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
 	page,

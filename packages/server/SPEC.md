@@ -168,6 +168,9 @@ the host from env via `bootHost` for dev/e2e.
   the catalog URL — `host/extensions.ts` passes it the installed names from `extensions`, so it imports neither
 - `resourceHistory` → `persistence` (`dataDir`), `log`
 - `scheduled-sends` → `persistence` (`scheduled-sends.json`), `log`; it never imports `agent` or `workspaces` — `host` injects `deliver` (re-attach the chat, then the composer's `followUpSession` path inside `sendUserMessage`) and `notify` (the `session.scheduled` push), and forgets a deleted chat's sends
+- `agent` and `artifacts` share the Node-only `src/piPaths.ts` mirror of pi's local path rules
+  ([[pi-compatibility]]). This keeps artifact attribution consistent with tool execution without
+  importing the agent or loading pi from the artifact index.
 - `artifacts` → `persistence` (`dataDir`, workspace records), `git` (`gitAsync` — the ignored-root listing), `trash` (a discarded kept copy), `log`; it never imports `agent` or `watch` — `host` feeds it session events and change nudges, the same composition as `turns`
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images` → (leaves)
 

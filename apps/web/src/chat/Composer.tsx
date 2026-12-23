@@ -730,12 +730,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const pickMention = (c: MentionCandidate) => {
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const insert = c.kind === "dir" ? `@${c.path}/` : `@${c.path}`;
-		const suffix = c.kind === "dir" ? "" : " ";
-		replaceDraft(
-			`${before}${insert}${suffix}${after}`,
-			before.length + insert.length + suffix.length,
-		);
+		const file = /^\s/.test(c.path) ? `./${c.path}` : c.path;
+		const insert = c.kind === "dir" ? `@${c.path}/` : `${file} `;
+		replaceDraft(`${before}${insert}${after}`, before.length + insert.length);
 	};
 
 	const slashCompletion = useSlashCommandCompletion({

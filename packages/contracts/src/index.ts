@@ -19,6 +19,7 @@ export {
 	clampToCodePoints,
 	compareProjectRank,
 	compareResourceHistory,
+	confirmedEditPath,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	DEFAULT_PULL_REQUEST_FILTER,
@@ -152,8 +153,10 @@ export type * from "./nativeClient";
 export type * from "./piProtocol";
 export {
 	assistantToolCallsAreExecutable,
+	blocksWorkspaceSettle,
 	canMarkCompletionUnread,
 	isRefImage,
+	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	sameModel,

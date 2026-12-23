@@ -274,8 +274,9 @@ test("a folder reads as deleted only when nothing in it lives, whichever chat wr
 	]);
 });
 
-test("a mention is the composer's own @path form", () => {
-	expect(mentionText(".thinkrail/context/a.md")).toBe("@.thinkrail/context/a.md ");
+test("a mention inserts the literal file or folder path and a space", () => {
+	expect(mentionText(".thinkrail/context/a.md")).toBe(".thinkrail/context/a.md ");
+	expect(mentionText(".thinkrail/context/@drafts/")).toBe(".thinkrail/context/@drafts/ ");
 });
 
 test("a row's change time reads as a localized date and time", () => {

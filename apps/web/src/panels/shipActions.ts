@@ -58,6 +58,7 @@ export interface ShipContext {
 	review: OpenBranchReview | null;
 	base: string;
 	canSettle: boolean;
+	settleBlocked?: boolean;
 	settled: boolean;
 	removable: boolean;
 	reviewActions: boolean;
@@ -170,6 +171,7 @@ function finale(
 					label: t("panels.ship.settle.label"),
 					short: t("panels.ship.settle.short"),
 					tone: "primary",
+					...(context.settleBlocked ? { disabled: true as const } : {}),
 				},
 				secondary: [...extra, ...remove],
 			}

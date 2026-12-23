@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -13,7 +14,6 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
-	type PromptOptions,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -45,8 +45,10 @@ import type {
 	TranscriptMessage,
 	WireModel,
 	WireModelAuth,
+	WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import {
+	blocksWorkspaceSettle,
 	canMarkCompletionUnread,
 	firstPromptOfTexts,
 	isSessionWorking,
@@ -180,18 +182,75 @@ import {
 const log = logger("agent");
 
 interface TrackedQueuedMessage {
+	stageInput?: StageInput | undefined;
 	id: number;
 	text: string;
 	images?: ImageContent[];
 }
 
+export type StageInput = (mode?: "scope") => {
+	run: <T>(submit: () => Promise<T>) => Promise<T>;
+	bindExtensionSend: NonNullable<AgentSession["bindExtensionSend"]>;
+	queueExtension: () => StageInput | undefined;
+	claim: (command: boolean) => void;
+	finish: (queued: boolean) => void;
+};
+
+interface PreflightCallbacks {
+	onPreflight?: () => void;
+	onPreflightFailure?: (error: unknown) => void;
+}
+
+type SendOptions = PreflightCallbacks & { stage?: StageInput | undefined };
+
+interface InputPreparation {
+	sessionId: string;
+	lane: QueueLane;
+	withdrawn: boolean;
+	pending: number;
+	held: Array<() => Promise<void>>;
+}
+
+interface InputScope {
+	input?: InputPreparation;
+	finish?: () => void;
+}
+
+const preparingInput = new AsyncLocalStorage<InputScope>();
+
+interface SettlementInput extends PreflightCallbacks {
+	preparation?: InputPreparation;
+	supersedeToolCallId?: string;
+	stageInput?: StageInput | undefined;
+	interrupt?: true;
+	observation?: ReturnType<StageInput>;
+	stage: "raw" | "preparing" | "prepared" | "forwarded" | "rejected";
+	kind: QueueLane;
+	content: QueuedMessageContent;
+	release: () => void;
+}
+
+interface QueuedExtension {
+	kind: "extension";
+	id: number;
+	lane: QueueLane;
+	message: Parameters<NonNullable<AgentSession["onQueueCustom"]>>[1];
+	stageInput: StageInput | undefined;
+}
+
+type StagedMessage = SettlementInput | QueuedExtension | { kind: "host"; host: PendingHostMessage };
+
 interface PendingHostMessage {
 	id: number;
+	stageInput?: StageInput | undefined;
+	observation?: ReturnType<StageInput>;
+	handoff?: ReturnType<typeof Promise.withResolvers<void>>;
 	readonly customType: string;
 	readonly content: string;
 	readonly details: unknown;
 	readonly onDropped: (() => void) | undefined;
-	queued: boolean;
+	readonly onDelivered: (() => void) | undefined;
+	queued?: QueuedExtension["message"];
 }
 
 interface Entry {
@@ -207,6 +266,14 @@ interface Entry {
 	unsubscribe: () => void;
 	workspaceId: string;
 	lastSettlement: AgentSettlement | null | undefined;
+	activeRunIdle: Promise<void> | null;
+	settlementInputs: StagedMessage[];
+	deliveringInputs: boolean;
+	bindExtensionSend?: NonNullable<AgentSession["bindExtensionSend"]>;
+	queueExtension?: () => StageInput | undefined;
+	queuedExtensions: QueuedExtension[];
+	stopsAwaitingAnswer: number;
+	interruptPending: { timer?: ReturnType<typeof setTimeout> } | null;
 	queuedMessages: Record<QueueLane, TrackedQueuedMessage[]>;
 	nextQueuedMessageId: number;
 	hostMessages: PendingHostMessage[];
@@ -441,12 +508,28 @@ function backgroundWorkActive(entry: Entry): boolean {
 	);
 }
 
+function hasActiveRun(entry: Entry): boolean {
+	return entry.activeRunIdle !== null || entry.session.isStreaming;
+}
+
+function isCompacting(entry: Entry): boolean {
+	return (
+		entry.manualCompactionInProgress || entry.piCompactionInProgress || entry.session.isCompacting
+	);
+}
+
+function hasInputReservation(entry: Entry): boolean {
+	return entry.preflightReleases.size > 0 || entry.heldReservations.size > 0;
+}
+
 function stateFromEntry(entry: Entry): SessionState {
 	const sessionId = entry.session.sessionId;
-	return deriveSessionState({
+	const state = deriveSessionState({
 		entries: entry.session.sessionManager.getBranch(),
-		isStreaming: entry.session.isStreaming,
-		pendingMessageCount: entry.session.pendingMessageCount,
+		isStreaming: hasActiveRun(entry),
+		pendingMessageCount:
+			entry.session.pendingMessageCount +
+			entry.settlementInputs.filter((input) => "content" in input).length,
 		backgroundWorkActive: backgroundWorkActive(entry),
 		lastSettlement: entry.lastSettlement,
 		lifecycleCompletion:
@@ -458,6 +541,19 @@ function stateFromEntry(entry: Entry): SessionState {
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
+	if (isCompacting(entry) || hasInputReservation(entry)) state.settleBusy = true;
+	const input = state.needsInput;
+	if (
+		state.execution === "running" &&
+		input?.kind === "tool-response" &&
+		entry.toolResponseWaiters.blocksTurn(
+			input.toolCallId,
+			entry.session.agent.state.pendingToolCalls,
+		)
+	) {
+		input.blocksTurn = true;
+	}
+	return state;
 }
 
 function enabledInteractiveTools() {
@@ -602,12 +698,30 @@ export function hasBusySession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {
 		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
-		if (entry.manualCompactionInProgress || entry.piCompactionInProgress) return true;
-		if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) return true;
 		const state = stateFromEntry(entry);
-		if (isSessionWorking(state) || state.needsInput !== null || state.queuedCount > 0) return true;
+		if (
+			state.settleBusy ||
+			isSessionWorking(state) ||
+			state.needsInput !== null ||
+			state.queuedCount > 0
+		)
+			return true;
 	}
 	return false;
+}
+
+export function hasActivelyWorkingSession(workspaceId: string): boolean {
+	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
+	for (const [sessionId, entry] of sessions) {
+		if (entry.workspaceId !== workspaceId || isSessionDeleted(sessionId, workspaceId)) continue;
+		if (blocksWorkspaceSettle(stateFromEntry(entry))) return true;
+	}
+	return false;
+}
+
+export async function hasPendingInputSession(workspace: SessionStateWorkspace): Promise<boolean> {
+	const records = await collectSessionStates([workspace], false);
+	return records.some((record) => record.state.needsInput !== null);
 }
 
 function stateRecordForEntry(entry: Entry): SessionStateRecord {
@@ -647,33 +761,60 @@ export function acknowledgeCompletion(
 	return { acknowledged: true, record: stateRecordForEntry(entry) };
 }
 
+function settlingRun(entry: Entry): Promise<void> | null {
+	return entry.session.isStreaming ? null : entry.activeRunIdle;
+}
+
+function eligibleForDelivery(input: StagedMessage): boolean {
+	return !("stage" in input) || input.stage !== "rejected";
+}
+
+function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
+	if (
+		entry.stopsAwaitingAnswer ||
+		entry.interruptPending ||
+		(lane === "host" && entry.deliveringInputs)
+	)
+		return true;
+	return entry.settlementInputs.some((input) => {
+		if (!eligibleForDelivery(input)) return false;
+		if (lane === "host") return true;
+		if (input.kind === "extension") return input.lane === lane;
+		return input.kind === "host" ? lane === "followUp" : !!input.interrupt || input.kind === lane;
+	});
+}
+
 export function nudgeSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
 ): {
 	disposition: "needs_input" | "queued" | "prompted";
-	send: () => Promise<void>;
+	send: (stage?: StageInput) => Promise<void>;
 } {
 	const entry = mustGetEntry(sessionId);
 	const state = stateFromEntry(entry);
 	if (state.needsInput) return { disposition: "needs_input", send: () => Promise.resolve() };
-	if (state.execution === "running" || entry.nudgePromptPending) {
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp")) {
 		return {
 			disposition: "queued",
-			send: async () => {
-				await queueSessionMessage(entry, "followUp", text, images, () =>
-					entry.session.followUp(text, images),
-				);
+			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage }),
+		};
+	}
+	if (entry.session.isStreaming || entry.nudgePromptPending) {
+		return {
+			disposition: "queued",
+			send: async (stage) => {
+				await queueNativeInput(entry, "followUp", text, images, stage);
 			},
 		};
 	}
 	entry.nudgePromptPending = true;
 	return {
 		disposition: "prompted",
-		send: async () => {
+		send: async (stage) => {
 			try {
-				await promptSession(sessionId, text, images);
+				await promptSession(sessionId, text, images, { stage });
 			} finally {
 				entry.nudgePromptPending = false;
 			}
@@ -1068,11 +1209,11 @@ export async function requestSessionReload(sessionId: string): Promise<SessionRe
 
 function reloadBlockedReason(entry: Entry): string | null {
 	if (entry.disposed || entry.resourcesClosing) return "the chat is closing";
-	if (entry.session.isStreaming || !entry.session.isIdle) return "the chat is busy";
-	if (entry.preflightReleases.size > 0 || entry.heldReservations.size > 0) {
+	if (hasActiveRun(entry) || !entry.session.isIdle) return "the chat is busy";
+	if (hasInputReservation(entry)) {
 		return "a message is being admitted";
 	}
-	if (entry.manualCompactionInProgress || entry.piCompactionInProgress) {
+	if (isCompacting(entry)) {
 		return "compaction is in progress";
 	}
 	return null;
@@ -1176,9 +1317,16 @@ function admitPreflight(entry: Entry, held = false): () => void {
 		if (released) return;
 		released = true;
 		reservations.delete(release);
+		if (!hasInputReservation(entry)) scheduleEntryStatePublish(entry);
 		reconsiderPendingReload(entry);
 	};
+	if (!hasInputReservation(entry)) scheduleEntryStatePublish(entry);
 	reservations.add(release);
+	const idle = settlingRun(entry);
+	if (!held && idle)
+		return () => {
+			void idle.then(release);
+		};
 	return release;
 }
 
@@ -1313,9 +1461,15 @@ async function prepareSessionEntry(
 		unsubscribe: () => {},
 		workspaceId,
 		lastSettlement,
+		activeRunIdle: null,
+		settlementInputs: [],
+		deliveringInputs: false,
+		stopsAwaitingAnswer: 0,
+		interruptPending: null,
 		queuedMessages: { steering: [], followUp: [] },
 		nextQueuedMessageId: 1,
 		hostMessages: [],
+		queuedExtensions: [],
 		manualCompactionInProgress: false,
 		piCompactionInProgress: false,
 		reloadPending: false,
@@ -1344,6 +1498,39 @@ async function prepareSessionEntry(
 		commands,
 		() => entry.resourcesClosing,
 	);
+	session.bindExtensionSend = (send) => bindStagedForward(entry, send);
+	session.claimExtensionInput = (resume) => {
+		const scope = preparingInput.getStore();
+		if (!scope?.finish || scope.input?.sessionId !== sessionId) return true;
+		if (scope.input.withdrawn || entry.disposed || entry.resourcesClosing) return false;
+		if (forwardBlocked(entry, scope.input)) {
+			scope.input.held.push(bindStagedForward(entry, resume));
+			return false;
+		}
+		const lane = scope.input.lane;
+		scope.finish();
+		return lane === "steering" ? "steer" : "followUp";
+	};
+	session.onQueueInput = trackQueueInput(entry);
+	session.onQueueCustom = (lane, message) => {
+		entry.queuedExtensions.push({
+			kind: "extension",
+			id: entry.nextQueuedMessageId++,
+			lane,
+			message,
+			stageInput: entry.queueExtension?.(),
+		});
+	};
+	session.onCustomMessageStart = (started) => {
+		entry.queuedExtensions = entry.queuedExtensions.filter((item) => item.message !== started);
+		const delivered = entry.hostMessages.find((message) =>
+			message.queued ? message.queued === started : message.details === started.details,
+		);
+		if (delivered) {
+			forgetHostMessage(entry, delivered);
+			delivered.onDelivered?.();
+		}
+	};
 	preparingEntries.set(sessionId, entry);
 	entry.unsubscribeCommands = commands.onChange(() => {
 		if (canUseSessionResources(sessionId, workspaceId))
@@ -1356,22 +1543,17 @@ async function prepareSessionEntry(
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
 		}
-		if (event.type === "message_start" && event.message.role === "custom") {
-			const { details } = event.message;
-			entry.hostMessages = entry.hostMessages.filter((message) => message.details !== details);
-		}
-		if (event.type === "queue_update") {
-			synchronizeQueuedLane(entry, "steering", event.steering);
-			synchronizeQueuedLane(entry, "followUp", event.followUp);
-		}
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
+			scheduleEntryStatePublish(entry);
+			scheduleSettlementInputs(entry);
 			reconsiderPendingReload(entry);
 			entry.commands.flushCompletions();
 			entry.subagents.flushCompletions();
 		}
 		if (event.type === "agent_start") {
+			entry.activeRunIdle = entry.session.waitForIdle();
 			entry.lastSettlement = null;
 			releasePreflights(entry);
 		}
@@ -1390,10 +1572,10 @@ async function prepareSessionEntry(
 		}
 		const baseEvent = projectSessionEvent(event, terminal, sessionId);
 		const projected =
-			baseEvent.type === "queue_update" && hasQueuedImages(entry)
-				? { ...baseEvent, hasImages: true as const }
-				: baseEvent;
+			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
+			entry.activeRunIdle = null;
+			scheduleSettlementInputs(entry);
 			entry.lastSettlement = terminal;
 			try {
 				recordSettlement(entry, terminal);
@@ -1590,7 +1772,9 @@ async function createParentSessionInternal(
 	const { unavailableSavedModel, ...agentOptions } = options;
 	const { sessionManager, settingsManager, cwd } = agentOptions;
 	const sessionId = sessionManager.getSessionId();
-	const toolResponseWaiters = createToolResponseWaiters();
+	const toolResponseWaiters = createToolResponseWaiters(() =>
+		scheduleSessionStatePublish(sessionId),
+	);
 	const mcpHost = createMcpSessionHost({
 		policy: () => mcpPolicyResolver(workspaceId),
 		onCommandSettled: scheduleMcpStatusRefresh,
@@ -1735,6 +1919,7 @@ export async function withSessionResources<T>(
 
 function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 	const { session } = entry;
+	const state = stateFromEntry(entry);
 	return {
 		sessionId,
 		workspaceId: entry.workspaceId,
@@ -1745,13 +1930,13 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 				? sessionWireModel(session.model, entry.generation)
 				: null,
 		thinkingLevel: session.thinkingLevel,
-		isStreaming: session.isStreaming,
+		isStreaming: state.execution === "running",
 		messageCount: session.messages.length,
 		updatedAt: Date.now(),
 		live: true,
-		state: stateFromEntry(entry),
+		state,
 		...(entry.lastSettlement !== undefined ? { lastSettlement: entry.lastSettlement } : {}),
-		...(entry.session.pendingMessageCount > 0 ? { queue: queueStateOf(entry) } : {}),
+		...(state.queuedCount > 0 ? { queue: queueStateOf(entry) } : {}),
 	};
 }
 
@@ -1992,6 +2177,10 @@ async function collectSessionStateSources(
 	return records;
 }
 
+export function isSessionStateInitialized(): boolean {
+	return receipts()?.baselineComplete === true;
+}
+
 function initializedReceipts(): SessionReceipts {
 	const current = receipts();
 	if (!current?.baselineComplete) throw new Error("Session state is not initialized");
@@ -2023,18 +2212,63 @@ export async function markWorkspaceUnread(
 	return null;
 }
 
+interface WorkspaceReadGuard extends WorkspaceSettleObservations {
+	shouldCommit: () => boolean;
+}
+
+function hasUnobservedAttention(
+	{ sessionId, state }: SessionStateRecord,
+	observed: WorkspaceSettleObservations,
+): boolean {
+	if (state.needsInput) {
+		const question = observed.observedQuestions[sessionId];
+		return (
+			question?.interactionId !== state.needsInput.interactionId || question.runId !== state.runId
+		);
+	}
+	return (
+		state.completionUnread && observed.observedUnread[sessionId] !== state.completion?.completionId
+	);
+}
+
+export function markWorkspaceRead(workspace: SessionStateWorkspace): Promise<SessionStateRecord[]>;
+export function markWorkspaceRead(
+	workspace: SessionStateWorkspace,
+	guard: WorkspaceReadGuard,
+): Promise<WorkspaceSettleObservations["observedQuestions"] | null>;
 export async function markWorkspaceRead(
 	workspace: SessionStateWorkspace,
-): Promise<SessionStateRecord[]> {
+	guard?: WorkspaceReadGuard,
+): Promise<SessionStateRecord[] | WorkspaceSettleObservations["observedQuestions"] | null> {
 	initializedReceipts();
 	const sources = await collectSessionStateSources([workspace], false);
+	if (guard) {
+		if (!guard.shouldCommit()) return null;
+		const unseen = sources.filter(({ record }) => hasUnobservedAttention(record, guard));
+		if (unseen.length > 0) {
+			for (const { record } of unseen) publishState(record);
+			return null;
+		}
+	}
 	const unread = sources.flatMap((source) => {
 		const { state } = source.record;
 		return state.completionUnread && state.completion
 			? [{ source, completionId: state.completion.completionId }]
 			: [];
 	});
-	if (unread.length === 0) return [];
+	const questions: WorkspaceSettleObservations["observedQuestions"] = {};
+	if (guard) {
+		for (const {
+			record: { sessionId, state },
+		} of sources) {
+			if (state.needsInput?.kind === "tool-response")
+				questions[sessionId] = {
+					runId: state.runId,
+					interactionId: state.needsInput.interactionId,
+				};
+		}
+	}
+	if (unread.length === 0) return guard ? questions : [];
 	const currentReceipts = initializedReceipts();
 	const handledCompletionBySession = { ...currentReceipts.handledCompletionBySession };
 	for (const { source, completionId } of unread) {
@@ -2043,7 +2277,8 @@ export async function markWorkspaceRead(
 	const nextReceipts: SessionReceipts = { ...currentReceipts, handledCompletionBySession };
 	saveSessionReceipts(nextReceipts);
 	sessionReceipts = nextReceipts;
-	return unread.map(({ source }) => source.publish());
+	const records = unread.map(({ source }) => source.publish());
+	return guard ? questions : records;
 }
 
 export async function initializeSessionStates(
@@ -2431,6 +2666,20 @@ export async function respondToTool(
 	}
 }
 
+function trackQueueInput(
+	entry: Entry,
+	stageInput?: StageInput,
+): NonNullable<AgentSession["onQueueInput"]> {
+	return (kind, text, images) => {
+		entry.queuedMessages[kind].push({
+			id: entry.nextQueuedMessageId++,
+			text,
+			stageInput: stageInput ?? entry.queueExtension?.(),
+			...(images?.length ? { images: [...images] } : {}),
+		});
+	};
+}
+
 function synchronizeQueuedLane(entry: Entry, kind: QueueLane, texts: readonly string[]): void {
 	const current = entry.queuedMessages[kind];
 	if (texts.length >= current.length) {
@@ -2466,17 +2715,26 @@ function laneMessages(entry: Entry, kind: QueueLane): readonly string[] {
 }
 
 function hasQueuedImages(entry: Entry): boolean {
+	if (entry.settlementInputs.some((input) => "content" in input && input.content.images?.length))
+		return true;
 	return (["steering", "followUp"] as const).some((kind) =>
 		entry.queuedMessages[kind].some((message) => (message.images?.length ?? 0) > 0),
 	);
 }
 
-function queueContentOf(entry: Entry): SessionQueueContent {
+function queueContentOf(
+	entry: Entry,
+	stages: Map<QueuedMessageContent, StageInput>,
+): Record<QueueLane, QueuedMessageContent[]> {
 	synchronizeQueueFromSession(entry);
-	const project = (message: TrackedQueuedMessage): QueuedMessageContent => ({
-		text: message.text,
-		...(message.images && message.images.length > 0 ? { images: [...message.images] } : {}),
-	});
+	const project = (message: TrackedQueuedMessage): QueuedMessageContent => {
+		const content = {
+			text: message.text,
+			...(message.images?.length ? { images: [...message.images] } : {}),
+		};
+		if (message.stageInput) stages.set(content, message.stageInput);
+		return content;
+	};
 	return {
 		steering: entry.queuedMessages.steering.map(project),
 		followUp: entry.queuedMessages.followUp.map(project),
@@ -2493,27 +2751,335 @@ function mergeQueueContent(
 	};
 }
 
-async function queueSessionMessage<T>(
+function publishQueue(entry: Entry): void {
+	const { sessionId } = entry.session;
+	if (sessions.get(sessionId) !== entry) return;
+	publish(
+		{ sessionId, event: { type: "queue_update", ...queueStateOf(entry) } },
+		entry.workspaceId,
+	);
+	publishEntryState(entry);
+}
+
+function cancelStagedInput(input: SettlementInput): QueuedMessageContent | null {
+	if (input.preparation) {
+		input.preparation.withdrawn = true;
+		input.preparation.held.length = 0;
+	}
+	if (!input.onPreflightFailure) return input.content;
+	input.onPreflightFailure(new Error("The message left the queue before delivery"));
+	return null;
+}
+
+function withdrawSettlementInput(entry: Entry, input: SettlementInput): void {
+	const index = entry.settlementInputs.indexOf(input);
+	if (index < 0) return;
+	entry.settlementInputs.splice(index, 1);
+	if (input.stage !== "preparing") input.release();
+	publishQueue(entry);
+}
+
+function runInputScope<T>(
+	entry: Entry,
+	observation: ReturnType<StageInput> | undefined,
+	submit: () => Promise<T>,
+): Promise<T> {
+	if (!observation) return submit();
+	entry.bindExtensionSend ??= observation.bindExtensionSend;
+	entry.queueExtension ??= observation.queueExtension;
+	return observation.run(submit);
+}
+
+function forwardBlocked(entry: Entry, input: InputPreparation): boolean {
+	const parent = entry.settlementInputs.find(
+		(item) => "preparation" in item && item.preparation === input,
+	);
+	return (
+		!!parent &&
+		(settlementInputBlocked(entry) || entry.settlementInputs.find(eligibleForDelivery) !== parent)
+	);
+}
+
+function bindStagedForward(entry: Entry, send: () => Promise<void>): () => Promise<void> {
+	const bound = entry.bindExtensionSend?.(send) ?? send;
+	const input = preparingInput.getStore()?.input;
+	if (input?.sessionId !== entry.session.sessionId) return bound;
+	return async function dispatch() {
+		if (input.withdrawn || entry.disposed || entry.resourcesClosing) return;
+		if (forwardBlocked(entry, input)) {
+			input.held.push(dispatch);
+			return;
+		}
+		const release = admitPreflight(entry, true);
+		input.pending++;
+		const scope: InputScope = { input, finish };
+		function finish() {
+			if (!scope.input) return;
+			scope.input.pending--;
+			delete scope.input;
+			delete scope.finish;
+			release();
+			scheduleSettlementInputs(entry);
+		}
+		try {
+			await preparingInput.run(scope, bound);
+		} finally {
+			finish();
+		}
+	};
+}
+
+function hasUnclaimedForwards(input: SettlementInput): boolean {
+	return !!(input.preparation?.pending || input.preparation?.held.length);
+}
+
+function finishHandledInput(entry: Entry, input: SettlementInput): void {
+	if (hasUnclaimedForwards(input)) input.stage = "forwarded";
+	else withdrawSettlementInput(entry, input);
+}
+
+function prepareStagedInput<T>(
+	entry: Entry,
+	input: SettlementInput,
+	submit: () => Promise<T>,
+): Promise<T> {
+	input.preparation ??= {
+		sessionId: entry.session.sessionId,
+		lane: input.kind,
+		withdrawn: false,
+		pending: 0,
+		held: [],
+	};
+	return preparingInput.run({ input: input.preparation }, () =>
+		runInputScope(entry, input.observation, submit),
+	);
+}
+
+async function deferSettlementInput(
 	entry: Entry,
 	kind: QueueLane,
 	text: string,
-	images: ImageContent[] | undefined,
-	send: () => Promise<T>,
-): Promise<T> {
-	const tracked: TrackedQueuedMessage = {
-		id: entry.nextQueuedMessageId++,
-		text,
-		...(images && images.length > 0 ? { images: [...images] } : {}),
+	images?: ImageContent[],
+	{
+		stage: onStage,
+		onPreflight,
+		onPreflightFailure,
+		mode = "composer",
+	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
+): Promise<void> {
+	const { session } = entry;
+	const dialog =
+		mode === "composer" || mode === "interrupt" ? pendingExtUiDialog(session.sessionId) : undefined;
+	const question =
+		mode === "composer" && kind === "steering"
+			? entry.toolResponseWaiters.currentInteraction()
+			: null;
+	const input: SettlementInput = {
+		kind,
+		...(question?.needsInput ? { supersedeToolCallId: question.toolCallId } : {}),
+		stage: dialog ? "preparing" : "raw",
+		content: { text, ...(images?.length ? { images: [...images] } : {}) },
+		release: admitPreflight(entry, true),
+		...(onStage ? { stageInput: onStage, observation: onStage() } : {}),
+		...(onPreflight ? { onPreflight } : {}),
+		...(onPreflightFailure ? { onPreflightFailure } : {}),
 	};
-	entry.queuedMessages[kind].push(tracked);
+	if (mode === "interrupt") {
+		clearInterrupt(entry);
+		input.interrupt = true;
+		entry.settlementInputs.unshift(input);
+		scheduleSettlementInputs(entry);
+	} else entry.settlementInputs.push(input);
+	publishQueue(entry);
+	if (!dialog) return;
 	try {
-		return await send();
-	} catch (error) {
-		entry.queuedMessages[kind] = entry.queuedMessages[kind].filter(
-			(message) => message.id !== tracked.id,
+		const prepared = await prepareStagedInput(entry, input, () =>
+			session.prepareQueuedInput(text, images),
 		);
-		synchronizeQueueFromSession(entry);
+		if (!entry.settlementInputs.includes(input)) return;
+		if (!prepared) {
+			finishHandledInput(entry, input);
+			onPreflight?.();
+			return;
+		}
+		input.content = prepared;
+		input.stage = "prepared";
+		if (pendingExtUiDialog(session.sessionId)?.id === dialog.id)
+			cancelExtUiForSession(session.sessionId);
+		publishQueue(entry);
+	} catch (error) {
+		withdrawSettlementInput(entry, input);
 		throw error;
+	} finally {
+		if (input.stage === "preparing") input.release();
+		scheduleSettlementInputs(entry);
+	}
+}
+
+function settlementInputBlocked(entry: Entry): boolean {
+	return (
+		hasDeletionTombstone(entry.session.sessionId) ||
+		entry.stopsAwaitingAnswer > 0 ||
+		!!entry.interruptPending ||
+		!!settlingRun(entry) ||
+		entry.manualCompactionInProgress ||
+		(!entry.session.isStreaming && isCompacting(entry))
+	);
+}
+
+function scheduleSettlementInputs(entry: Entry): void {
+	if (entry.settlementInputs.length) queueMicrotask(() => void deliverSettlementInputs(entry));
+}
+
+async function deliverSettlementInputs(entry: Entry): Promise<void> {
+	if (entry.deliveringInputs) return;
+	entry.deliveringInputs = true;
+	try {
+		const firstEligible = () => entry.settlementInputs.findIndex(eligibleForDelivery);
+		while (!settlementInputBlocked(entry) && !entry.disposed && !entry.resourcesClosing) {
+			const index = firstEligible();
+			const next = entry.settlementInputs[index];
+			if (!next) break;
+			if (
+				!entry.session.isStreaming &&
+				(!("content" in next) || !next.interrupt) &&
+				(entry.session.pendingMessageCount ||
+					entry.queuedExtensions.length ||
+					entry.hostMessages.some((message) => message.queued))
+			) {
+				await requeueKeepers(entry, drainEntryQueue(entry, false, false));
+				continue;
+			}
+			if (next.kind === "host" && !hasHostReceiver(entry)) {
+				dropIdleHostMessages(entry);
+				continue;
+			}
+			if (next.kind === "host" || next.kind === "extension") {
+				entry.settlementInputs.splice(index, 1);
+				if (next.kind === "extension") requeueExtension(entry, next);
+				else requeueHostMessage(entry, next.host);
+				continue;
+			}
+			if (next.stage === "preparing") break;
+			if (next.preparation?.pending) break;
+			const resume = next.preparation?.held.shift();
+			if (resume) {
+				void resume().catch((error: unknown) => log.warn("forwarded input failed", error));
+				continue;
+			}
+			if (next.stage === "forwarded") {
+				withdrawSettlementInput(entry, next);
+				continue;
+			}
+			const { content, kind, release, stage } = next;
+			next.stage = "preparing";
+			const admitted = Promise.withResolvers<void>();
+			let claimed = false;
+			let queued = false;
+			let paused = false;
+			let admittedDone = false;
+			const finish = () => {
+				if (admittedDone) return;
+				admittedDone = true;
+				if (!paused && next.stage !== "forwarded") release();
+				admitted.resolve();
+			};
+			const submit = () =>
+				entry.session.prompt(content.text, {
+					onQueueInput: trackQueueInput(entry, next.stageInput),
+					...(content.images ? { images: [...content.images] } : {}),
+					claimInput: (text, images, command) => {
+						const position = entry.settlementInputs.indexOf(next);
+						if (position < 0) return false;
+						if (
+							settlementInputBlocked(entry) ||
+							position !== firstEligible() ||
+							hasUnclaimedForwards(next)
+						) {
+							paused = true;
+							next.stage = command ? "raw" : "prepared";
+							next.content = { text, ...(images?.length ? { images } : {}) };
+							publishQueue(entry);
+							return false;
+						}
+						entry.settlementInputs.splice(position, 1);
+						const scope = preparingInput.getStore();
+						if (scope && scope.input === next.preparation) delete scope.input;
+						claimed = true;
+						next.observation?.claim(command === true);
+						if (command || !entry.session.isStreaming) publishQueue(entry);
+						return true;
+					},
+					preflightResult: (disposition) => {
+						queued = disposition === "queued";
+						if (
+							queued &&
+							next.supersedeToolCallId &&
+							entry.toolResponseWaiters.currentInteraction()?.toolCallId ===
+								next.supersedeToolCallId &&
+							entry.toolResponseWaiters.supersede()
+						)
+							publishEntryState(entry);
+						if (claimed || entry.settlementInputs.includes(next)) next.onPreflight?.();
+						if (disposition === "handled" && !claimed && entry.settlementInputs.includes(next))
+							finishHandledInput(entry, next);
+						finish();
+					},
+					preparedInput: stage === "prepared",
+					streamingBehavior: kind === "steering" ? "steer" : "followUp",
+				});
+			void prepareStagedInput(entry, next, submit)
+				.catch((error: unknown) => {
+					if (
+						!admittedDone &&
+						!entry.disposed &&
+						!entry.resourcesClosing &&
+						(claimed || entry.settlementInputs.includes(next))
+					) {
+						if (next.onPreflightFailure) {
+							withdrawSettlementInput(entry, next);
+							next.onPreflightFailure(error);
+							return;
+						}
+						next.stage = "rejected";
+						if (claimed) entry.settlementInputs.splice(index, 0, next);
+						publishQueue(entry);
+					}
+					log.warn(`deferred input failed for ${entry.session.sessionId}`, error);
+					notifyExtUi(entry.session.sessionId, String(error), "error");
+				})
+				.finally(() => {
+					if (!paused) {
+						next.observation?.finish(queued);
+						delete next.observation;
+					}
+					finish();
+				});
+			await admitted.promise;
+		}
+	} finally {
+		entry.deliveringInputs = false;
+	}
+}
+
+async function queueNativeInput(
+	entry: Entry,
+	method: "steer" | "followUp",
+	text: string,
+	images: ImageContent[] | undefined,
+	stage?: StageInput,
+) {
+	const release = admitPreflight(entry, true);
+	try {
+		const disposition = await runInputScope(entry, stage?.("scope"), () =>
+			entry.session[method](text, images, {
+				onQueueInput: trackQueueInput(entry, stage),
+			}),
+		);
+		if (disposition === "handled") stage?.().finish(false);
+		return disposition;
+	} finally {
+		release();
 	}
 }
 
@@ -2521,10 +3087,9 @@ async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
+	stage?: StageInput,
 ): Promise<void> {
-	const disposition = await queueSessionMessage(entry, "steering", text, images, () =>
-		entry.session.steer(text, images),
-	);
+	const disposition = await queueNativeInput(entry, "steer", text, images, stage);
 	if (disposition !== "queued") return;
 	cancelExtUiForSession(entry.session.sessionId);
 	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
@@ -2534,86 +3099,109 @@ export async function promptSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
-	opts: { onPreflight?: () => void } = {},
+	opts: SendOptions = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (entry.session.isStreaming) {
-		await steerEntry(entry, text, images);
+	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
+		clearInterrupt(entry);
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
+		await deferSettlementInput(entry, "steering", text, images, {
+			...opts,
+			mode: entry.interruptPending ? "interrupt" : "composer",
+		});
 		return;
 	}
-	const release = admitPreflight(entry);
+	if (entry.session.isStreaming) {
+		await steerEntry(entry, text, images, opts.stage);
+		opts.onPreflight?.();
+		return;
+	}
+	await submitIdlePrompt(entry, text, images, true, opts.stage, opts.onPreflight);
+}
+
+async function submitIdlePrompt(
+	entry: Entry,
+	text: string,
+	images: ImageContent[] | undefined,
+	answersDialogs: boolean,
+	stage?: StageInput,
+	onPreflight?: () => void,
+): Promise<void> {
+	const release = admitPreflight(entry, true);
 	try {
-		await entry.session.prompt(text, answeringDialogs(entry, images, opts.onPreflight));
+		await runInputScope(entry, stage?.("scope"), () =>
+			entry.session.prompt(text, {
+				onQueueInput: trackQueueInput(entry, stage),
+				...(images ? { images } : {}),
+				preflightResult: (disposition) => {
+					if (disposition === "handled") stage?.().finish(false);
+					else if (answersDialogs) cancelExtUiForSession(entry.session.sessionId);
+					release();
+					onPreflight?.();
+				},
+			}),
+		);
 	} finally {
 		release();
 	}
-}
-
-function answeringDialogs(
-	entry: Entry,
-	images: ImageContent[] | undefined,
-	onPreflight?: () => void,
-): PromptOptions {
-	return {
-		...(images ? { images } : {}),
-		preflightResult: (disposition) => {
-			if (disposition !== "handled") cancelExtUiForSession(entry.session.sessionId);
-			onPreflight?.();
-		},
-	};
 }
 
 export async function steerSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
+	opts: SendOptions = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	await steerEntry(entry, text, images);
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
+		return deferSettlementInput(entry, "steering", text, images, opts);
+	await steerEntry(entry, text, images, opts.stage);
+	opts.onPreflight?.();
 }
 
 export async function followUpSession(
 	sessionId: string,
 	text: string,
 	images?: ImageContent[],
+	opts: SendOptions = {},
 ): Promise<void> {
-	await followUpEntry(mustGetEntry(sessionId), text, images, true);
+	await followUpEntry(mustGetEntry(sessionId), text, images, "composer", opts);
 }
 
 async function followUpEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
-	answersDialogs: boolean,
+	source: "composer" | "nudge",
+	opts: SendOptions = {},
 ): Promise<void> {
 	admitRun(entry);
+	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
+		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
+	const answersDialogs = source === "composer";
 	if (entry.session.isStreaming) {
-		const disposition = await queueSessionMessage(entry, "followUp", text, images, () =>
-			entry.session.followUp(text, images),
-		);
+		const disposition = await queueNativeInput(entry, "followUp", text, images, opts.stage);
 		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
+		opts.onPreflight?.();
 		return;
 	}
-	const release = admitPreflight(entry);
-	try {
-		await entry.session.prompt(
-			text,
-			answersDialogs ? answeringDialogs(entry, images) : images ? { images } : undefined,
-		);
-	} finally {
-		release();
-	}
+	await submitIdlePrompt(entry, text, images, answersDialogs, opts.stage, opts.onPreflight);
 }
 
-// Callers MUST `ackSend`-wrap this: a pre-turn rejection has to roll the review record back — see submodule-server-todos.
+type HostSendOptions = Pick<SendOptions, "stage"> & {
+	onDropped?: () => void;
+	onDelivered?: () => void;
+};
+
 export async function sendReviewFixToSession(
 	sessionId: string,
 	content: string,
 	details: ReviewFixDetails,
+	options: HostSendOptions = {},
 ): Promise<void> {
-	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details);
+	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details, options);
 }
 
 /** A host-authored custom message the agent answers: a card in the transcript, queued behind a running turn, never a steer. */
@@ -2622,7 +3210,7 @@ export async function sendHostMessageToSession(
 	customType: string,
 	content: string,
 	details: unknown,
-	options: { onDropped?: () => void } = {},
+	options: HostSendOptions = {},
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const release = admitPreflight(entry);
@@ -2632,10 +3220,17 @@ export async function sendHostMessageToSession(
 		content,
 		details,
 		onDropped: options.onDropped,
-		queued: false,
+		onDelivered: options.onDelivered,
+		stageInput: options.stage,
 	};
 	entry.hostMessages.push(message);
 	try {
+		if (hasStagedPredecessor(entry, "host") || (options.stage && settlingRun(entry))) {
+			message.handoff = Promise.withResolvers<void>();
+			entry.settlementInputs.push(stageHostMessage(message));
+			await message.handoff.promise;
+			return;
+		}
 		await deliverHostMessage(entry, message);
 	} catch (error) {
 		forgetHostMessage(entry, message);
@@ -2652,17 +3247,35 @@ export function isHostMessagePending(sessionId: string, details: unknown): boole
 	);
 }
 
-function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
-	message.queued = entry.session.isStreaming;
-	return entry.session.sendCustomMessage(
-		{
-			customType: message.customType,
-			content: message.content,
-			display: true,
-			details: message.details,
-		},
-		{ deliverAs: "followUp", triggerTurn: true },
-	);
+function stageHostMessage(message: PendingHostMessage): StagedMessage {
+	delete message.queued;
+	if (message.stageInput) message.observation ??= message.stageInput();
+	return { kind: "host", host: message };
+}
+
+async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
+	delete message.queued;
+	const observation = message.observation;
+	delete message.observation;
+	observation?.claim(false);
+	try {
+		await entry.session.sendCustomMessage(
+			{
+				customType: message.customType,
+				content: message.content,
+				display: true,
+				details: message.details,
+			},
+			{ deliverAs: "followUp", triggerTurn: true },
+			(_lane, queued) => {
+				message.queued = queued;
+			},
+		);
+	} catch (error) {
+		observation?.finish(false);
+		throw error;
+	}
+	observation?.finish(message.queued !== undefined);
 }
 
 function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
@@ -2671,68 +3284,145 @@ function forgetHostMessage(entry: Entry, message: PendingHostMessage): void {
 
 function dropHostMessage(entry: Entry, message: PendingHostMessage): void {
 	forgetHostMessage(entry, message);
+	message.stageInput?.().finish(false);
+	message.handoff?.reject(new Error("The queued host message was cancelled before delivery"));
 	message.onDropped?.();
 }
 
 export async function compactSession(sessionId: string, instructions?: string): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	if (entry.manualCompactionInProgress || entry.piCompactionInProgress) {
+	if (isCompacting(entry)) {
 		throw new Error("Compaction is already in progress for this session");
 	}
 	entry.manualCompactionInProgress = true;
 	try {
+		publishEntryState(entry);
 		await entry.session.compact(instructions);
 	} finally {
 		entry.manualCompactionInProgress = false;
+		publishEntryState(entry);
+		scheduleSettlementInputs(entry);
 		reconsiderPendingReload(entry);
 	}
 }
 
 function queueStateOf(entry: Entry): SessionQueueState {
 	synchronizeQueueFromSession(entry);
-	return {
+	const lanes = {
 		steering: [...laneMessages(entry, "steering")],
 		followUp: [...laneMessages(entry, "followUp")],
-		...(hasQueuedImages(entry) ? { hasImages: true as const } : {}),
 	};
+	for (const input of entry.settlementInputs) {
+		if ("content" in input) lanes[input.kind].push(input.content.text);
+	}
+	return hasQueuedImages(entry) ? { ...lanes, hasImages: true } : lanes;
 }
 
 export function clearQueueSession(sessionId: string, requireTextOnly = false): SessionQueueContent {
 	const entry = mustGetEntry(sessionId);
 	const drained = drainEntryQueue(entry, requireTextOnly);
-	for (const message of drained.hostMessages) requeueHostMessage(entry, message);
+	for (const stage of drained.stages.values()) stage().finish(false);
+	if (settlementInputBlocked(entry)) {
+		for (const message of drained.hostMessages)
+			entry.settlementInputs.push(stageHostMessage(message));
+	} else if (!hasHostReceiver(entry)) {
+		dropHostMessages(entry, drained.hostMessages);
+	} else {
+		for (const message of drained.hostMessages) requeueHostMessage(entry, message);
+	}
 	return drained.content;
 }
 
-function clearEntryQueue(entry: Entry, requireTextOnly = false): SessionQueueContent {
-	const drained = drainEntryQueue(entry, requireTextOnly);
-	for (const message of drained.hostMessages) dropHostMessage(entry, message);
+function clearEntryQueue(entry: Entry, includeHeld = true): SessionQueueContent {
+	if (includeHeld) clearInterrupt(entry);
+	const drained = drainEntryQueue(entry, false, includeHeld);
+	dropHostMessages(entry, drained.hostMessages);
 	return drained.content;
+}
+
+function dropIdleHostMessages(entry: Entry, native: PendingHostMessage[] = []): void {
+	const dropped = [...native];
+	entry.settlementInputs = entry.settlementInputs.filter((input) => {
+		if (input.kind !== "host") return true;
+		dropped.push(input.host);
+		return false;
+	});
+	dropHostMessages(entry, dropped);
+}
+
+function dropHostMessages(entry: Entry, messages: PendingHostMessage[]): void {
+	const dropped = new Set(messages);
+	const fixes = entry.hostMessages.filter(
+		(m) => m.customType === TODO_REVIEW_FIX_CUSTOM_TYPE && dropped.has(m),
+	);
+	for (const message of fixes.reverse()) {
+		dropped.delete(message);
+		dropHostMessage(entry, message);
+	}
+	for (const message of dropped) dropHostMessage(entry, message);
 }
 
 interface DrainedQueue {
+	stages: Map<QueuedMessageContent, StageInput>;
 	content: SessionQueueContent;
-	followUpIds: number[];
+	ids: Record<QueueLane, number[]>;
+	extensions: QueuedExtension[];
 	hostMessages: PendingHostMessage[];
 }
 
-function drainEntryQueue(entry: Entry, requireTextOnly: boolean): DrainedQueue {
-	const content = queueContentOf(entry);
-	const followUpIds = entry.queuedMessages.followUp.map((message) => message.id);
+function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
+	const stages = new Map<QueuedMessageContent, StageInput>();
+	const content = queueContentOf(entry, stages);
+	const ids = {
+		steering: entry.queuedMessages.steering.map((m) => m.id),
+		followUp: entry.queuedMessages.followUp.map((m) => m.id),
+	};
 	if (requireTextOnly && hasQueuedImages(entry)) {
 		throw new Error("Cannot restore queued image messages as text");
 	}
+	const hostMessages = entry.hostMessages.filter((message) => message.queued);
+	const extensions = entry.queuedExtensions.splice(0);
+	if (includeHeld) {
+		for (const pending of entry.settlementInputs.splice(0)) {
+			if (pending.kind === "host") {
+				hostMessages.push(pending.host);
+				continue;
+			}
+			if (pending.kind === "extension") {
+				extensions.push(pending);
+				continue;
+			}
+			const restored = cancelStagedInput(pending);
+			if (restored) content[pending.kind].push(restored);
+			if (pending.stage !== "preparing") pending.release();
+		}
+	}
+	for (const item of extensions) item.stageInput?.().finish(false);
 	entry.session.clearQueue();
-	const hostMessages = entry.hostMessages
-		.filter((message) => message.queued)
-		.sort((a, b) => a.id - b.id);
-	return { content, followUpIds, hostMessages };
+	hostMessages.sort((a, b) => a.id - b.id);
+	return { content, ids, extensions, hostMessages, stages };
+}
+
+function hasHostReceiver(entry: Entry): boolean {
+	return (
+		entry.session.isStreaming ||
+		entry.hostMessages.some((message) => message.handoff !== undefined) ||
+		entry.settlementInputs.some((input) => input.kind !== "host" && eligibleForDelivery(input))
+	);
 }
 
 function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
-	if (!entry.session.isStreaming) {
-		dropHostMessage(entry, message);
+	if (message.handoff) {
+		const { resolve } = message.handoff;
+		delete message.handoff;
+		message.id = entry.nextQueuedMessageId++;
+		resolve(
+			deliverHostMessage(entry, message).catch((error: unknown) => {
+				if (entry.hostMessages.includes(message)) dropHostMessage(entry, message);
+				throw error;
+			}),
+		);
 		return;
 	}
 	message.id = entry.nextQueuedMessageId++;
@@ -2740,6 +3430,86 @@ function requeueHostMessage(entry: Entry, message: PendingHostMessage): void {
 		log.warn(`a queued host message was not queued again for ${entry.session.sessionId}`, error);
 		dropHostMessage(entry, message);
 	});
+}
+
+function requeueExtension(entry: Entry, item: QueuedExtension): void {
+	const observation = item.stageInput?.();
+	observation?.claim(false);
+	void entry.session
+		.sendCustomMessage(
+			item.message,
+			{ triggerTurn: true, deliverAs: item.lane === "steering" ? "steer" : "followUp" },
+			(lane, message) => {
+				entry.queuedExtensions.push({ ...item, id: entry.nextQueuedMessageId++, lane, message });
+				observation?.finish(true);
+			},
+		)
+		.catch((error: unknown) => {
+			observation?.finish(false);
+			log.warn("extension message delivery failed", error);
+		});
+}
+
+async function requeueKeepers(
+	entry: Entry,
+	{ content, ids, extensions, hostMessages, stages }: DrainedQueue,
+): Promise<void> {
+	const blocked = settlementInputBlocked(entry);
+	const stage = !entry.session.isStreaming || blocked;
+	const firstOrdinary = entry.settlementInputs.findIndex(
+		(input) => !("content" in input) || !input.interrupt,
+	);
+	const insertAt = firstOrdinary < 0 ? entry.settlementInputs.length : firstOrdinary;
+	const dropHosts = !blocked && extensions.length === 0 && !hasHostReceiver(entry);
+	if (dropHosts) dropIdleHostMessages(entry, hostMessages);
+	const batch: StagedMessage[] = [];
+	const admissions: Promise<void>[] = [];
+	const submit = (kind: QueueLane, content: QueuedMessageContent) => {
+		const stageInput = stages.get(content);
+		if (stage) {
+			batch.push({
+				kind,
+				content,
+				stage: "prepared",
+				release: admitPreflight(entry, true),
+				...(stageInput ? { stageInput, observation: stageInput() } : {}),
+			});
+			return;
+		}
+		admissions.push(
+			entry.session.prompt(content.text, {
+				onQueueInput: trackQueueInput(entry, stageInput),
+				...(content.images ? { images: [...content.images] } : {}),
+				preparedInput: true,
+				streamingBehavior: kind === "steering" ? "steer" : "followUp",
+			}),
+		);
+	};
+	for (const lane of ["steering", "followUp"] as const) {
+		const items = [
+			...content[lane].map((message, index) => ({
+				id: ids[lane][index] ?? Number.MAX_SAFE_INTEGER,
+				content: message,
+			})),
+			...extensions.filter((item) => item.lane === lane),
+			...(lane === "followUp" && !dropHosts
+				? hostMessages.map((host) => ({ id: host.id, host }))
+				: []),
+		].sort((a, b) => a.id - b.id);
+		for (const item of items) {
+			if ("content" in item) submit(lane, item.content);
+			else if ("host" in item) {
+				if (stage) batch.push(stageHostMessage(item.host));
+				else requeueHostMessage(entry, item.host);
+			} else if (stage) batch.push(item);
+			else requeueExtension(entry, item);
+		}
+	}
+	if (batch.length) {
+		entry.settlementInputs.splice(insertAt, 0, ...batch);
+		publishQueue(entry);
+	}
+	await Promise.all(admissions);
 }
 
 export async function removeQueuedSession(
@@ -2751,50 +3521,27 @@ export async function removeQueuedSession(
 	const release = admitPreflight(entry, true);
 	try {
 		const { session } = entry;
-		const drained = drainEntryQueue(entry, false);
+		const nativeCount = laneMessages(entry, kind).length;
+		const held = entry.settlementInputs.filter((m): m is SettlementInput => m.kind === kind)[
+			index - nativeCount
+		];
+		if (held) {
+			const removed = cancelStagedInput(held);
+			withdrawSettlementInput(entry, held);
+			return { removed, queue: queueStateOf(entry) };
+		}
+		if (entry.settlementInputs.length && (index < 0 || index >= nativeCount))
+			return { removed: null, queue: queueStateOf(entry) };
+		const drained = drainEntryQueue(entry, false, false);
 		const lane = [...drained.content[kind]];
 		const removed = index >= 0 && index < lane.length ? (lane.splice(index, 1)[0] ?? null) : null;
+		if (removed) drained.stages.get(removed)?.().finish(false);
 		const keep = { ...drained.content, [kind]: lane };
-		const followUpIds =
-			kind === "followUp" && removed !== null
-				? drained.followUpIds.filter((_, position) => position !== index)
-				: drained.followUpIds;
-		for (const message of keep.steering) {
-			const images = message.images ? [...message.images] : undefined;
-			await queueSessionMessage(entry, "steering", message.text, images, () =>
-				session.steer(message.text, images),
-			);
-		}
-		const followUps = [
-			...keep.followUp.map((message, position) => ({
-				id: followUpIds[position] ?? Number.MAX_SAFE_INTEGER,
-				message,
-			})),
-			...drained.hostMessages.map((host) => ({ id: host.id, host })),
-		].sort((a, b) => a.id - b.id);
-		for (const item of followUps) {
-			if ("host" in item) {
-				requeueHostMessage(entry, item.host);
-				continue;
-			}
-			await followUpEntry(
-				entry,
-				item.message.text,
-				item.message.images ? [...item.message.images] : undefined,
-				false,
-			);
-		}
-		if (!session.isStreaming && session.pendingMessageCount > 0) {
-			const parked = clearQueueSession(sessionId);
-			for (const message of [...parked.steering, ...parked.followUp]) {
-				await followUpEntry(
-					entry,
-					message.text,
-					message.images ? [...message.images] : undefined,
-					false,
-				);
-			}
-		}
+		if (removed) drained.ids[kind].splice(index, 1);
+		await requeueKeepers(entry, { ...drained, content: keep });
+		if (!session.isStreaming && session.pendingMessageCount > 0)
+			await requeueKeepers(entry, drainEntryQueue(entry, false, false));
+		if (!session.isStreaming) await deliverSettlementInputs(entry);
 		return { removed, queue: queueStateOf(entry) };
 	} finally {
 		release();
@@ -2802,6 +3549,12 @@ export async function removeQueuedSession(
 }
 
 const ACCEPTED_ANSWER_STOP_GRACE_MS = 1_000;
+const INTERRUPT_PROMPT_GRACE_MS = 2_000;
+
+function clearInterrupt(entry: Entry): void {
+	clearTimeout(entry.interruptPending?.timer);
+	entry.interruptPending = null;
+}
 
 async function waitForAcceptedAnswerGrace(
 	acceptedResult: Promise<void> | null,
@@ -2823,8 +3576,27 @@ export async function abortSession(
 	acceptedAnswerGraceMs = ACCEPTED_ANSWER_STOP_GRACE_MS,
 ): Promise<SessionQueueContent | undefined> {
 	const entry = mustGetEntry(sessionId);
-	if (entry.session.isStreaming) markCancelledRun(entry);
-	return abortEntry(entry, restoreQueue, acceptedAnswerGraceMs);
+	if (hasActiveRun(entry)) markCancelledRun(entry);
+	if (restoreQueue) return abortEntry(entry, true, acceptedAnswerGraceMs);
+	clearInterrupt(entry);
+	const handoff: NonNullable<Entry["interruptPending"]> = {};
+	entry.interruptPending = handoff;
+	const resume = () => {
+		if (entry.interruptPending !== handoff) return;
+		clearInterrupt(entry);
+		scheduleSettlementInputs(entry);
+	};
+	try {
+		const result = await abortEntry(entry, false, acceptedAnswerGraceMs);
+		if (entry.interruptPending === handoff) {
+			handoff.timer = setTimeout(resume, INTERRUPT_PROMPT_GRACE_MS);
+			handoff.timer.unref?.();
+		}
+		return result;
+	} catch (error) {
+		resume();
+		throw error;
+	}
 }
 
 async function abortEntry(
@@ -2832,12 +3604,19 @@ async function abortEntry(
 	restoreQueue: boolean,
 	acceptedAnswerGraceMs = ACCEPTED_ANSWER_STOP_GRACE_MS,
 ): Promise<SessionQueueContent | undefined> {
-	let restoredQueue = restoreQueue ? clearEntryQueue(entry) : undefined;
+	const includeHeld = !hasDeletionTombstone(entry.session.sessionId);
+	let restoredQueue = restoreQueue ? clearEntryQueue(entry, includeHeld) : undefined;
 	const acceptedResult = entry.toolResponseWaiters.prepareAbort();
-	await waitForAcceptedAnswerGrace(acceptedResult, acceptedAnswerGraceMs);
+	const holdInputs = restoreQueue && acceptedResult !== null;
+	if (holdInputs) entry.stopsAwaitingAnswer++;
+	try {
+		await waitForAcceptedAnswerGrace(acceptedResult, acceptedAnswerGraceMs);
+	} finally {
+		if (holdInputs) entry.stopsAwaitingAnswer--;
+	}
 	if (sessions.get(entry.session.sessionId) !== entry) return restoredQueue;
 	if (restoredQueue) {
-		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry));
+		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry, includeHeld));
 	}
 	await entry.session.abort();
 	return restoredQueue;
@@ -3514,9 +4293,13 @@ async function runDeleteTransaction(
 	} catch (error) {
 		if (installedTombstone) {
 			deletedSessions.delete(sessionId);
-			sessions.get(sessionId)?.commands.flushCompletions();
-			sessions.get(sessionId)?.subagents.flushCompletions();
-			if (sessions.has(sessionId)) reconcileSubagentUsageInBackground(workspaceId, sessionId);
+			const restored = sessions.get(sessionId);
+			if (restored) {
+				restored.commands.flushCompletions();
+				restored.subagents.flushCompletions();
+				scheduleSettlementInputs(restored);
+				reconcileSubagentUsageInBackground(workspaceId, sessionId);
+			}
 			publishSessionResourcesChanged(workspaceId, sessionId);
 		}
 		throw error;

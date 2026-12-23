@@ -125,6 +125,7 @@ import {
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
@@ -1005,12 +1006,17 @@ test("the Resources layout tool is pinned to v147", () => {
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
 });
 
-test("scheduled sends are pinned to v148 and name their methods and channel", () => {
-	expect(PROTOCOL_VERSION).toBe(148);
-	expect(SCHEDULED_SEND_PROTOCOL_VERSION).toBe(148);
+test("scheduled sends are pinned to v149 and name their methods and channel", () => {
+	expect(PROTOCOL_VERSION).toBe(149);
+	expect(SCHEDULED_SEND_PROTOCOL_VERSION).toBe(149);
 	expect(WS_METHODS.sessionSchedule).toBe("session.schedule");
 	expect(WS_METHODS.sessionListScheduled).toBe("session.listScheduled");
 	expect(WS_METHODS.sessionUnschedule).toBe("session.unschedule");
 	expect(WS_METHODS.sessionSendScheduledNow).toBe("session.sendScheduledNow");
 	expect(WS_CHANNELS.sessionScheduled).toBe("session.scheduled");
+});
+
+test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
+	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });

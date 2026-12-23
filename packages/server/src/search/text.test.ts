@@ -162,6 +162,45 @@ describe("searchText", () => {
 		expect(done).toEqual({ reason: "complete", files: 3, lines: 4 });
 	});
 
+	test("a leading U+FEFF survives in a git path and a matched line, so the hit names the exact file and column", async () => {
+		const repo = mkdtempSync(join(tmpdir(), "thinkrail-text-feff-"));
+		try {
+			Bun.spawnSync(["git", "-C", repo, "init", "-q", "-b", "main"]);
+			const feffRoot = { ...root, root: repo };
+			writeFileSync(join(repo, "\uFEFFnamed.txt"), "needle\n");
+			const alone = await collect(feffRoot, query("needle"));
+			expect([...alone.files.keys()]).toEqual(["\uFEFFnamed.txt"]);
+			writeFileSync(join(repo, "named.txt"), "unrelated\n");
+			writeFileSync(join(repo, "later.txt"), "first\n\uFEFFneedle\n");
+			const { files, done } = await collect(feffRoot, query("needle"));
+			expect([...files.keys()].sort()).toEqual(["later.txt", "\uFEFFnamed.txt"]);
+			expect(files.get("later.txt")).toEqual([
+				{ line: 2, column: 2, length: 6, text: "\uFEFFneedle", ranges: [[1, 7]] },
+			]);
+			expect(done).toEqual({ reason: "complete", files: 2, lines: 2 });
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+
+	test("a file's own BOM is not a column: line 1 matches as Monaco shows it, in a repository and a chat folder", async () => {
+		const repo = mkdtempSync(join(tmpdir(), "thinkrail-text-bom-"));
+		try {
+			Bun.spawnSync(["git", "-C", repo, "init", "-q", "-b", "main"]);
+			writeFileSync(join(repo, "bom.cs"), "\uFEFFneedle on line one\n\uFEFFneedle\n");
+			const expected: TextSearchMatch[] = [
+				{ line: 1, column: 1, length: 6, text: "needle on line one", ranges: [[0, 6]] },
+				{ line: 2, column: 2, length: 6, text: "\uFEFFneedle", ranges: [[1, 7]] },
+			];
+			for (const git of [true, false]) {
+				const { files } = await collect({ ...root, root: repo, git }, query("needle"));
+				expect(files.get("bom.cs")).toEqual(expected);
+			}
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+
 	test("the line limit stops the search and says so", async () => {
 		const { files, done } = await collect(root, query("repeat"));
 		expect(done).toEqual({ reason: "limit", files: 1, lines: TEXT_SEARCH_LIMITS.lines });
