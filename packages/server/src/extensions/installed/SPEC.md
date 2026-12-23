@@ -242,7 +242,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
 - **Public surface (barrel):** `InstalledExtensions`, `InstalledExtensionsOptions`,
   `InstalledExtensionRecord`, `InstalledServerExtension`, `StagedExtension`, `installedExtensions`,
   `setInstalledExtensions`, `ExtensionInstaller`, `NpmCommand`, `piExtensionInstaller`, `extensionSourceKind`,
-  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `workspaceFilesFor`, `EXTENSION_LOAD_TIMEOUT_MS`,
+  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `workspaceFilesFor`, `hasArtifactChecks`, `EXTENSION_LOAD_TIMEOUT_MS`,
   `webHalfOf`, `webToken`,
   `resolveExtensionAsset`, `ExtensionAsset`.
 - `InstalledExtensions` is the runtime (`records`, `servers`, `fileError`, `reconcile`, `watch`, `isExtensionAt`, `stage`,

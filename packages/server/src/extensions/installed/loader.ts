@@ -217,12 +217,16 @@ export default function thinkrailDescriptorShim() {
 // Marked, never wrapped or copied: a descriptor may be a class instance, whose members a copy loses.
 const beforeArtifactChecks = new WeakSet<ServerExtension>();
 
+export function hasArtifactChecks(extension: ServerExtension): boolean {
+	return !beforeArtifactChecks.has(extension);
+}
+
 /** The workspace file API of the extension API its manifest was built for. */
 export function workspaceFilesFor(
 	extension: ServerExtension,
 	files: WorkspaceFiles,
 ): WorkspaceFiles {
-	if (!beforeArtifactChecks.has(extension)) return files;
+	if (hasArtifactChecks(extension)) return files;
 	const { checkArtifacts: _batch, ...original } = files;
 	return original as WorkspaceFiles;
 }
@@ -278,6 +282,8 @@ export async function loadServerDescriptor(
 	const problem = shapeError(loaded.descriptor, api, packageJson);
 	if (problem) throw new Error(problem);
 	const extension = loaded.descriptor as ServerExtension;
-	if (!isExtensionApiCompatible("1.1", api)) beforeArtifactChecks.add(extension);
+	// An unchanged module hands back the same object when only the manifest's API moved.
+	if (isExtensionApiCompatible("1.1", api)) beforeArtifactChecks.delete(extension);
+	else beforeArtifactChecks.add(extension);
 	return extension;
 }

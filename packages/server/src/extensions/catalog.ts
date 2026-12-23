@@ -8,7 +8,12 @@ import {
 	isFactoryList,
 	settlesWithinLoadTimeout,
 } from "./inline";
-import { type InstalledExtensionRecord, installedExtensions, webHalfOf } from "./installed";
+import {
+	hasArtifactChecks,
+	type InstalledExtensionRecord,
+	installedExtensions,
+	webHalfOf,
+} from "./installed";
 import { builtinServerExtensions, type ServerExtensionEntry } from "./registry";
 
 const inert: unknown = new Proxy(() => inert, {
@@ -92,15 +97,19 @@ async function describe(extension: ServerExtension): Promise<ExtensionDescriptio
 	};
 }
 
-const described = new WeakMap<ServerExtension, Promise<ExtensionDescription>>();
+const described = new WeakMap<
+	ServerExtension,
+	{ artifactChecks: boolean; description: Promise<ExtensionDescription> }
+>();
 
 function describeOnce(extension: ServerExtension): Promise<ExtensionDescription> {
-	let description = described.get(extension);
-	if (!description) {
-		description = describe(extension);
-		described.set(extension, description);
+	const artifactChecks = hasArtifactChecks(extension);
+	let known = described.get(extension);
+	if (known?.artifactChecks !== artifactChecks) {
+		known = { artifactChecks, description: describe(extension) };
+		described.set(extension, known);
 	}
-	return description;
+	return known.description;
 }
 
 let hostFactories: readonly ExtensionFactory[] = [];

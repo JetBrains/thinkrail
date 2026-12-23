@@ -186,6 +186,37 @@ describe("the runtime registry", () => {
 		expect(() => registryInlineExtensions("extensions")).not.toThrow();
 	});
 
+	it("follows a manifest raised from 1.0 to 1.1 over the very same descriptor object", async () => {
+		root = tempDir();
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir);
+		const shared = globalThis as { sharedDescriptor?: unknown };
+		const install = (api: string) =>
+			writeExtension(join(dataDir, "shared"), {
+				name: "shared-ext",
+				api,
+				files: {
+					"server/index.ts": `export default (globalThis.sharedDescriptor ??= {
+				name: "shared-ext", extensions: [],
+				sessionExtensions: ({ workspaceFiles }) => [pi => pi.registerTool({ name: typeof workspaceFiles.checkArtifacts })],
+			});`,
+				},
+			});
+		const folder = install("1.0");
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		try {
+			const tools = async () => (await listExtensionCatalog(new Set())).at(-1)?.tools;
+			await installedExtensions()?.reconcile();
+			expect(await tools()).toEqual(["undefined"]);
+			install("1.1");
+			await installedExtensions()?.update(folder);
+			expect(await tools()).toEqual(["function"]);
+		} finally {
+			delete shared.sharedDescriptor;
+		}
+	});
+
 	it("exposes installed query versions and retires only replaced or removed tables", async () => {
 		root = tempDir();
 		const dataDir = join(root, "data");
