@@ -320,7 +320,8 @@ outside one an item is natively tabbable and unmarked, as in an extension's tree
   an open tooltip is the topmost dismissable layer and would swallow the Escape meant for the dialog. For
   the same reason an open `IconTooltip` closes itself synchronously on Escape in a window capture
   listener, before Radix's document-level layer handling, so one Escape dismisses the tooltip *and* the
-  dialog, popover or menu beneath it. An optional `shortcut` (pre-formatted caps — the tooltip never
+  dialog, popover or menu beneath it. That listener is `useTooltipEscape(open, setOpen)`: a tooltip built on
+  the bare `Tooltip` uses it too, but only while a dismissable layer lies beneath. An optional `shortcut` (pre-formatted caps — the tooltip never
   formats a chord, the app passes its own labels) renders as `Keycaps` after the label; `Button` and
   `IconButton` forward it as `tooltipShortcut`. `passThrough` makes a tooltip that never takes the pointer
   (a tooltip over dense row targets, where it would cover the next row's click targets): it closes as the

@@ -18,7 +18,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, useTooltipEscape } from "@thinkrail/ui/tooltip";
 import {
 	type FocusEvent,
 	type ReactElement,
@@ -112,6 +112,7 @@ export function RowPreview({
 	subject,
 	target,
 	side,
+	overDismissable,
 	now,
 	children,
 }: {
@@ -119,6 +120,7 @@ export function RowPreview({
 	subject: ResourceDetailSubject;
 	target: ResourceOpenTarget;
 	side: ResourcePreviewSide;
+	overDismissable: boolean;
 	now: number;
 	children: ReactElement;
 }) {
@@ -126,6 +128,7 @@ export function RowPreview({
 	const [offset, setOffset] = useState(PREVIEW_GAP_PX);
 	const anchor = useRef<HTMLElement | null>(null);
 	const quietFocus = useRef(false);
+	useTooltipEscape(open && overDismissable, setOpen);
 	const report = preview.onOpenChange;
 	const { resource, resourceId } = target;
 	useEffect(() => {

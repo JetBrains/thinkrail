@@ -199,6 +199,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 						subject={subject}
 						target={target}
 						side={props.previewSide ?? "top"}
+						overDismissable={props.placement === "floating"}
 						now={props.now}
 					>
 						{trigger}

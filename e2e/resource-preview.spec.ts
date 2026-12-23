@@ -292,7 +292,8 @@ test("a card row previews a subagent's task, latest step and last message", asyn
 		await page.getByTestId("island-bubble-subagents").click();
 		const card = page.getByTestId("resources-card");
 		await expect(card).toHaveAttribute("data-placement", "floating");
-		await card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]').hover();
+		const row = card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]');
+		await row.hover();
 		const preview = page.getByTestId("resource-preview");
 		await expect(preview).toHaveAttribute("data-kind", "subagent");
 		await expect(preview).toContainText("Implement the live island in Composer");
@@ -306,6 +307,11 @@ test("a card row previews a subagent's task, latest step and last message", asyn
 		await page.mouse.move(5, 5);
 		await expect(preview).toHaveCount(0);
 		await expect(card).toBeVisible();
+		await row.hover();
+		await expect(preview).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(preview).toHaveCount(0);
+		await expect(card).toHaveCount(0);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}

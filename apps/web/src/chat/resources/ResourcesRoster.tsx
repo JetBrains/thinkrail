@@ -277,6 +277,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 						subject={subject}
 						target={target}
 						side="left"
+						overDismissable={false}
 						now={props.now}
 					>
 						{trigger}
