@@ -16,6 +16,7 @@ import type {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
+import { yieldEscapeToIme } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
@@ -112,6 +113,7 @@ export function RowPreview({
 	subject,
 	target,
 	side,
+	onEscape,
 	now,
 	children,
 }: {
@@ -119,6 +121,7 @@ export function RowPreview({
 	subject: ResourceDetailSubject;
 	target: ResourceOpenTarget;
 	side: ResourcePreviewSide;
+	onEscape: (() => void) | undefined;
 	now: number;
 	children: ReactElement;
 }) {
@@ -166,6 +169,7 @@ export function RowPreview({
 				align="start"
 				sideOffset={offset}
 				collisionPadding={8}
+				onEscapeKeyDown={yieldEscapeToIme(() => onEscape?.())}
 				data-testid="resource-preview"
 				data-kind={subject.kind}
 				data-pass-through=""
