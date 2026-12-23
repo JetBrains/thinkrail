@@ -16,6 +16,7 @@ import {
 } from "../shell/keybindingState";
 import { useAppStore } from "../store";
 import { browserLoaderEnvironment, setLoaderEnvironment, syncWebExtensions } from "./loader";
+import { webExtensionCommands } from "./registry";
 
 test("an already mounted shell follows late registration, disable, replacement and removal without a reconnect", async () => {
 	const globals = globalThis as {
@@ -280,6 +281,45 @@ test("a local scope is named after the extension that declares it, not one whose
 			{ name: "tools.git", url: "git", api: "1.1" },
 		]);
 		expect(scopeText(currentTranslator(), scope, "where")).toContain("tools.git");
+	} finally {
+		await syncWebExtensions([]);
+		setLoaderEnvironment(browserLoaderEnvironment);
+	}
+});
+
+test("nested package names never share a scope or a command id, in either load order", async () => {
+	const key = { code: "KeyM", key: "M" };
+	const scope = "gitkit.diff.panel";
+	const outer = { id: "gitkit.open", title: "common.retry", scope, chords: [key] };
+	const own = { id: "gitkit.own", title: "common.retry", scope: "gitkit.list", chords: [key] };
+	const taken = { id: "gitkit.diff.open", title: "common.retry", chords: [] };
+	const inner = { id: "gitkit.diff.open", title: "common.retry", scope, chords: [key] };
+	setLoaderEnvironment({
+		...browserLoaderEnvironment,
+		baseUrl: () => "https://example.test/",
+		importModule: async (url) => ({
+			default: url.endsWith("/diff")
+				? { name: "gitkit.diff", commands: [inner] }
+				: { name: "gitkit", commands: [outer, own, taken] },
+		}),
+	});
+	const descriptors = [
+		{ name: "gitkit", url: "gitkit", api: "1.1" },
+		{ name: "gitkit.diff", url: "diff", api: "1.1" },
+	];
+	try {
+		for (const order of [descriptors, [...descriptors].reverse()]) {
+			await syncWebExtensions(order);
+			const commands = webExtensionCommands([]).filter(({ extension }) =>
+				extension.startsWith("gitkit"),
+			);
+			expect(
+				Object.fromEntries(
+					commands.map((set) => [set.extension, set.commands.map(({ id }) => id)]),
+				),
+			).toEqual({ gitkit: ["gitkit.own"], "gitkit.diff": ["gitkit.diff.open"] });
+			await syncWebExtensions([]);
+		}
 	} finally {
 		await syncWebExtensions([]);
 		setLoaderEnvironment(browserLoaderEnvironment);

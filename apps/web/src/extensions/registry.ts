@@ -74,9 +74,36 @@ export interface WebExtensionCommands {
 	readonly commands: readonly ExtensionCommand[];
 }
 
+/**
+ * Every extension's commands. Package names nest (`gitkit`, `gitkit.diff`), so two can declare one command
+ * id or local scope; it belongs to the longest name, whose prefix it is by right, in any load order.
+ */
 export function webExtensionCommands(disabled: readonly string[]): WebExtensionCommands[] {
-	return currentWebExtensions().flatMap(({ name, commands }) =>
-		commands ? [{ extension: name, enabled: !disabled.includes(name), commands }] : [],
+	const extensions = currentWebExtensions();
+	const owners = new Map<string, string>();
+	const claim = (key: string, name: string) => {
+		if ((owners.get(key)?.length ?? 0) < name.length) owners.set(key, name);
+	};
+	for (const { name, commands = [] } of extensions) {
+		for (const { id, scope } of commands) {
+			claim(`id:${id}`, name);
+			if (scope !== undefined) claim(`scope:${scope}`, name);
+		}
+	}
+	return extensions.flatMap(({ name, commands }) =>
+		commands
+			? [
+					{
+						extension: name,
+						enabled: !disabled.includes(name),
+						commands: commands.filter(
+							({ id, scope }) =>
+								owners.get(`id:${id}`) === name &&
+								(scope === undefined || owners.get(`scope:${scope}`) === name),
+						),
+					},
+				]
+			: [],
 	);
 }
 

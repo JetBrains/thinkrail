@@ -3,7 +3,12 @@ import type { Translator } from "@thinkrail/locales/react";
 import { REVIEW_SURFACE_COMMANDS, REVIEW_SURFACE_SCOPE } from "@thinkrail/resource-renderers";
 import { browserPlatform } from "@thinkrail/ui/keyboard";
 import type { LocalKeymap } from "@thinkrail/ui/local-keys";
-import { currentWebExtensions, useWebExtensions, webExtensionCommands } from "../extensions";
+import {
+	currentWebExtensions,
+	useWebExtensions,
+	webExtensionCommands,
+	webExtensionTitle,
+} from "../extensions";
 import {
 	APP_LOCAL_SET,
 	isAppLocalScope,
@@ -141,10 +146,11 @@ export function commandTitle(t: Translator, list: KeybindingList, command: strin
 
 export function scopeText(t: Translator, scope: string, kind: "where" | "inside"): string {
 	if (isAppLocalScope(scope)) return t(LOCAL_SCOPES[scope][kind]);
-	const extension = currentWebExtensions().find(({ commands }) =>
-		commands?.some((command) => command.scope === scope),
-	);
-	const name = extension?.title ? t(extension.title) : (extension?.name ?? scope);
+	const owner = webExtensionCommands([]).find(({ commands }) =>
+		commands.some((command) => command.scope === scope),
+	)?.extension;
+	const title = owner === undefined ? undefined : webExtensionTitle(owner);
+	const name = title ? t(title) : (owner ?? scope);
 	return t(
 		kind === "where"
 			? "settings.keyboard.editor.extensionWhere"

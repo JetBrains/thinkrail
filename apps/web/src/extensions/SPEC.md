@@ -83,7 +83,9 @@ unsupported panel shows and which panels its entry points offer (`openableExtens
 therefore reaches the resolver through `webExtensionCommands` like any other; the tests pin that every
 such command is the extension's own and unscoped. `panelKey` is the one id of a panel for
 the rail, chat actions, badges and palette; it escapes dots in the panel's own id, since a package name may
-have them. An id a host command holds is refused, whether it has a cheatsheet row of its own or shares one.
+have them. Nested package names
+(`gitkit`, `gitkit.diff`) can both declare one command id or local scope; `webExtensionCommands` gives it to
+the longest name whatever the load order, since one lookup table serves a scope. An id a host command holds is refused, whether it has a cheatsheet row of its own or shares one.
 
 ## Loader
 
