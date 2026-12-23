@@ -204,7 +204,7 @@ are answered only from it. Zoom stays one remembered value per installation, app
 Notifications come from any surface, so a background host still raises attention. The desktop's own
 updater bridge and the native menu labels belong to the local surface only. Routes and preferences persist
 per host (`backendProfileId` is `local` or the host's id). Deep links open in the local surface and select
-it. A sandboxed surface has no drag regions: its header does not move the window (the shell's header
+it. A sandboxed surface has no drag regions: its header neither moves nor zooms the window (the shell's header
 does). The surface also gets `__THINKRAIL_NATIVE_SURFACE__` ([[submodule-web-host-surface]]): it posts
 envelopes as host-message events and receives the shell's through `executeJavascript`, named by the shell
 origin `views://web`.

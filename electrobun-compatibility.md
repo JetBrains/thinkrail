@@ -194,11 +194,11 @@ stays the list of what it re-checks.
   subframe probe against the packaged app.
 
 - **Sandboxed remote host surfaces.** Owner [[module-desktop]] (§ Hosts and surfaces), `surfaces.ts`,
-  `surfaceSeed.ts`, preload. For the same two reasons as the static mockups below — message bridges in
-  every frame, and an internal dispatcher that runs `webviewTagExecuteJavascript` in any view id — a remote
+  `surfaceSeed.ts`, preload. For the same reason as the static mockups above — the
+  internal dispatcher runs `webviewTagExecuteJavascript` in any view id its caller names — a remote
   host's `<electrobun-webview>` surface is `sandbox`ed, so no frame of it reaches native code or another
   view. Its RPC therefore rides its view's `host-message` events one way and `executeJavascript` the other,
-  and it has no drag regions (its header cannot move the window). Verified on macOS 2026-12-09 with a probe
+  and it has no drag regions (its header neither moves nor zooms the window). Verified on macOS 2026-12-09 with a probe
   app on Electrobun 2.0.5, not yet re-run on 2.0.8: a sandboxed nested view has neither bridge in any frame, still runs the custom
   preload, and its host messages reach Bun and the host page attributed to it. **Removal gate:** the
   internal dispatcher rejects target views its caller does not own and native handlers answer only the main
@@ -325,7 +325,8 @@ stays the list of what it re-checks.
 - **Explicit navigation rules** (`webview.setNavigationRules` after window creation). The `navigationRules`
   constructor option reaches native code in 2.0.8, before the first load
   ([`createWebview`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/sdks/main/proc/native.ts#L2016-L2055)). `externalNavigation.test.ts`
-  and the artifact navigation smoke stay as the contract.
+  and the artifact navigation smoke stay as the contract. Survivor: `surfaces.ts` still calls it for each
+  host surface when it binds the view, because the `<electrobun-webview>` tag creates that view.
 - **Preload link-click routing** (the click and auxclick half of `installExternalLinkRouting`). Electrobun
   2.0.8 reports and cancels `_blank` link navigations on WebKitGTK
   ([`NEW_WINDOW_ACTION`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3644-L3654)) and new-window
