@@ -350,6 +350,14 @@ regressions and the existing public artifact-output contract tests; no dedicated
 
 ## CLI installation and other automation
 
+**Installer address.** The published commands and the CLI binary use `https://install.thinkrail.ai`, with the
+same Cloudflare mechanism, 302 status and access care as the desktop feed address above. Three rules match the
+hostname and path: `/` and `/install.sh` go to `install.sh` on `main`, `/install.ps1` to its counterpart, and
+`/releases` or `/releases/…` to the same path under `https://api.github.com/repos/JetBrains/thinkrail`, query
+preserved. The installers themselves name the repository and download from GitHub directly: they are fetched
+from `main` on every run, so nothing in them outlives a move. A move therefore edits the three rules and the
+installers' default repository. CLIs released earlier carry GitHub URLs and depend on its redirects.
+
 Root `install.sh` and `install.ps1` remain CLI-only consumers: validate channel/version identity, resolve the
 requested release, validate its tag against the selected channel's exact grammar before constructing any
 artifact URL, download the native CLI plus `SHA256SUMS`, verify it, and stage replacement in the
