@@ -5,6 +5,7 @@ import { browserPlatform } from "@thinkrail/ui/keyboard";
 import type { LocalKeymap } from "@thinkrail/ui/local-keys";
 import {
 	currentWebExtensions,
+	type RegisteredPanel,
 	useWebExtensions,
 	webExtensionCommands,
 	webExtensionTitle,
@@ -108,6 +109,22 @@ export function useResolvedKeybindings(): ResolvedKeybindings {
 
 export function useKeybindingKeys(id: string, options: { browser?: boolean } = {}): string[] {
 	return keybindingKeys(useResolvedKeybindings(), id, options);
+}
+
+/** The command whose shortcut opens `panel`, when the resolver runs it for the panel's own extension. */
+export function panelCommandId(
+	keybindings: ResolvedKeybindings,
+	{ extension, declaration }: RegisteredPanel,
+): string | null {
+	const id = declaration.rail?.command;
+	const command = id === undefined ? undefined : keybindings.byId.get(id);
+	return command?.extension === extension && command.scope === null ? command.id : null;
+}
+
+export function usePanelShortcutKeys(panel: RegisteredPanel): string[] | undefined {
+	const keybindings = useResolvedKeybindings();
+	const id = panelCommandId(keybindings, panel);
+	return id === null ? undefined : keybindingKeys(keybindings, id);
 }
 
 export function useKeybindingLabel(id: string, options: { browser?: boolean } = {}): string {

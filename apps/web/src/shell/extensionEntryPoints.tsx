@@ -19,7 +19,7 @@ import {
 	openExtensionPanelHere,
 	useOpenableExtensionPanels,
 } from "./extensionPanelHost";
-import { useKeybindingKeys } from "./keybindingState";
+import { usePanelShortcutKeys } from "./keybindingState";
 import {
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
@@ -121,13 +121,13 @@ export function ExtensionRailAction({
 }) {
 	const t = useT();
 	const { rail, title, icon } = panel.declaration;
-	const shortcut = useKeybindingKeys(rail?.command ?? "");
+	const shortcut = usePanelShortcutKeys(panel);
 	return (
 		<AuxiliaryRailActionButton
 			region="left"
 			icon={icon}
 			label={badgedName(t, t(rail?.label ?? title), badge)}
-			shortcut={rail?.command ? shortcut : undefined}
+			shortcut={shortcut}
 			testId={`extension-rail-${panel.extension}-${panel.panel}`}
 			control={control}
 			badge={badge ? <CountBadge badge={badge} testId="extension-rail-badge" /> : undefined}
