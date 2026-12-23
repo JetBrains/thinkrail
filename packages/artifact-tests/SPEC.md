@@ -46,7 +46,7 @@ its model name, so the load exercises pi's virtual-module mapping through the tr
 forces — a bundle missing the `PI_BUNDLED_NODE` define fails this probe; [[submodule-server-agent]] owns
 the seam),
 exercise the bundled factories/skills (`extension.list` must report a tool for every registry extension
-whose descriptor composes parent factories — `hasParentExtensions` — so an extension entry the bundle
+whose descriptor composes parent factories — `hasParentExtensions` — except the rule-only `workflow`, whose staged skills under `skills/extensions/workflow/` are checked instead, so an extension entry the bundle
 cannot load — `pi-web-access`'s lazily imported `dist` included — fails) and queries (an extension whose
 catalog entry declares `apiVersion` must have a query probe here, and one with neither factories nor
 queries fails: session-insights' `sessions.list` over every scope, `fresh`, must reach a `ready` index

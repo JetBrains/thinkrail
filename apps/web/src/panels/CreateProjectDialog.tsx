@@ -14,7 +14,7 @@ import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
 import { useState } from "react";
 import { useAppStore } from "@/store";
-import { errorText, getTransport } from "@/transport";
+import { errorText, getTransport, useSkillAvailable } from "@/transport";
 
 const PICK_TIMEOUT_MS = 30 * 60_000;
 
@@ -42,6 +42,7 @@ export function CreateProjectDialog({
 	const [name, setName] = useState("");
 	const [parent, setParent] = useState(() => useAppStore.getState().projectsFolder);
 	const [setup, setSetup] = useState(true);
+	const setupAvailable = useSkillAvailable("setting-up-a-project");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
@@ -62,6 +63,8 @@ export function CreateProjectDialog({
 		}
 	};
 
+	const runSetup = setup && setupAvailable;
+
 	const create = async () => {
 		setBusy(true);
 		setError(null);
@@ -72,7 +75,7 @@ export function CreateProjectDialog({
 				displayName: name.trim(),
 			});
 			setBusy(false);
-			onCreated(project, setup);
+			onCreated(project, runSetup);
 			onClose();
 		} catch (err) {
 			setBusy(false);
@@ -149,22 +152,24 @@ export function CreateProjectDialog({
 						</span>
 					</div>
 
-					<div className="flex items-center gap-12">
-						<span className="min-w-0 flex-1">
-							<span className="block tr-title-compact text-text-default">
-								{t("panels.createProject.setupTitle")}
+					{setupAvailable ? (
+						<div className="flex items-center gap-12">
+							<span className="min-w-0 flex-1">
+								<span className="block tr-title-compact text-text-default">
+									{t("panels.createProject.setupTitle")}
+								</span>
+								<span className="block text-text-muted tr-text-metadata">
+									{t("panels.createProject.setupDetail")}
+								</span>
 							</span>
-							<span className="block text-text-muted tr-text-metadata">
-								{t("panels.createProject.setupDetail")}
-							</span>
-						</span>
-						<Switch
-							checked={setup}
-							onCheckedChange={setSetup}
-							label={t("panels.createProject.setupTitle")}
-							testId="create-project-setup"
-						/>
-					</div>
+							<Switch
+								checked={setup}
+								onCheckedChange={setSetup}
+								label={t("panels.createProject.setupTitle")}
+								testId="create-project-setup"
+							/>
+						</div>
+					) : null}
 
 					{error ? (
 						<p

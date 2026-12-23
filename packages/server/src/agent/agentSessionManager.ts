@@ -1041,6 +1041,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (
 		enabledExtensionMissing(session, disabled) ||
 		loadsDisabledExtensionSkills(session.resourceLoader.getSkills().skills) ||
+		loadsDisabledPromptHook(session, disabled) ||
 		isLoaderPolicyStale(session.resourceLoader)
 	) {
 		void requestSessionReload(session.sessionId).catch((error) => {
@@ -1069,6 +1070,16 @@ function activateRegistryTools(entry: Entry): void {
 		})
 		.map((tool) => tool.name);
 	if (inactive.length > 0) session.setActiveToolsByName([...active, ...inactive]);
+}
+
+function loadsDisabledPromptHook(session: AgentSession, disabled: ReadonlySet<string>): boolean {
+	return session.resourceLoader
+		.getExtensions()
+		.extensions.some(
+			(extension) =>
+				disabled.has(registryExtensionName(extension.path) ?? "") &&
+				extension.handlers.has("before_agent_start"),
+		);
 }
 
 function enabledExtensionMissing(session: AgentSession, disabled: ReadonlySet<string>): boolean {

@@ -55,6 +55,7 @@ import {
 	getSessionState,
 	initializeSessionStates,
 	promptSession,
+	setDisabledExtensionsResolver,
 	setSessionManagerFactory,
 	setSessionProjectResolver,
 	setSessionStatePublisher,
@@ -1401,6 +1402,33 @@ test("skill and template previews read the selected base branch instead of the c
 	).not.toContain("skill:upgrade");
 });
 
+test("a project-less skill.list returns host-wide skills only and follows disabled extensions", async () => {
+	mkdirSync(join(dataDir, "pi", "skills", "globalone"), { recursive: true });
+	writeFileSync(
+		join(dataDir, "pi", "skills", "globalone", "SKILL.md"),
+		"---\nname: globalone\ndescription: A user skill.\n---\nBody\n",
+	);
+	mkdirSync(join(repo, ".agents", "skills", "localone"), { recursive: true });
+	writeFileSync(
+		join(repo, ".agents", "skills", "localone", "SKILL.md"),
+		"---\nname: localone\ndescription: A project skill.\n---\nBody\n",
+	);
+	const names = (commands: unknown) => (commands as SlashCommandInfo[]).map((c) => c.name);
+	const hostWide = names(await handleRequest("skill.list", {}, CTX));
+	expect(hostWide).toContain("skill:globalone");
+	expect(hostWide).not.toContain("skill:localone");
+	expect(hostWide).toContain("skill:setting-up-a-project");
+	expect(names(await handleRequest("skill.list", { baseRef: "main" }, CTX))).toEqual(hostWide);
+	setDisabledExtensionsResolver(() => new Set(["workflow"]));
+	try {
+		expect(names(await handleRequest("skill.list", {}, CTX))).not.toContain(
+			"skill:setting-up-a-project",
+		);
+	} finally {
+		setDisabledExtensionsResolver(null);
+	}
+});
+
 test("a background create hands the finished workspace a terminal and the held chat", async () => {
 	const cleanup = await setupDefaultModelRuntime();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "kickoff-chat" }));
@@ -1591,6 +1619,16 @@ test("extension.list reflects disabledExtensions written through settings.update
 				?.extension.apiVersion,
 			kind: "builtin",
 		},
+		{
+			name: "workflow",
+			title: "Workflow",
+			description: expect.any(String),
+			enabled: true,
+			tools: [],
+			hasParentExtensions: true,
+			hasChildExtensions: false,
+			kind: "builtin",
+		},
 	]);
 	await handleRequest(
 		"settings.update",
@@ -1604,6 +1642,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "workflow", enabled: true },
 	]);
 	await handleRequest("settings.update", { config: { disabledExtensions: [] } }, CTX);
 	expect(await handleRequest("extension.list", {}, CTX)).toMatchObject([
@@ -1613,6 +1652,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 		{ name: "next-steps", enabled: true },
 		{ name: "outputs", enabled: true },
 		{ name: "session-insights", enabled: true },
+		{ name: "workflow", enabled: true },
 	]);
 });
 

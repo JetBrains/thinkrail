@@ -31,6 +31,7 @@ describe("server extension registry", () => {
 			"@thinkrail/ext-next-steps/server",
 			"@thinkrail/ext-outputs/server",
 			"@thinkrail/ext-session-insights/server",
+			"@thinkrail/ext-workflow/server",
 		]);
 		expect(new Set(specifiers).size).toBe(specifiers.length);
 		for (const entry of builtinServerExtensions) {
@@ -45,6 +46,7 @@ describe("server extension registry", () => {
 			"next-steps",
 			"outputs",
 			"session-insights",
+			"workflow",
 		]);
 	});
 
@@ -53,7 +55,7 @@ describe("server extension registry", () => {
 			registryInlineExtensions("extensions", undefined, builtinServerExtensions, session).map(
 				(inline) => (typeof inline === "function" ? "fn" : inline.name),
 			);
-		expect(names()).toEqual(["web-access", "next-steps"]);
+		expect(names()).toEqual(["web-access", "next-steps", "workflow"]);
 		expect(
 			names({
 				expectToolResponse: () => {},
@@ -66,7 +68,14 @@ describe("server extension registry", () => {
 					artifactsDir: "",
 				},
 			}),
-		).toEqual(["visualize", "ask-user-question", "web-access", "next-steps", "outputs"]);
+		).toEqual([
+			"visualize",
+			"ask-user-question",
+			"web-access",
+			"next-steps",
+			"outputs",
+			"workflow",
+		]);
 		expect(
 			registryInlineExtensions("childExtensions").map((inline) =>
 				typeof inline === "function" ? "fn" : inline.name,

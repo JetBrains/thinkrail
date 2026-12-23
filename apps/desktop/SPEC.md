@@ -98,10 +98,10 @@ another.
    define a single-file bundle is treated as a plain Node runtime and PI's lazy Babel `require` cannot resolve
    inside it ([[submodule-server-agent]] owns the seam). Flattening PI into Electrobun's normal entry is still
    forbidden: it would load `bun-pty` before `BUN_PTY_LIB` is set.
-4. The runtime value-imports the three bundled pi-package factories (`pi-spec-graph`,
-   `pi-thinkrail-workflow`, `pi-todos`) and calls `registerBundledRuntime()` with those factories, the
+4. The runtime value-imports the two bundled pi-package factories (`pi-spec-graph`,
+   `pi-todos`) and calls `registerBundledRuntime()` with those factories, the
    staged skills (every `BuildRuntimeSources.skillRoots` entry copied into one dir under its `route` —
-   host roots under `host/`, a registry extension's under `extensions/<name>/` — duplicate routes rejected), and
+   host roots under `host/`, a registry extension's under `extensions/<name>/`, the workflow skills under `extensions/workflow/` — duplicate routes rejected), and
    macOS/Windows trash helpers. ThinkRail extensions from the server
    registry ([[submodule-server-extensions]]) need no generated entry: their factories reach the bundle
    through `@thinkrail/server`'s static import graph. The generator's key map must satisfy every key of the server-owned

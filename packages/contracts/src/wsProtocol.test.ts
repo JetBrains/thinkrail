@@ -105,6 +105,7 @@ import {
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	SKILL_AVAILABILITY_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
@@ -443,6 +444,11 @@ test("revealing a worktree entry in the OS file manager is pinned to v134", () =
 test("base-branch skill and template previews are pinned to v135", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION);
 	expect(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION).toBe(135);
+});
+
+test("host-wide skill.list is pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBe(149);
+	expect(SKILL_AVAILABILITY_PROTOCOL_VERSION).toBe(149);
 });
 
 test("the projects folder and open_project are pinned to v136", () => {

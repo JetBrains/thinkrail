@@ -844,3 +844,21 @@ test.each([
 		`packages/extension-sdk/${file}: import ${JSON.stringify(specifier)} ${reason}`,
 	]);
 });
+
+test("an extension may import only the pi workspace packages its package.json lists", () => {
+	const root = sdkFixture();
+	write(
+		root,
+		"thinkrail-extensions/future/package.json",
+		JSON.stringify({
+			name: "@thinkrail/ext-future",
+			dependencies: { "pi-dag": "workspace:*" },
+		}),
+	);
+	write(root, "thinkrail-extensions/future/server/listed.ts", 'import "pi-dag";');
+	expect(moduleBoundaryViolations(root)).toEqual([]);
+	write(root, "thinkrail-extensions/future/server/unlisted.ts", 'import "pi-subagents";');
+	expect(moduleBoundaryViolations(root)).toEqual([
+		'thinkrail-extensions/future/server/unlisted.ts: import "pi-subagents" creates forbidden thinkrail-extensions/future -> packages/pi-subagents edge',
+	]);
+});

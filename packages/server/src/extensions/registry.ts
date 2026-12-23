@@ -4,6 +4,7 @@ import outputs from "@thinkrail/ext-outputs/server";
 import sessionInsights from "@thinkrail/ext-session-insights/server";
 import visualize from "@thinkrail/ext-visualize/server";
 import webAccess from "@thinkrail/ext-web-access/server";
+import workflow from "@thinkrail/ext-workflow/server";
 import type { ServerExtension } from "@thinkrail/extension-api/server";
 import { type InstalledServerExtension, installedExtensions } from "./installed";
 
@@ -20,6 +21,7 @@ export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
 	{ specifier: "@thinkrail/ext-next-steps/server", extension: nextSteps },
 	{ specifier: "@thinkrail/ext-outputs/server", extension: outputs },
 	{ specifier: "@thinkrail/ext-session-insights/server", extension: sessionInsights },
+	{ specifier: "@thinkrail/ext-workflow/server", extension: workflow },
 ];
 
 const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];

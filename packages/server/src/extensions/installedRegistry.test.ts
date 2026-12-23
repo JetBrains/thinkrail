@@ -117,6 +117,7 @@ describe("the runtime registry", () => {
 			"next-steps",
 			"outputs",
 			"session-insights",
+			"workflow",
 			"session-ext",
 		]);
 		expect(serverExtensions()).toBe(entries);

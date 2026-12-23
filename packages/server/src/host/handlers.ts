@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type {
 	Ack,
 	OpenBranchReview,
@@ -1451,6 +1452,12 @@ const handlers: WsHandlers = {
 		targets: await resolveTerminalPaths(p.id, p.candidates, ctx.clientKey),
 	}),
 	"skill.list": async (params) => {
+		if (params.projectId === undefined) {
+			return listSkillCommands(
+				getAgentDir(),
+				admissionContextFor(undefined, {}, getConfig().otherAgentSkills),
+			);
+		}
 		const project = knownProject(params.projectId);
 		return listSkillCommands(
 			await projectPreviewCwd(project, params.baseRef),

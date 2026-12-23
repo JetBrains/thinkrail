@@ -36,7 +36,7 @@ action, rail icon or rail chord (the shell's one `openableExtensionPanels` rule,
 The first extension (`visualize`, [[module-ext-visualize]]) ships both halves; the host composes them from
 the two registry files below ([[submodule-server-extensions]], [[submodule-web-extensions]]). **Per-extension
 settings** exist for booleans: a descriptor declares `settings`, Settings → Extensions shows each as a switch
-in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
+in its extension's details view (copy from locale keys, or a built-in's server `description` untranslated where none is mapped, as for installed extensions until #1423; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
 exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
@@ -155,7 +155,7 @@ What a `./web` half may import:
   `@thinkrail/ext-*/server` and exports entries `{ specifier, extension }` — the descriptor **and its public
   server specifier as a string**. Static imports put the factories into the compiled CLI binary and the
   desktop bundle through the normal server graph, so the packagers generate no factory lists for them
-  (the generated lists remain only for `pi-spec-graph`, `pi-thinkrail-workflow` and `pi-todos`, not yet
+  (the generated lists remain only for `pi-spec-graph` and `pi-todos`, not yet
   wrapped as extensions). The resource
   loader flattens `extensions` / `childExtensions` into named inline extensions in dev and bundled mode
   alike — one composition mode, no path-based dev loading. **Skill resolution is owner-scoped:** one
@@ -188,7 +188,8 @@ What a `./web` half may import:
   `ext-*/web → ui, extension-api, resource-renderers, contracts` plus **type-only** imports of its own pi
   package (the argument/result shapes belong to the package; the existing browser rule still rejects a
   value import of any pi package);
-  `ext-*/server → extension-api, its pi package`;
+  `ext-*/server → extension-api, its pi package`, plus any `packages/pi-*` workspace package its own
+  `package.json` lists in `dependencies` (read by the script; no per-extension special case);
   `apps/web → contracts, ui, extension-api, resource-renderers, ext-*/web`;
   `packages/server → extension-api, ext-*/server` (and no longer directly on pi packages an extension owns).
 
@@ -425,4 +426,5 @@ incompatible listing is marked and cannot be installed from Discover.
 | `web-access` | third-party `pi-web-access` | shipped (server half). `./server` composes the package unchanged for parents and children (the host keeps its headless-search policy, which must outlive the switch) and ships its own `librarian` skill (upstream dropped it; `skillPackages` names the extension's own package); the first extension with skills. Renderers stay app-local (`apps/web/src/chat/tools/web`) until `Markdown`, `Collapsible` and `ToolFileLink` join the SDK. [[module-ext-web-access]]. |
 | `next-steps` | `@thinkrail/pi-next-steps` | shipped; the first `composerSuggestions` consumer. `./server` composes the portable package for parents only, appending ThinkRail's yes/no-vs-decision rule to its guidelines (its terminal row stays off because ThinkRail binds pi as `"rpc"`); `./web` registers the routine row plus the reader whose output the chat shows as chips above the composer. [[module-ext-next-steps]]. |
 | `outputs` | none — its `present_files` tool is defined inline | shipped; the first `artifactTools.published` declarer. The tool is ThinkRail-only (it publishes files of the workspace's artifacts folder to the Artifacts tool's Outputs view), so it lives in `./server` rather than `pi-extensions/`; `./web` draws the published files as bare file cards. [[module-ext-outputs]]. |
+| `workflow` | `pi-thinkrail-workflow` (workspace-internal) | shipped (server half). `./server` composes the router rule and the workflow skill family, so Settings → Extensions switches them off as a unit for users with their own process skills. No tools, no web half. [[module-ext-workflow]]. |
 | `session-insights` | `@thinkrail/pi-session-insights` (the library; its vanilla `/insights` entry is never composed) | shipped: the first query and panel consumer. `./server` answers the list, a session's header and Overview (`session.overview`: six cards from one trace revision) and its analysis (trace, details, turns, timelines, subagents, errors, context, cost, files), the statistics across sessions (findings, usage, hotspots, action sequences, slice comparison), the step alignment of two sessions, search, the user's labels and notes (in its `dataDir`) and exports into the asking workspace's Artifacts (HTML, Chrome trace, e2e fixture) over host-injected services; `./web` is the Insights hub — one tab per workspace with the session list, the statistics, search, and the sessions and comparisons the user opened — plus a session's analysis and the two-session comparison as tabs of their own (its process map is a lazy chunk with `@xyflow/react` and `@dagrejs/dagre`). No tools and no skills, so its switch refuses its queries and placeholders its panel. Its keys are local `commands` in the scope `session-insights.panel`, rebindable in Settings → Keyboard. It supersedes the package itself (`supersedesPackages`): a user who installed the vanilla `/insights` command for pi gets it in pi, not in ThinkRail sessions, where it would read with vanilla locators. [[module-ext-session-insights]]. |

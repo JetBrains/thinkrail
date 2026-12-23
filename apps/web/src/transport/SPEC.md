@@ -48,7 +48,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `inferUrl` defaults to
   same-origin; **`httpBase()`** derives the host's HTTP origin
   from the WS `url` — for building host HTTP URLs like the `/files/<workspaceId>/<path>` worktree-file
-  endpoint the markdown viewer points relative `<img>`s at, targeting the same host the transport dials); `piEventBatcher.ts`
+  endpoint the markdown viewer points relative `<img>`s at, targeting the same host the transport dials); `skillAvailability.ts` (`ensureSkillNames` — one in-flight `skill.list` per scope, installed into the store's skill-name slice only while its revision is current, else asked again; a rejected request installs an empty list, failing closed until the next invalidation — and the `useSkillAvailable` hook, which refetches an invalidated scope for mounted consumers and revalidates a loaded scope on mount (`{ refresh: true }` keeps the loaded list visible and on failure keeps it, since installs raise no push); open on a host below `SKILL_AVAILABILITY_PROTOCOL_VERSION`); `piEventBatcher.ts`
   (the browser-side bounded queue for consecutive `pi.event` frames: exact arrival order, no dropped events,
   one atomic delivery at roughly 30 Hz, a 128-event forced-flush ceiling, and `flush`/`dispose` lifecycle);
   `wireTransport.ts` (`initTransport`/
