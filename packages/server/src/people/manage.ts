@@ -6,6 +6,7 @@ import {
 	type AccessTailscaleSettings,
 	isAccessRole,
 	isAccessScope,
+	isShareRole,
 	isTailnetNewPeople,
 	normalizeAccessName,
 	normalizeTailnetLogin,
@@ -135,7 +136,7 @@ export function createInvite(state: PeopleState, params: unknown): AccessInviteC
 	const inviteName = input.name === undefined || input.name === "" ? undefined : name(input.name);
 	if (input.scope !== undefined && !isAccessScope(input.scope)) throw new Error("Invalid share.");
 	const scope = isAccessScope(input.scope) ? input.scope : undefined;
-	if (scope && input.role === "owner") throw new Error("A share cannot make its person an owner.");
+	if (scope && !isShareRole(input.role)) throw new Error("A share cannot give that role.");
 	const invite = state.invites.create({
 		role: input.role,
 		...(forPersonId ? { forPersonId } : {}),

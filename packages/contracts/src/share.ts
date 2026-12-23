@@ -1,5 +1,12 @@
 import type { AccessRole } from "./access";
 
+/** The roles a share may give: `full` in one chat still runs commands as the host's OS user, so it would reach past the chat. */
+export const SHARE_ROLES = ["viewer", "prompter"] as const satisfies readonly AccessRole[];
+
+export function isShareRole(role: AccessRole): boolean {
+	return (SHARE_ROLES as readonly AccessRole[]).includes(role);
+}
+
 /** What a scoped grant covers: one project, workspace or chat, with everything inside it. */
 export const ACCESS_SCOPE_KINDS = ["project", "workspace", "session"] as const;
 export type AccessScopeKind = (typeof ACCESS_SCOPE_KINDS)[number];
