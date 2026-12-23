@@ -4,6 +4,8 @@ import {
 	type CommandRunner,
 	describeFailure,
 	envEntries,
+	heldSocketFor,
+	holdSocket,
 	isCanonicalAbsolute,
 	nodeSpawnerFs,
 	OS_USER_PATTERN,
@@ -240,11 +242,10 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		];
 	}
 
-	async function socketReady(path: string): Promise<boolean> {
+	async function socketHeld(path: string, held: string): Promise<boolean> {
 		const deadline = now() + SOCKET_TIMEOUT_MS;
 		for (;;) {
-			const stat = await fs.stat(path);
-			if (stat?.isSocket && stat.uid === hostUid && (stat.mode & 0o077) === 0) return true;
+			if (await holdSocket(fs, path, held, hostUid)) return true;
 			if (now() >= deadline) return false;
 			await sleep(SOCKET_POLL_MS);
 		}
@@ -288,11 +289,12 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			}
 			await must(runArgv(spec));
 		}
-		if (!(await socketReady(spec.socketPath))) {
+		const held = heldSocketFor(dirname(spec.socketPath));
+		if (!(await socketHeld(spec.socketPath, held))) {
 			await run([engine, "rm", "--force", containerNameFor(user)]);
 			refuse("SPAWNER_START_TIMEOUT", "the person's host did not open its socket in time");
 		}
-		return { socketPath: spec.socketPath };
+		return { socketPath: held };
 	}
 
 	async function status(personId: string): Promise<PersonHostStatus> {

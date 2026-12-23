@@ -26,6 +26,7 @@ const USER = osUserForPerson(PERSON);
 const NAME = containerNameFor(USER);
 const VOLUME = volumeNameFor(USER);
 const SOCKET = `${ROOT}/${USER}/host.sock`;
+const HELD = `${ROOT}/${USER}.sock`;
 
 const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
 const noSuch = (what: string): CommandResult => ({
@@ -96,6 +97,15 @@ function world(options: WorldOptions = {}) {
 		remove: async (path) => {
 			files.delete(path);
 		},
+		link: async (path, name) => {
+			const file = files.get(path);
+			if (file) files.set(name, file);
+		},
+		rename: async (from, to) => {
+			const file = files.get(from);
+			if (file) files.set(to, file);
+			files.delete(from);
+		},
 	};
 
 	const spawner = createContainerSpawner({
@@ -149,7 +159,7 @@ describe("ensure", () => {
 		const { spawner, calls } = world();
 		expect(
 			await spawner.ensure(spec({ env: { ZED: "z", API_URL: "https://gw.example/llm" } })),
-		).toEqual({ socketPath: SOCKET });
+		).toEqual({ socketPath: HELD });
 		expect(calls.slice(0, 7)).toEqual([
 			["docker", "version"],
 			["install", "-d", "-m", "0700", ROOT],
@@ -284,6 +294,7 @@ describe("ensure", () => {
 
 		const foreign = world({ hostOpensSocket: { uid: 0, mode: 0o600, isSocket: true } });
 		expect(await codeOf(foreign.spawner.ensure(spec()))).toBe("SPAWNER_START_TIMEOUT");
+		expect([...foreign.files.keys()]).toEqual([SOCKET]);
 
 		const remapped = world({
 			hostOpensSocket: { uid: 101_000, mode: 0o600, isSocket: true },

@@ -80,21 +80,24 @@ requests, knows people beyond their id, or reads a person's data.
 ## The held socket
 
 **Decision: root connects only to its own hard link of the person's socket, never inside a directory they
-can write.** The host binds `<user>/host.sock` in the person's directory; once it is up, `ensure`
-(`holdSocket`) links that file at `<user>.sock.new` beside the directory, checks the *link* there (a socket,
-owned by the person's uid, no group/other bits) and renames it to `<user>.sock`, the path it answers. The
-gateway uses that path for everything: HTTP, WebSockets and the models push.
+can write.** Both backends do this, below `/run/thinkrail` or `socketRoot`. The host binds
+`<user>/host.sock` in the person's directory; once it is up, `ensure` (`holdSocket`) links that file at
+`<user>.sock.new` beside the directory, checks the *link* there (a socket, owned by the person's uid or
+`hostUid`, no group/other bits) and renames it to `<user>.sock`, the path it answers. The gateway uses that
+path for everything: HTTP, WebSockets and the models push.
 
 - **Why it is sound.** A unix connect finds its listener by inode, so the link reaches exactly the socket
-  that was checked. Both names are entries of a root-owned directory (`/run/thinkrail`, 0755), so the
-  person can neither replace, rename nor remove them, nor move their own directory away. `link(2)` does not
+  that was checked. Both names are entries of a root-owned directory (`/run/thinkrail`, 0755;
+  `socketRoot`, 0700), so the person can neither replace, rename nor remove them, nor move their own
+  directory away. A container mounts only the person's directory, never the one with the held names, and a
+  link it leaves there would otherwise be resolved on the gateway's machine. `link(2)` does not
   follow a symlink: one left in the socket's place is linked as itself and refused, and a hard link to
   somebody else's socket is refused by its owner. Checking a name only root can write leaves no race, and
   `<user>.sock` is never an unchecked file, so a request that starts during an `ensure` meets the old socket
   or the new one.
 - **What a person still controls** is which of their own sockets is held, and so who answers as them: that
   is their host anyway.
-- **Restarts.** The link pins one inode, so a host that binds again (`Restart=on-failure`) leaves a dead link
+- **Restarts.** The link pins one inode, so a host that binds again (`Restart=on-failure`, `--restart on-failure`) leaves a dead link
   that refuses connections until the next `ensure` holds the new socket. The gateway therefore forgets a
   host when a connection to it fails or it ends a relayed WebSocket ([[submodule-server-gateway]] § Origins).
   A dead link never comes back to life: a bind always makes a new inode.
@@ -151,8 +154,8 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
     --socket /run/thinkrail/<name> --gateway-secret-file /run/thinkrail/gateway-secret
   ```
 
-  It waits up to 15 s for an lstat'ed socket owned by `hostUid` with no group/other bits; on expiry the
-  container is removed and `SPAWNER_START_TIMEOUT` thrown. Calls for one person are serialized.
+  It waits up to 15 s to hold the socket, owned by `hostUid`, at `<socketRoot>/<user>.sock` (§ The held
+  socket); on expiry the container is removed and `SPAWNER_START_TIMEOUT` thrown. Calls for one person are serialized.
 - **Isolation.** No published port and never the host network: the socket is the only way in. Outbound
   traffic (providers, git remotes, package registries) goes through the engine's NAT network, or the
   `network` the admin names — a dedicated bridge with inter-container traffic off is the recommended one.
@@ -204,6 +207,6 @@ with a group-writable socket, held in a directory of the gateway's own, is the c
 ([[submodule-server-gateway]] § Runtime).
 
 The container backend needs the engine (Docker's socket is root-equivalent; rootful Podman is root) and
-root for both `install`s and for connecting to sockets owned by `hostUid` in a root-only directory, so a
+root for both `install`s, for holding the socket and for connecting to it in a root-only directory, so a
 root gateway is its supported deployment too. Rootless Podman is not: its sockets would belong to a
 subordinate uid the gateway's account cannot connect as.
