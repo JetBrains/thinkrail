@@ -1695,22 +1695,28 @@ export function supportsArtifactRoles(protocolVersion: number | null): boolean {
 
 const OUTPUTS_EXTENSION = "outputs";
 
-export function selectArtifactOutputsOffered(state: {
+interface ArtifactOutputsState {
 	protocolVersion: number | null;
 	disabledExtensions: readonly string[];
-}): boolean {
-	return (
-		state.protocolVersion !== null &&
-		state.protocolVersion >= ARTIFACT_OUTPUTS_PROTOCOL_VERSION &&
-		!state.disabledExtensions.includes(OUTPUTS_EXTENSION)
-	);
+	extensionCatalog: ExtensionCatalogRead;
 }
 
-export function selectArtifactsView(state: {
-	artifactsView: ArtifactsView | null;
-	protocolVersion: number | null;
-	disabledExtensions: readonly string[];
-}): ArtifactsView {
+export function selectArtifactOutputsOffered(state: ArtifactOutputsState): boolean {
+	if (state.protocolVersion === null || state.protocolVersion < ARTIFACT_OUTPUTS_PROTOCOL_VERSION)
+		return false;
+	const enabled = (name: string) => !state.disabledExtensions.includes(name);
+	const catalog = Array.isArray(state.extensionCatalog) ? state.extensionCatalog : null;
+	const publishers = catalog?.filter((entry) => entry.publishes) ?? [];
+	// A host from before `publishes` lists the built-in publisher without it; an unread catalog says nothing.
+	const unmarked =
+		publishers.length === 0 &&
+		(!catalog || catalog.some((entry) => entry.name === OUTPUTS_EXTENSION));
+	return unmarked ? enabled(OUTPUTS_EXTENSION) : publishers.some(({ name }) => enabled(name));
+}
+
+export function selectArtifactsView(
+	state: ArtifactOutputsState & { artifactsView: ArtifactsView | null },
+): ArtifactsView {
 	const outputs = selectArtifactOutputsOffered(state);
 	const smart = supportsArtifactRoles(state.protocolVersion);
 	const fallback = outputs ? "outputs" : smart ? "smart" : "list";
@@ -1722,11 +1728,9 @@ export function selectArtifactsView(state: {
 
 export type ArtifactsRoundFilter = "published" | "results" | "all";
 
-export function selectArtifactsRoundFilter(state: {
-	artifactsView: ArtifactsView | null;
-	protocolVersion: number | null;
-	disabledExtensions: readonly string[];
-}): ArtifactsRoundFilter {
+export function selectArtifactsRoundFilter(
+	state: ArtifactOutputsState & { artifactsView: ArtifactsView | null },
+): ArtifactsRoundFilter {
 	const view = selectArtifactsView(state);
 	return view === "outputs" ? "published" : view === "smart" ? "results" : "all";
 }

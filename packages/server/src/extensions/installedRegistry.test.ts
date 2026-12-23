@@ -341,7 +341,7 @@ describe("the runtime registry", () => {
 			}),
 		]);
 		const row = (await listExtensionCatalog(new Set())).at(-1);
-		expect(row).toMatchObject({ name: "shadow-ext", tools: ["own_tool"] });
+		expect(row).toMatchObject({ name: "shadow-ext", tools: ["own_tool"], publishes: true });
 		expect(row?.web?.shadowed).toEqual(["visualize", "host_tool"]);
 		const onlyShadow = (name: string) => name !== "shadow-ext";
 		expect([...interactiveTools(onlyShadow).keys()]).toEqual(["own_tool"]);

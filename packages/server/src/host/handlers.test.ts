@@ -1575,6 +1575,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 			description: expect.any(String),
 			enabled: true,
 			tools: ["present_files"],
+			publishes: true,
 			hasParentExtensions: true,
 			hasChildExtensions: false,
 			kind: "builtin",

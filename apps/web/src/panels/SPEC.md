@@ -2971,7 +2971,8 @@ own section. The kebab menu (`plan-menu`, a
   header's eye toggle. Artifacts shows as **Outputs**, **Smart**, a **List** or a **Tree**, picked from one
   dropdown on the toolbar's right (four views outgrew segments); `selectArtifactsView` resolves the
   per-client `artifactsView`: the user's explicit choice while it is offered, else Outputs while it is
-  offered (host v128 and the `outputs` extension not switched off, `selectArtifactOutputsOffered`), else
+  offered (host v128 and an enabled extension that `publishes`, whatever its name; on a host that does not
+  mark publishers, the `outputs` extension; `selectArtifactOutputsOffered`), else
   Smart (host v124), else List. A stored Outputs choice survives the extension being off and returns
   with it. The toolbar (`ArtifactsToolbar`, which takes the views it offers) stays one row at any sidebar
   width: when its content overflows it folds the secondary actions (Collapse all, the ignored toggle,

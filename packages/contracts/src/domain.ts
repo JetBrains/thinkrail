@@ -1772,6 +1772,8 @@ export interface ExtensionCatalogEntry {
 	apiVersion?: number;
 	/** The server half asks to read the local session history; absent when it does not, or on an older host. */
 	history?: true;
+	/** A tool of its server half publishes files to Outputs; absent when none does, or on an older host. */
+	publishes?: true;
 	kind?: ExtensionKind;
 	source?: string;
 	version?: string;
