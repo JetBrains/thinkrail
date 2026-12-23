@@ -1887,7 +1887,8 @@ a project picker, the prompt hero, and the reused
   "Replaced by {extension} while it is on." when the host marks it `supersededBy`); **What it does**; **What
   it adds**, each kind with a one-line meaning (agent tools: things the agent can do on its own; commands;
   skills; prompts; chat cards; for you, not the agent) and its ids beside it — the host reports no human tool
-  names; its declared **Settings** as switch rows with Reset to the declared default, valued from
+  names; **What it reads**, shown when the entry declares `history`: installing is the only consent, so the
+  user can always see which extension, bundled or installed, asked for past chats; its declared **Settings** as switch rows with Reset to the declared default, valued from
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
   while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from the catalog under

@@ -1770,6 +1770,8 @@ export interface ExtensionCatalogEntry {
 	settings?: ExtensionSettingDescriptor[];
 	/** The server half's payload version for its `extension.query` methods; absent when undeclared or before `EXTENSION_QUERY_PROTOCOL_VERSION`. */
 	apiVersion?: number;
+	/** The server half asks to read the local session history; absent when it does not, or on an older host. */
+	history?: true;
 	kind?: ExtensionKind;
 	source?: string;
 	version?: string;

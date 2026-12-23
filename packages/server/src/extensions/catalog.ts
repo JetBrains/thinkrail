@@ -81,6 +81,7 @@ async function describe(extension: ServerExtension): Promise<ExtensionDescriptio
 		hasChildExtensions: (extension.childExtensions?.length ?? 0) > 0,
 		...(settings.length > 0 ? { settings } : {}),
 		...(extension.apiVersion === undefined ? {} : { apiVersion: extension.apiVersion }),
+		...(extension.history ? { history: true as const } : {}),
 	};
 }
 

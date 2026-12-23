@@ -446,6 +446,16 @@ export function ExtensionDetails({
 				</SettingsGroup>
 			) : null}
 			<AddsGroup item={item} />
+			{item.badge !== "package" && item.entry.history ? (
+				<SettingsGroup
+					testId="extension-details-reads"
+					title={t("settings.extensions.details.reads")}
+				>
+					<p className="px-8 tr-text-ui text-text-default">
+						{t("settings.extensions.details.history")}
+					</p>
+				</SettingsGroup>
+			) : null}
 			{declared.length > 0 ? (
 				<SettingsGroup
 					testId="extension-details-settings"
