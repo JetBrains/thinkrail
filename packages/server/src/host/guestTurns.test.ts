@@ -209,14 +209,9 @@ const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
 };
 
 const STARTS_NO_TURN = [
-	"project.open",
 	"project.close",
 	"project.rename",
 	"project.move",
-	"project.init",
-	"project.create",
-	"project.clone",
-	"project.cancelClone",
 	"project.setSkillEnabled",
 	"project.setGroupEnabled",
 	"workspace.create",
@@ -259,7 +254,6 @@ const STARTS_NO_TURN = [
 	"todo.generateSummary",
 	"terminal.reserve",
 	"terminal.close",
-	"dialog.selectDirectory",
 	"extension.query",
 	"packages.reveal",
 	"locales.reveal",
