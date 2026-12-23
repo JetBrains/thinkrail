@@ -1,4 +1,4 @@
-import type { Translator } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/extension-sdk/i18n";
 import type { CostDiagnosis, SessionCost } from "@thinkrail/pi-session-insights/core";
 import { formatCost, formatCount, formatShare, formatTokens } from "../format";
 

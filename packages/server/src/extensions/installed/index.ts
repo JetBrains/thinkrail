@@ -4,8 +4,10 @@ export { type ExtensionSourceKind, extensionSourceKind } from "./declarations";
 export { type ExtensionInstaller, type NpmCommand, piExtensionInstaller } from "./installer";
 export {
 	EXTENSION_LOAD_TIMEOUT_MS,
+	hasArtifactChecks,
 	loadServerDescriptor,
 	withForcedJitiTransform,
+	workspaceFilesFor,
 } from "./loader";
 export {
 	type InstalledExtensionRecord,

@@ -13,6 +13,7 @@ import {
 	jumpView,
 	matchesExtensionQuery,
 	piPackageKey,
+	settingCopy,
 	splitExtensions,
 } from "./extensionsModel";
 
@@ -110,7 +111,7 @@ function input(overrides: Partial<ExtensionsModelInput> = {}): ExtensionsModelIn
 			},
 		],
 		web: new Map([
-			["visualize", { title: undefined, cards: true }],
+			["visualize", { description: "settings.extensions.visualize.description", cards: true }],
 			["ask-user-question", { title: undefined, cards: true }],
 		]),
 		installed: [PALETTE],
@@ -392,5 +393,42 @@ describe("settings and search jumps", () => {
 		expect(jumpClearsFilter("bundled-extensions")).toBe(true);
 		expect(jumpClearsFilter("install-package")).toBe(false);
 		expect(jumpClearsFilter("installed-extension-@acme/palette")).toBe(false);
+	});
+});
+
+test("installed 1.1 titles, setting copy and search targets follow the same keys without inventing chat cards", () => {
+	const ask = { ...ASK, kind: "installed" as const, web: { api: "1.1", url: "ask.js" } };
+	const hint = { ...ask, name: "hint-mode", tools: [], web: { api: "1.1", url: "hint.js" } };
+	const items = extensionItems(
+		t,
+		input({
+			builtins: [],
+			webOnly: [],
+			installed: [ask, hint],
+			web: new Map([
+				[ask.name, { title: "tools.ask.extensionTitle", cards: true }],
+				[
+					hint.name,
+					{
+						title: "hintMode.title",
+						description: "hintMode.description",
+						cards: false,
+						webOnly: true,
+					},
+				],
+			]),
+		}),
+	);
+	const item = byKey(items, "extension:ask-user-question");
+	expect(item.title).toBe(t("tools.ask.extensionTitle"));
+	expect(settingCopy(item, "richPreviews")?.title).toBe(
+		"settings.extensions.ask-user-question.richPreviews.title",
+	);
+	expect(detailSettingIds(item)).toContain("rich-previews");
+	expect(detailSettingIds(item)).toContain("extension-setting-ask-user-question-undocumented");
+	expect(byKey(items, "extension:hint-mode")).toMatchObject({
+		title: t("hintMode.title"),
+		description: t("hintMode.description"),
+		adds: [{ kind: "forYou" }],
 	});
 });

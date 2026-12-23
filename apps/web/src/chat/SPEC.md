@@ -159,7 +159,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded
+  ```mermaid block renders as a themed diagram via `@thinkrail/resource-renderers`'s `MermaidView` (bounded
   inline pan-zoom, fullscreen, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
@@ -602,11 +602,14 @@ side-effect registrations (`tools/register`, loaded with `ChatView` and with `Re
 chunk mounts first).
 Render contracts (`ToolRenderProps`, `ToolStatus`, registration metadata) and pure argument/result
 helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown` imports the named
-`MermaidView` from `@thinkrail/ext-visualize/web` for fenced mermaid; highlighted fences and `CodeBlock`
-remain app-local. A registration is:
+`MermaidView` from `@thinkrail/resource-renderers` for fenced mermaid; highlighted fences and `CodeBlock`
+remain app-local. `ToolRendererBoundary` and `ToolCallPreview` supply `ToolPresentationProvider` so an
+extension's `ToolFileLink` uses the same worktree gate and its `Collapsible` counts output lines and
+participates in the same fold state, reveal and geometry anchoring as local tools. A registration is:
 
 - a **renderer** (the specialized card body; `ToolRenderProps` carries `toolCallId`/`args`/`result`/
-  `status`/`workspaceRoot`/`streaming` plus an optional shell-injected `onOpenFile` callback — enough to
+  `status`/`workspaceRoot`/`streaming`, the current summary translator `t` (including previews, dock and
+  plan cards) and an optional shell-injected `onOpenFile` callback — enough to
   stay props-driven; the common invocation seam decorates its completed canonical image results
   consistently), plus optionally
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,
@@ -2647,8 +2650,8 @@ Unknown custom messages retain their existing behavior.
   detached refresh it triggers, so it is never a basis for concluding a model is gone);
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`; a streaming fence
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexer
-  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/ext-visualize/web`
-  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
+  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/resource-renderers`
+  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the renderer);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;
   `components/useNow`; `lib`.
 - **Forbidden:** value-importing any `pi` package; a **presentational** renderer importing

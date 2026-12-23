@@ -306,6 +306,25 @@ resize separator. Each CDP wheel event scrolls Monaco 50 px whatever its delta (
 probe that must scroll an element out wheels until it observes the element gone rather than sending one
 large delta.
 
+## Installed extensions without the built-in ones
+
+`bun run e2e:unbundled [playwright args]` proves that a shipped extension works the same as a package. It
+stages the seven real extensions as packages outside the repository
+(`scripts/check-extension-packages.ts --stage`), builds the app with none of them in its code or its
+Tailwind scan (`build:unbundled`), boots the ordinary host with its composition lists and reserved names
+emptied (`fixtures/unbundledHost.mjs`), installs the packages through `extensions.json`, and runs the
+extensions' own specs unchanged. `resetState` restores that set between tests.
+
+- **Looks.** Every `shot()` in these specs also compares the computed styles of every element on the page,
+  and its `::before` / `::after`, with the same DOM under the ordinary build's stylesheet
+  (`fixtures/nativeStyles.ts`), so `bun run build:web` must have run. Both are measured in one task:
+  only CSS can differ. `unbundled/cascade.spec.ts` covers the states no spec visits (hover, focus, width):
+  each extension's classes must have the ordinary build's rules in its order.
+- `unbundled/` holds the specs that make sense only in this mode; the source, binary and desktop runs ignore it
+  (`SEPARATE_SUITES`).
+- `THINKRAIL_E2E_STANDALONE_EXTENSIONS=<folder>` reuses a staged set while iterating. Keep it outside the
+  repository: inside, a missing dependency would resolve to the workspace's.
+
 ## Render profiling harness
 
 `bun run perf:render [--runs N] [--out file] [--cpu N] [--scenario a,b] [playwright args]` is an opt-in

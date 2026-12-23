@@ -42,6 +42,7 @@ export function webHalfOf(record: InstalledExtensionRecord): ExtensionWebHalf | 
 	const { web, styles } = record.manifest;
 	return {
 		url: assetUrl(record.name, token, web),
+		api: record.manifest.api,
 		...(styles ? { styles: assetUrl(record.name, token, styles) } : {}),
 	};
 }

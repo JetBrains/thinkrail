@@ -1,4 +1,4 @@
-import { revealHorizontally } from "@thinkrail/ui/focus";
+import { revealHorizontally } from "@thinkrail/extension-sdk/ui/focus";
 
 export type QuestionFocusTarget =
 	| "none"

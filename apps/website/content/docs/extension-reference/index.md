@@ -6,7 +6,7 @@ order: 20
 ---
 
 This page lists the rules the [authoring guide](/docs/build-an-extension/) walks through. Everything on
-it is extension API **1.0**, built with `@thinkrail/extension-sdk` 1.0.
+it is extension API **1.1**, built with `@thinkrail/extension-sdk` 1.1.
 
 ## The thinkrail manifest
 
@@ -16,7 +16,7 @@ The manifest is the `thinkrail` object in the package's `package.json`. Together
 <!-- guard: manifest-fields -->
 | Field | Value |
 | --- | --- |
-| `api` | Required. The extension API version the extension was built for, `major.minor`, for example `"1.0"`. |
+| `api` | Required. The extension API version the extension was built for, `major.minor`, for example `"1.1"`. |
 | `server` | The server half's entry: a `.ts`, `.mts`, `.cts`, `.js`, `.mjs` or `.cjs` file. Write it as an ES module: a CommonJS entry cannot use ThinkRail's pi and typebox. |
 | `web` | The built web half: one ESM file ending in `.js` or `.mjs`. |
 | `styles` | The built stylesheet of the web half, ending in `.css`. Only together with `web`. |
@@ -34,7 +34,7 @@ ThinkRail does not load, and the catalog does not list, a package whose `package
 
 - has a `name` that is not a valid npm package name;
 - has a `thinkrail` value that is not an object;
-- has an `api` that is not two numbers joined by a dot (`1.0`, `1.12`);
+- has an `api` that is not two numbers joined by a dot (`1.1`, `1.12`);
 - declares neither `server` nor `web`, or declares `styles` without `web`;
 - has a `server`, `web` or `styles` path that is absolute, contains a `..` segment, a backslash or a
   NUL character, starts with a URL scheme or a drive letter, or does not end in one of the suffixes in
@@ -59,7 +59,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"packageJson": {
 			"name": "@jane/palette-cards",
 			"keywords": ["thinkrail-extension"],
-			"thinkrail": { "api": "1.0", "web": "./dist/web.js", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "web": "./dist/web.js", "styles": "./dist/web.css" }
 		},
 		"valid": true
 	},
@@ -67,7 +67,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "styles without a web half",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "server": "./server/index.ts", "styles": "./dist/web.css" }
+			"thinkrail": { "api": "1.1", "server": "./server/index.ts", "styles": "./dist/web.css" }
 		},
 		"valid": false
 	},
@@ -75,7 +75,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "the web source instead of the built file",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "web": "./web/index.tsx" }
+			"thinkrail": { "api": "1.1", "web": "./web/index.tsx" }
 		},
 		"valid": false
 	},
@@ -83,7 +83,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 		"label": "a path outside the package",
 		"packageJson": {
 			"name": "@jane/palette-cards",
-			"thinkrail": { "api": "1.0", "server": "../shared/server.ts" }
+			"thinkrail": { "api": "1.1", "server": "../shared/server.ts" }
 		},
 		"valid": false
 	},
@@ -102,7 +102,7 @@ The same rules as cases, in the format of ThinkRail's own test table of manifest
 
 `thinkrail-extension build` applies the rules above and refuses to build when:
 
-- `api` is not exactly the SDK's own API version (`1.0` for SDK 1.0);
+- `api` is not exactly the SDK's own API version (`1.1` for SDK 1.1);
 - the `server` file does not exist;
 - `typebox` or an `@earendil-works/*` package is in `dependencies` instead of `peerDependencies`, with
   or without a server half.
@@ -127,10 +127,14 @@ import of it needs the SDK in `dependencies`.
 | `extensions` | Required. pi extension factories, `(pi: ExtensionAPI) => void`, added to every chat. May be empty. |
 | `sessionExtensions` | `(session) => factories`: factories built for one chat from its services, below. |
 | `interactiveTools` | An object keyed by the names of tools whose call waits for the person. |
-| `artifactTools` | An object keyed by tool name: `presented(args, details)` and `picked(args, details)` return the paths of the files a successful call showed the person and the ones they chose, for the app's artifacts view. |
+| `artifactTools` | By tool name: `presented(args, details)`, `picked(args, details)` and `published(args, details)` return paths the tool showed, the person chose or the tool published to Outputs, respectively. |
 | `settings` | Boolean settings, one `{ type: "boolean", default, title?, description? }` per key. |
 | `childExtensions` | Factories added to each subagent that loads extensions (its definition has `extensions: true`), after ThinkRail's own child factories, so a tool name they share stays ThinkRail's. |
 | `skillPackages` | Package names whose pi `skills` become this extension's skills. |
+| `supersedesPackages` | Names of vanilla pi packages in your direct `dependencies` whose user-installed extensions ThinkRail omits from sessions while yours is enabled. Never replaces a built-in. |
+| `history` | Set to `true` to request read-only local history in query services. Otherwise omit it. |
+| `apiVersion` | Optional positive integer version of your query payloads, independent of the manifest's `api`. |
+| `queries` | `(services) => methods`: a table of named functions a panel can call. |
 
 The on/off switch covers everything the descriptor contributes: its factories, its tools in open chats
 and the skills of its `skillPackages`. `skillPackages` are resolved from the server entry, so list them
@@ -138,10 +142,9 @@ in `dependencies`. A `sessionExtensions` that throws or does not return a list b
 load error in each chat; other extensions are not affected.
 
 <!-- guard: built-in-only-fields -->
-`queries`, `apiVersion` and `supersedesPackages` are fields only ThinkRail's built-in extensions
-declare; they are not part of extension API 1.0, and `satisfies ServerExtension` rejects them. A server
-half that declares one does not load, and its row names the field, as in "\"queries\" is not part of
-extension API 1.0: only a built-in extension declares it". A default export that is not an object with
+`history`, `queries`, `apiVersion`, `supersedesPackages` and the artifact callback `published` require
+manifest API 1.1. A 1.0 manifest with one of these fails to load; for example, the row says
+`"queries" is not part of extension API 1.0; requires 1.1`. A default export that is not an object with
 a text `name` and an `extensions` list fails with an error that starts "its default export is not a
 defineServerExtension descriptor".
 
@@ -151,7 +154,7 @@ The services a chat passes to `sessionExtensions`:
 | Service | Meaning |
 | --- | --- |
 | `setting(key)` | The current value of one of your declared settings; throws for a key you did not declare. Read it inside a factory. |
-| `workspaceFiles` | `check(path, cwd)`, which rejects a file the app may not show; `scratchDir`, a git-ignored folder for generated files; `artifactsDir`, the folder for files the person keeps; and `ensureArtifactsDir(cwd)`, to call before writing there. |
+| `workspaceFiles` | `check(path, cwd)`, which rejects a file the app may not show; `scratchDir`, a git-ignored folder for generated files; `artifactsDir`, the folder for files the person keeps; and `ensureArtifactsDir(cwd)`, to call before writing there. In 1.1, `checkArtifacts(paths, cwd)` returns a path or an error per file. Publish only the validated paths. |
 | `expectToolResponse(toolCallId)` | Announces a call of an interactive tool that this extension will run and wait on. |
 | `awaitToolResponse(toolCallId, signal)` | Waits for the person's answer: `{ kind: "response", value }`, `{ kind: "deferred" }` or `{ kind: "abandoned" }`. |
 
@@ -164,13 +167,48 @@ The server entry's top level must finish within 10 seconds, or the extension fai
 entry did not finish loading within 10 s"). The same bound applies to its factories in each chat: a
 factory still running after 10 seconds is that chat's load error for the extension.
 
+### Query services
+
+ThinkRail calls `queries(services)` on the first query. Return a table synchronously without I/O;
+each method takes `params` and returns a JSON-serializable result or a promise of one. Use
+`services.dataDir` for extension data, `services.log` for diagnostics and
+`services.ensureArtifactsDir(workspaceId)` for user files in an open workspace. Stop timers and work
+when `services.signal` aborts: switching off, replacing or removing the extension discards the table.
+
+Only `history: true` supplies `services.history`. It exposes local session and child transcript
+locations, project and workspace placement, status, message anchors, model context limits and turn
+receipts. `turnTree` returns recorded files up to your requested limits (at most 400 files and 20 MiB),
+a result with `kind: "tooLarge"` if exceeded or `null` if unavailable. Explain any history use to users.
+Installation is consent to run code on the user's machine; extensions are not sandboxed.
+
 ## Web descriptor
 
 <!-- guard: web-descriptor -->
 The default export of the `web` file, made with `defineWebExtension` from
-`@thinkrail/extension-sdk/web`, is `{ name, toolRenderers }` and nothing else. Another field is a type
-error in `defineWebExtension`; at runtime, where the build does not type-check, ThinkRail ignores it
-without a warning.
+`@thinkrail/extension-sdk/web`, has the fields
+`{ name, title, description, toolRenderers, globalOverlay, commands, shortcuts, panels }`.
+Set `name` to the package name. All other fields are optional in API 1.1. For 1.0 manifests
+ThinkRail requires `toolRenderers` and ignores extra web fields.
+
+Use existing ThinkRail message keys for `title`, `description` and shell labels. An invalid shell
+contribution prevents that web half from registering.
+
+- `commands` declare a title and default `chords`; `shortcuts` document one or more `keys` your UI
+  handles. Give each a unique `id` starting with the package name and a dot. Prefix command `scope`
+  the same way if specified. Each chord has `code`, `key` and optional `mod`, `ctrl`, `alt`, `shift`.
+- `globalOverlay` is a React component. Subscribe with `onCommand` and release the subscription
+  when the overlay unmounts.
+- `panels` maps panel IDs to a `title`, `icon`, nonempty `scopes` (`project` or `session`) and
+  `load` resolving to a default panel component. Add a `rail` entry, `chatAction` or `badge` as needed.
+  A `rail.command` must name one of your unscoped commands; it opens the panel instead of reaching
+  the overlay.
+
+The panel receives `params` and `host`. Call `host.query(method, params, signal)` on your own
+[server half](#query-services); aborting this signal cancels only the local wait, not server work.
+Use `host.renderToolCall` for recorded calls, `host.openChat` for chat links and `host.openPanel`
+for another panel of this extension.
+
+### Chat cards
 
 ThinkRail registers the renderers under the package name. `toolRenderers` is keyed by tool name; each
 entry is `{ renderer, options }`, where `renderer` is a React component receiving `ToolRenderProps`
@@ -180,6 +218,7 @@ register one tool name is under [Names ThinkRail keeps](#names-thinkrail-keeps).
 <!-- guard: render-props -->
 | Prop | Meaning |
 | --- | --- |
+| `t` | The app's translator, `t(key, options?)`, also passed to `summary`. New in API 1.1. |
 | `toolCallId` | The call's id. |
 | `toolName` | The tool's name. |
 | `args` | The arguments the agent passed. |
@@ -189,6 +228,11 @@ register one tool name is under [Names ThinkRail keeps](#names-thinkrail-keeps).
 | `onOpenFile` | Opens a workspace file in the app, when the chat can. |
 | `streaming` | Whether the message that holds the call is still streaming. |
 | `interaction` | For a card registered `interactive`: the call's state and `respond`. |
+
+`t` is optional in `ToolRenderProps` so code that constructs 1.0 props still type-checks. Hosts with
+API 1.1 or later supply it to every renderer. Call `props.t?.(key)` during render so the card updates when the user
+changes language or overrides a translation. It looks up ThinkRail's messages only. Host keys are not a
+stable part of the API, and extensions cannot register their own translation catalogs.
 
 <!-- guard: registration-options -->
 | Option | Meaning |
@@ -210,7 +254,7 @@ streaming state changes.
 
 A web half receives these modules from the app at runtime instead of bundling them. The build replaces
 each import with a lookup on the app; at build time the SDK provides their type declarations. Extension
-API 1.0 is exactly these modules and, in each, exactly these names; any other name is not shared, even
+API 1.1 is exactly these modules and, in each, exactly these names; any other name is not shared, even
 when React's type declarations offer it. Importing such a name fails the build, by name or read from a namespace
 import in your own code (inside a dependency that is only a warning). Read from a default import
 (`React.unstable_…`), it builds and is `undefined` at runtime. Later API minors may add modules and names; only a new major removes one.
@@ -220,25 +264,44 @@ import in your own code (inside a dependency that is only a warning). Read from 
 - `react/jsx-runtime`: `Fragment`, `jsx`, `jsxs`
 - `react-dom`: `browser`, `createPortal`, `flushSync`, `preconnect`, `prefetchDNS`, `preinit`, `preinitModule`, `preload`, `preloadModule`, `requestFormReset`, `useFormStatus`, `version`
 - `@thinkrail/extension-sdk/web`: `defineWebExtension`, `numArg`, `resultText`, `strArg`
-- `@thinkrail/extension-sdk/resources`: `FramedResourcePreview`, `ResourcePreview`, `useOptionalResourceHost`, `useResourceScope`
+- `@thinkrail/extension-sdk/resources`: `Collapsible`, `FramedResourcePreview`, `HtmlViewportSwitch`, `MermaidView`, `ResourcePreview`, `ToolFileLink`, `outputFileIcon`, `outputFileLabel`, `useOptionalResourceHost`, `useResourceScope`
+- `@thinkrail/extension-sdk/i18n`: `localeOf`, `useT`
 - `@thinkrail/extension-sdk/ui/button`: `Button`, `IconButton`, `withIconClass`
-- `@thinkrail/extension-sdk/ui/theme`: `onThemeSwap`
+- `@thinkrail/extension-sdk/ui/theme`: `cssColorToHex`, `onThemeSwap`
 - `@thinkrail/extension-sdk/ui/utils`: `cn`
+- `@thinkrail/extension-sdk/ui/attention-line`: `AttentionLine`
+- `@thinkrail/extension-sdk/ui/dialog`: `Dialog`, `DialogContent`, `DialogDescription`, `DialogFooter`, `DialogHeader`, `DialogTitle`
+- `@thinkrail/extension-sdk/ui/diff-stat-badge`: `DiffStatBadge`
+- `@thinkrail/extension-sdk/ui/dropdown-menu`: `DropdownMenu`, `DropdownMenuContent`, `DropdownMenuItem`, `DropdownMenuLabel`, `DropdownMenuRadioGroup`, `DropdownMenuRadioItem`, `DropdownMenuSeparator`, `DropdownMenuTrigger`
+- `@thinkrail/extension-sdk/ui/focus`: `focusAndReveal`, `revealHorizontally`, `scrollsVertically`
+- `@thinkrail/extension-sdk/ui/fonts`: `onFontsChange`, `resolveFont`
+- `@thinkrail/extension-sdk/ui/input`: `inputClass`
+- `@thinkrail/extension-sdk/ui/keyboard`: `isApplePlatform`, `isImeComposing`
+- `@thinkrail/extension-sdk/ui/keycaps`: `Keycaps`
+- `@thinkrail/extension-sdk/ui/local-keys`: `useLocalKeys`
+- `@thinkrail/extension-sdk/ui/popover`: `Popover`, `PopoverAnchor`, `PopoverContent`, `PopoverTrigger`
+- `@thinkrail/extension-sdk/ui/skeleton`: `LoadingRegion`
+- `@thinkrail/extension-sdk/ui/textarea`: `Textarea`
+- `@thinkrail/extension-sdk/ui/toggle-segment`: `ToggleSegment`
+- `@thinkrail/extension-sdk/ui/toolbar`: `Toolbar`, `ToolbarRoving`
+- `@thinkrail/extension-sdk/ui/tooltip`: `IconTooltip`
 
 `react`, `react/jsx-runtime` and `react-dom` also have a default export, so `import React from "react"`
-works. There is no dialog, text field or keyboard module in API 1.0: a card draws its own.
+works. From `@thinkrail/extension-sdk/i18n`, use `const t = useT()` for the current translator and
+`localeOf(t)` for formatting. `Translator` and `MessageKey` are types only.
 
 ## The build command
 
 <!-- guard: shell -->
 ```bash
-thinkrail-extension build [--prefix <letters>] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]
+thinkrail-extension build [--prefix <letters> | --host-utilities] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]
 ```
 
 <!-- guard: build-options -->
 | Option | Meaning |
 | --- | --- |
-| `--prefix <letters>` | The Tailwind prefix of the extension's utilities, lowercase `a`–`z` only. Required when the manifest declares `styles`; there is no default. |
+| `--prefix <letters>` | The Tailwind prefix of the extension's utilities, lowercase `a`–`z` only. Preferred with `styles`; there is no default. |
+| `--host-utilities` | Instead of `--prefix`, build unprefixed native utility fallbacks below host utilities. Global selectors; no `--css`. Self-contained `*.css?inline` imports provide text, not a side-effect stylesheet. |
 | `--entry <file>` | The web entry. Default: `web/index.tsx`, else `web/index.ts`. |
 | `--css <file>` | A stylesheet of your own, appended to the generated one. Needs `styles` in the manifest. |
 | `--cwd <dir>` | The extension's folder. Default: the current folder. |
@@ -263,8 +326,8 @@ The build fails on these imports in the web half, also when they come from one o
 - `react-dom/client`, `react/compiler-runtime` and `react-compiler-runtime`;
 - any `react` or `react-dom` subpath other than `react/jsx-runtime` and `react/jsx-dev-runtime`;
 - `@thinkrail/extension-sdk/server`, and any SDK path not in [Shared modules](#shared-modules);
-- the app's private packages `@thinkrail/ui/*`, `@thinkrail/extension-api` and
-  `@thinkrail/resource-renderers`;
+- the app's private packages `@thinkrail/ui`, `@thinkrail/extension-api`, `@thinkrail/contracts`,
+  `@thinkrail/locales` and `@thinkrail/resource-renderers`;
 - CSS files;
 - a package that is not installed, and a Node built-in the bundle uses (one that only unused code
   imports is dropped);
@@ -313,17 +376,18 @@ package listed there is a failed row.
 
 **States.** Each installed extension is in one of three states:
 
-- **loaded**: the server half's tools and skills reach chats, and the web half's cards are registered;
+- **loaded**: the host accepted the package. Switching it off stops tools, skills, queries and shell
+  entry points but keeps cards for past calls;
 - **incompatible**: the manifest's `api` is not supported by this ThinkRail, decided before any of the
   extension's code runs; the row says which API it was built for;
 - **failed**: nothing of the extension is added to chats or the app, and the row shows why: the install failed, the package has
   no or an invalid manifest or a reserved name, a file the manifest names is missing or resolves outside
   the package, the server half threw while loading or did not finish loading within 10 seconds, its
-  descriptor is malformed, declares a field only a built-in extension declares or is named differently
+  descriptor is malformed, uses a hook newer than its manifest API or is named differently
   from the package, a `skillPackages` entry cannot be
   resolved, or an extension with the same name is already installed from a source listed earlier.
 
-A web half that fails to load registers no cards; its tool calls show as default rows, and the server
+A web half that fails to load contributes no UI; its tool calls show as default rows, and the server
 half keeps working. Changes to the loaded set reach open chats when their current turn ends.
 
 **Reloading.** At start and whenever `extensions.json` changes, ThinkRail reloads a folder source whose
@@ -342,8 +406,8 @@ effect, and its other registrations work. Where ThinkRail knows the name up fron
 tool or one of its own fixed tools), Settings leaves it out of the extension's tools and `status.json`
 lists it under `shadowed`; a name that exists only inside a chat (the subagent tool, MCP tools, tool
 search) is still listed. pi loads a user's own pi packages before every extension
-ThinkRail adds, so a pi package keeps a tool name it shares with an installed extension; between two
-installed extensions, the one listed first in `extensions.json` keeps it.
+ThinkRail adds, so a pi package keeps a shared tool name unless explicitly superseded via
+`supersedesPackages`. Between installed extensions, the first in `extensions.json` keeps it.
 
 <!-- guard: card-precedence -->
 Cards follow a different rule, because a card may be meant for a tool from elsewhere. A call is drawn

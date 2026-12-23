@@ -1,12 +1,28 @@
-import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import type { SharedExportName } from "@thinkrail/extension-api/installed";
 import type * as AppServer from "@thinkrail/extension-api/server";
 import type * as AppWeb from "@thinkrail/extension-api/web";
 import type * as AppResources from "@thinkrail/resource-renderers";
 import type * as Server from "../server";
+import type * as I18N from "./i18n";
 import type * as Resources from "./resources";
+import type * as UiAttentionLine from "./ui/attention-line";
 import type * as UiButton from "./ui/button";
+import type * as UiDialog from "./ui/dialog";
+import type * as UiDiffStatBadge from "./ui/diff-stat-badge";
+import type * as UiDropdownMenu from "./ui/dropdown-menu";
+import type * as UiFocus from "./ui/focus";
+import type * as UiFonts from "./ui/fonts";
+import type * as UiInput from "./ui/input";
+import type * as UiKeyboard from "./ui/keyboard";
+import type * as UiKeycaps from "./ui/keycaps";
+import type * as UiLocalKeys from "./ui/local-keys";
+import type * as UiPopover from "./ui/popover";
+import type * as UiSkeleton from "./ui/skeleton";
+import type * as UiTextarea from "./ui/textarea";
 import type * as UiTheme from "./ui/theme";
+import type * as UiToggleSegment from "./ui/toggle-segment";
+import type * as UiToolbar from "./ui/toolbar";
+import type * as UiTooltip from "./ui/tooltip";
 import type * as UiUtils from "./ui/utils";
 import type * as Web from "./web";
 
@@ -27,42 +43,15 @@ type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type ValueExports<M> = Extract<keyof M, string>;
 type Sdk = "@thinkrail/extension-sdk";
 
-type InstalledSettingCopy = "title" | "description";
-
-type BuiltInOnlyServerFields = "supersedesPackages" | "apiVersion" | "queries";
-type InstalledWorkspaceFiles = Omit<AppServer.WorkspaceFiles, "checkArtifacts">;
-type InstalledSessionServices = Omit<AppServer.ExtensionSessionServices, "workspaceFiles"> & {
-	workspaceFiles: InstalledWorkspaceFiles;
-};
-type InstalledArtifactTool = Omit<AppServer.ArtifactTool, "published">;
-type InstalledServerExtension = Omit<
-	AppServer.ServerExtension,
-	BuiltInOnlyServerFields | "sessionExtensions" | "artifactTools"
-> & {
-	sessionExtensions?: (session: InstalledSessionServices) => ExtensionFactory[];
-	artifactTools?: Record<string, InstalledArtifactTool>;
-};
-
 export type ConformingServer = [
-	Expect<Conforms<Server.ServerExtension, InstalledServerExtension>>,
-	Expect<Assignable<Server.ServerExtension, AppServer.ServerExtension>>,
-	Expect<Conforms<Server.ExtensionSessionServices, InstalledSessionServices>>,
-	Expect<Assignable<AppServer.ExtensionSessionServices, Server.ExtensionSessionServices>>,
-	Expect<Conforms<Server.WorkspaceFiles, InstalledWorkspaceFiles>>,
-	Expect<
-		Conforms<
-			Omit<Server.ExtensionBooleanSetting, InstalledSettingCopy>,
-			Omit<AppServer.ExtensionBooleanSetting, InstalledSettingCopy>
-		>
-	>,
-	Expect<
-		Conforms<
-			Pick<Server.ExtensionBooleanSetting, InstalledSettingCopy>,
-			{ title?: string; description?: string }
-		>
-	>,
+	Expect<Conforms<Server.ServerExtension, AppServer.ServerExtension>>,
+	Expect<Conforms<Server.ExtensionSessionServices, AppServer.ExtensionSessionServices>>,
+	Expect<Conforms<Server.ExtensionHostServices, AppServer.ExtensionHostServices>>,
+	Expect<Conforms<Server.ExtensionHistory, AppServer.ExtensionHistory>>,
+	Expect<Conforms<Server.WorkspaceFiles, AppServer.WorkspaceFiles>>,
+	Expect<Conforms<Server.ExtensionBooleanSetting, AppServer.ExtensionBooleanSetting>>,
 	Expect<Conforms<Server.InteractiveTool, AppServer.InteractiveTool>>,
-	Expect<Conforms<Server.ArtifactTool, InstalledArtifactTool>>,
+	Expect<Conforms<Server.ArtifactTool, AppServer.ArtifactTool>>,
 	Expect<Conforms<Server.ToolResponse, AppServer.ToolResponse>>,
 ];
 
@@ -99,13 +88,32 @@ export type AllowListedValues = [
 	Expect<Equal<ValueExports<typeof UiButton>, SharedExportName<`${Sdk}/ui/button`>>>,
 	Expect<Equal<ValueExports<typeof UiTheme>, SharedExportName<`${Sdk}/ui/theme`>>>,
 	Expect<Equal<ValueExports<typeof UiUtils>, SharedExportName<`${Sdk}/ui/utils`>>>,
+	Expect<Equal<ValueExports<typeof I18N>, SharedExportName<`${Sdk}/i18n`>>>,
+	Expect<Equal<ValueExports<typeof UiAttentionLine>, SharedExportName<`${Sdk}/ui/attention-line`>>>,
+	Expect<Equal<ValueExports<typeof UiDialog>, SharedExportName<`${Sdk}/ui/dialog`>>>,
+	Expect<
+		Equal<ValueExports<typeof UiDiffStatBadge>, SharedExportName<`${Sdk}/ui/diff-stat-badge`>>
+	>,
+	Expect<Equal<ValueExports<typeof UiDropdownMenu>, SharedExportName<`${Sdk}/ui/dropdown-menu`>>>,
+	Expect<Equal<ValueExports<typeof UiFocus>, SharedExportName<`${Sdk}/ui/focus`>>>,
+	Expect<Equal<ValueExports<typeof UiFonts>, SharedExportName<`${Sdk}/ui/fonts`>>>,
+	Expect<Equal<ValueExports<typeof UiInput>, SharedExportName<`${Sdk}/ui/input`>>>,
+	Expect<Equal<ValueExports<typeof UiKeyboard>, SharedExportName<`${Sdk}/ui/keyboard`>>>,
+	Expect<Equal<ValueExports<typeof UiKeycaps>, SharedExportName<`${Sdk}/ui/keycaps`>>>,
+	Expect<Equal<ValueExports<typeof UiLocalKeys>, SharedExportName<`${Sdk}/ui/local-keys`>>>,
+	Expect<Equal<ValueExports<typeof UiPopover>, SharedExportName<`${Sdk}/ui/popover`>>>,
+	Expect<Equal<ValueExports<typeof UiSkeleton>, SharedExportName<`${Sdk}/ui/skeleton`>>>,
+	Expect<Equal<ValueExports<typeof UiTextarea>, SharedExportName<`${Sdk}/ui/textarea`>>>,
+	Expect<Equal<ValueExports<typeof UiToggleSegment>, SharedExportName<`${Sdk}/ui/toggle-segment`>>>,
+	Expect<Equal<ValueExports<typeof UiToolbar>, SharedExportName<`${Sdk}/ui/toolbar`>>>,
+	Expect<Equal<ValueExports<typeof UiTooltip>, SharedExportName<`${Sdk}/ui/tooltip`>>>,
 ];
 
 export type ConformingWeb = [
 	Expect<Assignable<Web.WebExtension, AppWeb.WebExtension>>,
 	Expect<Conforms<Web.ToolRegistrationOptions, AppWeb.ToolRegistrationOptions>>,
 	Expect<Conforms<Web.ToolRenderProps, AppWeb.ToolRenderProps>>,
-	Expect<Equal<keyof Web.WebExtension, Exclude<keyof AppWeb.WebExtension, BuiltInOnlyWebFields>>>,
+	Expect<Equal<keyof Web.WebExtension, keyof AppWeb.WebExtension>>,
 	Expect<
 		Assignable<
 			typeof AppWeb.defineWebExtension<Web.WebExtension>,
@@ -113,11 +121,3 @@ export type ConformingWeb = [
 		>
 	>,
 ];
-
-type BuiltInOnlyWebFields =
-	| "title"
-	| "description"
-	| "globalOverlay"
-	| "commands"
-	| "shortcuts"
-	| "panels";

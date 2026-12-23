@@ -1,14 +1,6 @@
 import { RiArrowDownSLine, RiCloseLine, RiFilter3Line, RiPriceTag3Line } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, useT } from "@thinkrail/locales/react";
-import type {
-	IndexState,
-	LabelCount,
-	LabelsGetResult,
-	SessionListRow,
-	SessionsListResult,
-} from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -17,9 +9,17 @@ import {
 	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
+import type {
+	IndexState,
+	LabelCount,
+	LabelsGetResult,
+	SessionListRow,
+	SessionsListResult,
+} from "@thinkrail/pi-session-insights/core";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { ORIGIN_LABEL } from "./copy";
 import { FigureBadge } from "./FigureCell";

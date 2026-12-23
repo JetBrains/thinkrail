@@ -3,6 +3,10 @@
 		"target": "ES2023",
 		"module": "ESNext",
 		"moduleResolution": "Bundler",
+		"paths": {
+			"@thinkrail/extension-sdk/server": ["./packages/extension-sdk/src/server.ts"],
+			"@thinkrail/extension-sdk/*": ["./packages/extension-sdk/src/types/*.ts"]
+		},
 		"strict": true,
 		"noUncheckedIndexedAccess": true,
 		"exactOptionalPropertyTypes": true,

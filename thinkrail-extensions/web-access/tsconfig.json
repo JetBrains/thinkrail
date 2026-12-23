@@ -3,7 +3,9 @@
 	"compilerOptions": {
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
+		"jsx": "react-jsx",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
 		"types": ["bun"]
 	},
-	"include": ["server"]
+	"include": ["server", "web"]
 }

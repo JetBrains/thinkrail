@@ -1,4 +1,4 @@
-import { cn } from "@thinkrail/ui/utils";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { useEffect, useRef, useState } from "react";
 
 export type StripDraw = (context: CanvasRenderingContext2D, width: number, height: number) => void;

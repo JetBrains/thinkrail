@@ -1,2 +1,4 @@
-/** xyflow's structural stylesheet, bundled into the process map's lazy chunk by the app's Vite build. */
-declare module "@xyflow/react/dist/base.css";
+declare module "@xyflow/react/dist/base.css?inline" {
+	const styles: string;
+	export default styles;
+}

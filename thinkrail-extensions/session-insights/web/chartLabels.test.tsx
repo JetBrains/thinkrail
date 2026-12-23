@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { currentTranslator } from "@thinkrail/locales/react";
 import type { SessionContext, SessionCost } from "@thinkrail/pi-session-insights/core";
+import { currentTranslator } from "../../../scripts/extensionTestHost";
 import { type ChartLabel, placeLabels } from "./chartLabels";
 import { markerLabels } from "./context/ContextChart";
 import { fullView } from "./context/chart";

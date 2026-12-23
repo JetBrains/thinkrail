@@ -1,6 +1,6 @@
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
-import { cn } from "@thinkrail/ui/utils";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { ReactNode } from "react";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./resizable";
 
 /** Below this panel width the call details stack under their view: beside it they would get under 290 px. */
 const STACK_BELOW = 900;

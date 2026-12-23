@@ -1316,10 +1316,15 @@ re-opened transcripts provider-valid.
     policy or older setting values reloads when it registers (or once its turn ends) and a change
     mid-reload re-reloads — the fan-out alone would miss both. The loader's `extensionsOverride` composes
     `preferRegistryTools(omitSupersededPackages(omitDisabledRegistryExtensions(result, …, registry), …,
-    builtins), registry)`: only a built-in supersedes a package (the installed loader refuses the field).
+    registry), registry)`: an enabled registry extension may supersede a vanilla package (installed: API 1.1 and direct dependencies only). The host’s own dev extension paths are excluded from this match, as their bundled inline equivalents are.
+    A superseded package is left out **before pi runs it**: dropping it in the override alone would keep the
+    event handlers its factory subscribed. A chat that resolves such a package (`resolvesSupersedable`) loads
+    from explicit paths, as with excluded extension paths, without that package's extensions; its skills and
+    prompts stay. Every other chat loads the ordinary way. If the load itself installs the package, it loads
+    once more without it.
     It also compares the **superseded
     packages** a loader's last load left out (`omitSupersededPackages`, recorded on the stable outer loader
-    with what that load found of the packages a built-in supersedes, `supersedablePackagesIn`) with what the current
+    with what that load found of the packages any registry extension supersedes, `supersedablePackagesIn`) with what the current
     switches would leave out of the same packages: switching a superseding extension reloads exactly the
     chats that load such a package (a user's vanilla `@thinkrail/pi-session-insights`, whose `/insights`
     then appears or goes), under the same end-of-turn rule, and no other chat. Keying the disabled set

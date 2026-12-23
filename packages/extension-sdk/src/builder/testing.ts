@@ -26,5 +26,5 @@ export const WEB_PACKAGE = {
 	name: "thinkrail-ext-fixture",
 	version: "1.0.0",
 	keywords: ["thinkrail-extension"],
-	thinkrail: { api: "1.0", web: "./dist/web.js", styles: "./dist/web.css" },
+	thinkrail: { api: "1.1", web: "./dist/web.js", styles: "./dist/web.css" },
 };

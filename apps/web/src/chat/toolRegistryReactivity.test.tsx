@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { ToolRenderer } from "@thinkrail/extension-api/web";
-import { currentTranslator } from "@thinkrail/locales/react";
+import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import { act, type ReactNode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { setErrorBoundaryReporter } from "../components/ErrorBoundary";
 import { deriveInteractionStates } from "./interactionState";
 import { deriveRows } from "./rows";
+import { ToolCallPreview } from "./ToolCallPreview";
 import { ToolRendererBoundary } from "./ToolRendererBoundary";
 import {
 	currentToolRegistry,
@@ -82,6 +83,72 @@ const turns: ChatTurn[] = [
 ];
 
 describe("installed tool registrations", () => {
+	test("a mounted card and its summary share the current translator across locale overrides", async () => {
+		const toolName = "translated_card";
+		const props = {
+			toolName,
+			toolCallId: "c1",
+			args: {},
+			result: undefined,
+			status: "done" as const,
+			streaming: false,
+		};
+		let text: string | undefined;
+		setInstalledToolRenderers("translated", {
+			[toolName]: {
+				renderer: ({ t }) => {
+					text = t?.("nextSteps.list.empty");
+					return null;
+				},
+				options: {
+					summary: ({ t }, translate) => (t === translate ? translate("nextSteps.list.empty") : ""),
+				},
+			},
+		});
+		const view = await mount(<ToolCallPreview {...props} />);
+		try {
+			for (const copy of ["Keine Vorschläge", "Leer"]) {
+				await act(() => applyLocale("de", { de: { "nextSteps.list.empty": copy } }));
+				expect(text).toBe(copy);
+				expect(getToolSummary(currentTranslator(), toolName, props)).toBe(copy);
+			}
+		} finally {
+			await view.unmount();
+			removeInstalledToolRenderers("translated");
+			await applyLocale("en", {});
+		}
+	});
+
+	test("a recorded call a panel shows follows its card's update without the panel rendering", async () => {
+		const shown: string[] = [];
+		const card = (label: string) => ({
+			previewed: {
+				renderer: () => {
+					shown.push(label);
+					return null;
+				},
+			},
+		});
+		setInstalledToolRenderers("cards", card("first"));
+		const view = await mount(
+			<ToolCallPreview
+				toolName="previewed"
+				toolCallId="p1"
+				args={{}}
+				result={undefined}
+				status="done"
+				streaming={false}
+			/>,
+		);
+		try {
+			await act(async () => setInstalledToolRenderers("cards", card("second")));
+			expect(shown).toEqual(["first", "second"]);
+		} finally {
+			await view.unmount();
+			removeInstalledToolRenderers("cards");
+		}
+	});
+
 	test("publish a new immutable snapshot per change and keep built-ins ahead of installed ones", () => {
 		const builtIn = renderer("built-in");
 		registerToolRenderer("shared_name", builtIn);

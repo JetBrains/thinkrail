@@ -769,7 +769,7 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   to the same host keeps the rows on screen until the new list lands. Its selectors:
   `selectBuiltinExtensions` (the Extensions page's built-in items — every row of an older host, `kind: "builtin"`
   from v131), `selectInstalledExtensions` (installed rows in host order), `selectInstalledWebHalves` (the
-  `{ name, url, styles?, shadowed?, serverTools? }` set (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
+  `{ name, api?, url, styles?, shadowed?, serverTools? }` set (`api` is the manifest version from `entry.web` only) (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
   empty for a host older than v131), and the gates `selectSupportsInstalledExtensions` (v131) and
   `selectSupportsExtensionBrowse` (v132).
   **`disabledPackages: string[]`** mirrors `disabledExtensions` from the settings broadcast; the
@@ -962,8 +962,9 @@ app-wide **`artifactsShowIgnored`** toggle and **`artifactsView`** (`setArtifact
 "smart" | "list" | "tree"`, `null` until the user picks one); the seen watermarks, the open folders (Smart's
 group and chip ids included), the toggle and the view hydrate from per-client preferences
 (`hydrateArtifactsPreferences`). **`selectArtifactsView`** resolves the view the panel shows (an explicit
-choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and the
-`outputs` extension, `OUTPUTS_EXTENSION`, not in `disabledExtensions` — else Smart when
+choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and an
+enabled extension whose catalog entry `publishes`, whatever its name; while the catalog is unread, or on a
+host that marks no publisher, the `outputs` extension not in `disabledExtensions` — else Smart when
 **`supportsArtifactRoles`** holds, else List), and **`selectArtifactsRoundFilter`** maps it to what the
 chat divider's artifacts chip lists (`published`, `results` or `all`).
 **`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an

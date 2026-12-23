@@ -52,10 +52,10 @@ test("nothing outside the allow-list is reachable", () => {
 		["react-dom", "unstable_batchedUpdates"],
 		["@thinkrail/extension-sdk/web", "languageFromPath"],
 		["@thinkrail/extension-sdk/web", "parseToolResultContent"],
-		["@thinkrail/extension-sdk/resources", "HtmlViewportSwitch"],
+		["@thinkrail/extension-sdk/resources", "ResourceHostProvider"],
 		["@thinkrail/extension-sdk/ui/button", "buttonVariants"],
 	] as const) {
 		expect(Reflect.get(host.modules[specifier], name)).toBeUndefined();
 	}
-	expect(Reflect.get(host.modules, "@thinkrail/extension-sdk/ui/dialog")).toBeUndefined();
+	expect(Reflect.get(host.modules, "@thinkrail/extension-sdk/ui/tabs")).toBeUndefined();
 });

@@ -1,7 +1,7 @@
-import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { isApplePlatform } from "@thinkrail/ui/keyboard";
-import { Keycaps } from "@thinkrail/ui/keycaps";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { isApplePlatform } from "@thinkrail/extension-sdk/ui/keyboard";
+import { Keycaps } from "@thinkrail/extension-sdk/ui/keycaps";
+import type { GlobalOverlayProps } from "@thinkrail/extension-sdk/web";
 import { useEffect, useInsertionEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { hintKeyAction, SHOW_HINTS, typeLetter } from "./keys";

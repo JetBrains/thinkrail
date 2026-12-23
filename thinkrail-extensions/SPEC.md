@@ -4,7 +4,7 @@ type: module-design
 status: draft
 title: ThinkRail extensions (thinkrail-extensions/)
 parent: architecture
-depends-on: [module-pi-extensions, module-contracts]
+depends-on: [module-pi-extensions, module-extension-sdk]
 tags: [extensions, ui-sdk]
 references: [module-extension-api, module-extension-sdk, module-extension-examples, submodule-web-extensions, submodule-server-extensions-installed, submodule-server-extension-catalog, submodule-web-panels]
 ---
@@ -39,8 +39,7 @@ settings** exist for booleans: a descriptor declares `settings`, Settings → Ex
 in its extension's details view (copy from locale keys; disabled while the extension is off; hidden for an older
 host), the value lives in `AppConfig.extensionSettings`, and a change reloads open chats when their current
 turn ends — ask-user-question's `richPreviews` was the first consumer. **Queries and panels**
-exist too, with session insights ([[module-ext-session-insights]]) as their first consumer; they are
-built-in only (§ Installed extensions). Other setting types, a per-workspace on/off override and store
+exist too, with session insights ([[module-ext-session-insights]]) as their first consumer. Other setting types, a per-workspace on/off override and store
 contributions are explicit deferrals, not gaps. The on/off switch covers everything an
 extension contributes — its factories, its tools in live sessions, the skills of its `skillPackages`,
 its queries (refused while off) and its panels (a placeholder while off) — the way removing a package in
@@ -48,7 +47,8 @@ pi drops its extensions and skills together.
 
 ## Shape — two entrypoints, no root barrel
 
-- `./server` — default export `defineServerExtension({ name, title?, description?, extensions, sessionExtensions?, interactiveTools?, settings?, childExtensions?, skillPackages?, supersedesPackages?, apiVersion?, queries? })`
+- `./server` — default export `{ name, title?, description?, extensions, sessionExtensions?, interactiveTools?, artifactTools?, settings?, childExtensions?, skillPackages?, supersedesPackages?, apiVersion?, history?, queries? } satisfies ServerExtension`,
+  the type imported with `import type` from `@thinkrail/extension-sdk/server`, so no SDK runs on the host
   (`title` / `description` are Settings display copy; `supersedesPackages` names vanilla pi packages the
   extension replaces, whose user-installed extensions the host leaves out of its sessions while the
   extension is on — a switch reloads the open chats that load such a package once their turn ends, and
@@ -77,7 +77,7 @@ pi drops its extensions and skills together.
   keys for a web-only Settings row; `globalOverlay` a component the host mounts once in `Shell` while the
   extension is enabled, handed host helpers as props (`isTextEntry`, `activeLayer`, `platform`, the command
   channel) because the half cannot import the app; `commands` the rebindable keybindings, global or — with
-  a `scope` — local to the extension's element, which matches them through `@thinkrail/ui/local-keys`;
+  a `scope` — local to the extension's element, which matches them through `@thinkrail/extension-sdk/ui/local-keys`;
   both are listed and rebound in Settings → Keyboard, ids and scopes prefixed `<name>.`
   ([[module-extension-api]]); `shortcuts` display rows (with physical `code`s) for the keys it keeps
   locked, which the cheatsheet lists, with its commands, in the extension's own section while enabled.
@@ -89,15 +89,9 @@ pi drops its extensions and skills together.
   closed menus) and a `rail` puts its icon after the tools in the left rail's top group, its `command` naming one of the
   extension's global `commands` as the rebindable chord that opens it, and a `badge` names a cheap query
   whose count the shell shows on those entry points ([[module-extension-api]]). A panel receives `PanelProps { host, params }` and
-  reaches the host only through that `PanelHost`, never the store or transport. **Plus named exports** for
-  components the host uses directly (visualize exports `MermaidView` for fenced mermaid in chat
-  markdown). Browser-only; never value-imports pi; heavy renderers and panels stay lazy.
-
-The `define*` objects and the named `./web` exports are the whole contract: named `./web` exports are
-components the host renders directly. `./server` has no named exports the host consumes — everything the
-host needs for a capability's lifecycle is declared on the descriptor (`interactiveTools`), so the core
-never imports an extension outside its two registry files and an extension can be deleted without touching
-the core.
+  reaches the host only through that `PanelHost`, never the store or transport. Heavy renderers stay lazy
+  in native builds. The host consumes descriptors, not named exports; shared Markdown diagrams live in
+  [[module-resource-renderers]] independently of the Visualize registration.
 
 Future capabilities are added to these objects when a real consumer needs them, the way settings, queries
 and panels were.
@@ -111,33 +105,10 @@ explicit per-session seam. The descriptor itself stays static.
 
 ## Host UI SDK
 
-What a `./web` half may import:
+The public entries of [[module-extension-sdk]] share the host's providers, file navigation, Markdown,
+tool folding, theme and fonts. `useT` follows the same language and overrides as summaries. Host keys
+are checked in this workspace, not a public catalog.
 
-- `@thinkrail/extension-api` ([[module-extension-api]]) — types and `define*` helpers only, no React
-  components. `./web`: `ToolRenderProps`, `ToolRenderer`, `ToolRegistrationOptions`, `ToolStatus`,
-  `WebExtension`, `GlobalOverlayProps`, `ExtensionCommand`, `ExtensionChord`, `ExtensionShortcut`,
-  `ExtensionShortcutKey`, `defineWebExtension`, the panel contract (`PanelDeclaration` with its
-  `PanelChatAction` and `PanelRail` entry points, `PanelProps`, `PanelHost` — `query`, `openChat` with an optional anchor, `openPanel`, `renderToolCall`, `openFile`,
-  `openArtifacts` —, `PanelChatTarget`, `PanelChatAnchor`, `PanelToolCall`, `PanelHostScope`,
-  `PanelScope`), and the pure renderer helpers (`toolHelpers`, `toolResultContent`). `./server`:
-  `ServerExtension`, `defineServerExtension`, and `ExtensionHostServices` with its value types. Its own
-  package because server pi types would
-  contaminate the wire boundary in `contracts`, and the server contract in `ui` would give the host a
-  presentation dependency.
-- `@thinkrail/ui` ([[module-ui]]) — the owned shadcn/Radix primitives moved whole, `cn`, the
-  `onThemeSwap` function only (not the theme catalog/preferences runtime), `./keyboard`'s chord helpers,
-  `./keycaps` and `./local-keys` (`useLocalKeys`, how a card matches its local commands). Per-file imports
-  (`@thinkrail/ui/dialog`) are retained for code-splitting. Design tokens stay in `apps/web/src/styles`;
-  the SDK and extension web halves use token utility classes only, and the app's CSS `@source` and
-  color/spacing/typography checks cover `packages/ui` and `thinkrail-extensions/*/web`.
-- `@thinkrail/resource-renderers` ([[module-resource-renderers]]) — the host's file and diff renderers:
-  `ResourcePreview` shows a workspace file (or a before/after of two) with the same renderers and review
-  comments as diff review; `useResourceScope` gives the chat's workspace and session, and
-  `useOptionalResourceHost` the host's tab actions. The
-  extension never loads files or saves comments itself; the host supplies both through the provider.
-- `@thinkrail/locales/react` ([[module-locales]]) — `useT` / `<T>` / `t` over the one shared i18next
-  instance; an extension's UI text is keys in `packages/locales/en.json` under its own prefix
-  (`visualize.*`), held by `check:i18n` like the app.
 - **Voice input needs nothing from an extension.**
   - The host's dictation layer ([[submodule-web-speech]]) serves every text input, textarea and
     contenteditable an extension renders.
@@ -178,6 +149,10 @@ What a `./web` half may import:
 ## Boundary rules (enforced by `scripts/check-module-boundaries.ts`, with negative tests)
 
 - Discovery of `pi-extensions/*` and `thinkrail-extensions/*` as workspace roots.
+- **Public SDK parity:** `satisfies ServerExtension` erases the SDK dependency. Bun and Vite resolve
+  web imports to the SDK's own source façades before a runtime host object exists. Published builds
+  bind the same names to that object. CI compares the same sources outside the repository through the
+  installed loaders without bundled registrations. Only tests can use the local provider harness.
 - **Source halves:** inside every extension, `web/**` and `server/**` never import each other, including
   by relative path.
 - **Public subpaths:** `apps/web` may import only `@thinkrail/ext-*/web`; `packages/server` only
@@ -185,10 +160,8 @@ What a `./web` half may import:
   installed-extension runtimes (`apps/web/src/extensions`, `packages/server/src/extensions/installed`),
   never by an extension half.
 - Edges: `extension-api → contracts`; `ui → contracts`; `resource-renderers → contracts, ui`;
-  `ext-*/web → ui, extension-api, resource-renderers, contracts` plus **type-only** imports of its own pi
-  package (the argument/result shapes belong to the package; the existing browser rule still rejects a
-  value import of any pi package);
-  `ext-*/server → extension-api, its pi package`;
+  `ext-*/web → extension-sdk` plus type-only imports of its pi package;
+  `ext-*/server → extension-sdk/server` (types) and its pi package;
   `apps/web → contracts, ui, extension-api, resource-renderers, ext-*/web`;
   `packages/server → extension-api, ext-*/server` (and no longer directly on pi packages an extension owns).
 
@@ -207,23 +180,12 @@ the default tool renderer until step 2 — never visualize, whose renderer exist
 instead, each shippable on its own; an SDK addition it needs lands in the same slice as its first consumer,
 never ahead of it (session insights: queries, panels and host services arrived with its session list).
 
-**Wrapping a third-party pi package** has no step 1 (nothing of ours to publish). Its server half lands
-alone, composing the package unchanged plus any ThinkRail policy, while app-local renderers keep rendering
-the same tool names; the web half follows when its renderers' dependencies are in the SDK. A package
-without types the repo's strict `tsc` accepts (raw `.ts` that fails it, or untyped compiled JavaScript) is
-imported through a declaration-paired JavaScript re-export (`piWebAccess.js` + `.d.ts`): bundlers and Bun
-follow the `.js`, `tsc` stops at the declaration.
+Third-party pi packages can load lazily from the TypeScript entry to bind host peers and read
+configuration after the agent directory is set ([[module-ext-web-access]]).
 
 ## Installed extensions
 
-The contract for an extension authored outside this repository. It adds no capability: an installed
-extension contributes what a built-in one can through the tool path (agent tools, skills, boolean
-settings, interactive tools, artifact tools, tool cards with their registration options such as composer
-suggestions). The web shell's contributions — a `globalOverlay`, `commands`, `shortcuts`, `panels` and a
-web-only Settings row — stay built-in only: an installed web half contributes its tool renderers and nothing
-else ([[submodule-web-extensions]]). So do the server's host-only hooks, `queries` (with its `apiVersion`) and
-`supersedesPackages`: they are not in API 1.0, and an installed server half that declares one does not
-load — its row says which field ([[submodule-server-extensions-installed]]). The **ThinkRail extension is the unit**; a pi package is an optional dependency its
+The contract for an extension authored outside this repository. Distribution determines discovery and precedence, not capabilities. API 1.1 admits the shell contributions, artifact publication and checks, queries and supersession. Older manifests retain tool-only web registration and rejection of query and supersession hooks. Installing is consent, not a sandbox: history access must be declared separately from extension storage and workspace artifact services. Supersession applies only to a directly depended-on vanilla pi package, never to shipped features. Removal or replacement ends a descriptor's lifetime just as disabling does for live contributions; a disabled card still renders history. The **ThinkRail extension is the unit**; a pi package is an optional dependency its
 server half composes, because a UI-only extension has none and the agent backend may change.
 
 **Where it is built**
@@ -250,8 +212,8 @@ server half composes, because a UI-only extension has none and the agent backend
   and is not loaded; its row says why. Nothing of it runs, in either direction (too new or too old).
 - **Contributions are stated in code**, by the same descriptors built-ins export. Rejected: declaring
   them in the manifest (a second contract beside the built-ins').
-- **Text is the author's own, untranslated** (translations: issue #1423). A declared setting therefore
-  carries its own `title` and `description`.
+- **Extension-owned text** has no catalog yet (#1423). A declared setting carries its own `title` and
+  `description`. Card bodies and summaries can translate existing host keys ([[module-extension-api]]).
 - **The agent may install what it writes**, by editing the declarations file, as it edits `mcp.json`,
   with no confirmation click: the user asked for it.
 
@@ -262,7 +224,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
 {
   "keywords": ["thinkrail-extension"],
   "thinkrail": {
-    "api": "1.0",
+    "api": "1.1",
     "server": "./server/index.ts",
     "web": "./dist/web.js",
     "styles": "./dist/web.css",
@@ -276,7 +238,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
   inside the package, with no `..` segment. `title` falls back to the package name; description, author
   and version are the package's own fields. An `image` is still valid but unused (§ Catalog); the SDK
   build warns about it.
-- `server` is a TypeScript (or JavaScript) module whose default export is a `defineServerExtension`
+- `server` is a TypeScript (or JavaScript) module whose default export is a `ServerExtension`
   descriptor whose `name` is the package name, else the row fails. `web` is a pre-built ESM file (`.js` /
   `.mjs`) whose default export is a `defineWebExtension` descriptor, registered under the package name:
   the host never bundles. `styles` is a `.css` file; the fixed suffixes let the host serve both with a
@@ -322,34 +284,14 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
 
 - At bootstrap the app exposes its own modules on one frozen object,
   `globalThis.__thinkrailExtensionHost = { api, modules }`, keyed by the specifier an author imports:
-  `react`, `react/jsx-runtime`, `react-dom`, `@thinkrail/extension-sdk/web`,
-  `@thinkrail/extension-sdk/resources`, `@thinkrail/extension-sdk/ui/button`, `…/ui/theme` and
-  `…/ui/utils`. **Extension API v1 is an allow-list of names, not of modules**: each specifier's value
-  holds only the export names `SHARED_MODULE_EXPORTS` in `@thinkrail/extension-api/installed` lists
-  ([[module-extension-api]]) — the one canonical list the app's host object and the SDK both read — so
-  nothing the app's packages happen to export becomes a promise by being exported. What it holds:
-  - `react`, `react/jsx-runtime`, `react-dom`: the stable public React 19 API as the app's production
-    build exports it — internals (`__*`), `unstable_*` / experimental names, the deprecated `react-dom`
-    `useFormState` (now `useActionState`) and every `react-dom` subpath (`client`, `server`) left out.
-  - `./web`: `defineWebExtension`, `strArg`, `numArg`, `resultText` (plus the tool-card types).
-  - `./resources`: `ResourcePreview`, `FramedResourcePreview`, `useResourceScope`,
-    `useOptionalResourceHost`.
-  - `./ui/button`: `Button`, `IconButton`, `withIconClass`; `./ui/theme`: `onThemeSwap`; `./ui/utils`: `cn`.
-
-  Chosen from what the sample and the built-in cards actually import; when in doubt a name was left
-  out, because adding one is an API minor and removing one an API major. Dropped from the first draft:
-  `ui/dialog`, `ui/textarea`, `ui/keyboard`, `ui/attention-line` and `ui/fonts` (a card draws its own
-  markup; they can return as minors once an outside author needs them), `languageFromPath` (a
-  highlighter's language map with no highlighter in the set), and `parseToolResultContent` /
-  `toolValueText` (they promise the wire image shape, and images are rendered by the host's common
-  result layer, never by a card). Rejected: the whole UI kit (every primitive becomes a promise) and
-  self-contained cards (no app components, a second contract).
+  React and its JSX runtime, React DOM and the curated SDK subpaths in [[module-extension-sdk]].
+  Only the names in `SHARED_MODULE_EXPORTS` are public. The resource hook projects just Markdown
+  and navigation rather than returning the internal provider.
 - An extension's bundle contains none of those modules: the SDK's build resolves each shared specifier,
   including imports made from inside the extension's own `node_modules`, to a generated module that reads
   the host object, checks the API major and re-exports the names in a manifest of export names.
-- **An extension's stylesheet uses its own Tailwind prefix** and is built against a theme file the SDK
-  ships, so it emits only its own utilities and they point at the app's runtime variables. Unprefixed, a
-  sheet loaded after the app's reorders the app's own utilities.
+- Prefer prefixed styles. Native utility sources can emit fallback rules in a lower sublayer so that
+  loading after the app does not reorder host utilities ([[module-extension-sdk]]).
 - The host serves each web half at a versioned URL on its own origin
   (`/extensions/<name>/<version>-<hash of the files' stats>/<file>`, listed in `extension.list`); the app imports it by absolute URL
   and links its stylesheet. Web halves installed at start load before the first render, with a bounded
@@ -369,11 +311,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
 
 **SDK** — one published package, `@thinkrail/extension-sdk` ([[module-extension-sdk]]), versioned with the
 extension API (its `major.minor` is the API, so an extension depends on `~<major.minor>.0`) and released
-like the portable pi packages (Decision 20): `./server` (the server contract of [[module-extension-api]]),
-`./web` (the installed-extension contract: a `WebExtension` of only `name` and `toolRenderers`, none of
-the built-in-only fields), `./ui/button`, `./ui/theme`, `./ui/utils` and `./resources` (type declarations
-for the shared set), the build command `thinkrail-extension build --prefix <x>` (the prefix every
-utility in the extension's stylesheet carries), the manifest of shared export names and the theme file.
+like the portable pi packages (Decision 20).
 Its build accepts only an `api` equal to its own version, since a bundle can only rely on the export
 names its SDK knew. Each API version's surface — the allow-list and the SDK's declarations — is a
 committed snapshot a test holds the code to: a removal or change needs a new major, an addition a new
@@ -393,11 +331,11 @@ builds and publishes it ships separately.
   "extensions": [
     {
       "name": "thinkrail-ext-weather",
-      "version": "1.2.0",
+      "version": "1.1.0",
       "title": "Weather",
       "description": "Forecasts in chat.",
       "author": "Jane Doe",
-      "api": "1.0",
+      "api": "1.1",
       "halves": ["server", "web"],
       "install": "npm:thinkrail-ext-weather",
       "npm": "https://www.npmjs.com/package/thinkrail-ext-weather",
@@ -419,10 +357,10 @@ incompatible listing is marked and cannot be installed from Discover.
 
 | extension | pi capability | notes |
 | --- | --- | --- |
-| `visualize` | `@thinkrail/pi-visualize` | shipped. `./server` injects the **strict** mermaid validator (`mermaid` at the web renderer's catalog version, initialised through `linkedom` — required: DOMPurify needs a real `document` for flowchart/class/state/gantt/mindmap, verified under Bun). `./web` carries the diagram/comparison cards and exports `MermaidView`. The guarantee is syntax parsing, not SVG/layout success; the browser renderer keeps its fallback. |
+| `visualize` | `@thinkrail/pi-visualize` | shipped. `./server` injects the **strict** mermaid validator (`mermaid` at the web renderer's catalog version, initialised through `linkedom` — required: DOMPurify needs a real `document` for flowchart/class/state/gantt/mindmap, verified under Bun). `./web` carries the diagram/comparison cards and consumes the shared `MermaidView`. The guarantee is syntax parsing, not SVG/layout success; the browser renderer keeps its fallback. |
 | `ask-user-question` | `@thinkrail/pi-ask-user-question` | shipped; the first interactive tool. `./server` is session-only: `sessionExtensions` composes the portable tool with ThinkRail's wording and an asker over the host's interactive-tool mailbox (`awaitToolResponse`); `interactiveTools` declares `ask_user_question` with a `describeResponse` that renders a late answer in the package's own envelope wording. `./web` registers the questionnaire card `interactive`, fed entirely by the host through `ToolRenderProps.interaction`; the plan page renders it through the tool registry like the chat does. Its keys are local `commands` in the scope `ask-user-question.card`, rebindable in Settings → Keyboard. [[module-ext-ask-user-question]]. |
 | `hint-mode` | none (web-only) | shipped; on by default. A `globalOverlay` that labels everything clickable on F (outside text entry) or Mod+; and presses a typed label; its `shortcuts` join the cheatsheet while enabled. [[module-ext-hint-mode]]. |
-| `web-access` | third-party `pi-web-access` | shipped (server half). `./server` composes the package unchanged for parents and children (the host keeps its headless-search policy, which must outlive the switch) and ships its own `librarian` skill (upstream dropped it; `skillPackages` names the extension's own package); the first extension with skills. Renderers stay app-local (`apps/web/src/chat/tools/web`) until `Markdown`, `Collapsible` and `ToolFileLink` join the SDK. [[module-ext-web-access]]. |
+| `web-access` | third-party `pi-web-access` | shipped. `./server` composes the package unchanged for parents and children (the host keeps its headless-search policy, which must outlive the switch) and ships its own `librarian` skill (upstream dropped it; `skillPackages` names the extension's own package); the first extension with skills. Its web half renders search, fetch and stored content using shared Markdown, `Collapsible` and `ToolFileLink`. [[module-ext-web-access]]. |
 | `next-steps` | `@thinkrail/pi-next-steps` | shipped; the first `composerSuggestions` consumer. `./server` composes the portable package for parents only, appending ThinkRail's yes/no-vs-decision rule to its guidelines (its terminal row stays off because ThinkRail binds pi as `"rpc"`); `./web` registers the routine row plus the reader whose output the chat shows as chips above the composer. [[module-ext-next-steps]]. |
 | `outputs` | none — its `present_files` tool is defined inline | shipped; the first `artifactTools.published` declarer. The tool is ThinkRail-only (it publishes files of the workspace's artifacts folder to the Artifacts tool's Outputs view), so it lives in `./server` rather than `pi-extensions/`; `./web` draws the published files as bare file cards. [[module-ext-outputs]]. |
 | `session-insights` | `@thinkrail/pi-session-insights` (the library; its vanilla `/insights` entry is never composed) | shipped: the first query and panel consumer. `./server` answers the list, a session's header and Overview (`session.overview`: six cards from one trace revision) and its analysis (trace, details, turns, timelines, subagents, errors, context, cost, files), the statistics across sessions (findings, usage, hotspots, action sequences, slice comparison), the step alignment of two sessions, search, the user's labels and notes (in its `dataDir`) and exports into the asking workspace's Artifacts (HTML, Chrome trace, e2e fixture) over host-injected services; `./web` is the Insights hub — one tab per workspace with the session list, the statistics, search, and the sessions and comparisons the user opened — plus a session's analysis and the two-session comparison as tabs of their own (its process map is a lazy chunk with `@xyflow/react` and `@dagrejs/dagre`). No tools and no skills, so its switch refuses its queries and placeholders its panel. Its keys are local `commands` in the scope `session-insights.panel`, rebindable in Settings → Keyboard. It supersedes the package itself (`supersedesPackages`): a user who installed the vanilla `/insights` command for pi gets it in pi, not in ThinkRail sessions, where it would read with vanilla locators. [[module-ext-session-insights]]. |

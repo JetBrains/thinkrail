@@ -31,10 +31,10 @@ describe("the thinkrail manifest", () => {
 		const pkg = read({
 			name: "thinkrail-ext-weather",
 			keywords: ["thinkrail-extension"],
-			devDependencies: { "@thinkrail/extension-sdk": "1.0.0" },
+			devDependencies: { "@thinkrail/extension-sdk": "1.1.0" },
 			peerDependencies: { typebox: "*" },
 			thinkrail: {
-				api: "1.0",
+				api: "1.1",
 				server: "./server/index.ts",
 				web: "./dist/web.js",
 				styles: "./dist/web.css",
@@ -47,7 +47,7 @@ describe("the thinkrail manifest", () => {
 	});
 
 	it("requires a package name and a manifest", () => {
-		current = fixture({ thinkrail: { api: "1.0", web: "./dist/web.js" } });
+		current = fixture({ thinkrail: { api: "1.1", web: "./dist/web.js" } });
 		expect(() => readExtensionPackage(current?.root ?? "")).toThrow('needs a "name"');
 		expect(() => read({ name: "x" })).toThrow('no "thinkrail" manifest');
 	});
@@ -55,15 +55,15 @@ describe("the thinkrail manifest", () => {
 	it.each([
 		[{ web: "./dist/web.js" }, '"api" is required'],
 		[{ api: "1", web: "./dist/web.js" }, '"major.minor"'],
-		[{ api: "2.0", web: "./dist/web.js" }, 'set "api" to "1.0"'],
-		[{ api: "1.1", web: "./dist/web.js" }, "builds extension API 1.0"],
-		[{ api: "1.0" }, 'at least one of "server" and "web"'],
-		[{ api: "1.0", server: "./server/index.ts", styles: "./a.css" }, '"styles" is only allowed'],
-		[{ api: "1.0", web: "../outside.js" }, "inside the package"],
-		[{ api: "1.0", web: "/abs/web.js" }, "inside the package"],
-		[{ api: "1.0", web: "./dist/web.ts" }, "must end in .js"],
-		[{ api: "1.0", web: "./dist/web.js", styles: "./dist/web.scss" }, "must end in .css"],
-		[{ api: "1.0", server: "./server/missing.ts" }, "does not exist"],
+		[{ api: "2.0", web: "./dist/web.js" }, 'set "api" to "1.1"'],
+		[{ api: "1.2", web: "./dist/web.js" }, "builds extension API 1.1"],
+		[{ api: "1.1" }, 'at least one of "server" and "web"'],
+		[{ api: "1.1", server: "./server/index.ts", styles: "./a.css" }, '"styles" is only allowed'],
+		[{ api: "1.1", web: "../outside.js" }, "inside the package"],
+		[{ api: "1.1", web: "/abs/web.js" }, "inside the package"],
+		[{ api: "1.1", web: "./dist/web.ts" }, "must end in .js"],
+		[{ api: "1.1", web: "./dist/web.js", styles: "./dist/web.scss" }, "must end in .css"],
+		[{ api: "1.1", server: "./server/missing.ts" }, "does not exist"],
 		[{ api: 1, web: "./dist/web.js" }, '"api" must be a string'],
 	])("rejects %j", (thinkrail, message) => {
 		expect(problems(thinkrail)).toContain(message);
@@ -71,7 +71,7 @@ describe("the thinkrail manifest", () => {
 
 	it("keeps pi and typebox out of the extension's dependencies", () => {
 		const message = problems(
-			{ api: "1.0", server: "./server/index.ts" },
+			{ api: "1.1", server: "./server/index.ts" },
 			{ dependencies: { typebox: "1.3.27", "@earendil-works/pi-coding-agent": "1.5.0" } },
 		);
 		expect(message).toContain("@earendil-works/pi-coding-agent, typebox must be peerDependencies");
@@ -79,7 +79,7 @@ describe("the thinkrail manifest", () => {
 
 	it("keeps pi and typebox out of a web-only extension's dependencies", () => {
 		const message = problems(
-			{ api: "1.0", web: "./dist/web.js" },
+			{ api: "1.1", web: "./dist/web.js" },
 			{ dependencies: { "@earendil-works/pi-ai": "1.5.0", typebox: "1.3.27" } },
 		);
 		expect(message).toContain("@earendil-works/pi-ai, typebox must be peerDependencies");
@@ -91,7 +91,7 @@ describe("the thinkrail manifest", () => {
 			const pkg = read({
 				name: "thinkrail-ext-x",
 				keywords: ["thinkrail-extension"],
-				thinkrail: { api: "1.0", web: "./dist/web.js", image },
+				thinkrail: { api: "1.1", web: "./dist/web.js", image },
 			});
 			expect(pkg.manifest.image).toBe(image);
 			expect(pkg.warnings).toEqual([
@@ -103,7 +103,7 @@ describe("the thinkrail manifest", () => {
 	it("warns about a missing keyword and unknown fields without requiring a runtime SDK", () => {
 		const pkg = read({
 			name: "thinkrail-ext-x",
-			thinkrail: { api: "1.0", server: "./server/index.ts", tools: ["x"] },
+			thinkrail: { api: "1.1", server: "./server/index.ts", tools: ["x"] },
 		});
 		expect(pkg.warnings).toHaveLength(2);
 		expect(pkg.warnings.join("\n")).toContain('"thinkrail.tools" is not a manifest field');

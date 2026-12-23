@@ -9,10 +9,10 @@ export function artifactTools(
 	entries: readonly ServerExtensionEntry[] = serverExtensions(),
 ): ArtifactTools {
 	const tools = new Map<string, ArtifactTool>();
-	for (const { extension } of entries) {
+	for (const { extension, installed } of entries) {
 		if (isDisabled(extension.name)) continue;
 		for (const [name, tool] of Object.entries(extension.artifactTools ?? {})) {
-			if (!tools.has(name)) tools.set(name, tool);
+			if (!installed?.protectedTools?.has(name) && !tools.has(name)) tools.set(name, tool);
 		}
 	}
 	return tools;

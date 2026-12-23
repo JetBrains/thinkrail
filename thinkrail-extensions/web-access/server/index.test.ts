@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "./index";
-import piWebAccess from "./piWebAccess.js";
+
+const piWebAccess = (() => {
+	const [factory] = extension.extensions;
+	if (!factory) throw new Error("Missing web-access factory");
+	return factory;
+})();
 
 const agentDir = mkdtempSync(join(tmpdir(), "web-access-agent-"));
 writeFileSync(
@@ -102,7 +107,7 @@ describe("web-access server half", () => {
 			JSON.stringify({ toolActivation: "invalid-test-activation" }),
 		);
 		const source = `
-const { default: factory } = await import(${JSON.stringify(new URL("./piWebAccess.js", import.meta.url).href)});
+const { default: { extensions: [factory] } } = await import(${JSON.stringify(new URL("./index.ts", import.meta.url).href)});
 process.env.PI_CODING_AGENT_DIR = ${JSON.stringify(configured)};
 try {
 	await factory(new Proxy({}, { get: () => () => {} }));
@@ -128,7 +133,7 @@ try {
 		expect(extension.description).toBeTruthy();
 		expect(extension.extensions).toEqual([piWebAccess]);
 		expect(extension.childExtensions).toEqual([piWebAccess]);
-		expect(extension.skillPackages).toEqual(["@thinkrail/ext-web-access"]);
+		expect(extension.skillPackages).toEqual([".."]);
 	});
 
 	test("the wrapped factory loads the package and registers its tools", async () => {

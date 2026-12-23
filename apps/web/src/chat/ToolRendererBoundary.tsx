@@ -1,6 +1,7 @@
 import type { ToolRenderer, ToolStatus } from "@thinkrail/extension-api/web";
 import { Component, type ReactNode } from "react";
 import { reportBoundaryError } from "../components/ErrorBoundary";
+import { ToolPresentation } from "./ToolPresentation";
 
 const reported = new WeakSet<object>();
 
@@ -54,6 +55,10 @@ export class ToolRendererBoundary extends Component<Props, State> {
 	}
 
 	override render(): ReactNode {
-		return this.state.failed ? this.props.fallback : this.props.children;
+		return this.state.failed ? (
+			this.props.fallback
+		) : (
+			<ToolPresentation>{this.props.children}</ToolPresentation>
+		);
 	}
 }

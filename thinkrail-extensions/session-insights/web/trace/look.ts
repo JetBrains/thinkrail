@@ -1,5 +1,5 @@
-import { onFontsChange, resolveFont } from "@thinkrail/ui/fonts";
-import { onThemeSwap } from "@thinkrail/ui/theme";
+import { onFontsChange, resolveFont } from "@thinkrail/extension-sdk/ui/fonts";
+import { onThemeSwap } from "@thinkrail/extension-sdk/ui/theme";
 import { useEffect, useState } from "react";
 import { type Palette, resolvePalette } from "./palette";
 

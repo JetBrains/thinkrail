@@ -1,4 +1,4 @@
-import type { MessageKey } from "@thinkrail/locales";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
 import type { SearchField, SearchFilterKey } from "@thinkrail/pi-session-insights/core";
 
 export const FILTER_LABEL = {

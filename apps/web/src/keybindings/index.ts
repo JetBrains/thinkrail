@@ -63,6 +63,7 @@ export {
 export {
 	DESKTOP_KEYS,
 	elementKeyUses,
+	localIds,
 	SHORTCUT_CATALOG,
 	SHORTCUT_SURFACE_TITLES,
 	SHORTCUT_SURFACES,

@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { type ExtensionCommandSet, resolveKeybindings } from "../keybindings";
 import {
 	claimKeyboard,
+	createOverlayCommands,
 	deliverExtensionCommand,
 	extensionHotkey,
 	keyboardClaimed,
-	subscribeExtensionCommands,
 } from "./extensionCommands";
 
 type Modifiers = Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>;
@@ -90,30 +90,71 @@ describe("extensionHotkey", () => {
 
 describe("command delivery and the keyboard claim", () => {
 	afterEach(() => {
-		claimKeyboard("hint-mode", false);
-		claimKeyboard("other", false);
+		claimKeyboard("settings.keyboard", false);
 	});
 
 	test("a command reaches only its own extension's listeners until they unsubscribe", () => {
 		const hintSeen: string[] = [];
 		const otherSeen: string[] = [];
-		const stopHint = subscribeExtensionCommands("hint-mode", (id) => hintSeen.push(id));
-		const stopOther = subscribeExtensionCommands("other", (id) => otherSeen.push(id));
+		const hint = createOverlayCommands("hint-mode");
+		const other = createOverlayCommands("other");
+		const unmountHint = hint.mount();
+		const unmountOther = other.mount();
+		const stopHint = hint.onCommand((id) => hintSeen.push(id));
+		other.onCommand((id) => otherSeen.push(id));
 		deliverExtensionCommand("hint-mode", "hint-mode.show");
 		stopHint();
 		deliverExtensionCommand("hint-mode", "hint-mode.show");
-		stopOther();
+		unmountHint();
+		unmountOther();
 		expect(hintSeen).toEqual(["hint-mode.show"]);
 		expect(otherSeen).toEqual([]);
 	});
 
-	test("the keyboard stays claimed while any extension holds a claim", () => {
+	test("a throwing listener releases the claim and does not prevent delivery to a sibling", () => {
+		const seen: string[] = [];
+		const other = createOverlayCommands("other");
+		const unmount = other.mount();
+		other.onCommand(() => {
+			throw new Error("failed");
+		});
+		other.onCommand((id) => seen.push(id));
+		other.claimKeyboard(true);
+		deliverExtensionCommand("other", "other.open");
+		expect(seen).toEqual(["other.open"]);
 		expect(keyboardClaimed()).toBe(false);
-		claimKeyboard("hint-mode", true);
-		claimKeyboard("other", true);
-		claimKeyboard("hint-mode", false);
+		unmount();
+	});
+
+	test("an old mount cannot release its replacement or reclaim the keyboard after removal", () => {
+		const old = createOverlayCommands("other");
+		const current = createOverlayCommands("other");
+		const removeOld = old.mount();
+		const removeCurrent = current.mount();
+		current.claimKeyboard(true);
+		removeOld();
+		old.claimKeyboard(false);
 		expect(keyboardClaimed()).toBe(true);
-		claimKeyboard("other", false);
+		removeCurrent();
+		old.claimKeyboard(true);
+		expect(keyboardClaimed()).toBe(false);
+	});
+
+	test("the keyboard stays claimed while any overlay or host control holds a claim", () => {
+		const hint = createOverlayCommands("hint-mode");
+		const other = createOverlayCommands("other");
+		const unmountHint = hint.mount();
+		const unmountOther = other.mount();
+		expect(keyboardClaimed()).toBe(false);
+		hint.claimKeyboard(true);
+		other.claimKeyboard(true);
+		hint.claimKeyboard(false);
+		expect(keyboardClaimed()).toBe(true);
+		claimKeyboard("settings.keyboard", true);
+		unmountOther();
+		unmountHint();
+		expect(keyboardClaimed()).toBe(true);
+		claimKeyboard("settings.keyboard", false);
 		expect(keyboardClaimed()).toBe(false);
 	});
 });

@@ -1,8 +1,11 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { __unstable__loadDesignSystem } from "@tailwindcss/node";
+import { Scanner } from "@tailwindcss/oxide";
 import { build, rolldown } from "rolldown";
 import { dts } from "rolldown-plugin-dts";
 import { hostModuleSource, hostRuntimeSource, stubFileName } from "../src/builder/hostModules";
+import { stylesheetInput } from "../src/builder/styles";
 import { SHARED_SPECIFIERS, type SharedModulesManifest, UI_MODULES } from "../src/shared";
 import { MANIFEST_FILE } from "./generate";
 
@@ -75,6 +78,31 @@ function hostStubs(dist: string): void {
 	}
 }
 
+/** Written per build, never committed: every class change in a shared component would otherwise need a new file. */
+async function hostClasses(dist: string): Promise<void> {
+	const sources = ["../ui", "../resource-renderers/src"].map((dir) => ({
+		base: resolve(root, dir),
+		pattern: "**/*.{ts,tsx}",
+		negated: false,
+	}));
+	const design = await __unstable__loadDesignSystem(
+		stylesheetInput({
+			root,
+			sourceDir: join(root, "src"),
+			prefix: null,
+			css: undefined,
+			assetsDir: new URL("../assets/", import.meta.url),
+		}),
+		{ base: root },
+	);
+	const classes = design
+		.getClassOrder(new Scanner({ sources }).scan())
+		.flatMap(([name, order]) => (order === null ? [] : [name]))
+		.sort();
+	if (classes.length === 0) throw new Error("found no classes in the shared components");
+	writeFileSync(join(dist, "host-classes.json"), JSON.stringify(classes));
+}
+
 function files(dir: string): string[] {
 	return readdirSync(dir).flatMap((name) => {
 		const path = join(dir, name);
@@ -100,7 +128,7 @@ function assertPortable(dist: string): void {
 	if (leaks.length > 0) throw new Error(`the packed SDK must stand alone:\n${leaks.join("\n")}`);
 }
 
-const typeEntries = ["web", "resources", ...UI_MODULES.map((name) => `ui/${name}`)];
+const typeEntries = ["web", "resources", "i18n", ...UI_MODULES.map((name) => `ui/${name}`)];
 
 export async function buildDeclarations(dist: string): Promise<void> {
 	await declarations(
@@ -118,6 +146,7 @@ export async function buildSdk(dist: string): Promise<number> {
 	await buildDeclarations(dist);
 	await javascript(dist);
 	hostStubs(dist);
+	await hostClasses(dist);
 	assertPortable(dist);
 	return files(dist).length;
 }

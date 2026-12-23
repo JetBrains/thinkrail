@@ -4,7 +4,7 @@ type: module-design
 status: draft
 title: Session insights extension
 parent: module-thinkrail-extensions
-depends-on: [module-pi-session-insights, module-extension-api, module-ui, module-locales]
+depends-on: [module-pi-session-insights, module-extension-sdk]
 references: [submodule-server-extensions, submodule-web-extensions, submodule-web-shell, submodule-server-history, module-ext-hint-mode, web-spacing]
 tags: [extensions, session-insights]
 ---
@@ -120,10 +120,10 @@ extension, like the palette row.
 
 ## Boundary
 
-- The server half imports `extension-api/server` and its pi package only. The web half imports
-  `extension-api/web`, `ui` (the Context, Files, Timeline, Turns and Trace header toolbars are
-  `@thinkrail/ui/toolbar`: one Tab stop, ←/→ and Home/End, the trace's search field its own Tab stop),
-  `locales`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
+- The server requests `history: true` for cross-project analysis. It imports `extension-sdk/server` and its pi package only. The web half imports
+  `extension-sdk/web`, `ui` (the Context, Files, Timeline, Turns and Trace header toolbars are
+  `@thinkrail/extension-sdk/ui/toolbar`: one Tab stop, ←/→ and Home/End, the trace's search field its own Tab stop),
+  `extension-sdk/i18n`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
   `@dagrejs/dagre` (the process map only, in its own lazy chunk), and **type-only**
   `@thinkrail/pi-session-insights/core`. Constants it needs are typed against the core's literal types,
   and the metric sources arrive in the payload.
@@ -765,7 +765,7 @@ The second half of *Cost & context*.
 - **Request diff** (the section's second view, `request.diff`): a virtualized list of every call, on the
   trace's live row height (*Density*) (context,
   growth, a cache share bar, flags S system or tools, M model, P pause, U new turn; ↑/↓/PageUp/PageDown/
-  Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/ui/toolbar`, whose
+  Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/extension-sdk/ui/toolbar`, whose
   rows mount and unmount as the list scrolls) beside the reconstruction of the selected call: the two requests' figures and the pause, the
   share served from cache, on a miss where the requests first differ (an inference), the checked causes,
   the system prompt's changed sections with their character-level diff and the count of unchanged ones,
@@ -907,7 +907,7 @@ The first half of *Cost & context*.
   viewer needs cut chips and embedded-JSON parsing nobody else does. It moves to `packages/ui` with a
   second consumer.
 - **Canvas never parses a token's `color-mix()`.** Colours reach canvas through a probe's computed
-  `color` canonicalized by `cssColorToHex` (moved to `@thinkrail/ui/theme`), re-read on `onThemeSwap` and
+  `color` canonicalized by `cssColorToHex` (moved to `@thinkrail/extension-sdk/ui/theme`), re-read on `onThemeSwap` and
   `onFontsChange`. This resolves the unconfirmed assumption that WebKit 17's canvas accepts `color-mix()`:
   it was not verified (no WebKit runtime here), and the trace no longer depends on it.
 - **Files open by workspace-relative path only.** Bodies are redacted (home → `~`), so the server resolves
@@ -921,7 +921,7 @@ The first half of *Cost & context*.
   moved from `apps/web/src/panels` to `@thinkrail/ui/tree-row`, `/diff-stat-badge` and `/folder-chains`
   when the heat tree became their second consumer; `ChangesTree` stays app-local. The heat tree is gone
   (*Simplified again*), the rows stay: the app's trees use them and the session Overview's files card
-  `DiffStatBadge`, so moving them back would only churn imports.
+  `DiffStatBadge` (through `@thinkrail/extension-sdk/ui/diff-stat-badge`, the only one of them the SDK shares), so moving them back would only churn imports.
 - **The process map is its own lazy chunk.** `@xyflow/react` and `@dagrejs/dagre` (exact catalog pins)
   load only when the map view is shown: about 186 KB (60 KB gzipped) plus 11 KB of xyflow's structural
   CSS, none of it in the entry chunk or the statistics chunk. Edge labels are SVG inside the custom edge

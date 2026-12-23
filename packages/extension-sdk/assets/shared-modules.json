@@ -1,5 +1,5 @@
 {
-	"api": "1.0",
+	"api": "1.1",
 	"modules": {
 		"react": [
 			"Activity",
@@ -61,13 +61,61 @@
 		],
 		"@thinkrail/extension-sdk/web": ["defineWebExtension", "numArg", "resultText", "strArg"],
 		"@thinkrail/extension-sdk/resources": [
+			"Collapsible",
 			"FramedResourcePreview",
+			"HtmlViewportSwitch",
+			"MermaidView",
 			"ResourcePreview",
+			"ToolFileLink",
+			"outputFileIcon",
+			"outputFileLabel",
 			"useOptionalResourceHost",
 			"useResourceScope"
 		],
+		"@thinkrail/extension-sdk/i18n": ["localeOf", "useT"],
 		"@thinkrail/extension-sdk/ui/button": ["Button", "IconButton", "withIconClass"],
-		"@thinkrail/extension-sdk/ui/theme": ["onThemeSwap"],
-		"@thinkrail/extension-sdk/ui/utils": ["cn"]
+		"@thinkrail/extension-sdk/ui/theme": ["cssColorToHex", "onThemeSwap"],
+		"@thinkrail/extension-sdk/ui/utils": ["cn"],
+		"@thinkrail/extension-sdk/ui/attention-line": ["AttentionLine"],
+		"@thinkrail/extension-sdk/ui/dialog": [
+			"Dialog",
+			"DialogContent",
+			"DialogDescription",
+			"DialogFooter",
+			"DialogHeader",
+			"DialogTitle"
+		],
+		"@thinkrail/extension-sdk/ui/diff-stat-badge": ["DiffStatBadge"],
+		"@thinkrail/extension-sdk/ui/dropdown-menu": [
+			"DropdownMenu",
+			"DropdownMenuContent",
+			"DropdownMenuItem",
+			"DropdownMenuLabel",
+			"DropdownMenuRadioGroup",
+			"DropdownMenuRadioItem",
+			"DropdownMenuSeparator",
+			"DropdownMenuTrigger"
+		],
+		"@thinkrail/extension-sdk/ui/focus": [
+			"focusAndReveal",
+			"revealHorizontally",
+			"scrollsVertically"
+		],
+		"@thinkrail/extension-sdk/ui/fonts": ["onFontsChange", "resolveFont"],
+		"@thinkrail/extension-sdk/ui/input": ["inputClass"],
+		"@thinkrail/extension-sdk/ui/keyboard": ["isApplePlatform", "isImeComposing"],
+		"@thinkrail/extension-sdk/ui/keycaps": ["Keycaps"],
+		"@thinkrail/extension-sdk/ui/local-keys": ["useLocalKeys"],
+		"@thinkrail/extension-sdk/ui/popover": [
+			"Popover",
+			"PopoverAnchor",
+			"PopoverContent",
+			"PopoverTrigger"
+		],
+		"@thinkrail/extension-sdk/ui/skeleton": ["LoadingRegion"],
+		"@thinkrail/extension-sdk/ui/textarea": ["Textarea"],
+		"@thinkrail/extension-sdk/ui/toggle-segment": ["ToggleSegment"],
+		"@thinkrail/extension-sdk/ui/toolbar": ["Toolbar", "ToolbarRoving"],
+		"@thinkrail/extension-sdk/ui/tooltip": ["IconTooltip"]
 	}
 }

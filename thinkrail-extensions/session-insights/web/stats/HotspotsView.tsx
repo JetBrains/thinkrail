@@ -6,7 +6,11 @@ import {
 	RiFilter3Line,
 	RiFlowChart,
 } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	HotspotAction,
 	HotspotFile,
@@ -14,10 +18,6 @@ import type {
 	SessionRef,
 	StatsHotspotsResult,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { Fragment, useState } from "react";
 import { sessionName } from "../copy";
 import { formatCount, formatDay } from "../format";

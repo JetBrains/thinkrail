@@ -61,7 +61,7 @@ pi-extensions/*     portable pi packages published to npm as @thinkrail/pi-<name
 thinkrail-extensions/*  ThinkRail extensions: a pi capability + ./server and ./web halves, composed by one
                     registry file per side (Decision 21; visualize, ask-user-question, web-access and
                     session-insights shipped) ── depends on ─▶ pi-extensions/*,
-                    packages/extension-api, packages/ui, packages/locales (web half)
+                    packages/extension-sdk (server types and shared web entries)
 packages/extension-api  types + define* helpers for extension halves; ./installed: the installed-extension manifest
                     reader, API version and host-object constants ── depends on ─▶ packages/contracts, packages/locales (types)
 packages/extension-sdk  the published extension SDK (@thinkrail/extension-sdk): contracts, shared-module type
@@ -389,6 +389,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
     manifest and is never given a fake factory. Detail and the gate: [[module-pi-extensions]].
 
 21. **ThinkRail extensions are separate packages over a small host UI SDK, composed from registry files.**
+    **Bundling determines distribution, not capabilities.** Every built-in uses the public SDK. CI builds
+    the same sources against the packed SDK and compares them through real installed loaders without
+    bundled registrations. The host owns mechanisms, not feature code: expose narrow capabilities with
+    real consumers, never stores or transport. [[module-thinkrail-extensions]] owns the boundary.
     `thinkrail-extensions/<name>` composes a pi capability with a `./server` half (what the host bundles,
     as named inline factories; skill packages named by specifier and resolved from the extension, not the
     host) and a `./web` half (tool renderers keyed by tool name, plus named exports the host uses
@@ -416,7 +420,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     transcripts render. Per-extension boolean settings have shipped the same way: declared on the
     descriptor, stored in `AppConfig.extensionSettings`, read by an extension's session factories through
     its own `setting(key)` view, applied by a reload once the turn ends. Host-owned file checks reach
-    extensions through the session seam (`workspaceFiles`), so the SDK stays types + `define*`. **Panels
+    extensions through the session seam (`workspaceFiles`), not through private imports. **Panels
     and queries have shipped** with session insights (reads, and writes only to the extension's own data
     folder or the workspace's Artifacts): a server half's `queries(host)` is
     answered through the generic `extension.query` over per-extension `ExtensionHostServices` (host facts
@@ -448,8 +452,8 @@ dependency. This keeps test process drivers outside both launchers and the serve
     extension's manifest, a published SDK whose `major.minor` is that API, a frozen per-version snapshot
     of its surface, and all-or-nothing loading; a security story — installing is
     the consent, global scope only, no isolation, an unreviewed npm-keyword catalog, each an accepted
-    risk. Queries, panels and `supersedesPackages` stay with the built-ins: they are not in extension
-    API 1.0, and an installed server half that declares queries (with their `apiVersion`) or `supersedesPackages` does not load.
+    risk. API 1.1 admits queries, shell contributions and direct-dependency supersession. Local history
+    requires an explicit declaration. Earlier manifests retain their tool-only contract.
     The server half is imported through pi's public loader so its pi imports stay the host's single
     instance in every launcher. Rejected: a logical extension inside
     the apps (three physical homes, no boundary), generated factory lists derived from descriptors

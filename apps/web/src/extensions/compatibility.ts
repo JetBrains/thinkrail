@@ -7,6 +7,10 @@ export type ExtensionApiFit = "compatible" | "needsNewerApp" | "builtForOlderApp
 
 const API_VERSION = /^(\d+)\.(\d+)$/;
 
+export function supportsShellContributions(api: string | undefined): boolean {
+	return api !== undefined && isExtensionApiCompatible("1.1", api);
+}
+
 export function extensionApiFit(api: string | undefined): ExtensionApiFit {
 	if (api === undefined) return "unknown";
 	if (isExtensionApiCompatible(api)) return "compatible";

@@ -1,5 +1,5 @@
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator } from "@thinkrail/extension-sdk/i18n";
 import type { FindingRule, OverviewFinding } from "@thinkrail/pi-session-insights/core";
 import { formatCost, formatCount, formatTokens } from "../format";
 
