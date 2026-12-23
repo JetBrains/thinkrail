@@ -917,11 +917,11 @@ The first half of *Cost & context*.
 - **Tool-call diffs stay analytics** (C3). The matrix and diffs come from the edit and write calls and are
   badged "from tool calls"; the host's turn receipts join by path when present and are never fed back into
   the turns module.
-- **The heat tree's shared rows stay in `@thinkrail/extension-sdk/ui`.** `TreeRow`, `DiffStatBadge` and `folderChains`
-  moved from `apps/web/src/panels` to `@thinkrail/extension-sdk/ui/tree-row`, `/diff-stat-badge` and `/folder-chains`
+- **The heat tree's shared rows stay in `@thinkrail/ui`.** `TreeRow`, `DiffStatBadge` and `folderChains`
+  moved from `apps/web/src/panels` to `@thinkrail/ui/tree-row`, `/diff-stat-badge` and `/folder-chains`
   when the heat tree became their second consumer; `ChangesTree` stays app-local. The heat tree is gone
   (*Simplified again*), the rows stay: the app's trees use them and the session Overview's files card
-  `DiffStatBadge`, so moving them back would only churn imports.
+  `DiffStatBadge` (through `@thinkrail/extension-sdk/ui/diff-stat-badge`, the only one of them the SDK shares), so moving them back would only churn imports.
 - **The process map is its own lazy chunk.** `@xyflow/react` and `@dagrejs/dagre` (exact catalog pins)
   load only when the map view is shown: about 186 KB (60 KB gzipped) plus 11 KB of xyflow's structural
   CSS, none of it in the entry chunk or the statistics chunk. Edge labels are SVG inside the custom edge

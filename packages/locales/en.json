@@ -4176,7 +4176,7 @@
 	"settings.extensions.details.does": "What it does",
 	"settings.extensions.details.enabled": "Enabled",
 	"settings.extensions.details.folder": "Folder",
-	"settings.extensions.details.history": "Your past chats in every project on this machine: messages, tool calls, and the files they changed.",
+	"settings.extensions.details.history": "Your past chats in every project on this machine: messages, tool calls, and saved snapshots of project files, including unchanged ones.",
 	"settings.extensions.details.madeBy": "Made by",
 	"settings.extensions.details.meaning.cards": "Its results show as interactive cards in the chat.",
 	"settings.extensions.details.meaning.commands": "Slash commands you can type in the message box.",

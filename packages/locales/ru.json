@@ -4562,7 +4562,7 @@
 	"settings.extensions.details.does": "Что делает",
 	"settings.extensions.details.enabled": "Включено",
 	"settings.extensions.details.folder": "Папка",
-	"settings.extensions.details.history": "Ваши прошлые чаты во всех проектах на этом компьютере: сообщения, вызовы инструментов и изменённые файлы.",
+	"settings.extensions.details.history": "Ваши прошлые чаты во всех проектах на этом компьютере: сообщения, вызовы инструментов и сохранённые снимки файлов проекта, включая неизменённые.",
 	"settings.extensions.details.madeBy": "Автор",
 	"settings.extensions.details.meaning.cards": "Его результаты показываются в чате интерактивными карточками.",
 	"settings.extensions.details.meaning.commands": "Команды со слешем, которые можно ввести в поле сообщения.",
