@@ -47,7 +47,8 @@ pi drops its extensions and skills together.
 
 ## Shape — two entrypoints, no root barrel
 
-- `./server` — default export `defineServerExtension({ name, title?, description?, extensions, sessionExtensions?, interactiveTools?, settings?, childExtensions?, skillPackages?, supersedesPackages?, apiVersion?, queries? })`
+- `./server` — default export `{ name, title?, description?, extensions, sessionExtensions?, interactiveTools?, artifactTools?, settings?, childExtensions?, skillPackages?, supersedesPackages?, apiVersion?, history?, queries? } satisfies ServerExtension`,
+  the type imported with `import type` from `@thinkrail/extension-sdk/server`, so no SDK runs on the host
   (`title` / `description` are Settings display copy; `supersedesPackages` names vanilla pi packages the
   extension replaces, whose user-installed extensions the host leaves out of its sessions while the
   extension is on — a switch reloads the open chats that load such a package once their turn ends, and
@@ -76,7 +77,7 @@ pi drops its extensions and skills together.
   keys for a web-only Settings row; `globalOverlay` a component the host mounts once in `Shell` while the
   extension is enabled, handed host helpers as props (`isTextEntry`, `activeLayer`, `platform`, the command
   channel) because the half cannot import the app; `commands` the rebindable keybindings, global or — with
-  a `scope` — local to the extension's element, which matches them through `@thinkrail/ui/local-keys`;
+  a `scope` — local to the extension's element, which matches them through `@thinkrail/extension-sdk/ui/local-keys`;
   both are listed and rebound in Settings → Keyboard, ids and scopes prefixed `<name>.`
   ([[module-extension-api]]); `shortcuts` display rows (with physical `code`s) for the keys it keeps
   locked, which the cheatsheet lists, with its commands, in the extension's own section while enabled.
@@ -237,7 +238,7 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
   inside the package, with no `..` segment. `title` falls back to the package name; description, author
   and version are the package's own fields. An `image` is still valid but unused (§ Catalog); the SDK
   build warns about it.
-- `server` is a TypeScript (or JavaScript) module whose default export is a `defineServerExtension`
+- `server` is a TypeScript (or JavaScript) module whose default export is a `ServerExtension`
   descriptor whose `name` is the package name, else the row fails. `web` is a pre-built ESM file (`.js` /
   `.mjs`) whose default export is a `defineWebExtension` descriptor, registered under the package name:
   the host never bundles. `styles` is a `.css` file; the fixed suffixes let the host serve both with a

@@ -20,11 +20,11 @@ Smart instead.
 
 ## Boundary
 
-- `./server` default-exports `defineServerExtension({ name: "outputs", … })` with one **parent-only**
+- `./server` default-exports `{ name: "outputs", … } satisfies ServerExtension` with one **parent-only**
   `sessionExtensions` factory (it needs the session's `workspaceFiles`) and
   `artifactTools: { present_files: { published } }`, which hands the accepted paths to the host's
   artifact index as the stored `published` signal ([[submodule-server-artifacts]]). Imports:
-  `extension-sdk/server`, `typebox`, pi types.
+  `extension-sdk/server` (type only), `typebox`, pi types.
 - The tool takes worktree-relative, artifacts-relative or absolute paths (`@`, `./`, `file://`
   tolerated). The call's candidate paths (as given, and artifacts-relative) go to
   `workspaceFiles.checkArtifacts` **in one batch** — the artifact index's own rule (normalized containment,
