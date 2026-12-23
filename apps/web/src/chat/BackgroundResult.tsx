@@ -5,7 +5,7 @@ import {
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { useChatActions } from "./ChatActions";
-import { useFold } from "./foldState";
+import { useDetailFold } from "./foldState";
 import { Markdown } from "./Markdown";
 import { RunModelLabel } from "./ModelEffortLabel";
 import { type ResultReceipt, ResultRow } from "./resources";
@@ -26,7 +26,7 @@ export function BackgroundCommandResult({
 }) {
 	const t = useT();
 	const actions = useChatActions();
-	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
+	const [expanded, toggle, toggleRef] = useDetailFold(`${id}:result`, false);
 	return (
 		<div
 			data-testid="background-command-completion"
@@ -82,7 +82,7 @@ export function SubagentResult({
 }) {
 	const t = useT();
 	const actions = useChatActions();
-	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
+	const [expanded, toggle, toggleRef] = useDetailFold(`${id}:result`, false);
 	const report = completionReport(text);
 	return (
 		<div

@@ -38,7 +38,9 @@ renderers are registered by the host's `extensions/registry.ts`. Unregistered to
   `isPlanReviewResult`), shows an approve/request-changes indicator + the reviewer's one-paragraph
   summary, and renders findings as the shared fold-out `ReviewPackageComments` (comment→item mapping
   and the row primitive both live in `reviewPackage.ts` + `ReviewPackageComments.tsx`, reused by the
-  `reviewFix`/review-package renderers). Registered `primary` + `defaultExpanded`; `data-verdict` +
+  `reviewFix`/review-package renderers). Its finding rows opt into `useDetailFold` (`detailFolds`), so
+  `showStepDetails` seeds them open; the user review packages and fix messages keep the closed default.
+  Registered `primary` + `defaultExpanded`; `data-verdict` +
   `data-testid="request-review-card"` are the test hooks. When the call settles without a parseable
   verdict it renders the tool's own text as a plain error receipt (`data-testid="request-review-error"`)
   and falls back to `tools.requestReview.noVerdict` only when the result carries no text: `request_review`

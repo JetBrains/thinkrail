@@ -2,7 +2,7 @@ import { RiArrowRightSLine as ChevronRight } from "@remixicon/react";
 import type { McpResultSummary } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
-import { useFold } from "../../foldState";
+import { useDetailFold, useFold } from "../../foldState";
 import { isRecord } from "./mcpResult";
 
 const CHILD_LIMIT = 100;
@@ -174,7 +174,7 @@ export function McpStructuredContent({
 	summary: McpResultSummary | null;
 }) {
 	const t = useT();
-	const [open, toggle, toggleRef] = useFold(id);
+	const [open, toggle, toggleRef] = useDetailFold(id);
 	if (summary?.structuredContentTruncated) {
 		return (
 			<span

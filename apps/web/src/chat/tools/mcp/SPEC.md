@@ -30,8 +30,13 @@ card-chrome tools, imported for its side effect by the parent `tools/register`.
   first `__` after `mcp__` — a thrown call carries `details: {}`. A hash-shortened name parses best-effort.
 - Arguments are one key/value list (strings raw, other values as indented JSON, pi's expanded form); the
   collapsed summary is pi's `key=JSON` one-liner, cut at 100 characters.
+- The output `Collapsible` and the structured-content disclosure are detail folds
+  (`useDetailFold`): `AppConfig.showStepDetails` seeds them open, a manual toggle still wins. The MCP
+  server detail's expanded calls get the same default through a `StepDetailsProvider` at
+  `McpServerDetail`'s boundary; its history-row toggle stays local.
 - Structured content is a collapsible JSON tree only; a tabular view is deferred. It sits collapsed under
-  one disclosure. Opened, a tree of at most 40 nodes expands fully, a larger one only its top level, and a
+  one disclosure unless the step-details default opens it. Opened, a tree of at most 40 nodes expands
+  fully, a larger one only its top level, and a
   branch lists 100 children before "Show all". Every disclosure records in the shared fold cache under a
   JSON-pointer id, so state survives virtualization. `structuredContentTruncated` reads "Structured content
   too large to keep."

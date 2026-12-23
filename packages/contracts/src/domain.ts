@@ -1711,6 +1711,8 @@ export interface AppConfig extends ThemePreference {
 	otherAgentSkills: boolean;
 	/** v141: offer to save a prompt the user keeps repeating as a skill, template or rule. */
 	repeatHints: boolean;
+	/** v149: render thinking steps and tool output expanded unless the user collapsed that node. */
+	showStepDetails: boolean;
 	/** pi package identities (`PiPackageSummary.identity`) switched off host-wide; pi has no such setting. */
 	disabledPackages: string[];
 	/** UI language: `"system"` (follow the browser) or a BCP-47 tag; an unavailable tag renders English. */
@@ -2237,6 +2239,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	extensionSettings: {},
 	otherAgentSkills: false,
 	repeatHints: false,
+	showStepDetails: false,
 	disabledPackages: [],
 	locale: SYSTEM_LOCALE_PREFERENCE,
 	onboardingDismissed: false,

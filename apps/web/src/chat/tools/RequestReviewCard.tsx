@@ -85,7 +85,7 @@ export function RequestReviewCard({ toolCallId, result, status }: ToolRenderProp
 					) : null}
 				</div>
 			</div>
-			<ReviewPackageComments foldPrefix={toolCallId} items={items} />
+			<ReviewPackageComments foldPrefix={toolCallId} items={items} detailFolds />
 		</div>
 	);
 }

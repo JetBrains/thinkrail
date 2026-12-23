@@ -16,6 +16,7 @@ import { EMPTY_RUNTIME, SettingsSection, selectWorkspaceById, useAppStore } from
 import { getTransport, hostUrl } from "@/transport";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import { ChatMediaContext } from "./ChatImage";
+import { StepDetailsProvider } from "./foldState";
 import {
 	type McpServerCall,
 	mcpCallError,
@@ -271,16 +272,19 @@ export function McpServerDetail({
 		serverStatus(s.mcpByWorkspace[workspaceId]?.sessions[sessionId]?.snapshot.servers, server),
 	);
 	const retryEpoch = useAppStore((s) => s.sessions[sessionId]?.syncedConnectionGeneration ?? 0);
+	const showStepDetails = useAppStore((s) => s.showStepDetails);
 	const actions = useMemo(() => mcpCallActions(workspaceId, sessionId), [workspaceId, sessionId]);
 	return (
 		<ChatMediaContext.Provider value={{ resolveUrl: hostUrl, retryEpoch }}>
 			<ChatActionsContext.Provider value={actions}>
-				<McpServerDetailView
-					status={status}
-					calls={mcpServerCalls(turns, toolResults, server, servers)}
-					toolCount={toolCount}
-					onShowInChat={(call) => showCallInChat(workspaceId, sessionId, call)}
-				/>
+				<StepDetailsProvider defaultExpanded={showStepDetails}>
+					<McpServerDetailView
+						status={status}
+						calls={mcpServerCalls(turns, toolResults, server, servers)}
+						toolCount={toolCount}
+						onShowInChat={(call) => showCallInChat(workspaceId, sessionId, call)}
+					/>
+				</StepDetailsProvider>
 			</ChatActionsContext.Provider>
 		</ChatMediaContext.Provider>
 	);

@@ -7,6 +7,7 @@ import {
 	useContext,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -19,6 +20,15 @@ export function foldOverride(id: string): boolean | undefined {
 	return foldState.get(id);
 }
 
+/** Resolves the expansion a detail surface renders: a manual override, else the setting or its own fallback. */
+export function effectiveDetailExpanded(
+	id: string,
+	detailDefaultExpanded: boolean,
+	fallback = false,
+): boolean {
+	return foldOverride(id) ?? (detailDefaultExpanded || fallback);
+}
+
 /** Opens these folds, mounted or not, as a reveal does before it lands inside them. */
 export function expandFolds(ids: readonly string[]): void {
 	for (const id of ids) {
@@ -28,10 +38,11 @@ export function expandFolds(ids: readonly string[]): void {
 }
 
 export type FoldAnchorResolver = () => HTMLElement | null;
+export type FoldChangeProvenance = "user" | "automatic" | "detailDefault";
 type FoldChangeCompletion = () => void;
 type PrepareFoldChange = (
 	resolveAnchor: FoldAnchorResolver,
-	provenance?: "user" | "automatic",
+	provenance?: FoldChangeProvenance,
 ) => FoldChangeCompletion;
 type FoldAnchorRef = (element: HTMLElement | null) => void;
 type FoldToggle = (event?: ReactMouseEvent<HTMLElement>) => void;
@@ -46,6 +57,37 @@ export function FoldGeometryProvider({
 	children: ReactNode;
 }) {
 	return createElement(FoldGeometryContext.Provider, { value: onBeforeChange }, children);
+}
+
+interface StepDetails {
+	readonly expanded: boolean;
+}
+
+const STEP_DETAILS_OFF: StepDetails = { expanded: false };
+const StepDetailsContext = createContext<StepDetails>(STEP_DETAILS_OFF);
+const anchoredDetailDefaults = new WeakSet<object>();
+
+function claimDetailAnchor(detail: object): boolean {
+	if (anchoredDetailDefaults.has(detail)) return false;
+	anchoredDetailDefaults.add(detail);
+	return true;
+}
+
+/** Seeds the detail folds (steps, tool output, cards) from the chat's `showStepDetails` setting. */
+export function StepDetailsProvider({
+	defaultExpanded,
+	children,
+}: {
+	defaultExpanded: boolean;
+	children: ReactNode;
+}) {
+	const value = useMemo<StepDetails>(() => ({ expanded: defaultExpanded }), [defaultExpanded]);
+	return createElement(StepDetailsContext.Provider, { value }, children);
+}
+
+export function useDetailFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
+	const detail = useContext(StepDetailsContext);
+	return useFold(id, detail.expanded || fallback, detail);
 }
 
 export function useFoldGeometry(): PrepareFoldChange {
@@ -75,20 +117,34 @@ export function useFoldAnchor(id: string): [FoldAnchorResolver, FoldAnchorRef] {
 	return [resolveAnchor, anchorRef];
 }
 
-export function useFold(id: string, fallback = false): [boolean, FoldToggle, FoldAnchorRef] {
+export function useFold(
+	id: string,
+	fallback = false,
+	detailBatch?: object,
+): [boolean, FoldToggle, FoldAnchorRef] {
 	const prepareChange = useFoldGeometry();
 	const completeChange = useRef<FoldChangeCompletion>(noop);
+	const previousDetail = useRef(detailBatch);
 	const [resolveAnchor, anchorRef] = useFoldAnchor(id);
 	const [override, setOverride] = useState<boolean | undefined>(() => foldState.get(id));
 	const [fallbackExpanded, setFallbackExpanded] = useState(fallback);
 	const expanded = override ?? fallbackExpanded;
 	useLayoutEffect(() => {
+		const detailChanged = detailBatch !== previousDetail.current;
+		previousDetail.current = detailBatch;
 		if (fallback === fallbackExpanded) return;
-		if (override === undefined && resolveAnchor()) {
-			completeChange.current = prepareChange(resolveAnchor);
+		if (
+			override === undefined &&
+			resolveAnchor() &&
+			(!detailChanged || (detailBatch !== undefined && claimDetailAnchor(detailBatch)))
+		) {
+			completeChange.current = prepareChange(
+				resolveAnchor,
+				detailChanged ? "detailDefault" : undefined,
+			);
 		}
 		setFallbackExpanded(fallback);
-	}, [fallback, fallbackExpanded, override, prepareChange, resolveAnchor]);
+	}, [detailBatch, fallback, fallbackExpanded, override, prepareChange, resolveAnchor]);
 	useLayoutEffect(() => {
 		const complete = completeChange.current;
 		completeChange.current = noop;
