@@ -212,13 +212,14 @@ export interface ToolResponseWaiters {
 	): void;
 	supersede(): boolean;
 	currentInteraction(): { toolCallId: string; needsInput: boolean } | null;
+	blocksTurn(toolCallId: string, pending: ReadonlySet<string>): boolean;
 	hasRecoverableCall(): boolean;
 	prepareShutdown(): Promise<void> | null;
 	prepareAbort(): Promise<void> | null;
 	abandon(): void;
 }
 
-export function createToolResponseWaiters(): ToolResponseWaiters {
+export function createToolResponseWaiters(onWaiting?: () => void): ToolResponseWaiters {
 	const waiting = new Map<string, Waiter>();
 	let shutdownPrepared = false;
 	const waiterFor = (toolCallId: string): Waiter => {
@@ -265,6 +266,7 @@ export function createToolResponseWaiters(): ToolResponseWaiters {
 			};
 			signal?.addEventListener("abort", abort, { once: true });
 			waiter.cleanupAbort = () => signal?.removeEventListener("abort", abort);
+			onWaiting?.();
 			return waiter.responsePromise;
 		},
 		respond(toolCallId, response) {
@@ -319,6 +321,13 @@ export function createToolResponseWaiters(): ToolResponseWaiters {
 				superseded = true;
 			}
 			return superseded;
+		},
+		blocksTurn(toolCallId, pending) {
+			return (
+				pending.size === 1 &&
+				pending.has(toolCallId) &&
+				waiting.get(toolCallId)?.phase === "waiting"
+			);
 		},
 		currentInteraction() {
 			for (const [toolCallId, waiter] of waiting) {

@@ -173,7 +173,7 @@ If you prefer a manual install, download a binary and the `SHA256SUMS` from the 
 | Windows x64 | signed setup executable and app binaries | signed `.exe` |
 | Linux x64 / ARM64 | setup tarball, unsigned | unsigned |
 
-JetBrains signs the Windows CLI, the desktop setup executable, and every executable and DLL the desktop app installs. The macOS CLI is signed but not yet notarized. Signed and notarized desktop DMGs must come from the coordinated JetBrains service pipeline; older published DMGs and locally built packages may still be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
+The release pipeline signs the Windows CLI, installer and installed executables and DLLs, and signs and notarizes the macOS CLI, desktop app and DMG. The new publisher is JetMinds UK Hub Limited. Earlier releases may show JetBrains as the publisher. Older DMGs and local builds may be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
 
 ## Analytics & privacy
 

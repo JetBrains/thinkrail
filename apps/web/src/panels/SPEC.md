@@ -158,7 +158,12 @@ treatment.
   per browser) whose body lists the settled rows **slim** — single line, name only, a small **reason chip**
   (`merged` / `closed` / `idle 2w` / `by you`, long form in its tooltip), a hover **↩ Keep active** beside the kebab (also in the menu) — ten at
   a time with a *Show 25 more* row. Live rows gain a hover **✓ Settle** beside the kebab (also in the menu
-  and on right-click); it is disabled while the row's agent works or a result is unread, absent on Default.
+  and on right-click); on a v148+ host (`workspaceSettleAttentionSupported`) it is disabled only while the
+  row's agent is actively working or has an open dialog (`selectWorkspaceSettleBlocked`, never for unread results or paused
+  unanswered questions), falling back to legacy attention blocking on older hosts, absent on Default. Settled
+  rows render quiet (no attention dot or running badge, leaving any unanswered question intact for when
+  reopened), and collapsed projects whose session state would light a rollup lazily fetch their workspace list
+  on a v148+ host so manually-settled open questions stay quiet across reloads too.
   On a v86+ host the same menu section carries one read toggle from `selectWorkspaceReadAction`: **Mark as
   read** while any chat in the workspace has an unread result, else **Mark as unread** when a finished,
   non-cancelled result can be relit, else nothing (`markWorkspaceRead` / `markWorkspaceUnread` in
@@ -547,8 +552,10 @@ two working modes are a visible choice, not a hidden default. The cards by state
 **"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
 primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
-+ "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
-"Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
++ "Work in project folder". The setup badge and icon share the header row; longer translations wrap
+and grow the card rather than covering the icon or crowding the title. **"Open project" appears only
+in the no-projects state** — where, with "Start a new project", it's the only possible action; once a
+project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
 caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
@@ -2167,11 +2174,12 @@ a project picker, the prompt hero, and the reused
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
-  mode comes from the **hydrated** runtime. A **prompt** is recorded before it is sent (`appendUserMessage`)
-  and not awaited — `session.prompt` resolves only when the run ends — so a rejection surfaces as an
-  `appendErrorTurn` in that chat and nothing is lost. A **steer** is not recorded (it arrives with the
-  delivered message), so it is awaited: a failed hydration or a rejected steer toasts and rethrows, and the
-  draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
+  mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
+  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
+  awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
+  draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not
+  edits made while waiting. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the
@@ -3029,13 +3037,13 @@ own section. The kebab menu (`plan-menu`, a
   makes a workspace look emptier than it is; in Tree the filter prunes to the folders holding the chat's
   files. Paste puts the Files clipboard into the artifacts folder. Every row has one context menu
   (`artifactRowParts.ArtifactEntryMenu`, shared by both views): Mention in chat
-  (pastes `@<path> ` into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
+  (pastes the literal path and a space (`<path> `) into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
 menu has closed, because a closing menu returns focus to its row; disabled
   without one), the OS reveal and Reveal in Files (both from `RevealMenuItems`), Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
   Copy / Cut (the shared Files clipboard; a cut pastes
   through `fs.move`), Rename (inline, `fs.rename`), Restore for a deleted row, and Delete — `fs.delete` for a
   live file, `artifacts.discard` for a kept copy, both behind a confirmation. A Tree folder's menu is
-  Mention in chat (`@<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
+  Mention in chat (`<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
   clipboard) and Rename — no Delete or Restore: removing or restoring a folder of kept copies one
   request per file would mean hundreds of reconciles and trash calls, and a host batch was not worth it
   yet. Each section is its own sidebar

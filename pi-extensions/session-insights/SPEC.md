@@ -142,8 +142,9 @@ post-export secret check, redaction, and the provenance of every figure it repor
 - **Allowed deps:** pi SDK peers — from `@earendil-works/pi-coding-agent` the values `getAgentDir`,
   `migrateSessionEntries`, `CURRENT_SESSION_VERSION` and `buildSessionProjection`, plus types (the
   extension entry's `ExtensionAPI`, `ExtensionCommandContext`, `ExtensionFactory`) — and the `node:` builtins
-  `fs/promises`, `path`, `crypto`, `os` (the redactor's default home) and `buffer` (the search's byte
-  prefilter reads a run of lines as Latin-1). The same code runs under Node ≥ 22.19 and Bun
+  `fs/promises`, `path`, `url` (file URLs in the recorded platform's flavor), `crypto`, `os` (the
+  redactor's default home) and `buffer` (the search's byte prefilter reads a run of lines as Latin-1).
+  The same code runs under Node ≥ 22.19 and Bun
   ([[module-pi-extensions]] § Vanilla-parity bar); `runtime.test.ts` scans `src/` and the extension
   entry for both, and the parity gate and an `extension.test.ts` smoke run the command under Node.
 - **Forbidden:** `@thinkrail/*`; `pi-delegation`, `pi-subagents` and `pi-todos` (their records are read
@@ -469,10 +470,14 @@ post-export secret check, redaction, and the provenance of every figure it repor
   carries each model's threshold. A file's touches span the session from its first model or tool call to
   its last (`SessionFiles.start` / `end`), so a restored chat's late markers never stretch it.
 - **Files come from the tool calls** (analytics only; the host's turn tracker keeps snapshots). `read`,
-  `edit` and `write` paths resolve against the session header's `cwd` as pi's tools do (`@` dropped,
-  `~` the home), in that folder's own path flavor, never the host's (`paths.ts`): `path.win32` for a
-  drive-letter or UNC folder — either separator, compared case-insensitively, a drive- or root-relative
-  path against the folder's drive — else `path.posix`, case-sensitive. Inside it a path is keyed
+  `edit` and `write` paths resolve against the session header's `cwd` as written (pi 1.11): a leading
+  `@` and spaces, including Unicode, repeated and edge spaces, are literal. Key the first spelling pi
+  tries, never probe today's filesystem or guess a `read`/`edit` fallback from display text or a patch.
+  Decode `file://` URLs (invalid ones stay outside); `~`, `~/` and on Windows `~\` denote the unrecorded
+  home (outside), not `~name`. Use the folder's own path flavor, never the host's (`paths.ts`):
+  `path.win32` for a drive-letter or UNC folder — either separator, compared case-insensitively,
+  Windows shell drive paths (`/c/`, `/mnt/c/`, `/cygdrive/c/`), a drive- or root-relative path against
+  the folder's drive — else `path.posix`, case-sensitive. Inside it a path is keyed
   workspace-relative with `/` separators (a Windows session keeps each file's first spelling, so `src\A.ts`
   and `C:\repo\src\a.ts` are one file) and is openable; a `..` that leaves the folder and anything else is
   outside, redacted and never opened. Every view keys files this way (the matrix, `file.detail`, the

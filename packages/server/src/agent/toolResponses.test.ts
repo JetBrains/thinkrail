@@ -229,6 +229,21 @@ test("the composed extension keeps the first ask as its batch's only tool call",
 	expect(isolated.content.map((block) => block.id ?? block.type)).toEqual(["text", "ask-1"]);
 });
 
+test("only a waiting mailbox with no other foreground tool blocks the turn", async () => {
+	const waiters = createToolResponseWaiters();
+	const pending = new Set(["question"]);
+	waiters.expect("question");
+	expect(waiters.blocksTurn("question", pending)).toBe(false);
+	const response = waiters.wait("question", undefined);
+	pending.add("sibling");
+	expect(waiters.blocksTurn("question", pending)).toBe(false);
+	pending.delete("sibling");
+	expect(waiters.blocksTurn("question", pending)).toBe(true);
+	waiters.supersede();
+	expect(waiters.blocksTurn("question", pending)).toBe(false);
+	await response;
+});
+
 test("a valid live execution is sequential, blocks for its response, and returns the real result", async () => {
 	const waiters = createToolResponseWaiters();
 	const tool = askTool(waiters);

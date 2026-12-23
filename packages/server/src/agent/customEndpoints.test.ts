@@ -640,6 +640,60 @@ test("switching a provider's API keeps handwritten compat and updates pi's avail
 	);
 });
 
+test("renaming and switching APIs edit only chat models even when other types share their IDs", async () => {
+	const pi = await runtime();
+	const classifier = {
+		type: "classifier",
+		id: "a",
+		api: "llama-cpp-classify",
+		contextWindow: 4096,
+	};
+	const image = { type: "image", id: "b", api: "openrouter-images", name: "Painter" };
+	const unmanaged = {
+		apiKey: "sk-saved",
+		authHeader: true,
+		classifierModelOverrides: { a: { name: "Judge" } },
+		imageModelOverrides: { b: { name: "Artist" } },
+	};
+	const provider = {
+		...unmanaged,
+		api: "openai-completions",
+		baseUrl: "https://gw.example/v1",
+		models: [{ id: "a", name: "Chat" }, classifier, { type: "chat", id: "b" }, image],
+		modelOverrides: { a: { maxTokens: 1024, name: "Assistant" } },
+	};
+	writeFileSync(path, JSON.stringify({ providers: { "custom-gw": provider } }));
+	const [listed] = await listCustomEndpoints();
+	if (!listed) throw new Error("the mixed server was not listed");
+	expect(listed.models).toEqual([model("a", { maxTokens: 1024 }), model("b")]);
+	const draft = { ...listed, name: "Renamed" };
+	await saveCustomEndpoint(draft);
+	expect(providers()[listed.id]).toMatchObject({
+		...unmanaged,
+		name: "Renamed",
+		models: [
+			{ id: "a", name: "Chat", maxTokens: 1024 },
+			classifier,
+			{ type: "chat", id: "b" },
+			image,
+		],
+		modelOverrides: { a: { name: "Assistant" } },
+	});
+	await saveCustomEndpoint({
+		...draft,
+		api: "openai-responses",
+		models: listed.models.slice(0, 1),
+	});
+	expect(providers()[listed.id]?.models).toEqual([
+		expect.objectContaining({ id: "a", name: "Chat" }),
+		classifier,
+		image,
+	]);
+	expect(pi.getModelOfType("chat", listed.id, "a")?.api).toBe("openai-responses");
+	expect(pi.getModelOfType("classifier", listed.id, "a")?.name).toBe("Judge");
+	expect(pi.getModelOfType("image", listed.id, "b")?.name).toBe("Artist");
+});
+
 test("an API switch refuses a selected model pinned to another API without changing its file", async () => {
 	await runtime();
 	writeFileSync(
@@ -866,6 +920,12 @@ test("a server whose models route to another origin is left to models.json", asy
 	for (const extra of [
 		{ models: [{ id: "a", baseUrl: "https://other.example/v1" }] },
 		{ models: [{ id: "a" }], modelOverrides: { a: { baseUrl: "https://other.example/v1" } } },
+		{ models: [{ id: "a" }, { type: "image", id: "a", baseUrl: "https://other.example/v1" }] },
+		{
+			models: [{ id: "a" }],
+			classifierModelOverrides: { a: { baseUrl: "https://other.example/v1" } },
+		},
+		{ models: [{ id: "a" }], imageModelOverrides: { a: { baseUrl: "https://other.example/v1" } } },
 	]) {
 		writeFileSync(
 			path,

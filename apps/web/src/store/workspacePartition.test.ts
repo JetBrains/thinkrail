@@ -2,14 +2,18 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	type SessionStateRecord,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	type Workspace,
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { useAppStore } from "./appStore";
 import {
 	selectAutoSettledCounts,
+	selectProjectIsRunning,
+	selectProjectNeedsAttention,
 	selectSettledRemovalCandidates,
 	selectWorkspacePartition,
+	selectWorkspaceSettleBlocked,
 	selectWorkspaceSettledReason,
 	settledReasonTitle,
 	settledSince,
@@ -62,11 +66,16 @@ function session(
 }
 
 beforeEach(() => {
-	useAppStore.setState({ protocolVersion: 78, workspaceSettlingSupported: true });
+	useAppStore.setState({
+		protocolVersion: WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
+		workspaceSettlingSupported: true,
+		workspaceSettleAttentionSupported: true,
+	});
 });
 
 const base = {
 	workspaceSettlingSupported: true,
+	workspaceSettleAttentionSupported: true,
 	sessionStateByWorkspace: {},
 	activeWorkspaceId: null,
 	activeWorkspaceLiveLatch: false,
@@ -97,8 +106,13 @@ describe("selectWorkspaceSettledReason", () => {
 		expect(selectWorkspaceSettledReason(base, unstamped("legacy"), NOW)).toBeNull();
 	});
 
-	test("working, needs-attention, and Default rows never settle, whatever else says", () => {
+	test("actively working and Default rows never settle, whatever else says", () => {
 		const parked = { lastActiveAt: NOW - 30 * DAY, settledOverride: "settled" as const };
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+		};
 		expect(
 			selectWorkspaceSettledReason(
 				{ ...base, sessionStateByWorkspace: session("busy", { execution: "running" }) },
@@ -108,14 +122,212 @@ describe("selectWorkspaceSettledReason", () => {
 		).toBeNull();
 		expect(
 			selectWorkspaceSettledReason(
-				{ ...base, sessionStateByWorkspace: session("unread", { completionUnread: true }) },
-				ws("unread", parked),
+				{
+					...base,
+					sessionStateByWorkspace: session("bg", {
+						execution: "running",
+						needsInput,
+						backgroundWork: true,
+					}),
+				},
+				ws("bg", parked),
 				NOW,
 			),
 		).toBeNull();
 		expect(
 			selectWorkspaceSettledReason(base, ws("home", { ...parked, kind: "default" }), NOW),
 		).toBeNull();
+	});
+
+	test("compaction and input admission block Settle without a running badge", () => {
+		const state = {
+			...base,
+			sessionStateByWorkspace: session("busy", { settleBusy: true, completionUnread: true }),
+		};
+		expect(selectWorkspaceSettleBlocked(state, "busy")).toBe(true);
+		expect(selectProjectIsRunning(state, "p1")).toBe(false);
+		expect(selectProjectNeedsAttention(state, "p1")).toBe(true);
+	});
+
+	test.each(["running", "idle"] as const)(
+		"a dialog while %s blocks Settle and keeps an overridden workspace visible",
+		(execution) => {
+			const workspace = ws("busy", { settledOverride: "settled" });
+			const state = {
+				...base,
+				workspaces: { p1: [workspace] },
+				sessionStateByWorkspace: session(workspace.id, {
+					execution,
+					needsInput: {
+						interactionId: "dialog:clone",
+						kind: "dialog",
+						request: {
+							id: "clone",
+							sessionId: "s1",
+							kind: "confirm",
+							title: "Clone project?",
+							message: "Approve clone",
+						},
+					},
+				}),
+			};
+			expect(selectWorkspaceSettleBlocked(state, workspace.id)).toBe(true);
+			expect(selectWorkspaceSettledReason(state, workspace, NOW)).toBeNull();
+			expect(selectProjectIsRunning(state, "p1")).toBe(execution === "running");
+			expect(selectProjectNeedsAttention(state, "p1")).toBe(true);
+		},
+	);
+
+	test("manual settle overrides unread completions and unanswered questions, while auto-settle stays blocked", () => {
+		const idle = { lastActiveAt: NOW - 30 * DAY };
+		const parked = {
+			...idle,
+			settledOverride: "settled" as const,
+			settledQuestions: { s1: { runId: null, interactionId: "tool:q1" } },
+		};
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+		};
+
+		const unreadState = {
+			...base,
+			sessionStateByWorkspace: session("unread", { completionUnread: true }),
+		};
+		expect(selectWorkspaceSettleBlocked(unreadState, "unread")).toBe(false);
+		expect(selectWorkspaceSettledReason(unreadState, ws("unread", idle), NOW)).toBeNull();
+		// A persisted settled override alongside completionUnread (e.g. from pre-v148 markUnread) stays live.
+		expect(selectWorkspaceSettledReason(unreadState, ws("unread", parked), NOW)).toBeNull();
+		expect(
+			selectProjectNeedsAttention(
+				{
+					workspaceSettlingSupported: true,
+					workspaceSettleAttentionSupported: true,
+					workspaces: { p1: [ws("unread", parked)] },
+					sessionStateByWorkspace: session("unread", { completionUnread: true }),
+				},
+				"p1",
+			),
+		).toBe(true);
+
+		const concurrent = {
+			...base,
+			sessionStateByWorkspace: session("live-q", { execution: "running", needsInput }),
+		};
+		expect(selectWorkspaceSettleBlocked(concurrent, "live-q")).toBe(true);
+		expect(selectWorkspaceSettledReason(concurrent, ws("live-q", parked), NOW)).toBeNull();
+		const liveQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("live-q", {
+				execution: "running",
+				needsInput: { ...needsInput, blocksTurn: true },
+			}),
+		};
+		expect(selectWorkspaceSettleBlocked(liveQuestionState, "live-q")).toBe(false);
+		expect(selectWorkspaceSettledReason(liveQuestionState, ws("live-q", idle), NOW)).toBeNull();
+		expect(selectWorkspaceSettledReason(liveQuestionState, ws("live-q", parked), NOW)).toEqual({
+			kind: "override",
+		});
+
+		const restartedQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("disk-q", { execution: "idle", needsInput }),
+		};
+		expect(selectWorkspaceSettleBlocked(restartedQuestionState, "disk-q")).toBe(false);
+		expect(
+			selectWorkspaceSettledReason(restartedQuestionState, ws("disk-q", idle), NOW),
+		).toBeNull();
+		expect(selectWorkspaceSettledReason(restartedQuestionState, ws("disk-q", parked), NOW)).toEqual(
+			{ kind: "override" },
+		);
+
+		const runningState = {
+			...base,
+			sessionStateByWorkspace: session("busy", { execution: "running" }),
+		};
+		expect(selectWorkspaceSettleBlocked(runningState, "busy")).toBe(true);
+		const bgWithQuestionState = {
+			...base,
+			sessionStateByWorkspace: session("bg-q", {
+				execution: "running",
+				needsInput: { ...needsInput, blocksTurn: true },
+				backgroundWork: true,
+			}),
+		};
+		expect(selectWorkspaceSettleBlocked(bgWithQuestionState, "bg-q")).toBe(true);
+
+		// Pre-v148 hosts retain legacy attention precedence and Settle gating.
+		const pre148Unread = { ...unreadState, workspaceSettleAttentionSupported: false };
+		expect(selectWorkspaceSettleBlocked(pre148Unread, "unread")).toBe(true);
+		expect(selectWorkspaceSettledReason(pre148Unread, ws("unread", parked), NOW)).toBeNull();
+		const pre148Question = { ...liveQuestionState, workspaceSettleAttentionSupported: false };
+		expect(selectWorkspaceSettleBlocked(pre148Question, "live-q")).toBe(true);
+		expect(selectWorkspaceSettledReason(pre148Question, ws("live-q", parked), NOW)).toBeNull();
+	});
+
+	test("project attention and running rollups stay quiet for manually settled workspaces with open questions", () => {
+		const needsInput = {
+			interactionId: "tool:q1",
+			kind: "tool-response" as const,
+			toolCallId: "q1",
+			blocksTurn: true as const,
+		};
+		const settledQuestion = ws("settled-q", {
+			settledOverride: "settled",
+			settledQuestions: { s1: { runId: null, interactionId: needsInput.interactionId } },
+		});
+		const liveQuestion = ws("live-q");
+		const quietState = {
+			workspaceSettlingSupported: true,
+			workspaceSettleAttentionSupported: true,
+			workspaces: { p1: [settledQuestion] },
+			sessionStateByWorkspace: session("settled-q", { execution: "running", needsInput }),
+		};
+		expect(selectProjectNeedsAttention(quietState, "p1")).toBe(false);
+		expect(selectProjectIsRunning(quietState, "p1")).toBe(false);
+
+		for (const settledQuestions of [
+			{},
+			{ s2: { runId: null, interactionId: "tool:q1" } },
+			{ s1: { runId: "prior", interactionId: "tool:q1" } },
+			{ s1: { runId: null, interactionId: "tool:other" } },
+		]) {
+			const row = ws("settled-q", { settledOverride: "settled", settledQuestions });
+			const visible = { ...base, ...quietState, workspaces: { p1: [row] } };
+			expect(selectWorkspaceSettledReason(visible, row, NOW)).toBeNull();
+			expect(selectProjectNeedsAttention(visible, "p1")).toBe(true);
+			expect(selectProjectIsRunning(visible, "p1")).toBe(true);
+		}
+		const discovered = ws("settled-q", { settledOverride: "settled" });
+		const disk = {
+			...base,
+			workspaces: { p1: [discovered] },
+			sessionStateByWorkspace: session("settled-q", { execution: "idle", needsInput }),
+		};
+		expect(selectWorkspaceSettledReason(disk, discovered, NOW)).toBeNull();
+		expect(selectProjectNeedsAttention(disk, "p1")).toBe(true);
+		expect(selectProjectIsRunning(disk, "p1")).toBe(false);
+
+		const pre148State = { ...quietState, workspaceSettleAttentionSupported: false };
+		expect(selectProjectNeedsAttention(pre148State, "p1")).toBe(true);
+		expect(selectProjectIsRunning(pre148State, "p1")).toBe(true);
+
+		const legacyState = { ...quietState, workspaceSettlingSupported: false };
+		expect(selectProjectNeedsAttention(legacyState, "p1")).toBe(true);
+		expect(selectProjectIsRunning(legacyState, "p1")).toBe(true);
+
+		const mixedState = {
+			workspaceSettlingSupported: true,
+			workspaceSettleAttentionSupported: true,
+			workspaces: { p1: [settledQuestion, liveQuestion] },
+			sessionStateByWorkspace: {
+				...session("settled-q", { execution: "running", needsInput }),
+				...session("live-q", { execution: "idle", needsInput }),
+			},
+		};
+		expect(selectProjectNeedsAttention(mixedState, "p1")).toBe(true);
+		expect(selectProjectIsRunning(mixedState, "p1")).toBe(false);
 	});
 
 	test("the user's override beats every automatic rule in both directions", () => {
@@ -311,22 +523,35 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				lastActiveAt: NOW - 31 * DAY,
 			}),
 			ws("parked-long", { settledOverride: "settled", settledAt: NOW - 30 * DAY }),
+			ws("parked-question", { settledOverride: "settled", settledAt: NOW - 45 * DAY }),
 			ws("parked-unknown", { settledOverride: "settled" }),
 			ws("pinned", { settledOverride: "active", lastActiveAt: NOW - 90 * DAY }),
 		],
 		p2: [ws("p2-idle", { projectId: "p2", lastActiveAt: NOW - 60 * DAY })],
 	};
-	const ids = (settledRemovalDays: number | null) =>
+	const needsInput = {
+		interactionId: "tool:q1",
+		kind: "tool-response" as const,
+		toolCallId: "q1",
+		blocksTurn: true as const,
+	};
+	const ids = (settledRemovalDays: number | null, sessionStateSnapshotInstalled = true) =>
 		selectSettledRemovalCandidates(
 			{
 				...base,
+				sessionStateByWorkspace: session("parked-question", {
+					execution: "running",
+					needsInput,
+				}),
 				workspaces,
 				settledRemovalDays,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+				sessionStateSnapshotInstalled,
 			},
 			NOW,
 		).map((row) => row.workspace.id);
 	expect(ids(null)).toEqual([]);
+	expect(ids(30, false)).toEqual([]);
 	expect(ids(30).sort()).toEqual(["idle-long", "merged-long", "p2-idle", "parked-long"]);
 	expect(ids(60)).toEqual([]);
 	expect(
@@ -336,6 +561,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				workspaces,
 				settledRemovalDays: 30,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION - 1,
+				sessionStateSnapshotInstalled: true,
 			},
 			NOW,
 		),
@@ -356,8 +582,13 @@ test("settled capability survives reconnect limbo until the next welcome decides
 	store.setStatus("disconnected");
 	expect(useAppStore.getState().protocolVersion).toBeNull();
 	expect(useAppStore.getState().workspaceSettlingSupported).toBe(true);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(true);
+	store.installWelcomeSnapshot(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION - 1, [], []);
+	expect(useAppStore.getState().workspaceSettlingSupported).toBe(true);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(false);
 	store.installWelcomeSnapshot(77, [], []);
 	expect(useAppStore.getState().workspaceSettlingSupported).toBe(false);
+	expect(useAppStore.getState().workspaceSettleAttentionSupported).toBe(false);
 });
 
 describe("the active-workspace live latch", () => {

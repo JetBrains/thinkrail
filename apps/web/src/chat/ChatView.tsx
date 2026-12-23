@@ -38,6 +38,7 @@ import {
 	selectChatPersisted,
 	selectComposerFocusRequested,
 	selectPickerModels,
+	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
 	selectSkillsStale,
 	selectSupportsMcp,
@@ -619,12 +620,8 @@ export default function ChatView({
 			.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
 	};
 
-	const performSend = (
-		text: string,
-		attachments: ChatAttachment[],
-		behavior: Exclude<SubmitBehavior, "interrupt">,
-	) => {
-		const queued = behavior !== "send";
+	const performSend = (text: string, attachments: ChatAttachment[], behavior: SubmitBehavior) => {
+		const queued = behavior !== "send" || selectPromptMayQueue(useAppStore.getState(), sessionId);
 		if (!queued && (text || attachments.length > 0)) {
 			transcriptRef.current?.armImmediateTurn();
 			useAppStore.getState().appendUserMessage(sessionId, text, attachments);
@@ -650,7 +647,8 @@ export default function ChatView({
 					);
 				const unsent = removing || code === "FRAME_TOO_LARGE";
 				if (queued || unsent) restoreTextToDraft(text);
-				if (unsent) composerRef.current?.restoreAttachments(attachments);
+				if (unsent || (queued && method === "session.prompt"))
+					composerRef.current?.restoreAttachments(attachments);
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
 					transcriptRef.current?.cancelImmediateTurn(streaming);
@@ -661,10 +659,11 @@ export default function ChatView({
 	const abortThenSend = (text: string, attachments: ChatAttachment[]) => {
 		getTransport()
 			.request("session.abort", { sessionId })
-			.then(() => performSend(text, attachments, "send"))
+			.then(() => performSend(text, attachments, "interrupt"))
 			.catch((err) => {
 				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
 				restoreTextToDraft(text);
+				composerRef.current?.restoreAttachments(attachments);
 			});
 	};
 

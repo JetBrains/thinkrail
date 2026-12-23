@@ -107,6 +107,7 @@ export interface PaletteCatalogDeps {
 	readonly canSettle: boolean;
 	readonly settled: boolean;
 	readonly settleBlocked: boolean;
+	readonly settleAttentionSupported?: boolean;
 	readonly settledRemovalReviewable: boolean;
 	readonly settingsGroups: readonly SettingsNavGroup[];
 	readonly settingEntries: readonly SettingEntry[];
@@ -596,7 +597,13 @@ function workspaceCommands(deps: PaletteCatalogDeps): Command[] {
 						keywords: ["shelf", "archive", "park"],
 						mutates: true,
 						...(deps.settleBlocked
-							? { disabledReason: t("commands.workspace.settleBlocked") }
+							? {
+									disabledReason: t(
+										deps.settleAttentionSupported === false
+											? "commands.workspace.settleBlockedLegacy"
+											: "commands.workspace.settleBlocked",
+									),
+								}
 							: {}),
 						run: () => actions.settle(workspaceId),
 					},

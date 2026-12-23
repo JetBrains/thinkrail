@@ -44,11 +44,14 @@ import {
 	getSessionResources,
 	getSessionStats,
 	getSessionWorkspaceId,
+	hasActivelyWorkingSession,
 	hasBusySession,
+	hasPendingInputSession,
 	hasSession,
 	isHostResourceId,
 	isMcpLoginId,
 	isPiSessionId,
+	isSessionStateInitialized,
 	listAvailableModels,
 	listCustomEndpoints,
 	listModelContextSettings,
@@ -81,6 +84,7 @@ import {
 	replyMcpProbe,
 	resolveExtUi,
 	respondToTool,
+	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
 	setModelContextWindow,
@@ -271,6 +275,7 @@ import {
 	awaitWorkspaceCreation,
 	type CreationHandoff,
 	checkWorkspaceRemoval,
+	clearWorkspaceSettledOverride,
 	createWorkspace,
 	dismissWorkspaceCreation,
 	forgetWorkspace,
@@ -400,6 +405,7 @@ import {
 	itemFixFindings,
 	markClientStale,
 	releaseItemFix,
+	reviewDeliveryFailure,
 } from "./todoReview";
 
 const log = logger("host");
@@ -466,6 +472,14 @@ function removeSettledWorkspace(
 			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
 		if (hasBusySession(id)) return { removed: false, reason: "running" };
+		try {
+			if (await hasPendingInputSession(sessionStateWorkspace(ws))) {
+				return { removed: false, reason: "running" };
+			}
+		} catch (error) {
+			log.warn(`could not verify pending input before removing workspace ${id}`, error);
+			return { removed: false, reason: "unsafe" };
+		}
 		const review = await findWorkspaceReviewOutcome(ws, { fresh: true });
 		const open = reviewOpen(review);
 		if (open === null) return { removed: false, reason: "unsafe" };
@@ -507,7 +521,7 @@ async function sendUserMessage(
 	sessionId: string,
 	text: string,
 	clientKey: string,
-	operation: () => Promise<void>,
+	operation: (stage: StageInput) => Promise<void>,
 ): Promise<{ ok: true }> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (workspaceId !== undefined) assertWorkspaceAcceptsInput(workspaceId);
@@ -547,8 +561,8 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 	const preflight = new Promise<void>((resolve) => {
 		preflighted = resolve;
 	});
-	const send = () =>
-		promptSession(sessionId, kickoff.text, kickoff.images, { onPreflight: preflighted });
+	const send = (stage: StageInput) =>
+		promptSession(sessionId, kickoff.text, kickoff.images, { onPreflight: preflighted, stage });
 	const sent = internal
 		? ackSend(runObservation.send(sessionId, "internal", send))
 		: sendUserMessage("prompt", sessionId, kickoff.text, clientKey, send);
@@ -613,24 +627,31 @@ function fireReviewPrompt(
 	sessionId: string,
 	pkg: string,
 	capture: AdditionalAnalyticsCapture | null,
-	send: (sessionId: string, text: string) => Promise<void> = promptSession,
+	send: typeof followUpSession = promptSession,
 ): void {
 	const ids = comments.map((c) => c.id);
-	void ackSend(runObservation.send(sessionId, "internal", () => send(sessionId, pkg)))
-		.then(
-			() => captureReviewCommentsSent(capture, comments),
-			(err) => {
-				rollbackSend(workspaceId, ids, sessionId);
-				notifyExtUi(
-					sessionId,
-					`Review send failed: ${err instanceof Error ? err.message : String(err)}`,
-					"error",
-				);
-			},
+	let accepted = false;
+	const rollback = reviewDeliveryFailure((err) => {
+		if (accepted) return;
+		rollbackSend(workspaceId, ids, sessionId);
+		notifyExtUi(
+			sessionId,
+			`Review send failed: ${err instanceof Error ? err.message : String(err)}`,
+			"error",
+		);
+	});
+	void runObservation
+		.send(sessionId, "internal", (stage) =>
+			send(sessionId, pkg, undefined, {
+				stage,
+				onPreflightFailure: rollback,
+				onPreflight: () => {
+					accepted = true;
+					captureReviewCommentsSent(capture, comments);
+				},
+			}),
 		)
-		.catch(() => {
-			log.warn("review send rollback failed");
-		});
+		.catch(rollback);
 }
 
 function fireTodoFixPrompt(
@@ -643,31 +664,35 @@ function fireTodoFixPrompt(
 	capture: AdditionalAnalyticsCapture | null,
 ): void {
 	const findingIds = findings.map((c) => c.id);
+	const rollback = reviewDeliveryFailure((err) => {
+		try {
+			rollbackTodoFix(p, previous, requested);
+		} finally {
+			if (findingIds.length > 0) rollbackSend(p.workspaceId, findingIds, p.sessionId);
+		}
+		notifyExtUi(
+			p.sessionId,
+			`Fix request send failed: ${err instanceof Error ? err.message : String(err)}`,
+			"error",
+		);
+	});
 	void ackSend(
-		runObservation.send(p.sessionId, "internal", () =>
-			sendReviewFixToSession(p.sessionId, pkg, details),
+		runObservation.send(p.sessionId, "internal", (stage) =>
+			sendReviewFixToSession(p.sessionId, pkg, details, {
+				stage,
+				onDropped: rollback,
+				onDelivered: () => captureReviewCommentsSent(capture, findings),
+			}),
 		),
 	)
-		.then(
-			() => {
-				captureAdditional(capture, {
-					name: "review_decided",
-					params: { actor: "user", verdict: "changes_requested" },
-				});
-				captureReviewCommentsSent(capture, findings);
-			},
-			(err) => {
-				rollbackTodoFix(p, previous, requested);
-				if (findingIds.length > 0) rollbackSend(p.workspaceId, findingIds, p.sessionId);
-				notifyExtUi(
-					p.sessionId,
-					`Fix request send failed: ${err instanceof Error ? err.message : String(err)}`,
-					"error",
-				);
-			},
-		)
+		.then(() => {
+			captureAdditional(capture, {
+				name: "review_decided",
+				params: { actor: "user", verdict: "changes_requested" },
+			});
+		}, rollback)
 		.catch((err) => {
-			log.warn("todo fix rollback failed", err);
+			log.warn("todo fix acknowledgement failed", err);
 		})
 		.finally(() => releaseItemFix(p.sessionId, p.id));
 }
@@ -994,12 +1019,57 @@ const handlers: WsHandlers = {
 		await deleteRemoteBranch(p);
 		return { ok: true } as const;
 	},
-	"workspace.settle": (params) => settleWorkspace(params.id),
+	"workspace.settle": (params) => {
+		const assertNotWorking = () => {
+			if (hasActivelyWorkingSession(params.id)) throw new Error("Workspace has an active agent");
+		};
+		assertNotWorking();
+		const initial = listAllWorkspaceRecords().find((row) => row.id === params.id);
+		const seenActivity = Math.max(
+			initial?.lastActiveAt ?? 0,
+			observedWorkspaceActivity(params.id) ?? 0,
+		);
+		return withChangeLock(params.id, async () => {
+			const current = getWorkspace(params.id);
+			if (current.kind === "default") throw new Error("The Default workspace cannot be settled");
+			assertNotChatWorkspace(current, "settled");
+			const activityAdvanced = () => {
+				const latest = listAllWorkspaceRecords().find((row) => row.id === params.id);
+				return (
+					!latest ||
+					Math.max(latest.lastActiveAt ?? 0, observedWorkspaceActivity(params.id) ?? 0) >
+						seenActivity
+				);
+			};
+			assertNotWorking();
+			if (activityAdvanced()) return current;
+			let questions: Workspace["settledQuestions"];
+			if (isSessionStateInitialized()) {
+				const confirmed = await markWorkspaceRead(sessionStateWorkspace(current), {
+					observedUnread: params.observedUnread ?? {},
+					observedQuestions: params.observedQuestions ?? {},
+					shouldCommit: () => {
+						assertNotWorking();
+						return !activityAdvanced();
+					},
+				});
+				if (confirmed === null) return getWorkspace(params.id);
+				questions = confirmed;
+			}
+			assertNotWorking();
+			if (activityAdvanced()) return getWorkspace(params.id);
+			return settleWorkspace(params.id, questions);
+		});
+	},
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
-	"workspace.markUnread": async (params) => ({
-		record: await markWorkspaceUnread(sessionStateWorkspace(getWorkspace(params.id))),
-	}),
+	"workspace.markUnread": (params) =>
+		withChangeLock(params.id, async () => {
+			const workspace = getWorkspace(params.id);
+			const record = await markWorkspaceUnread(sessionStateWorkspace(workspace));
+			if (record) clearWorkspaceSettledOverride(params.id);
+			return { record };
+		}),
 	"workspace.markRead": async (params) => ({
 		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
 	}),
@@ -1510,32 +1580,22 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
-		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, () =>
-			promptSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			promptSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
 	"session.steer": (p, ctx) => {
-		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, () =>
-			steerSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			steerSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
 	"session.followUp": (p, ctx) => {
-		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, () =>
-			followUpSession(p.sessionId, p.text, p.images),
+		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
+			followUpSession(p.sessionId, p.text, p.images, { stage }),
 		);
 	},
-	"session.clearQueue": (p) => {
-		const cleared = clearQueueSession(p.sessionId, p.requireTextOnly);
-		runObservation.clearQueue(p.sessionId);
-		return cleared;
-	},
-	"session.removeQueued": async (p) => {
-		const result = await removeQueuedSession(p.sessionId, p.kind, p.index);
-		if (result.queue.steering.length === 0 && result.queue.followUp.length === 0) {
-			runObservation.clearQueue(p.sessionId);
-		}
-		return result;
-	},
+	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
+	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
 	"session.abort": async (p) => {
 		const stopping = abortSession(p.sessionId, p.restoreQueue);
 		if (p.restoreQueue) runObservation.clearQueue(p.sessionId);

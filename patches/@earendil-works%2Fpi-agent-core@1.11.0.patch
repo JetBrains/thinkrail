@@ -1,0 +1,46 @@
+diff --git a/dist/agent.d.ts b/dist/agent.d.ts
+index 60a724800b971b8b69c1b9b191930ac8e90becec..d75bd779fb9a55ff316e5c7f1021b77787e136fd 100644
+--- a/dist/agent.d.ts
++++ b/dist/agent.d.ts
+@@ -45,6 +45,7 @@ export declare class Agent {
+     private readonly listeners;
+     private readonly steeringQueue;
+     private readonly followUpQueue;
++    onQueueDrain?: (messages: readonly AgentMessage[]) => void;
+     convertToLlm: (messages: AgentMessage[]) => Message[] | Promise<Message[]>;
+     transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
+     streamFunction: StreamFn;
+diff --git a/dist/agent.js b/dist/agent.js
+index 14f0ff6eeb0ae10565f2d86241d4aedd50e017ee..ca6ea31bd571fb59058d8fcdc50f30f399e99176 100644
+--- a/dist/agent.js
++++ b/dist/agent.js
+@@ -60,7 +60,8 @@ function createMutableAgentState(initialState) {
+ class PendingMessageQueue {
+     messages = [];
+     mode;
+-    constructor(mode) {
++    constructor(mode, onDrain) {
++        this.onDrain = onDrain;
+         this.mode = mode;
+     }
+     enqueue(message) {
+@@ -78,6 +79,7 @@ class PendingMessageQueue {
+     drain() {
+         const drained = this.peek();
+         this.messages = this.messages.slice(drained.length);
++        if (drained.length) this.onDrain(drained);
+         return drained;
+     }
+     clear() {
+@@ -141,8 +143,9 @@ export class Agent {
+         this.prepareRequest = runtimeOptions.prepareRequest;
+         this.prepareNextTurn = runtimeOptions.prepareNextTurn;
+         this.prepareNextTurnWithContext = runtimeOptions.prepareNextTurnWithContext;
+-        this.steeringQueue = new PendingMessageQueue(runtimeOptions.steeringMode ?? "one-at-a-time");
+-        this.followUpQueue = new PendingMessageQueue(runtimeOptions.followUpMode ?? "one-at-a-time");
++        const onDrain = (messages) => this.onQueueDrain?.(messages);
++        this.steeringQueue = new PendingMessageQueue(runtimeOptions.steeringMode ?? "one-at-a-time", onDrain);
++        this.followUpQueue = new PendingMessageQueue(runtimeOptions.followUpMode ?? "one-at-a-time", onDrain);
+         this.sessionId = runtimeOptions.sessionId;
+         this.thinkingBudgets = runtimeOptions.thinkingBudgets;
+         this.transport = runtimeOptions.transport ?? "auto";
