@@ -1,8 +1,9 @@
 import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
-import { defaultWorkspaceRow, openAppFresh } from "./fixtures/app";
+import { defaultWorkspaceRow, openAppFresh, openChatMenu } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -105,6 +106,70 @@ test("a phone walks the projects tree into a chat, opens its changes and back, a
 
 		await page.getByTestId("mobile-back").tap();
 		await expect(screen).toHaveAttribute("data-screen", "inbox");
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
+async function serveRunningCommand(page: Page): Promise<void> {
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if (!("method" in frame) || frame.method !== "session.resources") {
+				server.send(message);
+				return;
+			}
+			const scope = frame.params as WsParams<"session.resources">;
+			const result: SessionResources = {
+				...scope,
+				commands: [
+					{
+						id: "phone-command",
+						sessionId: scope.sessionId,
+						name: "phone watch",
+						command: "bun run watch",
+						status: "running",
+						startedAt: BASE_TS,
+					},
+				],
+				subagents: [],
+			};
+			browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
+		});
+	});
+}
+
+test("the chat's Resources row and its card's Open all show the Resources screen", async ({
+	page,
+}) => {
+	await serveRunningCommand(page);
+	await openFixtureProjectOnPhone(page);
+	const session = seedWaitingChat();
+	try {
+		await page.reload();
+		await defaultWorkspaceRow(page).locator("[data-focus-row-primary]").tap();
+		const screen = page.getByTestId("mobile-screen");
+		const title = page.getByTestId("mobile-title");
+		const pane = page.getByTestId("resources-pane");
+		await expect(title).toHaveText(CHAT);
+
+		const menu = await openChatMenu(page);
+		await menu.getByTestId("resources-trigger").tap();
+		await expect(screen).toHaveAttribute("data-screen", "tool");
+		await expect(title).toHaveText("Resources");
+		await expect(pane).toContainText("phone watch");
+
+		await page.getByTestId("mobile-back").tap();
+		await expect(title).toHaveText(CHAT);
+		await page
+			.getByTestId("island-bubble-commands")
+			.or(page.getByTestId("island-bubble-stack"))
+			.filter({ visible: true })
+			.tap();
+		await page.getByTestId("resources-card-open-all").tap();
+		await expect(screen).toHaveAttribute("data-screen", "tool");
+		await expect(pane).toContainText("phone watch");
 	} finally {
 		rmSync(session.path, { force: true });
 	}

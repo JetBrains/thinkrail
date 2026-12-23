@@ -137,6 +137,7 @@ export default function ChatView({
 	sessionId,
 	workspaceId,
 	onOpenFile,
+	onOpenResources,
 	landingChord,
 	suggestionShortcuts,
 	composerKeys = NO_KEYS,
@@ -151,6 +152,7 @@ export default function ChatView({
 	composerKeys?: readonly string[];
 	chatActions?: readonly ChatAction[];
 	headerActions?: readonly ChatHeaderItem[];
+	onOpenResources?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -296,16 +298,17 @@ export default function ChatView({
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
+	const openResources = useCallback(() => {
+		if (onOpenResources) onOpenResources();
+		else useAppStore.getState().requestToolView(workspaceId, "resources");
+	}, [onOpenResources, workspaceId]);
 	const resourcesCard = useResourcesCard({
 		workspaceId,
 		sessionId,
 		available: resources.visible,
 		attention: resources.groups.activeCount > 0 || resources.groups.mcpAttentionCount > 0,
+		revealTool: openResources,
 	});
-	const openResources = useCallback(
-		() => useAppStore.getState().requestToolView(workspaceId, "resources"),
-		[workspaceId],
-	);
 	const now = useNow();
 	const openMcpSettings = useCallback(
 		() => useAppStore.getState().openSettings(SettingsSection.Mcp),

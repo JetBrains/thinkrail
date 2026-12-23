@@ -64,8 +64,10 @@ values:
    chat, else the placed tab of `selectWorkspaceChatTab`'s session, else the first placed chat
    (`mobileChatTab`); with none, an empty screen whose New chat runs `startChatInTab`;
 3. an open **tool** — Files (`FilesPanel`), Terminal (`TerminalWorkbenchBody` for the active terminal,
-   a picker when there are several, New terminal when there is none) Plan (`PlanPane` for the chat) or Resources
-   (`ResourcesRailPane` for the chat) — phone-local and tied to its workspace, so it never follows into another one;
+   a picker when there are several, New terminal when there is none), Plan (`PlanPane` for the chat) or Resources
+   (`ResourcesRailPane` for the chat) — phone-local and tied to its workspace, so it never follows into another one.
+   The chat's own ways to Resources (the `⋯` menu row, the Resources card's Open all, ✓N) open this screen
+   through `ChatView`'s `onOpenResources`, since there is no side rail to reveal;
 4. the attention center tab when it is **not** a chat — a file, diff, Changes review, plan document,
    extension panel, resource tab or center terminal — rendered with the desktop's own resource bodies.
 

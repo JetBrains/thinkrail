@@ -169,6 +169,7 @@ export function ChatResourceBody({
 	suggestionShortcuts,
 	composerKeys,
 	chatActions,
+	onOpenResources,
 }: {
 	workspaceId: string;
 	tab: Extract<LayoutCenterTab, { kind: "chat" }>;
@@ -177,6 +178,7 @@ export function ChatResourceBody({
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
+	onOpenResources?: () => void;
 }) {
 	const t = useT();
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
@@ -207,6 +209,7 @@ export function ChatResourceBody({
 						composerKeys={composerKeys}
 						chatActions={badgedActions}
 						headerActions={headerActions}
+						onOpenResources={onOpenResources}
 					/>
 				</Suspense>
 				{remoteControl.dialog}

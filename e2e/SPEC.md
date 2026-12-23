@@ -980,7 +980,8 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   393×852 touch context (`hasTouch`, `isMobile`, so the coarse pointer selects it) opens the fixture project
   from the Projects tree, seeds a waiting questionnaire and a changed file, taps the Default workspace into
   its chat, opens the Changes chip's review and goes back, survives a reload on the chat route, and finds the
-  chat in the Inbox with its badge; a second test pins that the host serves the manifest (its icons as PNG),
+  chat in the Inbox with its badge; another opens the Resources screen from the chat's `⋯` menu and from the
+  Resources card's Open all, over a faked running command; the last pins that the host serves the manifest (its icons as PNG),
   `/sw.js`, and that the worker registers and activates.
   `e2e/remote-control.spec.ts` is the phone's Web Push and Remote control gate (§ Phone: Web Push and
   Remote control).

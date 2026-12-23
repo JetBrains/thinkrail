@@ -180,9 +180,10 @@ test("ChatView mounts the bubbles and the card in both slots and reveals the Res
 	expect(chat).toContain("<DockedResourcesCard");
 	expect(chat).toContain("<FloatingResourcesCard");
 	expect(chat).toMatch(
-		/const openResources = useCallback\(\s*\(\) => useAppStore\.getState\(\)\.requestToolView\(workspaceId, "resources"\)/,
+		/const openResources = useCallback\(\(\) => \{\s*if \(onOpenResources\) onOpenResources\(\);\s*else useAppStore\.getState\(\)\.requestToolView\(workspaceId, "resources"\)/,
 	);
 	expect(chat).toContain("onOpenFinished={openResources}");
+	expect(chat).toContain("revealTool: openResources");
 	expect(chat).not.toMatch(/ResourcesRoster|inert=|watchMcpWorkspace|StopAllSubagentsDialog/);
 	const transcript = readFileSync(`${import.meta.dir}/../ChatTranscript.tsx`, "utf8");
 	expect(transcript).not.toMatch(/inert=|inspectorOpen|resourcesOverlay/);

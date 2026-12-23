@@ -209,6 +209,7 @@ function MobileChatScreen({
 					suggestionShortcuts={NO_SHORTCUTS}
 					composerKeys={NO_KEYS}
 					chatActions={chatActions}
+					onOpenResources={() => onTool("resources")}
 				/>
 			) : (
 				<MobileEmpty text={t("shell.mobile.noChat")}>

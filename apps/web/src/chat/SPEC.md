@@ -2400,7 +2400,7 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
 detail header — and their shared row grammar; every consumer reads it through the `useChatResources`
 integration hook. `ChatView` builds the `⋯` menu's Resources row, the bubbles (*Idle island*) and the
 card; the menu row and the card's **Open all** reveal the **Resources tool**
-(`requestToolView(workspaceId, "resources")`).
+(`requestToolView(workspaceId, "resources")`, or `onOpenResources` where the shell passes one: the phone).
 
 **Resources card** (`ChatResourcesCard.tsx`, user-settled 2026-12 from the `resources-composer-card`
 mockup). `useResourcesCard` owns whether the card is open and the highlighted column; the resource
