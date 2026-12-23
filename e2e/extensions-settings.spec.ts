@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { WS_CHANNELS } from "@thinkrail/contracts";
 import type {
 	AskUserQuestionArgs,
 	AskUserQuestionResult,
@@ -142,6 +143,55 @@ test("Settings → Extensions lists the web-only Hint mode after the host's exte
 			"true",
 		);
 	}
+});
+
+test("two extension switches persist when the first settings broadcast is delayed", async ({
+	page,
+}) => {
+	let hold = false;
+	let heldCount = 0;
+	let release = () => {};
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		const held: string[] = [];
+		release = () => {
+			hold = false;
+			for (const frame of held.splice(0)) browser.send(frame);
+		};
+		server.onMessage((frame) => {
+			if (
+				hold &&
+				typeof frame === "string" &&
+				JSON.parse(frame).channel === WS_CHANNELS.settingsChanged
+			) {
+				held.push(frame);
+				heldCount += 1;
+			} else {
+				browser.send(frame);
+			}
+		});
+	});
+	await openFixtureProject(page);
+	await openExtensionsSettings(page);
+	const visualize = page.getByTestId("extension-toggle-visualize");
+	const questions = page.getByTestId("extension-toggle-ask-user-question");
+	await expect(visualize).toHaveAttribute("aria-checked", "true");
+	await expect(questions).toHaveAttribute("aria-checked", "true");
+	hold = true;
+	try {
+		await visualize.click();
+		await expect.poll(() => heldCount).toBe(1);
+		await questions.click();
+		await expect.poll(() => heldCount).toBe(2);
+	} finally {
+		release();
+	}
+	await expect(visualize).toHaveAttribute("aria-checked", "false");
+	await expect(questions).toHaveAttribute("aria-checked", "false");
+	await page.reload();
+	await openExtensionsSettings(page);
+	await expect(visualize).toHaveAttribute("aria-checked", "false");
+	await expect(questions).toHaveAttribute("aria-checked", "false");
 });
 
 test("a historical questionnaire still renders its answers while the extension is off", async ({

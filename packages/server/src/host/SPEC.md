@@ -612,8 +612,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   workspace's service. Extension on/off is global only: `setDisabledExtensionsResolver` returns
   `AppConfig.disabledExtensions` as a set (unknown names are inert), `setExtensionSettingsResolver` returns
   `AppConfig.extensionSettings` the same way (cleared on shutdown), and `extension.list` answers with the
-  `extensions` catalog joined with that same setting — the switch itself writes through `settings.update`,
-  so there is no extension write method. **Installed pi packages** follow the same pattern one level up:
+  `extensions` catalog joined with that same setting. `extension.setEnabled` delegates the per-name
+  write to `settings`, publishing through the same path as legacy `settings.update`. **Installed pi
+  packages** follow the same pattern one level up:
   `setDisabledPackagesResolver` returns `AppConfig.disabledPackages` (installed by `initializeHostRuntime`,
   before any runtime generation), a change to either list calls
   `refreshExtensionTools()`, and `host/packages.ts` answers the `packages.*` methods by mapping an

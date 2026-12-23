@@ -31,6 +31,7 @@ import {
 import {
 	getTransport,
 	refreshExtensionCatalog,
+	setExtensionEnabled,
 	supportsExtensionSettings,
 	supportsPiPackages,
 } from "@/transport";
@@ -147,10 +148,7 @@ export function ExtensionsSettings() {
 		packagesVersion: packagesVersion + packagesAttempt,
 		disabledPackages,
 	});
-	const extensions = useInstalledExtensions({
-		enabled: installedSupported,
-		disabledExtensions: disabled,
-	});
+	const extensions = useInstalledExtensions({ enabled: installedSupported });
 
 	useEffect(() => {
 		if (welcomeGeneration > 0) void refreshExtensionCatalog();
@@ -191,12 +189,9 @@ export function ExtensionsSettings() {
 	}, [jumpKey]);
 
 	const toggleBuiltin = (name: string, enabled: boolean) => {
-		const next = enabled
-			? disabled.filter((candidate) => candidate !== name)
-			: [...disabled.filter((candidate) => candidate !== name), name];
-		getTransport()
-			.request("settings.update", { config: { disabledExtensions: next } })
-			.catch(() => toast.error(t("settings.extensions.changeFailed")));
+		void setExtensionEnabled(name, enabled).catch(() =>
+			toast.error(t("settings.extensions.changeFailed")),
+		);
 	};
 
 	const changeBuiltinSetting = (name: string, key: string, value: boolean) => {
