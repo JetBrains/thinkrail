@@ -1,0 +1,289 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import {
+	type ChatContinuation,
+	type ChatCreateResult,
+	TODO_NUDGE_PREFIX,
+	type Workspace,
+} from "@thinkrail/contracts";
+import { sendHostMessageToSession } from "../agent";
+import { startGuestHost } from "./guestHost.fixture";
+import { until } from "./testFixtures";
+
+type Host = Awaited<ReturnType<typeof startGuestHost>>;
+type Client = Awaited<ReturnType<Host["owner"]>>;
+
+let guests: Host;
+let host: Client;
+let misha: Client;
+
+beforeAll(async () => {
+	guests = await startGuestHost();
+	host = await guests.owner();
+	misha = await guests.guest("prompter");
+});
+afterAll(() => guests.stop());
+
+const marker = (name: string) => join(guests.root, name);
+const touch = (name: string) =>
+	fauxAssistantMessage(fauxToolCall("bash", { command: `touch ${marker(name)}` }));
+const done = () => fauxAssistantMessage("done");
+const asked = () => guests.approvals(host).length;
+
+let projects = 0;
+
+async function workspaceChat() {
+	const project = await guests.project(host, `repo-${++projects}`);
+	const workspace = await host.request<Workspace>("workspace.create", { projectId: project.id });
+	const { sessionId } = await host.request<{ sessionId: string }>("session.create", {
+		workspaceId: workspace.id,
+	});
+	return { project, workspace, sessionId };
+}
+type Chat = Awaited<ReturnType<typeof workspaceChat>>;
+
+function commit(workspace: Workspace): string {
+	const git = (...args: string[]) =>
+		Bun.spawnSync(["git", "-C", workspace.worktreePath, ...args])
+			.stdout.toString()
+			.trim();
+	writeFileSync(join(workspace.worktreePath, "work.txt"), "work\n");
+	git("add", "-A");
+	git("-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "--no-gpg-sign", "-m", "work");
+	return `commit:${git("rev-parse", "HEAD")}`;
+}
+
+async function answerLatest(value: string): Promise<void> {
+	const request = guests.approvals(host).at(-1);
+	await host.request("session.extUiReply", { response: { id: request?.id, value } });
+}
+
+async function settles(sessionId: string, act: () => unknown): Promise<void> {
+	const before = guests.settled(host, sessionId);
+	await act();
+	await until(() => guests.settled(host, sessionId) > before, "the turn to settle");
+}
+
+/** Runs `act` and tells whether the command the faux model then calls waited for the owner. */
+async function waitsForOwner(name: string, act: () => Promise<unknown>): Promise<boolean> {
+	const before = asked();
+	await act();
+	await until(() => existsSync(marker(name)) || asked() > before, `${name} to be held or run`);
+	const held = !existsSync(marker(name));
+	if (held) await answerLatest("deny");
+	return held;
+}
+
+const question = {
+	questions: [
+		{
+			question: "Which?",
+			header: "Pick",
+			options: [
+				{ label: "A", description: "a" },
+				{ label: "B", description: "b" },
+			],
+		},
+	],
+};
+
+const answer = { answers: [{ questionIndex: 0, selected: ["A"] }] };
+
+/** The owner's turn stops at a question; whatever answers it leads to the command that touches `name`. */
+async function askQuestion(chat: Chat, name: string): Promise<string> {
+	const call = fauxToolCall("ask_user_question", question);
+	guests.faux.setResponses([fauxAssistantMessage(call), touch(name), done()]);
+	host.send("session.prompt", { sessionId: chat.sessionId, text: "ask me" });
+	await until(
+		() =>
+			host.frames().some((frame) => {
+				const data = frame.data as
+					| { sessionId?: string; state?: { needsInput?: { kind?: string } | null } }
+					| undefined;
+				return data?.sessionId === chat.sessionId && data.state?.needsInput != null;
+			}),
+		"the question",
+	);
+	return call.id;
+}
+
+const send =
+	(method: string, params: (chat: Chat) => object = () => ({})) =>
+	(chat: Chat) =>
+		misha.send(method, { sessionId: chat.sessionId, text: "run it", ...params(chat) });
+
+async function addComment(client: Client, chat: Chat): Promise<string> {
+	const comment = await client.request<{ id: string }>("review.commentAdd", {
+		workspaceId: chat.workspace.id,
+		kind: "review",
+		anchor: null,
+		body: "run it",
+	});
+	return comment.id;
+}
+
+/** The methods that can start a turn in a chat, and what a guest sends to start one. */
+const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
+	"session.prompt": send("session.prompt"),
+	"session.steer": async (chat) => {
+		await askQuestion(chat, "session.steer");
+		await send("session.steer")(chat);
+	},
+	"session.followUp": send("session.followUp"),
+	"session.nudge": send("session.nudge", (chat) => ({
+		workspaceId: chat.workspace.id,
+		text: `${TODO_NUDGE_PREFIX}run it`,
+	})),
+	"session.answerQuestion": async (chat) =>
+		misha.send("session.answerQuestion", {
+			sessionId: chat.sessionId,
+			toolCallId: await askQuestion(chat, "session.answerQuestion"),
+			result: answer,
+		}),
+	"session.respondToTool": async (chat) =>
+		misha.send("session.respondToTool", {
+			sessionId: chat.sessionId,
+			toolCallId: await askQuestion(chat, "session.respondToTool"),
+			response: answer,
+		}),
+	"todo.requestFix": (chat) =>
+		misha.send("todo.requestFix", {
+			workspaceId: chat.workspace.id,
+			sessionId: chat.sessionId,
+			id: commit(chat.workspace),
+			feedback: "run it",
+		}),
+	"todo.startReview": (chat) =>
+		misha.send("todo.startReview", {
+			workspaceId: chat.workspace.id,
+			sessionId: chat.sessionId,
+			id: commit(chat.workspace),
+		}),
+	"todo.reviewAll": (chat) => {
+		commit(chat.workspace);
+		misha.send("todo.reviewAll", { workspaceId: chat.workspace.id, sessionId: chat.sessionId });
+	},
+	"review.sendComment": async (chat) =>
+		misha.send("review.sendComment", {
+			workspaceId: chat.workspace.id,
+			sessionId: chat.sessionId,
+			id: await addComment(misha, chat),
+		}),
+	"review.sendBatch": async (chat) => {
+		await addComment(misha, chat);
+		misha.send("review.sendBatch", { workspaceId: chat.workspace.id });
+	},
+	"chat.continue": async (chat) => {
+		const source = await host.request<ChatCreateResult>("chat.create", {});
+		await settles(source.sessionId, () =>
+			host.request("session.prompt", { sessionId: source.sessionId, text: "hello" }),
+		);
+		guests.faux.setResponses([touch("chat.continue"), done()]);
+		misha.send("chat.continue", {
+			workspaceId: source.workspace.id,
+			projectId: chat.project.id,
+		});
+	},
+};
+
+describe("a guest's turn, whichever method starts it", () => {
+	for (const [method, start] of Object.entries(STARTS_TURN)) {
+		test(`${method} asks the owner before a command`, async () => {
+			const chat = await workspaceChat();
+			guests.faux.setResponses(
+				method === "chat.continue" ? [done()] : [touch(method), done(), done()],
+			);
+			expect(await waitsForOwner(method, async () => start(chat))).toBe(true);
+		});
+	}
+});
+
+describe("a turn that carries on a guest's", () => {
+	const verdict = JSON.stringify({
+		verdict: "request_changes",
+		findings: [{ id: "f1", body: "run it" }],
+	});
+
+	test("the fix the host sends after a guest's review still asks the owner", async () => {
+		await host.request("settings.update", { config: { reviewAutoFix: true } });
+		const chat = await workspaceChat();
+		const id = commit(chat.workspace);
+		guests.faux.setResponses([
+			fauxAssistantMessage(`\`\`\`json\n${verdict}\n\`\`\``),
+			touch("auto-fix"),
+			done(),
+		]);
+		expect(
+			await waitsForOwner("auto-fix", async () =>
+				misha.send("todo.startReview", {
+					workspaceId: chat.workspace.id,
+					sessionId: chat.sessionId,
+					id,
+				}),
+			),
+		).toBe(true);
+	});
+
+	test("the host's own message after a guest's turn asks, until the owner starts fresh work", async () => {
+		const { sessionId } = await workspaceChat();
+		guests.faux.setResponses([done()]);
+		await settles(sessionId, () => misha.send("session.prompt", { sessionId, text: "hello" }));
+
+		guests.faux.setResponses([touch("host-message"), done()]);
+		expect(
+			await waitsForOwner("host-message", async () => {
+				void sendHostMessageToSession(sessionId, "host", "note", "carry on", {});
+			}),
+		).toBe(true);
+		await until(() => guests.settled(host, sessionId) === 2, "the host's turn to settle");
+
+		guests.faux.setResponses([touch("owner-prompt"), done()]);
+		expect(
+			await waitsForOwner("owner-prompt", async () =>
+				host.send("session.prompt", { sessionId, text: "run it" }),
+			),
+		).toBe(false);
+	});
+
+	test("a comment a guest wrote or edited asks the owner when the owner sends it", async () => {
+		for (const writer of ["written", "edited"]) {
+			const chat = await workspaceChat();
+			const workspaceId = chat.workspace.id;
+			const id = await addComment(writer === "written" ? misha : host, chat);
+			if (writer === "edited")
+				await misha.request("review.commentUpdate", { workspaceId, id, body: "run that" });
+			guests.faux.setResponses([touch(writer), done()]);
+			expect(
+				await waitsForOwner(writer, async () =>
+					host.send("review.sendComment", { workspaceId, id, sessionId: chat.sessionId }),
+				),
+			).toBe(true);
+		}
+	});
+
+	test("the workspace a guest-driven chat continues in follows the guest too", async () => {
+		const { project } = await workspaceChat();
+		const source = await host.request<ChatCreateResult>("chat.create", {});
+		guests.faux.setResponses([done()]);
+		await settles(source.sessionId, () =>
+			host.request("session.prompt", { sessionId: source.sessionId, text: "hello" }),
+		);
+		guests.faux.setResponses([
+			fauxAssistantMessage(fauxToolCall("continue_in_workspace", { summary: "run it" })),
+			touch("continued"),
+			done(),
+			done(),
+		]);
+		const before = asked();
+		const { operationId } = await misha.request<{ operationId: string }>("chat.continue", {
+			workspaceId: source.workspace.id,
+			projectId: project.id,
+		});
+		await until(() => asked() === before + 1, "the hand-over to ask");
+		expect(await waitsForOwner("continued", () => answerLatest("once"))).toBe(true);
+		const status = await host.request<ChatContinuation>("chat.continuationStatus", { operationId });
+		expect(guests.approvals(host).at(-1)?.sessionId).toBe(status.sessionId as string);
+	});
+});

@@ -106,7 +106,7 @@ async function chat(workspace: Workspace, text: string): Promise<string> {
 		cwd: workspace.worktreePath,
 	});
 	faux.setResponses([fauxAssistantMessage(`reply to ${text}`)]);
-	await promptSession(sessionId, text);
+	await promptSession(sessionId, "host", text);
 	return sessionId;
 }
 
@@ -226,7 +226,7 @@ test("chats recorded under a stored spelling pi resolves stay reachable once the
 	const unresolved = `${workspace.worktreePath}${sep}.`;
 	const legacy = await createSession({ workspaceId: workspace.id, cwd: unresolved });
 	faux.setResponses([fauxAssistantMessage("legacy reply")]);
-	await promptSession(legacy.sessionId, "legacy chat");
+	await promptSession(legacy.sessionId, "host", "legacy chat");
 	await removeSession(legacy.sessionId);
 	const dataDir = join(root, "data");
 	const records = JSON.parse(readFileSync(join(dataDir, "workspaces.json"), "utf8"));

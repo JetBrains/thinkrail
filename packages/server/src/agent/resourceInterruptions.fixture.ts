@@ -56,7 +56,7 @@ if (mode === "start") {
 	});
 	faux.setResponses([fauxAssistantMessage("READY")]);
 	phase("prompting");
-	await promptSession(sessionId, "Remember this chat before restart.");
+	await promptSession(sessionId, "host", "Remember this chat before restart.");
 	phase("starting command");
 	const commandId = await withSessionResources(
 		workspaceId,
@@ -128,7 +128,7 @@ if (mode === "start") {
 		},
 	]);
 	phase("prompting");
-	await promptSession(sessionId, "Continue after restarting the host.");
+	await promptSession(sessionId, "host", "Continue after restarting the host.");
 	writeFileSync(
 		join(root, `${mode}.json`),
 		JSON.stringify({

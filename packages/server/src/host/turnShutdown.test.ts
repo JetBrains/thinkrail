@@ -165,7 +165,7 @@ test.each(["removeSession", "shutdown"] as const)(
 				workspaceId: "w1",
 				model: toWireModel(faux.getModel()),
 			});
-			await promptSession(sessionId, "Write feature.ts");
+			await promptSession(sessionId, "host", "Write feature.ts");
 			expect(recording).toBeDefined();
 			expect(listTurns("w1")).toEqual([]);
 			if (teardown === "removeSession") {

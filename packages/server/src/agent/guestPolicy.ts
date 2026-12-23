@@ -34,14 +34,19 @@ function chatOf(sessionId: string): ChatGuests {
 	return chat;
 }
 
-/** A guest's message or answer was accepted in the chat: its work follows that guest until the chat is idle. */
+/** A guest's message or answer was accepted in the chat: its work follows that guest until someone starts fresh work. */
 export function noteGuestDriver(sessionId: string, guest: GuestDriver): void {
 	chatOf(sessionId).drivers.set(guest.personId, guest.name);
 }
 
-/** The chat went idle, or someone who may run commands started fresh work in an idle chat. */
+/** Someone started fresh work in an idle chat. */
 export function clearGuestDrivers(sessionId: string): void {
 	chats.get(sessionId)?.drivers.clear();
+}
+
+/** The guests behind the work a session does, a delegated child's session included. */
+export function guestsDriving(sessionId: string): GuestDriver[] {
+	return guestDriversOf(rootOf(sessionId));
 }
 
 export function guestDriversOf(sessionId: string): GuestDriver[] {

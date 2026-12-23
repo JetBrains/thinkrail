@@ -201,7 +201,7 @@ test("an older socket hears nothing of a chat: not its records, its extension UI
 			atLeastProtocol: CHATS_PROTOCOL_VERSION + 1,
 		});
 		faux.setResponses([fauxAssistantMessage("persisted")]);
-		await promptSession(sessionId, "persist this chat");
+		await promptSession(sessionId, "host", "persist this chat");
 		await current.request("session.dispose", { sessionId });
 		await current.request("session.rename", {
 			sessionId,
@@ -308,8 +308,8 @@ test("neither Agent review nor the spec tools reach a chat's session: no tool, n
 		})) as WsResult<"session.create">;
 		const chat = (await client.request("chat.create", {})) as ChatCreateResult;
 		faux.setResponses([capture, capture]);
-		await promptSession(repository.sessionId, "review my step");
-		await promptSession(chat.sessionId, "review my step");
+		await promptSession(repository.sessionId, "host", "review my step");
+		await promptSession(chat.sessionId, "host", "review my step");
 		expect(requests).toHaveLength(2);
 		expect(requests[0]).toContain("request_review");
 		expect(requests[1]).not.toContain("request_review");
@@ -339,7 +339,7 @@ test("continuation phases reach only sockets at the continuation protocol, and n
 	try {
 		const created = (await current.request("chat.create", {})) as ChatCreateResult;
 		faux.setResponses([fauxAssistantMessage("ready")]);
-		await promptSession(created.sessionId, "start");
+		await promptSession(created.sessionId, "host", "start");
 		faux.setResponses([fauxAssistantMessage("No summary this time.")]);
 		const { operationId } = (await current.request("chat.continue", {
 			workspaceId: created.workspace.id,

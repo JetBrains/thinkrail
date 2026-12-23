@@ -318,7 +318,7 @@ test("a deferred reconciliation failure is reported once and retried without ano
 	try {
 		const { sessionId } = await chat();
 		await refreshMcpStatus(sessionId, 5_000);
-		command = promptSession(sessionId, "/hold");
+		command = promptSession(sessionId, "host", "/hold");
 		await waitFor(() => existsSync(entered));
 		writeConfig(false);
 		expect(await reconcileMcpSessions([sessionId])).toEqual({ [sessionId]: "deferred" });

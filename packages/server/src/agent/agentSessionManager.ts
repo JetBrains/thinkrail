@@ -105,6 +105,7 @@ import {
 	chatAuthors,
 	messageAuthorEntry,
 	type SessionSender,
+	type TurnSender,
 } from "./attribution";
 import { applyCacheWarmingDefault } from "./cacheWarming";
 import {
@@ -204,7 +205,8 @@ interface TrackedQueuedMessage {
 	id: number;
 	text: string;
 	images?: ImageContent[];
-	sender?: SessionSender | undefined;
+	/** Absent for a message an extension queued. */
+	sender?: TurnSender | undefined;
 }
 
 export type StageInput = (mode?: "scope") => {
@@ -222,9 +224,9 @@ interface PreflightCallbacks {
 
 type SendOptions = PreflightCallbacks & {
 	stage?: StageInput | undefined;
-	/** The person who sends it; absent for the host's own messages. */
-	sender?: SessionSender | undefined;
 };
+
+type Submission = SendOptions & { sender: TurnSender };
 
 interface InputPreparation {
 	sessionId: string;
@@ -242,7 +244,7 @@ interface InputScope {
 const preparingInput = new AsyncLocalStorage<InputScope>();
 
 interface SettlementInput extends PreflightCallbacks {
-	sender?: SessionSender | undefined;
+	sender?: TurnSender | undefined;
 	preparation?: InputPreparation;
 	supersedeToolCallId?: string;
 	stageInput?: StageInput | undefined;
@@ -266,6 +268,7 @@ type StagedMessage = SettlementInput | QueuedExtension | { kind: "host"; host: P
 
 interface PendingHostMessage {
 	id: number;
+	readonly sender: TurnSender;
 	stageInput?: StageInput | undefined;
 	observation?: ReturnType<StageInput>;
 	handoff?: ReturnType<typeof Promise.withResolvers<void>>;
@@ -823,6 +826,7 @@ function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
 
 export function nudgeSession(
 	sessionId: string,
+	sender: TurnSender,
 	text: string,
 	images?: ImageContent[],
 ): {
@@ -835,14 +839,15 @@ export function nudgeSession(
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp")) {
 		return {
 			disposition: "queued",
-			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage }),
+			send: (stage) => followUpEntry(entry, text, images, "nudge", { stage, sender }),
 		};
 	}
 	if (entry.session.isStreaming || entry.nudgePromptPending) {
 		return {
 			disposition: "queued",
 			send: async (stage) => {
-				await queueNativeInput(entry, "followUp", text, images, stage);
+				noteSender(entry, sender);
+				await queueNativeInput(entry, "followUp", text, images, stage, sender);
 			},
 		};
 	}
@@ -851,7 +856,7 @@ export function nudgeSession(
 		disposition: "prompted",
 		send: async (stage) => {
 			try {
-				await promptSession(sessionId, text, images, { stage });
+				await promptSession(sessionId, sender, text, images, { stage });
 			} finally {
 				entry.nudgePromptPending = false;
 			}
@@ -1552,7 +1557,7 @@ async function prepareSessionEntry(
 		scope.finish();
 		return lane === "steering" ? "steer" : "followUp";
 	};
-	session.onQueueInput = trackQueueInput(entry);
+	session.onQueueInput = trackQueueInput(entry, undefined, undefined);
 	session.onQueueCustom = (lane, message) => {
 		entry.queuedExtensions.push({
 			kind: "extension",
@@ -1589,7 +1594,7 @@ async function prepareSessionEntry(
 				...synchronizeQueuedLane(entry, "steering", event.steering),
 				...synchronizeQueuedLane(entry, "followUp", event.followUp),
 			]) {
-				if (message.sender) {
+				if (message.sender && message.sender !== "host") {
 					entry.deliveredSenders.push({ text: message.text, sender: message.sender });
 				}
 			}
@@ -1633,7 +1638,6 @@ async function prepareSessionEntry(
 			entry.lastSettlement = terminal;
 			entry.promptSenders = [];
 			entry.deliveredSenders = [];
-			if (!entryIsWorking(entry)) clearGuestDrivers(sessionId);
 			try {
 				recordSettlement(entry, terminal);
 			} catch (error) {
@@ -2710,7 +2714,7 @@ export async function respondToTool(
 	sessionId: string,
 	toolCallId: string,
 	response: unknown,
-	sender?: SessionSender,
+	sender: TurnSender,
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const live = entry.toolResponseWaiters.respond(toolCallId, response);
@@ -2751,8 +2755,8 @@ export async function respondToTool(
 
 function trackQueueInput(
 	entry: Entry,
-	stageInput?: StageInput,
-	sender?: SessionSender,
+	stageInput: StageInput | undefined,
+	sender: TurnSender | undefined,
 ): NonNullable<AgentSession["onQueueInput"]> {
 	return (kind, text, images) => {
 		entry.queuedMessages[kind].push({
@@ -2817,7 +2821,7 @@ function hasQueuedImages(entry: Entry): boolean {
 function queueContentOf(
 	entry: Entry,
 	stages: Map<QueuedMessageContent, StageInput>,
-	senders: Map<QueuedMessageContent, SessionSender>,
+	senders: Map<QueuedMessageContent, TurnSender>,
 ): Record<QueueLane, QueuedMessageContent[]> {
 	synchronizeQueueFromSession(entry);
 	const project = (message: TrackedQueuedMessage): QueuedMessageContent => {
@@ -2953,14 +2957,14 @@ async function deferSettlementInput(
 	entry: Entry,
 	kind: QueueLane,
 	text: string,
-	images?: ImageContent[],
+	images: ImageContent[] | undefined,
 	{
 		stage: onStage,
 		onPreflight,
 		onPreflightFailure,
 		sender,
 		mode = "composer",
-	}: SendOptions & { mode?: "composer" | "interrupt" | "nudge" } = {},
+	}: Submission & { mode?: "composer" | "interrupt" | "nudge" },
 ): Promise<void> {
 	const { session } = entry;
 	const dialog =
@@ -3164,8 +3168,8 @@ async function queueNativeInput(
 	method: "steer" | "followUp",
 	text: string,
 	images: ImageContent[] | undefined,
-	stage?: StageInput,
-	sender?: SessionSender,
+	stage: StageInput | undefined,
+	sender: TurnSender,
 ) {
 	const release = admitPreflight(entry, true);
 	try {
@@ -3185,7 +3189,7 @@ async function steerEntry(
 	entry: Entry,
 	text: string,
 	images: ImageContent[] | undefined,
-	{ stage, sender }: SendOptions,
+	{ stage, sender }: Submission,
 ): Promise<void> {
 	const disposition = await queueNativeInput(entry, "steer", text, images, stage, sender);
 	if (disposition !== "queued") return;
@@ -3195,13 +3199,15 @@ async function steerEntry(
 
 export async function promptSession(
 	sessionId: string,
+	sender: TurnSender,
 	text: string,
 	images?: ImageContent[],
-	opts: SendOptions = {},
+	options: SendOptions = {},
 ): Promise<void> {
+	const opts = { ...options, sender };
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	noteSender(entry, opts.sender);
+	noteSender(entry, sender);
 	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
 		clearInterrupt(entry);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
@@ -3230,12 +3236,14 @@ function trackPromptSender(entry: Entry, sender: SessionSender): () => void {
 /** Hands a prompt to pi; one that starts a run while the chat is idle is its sender's user message. */
 async function promptAs(
 	entry: Entry,
-	sender: SessionSender | undefined,
+	sender: TurnSender | undefined,
 	text: string,
 	options: PromptOptions,
 ): Promise<void> {
 	const pending =
-		sender && !entry.session.isStreaming ? trackPromptSender(entry, sender) : undefined;
+		sender && sender !== "host" && !entry.session.isStreaming
+			? trackPromptSender(entry, sender)
+			: undefined;
 	try {
 		await entry.session.prompt(text, {
 			...options,
@@ -3254,23 +3262,23 @@ function entryIsWorking(entry: Entry, delivering?: SettlementInput): boolean {
 		hasActiveRun(entry) ||
 		entry.session.pendingMessageCount > 0 ||
 		entry.settlementInputs.some((input) => input !== delivering && eligibleForDelivery(input)) ||
+		[...entry.promptSenders, ...entry.hostMessages.map((message) => message.sender)].some(
+			(sender) => sender !== "host" && sender.guests.length > 0,
+		) ||
 		backgroundWorkActive(entry)
 	);
 }
 
-/** A send or answer was accepted: a guest becomes a driver; someone who may run commands starts an idle chat afresh. */
+/** A send or answer was accepted: it starts an idle chat afresh, and its guests drive the work that follows. */
 function noteSender(
 	entry: Entry,
-	sender: SessionSender | undefined,
+	sender: TurnSender | undefined,
 	delivering?: SettlementInput,
 ): void {
-	if (!sender) return;
+	if (!sender || sender === "host") return;
 	const { sessionId } = entry.session;
-	if (sender.guest && sender.author) {
-		noteGuestDriver(sessionId, { personId: sender.author.personId, name: sender.author.name });
-	} else if (!sender.guest && !entryIsWorking(entry, delivering)) {
-		clearGuestDrivers(sessionId);
-	}
+	if (!entryIsWorking(entry, delivering)) clearGuestDrivers(sessionId);
+	for (const guest of sender.guests) noteGuestDriver(sessionId, guest);
 }
 
 function messageText(content: unknown): string {
@@ -3310,9 +3318,9 @@ function attributeStartedMessage(entry: Entry, message: { content: unknown; time
 }
 
 /** Records who answered a tool call: in the chat, and for the live result that carries the answer. */
-function recordAnswer(entry: Entry, toolCallId: string, sender: SessionSender | undefined): void {
+function recordAnswer(entry: Entry, toolCallId: string, sender: TurnSender): void {
 	noteSender(entry, sender);
-	const author = sender?.author;
+	const author = sender === "host" ? undefined : sender.author;
 	if (!author) return;
 	entry.answerAuthors.set(toolCallId, author);
 	try {
@@ -3349,7 +3357,7 @@ function withAuthors(entry: Entry, projected: PiEvent, event: AgentSessionEvent)
 export function noteDialogAnswer(
 	sessionId: string,
 	toolCallId: string | undefined,
-	sender: SessionSender,
+	sender: TurnSender,
 ): void {
 	const entry = sessions.get(sessionId);
 	if (!entry) return;
@@ -3362,7 +3370,7 @@ async function submitIdlePrompt(
 	text: string,
 	images: ImageContent[] | undefined,
 	answersDialogs: boolean,
-	{ stage, onPreflight, sender }: SendOptions,
+	{ stage, onPreflight, sender }: Submission,
 ): Promise<void> {
 	const release = admitPreflight(entry, true);
 	try {
@@ -3385,13 +3393,15 @@ async function submitIdlePrompt(
 
 export async function steerSession(
 	sessionId: string,
+	sender: TurnSender,
 	text: string,
 	images?: ImageContent[],
-	opts: SendOptions = {},
+	options: SendOptions = {},
 ): Promise<void> {
+	const opts = { ...options, sender };
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	noteSender(entry, opts.sender);
+	noteSender(entry, sender);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerEntry(entry, text, images, opts);
@@ -3400,11 +3410,12 @@ export async function steerSession(
 
 export async function followUpSession(
 	sessionId: string,
+	sender: TurnSender,
 	text: string,
 	images?: ImageContent[],
-	opts: SendOptions = {},
+	options: SendOptions = {},
 ): Promise<void> {
-	await followUpEntry(mustGetEntry(sessionId), text, images, "composer", opts);
+	await followUpEntry(mustGetEntry(sessionId), text, images, "composer", { ...options, sender });
 }
 
 async function followUpEntry(
@@ -3412,7 +3423,7 @@ async function followUpEntry(
 	text: string,
 	images: ImageContent[] | undefined,
 	source: "composer" | "nudge",
-	opts: SendOptions = {},
+	opts: Submission,
 ): Promise<void> {
 	admitRun(entry);
 	noteSender(entry, opts.sender);
@@ -3442,16 +3453,25 @@ type HostSendOptions = Pick<SendOptions, "stage"> & {
 
 export async function sendReviewFixToSession(
 	sessionId: string,
+	sender: TurnSender,
 	content: string,
 	details: ReviewFixDetails,
 	options: HostSendOptions = {},
 ): Promise<void> {
-	await sendHostMessageToSession(sessionId, TODO_REVIEW_FIX_CUSTOM_TYPE, content, details, options);
+	await sendHostMessageToSession(
+		sessionId,
+		sender,
+		TODO_REVIEW_FIX_CUSTOM_TYPE,
+		content,
+		details,
+		options,
+	);
 }
 
 /** A host-authored custom message the agent answers: a card in the transcript, queued behind a running turn, never a steer. */
 export async function sendHostMessageToSession(
 	sessionId: string,
+	sender: TurnSender,
 	customType: string,
 	content: string,
 	details: unknown,
@@ -3459,8 +3479,10 @@ export async function sendHostMessageToSession(
 ): Promise<void> {
 	const entry = mustGetEntry(sessionId);
 	const release = admitPreflight(entry);
+	noteSender(entry, sender);
 	const message: PendingHostMessage = {
 		id: entry.nextQueuedMessageId++,
+		sender,
 		customType,
 		content,
 		details,
@@ -3499,6 +3521,7 @@ function stageHostMessage(message: PendingHostMessage): StagedMessage {
 }
 
 async function deliverHostMessage(entry: Entry, message: PendingHostMessage): Promise<void> {
+	noteSender(entry, message.sender);
 	delete message.queued;
 	const observation = message.observation;
 	delete message.observation;
@@ -3610,7 +3633,7 @@ function dropHostMessages(entry: Entry, messages: PendingHostMessage[]): void {
 
 interface DrainedQueue {
 	stages: Map<QueuedMessageContent, StageInput>;
-	senders: Map<QueuedMessageContent, SessionSender>;
+	senders: Map<QueuedMessageContent, TurnSender>;
 	content: SessionQueueContent;
 	ids: Record<QueueLane, number[]>;
 	extensions: QueuedExtension[];
@@ -3619,7 +3642,7 @@ interface DrainedQueue {
 
 function drainEntryQueue(entry: Entry, requireTextOnly: boolean, includeHeld = true): DrainedQueue {
 	const stages = new Map<QueuedMessageContent, StageInput>();
-	const senders = new Map<QueuedMessageContent, SessionSender>();
+	const senders = new Map<QueuedMessageContent, TurnSender>();
 	const content = queueContentOf(entry, stages, senders);
 	const ids = {
 		steering: entry.queuedMessages.steering.map((m) => m.id),

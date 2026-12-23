@@ -221,7 +221,7 @@ test("every reload applies the project's current trust, and a busy session takes
 
 	const busy = await projectSession();
 	faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
-	const turn = promptSession(busy.sessionId, "Say many words.");
+	const turn = promptSession(busy.sessionId, "host", "Say many words.");
 	await waitFor(() => getSessionState(busy.sessionId).execution === "running");
 	trustedWorkspaces.add(busy.workspaceId);
 	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "deferred" });
@@ -253,7 +253,7 @@ test("a child derives no more trust than its parent has loaded or the project re
 	const childTrust = (sessionId: string) => liveParentContext(sessionId)?.isProjectTrusted?.();
 	const busy = await projectSession();
 	faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
-	const turn = promptSession(busy.sessionId, "Say many words.");
+	const turn = promptSession(busy.sessionId, "host", "Say many words.");
 	await waitFor(() => getSessionState(busy.sessionId).execution === "running");
 	trustedWorkspaces.add(busy.workspaceId);
 	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "deferred" });
@@ -295,7 +295,7 @@ test("a revoke deferred on a busy parent keeps its project provider extension ou
 		expect(hook.__trustOwnerLoads).toBe(1);
 		expect(liveParentContext(sessionId)?.providerExtensionPaths?.("trust-owned")).toHaveLength(1);
 		faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
-		const turn = promptSession(sessionId, "Say many words.");
+		const turn = promptSession(sessionId, "host", "Say many words.");
 		await waitFor(() => getSessionState(sessionId).execution === "running");
 		trustedWorkspaces.delete(workspaceId);
 		expect(await applyPiResourceTrust([workspaceId])).toEqual({ [sessionId]: "deferred" });

@@ -1116,7 +1116,8 @@ version, since a browser never opens it:
   verdict and provenance, host-written so the Changes review tab can walk the reviewer's story), **`ReviewComment`** (`kind`
   inline/diff/file/review; `status` draft/sent/resolved/
   dismissed — orthogonal to **`anchorState`** anchored/moved/outdated; per-comment `sessionId` — the
-  chat it was sent into), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
+  chat it was sent into; optional `guests` — who wrote or edited its text without being allowed to run
+  commands, so a send of it asks the owner), **`ReviewAnchor`** (`path` + `side` + `contentHash` + an ordered **`ReviewSelector`**
   fallback chain: `lineRange` / `textQuote` / `diffHunk` / `structural` / `region` — `structural` is the
   typed-by-scheme slot for document models with stable identities (`json-pointer`, `ipynb-cell`,
   `table-cell`, `md-heading`, plus whatever scheme a renderer mints: unknown schemes cross the wire

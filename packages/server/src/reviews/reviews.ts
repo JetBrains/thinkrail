@@ -331,6 +331,20 @@ export interface AddCommentInput {
 	scope?: GitDiffScope;
 	author?: "user" | "agent";
 	origin?: { todoId: string; reviewedSha: string; sessionId: string };
+	guests?: CommentGuests;
+}
+
+type CommentGuests = readonly NonNullable<ReviewComment["guests"]>[number][];
+
+/** Everyone who had a hand in the comments' text and may not run commands. */
+export function commentGuests(comments: readonly ReviewComment[]): CommentGuests {
+	return comments.flatMap((comment) => comment.guests ?? []);
+}
+
+function addGuests(comment: ReviewComment, guests: CommentGuests = []): void {
+	const known = comment.guests ?? [];
+	const added = guests.filter((guest) => !known.some((k) => k.personId === guest.personId));
+	if (added.length > 0) comment.guests = [...known, ...added];
 }
 
 function captureAnchor(anchor: ReviewAnchor, content: string | Uint8Array): ReviewAnchor {
@@ -393,6 +407,7 @@ export async function addComment(input: AddCommentInput): Promise<ReviewComment>
 			...(input.origin ? { origin: input.origin } : {}),
 			createdAt: Date.now(),
 		};
+		addGuests(comment, input.guests);
 		snapshot.comments.push(comment);
 		const key = reviewSessionKey(comment);
 		if (snapshot.review.doneFiles?.includes(key))
@@ -437,6 +452,7 @@ export async function updateComment(input: {
 	id: string;
 	body?: string;
 	status?: ReviewCommentStatus;
+	guests?: CommentGuests;
 }): Promise<ReviewComment> {
 	return mutateSnapshot(input.workspaceId, (snapshot) => {
 		const comment = mustFind(snapshot, input.id);
@@ -444,6 +460,7 @@ export async function updateComment(input: {
 			if (comment.status !== "draft") throw new Error("Only a draft comment's text can be edited.");
 			if (!input.body.trim()) throw new Error("A comment body is required.");
 			comment.body = input.body.trim();
+			addGuests(comment, input.guests);
 		}
 		if (input.status !== undefined && input.status !== comment.status) {
 			if (input.status !== "resolved" && input.status !== "dismissed")

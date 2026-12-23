@@ -1,15 +1,28 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import type { MessageAuthor, TranscriptMessage } from "@thinkrail/contracts";
+import { type GuestDriver, guestsDriving } from "./guestPolicy";
 
 /** The pi custom entry that names who sent a message or answered a question; it never reaches the model. */
 export const AUTHOR_ENTRY = "thinkrail-author";
 
-/** A person's send or answer as the host hands it to a session. */
+/** Whose send or answer the host hands to a session. */
 export interface SessionSender {
 	readonly author?: MessageAuthor;
-	/** The sender may not run commands in the chat: the work that follows needs the owner for what leaves it. */
-	readonly guest: boolean;
+	/** The people behind it who may not run commands in the chat: the work that follows needs the owner for what leaves it. */
+	readonly guests: readonly GuestDriver[];
 }
+
+/** Every way into a turn names its sender; `"host"` is the host's own message, which nobody's text is behind. */
+export type TurnSender = SessionSender | "host";
+
+export function withGuests(sender: TurnSender, guests: readonly GuestDriver[]): TurnSender {
+	if (guests.length === 0) return sender;
+	return sender === "host" ? { guests } : { ...sender, guests: [...sender.guests, ...guests] };
+}
+
+/** The sender of the host's own message that carries on the work of `sessionId` elsewhere or later. */
+export const carriedSender = (sessionId: string): TurnSender =>
+	withGuests("host", guestsDriving(sessionId));
 
 /** What `thinkrail-author` holds: the author and the user message (`messageAt`) or answer (`toolCallId`). */
 export interface AuthorEntryData extends MessageAuthor {

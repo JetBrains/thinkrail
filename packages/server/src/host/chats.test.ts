@@ -350,7 +350,7 @@ test("a chat is created with its folder, record and one session, listed without 
 	expect(gitUnderChats()).toEqual([]);
 
 	faux.setResponses([fauxAssistantMessage("noted")]);
-	await promptSession(created.sessionId, "remember this");
+	await promptSession(created.sessionId, "host", "remember this");
 	await handleRequest("chat.delete", { workspaceId: workspace.id }, CTX);
 	expect(existsSync(workspace.worktreePath)).toBe(false);
 	expect(trashed.some((path) => path === workspace.worktreePath)).toBe(true);
@@ -363,7 +363,7 @@ test("an older client never reads the container, its chats or their session stat
 	const created = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
 	const { workspace } = created;
 	faux.setResponses([fauxAssistantMessage("hello")]);
-	await promptSession(created.sessionId, "say hello");
+	await promptSession(created.sessionId, "host", "say hello");
 	try {
 		const newProjects = (await handleRequest("project.list", {}, NEW_CLIENT)) as Project[];
 		const oldProjects = (await handleRequest("project.list", {}, OLD_CLIENT)) as Project[];
@@ -588,7 +588,7 @@ test("a chat whose deletion did not finish refuses attach, terminals, sessions a
 	const created = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
 	const { workspace, sessionId } = created;
 	faux.setResponses([fauxAssistantMessage("kept")]);
-	await promptSession(sessionId, "keep this");
+	await promptSession(sessionId, "host", "keep this");
 	const historyHits = async () => {
 		const result = (await handleRequest(
 			"history.search",

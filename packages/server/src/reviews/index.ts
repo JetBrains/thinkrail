@@ -11,6 +11,7 @@ export {
 	anchorProblem,
 	buildSendPackage,
 	clearReview,
+	commentGuests,
 	deleteComment,
 	fileReviewSession,
 	getReviewSnapshot,

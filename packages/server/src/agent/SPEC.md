@@ -1755,7 +1755,15 @@ re-opened transcripts provider-valid.
 
 What a chat shared with other people ([[submodule-server-host]] § Share) needs from pi: who wrote what,
 and what a guest's message may make the agent do. The host hands every send and answer a
-`SessionSender { author?, guest }`; in-process callers pass none.
+`SessionSender { author?, guests }` — `guests` being the people behind the text who may not run commands
+in the chat (empty: the sender may).
+
+- **Every way into a turn names its sender.** `promptSession`, `steerSession`, `followUpSession`,
+  `nudgeSession`, `respondToTool`, `sendHostMessageToSession` and `sendReviewFixToSession` take a required
+  `TurnSender` (a `SessionSender` or `"host"`), and `runReviewSubagent` the `guests` its child works for, so
+  a new path into a turn that forgets who is behind it does not compile. `"host"` is a message no person's
+  text is behind. The host's own message that carries on a chat's work elsewhere takes `carriedSender`, and
+  one that quotes a guest's text adds them with `withGuests`.
 
 - **Attribution** (`attribution.ts`). A person's message gets a pi custom entry **`thinkrail-author`**
   `{ personId, name, deviceId?, device?, messageAt }` (it never reaches the model), appended when its user
@@ -1769,13 +1777,13 @@ and what a guest's message may make the agent do. The host hands every send and 
   (`chatAuthors`, `attributeMessages`); live `message_start` / `message_end` events carry the same fields
   from memory.
 - **Who drives the work** (`guestPolicy.ts`). A chat's **guest drivers** are the people, among those
-  whose messages or answers it accepted, who may not run commands there (`guest`). One is added when the
+  whose messages or answers it accepted, who may not run commands there (`guests`). One is added when the
   host accepts their send or answer — a prompt, a steer, a follow-up queued for later, an answer — so a
   guest's steer makes the rest of a running turn theirs too, and a queued follow-up makes every call from
-  its acceptance on wait. They are cleared when the chat is idle again — settled with nothing queued, no
-  input held for the next run and no background work (`entryIsWorking`) — or when someone who may run commands starts work in an idle
-  chat. Background commands and subagents a guest's turn started keep the chat busy, so the turns their
-  results wake stay the guest's. A **delegated child** (subagent, DAG worker) follows the chat it works
+  its acceptance on wait. They stay when the chat goes idle, so whatever the host starts there next (a
+  command's or subagent's result, an automatic review fix) is still the guest's, and are replaced when a
+  person's send or answer starts an idle chat afresh: nothing running or queued, no input held for the next
+  run, no guest's message still on its way in and no background work (`entryIsWorking`). A **delegated child** (subagent, DAG worker) follows the chat it works
   for (`rootSessionOf`, up `pi-delegation`'s parents), and pi's nested calls (tool search) pass the same
   `tool_call` hook.
 - **The guest tool policy** (`guestToolPolicy`, first of `HOST_INLINE_FACTORIES` and of the child base

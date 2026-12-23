@@ -22,7 +22,7 @@ import {
 	extUiSessionId,
 	getSessionWorkspaceId,
 	pendingExtUiRequest,
-	type SessionSender,
+	type TurnSender,
 } from "../agent";
 import { terminalWorkspaceId } from "../terminal";
 import { getWorkspace, listAllWorkspaceRecords } from "../workspaces";
@@ -154,20 +154,18 @@ export function workspaceFor(principal: Principal | undefined, workspace: Worksp
 	return shown.length ? { ...rest, settledQuestions: Object.fromEntries(shown) } : rest;
 }
 
-/** Who sent a message or answer, for its `thinkrail-author` entry and the guest tool policy. */
+/** Who sent a message or answer to `resource`, for its `thinkrail-author` entry and the guest tool policy. */
 export function senderOf(
 	principal: Principal | undefined,
-	sessionId: string,
+	resource: AccessResource,
 	author: MessageAuthor | undefined,
-): SessionSender | undefined {
-	if (!principal) return undefined;
-	const guest = !canReach(
-		principal,
-		"execute",
-		{ kind: "session", id: sessionId },
-		resourceLocator,
-	);
-	return { ...(author ? { author } : {}), guest };
+): TurnSender {
+	if (!principal) return "host";
+	const { personId, name } = author ?? { personId: principal.id, name: principal.id };
+	const guests = canReach(principal, "execute", resource, resourceLocator)
+		? []
+		: [{ personId, name }];
+	return { ...(author ? { author } : {}), guests };
 }
 
 /** A 403 for an HTTP request or side socket the principal may not make, or `null` to serve it. */

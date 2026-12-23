@@ -196,7 +196,7 @@ async function answerNextSelect(value: string | null, index: number): Promise<Ex
 test("read-only MCP tools run unasked; others ask with Deny kept away from Allow in this chat", async () => {
 	const p = await chat();
 	callTools("mcp__probe__read", "mcp__probe__write");
-	const turn = promptSession(p.sessionId, "Use the tools.");
+	const turn = promptSession(p.sessionId, "host", "Use the tools.");
 	const asked = await answerNextSelect(MCP_CONFIRM_ONCE, 0);
 	await turn;
 	expect(asked).toMatchObject({
@@ -219,7 +219,7 @@ test("the approval carries the call's whole input, never a truncated preview", a
 		fauxAssistantMessage(fauxToolCall("mcp__probe__write", input, { id: "call-0" })),
 		fauxAssistantMessage("DONE"),
 	]);
-	const turn = promptSession(p.sessionId, "Write it.");
+	const turn = promptSession(p.sessionId, "host", "Write it.");
 	const asked = await answerNextSelect(MCP_CONFIRM_DENY, 0);
 	await turn;
 	expect(asked).toMatchObject({
@@ -239,7 +239,7 @@ test("a namespace-proxy call names the underlying tool from its input", async ()
 		fauxAssistantMessage("DONE"),
 		fauxAssistantMessage("DONE"),
 	]);
-	const turn = promptSession(p.sessionId, "Proxy two calls.");
+	const turn = promptSession(p.sessionId, "host", "Proxy two calls.");
 	const asked = await answerNextSelect(MCP_CONFIRM_ONCE, 0);
 	await answerNextSelect(MCP_CONFIRM_ONCE, 1);
 	await turn;
@@ -268,7 +268,7 @@ test("Allow in this chat on a proxied call covers that proxied tool only", async
 		fauxAssistantMessage("DONE"),
 		fauxAssistantMessage("DONE"),
 	]);
-	const turn = promptSession(p.sessionId, "Proxy three calls.");
+	const turn = promptSession(p.sessionId, "host", "Proxy three calls.");
 	await answerNextSelect(MCP_CONFIRM_CHAT, 0);
 	const asked = await answerNextSelect(MCP_CONFIRM_DENY, 1);
 	await turn;
@@ -294,7 +294,7 @@ test("only a namespace proxy reads its title from the input, and only a tool-sha
 		fauxAssistantMessage("DONE"),
 		fauxAssistantMessage("DONE"),
 	]);
-	const turn = promptSession(p.sessionId, "Call twice.");
+	const turn = promptSession(p.sessionId, "host", "Call twice.");
 	const named = await answerNextSelect(MCP_CONFIRM_ONCE, 0);
 	const doctored = await answerNextSelect(MCP_CONFIRM_ONCE, 1);
 	await turn;
@@ -305,7 +305,7 @@ test("only a namespace proxy reads its title from the input, and only a tool-sha
 test("Allow once asks again next time; Allow in this chat stops asking for that tool in that chat", async () => {
 	const p = await chat();
 	callTools("mcp__probe__write", "mcp__probe__write", "mcp__probe__write");
-	const turn = promptSession(p.sessionId, "Write three times.");
+	const turn = promptSession(p.sessionId, "host", "Write three times.");
 	await answerNextSelect(MCP_CONFIRM_ONCE, 0);
 	await answerNextSelect(MCP_CONFIRM_CHAT, 1);
 	await turn;
@@ -314,7 +314,7 @@ test("Allow once asks again next time; Allow in this chat stops asking for that 
 
 	const other = await chat();
 	callTools("mcp__probe__write");
-	const otherTurn = promptSession(other.sessionId, "Write.");
+	const otherTurn = promptSession(other.sessionId, "host", "Write.");
 	await answerNextSelect(MCP_CONFIRM_ONCE, 2);
 	await otherTurn;
 });
@@ -322,7 +322,7 @@ test("Allow once asks again next time; Allow in this chat stops asking for that 
 test("Deny and a dismissed dialog both block the call with a reason", async () => {
 	const p = await chat();
 	callTools("mcp__probe__write", "mcp__probe__write");
-	const turn = promptSession(p.sessionId, "Write twice.");
+	const turn = promptSession(p.sessionId, "host", "Write twice.");
 	await answerNextSelect(MCP_CONFIRM_DENY, 0);
 	await answerNextSelect(null, 1);
 	await turn;
@@ -339,9 +339,9 @@ for (const [label, send] of [
 	test(`an accepted ${label} answers a pending confirmation: it is dismissed and the call blocked`, async () => {
 		const p = await chat();
 		callTools("mcp__probe__write");
-		const turn = promptSession(p.sessionId, "Write.");
+		const turn = promptSession(p.sessionId, "host", "Write.");
 		const asked = await waitFor(() => selects()[0]);
-		await send(p.sessionId, "Never mind, stop.");
+		await send(p.sessionId, "host", "Never mind, stop.");
 		await turn;
 		expect(requests).toContainEqual(expect.objectContaining({ id: asked.id, kind: "dismiss" }));
 		const [result] = await toolResults(p);
@@ -353,22 +353,22 @@ for (const [label, send] of [
 test("a message an input extension handles answers no dialog, while or between turns", async () => {
 	const p = await chat();
 	callTools("mcp__probe__write");
-	const turn = promptSession(p.sessionId, "Write.");
+	const turn = promptSession(p.sessionId, "host", "Write.");
 	const asked = await waitFor(() => selects()[0]);
-	await followUpSession(p.sessionId, "HANDLED ELSEWHERE");
-	await steerSession(p.sessionId, "HANDLED ELSEWHERE");
+	await followUpSession(p.sessionId, "host", "HANDLED ELSEWHERE");
+	await steerSession(p.sessionId, "host", "HANDLED ELSEWHERE");
 	expect(requests).not.toContainEqual(expect.objectContaining({ id: asked.id, kind: "dismiss" }));
 	resolveExtUi({ id: asked.id, value: MCP_CONFIRM_ONCE });
 	await turn;
 	expect((await toolResults(p)).map((result) => result.text)).toEqual(["WROTE"]);
 
-	const command = promptSession(p.sessionId, "/ask-idle");
+	const command = promptSession(p.sessionId, "host", "/ask-idle");
 	const idle = await waitFor(() => requests.find((request) => request.kind === "input"));
-	await promptSession(p.sessionId, "HANDLED ELSEWHERE");
-	await followUpSession(p.sessionId, "HANDLED ELSEWHERE");
+	await promptSession(p.sessionId, "host", "HANDLED ELSEWHERE");
+	await followUpSession(p.sessionId, "host", "HANDLED ELSEWHERE");
 	expect(requests).not.toContainEqual(expect.objectContaining({ id: idle.id, kind: "dismiss" }));
 	faux.setResponses([fauxAssistantMessage("OK")]);
-	await promptSession(p.sessionId, "Never mind.");
+	await promptSession(p.sessionId, "host", "Never mind.");
 	expect(requests).toContainEqual(expect.objectContaining({ id: idle.id, kind: "dismiss" }));
 	await command;
 });
@@ -388,7 +388,7 @@ test("Always allow saves a project grant that skips the question until the serve
 		configure("thinkrail-absent-probe-a");
 		const first = await chat();
 		callTools("mcp__probe__send");
-		const firstTurn = promptSession(first.sessionId, "Send.");
+		const firstTurn = promptSession(first.sessionId, "host", "Send.");
 		const asked = await answerNextSelect(MCP_CONFIRM_ALWAYS, 0);
 		await firstTurn;
 		expect(asked).toMatchObject({
@@ -400,14 +400,14 @@ test("Always allow saves a project grant that skips the question until the serve
 
 		const second = await chat();
 		callTools("mcp__probe__send");
-		await promptSession(second.sessionId, "Send again.");
+		await promptSession(second.sessionId, "host", "Send again.");
 		expect(selects()).toHaveLength(1);
 		expect((await toolResults(second)).map((result) => result.text)).toEqual(["SENT"]);
 
 		configure("thinkrail-absent-probe-b");
 		const third = await chat();
 		callTools("mcp__probe__send");
-		const thirdTurn = promptSession(third.sessionId, "Send once more.");
+		const thirdTurn = promptSession(third.sessionId, "host", "Send once more.");
 		await answerNextSelect(MCP_CONFIRM_ONCE, 1);
 		await thirdTurn;
 		expect(selects()).toHaveLength(2);
@@ -421,7 +421,7 @@ test("Always allow saves a project grant that skips the question until the serve
 test("a third-party gate's dialog names the one running tool call it is about", async () => {
 	const p = await chat();
 	callTools("gated");
-	const turn = promptSession(p.sessionId, "Run the gated tool.");
+	const turn = promptSession(p.sessionId, "host", "Run the gated tool.");
 	const asked = await waitFor(() => requests.find((request) => request.kind === "confirm"));
 	expect(asked).toMatchObject({ kind: "confirm", title: "Run gated?", toolCallId: "call-0" });
 	resolveExtUi({ id: asked.id, value: true });
@@ -440,11 +440,11 @@ test("the built-in tool_search is activated only when an extension registered an
 		]);
 	const plain = await chat();
 	respond();
-	await promptSession(plain.sessionId, "Hi.");
+	await promptSession(plain.sessionId, "host", "Hi.");
 	writeFileSync(registerMarker, "");
 	const registered = await chat();
 	respond();
-	await promptSession(registered.sessionId, "Hi.");
+	await promptSession(registered.sessionId, "host", "Hi.");
 	expect(seenTools[0]).not.toContain("tool_search");
 	expect(seenTools[1]).toContain("tool_search");
 });

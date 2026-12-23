@@ -137,7 +137,7 @@ async function launch(p: Awaited<ReturnType<typeof parent>>, command = "printf r
 		),
 		fauxAssistantMessage("LAUNCHED"),
 	]);
-	await promptSession(p.sessionId, "Launch the managed command.");
+	await promptSession(p.sessionId, "host", "Launch the managed command.");
 	const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	const commandId = resources.commands.find((c) => !known.has(c.id))?.id;
 	if (!commandId) throw new Error("missing command");
@@ -681,7 +681,7 @@ test("resource reads fail closed while a prior parent generation tears down", as
 	const p = await parent();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 	faux.setResponses([fauxAssistantMessage("PERSISTED")]);
-	await promptSession(p.sessionId, "Persist this parent.");
+	await promptSession(p.sessionId, "host", "Persist this parent.");
 	const service = delegationServiceFor(p.workspaceId);
 	const gate = deferred();
 	faux.setResponses([
@@ -768,7 +768,7 @@ test("workspace archive fences an in-flight persisted-parent attachment", async 
 	const p = await parent();
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 	faux.setResponses([fauxAssistantMessage("PERSISTED_FOR_ARCHIVE")]);
-	await promptSession(p.sessionId, "Persist before attachment.");
+	await promptSession(p.sessionId, "host", "Persist before attachment.");
 	await removeSession(p.sessionId);
 	const original = AgentSession.prototype.bindExtensions;
 	const entered = deferred();
@@ -995,7 +995,7 @@ test("user stop of a detached Agent child does not wake its idle parent", async 
 		fauxAssistantMessage("PARENT_ACK"),
 	]);
 	try {
-		await promptSession(p.sessionId, "Delegate in the background.");
+		await promptSession(p.sessionId, "host", "Delegate in the background.");
 		const child = (await getSessionResources(p.workspaceId, p.sessionId, p.cwd)).subagents[0];
 		if (!child) throw new Error("missing child");
 		expect(child).not.toHaveProperty("durationMs");
@@ -1105,7 +1105,7 @@ test("a running detached Agent child holds the idle parent's completion unread u
 	]);
 	const recorder = recordStates(p.sessionId);
 	try {
-		await promptSession(p.sessionId, "Delegate in the background.");
+		await promptSession(p.sessionId, "host", "Delegate in the background.");
 		const child = (await getSessionResources(p.workspaceId, p.sessionId, p.cwd)).subagents[0];
 		if (!child) throw new Error("missing child");
 		expect(getSessionState(p.sessionId)).toMatchObject({
@@ -1148,7 +1148,7 @@ test("a non-waking command completion persists only after an unrelated parent to
 		),
 		fauxAssistantMessage("PARENT_DONE"),
 	]);
-	const parentRun = promptSession(p.sessionId, "Run the gated parent tool.");
+	const parentRun = promptSession(p.sessionId, "host", "Run the gated parent tool.");
 	try {
 		await parentToolStarted.promise;
 		await stopBackgroundCommand(p.workspaceId, p.sessionId, commandId, p.cwd);
@@ -1242,7 +1242,7 @@ test("shutdown and disposal signal commands and every child before waiting for a
 				return fauxAssistantMessage("PARENT");
 			},
 		]);
-		runningParent = promptSession(p.sessionId, "Long turn.");
+		runningParent = promptSession(p.sessionId, "host", "Long turn.");
 		await parentEntered.promise;
 		const shuttingDown = settleSessionsForShutdown(50);
 		await waitFor(async () => children[4]?.snapshot?.status === "aborted");
@@ -1288,7 +1288,7 @@ test("SDK creation failure on new and reopened sessions never registers resource
 	const p = await parent();
 	setSessionManagerFactory((dir) => SessionManager.inMemory(dir));
 	faux.setResponses([fauxAssistantMessage("PERSISTED")]);
-	await promptSession(p.sessionId, "Persist this parent.");
+	await promptSession(p.sessionId, "host", "Persist this parent.");
 	await removeSession(p.sessionId);
 	const original = AgentSession.prototype.bindExtensions;
 	AgentSession.prototype.bindExtensions = async () => {
@@ -1369,7 +1369,7 @@ async function launchSubagent(p: Awaited<ReturnType<typeof parent>>, finish = de
 			return fauxAssistantMessage("DETACHED_COMPLETION_TURN");
 		},
 	]);
-	await promptSession(p.sessionId, "Delegate in the background.");
+	await promptSession(p.sessionId, "host", "Delegate in the background.");
 	await entered.promise;
 	const child = delegationServiceFor(p.workspaceId).childrenOf(p.sessionId).at(-1);
 	if (!child) throw new Error("Agent did not create a child");
@@ -1636,7 +1636,7 @@ test.each(["command", "subagent"])(
 					return fauxAssistantMessage("ANSWERED_WITH_STOPPED_RESOURCE");
 				},
 			]);
-			prompting = promptSession(p.sessionId, "Ask before continuing.");
+			prompting = promptSession(p.sessionId, "host", "Ask before continuing.");
 			prompting.catch(() => {});
 			await waitFor(async () => askStarted);
 			const active = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
@@ -1683,7 +1683,7 @@ test.each(["command", "subagent"])(
 			expect(questionTurnEnded).toBe(false);
 			expect(continuationCalls).toBe(0);
 
-			await respondToTool(p.sessionId, toolCallId, resourceAnswer);
+			await respondToTool(p.sessionId, toolCallId, resourceAnswer, "host");
 			await waitFor(async () => continuationCalls === 1);
 			const answered = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 			expect(questionTurnEnded).toBe(true);
@@ -1750,7 +1750,7 @@ test("stopped command completion cannot strand a live question across polite shu
 		faux.setResponses([
 			fauxAssistantMessage(fauxToolCall("ask_user_question", resourceQuestion, { id: toolCallId })),
 		]);
-		prompting = promptSession(p.sessionId, "Ask and wait through restart.");
+		prompting = promptSession(p.sessionId, "host", "Ask and wait through restart.");
 		prompting.catch(() => {});
 		await waitFor(async () => askStarted);
 		expect((await getSessionResources(p.workspaceId, p.sessionId, p.cwd)).commands).toMatchObject([
@@ -1820,7 +1820,7 @@ test("stopped command completion cannot strand a live question across polite shu
 		expect(reopenedResources.commands).toMatchObject([{ id, status: "stopped" }]);
 		expect(reopenedResources.commands[0]?.interrupted).toBeUndefined();
 		faux.setResponses([fauxAssistantMessage("RESOURCE_QUESTION_RESTART_ANSWERED")]);
-		await respondToTool(p.sessionId, toolCallId, resourceAnswer);
+		await respondToTool(p.sessionId, toolCallId, resourceAnswer, "host");
 		const answered = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 		expect(answered.summary.isStreaming).toBe(false);
 		expect(answered.messages.filter((m) => m.role === "custom")).toMatchObject([
@@ -1860,7 +1860,7 @@ test("a command that finishes during an idle manual compaction is reported once 
 	const gate = join(cwd, "finish");
 	await launch(p, `while ! test -f '${gate}'; do sleep 0.02; done; printf COMPACTED_COMMAND`);
 	faux.setResponses([fauxAssistantMessage("SEED_ANSWER")]);
-	await promptSession(p.sessionId, "Seed some context to compact.");
+	await promptSession(p.sessionId, "host", "Seed some context to compact.");
 	const summaryGate = deferred();
 	const summaryStarted = deferred();
 	let wokeWithReport = false;

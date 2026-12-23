@@ -37,7 +37,7 @@ import {
 	childExtensionFactories,
 	childInstalledExtensionFactories,
 } from "./extensions";
-import { setGuestRootResolver } from "./guestPolicy";
+import { type GuestDriver, noteGuestDriver, setGuestRootResolver } from "./guestPolicy";
 import { isHiddenProvider } from "./modelAvailability";
 import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
@@ -291,7 +291,8 @@ export async function runReviewSubagent(
 		model?: { provider: string; id: string };
 		thinkingLevel?: ThinkingLevel;
 	},
-	signal?: AbortSignal,
+	signal: AbortSignal | undefined,
+	guests: readonly GuestDriver[],
 ): Promise<ReviewSubagentRun> {
 	const child = await delegationServiceFor(workspaceId).createChild({
 		parent: parentSessionId,
@@ -307,6 +308,7 @@ export async function runReviewSubagent(
 		},
 	});
 	try {
+		for (const guest of guests) noteGuestDriver(parentSessionId, guest);
 		const outcome = await child.runQueued(task, signal ? { signal } : {});
 		return {
 			childSessionId: child.sessionId,
