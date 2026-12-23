@@ -119,30 +119,25 @@ test("parseVerdict defaults a finding's kind and drops absent location fields", 
 	expect(result?.findings[0]).toEqual({ id: "f1", kind: "inline", body: "no location" });
 });
 
-test("reviewFailureDetail carries the subagent's own error and the resolved reviewer", () => {
+test("reviewFailureDetail names the reviewer and the provider status, not its prose", () => {
 	const detail = reviewFailureDetail(
-		{ status: "error", errorMessage: "  provider returned 529 overloaded  " },
+		{ status: "error", errorMessage: "  provider returned 529 overloaded: upstream refused  " },
 		{ provider: "anthropic", id: "claude-sonnet-4-5" },
 	);
-	expect(detail).toBe(" provider returned 529 overloaded; reviewer anthropic/claude-sonnet-4-5");
+	expect(detail).toBe(" HTTP 529; reviewer anthropic/claude-sonnet-4-5");
 });
 
-test("reviewFailureDetail redacts credentials the subagent surfaced", () => {
+test("reviewFailureDetail keeps a recognised error code and drops the rest of the message", () => {
 	const detail = reviewFailureDetail(
-		{
-			status: "error",
-			errorMessage: "call failed with Authorization: Bearer sk-live-abc123def456",
-		},
+		{ status: "error", errorMessage: "request failed: rate_limit_error from the gateway" },
 		undefined,
 	);
-	expect(detail).not.toContain("sk-live-abc123def456");
-	expect(detail).toContain("[REDACTED]");
+	expect(detail).toBe(" rate_limit_error");
 });
 
-test("reviewFailureDetail bounds a long message and stays empty when there is nothing to add", () => {
-	const long = reviewFailureDetail({ status: "error", errorMessage: "x".repeat(2000) }, undefined);
-	expect(long.length).toBeLessThanOrEqual(501);
-
+test("reviewFailureDetail never carries file contents or credentials a provider echoed back", () => {
+	const echoed = 'read returned export const TOKEN = "sk-live-abc123def456";';
+	expect(reviewFailureDetail({ status: "error", errorMessage: echoed }, undefined)).toBe("");
 	expect(reviewFailureDetail({ status: "error" }, undefined)).toBe("");
 	expect(reviewFailureDetail({ status: "aborted", errorMessage: "   " }, undefined)).toBe("");
 });
