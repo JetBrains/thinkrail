@@ -133,7 +133,8 @@ A folder source is never copied: it loads from where it is, and nothing under it
   fails — the loader proves on every load that the extension resolution yields the host's single pi. The
   descriptor's shape is then validated field by field. **Gate on the package's manifest API, not the host version.**
   A 1.0 manifest still refuses `queries`, `apiVersion`, `history`, `supersedesPackages` and artifact
-  `published`; its session factories do not receive `workspaceFiles.checkArtifacts`. In 1.1
+  `published`; its session factories do not receive `workspaceFiles.checkArtifacts`
+  (`workspaceFilesFor`, at the call: the descriptor itself is never copied, since it may be a class instance). In 1.1
   `queries` is a synchronous table factory (not invoked at load), `apiVersion` a positive integer
   identifying query payloads, and `history: true` opts in to a read-only local history adapter.
   `supersedesPackages` may name only direct npm dependencies in the package's own `dependencies`,
@@ -241,7 +242,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
 - **Public surface (barrel):** `InstalledExtensions`, `InstalledExtensionsOptions`,
   `InstalledExtensionRecord`, `InstalledServerExtension`, `StagedExtension`, `installedExtensions`,
   `setInstalledExtensions`, `ExtensionInstaller`, `NpmCommand`, `piExtensionInstaller`, `extensionSourceKind`,
-  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `EXTENSION_LOAD_TIMEOUT_MS`,
+  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `workspaceFilesFor`, `EXTENSION_LOAD_TIMEOUT_MS`,
   `webHalfOf`, `webToken`,
   `resolveExtensionAsset`, `ExtensionAsset`.
 - `InstalledExtensions` is the runtime (`records`, `servers`, `fileError`, `reconcile`, `watch`, `isExtensionAt`, `stage`,

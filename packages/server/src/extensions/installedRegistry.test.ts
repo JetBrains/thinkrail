@@ -156,6 +156,36 @@ describe("the runtime registry", () => {
 		expect(catalog.slice(-2).map(({ tools }) => tools)).toEqual([["undefined"], ["function"]]);
 	});
 
+	it("runs a 1.0 descriptor that is a class instance, with its inherited members and its own this", async () => {
+		root = tempDir();
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir);
+		const folder = writeExtension(join(dataDir, "class"), {
+			name: "class-ext",
+			api: "1.0",
+			files: {
+				"server/index.ts": `class Reports {
+				name = "class-ext";
+				tool = "class_tool";
+				get extensions() { return []; }
+				sessionExtensions({ workspaceFiles }) {
+					return [pi => pi.registerTool({ name: this.tool + "_" + typeof workspaceFiles.checkArtifacts })];
+				}
+			}
+			export default new Reports();`,
+			},
+		});
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		await installedExtensions()?.reconcile();
+		expect((await listExtensionCatalog(new Set())).at(-1)).toMatchObject({
+			name: "class-ext",
+			state: "loaded",
+			tools: ["class_tool_undefined"],
+		});
+		expect(() => registryInlineExtensions("extensions")).not.toThrow();
+	});
+
 	it("exposes installed query versions and retires only replaced or removed tables", async () => {
 		root = tempDir();
 		const dataDir = join(root, "data");

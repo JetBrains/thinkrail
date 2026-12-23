@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAgentSession, discoverAndLoadExtensions } from "@earendil-works/pi-coding-agent";
 import { isExtensionApiCompatible } from "@thinkrail/extension-api/installed";
-import type { ServerExtension } from "@thinkrail/extension-api/server";
+import type { ServerExtension, WorkspaceFiles } from "@thinkrail/extension-api/server";
 import { Type } from "typebox";
 
 const SINK = Symbol.for("thinkrail.extensionDescriptors");
@@ -214,6 +214,19 @@ export default function thinkrailDescriptorShim() {
 `;
 }
 
+// Marked, never wrapped or copied: a descriptor may be a class instance, whose members a copy loses.
+const beforeArtifactChecks = new WeakSet<ServerExtension>();
+
+/** The workspace file API of the extension API its manifest was built for. */
+export function workspaceFilesFor(
+	extension: ServerExtension,
+	files: WorkspaceFiles,
+): WorkspaceFiles {
+	if (!beforeArtifactChecks.has(extension)) return files;
+	const { checkArtifacts: _batch, ...original } = files;
+	return original as WorkspaceFiles;
+}
+
 let loads = 0;
 
 export interface LoadServerDescriptorOptions {
@@ -265,16 +278,6 @@ export async function loadServerDescriptor(
 	const problem = shapeError(loaded.descriptor, api, packageJson);
 	if (problem) throw new Error(problem);
 	const extension = loaded.descriptor as ServerExtension;
-	// Older session factories (including catalog probes) get the original workspace file API.
-	const factory = extension.sessionExtensions;
-	if (factory && !isExtensionApiCompatible("1.1", api)) {
-		return {
-			...extension,
-			sessionExtensions(session) {
-				const { checkArtifacts: _batch, ...workspaceFiles } = session.workspaceFiles;
-				return factory.call(extension, { ...session, workspaceFiles } as typeof session);
-			},
-		};
-	}
+	if (!isExtensionApiCompatible("1.1", api)) beforeArtifactChecks.add(extension);
 	return extension;
 }

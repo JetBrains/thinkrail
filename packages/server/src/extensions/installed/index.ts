@@ -6,6 +6,7 @@ export {
 	EXTENSION_LOAD_TIMEOUT_MS,
 	loadServerDescriptor,
 	withForcedJitiTransform,
+	workspaceFilesFor,
 } from "./loader";
 export {
 	type InstalledExtensionRecord,

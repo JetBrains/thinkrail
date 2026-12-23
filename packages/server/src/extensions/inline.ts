@@ -6,7 +6,7 @@ import type {
 	LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import type { ExtensionSessionServices, ServerExtension } from "@thinkrail/extension-api/server";
-import { EXTENSION_LOAD_TIMEOUT_MS } from "./installed";
+import { EXTENSION_LOAD_TIMEOUT_MS, workspaceFilesFor } from "./installed";
 import { type ServerExtensionEntry, serverExtensions } from "./registry";
 
 export type RegistryExtensionKind = "extensions" | "childExtensions";
@@ -26,6 +26,7 @@ export function extensionSessionServices(
 ): ExtensionSessionServices {
 	return {
 		...host,
+		workspaceFiles: workspaceFilesFor(extension, host.workspaceFiles),
 		setting: (key) => {
 			const declared = extension.settings?.[key];
 			if (!declared) throw new Error(`extension ${extension.name} has no setting "${key}"`);
