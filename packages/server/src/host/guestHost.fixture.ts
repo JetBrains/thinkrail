@@ -78,7 +78,8 @@ export async function startGuestHost() {
 	configurePiRuntime(null);
 	configurePiRuntimeFactory(async () => runtime);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	const server = await createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
+	const serve = () => createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
+	let server = await serve();
 	let count = 0;
 	const sockets: { destroy(): void }[] = [];
 
@@ -152,6 +153,12 @@ export async function startGuestHost() {
 		return host.request<Project>("project.init", { path });
 	}
 
+	/** A new host on the same data; clients connect again. */
+	async function restart() {
+		await server.shutdown();
+		server = await serve();
+	}
+
 	async function stop() {
 		for (const socket of sockets) socket.destroy();
 		await server.shutdown();
@@ -169,5 +176,5 @@ export async function startGuestHost() {
 		rmSync(root, { recursive: true, force: true });
 	}
 
-	return { server, faux, root, data, owner, guest, approvals, settled, project, stop };
+	return { faux, root, owner, guest, approvals, settled, project, restart, stop };
 }

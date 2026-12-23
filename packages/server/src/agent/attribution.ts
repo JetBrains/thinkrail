@@ -5,6 +5,9 @@ import { type GuestDriver, guestsDriving } from "./guestPolicy";
 /** The pi custom entry that names who sent a message or answered a question; it never reaches the model. */
 export const AUTHOR_ENTRY = "thinkrail-author";
 
+/** The pi custom entry that lists a chat's guest drivers whenever they change, for the host that opens it next. */
+export const GUESTS_ENTRY = "thinkrail-guests";
+
 /** Whose send or answer the host hands to a session. */
 export interface SessionSender {
 	readonly author?: MessageAuthor;
@@ -76,6 +79,21 @@ export function chatAuthors(entries: readonly SessionEntry[]): ChatAuthors {
 		else if (data.messageAt !== undefined) messages.set(data.messageAt, authorOnly(data));
 	}
 	return { messages, answers };
+}
+
+const isGuest = (value: unknown): value is GuestDriver =>
+	typeof value === "object" &&
+	value !== null &&
+	isText(Reflect.get(value, "personId")) &&
+	typeof Reflect.get(value, "name") === "string";
+
+/** The guest drivers a chat's entries last recorded. */
+export function chatGuests(entries: readonly SessionEntry[]): GuestDriver[] {
+	const last = entries.findLast(
+		(entry) => entry.type === "custom" && entry.customType === GUESTS_ENTRY,
+	);
+	const guests = last?.type === "custom" ? last.data : undefined;
+	return Array.isArray(guests) ? guests.filter(isGuest) : [];
 }
 
 /** The transcript with `author` on the user messages and `answeredBy` on the tool results its entries name. */

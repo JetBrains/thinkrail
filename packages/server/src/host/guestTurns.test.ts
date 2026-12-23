@@ -92,11 +92,11 @@ const question = {
 
 const answer = { answers: [{ questionIndex: 0, selected: ["A"] }] };
 
-/** The owner's turn stops at a question; whatever answers it leads to the command that touches `name`. */
-async function askQuestion(chat: Chat, name: string): Promise<string> {
+/** The client's turn stops at a question; whatever answers it leads to the command that touches `name`. */
+async function askQuestion(chat: Chat, name: string, client = host): Promise<string> {
 	const call = fauxToolCall("ask_user_question", question);
 	guests.faux.setResponses([fauxAssistantMessage(call), touch(name), done()]);
-	host.send("session.prompt", { sessionId: chat.sessionId, text: "ask me" });
+	client.send("session.prompt", { sessionId: chat.sessionId, text: "ask me" });
 	await until(
 		() =>
 			host.frames().some((frame) => {
@@ -399,5 +399,20 @@ describe("a turn that carries on a guest's", () => {
 		expect(await waitsForOwner("continued", () => answerLatest("once"))).toBe(true);
 		const status = await host.request<ChatContinuation>("chat.continuationStatus", { operationId });
 		expect(guests.approvals(host).at(-1)?.sessionId).toBe(status.sessionId as string);
+	});
+
+	test("the owner's answer to a guest's question asks, also after a host restart", async () => {
+		const chat = await workspaceChat();
+		const { sessionId, workspace } = chat;
+		const toolCallId = await askQuestion(chat, "late-answer", misha);
+		await guests.restart();
+		host = await guests.owner();
+		await host.request("session.getMessages", { sessionId, workspaceId: workspace.id });
+		guests.faux.setResponses([touch("late-answer"), done()]);
+		expect(
+			await waitsForOwner("late-answer", async () =>
+				host.send("session.answerQuestion", { sessionId, toolCallId, result: answer }),
+			),
+		).toBe(true);
 	});
 });

@@ -103,6 +103,8 @@ import {
 	answerAuthorEntry,
 	attributeMessages,
 	chatAuthors,
+	chatGuests,
+	GUESTS_ENTRY,
 	messageAuthorEntry,
 	type SessionSender,
 	type TurnSender,
@@ -140,6 +142,8 @@ import {
 import {
 	clearGuestDrivers,
 	forgetGuestChat,
+	type GuestDriver,
+	guestDriversOf,
 	noteGuestDriver,
 	ownerApprovedCall,
 } from "./guestPolicy";
@@ -1748,6 +1752,8 @@ async function registerSession(
 	}
 	prepared.entry.unavailableModel = unavailableModel;
 	prepared.entry.registered = true;
+	for (const guest of chatGuests(session.sessionManager.getEntries()))
+		noteGuestDriver(session.sessionId, guest);
 	sessions.set(session.sessionId, prepared.entry);
 	if (preparingEntries.get(session.sessionId) === prepared.entry)
 		preparingEntries.delete(session.sessionId);
@@ -3269,16 +3275,38 @@ function entryIsWorking(entry: Entry, delivering?: SettlementInput): boolean {
 	);
 }
 
-/** A send or answer was accepted: it starts an idle chat afresh, and its guests drive the work that follows. */
+/** A send was accepted: it starts an idle chat afresh, and its guests drive the work that follows. */
 function noteSender(
 	entry: Entry,
 	sender: TurnSender | undefined,
 	delivering?: SettlementInput,
 ): void {
 	if (!sender || sender === "host") return;
-	const { sessionId } = entry.session;
-	if (!entryIsWorking(entry, delivering)) clearGuestDrivers(sessionId);
-	for (const guest of sender.guests) noteGuestDriver(sessionId, guest);
+	if (!entryIsWorking(entry, delivering)) clearGuestDrivers(entry.session.sessionId);
+	addGuestDrivers(entry, sender.guests);
+}
+
+/** An answer was accepted: it carries on the work that asked, so that work's guests stay. */
+function noteAnswer(entry: Entry, sender: TurnSender): void {
+	if (sender !== "host") addGuestDrivers(entry, sender.guests);
+}
+
+/** Adds the drivers and records the chat's in its transcript when they changed. */
+function addGuestDrivers(entry: Entry, guests: readonly GuestDriver[]): void {
+	const { sessionId, sessionManager } = entry.session;
+	for (const guest of guests) noteGuestDriver(sessionId, guest);
+	const drivers = guestDriversOf(sessionId);
+	const recorded = chatGuests(sessionManager.getEntries());
+	if (
+		drivers.length === recorded.length &&
+		drivers.every(({ personId }) => recorded.some((guest) => guest.personId === personId))
+	)
+		return;
+	try {
+		sessionManager.appendCustomEntry(GUESTS_ENTRY, drivers);
+	} catch (error) {
+		log.warn("a chat's guest drivers were not recorded", error);
+	}
 }
 
 function messageText(content: unknown): string {
@@ -3319,7 +3347,7 @@ function attributeStartedMessage(entry: Entry, message: { content: unknown; time
 
 /** Records who answered a tool call: in the chat, and for the live result that carries the answer. */
 function recordAnswer(entry: Entry, toolCallId: string, sender: TurnSender): void {
-	noteSender(entry, sender);
+	noteAnswer(entry, sender);
 	const author = sender === "host" ? undefined : sender.author;
 	if (!author) return;
 	entry.answerAuthors.set(toolCallId, author);
@@ -3362,7 +3390,7 @@ export function noteDialogAnswer(
 	const entry = sessions.get(sessionId);
 	if (!entry) return;
 	if (toolCallId) recordAnswer(entry, toolCallId, sender);
-	else noteSender(entry, sender);
+	else noteAnswer(entry, sender);
 }
 
 async function submitIdlePrompt(

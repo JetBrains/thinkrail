@@ -1782,8 +1782,11 @@ in the chat (empty: the sender may).
   guest's steer makes the rest of a running turn theirs too, and a queued follow-up makes every call from
   its acceptance on wait. They stay when the chat goes idle, so whatever the host starts there next (a
   command's or subagent's result, an automatic review fix) is still the guest's, and are replaced when a
-  person's send or answer starts an idle chat afresh: nothing running or queued, no input held for the next
-  run, no guest's message still on its way in and no background work (`entryIsWorking`). A **delegated child** (subagent, DAG worker) follows the chat it works
+  person's send starts an idle chat afresh: nothing running or queued, no input held for the next
+  run, no guest's message still on its way in and no background work (`entryIsWorking`). An answer never replaces them: it carries on the work that asked. Each
+  change is appended to the transcript as a pi custom entry **`thinkrail-guests`** (the whole list), and a
+  chat the host opens takes them from its last one, so a question a guest's turn left open over a restart
+  still asks the owner whoever answers it. A **delegated child** (subagent, DAG worker) follows the chat it works
   for (`rootSessionOf`, up `pi-delegation`'s parents), and pi's nested calls (tool search) pass the same
   `tool_call` hook.
 - **The guest tool policy** (`guestToolPolicy`, first of `HOST_INLINE_FACTORIES` and of the child base
