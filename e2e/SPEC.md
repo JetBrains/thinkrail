@@ -180,7 +180,7 @@ cookie named by that port, from where the admin API's state cannot be read; open
 hands them back there — while the admin's list shows that host running. The admin's "Open my workspace"
 lands on a third origin, their own host's. A shared provider saved with a key shows
 "Key saved" and never the key, whose field is empty again on Edit; switching the Spawner setting to containers
-(a second stand-in of that kind) says so and marks the joiner's running host "Restart to use the new
+(a second stand-in of that kind) first asks in a dialog (Cancel changes nothing), then says so and marks the joiner's running host "Restart to use the new
 spawner" until Restart starts it under the new one; removing the person locks their page.
 A second test runs its gateway with real person hosts (`gatewayServer.ts … hosts`: each a
 `fixtures/gatewayHost.ts` process, `bootHost` on a socket with `--gateway-secret-file`'s link, a data and

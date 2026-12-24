@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatewayRequestError, hostDestination } from "./api";
-import { GatewayAdminView, type GatewayAdminViewProps, parseModels } from "./GatewayAdmin";
+import {
+	GatewayAdminView,
+	type GatewayAdminViewProps,
+	parseModels,
+	sameBackend,
+} from "./GatewayAdmin";
 import { GatewayOpenHost, gatewayErrorKey } from "./GatewayApp";
 
 const STATE: GatewayState = {
@@ -198,4 +203,12 @@ test("the page that waits for a person's host shows a sized loading bar and a li
 	expect(markup).toContain(
 		'class="flex w-full max-w-sm flex-col gap-12" data-testid="gateway-waiting"',
 	);
+});
+
+test("only a change of backend moves where chats and files live", () => {
+	const docker = { kind: "container", engine: "docker", image: "a" } as const;
+	expect(sameBackend({ kind: "os-user" }, docker)).toBe(false);
+	expect(sameBackend(docker, { kind: "os-user" })).toBe(false);
+	expect(sameBackend(docker, { ...docker, engine: "podman" })).toBe(false);
+	expect(sameBackend(docker, { ...docker, image: "b", network: "n" })).toBe(true);
 });

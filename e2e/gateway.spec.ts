@@ -187,6 +187,13 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await spawner.getByTestId("gateway-spawner-kind-container").click();
 	await spawner.getByTestId("gateway-spawner-image").fill("ghcr.io/jetbrains/thinkrail-host:1.2.3");
 	await spawner.getByTestId("gateway-spawner-save").click();
+	const switching = admin.getByTestId("gateway-spawner-switch-dialog");
+	await expect(switching).toContainText("Chats and files do not move");
+	await expect(switching).toContainText("Switching back brings them back");
+	await switching.getByRole("button", { name: "Cancel" }).click();
+	await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("Linux user");
+	await spawner.getByTestId("gateway-spawner-save").click();
+	await admin.getByTestId("gateway-spawner-switch-confirm").click();
 	await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("Docker container");
 	const danaRow = admin.getByTestId("gateway-person").filter({ hasText: "Dana" });
 	await expect(danaRow).toContainText("Restart to use the new spawner");
