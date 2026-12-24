@@ -7,6 +7,7 @@ import {
 	type ChatCreateResult,
 	METHOD_POLICIES,
 	TODO_NUDGE_PREFIX,
+	type TranscriptMessage,
 	type Workspace,
 } from "@thinkrail/contracts";
 import { sendHostMessageToSession } from "../agent";
@@ -293,6 +294,29 @@ describe("a guest's turn, whichever method starts it", () => {
 				method === "chat.continue" ? [done()] : [touch(method), done(), done()],
 			);
 			expect(await waitsForOwner(method, async () => start(chat))).toBe(true);
+		});
+	}
+});
+
+describe("a guest's message sent for a turn that has ended", () => {
+	for (const method of ["session.steer", "session.followUp"]) {
+		test(`${method} on an idle chat runs as the guest's, and asks the owner`, async () => {
+			const chat = await workspaceChat();
+			const text = `idle-${method}`;
+			guests.faux.setResponses([touch(text), done()]);
+			const held = await waitsForOwner(text, async () => send(method, () => ({ text }))(chat));
+			expect(held).toBe(true);
+			const { messages } = await host.request<{ messages: TranscriptMessage[] }>(
+				"session.getMessages",
+				{
+					sessionId: chat.sessionId,
+					workspaceId: chat.workspace.id,
+				},
+			);
+			const sent = messages.filter((message) => message.role === "user");
+			expect(sent).toHaveLength(1);
+			expect(sent[0]).toMatchObject({ author: { name: "Misha" } });
+			expect(JSON.stringify(sent[0])).toContain(text);
 		});
 	}
 });

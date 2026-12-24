@@ -272,7 +272,7 @@ function installSessionNamer(fileName: string, name: string): { remove: () => vo
 	return { remove: () => rmSync(extensionPath, { force: true }) };
 }
 
-function installInputSwallower(name: string, marker: string) {
+function installInputSwallower(name: string, marker: string, result = '{ action: "handled" }') {
 	const agentDir = process.env.PI_CODING_AGENT_DIR;
 	if (!agentDir) throw new Error("agent dir not isolated");
 	const extensionPath = join(agentDir, "extensions", `${name}.ts`);
@@ -287,7 +287,7 @@ function installInputSwallower(name: string, marker: string) {
 			`\t\tif (!event.text.includes(${JSON.stringify(marker)})) return;`,
 			`\t\twriteFileSync(${JSON.stringify(`${extensionPath}.started`)}, "");`,
 			`\t\twhile (existsSync(${JSON.stringify(`${extensionPath}.hold`)})) await new Promise(resolve=>setTimeout(resolve,2));`,
-			'\t\treturn { action: "handled" };',
+			`\t\treturn ${result};`,
 			"\t});",
 			"}",
 			"",
@@ -5526,8 +5526,27 @@ test("stop losslessly restores an image-bearing queue before aborting", async ()
 	}
 }, 20000);
 
+/** A session and pi's own handle to it, which can queue on an idle chat as an extension does. */
+async function createSessionWithNative(input: Parameters<typeof createSession>[0]) {
+	const native = Promise.withResolvers<AgentSession>();
+	const original = AgentSession.prototype.subscribe;
+	const probe = jest.spyOn(AgentSession.prototype, "subscribe").mockImplementation(function (
+		this: AgentSession,
+		listener,
+	) {
+		native.resolve(this);
+		return original.call(this, listener);
+	});
+	try {
+		const { sessionId } = await createSession(input);
+		return { sessionId, native: await native.promise };
+	} finally {
+		probe.mockRestore();
+	}
+}
+
 test("removing one queued image message returns its complete content", async () => {
-	const s = await createSession({
+	const s = await createSessionWithNative({
 		cwd: tmpCwd("trpi-remove-image-"),
 		workspaceId: "ws-remove-image",
 		model: toWireModel(fauxA.getModel()),
@@ -5537,7 +5556,7 @@ test("removing one queued image message returns its complete content", async () 
 		data: "AA==",
 		mimeType: "image/png",
 	} satisfies ImageContent;
-	await steerSession(s.sessionId, "host", "edit this", [queuedImage]);
+	await s.native.steer("edit this", [queuedImage]);
 
 	expect(await removeQueuedSession(s.sessionId, "steering", 0)).toEqual({
 		removed: { text: "edit this", images: [queuedImage] },
@@ -5910,21 +5929,10 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 test.each(["picture", "keeper"])(
 	"Stop restores an idle edit's pending follow-up image (%s) while the steering keeper runs",
 	async (followUp) => {
-		const { sessionId } = await createSession({
+		const { sessionId, native } = await createSessionWithNative({
 			cwd: tmpCwd("trpi-edit-idle-stop-"),
 			workspaceId: "ws-edit-idle-stop",
 			model: toWireModel(fauxA.getModel()),
-		});
-		const native = Promise.withResolvers<AgentSession>();
-		const original = AgentSession.prototype.steer;
-		const probe = jest.spyOn(AgentSession.prototype, "steer").mockImplementationOnce(function (
-			this: AgentSession,
-			text,
-			images,
-			options,
-		) {
-			native.resolve(this);
-			return original.call(this, text, images, options);
 		});
 		const images = [
 			{ type: "image", data: "AA==", mimeType: "image/png" },
@@ -5940,9 +5948,9 @@ test.each(["picture", "keeper"])(
 			fauxAssistantMessage("UNEXPECTED_REPLAY"),
 		]);
 		try {
-			await steerSession(sessionId, "host", "remove");
-			await steerSession(sessionId, "host", "keeper");
-			await (await native.promise).followUp(followUp, images);
+			await native.steer("remove");
+			await native.steer("keeper");
+			await native.followUp(followUp, images);
 			const removal = removeQueuedSession(sessionId, "steering", 0);
 			await started.promise;
 			const stopping = abortSession(sessionId, true);
@@ -5952,22 +5960,77 @@ test.each(["picture", "keeper"])(
 			expect(restored).toEqual({ steering: [], followUp: [{ text: followUp, images }] });
 			expect(seen(sessionId)).not.toContain("UNEXPECTED_REPLAY");
 		} finally {
-			probe.mockRestore();
 			finish.resolve();
 			await removeSession(sessionId);
 		}
 	},
 );
 
+test("a steer or follow-up that reaches an idle session runs right away", async () => {
+	const s = await createSession({
+		cwd: tmpCwd("trpi-idle-steer-"),
+		workspaceId: "ws-idle-steer",
+		model: toWireModel(fauxA.getModel()),
+	});
+	for (const send of [steerSession, followUpSession]) {
+		fauxA.setResponses([fauxAssistantMessage(`RAN_${send.name}`)]);
+		await send(s.sessionId, "host", "sent while the run was ending");
+		expect(seen(s.sessionId)).toContain(`RAN_${send.name}`);
+		expect(getSessionState(s.sessionId)).toMatchObject({ execution: "idle", queuedCount: 0 });
+	}
+	await removeSession(s.sessionId);
+});
+
+test.each([steerSession, followUpSession])(
+	"%p that an extension still prepares when the run ends runs afterwards",
+	async (send) => {
+		const gate = installInputSwallower("slow-input", "HELD", "undefined");
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		try {
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-slow-input-"),
+				workspaceId: "ws-slow-input",
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST_RUN");
+				},
+				fauxAssistantMessage("RAN_AFTERWARDS"),
+			]);
+			const first = promptSession(sessionId, "host", "start");
+			await started.promise;
+			writeFileSync(gate.hold, "");
+			const sent = send(sessionId, "host", "HELD message");
+			await waitForPath(gate.started);
+			finish.resolve();
+			await first;
+			rmSync(gate.hold);
+			await sent;
+			await waitForNextSettlement(sessionId);
+			expect(seen(sessionId)).toContain("RAN_AFTERWARDS");
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+			await removeSession(sessionId);
+		} finally {
+			finish.resolve();
+			gate.remove();
+		}
+	},
+	20000,
+);
+
 test("removeQueuedSession on an idle session never strands the keepers — they deliver via the idle fallback", async () => {
 	fauxA.setResponses([fauxAssistantMessage("PARKED_DELIVERED")]);
-	const s = await createSession({
+	const s = await createSessionWithNative({
 		cwd: tmpCwd("trpi-remove-idle-"),
 		workspaceId: "ws-remove-idle",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await steerSession(s.sessionId, "host", "parked one");
-	await steerSession(s.sessionId, "host", "parked two");
+	await s.native.steer("parked one");
+	await s.native.steer("parked two");
 
 	const result = await removeQueuedSession(s.sessionId, "steering", 0);
 	expect(result.removed).toEqual({ text: "parked one" });

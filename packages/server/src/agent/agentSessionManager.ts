@@ -3169,6 +3169,13 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	}
 }
 
+/** Runs what an extension's slow input hook let pi queue only after the run had ended. */
+async function deliverParkedInputs(entry: Entry): Promise<void> {
+	if (entry.session.isStreaming || entry.session.pendingMessageCount === 0) return;
+	await requeueKeepers(entry, drainEntryQueue(entry, false, false));
+	scheduleSettlementInputs(entry);
+}
+
 async function queueNativeInput(
 	entry: Entry,
 	method: "steer" | "followUp",
@@ -3178,6 +3185,7 @@ async function queueNativeInput(
 	sender: TurnSender,
 ) {
 	const release = admitPreflight(entry, true);
+	const joinsRun = entry.session.isStreaming;
 	try {
 		const disposition = await runInputScope(entry, stage?.("scope"), () =>
 			entry.session[method](text, images, {
@@ -3185,6 +3193,7 @@ async function queueNativeInput(
 			}),
 		);
 		if (disposition === "handled") stage?.().finish(false);
+		else if (joinsRun) await deliverParkedInputs(entry);
 		return disposition;
 	} finally {
 		release();
@@ -3223,12 +3232,18 @@ export async function promptSession(
 		});
 		return;
 	}
-	if (entry.session.isStreaming) {
-		await steerEntry(entry, text, images, opts);
-		opts.onPreflight?.();
-		return;
-	}
-	await submitIdlePrompt(entry, text, images, true, opts);
+	await steerOrPrompt(entry, text, images, opts);
+}
+
+async function steerOrPrompt(
+	entry: Entry,
+	text: string,
+	images: ImageContent[] | undefined,
+	opts: Submission,
+): Promise<void> {
+	if (!entry.session.isStreaming) return submitIdlePrompt(entry, text, images, true, opts);
+	await steerEntry(entry, text, images, opts);
+	opts.onPreflight?.();
 }
 
 /** Holds a prompt's sender until its user message starts; the returned call drops it if it never did. */
@@ -3432,8 +3447,7 @@ export async function steerSession(
 	noteSender(entry, sender);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
-	await steerEntry(entry, text, images, opts);
-	opts.onPreflight?.();
+	await steerOrPrompt(entry, text, images, opts);
 }
 
 export async function followUpSession(
