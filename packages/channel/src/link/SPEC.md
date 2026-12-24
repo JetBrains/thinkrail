@@ -12,14 +12,14 @@ tags: [remote, security, public-surface-checked]
 
 The client half of [[remote-access]] Decision 6 for installed clients (desktop, CLI, another host),
 exported as the **Bun-only** subpath `@thinkrail/channel/link`: pair a device with a host, keep one
-channel to it up, and serve the unchanged web app against it from loopback. The channel itself
+channel to it up, ask a host of another release to update, and serve the unchanged web app against it from loopback. The channel itself
 ([[module-channel]]) stays pure and browser-safe; everything with I/O (`fetch`, `WebSocket`,
 `Bun.serve`) lives here.
 
 ## Boundary
 
 - **Public surface:** `pairDevice`, `PairingError`, `openHostLink`, `HostLinkStoppedError`,
-  `reconnectDelay`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
+  `reconnectDelay`, `requestHostUpdate`, `type HostDialOptions`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
   `type PairedHost`, `type PairingErrorCode`, `type PairNames`, `type PairOptions`, `type HostLink`,
   `type HostLinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
   `type EntryPoint`, `type EntryPointOptions`.
@@ -60,6 +60,14 @@ the host's admission names another release or refuses it (`version_mismatch`, wi
 the caller can say which side to update), or on `close()`. A revoked device's channel closes, the link
 reconnects, and the refusal stops it; a role change reconnects with the new grants. `channel()` answers
 the open channel or waits for the next one, and rejects with `HostLinkStoppedError` once stopped.
+
+## Host update
+
+`requestHostUpdate({ route, pins, deviceKeys, release })` dials the same pinned channel once (`dial.ts`,
+shared with the link), and when the host's admission refuses this release opens one `update` stream on it
+([[submodule-server-host]] § Channel). It resolves when the host started its update, rejects with the
+host's reason or after 20 s without an answer, and closes the channel. A host that already runs this
+release is left alone. Nothing travels outside the channel, so no session exists to leak.
 
 ## Entry point
 
@@ -106,5 +114,5 @@ with another host's.
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
 the web app's socket (with the page's cookie), byte routes and an upload through `serveEntryPoint`,
-the local owner cookie ignored, the speech relay, revocation stopping the link, another release, and an
-unknown device.
+the local owner cookie ignored, the speech relay, revocation stopping the link, another release (and its
+update request, over `/channel` alone), and an unknown device.

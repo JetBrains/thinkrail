@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ChannelKeys, createChannelKeys } from "@thinkrail/channel";
+import { type ChannelKeys, createChannelKeys, wsTransport } from "@thinkrail/channel";
 import {
 	type DeviceKey,
 	type EntryPoint,
@@ -12,6 +12,7 @@ import {
 	openHostLink,
 	type PairedHost,
 	pairDevice,
+	requestHostUpdate,
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
@@ -47,6 +48,7 @@ const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-channel-link-"
 const cleanup: (() => void)[] = [];
 let server: RunningServer;
 let origin: string;
+let updateRuns = 0;
 
 beforeAll(async () => {
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
@@ -61,6 +63,17 @@ beforeAll(async () => {
 		host: "127.0.0.1",
 		appVersion: RELEASE.version,
 		analytics: { mute: true },
+		hostUpdate: {
+			intervalMs: 60 * 60_000,
+			check: async () => ({
+				currentVersion: RELEASE.version,
+				availableVersion: "10.0.0",
+				channel: "stable",
+			}),
+			run: async () => {
+				updateRuns += 1;
+			},
+		},
 	});
 	origin = `http://127.0.0.1:${server.port}`;
 });
@@ -349,4 +362,32 @@ test("a link of another release stops with both versions; an unknown device is r
 		kind: "stopped",
 		stop: { code: "refused" },
 	});
+});
+
+test("a client of another release asks the host to update over the channel alone", async () => {
+	const state = peopleState();
+	const who = await (await fetch(`${origin}/access/whoami`)).json();
+	const dialed: string[] = [];
+	const ask = async (role: "owner" | "viewer", release: ChannelRelease) => {
+		const { deviceKey, channelKeys } = await device();
+		const person = state.store.addPerson({ name: role, role });
+		state.store.addDevice(person.id, { name: "Desktop", publicKey: deviceKey.publicKey });
+		await requestHostUpdate({
+			route: origin,
+			pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
+			deviceKeys: channelKeys,
+			release,
+			connect: (url) => {
+				dialed.push(url);
+				return wsTransport(new WebSocket(url));
+			},
+		});
+	};
+	const newer: ChannelRelease = { version: "10.0.0", protocolVersion: PROTOCOL_VERSION };
+	await expect(ask("viewer", newer)).rejects.toThrow();
+	await ask("owner", RELEASE);
+	expect(updateRuns).toBe(0);
+	await ask("owner", newer);
+	expect(updateRuns).toBe(1);
+	expect(new Set(dialed)).toEqual(new Set([`ws://127.0.0.1:${server.port}/channel`]));
 });

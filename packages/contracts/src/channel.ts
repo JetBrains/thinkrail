@@ -5,6 +5,9 @@ export const WIRE_STREAM_KIND = "wire";
 /** A channel stream carrying one voice-input relay, as a `/speech` socket would. */
 export const SPEECH_STREAM_KIND = "speech";
 
+/** The only stream a host serves a device of another release: the device asks it to update itself. */
+export const UPDATE_STREAM_KIND = "update";
+
 /** What both ends of a channel compare in the handshake; a client and a host must match exactly. */
 export interface ChannelRelease {
 	version: string;
@@ -76,4 +79,20 @@ export function decodeChannelAdmission(bytes: Uint8Array | undefined): ChannelAd
 	return value.refused === CHANNEL_VERSION_MISMATCH
 		? { release, refused: CHANNEL_VERSION_MISMATCH }
 		: { release };
+}
+
+/** The one message a host answers an `update` stream with; hosts and clients of different releases share it, so it never changes. */
+export type HostUpdateAnswer = { ok: true } | { ok: false; error: string };
+
+export function encodeHostUpdateAnswer(answer: HostUpdateAnswer): string {
+	return JSON.stringify(answer);
+}
+
+export function decodeHostUpdateAnswer(text: string): HostUpdateAnswer | null {
+	const value = parsed(new TextEncoder().encode(text));
+	if (!isRecord(value)) return null;
+	if (value.ok === true) return { ok: true };
+	return value.ok === false && typeof value.error === "string"
+		? { ok: false, error: value.error }
+		: null;
 }

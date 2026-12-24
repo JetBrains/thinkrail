@@ -27,11 +27,13 @@ import {
 	CHANNEL_ROUTE,
 	type ChannelRelease,
 	decodeChannelAdmission,
+	decodeHostUpdateAnswer,
 	encodeChannelRelease,
 	PROTOCOL_VERSION,
 	type ServerWelcome,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_STREAM_KIND,
+	UPDATE_STREAM_KIND,
 	WIRE_STREAM_KIND,
 	WS_CHANNELS,
 	type WsResponse,
@@ -57,6 +59,7 @@ const saved = {
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-channel-")));
 const open: (SecureChannel | WebSocket)[] = [];
 let server: RunningServer;
+let updateRuns = 0;
 let who: AccessWhoami;
 
 beforeAll(async () => {
@@ -73,6 +76,17 @@ beforeAll(async () => {
 		appVersion: RELEASE.version,
 		analytics: { mute: true },
 		outboundBufferLimitBytes: LIMIT_BYTES,
+		hostUpdate: {
+			intervalMs: 60 * 60_000,
+			check: async () => ({
+				currentVersion: RELEASE.version,
+				availableVersion: "10.0.0",
+				channel: "stable",
+			}),
+			run: async () => {
+				updateRuns += 1;
+			},
+		},
 	});
 	who = (await (await fetch(`${origin()}/access/whoami`)).json()) as AccessWhoami;
 });
@@ -301,15 +315,51 @@ test("revoking the device closes its channel, and it is refused from then on", a
 	await expect(connect(keys)).rejects.toMatchObject({ code: "refused" });
 });
 
-test("a device of another release is told both versions and closed", async () => {
-	const { keys } = await pairedDevice("Old");
-	const older: ChannelRelease = { version: "0.1.0", protocolVersion: PROTOCOL_VERSION - 1 };
-	const channel = await connect(keys, older);
+const OLDER: ChannelRelease = { version: "0.1.0", protocolVersion: PROTOCOL_VERSION - 1 };
+
+async function updateAnswer(channel: SecureChannel) {
+	const stream = channel.openStream(UPDATE_STREAM_KIND);
+	const answer = Promise.withResolvers<string>();
+	stream.onReset((code, reason) => answer.reject(new Error(`reset ${code} ${reason}`)));
+	readStreamMessages(stream, 1024, (message) => answer.resolve(String(message)));
+	return decodeHostUpdateAnswer(await answer.promise);
+}
+
+test("a device of another release is told both versions, and any stream but an update closes it", async () => {
+	const { keys } = await pairedDevice("Old", "owner");
+	const channel = await connect(keys, OLDER);
 	expect(decodeChannelAdmission(channel.peer.payload)).toEqual({
 		release: RELEASE,
 		refused: "version_mismatch",
 	});
-	expect(await closed(channel)).toMatchObject({ code: 4403, reason: "version_mismatch" });
+	const ended = closed(channel);
+	const wire = channel.openStream(
+		WIRE_STREAM_KIND,
+		head(`/ws?client=old&protocol=${PROTOCOL_VERSION}`),
+	);
+	const messages: unknown[] = [];
+	readStreamMessages(wire, 1 << 20, (message) => {
+		messages.push(message);
+	});
+	expect(await ended).toMatchObject({ code: 4403, reason: "version_mismatch" });
+	expect(messages).toEqual([]);
+});
+
+test("an admin's device of another release may ask for the host's update once; a prompter's may not", async () => {
+	const prompter = await connect((await pairedDevice("Prompter old")).keys, OLDER);
+	expect(await updateAnswer(prompter)).toMatchObject({ ok: false });
+	expect(updateRuns).toBe(0);
+
+	const admin = await connect((await pairedDevice("Admin old", "owner")).keys, OLDER);
+	expect(await updateAnswer(admin)).toEqual({ ok: true });
+	expect(updateRuns).toBe(1);
+	const ended = closed(admin);
+	admin.openStream(UPDATE_STREAM_KIND);
+	expect(await ended).toMatchObject({ code: 4403, reason: "version_mismatch" });
+	expect(updateRuns).toBe(1);
+
+	const current = await connect((await pairedDevice("Admin current", "owner")).keys);
+	expect((await resetOf(current.openStream(UPDATE_STREAM_KIND)))[0]).toBe(1002);
 });
 
 test("a wire stream that stops reading past the buffer limit is closed once it drains; a healthy one gets every push", async () => {

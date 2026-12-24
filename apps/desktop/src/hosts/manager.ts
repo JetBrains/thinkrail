@@ -1,6 +1,7 @@
 import { userInfo } from "node:os";
 import {
 	type EntryPoint,
+	type HostDialOptions,
 	type HostLink,
 	type HostLinkOptions,
 	type HostLinkState,
@@ -8,6 +9,7 @@ import {
 	type PairedHost,
 	PairingError,
 	pairDevice,
+	requestHostUpdate,
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
@@ -32,7 +34,6 @@ import {
 	type ShellState,
 } from "@thinkrail/contracts";
 import { type DeviceIdentity, loadDeviceIdentity, newDeviceIdentity } from "./deviceKeys";
-import { type HostUpdateRequest, requestHostUpdate } from "./hostUpdate";
 import {
 	bootstrapOverSsh,
 	REMOTE_HOST_PORT,
@@ -76,7 +77,7 @@ export interface HostManagerOptions {
 	readonly fetch?: typeof fetch;
 	readonly openLink?: (options: HostLinkOptions) => HostLink;
 	readonly serveEntry?: (link: HostLink) => EntryPoint;
-	readonly requestUpdate?: (request: HostUpdateRequest) => Promise<void>;
+	readonly requestUpdate?: (options: HostDialOptions) => Promise<void>;
 	readonly freePort?: () => number;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly now?: () => number;
@@ -574,10 +575,10 @@ export class HostManager {
 		this.#emit();
 		try {
 			await (this.#options.requestUpdate ?? requestHostUpdate)({
-				origin: running.route,
-				hostPublicKey: running.saved.pins.signingPublicKey,
-				deviceKey: running.identity.deviceKey,
-				fetch: this.#fetch,
+				route: running.route,
+				pins: running.saved.pins,
+				deviceKeys: running.identity.channelKeys,
+				release: this.#options.release,
 			});
 			for (let attempt = 0; attempt < UPDATE_RECHECKS && !running.closed; attempt += 1) {
 				await this.#sleep(UPDATE_RECHECK_MS);

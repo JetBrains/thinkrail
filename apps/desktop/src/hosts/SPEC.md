@@ -40,9 +40,8 @@ its host can serve one.
 
 ## Update action
 
-For `update: "host"` the device signs in over the host's plain HTTP route (challenge, `sessionTranscript`,
-`POST /access/session`) and sends one `host.update` on a wire socket with that session: the channel
-refuses another release before anything runs, so the update cannot travel over it. The link is then
+For `update: "host"` the desktop calls `requestHostUpdate` ([[submodule-channel-link]] § Host update): the
+host keeps a mismatched channel open for that one request, so the device never signs in over HTTP. The link is then
 reopened every 5 s, at most 24 times, until the host answers with this release or stops differently; a
 host still on the old release marks the attempt failed. For `update: "client"` it asks the desktop's own
 update controller to check.
@@ -69,8 +68,8 @@ update controller to check.
 
 - **Public surface:** the `index.ts` barrel — `HostManager`, `HostManagerOptions`, `LOCAL_HOST_ID`,
   `LocalHost`, `SshRunner`, `systemSshRunner`.
-- **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, entry
-  points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
+- **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, the
+  update request, entry points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
 - **Forbidden:** Electrobun, the server, the web app; storing an owner token; building a shell string
   from user input.
 
