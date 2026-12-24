@@ -75,7 +75,7 @@ gateway), written 0600 through a temporary file and a rename:
   state, an extension's) and would hand it to the next holder. An entry outside the configured range is
   dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
 - `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
-  the spawner installs a copy owned by the person beside their socket, which their host reads with
+  the spawner installs a copy owned by the person in a root-owned directory, which their host reads with
   `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
   forge principals only to their own host.
 

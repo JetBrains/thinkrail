@@ -56,14 +56,13 @@ requests, knows people beyond their id, or reads a person's data.
 - **`ensure`, in order:** `getent passwd <user>` (exit 2 = absent), else `useradd --create-home --shell
   /bin/bash --user-group <user>`; an account that resolves to uid 0 is refused. Then
   `install -d -m 0755 /run/thinkrail` and `install -d -m 0700 -o <user> -g <user> /run/thinkrail/<user>`
-  (separately, so the shared parent is never owned by a person), then `install -m 0600 -o <user> -g <user>
-  <gatewaySecretFile> /run/thinkrail/<user>/gateway-secret`: the person's own copy of their gateway link,
-  refreshed on every `ensure`, which their host reads at start. Then `systemctl show
+  (separately, so the shared parent is never owned by a person), then the person's own copy of their gateway
+  link, refreshed on every `ensure`, which their host reads at start (§ The gateway link). Then `systemctl show
   thinkrail-host-<user> --property=ActiveState`; unless `active`/`activating`/`reloading`, a stale socket
   is unlinked and the host starts as `systemd-run --uid=<user> --gid=<user> --unit=thinkrail-host-<user>
   --collect --property=Restart=on-failure [--setenv=K=V, sorted]… --setenv=THINKRAIL_DATA_DIR=<dataDir>
   -- <thinkrailBinary> serve --port 0 --socket <socketPath> --gateway-secret-file
-  /run/thinkrail/<user>/gateway-secret` (`--port 0`: every person's host also binds a free loopback port,
+  /run/thinkrail/<user>.gateway/gateway-secret` (`--port 0`: every person's host also binds a free loopback port,
   never a shared fixed one). `--collect` unloads a unit that gave up, so a later
   `ensure` can reuse its name. Finally it waits up to 15 s to hold the person's socket at
   `/run/thinkrail/<user>.sock` (§ The held socket). On expiry the unit is stopped and
@@ -77,6 +76,16 @@ requests, knows people beyond their id, or reads a person's data.
 - The person's host (`thinkrail serve --socket`, [[remote-access]] Decision 3) creates its socket with
   mode 0600. The data directory belongs to the gateway's per-person layout (by default under the person's
   home, which the host creates as that user); one data directory never serves two people.
+
+## The gateway link
+
+**Decision: root never writes through a path the person controls.** Both backends install the person's link
+in a directory of its own beside theirs, `install -d -m 0755 <user>.gateway` (root-owned) then
+`install -m 0600 -o <owner> -g <owner> <gatewaySecretFile> <user>.gateway/gateway-secret`. The person owns
+the file, so their host can read it, but every name on the way to it is an entry of a root-owned directory:
+they cannot put a link there, which `install` would follow into a directory only root may write. A container
+gets that directory as its own read-only mount, `/run/thinkrail-gateway`. *Rejected:* `install -T` into the
+person's directory, which replaces a link instead of following it but still writes where they rule.
 
 ## The held socket
 
@@ -137,9 +146,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   macOS host, so macOS is not supported.
 - **`ensure`, in order:** `install -d -m 0700 <socketRoot>` (root-only: no other host account reaches any
   person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`, the person's
-  gateway link copied in as `install -m 0600 -o <hostUid> -g <hostUid> <gatewaySecretFile>
-  <socketRoot>/<user>/gateway-secret` (the host reads it at the mount, as an OS-user host reads its copy
-  beside its socket); `volume inspect`,
+  gateway link in `<socketRoot>/<user>.gateway/` (§ The gateway link); `volume inspect`,
   else `volume create`; `container inspect --format {{.State.Status}}` (`running`/`restarting` is running,
   the engines' other states stopped, an unknown one `SPAWNER_COMMAND_FAILED`, a "no such" answer
   missing). A running container is left alone; a stopped one is `rm --force`d and run again, so a restart
@@ -151,8 +158,8 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
     --cap-drop ALL --security-opt no-new-privileges --cpus=<n> --memory=<m>m --memory-swap=<m>m
     --pids-limit=<n> --restart on-failure [--network <name>] [--userns=auto]
     --volume thinkrail-home-<user>:/home/thinkrail[:idmap] --volume <socketRoot>/<user>:/run/thinkrail[:idmap]
-    [--env K=V, sorted]… --env THINKRAIL_DATA_DIR=<dataDir> <image> serve --port 0
-    --socket /run/thinkrail/<name> --gateway-secret-file /run/thinkrail/gateway-secret
+    --volume <socketRoot>/<user>.gateway:/run/thinkrail-gateway:ro[,idmap] [--env K=V, sorted]… --env THINKRAIL_DATA_DIR=<dataDir> <image> serve --port 0
+    --socket /run/thinkrail/<name> --gateway-secret-file /run/thinkrail-gateway/gateway-secret
   ```
 
   It waits up to 15 s to hold the socket, owned by `hostUid`, at `<socketRoot>/<user>.sock` (§ The held
@@ -164,7 +171,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   binary's staged assets in it) is the named volume, `/tmp` and `/var/tmp` are tmpfs. Swap counts against
   the memory limit.
 - **User namespaces.** Podman gives each container a namespace of its own (`--userns=auto`) and mounts
-  both volumes `:idmap`, so files keep the image user's on-disk ids (1000) across re-created containers,
+  its volumes `:idmap`, so files keep the image user's on-disk ids (1000) across re-created containers,
   whichever range the namespace got. That needs a kernel and filesystem with idmapped mounts and a Podman
   that supports `idmap` on volumes; `userNamespace: false` turns both off. Docker's user namespace is a
   daemon setting (`userns-remap`), never per container; with it on, `hostUid` is the remapped id of uid
@@ -188,7 +195,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
 ## Privileges
 
 For the OS-user backend, `getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, the
-three `install`s, `systemd-run`, `systemctl stop` and holding the socket need root. Root is the supported deployment, and
+four `install`s, `systemd-run`, `systemctl stop` and holding the socket need root. Root is the supported deployment, and
 `thinkrail gateway` requires it ([[submodule-server-gateway]] § Runtime), because `ensure` links the socket
 out of a 0700 directory owned by the person into a root-owned one, and the gateway then connects to a 0600
 socket of theirs. A gateway that delegated only the commands would need sudo ≥ 1.9.10 (anchored
@@ -199,9 +206,10 @@ Cmnd_Alias TR_PROVISION = \
   /usr/sbin/useradd ^--create-home --shell /bin/bash --user-group tr-[0-9a-f]{24}$, \
   /usr/bin/install -d -m 0755 /run/thinkrail, \
   /usr/bin/install ^-d -m 0700 -o tr-[0-9a-f]{24} -g tr-[0-9a-f]{24} /run/thinkrail/tr-[0-9a-f]{24}$, \
-  /usr/bin/install ^-m 0600 -o tr-[0-9a-f]{24} -g tr-[0-9a-f]{24} /var/lib/thinkrail-gateway/gateway/links/tr-[0-9a-f]{24}\.json /run/thinkrail/tr-[0-9a-f]{24}/gateway-secret$, \
+  /usr/bin/install ^-d -m 0755 /run/thinkrail/tr-[0-9a-f]{24}\.gateway$, \
+  /usr/bin/install ^-m 0600 -o tr-[0-9a-f]{24} -g tr-[0-9a-f]{24} /var/lib/thinkrail-gateway/gateway/links/tr-[0-9a-f]{24}\.json /run/thinkrail/tr-[0-9a-f]{24}\.gateway/gateway-secret$, \
   /usr/bin/systemctl ^stop thinkrail-host-tr-[0-9a-f]{24}$, \
-  /usr/bin/systemd-run ^--uid=tr-[0-9a-f]{24} --gid=tr-[0-9a-f]{24} --unit=thinkrail-host-tr-[0-9a-f]{24} --collect --property=Restart=on-failure( --setenv=[A-Za-z_][A-Za-z0-9_]*=[^ ]*)* -- /opt/thinkrail/bin/thinkrail serve --port 0 --socket /run/thinkrail/tr-[0-9a-f]{24}/[^/ ]+ --gateway-secret-file /run/thinkrail/tr-[0-9a-f]{24}/gateway-secret$
+  /usr/bin/systemd-run ^--uid=tr-[0-9a-f]{24} --gid=tr-[0-9a-f]{24} --unit=thinkrail-host-tr-[0-9a-f]{24} --collect --property=Restart=on-failure( --setenv=[A-Za-z_][A-Za-z0-9_]*=[^ ]*)* -- /opt/thinkrail/bin/thinkrail serve --port 0 --socket /run/thinkrail/tr-[0-9a-f]{24}/[^/ ]+ --gateway-secret-file /run/thinkrail/tr-[0-9a-f]{24}\.gateway/gateway-secret$
 thinkrail-gateway ALL=(root) NOPASSWD: TR_PROVISION
 ```
 
@@ -214,6 +222,6 @@ with a group-writable socket, held in a directory of the gateway's own, is the c
 ([[submodule-server-gateway]] § Runtime).
 
 The container backend needs the engine (Docker's socket is root-equivalent; rootful Podman is root) and
-root for both `install`s, for holding the socket and for connecting to it in a root-only directory, so a
+root for its `install`s, for holding the socket and for connecting to it in a root-only directory, so a
 root gateway is its supported deployment too. Rootless Podman is not: its sockets would belong to a
 subordinate uid the gateway's account cannot connect as.
