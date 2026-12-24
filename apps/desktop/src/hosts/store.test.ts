@@ -70,6 +70,19 @@ test("saving a host again replaces it; removing it drops its key", async () => {
 	expect(store.key("aaaaaaaaaaaaaaaa")).toBeNull();
 });
 
+test("a host with another key never replaces a saved one or its device key", async () => {
+	const store = new HostStore(storeDir());
+	const [first, second] = [await newDeviceIdentity(), await newDeviceIdentity()];
+	store.save(host("aaaaaaaaaaaaaaaa"), first.stored);
+	const other = host("aaaaaaaaaaaaaaaa", {
+		route: "https://other.example",
+		pins: { signingPublicKey: key(9), channelPublicKey: key(2) },
+	});
+	expect(() => store.save(other, second.stored)).toThrow("another key");
+	expect(store.hosts()).toEqual([host("aaaaaaaaaaaaaaaa")]);
+	expect(store.key("aaaaaaaaaaaaaaaa")).toEqual(first.stored);
+});
+
 test("an entry that does not validate, or whose key is gone, is left out rather than repaired", async () => {
 	const dir = storeDir();
 	const store = new HostStore(dir);

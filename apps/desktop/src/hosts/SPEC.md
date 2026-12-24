@@ -26,7 +26,8 @@ key lives in `keys/<hostId>.json` — the Ed25519 key (PKCS#8 PEM), its public k
 secret. Both files are written 0600 through a temporary file and a rename; the key is written before the
 entry that names it. An entry or key that does not validate (a route that is not an http(s) origin, an
 alias that could be an option, a key file whose halves do not match) is left out, never repaired. The
-pins are the host keys the pairing link named (below); a changed host key stops the link.
+pins are the host keys the pairing link named (below); a changed host key stops the link, and saving a
+host never replaces an entry pinned to another key.
 
 ## Status
 
@@ -48,8 +49,8 @@ update controller to check.
 
 ## Add server
 
-- **Link.** A pasted claim or join link. The host's `whoami` names its `hostId` first, so a host that is
-  already listed is refused before anything pairs; then `pairDevice` with a fresh device identity, which
+- **Link.** A pasted claim or join link. Its `fp` gives the `hostId` (`hostIdOfDigest`), so a host that is
+  already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
   join that waits for approval shows its six digits.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
