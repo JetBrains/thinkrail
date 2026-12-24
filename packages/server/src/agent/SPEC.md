@@ -595,7 +595,7 @@ re-opened transcripts provider-valid.
     Internal requeues, including idle fallback after a queue edit, never prepare against or dismiss a
     dialog: keeping a message is not a new response. Preserve its native lane and use the admitted
     content directly instead of applying input transforms again when the hook returns.
-    Ordinary idle steers retain their explicit queue semantics. `SessionSummary.state` and `session.state` use the same
+    `SessionSummary.state` and `session.state` use the same
     derivation, so a client proves the exact rendered completion by id rather than inventing lifecycle.
 
     New-session and pre-session entrypoints capture the current generation; operations on a live session use
@@ -603,12 +603,12 @@ re-opened transcripts provider-valid.
     `prompt`/`steer`/`followUp` (with images) /
     — the optional `onPreflight` fires at Pi admission (started, queued or handled), not when the
     host stages the send. It lets a caller record acceptance before the agent's turn ends
-    — **both `promptSession` and `followUpSession` resolve the delivery mode against the session's
-    LIVE `isStreaming`, never the caller's belief about it**: `prompt()` throws mid-turn (so it falls
-    back to `steer`), and pi's `followUp()` only *enqueues* into a queue that a run already in flight
-    drains (so on an idle session it falls back to `prompt`, else the message parks forever — the way a
-    `review.sendBatch` into a re-attached review chat marked its comments sent to an agent that never
-    saw them) / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
+    — **`promptSession`, `steerSession` and `followUpSession` all resolve the delivery mode against the
+    session's LIVE `isStreaming`, never the caller's belief about it**: `prompt()` throws mid-turn (so it
+    falls back to `steer`), and pi's `steer()` / `followUp()` only *enqueue* into a queue that a run
+    already in flight drains (so on an idle session both fall back to `prompt`, else the message parks
+    forever — the way a `review.sendBatch` into a re-attached review chat marked its comments sent to an
+    agent that never saw them, and a steer sent offline arrived after its run had ended). A run that ends while an extension's `input` hook still prepares the message is caught after the enqueue: the parked queue is staged and delivered / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
     while the host snapshots its reconciled transient mirror first and returns complete per-message text +
     images. Pi emits the emptying `queue_update`). Its optional text-only precondition rejects before
     touching Pi whenever either tracked lane has queued images; manual compaction uses that guard, while
