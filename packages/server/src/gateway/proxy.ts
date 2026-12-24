@@ -111,6 +111,7 @@ const HostWebSocket = WebSocket as unknown as new (
 export interface RelayedSocket {
 	readonly personId: string;
 	readonly deviceId?: string;
+	readonly signInId?: string;
 	readonly host: ReachedHost;
 	readonly target: string;
 	readonly headers: Headers;
@@ -121,7 +122,7 @@ export interface RelayedSocket {
 const sendableCode = (code: number): number =>
 	code === 1000 || (code >= 3000 && code <= 4999) ? code : 1001;
 
-/** Relays upgraded sockets and remembers them per person, so removing a person or revoking a device ends theirs at once. */
+/** Relays upgraded sockets and remembers them per person, so removing a person, revoking a device or signing out ends theirs at once. */
 export class SocketRelay {
 	readonly #open = new Map<string, Set<ServerWebSocket<RelayedSocket>>>();
 	readonly #onHostLost: (host: ReachedHost) => void;
@@ -131,10 +132,11 @@ export class SocketRelay {
 	}
 
 	data(req: Request, url: URL, host: ReachedHost, visitor: HostVisitor): RelayedSocket {
-		const { personId, deviceId } = visitor;
+		const { personId, deviceId, signInId } = visitor;
 		return {
 			personId,
 			...(deviceId ? { deviceId } : {}),
+			...(signInId ? { signInId } : {}),
 			host,
 			target: targetOf(url),
 			headers: upstreamHeaders(req.headers, true),
@@ -146,9 +148,11 @@ export class SocketRelay {
 		if ("personId" in revoked) {
 			for (const ws of this.#open.get(revoked.personId) ?? []) ws.close(1001, "removed");
 		}
-		if ("deviceId" in revoked) {
-			for (const ws of [...this.#open.values()].flatMap((sockets) => [...sockets])) {
-				if (ws.data.deviceId === revoked.deviceId) ws.close(1001, "removed");
+		for (const ws of [...this.#open.values()].flatMap((sockets) => [...sockets])) {
+			const { deviceId, signInId } = ws.data;
+			if ("deviceId" in revoked && deviceId === revoked.deviceId) ws.close(1001, "removed");
+			if ("signInIds" in revoked && signInId && revoked.signInIds.includes(signInId)) {
+				ws.close(1001, "signed out");
 			}
 		}
 	}

@@ -3,6 +3,7 @@ import {
 	type accessCookieNames,
 	OWNER_TOKEN_PARAM,
 	SPEECH_SOCKET_ROUTE,
+	sameOriginPath,
 	WORKSPACE_VIEW_ROUTE,
 } from "@thinkrail/contracts";
 import { ANONYMOUS, type Principal } from "../access";
@@ -85,6 +86,8 @@ export interface RequestAccess {
 
 export interface TailnetAttributionOptions {
 	readonly identifier: TailnetIdentifier;
+	/** A reverse proxy in front of the host passes a stranger's headers on, so serve trust never counts. */
+	readonly behindProxy: boolean;
 	/** Called when a tailnet login became a person or a waiting join. */
 	readonly onChanged: () => void;
 }
@@ -101,7 +104,8 @@ export async function requestAccess(
 	if (principal.kind !== "anonymous") return { principal };
 	const settings = peopleState().store.tailscale();
 	if (!settings.enabled) return { principal };
-	const identity = await tailnet.identifier.identify(req.headers, peer, settings.serve);
+	const trustServe = settings.serve && !tailnet.behindProxy;
+	const identity = await tailnet.identifier.identify(req.headers, peer, trustServe);
 	if (!identity) return { principal };
 	const attributed = attributeTailnet(peopleState(), identity);
 	if (attributed.changed) tailnet.onChanged();
@@ -118,11 +122,11 @@ export function ownerRedirect(req: Request, url: URL, cookies: AccessCookieNames
 	const target = new URL(url);
 	target.searchParams.delete(OWNER_TOKEN_PARAM);
 	const headers = new Headers({
-		Location: `${target.pathname}${target.search}`,
+		Location: sameOriginPath(target),
 		"Cache-Control": "no-store",
 		"Referrer-Policy": "no-referrer",
 	});
-	const session = ownerSignIn(peopleState(), token);
+	const session = ownerSignIn(peopleState(), token, cookieValue(req, cookies.owner));
 	if (session !== null) {
 		headers.append(
 			"Set-Cookie",

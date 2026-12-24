@@ -21,7 +21,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   (addressed) and `terminal.tabs` (broadcast), via injected publishers; the bounded per-terminal output
   recorder replayed on attach; the working-directory lookup behind terminal links (`processCwd.ts`).
 - **Public surface (barrel):** `reserveTerminal`, `attachTerminal`, `listTerminals`, `writeTerminal`,
-  `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
+  `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `detachClientTerminals`, `closeWorkspaceTerminals`,
   `persistTerminalSessions`, `reviveTerminalSessions`, `closeAllTerminals`, `clearTerminalClient`,
   `resetTerminalState` (test seam), `setTerminalPublisher`,
   `setTerminalTabsPublisher`, `terminalWorkspaceId(id)` (a live terminal's workspace, for host

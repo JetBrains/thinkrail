@@ -22,7 +22,15 @@ import {
 	normalizeAccessName,
 	sessionTranscript,
 } from "@thinkrail/contracts";
-import { ANONYMOUS, type Grant, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
+import {
+	ANONYMOUS,
+	type Grant,
+	hasLapsed,
+	hostRoleOf,
+	LOCAL_OWNER,
+	liveGrants,
+	type Principal,
+} from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
 import { type GatewayLink, gatewayKey, gatewayKeyPrincipal, isGatewayKey } from "./gateway";
@@ -90,6 +98,14 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 	};
 }
 
+/** What a change ended, so the host can close the connections it carried. */
+export type Revoked =
+	| { readonly deviceId: string }
+	| { readonly personId: string }
+	| { readonly signInIds: readonly string[] }
+	| { readonly ownerToken: true }
+	| { readonly tailnet: true };
+
 /** A refused access request: an expected outcome named by a closed code, never reported as a fault. */
 export class AccessFlowError extends Error {
 	readonly code: AccessErrorCode;
@@ -108,36 +124,51 @@ export interface AccessCredentials {
 	readonly session?: string | null;
 }
 
-function personPrincipal(state: PeopleState, person: StoredPerson, deviceId: string): Principal {
+function personPrincipal(
+	state: PeopleState,
+	person: StoredPerson,
+	deviceId: string,
+	signInId?: string,
+): Principal {
 	return {
 		id: person.id,
 		kind: "person",
-		grants: person.grants,
+		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
 		deviceId,
+		...(signInId === undefined ? {} : { signInId }),
 		generation: state.store.generation(person.id),
 	};
 }
 
-const ownerPrincipal = (state: PeopleState): Principal => ({
+const ownerPrincipal = (state: PeopleState, signInId?: string): Principal => ({
 	...LOCAL_OWNER,
+	...(signInId === undefined ? {} : { signInId }),
 	generation: state.ownerToken.generation,
 });
 
-/** Whether nothing revoked, removed, re-roled or rotated the principal's credentials since it was resolved. */
+/** Whether nothing revoked, removed, re-roled, rotated, signed out or outlived the principal's access since it was resolved. */
 export function isCurrentPrincipal(state: PeopleState, principal: Principal): boolean {
+	const { signInId } = principal;
+	if (
+		signInId !== undefined &&
+		!state.sessions.has(signInId) &&
+		!state.ownerSessions.has(signInId)
+	) {
+		return false;
+	}
 	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
+	if (hasLapsed(principal, state.now())) return false;
 	if (principal.personId === undefined) return true;
 	return principal.generation === state.store.generation(principal.personId);
 }
 
 export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {
-	if (
-		credentials.ownerTokens?.some((token) => state.ownerToken.matches(token)) ||
-		state.ownerSessions.has(credentials.ownerSession)
-	) {
+	if (credentials.ownerTokens?.some((token) => state.ownerToken.matches(token))) {
 		return ownerPrincipal(state);
 	}
+	const ownerSignInId = state.ownerSessions.idOf(credentials.ownerSession);
+	if (ownerSignInId !== undefined) return ownerPrincipal(state, ownerSignInId);
 	if (!credentials.session) return ANONYMOUS;
 	const session = state.sessions.resolve(credentials.session);
 	if (!session) return ANONYMOUS;
@@ -147,7 +178,7 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 		return ANONYMOUS;
 	}
 	state.store.touch(found.device.id);
-	return personPrincipal(state, found.person, found.device.id);
+	return personPrincipal(state, found.person, found.device.id, session.id);
 }
 
 /** `access.viewToken`: lends the principal's read access to the folder of `path`, for a short while. */
@@ -157,11 +188,12 @@ export function mintViewToken(
 	workspaceId: string,
 	path: string,
 ): AccessViewToken {
+	const signIn = principal.signInId === undefined ? {} : { signInId: principal.signInId };
 	const holder: ViewHolder | null =
 		principal.kind === "owner"
-			? { owner: true }
+			? { owner: true, ...signIn }
 			: principal.personId !== undefined && principal.deviceId !== undefined
-				? { personId: principal.personId, deviceId: principal.deviceId }
+				? { personId: principal.personId, deviceId: principal.deviceId, ...signIn }
 				: null;
 	if (holder === null) throw new Error("Only a signed-in principal can open a browser view.");
 	const folder = typeof path === "string" ? viewFolderOf(path) : null;
@@ -212,8 +244,8 @@ export function deviceSeen(state: PeopleState, deviceId: string): void {
 /** The live grants on one project, workspace or chat, as the wire shows them. */
 export function scopedGrantsOf(grants: readonly Grant[], now: number): AccessScopedGrant[] {
 	const scoped: AccessScopedGrant[] = [];
-	for (const grant of grants) {
-		if (grant.on === "host" || (grant.expiresAt !== undefined && grant.expiresAt <= now)) continue;
+	for (const grant of liveGrants(grants, now)) {
+		if (grant.on === "host") continue;
 		const { kind, id } = grant.on;
 		if (kind !== "project" && kind !== "workspace" && kind !== "session") continue;
 		scoped.push({
@@ -415,32 +447,35 @@ function shareGrant(
 	};
 }
 
-function forgetApprovalsFor(state: PeopleState, personId: string, grant: Grant): void {
+/** Adds the grant to someone already on this host, whose connections still carry what they held before. */
+function regrant(state: PeopleState, personId: string, grant: Grant): Revoked {
+	state.store.addGrant(personId, grant);
 	state.guestApprovals.forgetPerson(
 		personId,
 		grant.on !== "host" && grant.on.kind === "session" ? grant.on.id : undefined,
 	);
+	return { personId };
 }
 
-function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
+interface Admitted extends DeviceOf {
+	readonly revoked?: Revoked;
+}
+
+function admit(state: PeopleState, join: AdmittedJoin): Admitted {
 	const grant = shareGrant(join);
 	if (join.existingDeviceId !== undefined) {
 		const found = state.store.findDevice(join.existingDeviceId);
 		if (!found || !grant || found.device.publicKey !== join.devicePublicKey) {
 			throw new AccessFlowError("unknown-token");
 		}
-		state.store.addGrant(found.person.id, grant);
-		forgetApprovalsFor(state, found.person.id, grant);
-		return state.store.findDevice(found.device.id) ?? found;
+		const revoked = regrant(state, found.person.id, grant);
+		return { ...(state.store.findDevice(found.device.id) ?? found), revoked };
 	}
 	refuseRegistered(state, join.devicePublicKey);
 	const existing =
 		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
 	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
-	if (existing && grant) {
-		state.store.addGrant(existing.id, grant);
-		forgetApprovalsFor(state, existing.id, grant);
-	}
+	const revoked = existing && grant ? regrant(state, existing.id, grant) : undefined;
 	const person =
 		existing ??
 		state.store.addPerson({
@@ -453,11 +488,16 @@ function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
 		name: join.deviceName,
 		publicKey: join.devicePublicKey,
 	});
-	return { person: state.store.person(person.id) ?? person, device };
+	return {
+		person: state.store.person(person.id) ?? person,
+		device,
+		...(revoked ? { revoked } : {}),
+	};
 }
 
 export interface Joined {
 	readonly result: AccessJoinResult;
+	readonly revoked?: Revoked;
 }
 
 /** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. */
@@ -496,7 +536,10 @@ export function join(state: PeopleState, input: unknown): Joined {
 	if (!invite.requireApproval) {
 		const admitted = admit(state, request);
 		const principal = personPrincipal(state, admitted.person, admitted.device.id);
-		return { result: { status: "joined", principal: summaryOf(state, principal) } };
+		return {
+			result: { status: "joined", principal: summaryOf(state, principal) },
+			...(admitted.revoked ? { revoked: admitted.revoked } : {}),
+		};
 	}
 	const pending = state.joins.add({
 		kind: "device",
@@ -511,14 +554,12 @@ type AdmittedGatewayJoin = Pick<
 	"key" | "personName" | "role" | "scope" | "grantExpiresAt"
 >;
 
-function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
+function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): Revoked | undefined {
 	const grant = shareGrant(join);
 	const existing = state.store.findByIdentity(join.key);
 	if (existing) {
 		if (!grant) throw new AccessFlowError("device-registered");
-		state.store.addGrant(existing.id, grant);
-		forgetApprovalsFor(state, existing.id, grant);
-		return;
+		return regrant(state, existing.id, grant);
 	}
 	state.store.addPerson({
 		name: join.personName,
@@ -527,6 +568,7 @@ function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
 		...(grant?.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
 		identities: [join.key],
 	});
+	return undefined;
 }
 
 /** `POST /access/gateway-join`, signed by the host's gateway for `personId`: the invite's grant goes to their `gateway:` key, after approval unless none is needed. */
@@ -557,9 +599,10 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
 	};
 	if (!invite.requireApproval) {
-		admitGateway(state, request);
+		const revoked = admitGateway(state, request);
 		return {
 			result: { status: "joined", principal: summaryOf(state, gatewayKeyPrincipal(state, key)) },
+			...(revoked ? { revoked } : {}),
 		};
 	}
 	const pending = state.joins.add({
@@ -578,9 +621,7 @@ export function gatewayGuestOf(
 	inviteId: string | null,
 ): GatewayGuest {
 	const person = state.store.findByIdentity(gatewayKey(personId));
-	const now = state.now();
-	const granted =
-		person?.grants.some((grant) => grant.expiresAt === undefined || grant.expiresAt > now) ?? false;
+	const granted = liveGrants(person?.grants ?? [], state.now()).length > 0;
 	const invite = inviteId ? state.invites.find(inviteId) : "unknown";
 	const invited =
 		typeof invite === "object" && invite.forPersonId === undefined && invite.role !== "owner";
@@ -602,13 +643,15 @@ export function joinStatus(state: PeopleState, input: unknown): AccessJoinStatus
 }
 
 /** An owner approved a waiting join: its device or tailnet login (and person) is added, and may now sign in. */
-export function approveJoin(state: PeopleState, joinId: string): void {
+export function approveJoin(state: PeopleState, joinId: string): Revoked | undefined {
 	const pending = state.joins.pendingJoin(joinId);
 	if (!pending) throw new AccessFlowError("unknown-join");
-	if (pending.kind === "device") admit(state, pending);
-	else if (pending.kind === "gateway") admitGateway(state, pending);
+	let revoked: Revoked | undefined;
+	if (pending.kind === "device") ({ revoked } = admit(state, pending));
+	else if (pending.kind === "gateway") revoked = admitGateway(state, pending);
 	else admitTailnet(state, pending);
 	state.joins.decide(joinId, "approved");
+	return revoked;
 }
 
 export function denyJoin(state: PeopleState, joinId: string): void {
@@ -616,15 +659,26 @@ export function denyJoin(state: PeopleState, joinId: string): void {
 	state.joins.decide(joinId, "denied");
 }
 
-/** `?owner=<token>`: a new owner session for a matching token, else null. */
-export function ownerSignIn(state: PeopleState, token: string): string | null {
-	return state.ownerToken.matches(token) ? state.ownerSessions.create() : null;
+/** `?owner=<token>`: for a matching token the owner session the browser already holds, or a new one; else null. */
+export function ownerSignIn(
+	state: PeopleState,
+	token: string,
+	held: string | null = null,
+): string | null {
+	if (!state.ownerToken.matches(token)) return null;
+	return held !== null && state.ownerSessions.idOf(held) !== undefined
+		? held
+		: state.ownerSessions.create();
 }
 
 export function signOut(
 	state: PeopleState,
 	cookies: { readonly session: string | null; readonly ownerSession: string | null },
-): void {
-	if (cookies.session) state.sessions.drop(cookies.session);
-	if (cookies.ownerSession) state.ownerSessions.drop(cookies.ownerSession);
+): Revoked {
+	const signInIds = [
+		...(cookies.session === null ? [] : state.sessions.dropDevice(cookies.session)),
+		cookies.ownerSession === null ? undefined : state.ownerSessions.drop(cookies.ownerSession),
+	].filter((id) => id !== undefined);
+	state.viewTokens.dropSignIns(signInIds);
+	return { signInIds };
 }

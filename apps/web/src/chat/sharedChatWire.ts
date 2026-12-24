@@ -9,8 +9,8 @@ const TYPING_IDLE_MS = 4_000;
 const shownChats: string[] = [];
 let reported: { key: string; at: number } | null = null;
 
-function connectedHost(): number | null {
-	const state = useAppStore.getState();
+/** The connection that can be told, once its welcome came; null until then. */
+function connectedHost(state: ReturnType<typeof useAppStore.getState>): number | null {
 	if (state.status !== "connected" || (state.protocolVersion ?? 0) < SHARE_PROTOCOL_VERSION) {
 		return null;
 	}
@@ -18,7 +18,7 @@ function connectedHost(): number | null {
 }
 
 function reportPresence(typing: boolean): void {
-	const generation = connectedHost();
+	const generation = connectedHost(useAppStore.getState());
 	if (generation === null) return;
 	const sessionId = shownChats.at(-1) ?? null;
 	const key = `${generation}:${sessionId}:${typing}`;
@@ -39,8 +39,7 @@ function othersLook(sessionId: string): boolean {
 
 /** Reports the chat this client shows (the newest chat view) and, while others look, typing (`presence.update`). */
 export function usePresenceReport(sessionId: string, draft: string): void {
-	const status = useAppStore((s) => s.status);
-	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	const host = useAppStore(connectedHost);
 	useEffect(() => {
 		shownChats.push(sessionId);
 		reportPresence(false);
@@ -51,8 +50,8 @@ export function usePresenceReport(sessionId: string, draft: string): void {
 		};
 	}, [sessionId]);
 	useEffect(() => {
-		if (status === "connected" && connectionGeneration > 0) reportPresence(false);
-	}, [status, connectionGeneration]);
+		if (host !== null) reportPresence(false);
+	}, [host]);
 	useEffect(() => {
 		if (shownChats.at(-1) !== sessionId) return;
 		if (draft === "") {
@@ -72,7 +71,7 @@ let subscribed: string | null = null;
 let heard: readonly string[] | null = null;
 
 function syncInterest(): void {
-	const generation = connectedHost();
+	const generation = connectedHost(useAppStore.getState());
 	if (generation === null) return;
 	const sessionIds = interestOptIns > 0 ? [...interest.keys()].sort() : null;
 	const key = `${generation}:${sessionIds === null ? "all" : sessionIds.join(",")}`;
@@ -94,8 +93,7 @@ function syncInterest(): void {
 
 /** While mounted, this client hears `pi.event` only for the chats `useShownChat` names (the phone). */
 export function useChatInterest(): void {
-	const status = useAppStore((s) => s.status);
-	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
+	const host = useAppStore(connectedHost);
 	useEffect(() => {
 		interestOptIns += 1;
 		syncInterest();
@@ -105,8 +103,8 @@ export function useChatInterest(): void {
 		};
 	}, []);
 	useEffect(() => {
-		if (status === "connected" && connectionGeneration > 0) syncInterest();
-	}, [status, connectionGeneration]);
+		if (host !== null) syncInterest();
+	}, [host]);
 }
 
 /** Names a chat this client shows, for `useChatInterest`; one it stops showing re-reads its transcript later. */

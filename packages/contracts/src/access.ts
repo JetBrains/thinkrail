@@ -151,6 +151,8 @@ export interface AccessState {
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
 	tailscale: AccessTailscaleSettings;
+	/** The host runs behind a reverse proxy, which could pass on anybody's `tailscale serve` headers: serve trust stays off. */
+	behindProxy?: true;
 	/** The relay this host keeps a link to, from `RELAY_PROTOCOL_VERSION`. */
 	relay?: AccessRelayLink;
 }
@@ -496,4 +498,9 @@ export function hostFingerprintOfDigest(digest: Uint8Array): string {
 	if (digest.length < 8) throw new Error("host key digest too short");
 	const hex = Array.from(digest.subarray(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
 	return (hex.join("").toUpperCase().match(/.{4}/g) ?? []).join(" ");
+}
+
+/** The URL's path and query as a `Location` that stays on the origin: a browser reads `//host` as another one. */
+export function sameOriginPath(url: URL): string {
+	return `${url.pathname.replace(/^[/\\]+/, "/")}${url.search}`;
 }

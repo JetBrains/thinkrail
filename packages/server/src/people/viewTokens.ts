@@ -5,9 +5,13 @@ export const VIEW_TOKEN_TTL_MS = 15 * 60_000;
 export const MAX_VIEW_TOKENS = 1024;
 
 /** Whose read access a view token lends: the owner token's holder, or one signed-in device. */
-export type ViewHolder =
+export type ViewHolder = (
 	| { readonly owner: true }
-	| { readonly personId: string; readonly deviceId: string };
+	| { readonly personId: string; readonly deviceId: string }
+) & {
+	/** The cookie session that asked for it, which it ends with. */
+	readonly signInId?: string;
+};
 
 interface ViewToken {
 	readonly holder: ViewHolder;
@@ -87,6 +91,10 @@ export class ViewTokens {
 
 	dropPerson(personId: string): void {
 		this.#dropWhere((holder) => "personId" in holder && holder.personId === personId);
+	}
+
+	dropSignIns(ids: readonly string[]): void {
+		this.#dropWhere(({ signInId }) => signInId !== undefined && ids.includes(signInId));
 	}
 
 	#dropWhere(matches: (holder: ViewHolder) => boolean): void {

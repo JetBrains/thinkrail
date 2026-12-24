@@ -23,7 +23,7 @@ import { resetChatsStoreForTests } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { resetChatIdCache } from "../workspaces";
 import { createServer } from "./server";
-import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
+import { CLOSE_OPCODE, rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
 export interface Frame {
 	channel?: string;
@@ -32,6 +32,7 @@ export interface Frame {
 	ok?: boolean;
 	result?: unknown;
 	error?: string;
+	errorCode?: string;
 }
 
 const model = {
@@ -120,22 +121,38 @@ export async function startGuestHost() {
 			frames()
 				.filter((frame) => frame.channel === channel)
 				.map((frame) => frame.data as T);
-		return { frames, send, call, request, pushes };
+		const closed = () =>
+			serverFrames(raw.received()).some((frame) => frame.opcode === CLOSE_OPCODE);
+		const close = () => raw.socket.destroy();
+		return { frames, send, call, request, pushes, closed, close };
 	}
 
 	const owner = (clientKey?: string) => connect({}, `&owner=${server.ownerToken}`, clientKey);
 	type Client = Awaited<ReturnType<typeof connect>>;
 
-	function guest(role: AccessRole, scope?: AccessScope) {
+	/** A signed-in person; `cookie` is one browser's. */
+	function person(role: AccessRole, scope?: AccessScope, expiresAt?: number) {
 		const state = peopleState();
-		const person = state.store.addPerson({ name: "Misha", role, ...(scope ? { on: scope } : {}) });
+		const person = state.store.addPerson({
+			name: "Misha",
+			role,
+			...(scope ? { on: scope } : {}),
+			...(expiresAt !== undefined ? { expiresAt } : {}),
+		});
 		const device = state.store.addDevice(person.id, {
 			name: "Laptop",
 			publicKey: randomBytes(32).toString("base64url"),
 		});
 		const session = state.sessions.create(person.id, device.id);
-		return connect({ Cookie: `${accessCookieNames(server.port).session}=${session.value}` });
+		const cookie = { Cookie: `${accessCookieNames(server.port).session}=${session.value}` };
+		return {
+			id: person.id,
+			cookie,
+			connect: (clientKey?: string) => connect(cookie, "", clientKey),
+		};
 	}
+
+	const guest = (role: AccessRole, scope?: AccessScope) => person(role, scope).connect();
 
 	const approvals = (client: Client) =>
 		client
@@ -179,5 +196,5 @@ export async function startGuestHost() {
 		rmSync(root, { recursive: true, force: true });
 	}
 
-	return { faux, root, owner, guest, approvals, settled, project, restart, stop };
+	return { faux, root, owner, person, guest, approvals, settled, project, restart, stop };
 }

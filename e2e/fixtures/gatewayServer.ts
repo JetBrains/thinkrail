@@ -110,7 +110,7 @@ function realHosts(): Spawner {
 
 const people = join(root, "people");
 const pages = { "os-user": pageHosts("os-user"), container: pageHosts("container") };
-const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+const first = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 const gateway = await createGateway({
 	port: 0,
 	hostname: "127.0.0.1",

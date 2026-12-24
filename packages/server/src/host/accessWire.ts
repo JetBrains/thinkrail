@@ -44,6 +44,7 @@ export interface AccessRelayControl {
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
 export interface AccessWireHost {
 	readonly publicUrls: readonly string[];
+	readonly behindProxy: boolean;
 	readonly relay: AccessRelayControl;
 	publish(): void;
 	close(matches: (principal: Principal) => boolean): void;
@@ -64,6 +65,9 @@ export function publishAccessChanged(): void {
 function revokes(revoked: Revoked): (principal: Principal) => boolean {
 	if ("deviceId" in revoked) return (principal) => principal.deviceId === revoked.deviceId;
 	if ("personId" in revoked) return (principal) => principal.personId === revoked.personId;
+	if ("signInIds" in revoked) {
+		return ({ signInId }) => signInId !== undefined && revoked.signInIds.includes(signInId);
+	}
 	if ("tailnet" in revoked) return (principal) => isTailnetKey(principal.deviceId);
 	return (principal) => principal.kind === "owner";
 }
@@ -113,12 +117,28 @@ function assertScopeExists(scope: unknown): void {
 export function currentAccessState(): AccessState {
 	const state = accessState(peopleState(), host?.publicUrls ?? []);
 	const relay = host?.relay.status();
-	return relay ? { ...state, relay } : state;
+	return {
+		...state,
+		...(host?.behindProxy
+			? { behindProxy: true, tailscale: { ...state.tailscale, serve: false } }
+			: {}),
+		...(relay ? { relay } : {}),
+	};
+}
+
+/** Closes every connection the change ended; each reconnects with what its person still holds. */
+function endAccess(revoked: Revoked): void {
+	host?.close(revokes(revoked));
+}
+
+/** `endAccess` once the reply has gone out, which may be travelling over one of those connections. */
+export function endAccessAfterReply(revoked: Revoked): void {
+	setTimeout(() => endAccess(revoked), 0);
 }
 
 function changed(revoked?: Revoked): Ack {
 	publishAccessChanged();
-	if (revoked) host?.close(revokes(revoked));
+	if (revoked) endAccess(revoked);
 	return OK;
 }
 
@@ -135,8 +155,7 @@ export const accessWire = {
 		return changed();
 	},
 	approveJoin: (params: WsParams<"access.approveJoin">): Ack => {
-		approvePendingJoin(peopleState(), params.joinId);
-		return changed();
+		return changed(approvePendingJoin(peopleState(), params.joinId));
 	},
 	denyJoin: (params: WsParams<"access.denyJoin">): Ack => {
 		denyPendingJoin(peopleState(), params.joinId);
@@ -167,11 +186,15 @@ export const accessWire = {
 	},
 	tailscaleStatus: (): Promise<AccessTailscaleStatus> =>
 		host ? host.tailscaleStatus() : Promise.resolve({ available: false }),
-	/** Tailnet connections close after the reply, which may be travelling over one of them. */
 	setTailscale: (params: WsParams<"access.setTailscale">): Ack => {
+		if (params.serve === true && host?.behindProxy) {
+			throw new Error(
+				"This host runs behind another proxy, so logins from tailscale serve cannot be trusted.",
+			);
+		}
 		const revoked = setTailscale(peopleState(), params);
 		publishAccessChanged();
-		if (revoked) setTimeout(() => host?.close(revokes(revoked)), 0);
+		if (revoked) endAccessAfterReply(revoked);
 		return OK;
 	},
 	relayLink: (params: WsParams<"access.relayLink">): Ack => {
@@ -188,10 +211,9 @@ export const accessWire = {
 		await host.relay.unpair();
 		return OK;
 	},
-	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */
 	rotateOwnerToken: (): WsResult<"access.rotateOwnerToken"> => {
 		const { token, revoked } = rotateOwnerToken(peopleState());
-		setTimeout(() => host?.close(revokes(revoked)), 0);
+		endAccessAfterReply(revoked);
 		return { token };
 	},
 };

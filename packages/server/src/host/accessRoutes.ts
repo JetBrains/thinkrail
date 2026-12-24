@@ -18,6 +18,7 @@ import {
 	type PeopleState,
 	pendingJoinPolled,
 	peopleState,
+	type Revoked,
 	signIn,
 	signOut,
 	summaryOf,
@@ -109,6 +110,8 @@ async function readBody(req: Request): Promise<unknown> {
 export interface AccessRoutesOptions {
 	/** Called after a sign-in, a claim or a join changed who may connect, who is waiting or who was seen. */
 	readonly onChanged: () => void;
+	/** Called with what a join or a sign-out ended, whose connections must close once the answer is out. */
+	readonly onRevoked: (revoked: Revoked) => void;
 	/** The origins people reach this host at now (a relay link adds one). */
 	readonly publicUrls?: () => readonly string[];
 	readonly now?: () => number;
@@ -129,6 +132,7 @@ export interface AccessRoutes {
 /** The `/access/*` HTTP routes: who am I, a challenge, and the sign-in, claim and join flows. */
 export function createAccessRoutes({
 	onChanged,
+	onRevoked,
 	publicUrls = () => [],
 	now,
 	state: stateOf = peopleState,
@@ -165,12 +169,14 @@ export function createAccessRoutes({
 			case "join": {
 				const joined = join(state, body);
 				onChanged();
+				if (joined.revoked) onRevoked(joined.revoked);
 				return reply(joined.result);
 			}
 			case "gateway-join": {
 				if (gatewayGuest === undefined) return refuse("invalid-request");
 				const joined = gatewayJoin(state, gatewayGuest, body);
 				onChanged();
+				if (joined.revoked) onRevoked(joined.revoked);
 				return reply(joined.result);
 			}
 			case "join-status":
@@ -193,10 +199,12 @@ export function createAccessRoutes({
 			}
 			case "sign-out":
 				if (!cookies) return reply({ principal: { kind: "anonymous", role: null } });
-				signOut(state, {
-					session: cookieValue(req, cookies.session),
-					ownerSession: cookieValue(req, cookies.owner),
-				});
+				onRevoked(
+					signOut(state, {
+						session: cookieValue(req, cookies.session),
+						ownerSession: cookieValue(req, cookies.owner),
+					}),
+				);
 				return reply({ principal: { kind: "anonymous", role: null } }, 200, [
 					credentialCookie(url, cookies.session, "", 0),
 					credentialCookie(url, cookies.owner, "", 0),

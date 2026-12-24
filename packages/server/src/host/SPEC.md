@@ -85,7 +85,7 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
 - **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
   or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
   non-socket `GET` carrying `?owner=` is answered `302` to the same path and query without it
-  (`Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
+  (contracts' `sameOriginPath`, so a path like `//name` never leaves this origin; `Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
   ([[submodule-server-people]]) set as `tr_owner_<port>=<session>; HttpOnly; SameSite=Strict; Path=/;
   Max-Age=<400 days>` (`Secure` over https): the launchers open their client with `?owner=` once, and
   neither the address bar nor any cookie ever holds the persistent token. The `/ws` and `/speech`
@@ -100,7 +100,9 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
   any OS user's program here can connect from that address. With serve trust on, a loopback peer's `tailscale serve`
   headers name the login instead. Serve trust is a separate admin switch, because loopback is no
   credential ([[remote-access]] Decision 3): any local process, or another reverse proxy in front of the
-  host, can send those headers to it. The login goes through [[submodule-server-people]]'s
+  host, can send those headers to it. So a host running `behindProxy` never trusts them, whatever was stored:
+  `requestAccess` ignores the setting, `access.setTailscale` refuses to turn it on, and `access.state` says
+  `behindProxy` and shows it off. The login goes through [[submodule-server-people]]'s
   `attributeTailnet`; a person or join it added publishes `access.changed`, and an anonymous login's
   `waiting` reaches `whoami` as `tailnet`. A host with the mode off never asks LocalAPI; `createServer`'s
   `tailscale` option replaces the LocalAPI client (tests).
@@ -114,7 +116,7 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
   port of `127.0.0.1`, so a local service on another port that the user browses — possibly another OS
   user's — receives the owner or device session cookie and can replay it to this host. What bounds it:
   the cookie is a session, not the owner token, so it dies with the host process, a token rotation
-  (owner sessions) or a revocation (device sessions), and sign-out drops it; and the launchers open
+  (owner sessions) or a revocation (device sessions), and sign-out drops it with whatever it has open; and the launchers open
   `127.0.0.1`, never `localhost`, so the `localhost:<port>` dev servers most tools print never see it.
   Full isolation needs a hostname of its own per host (a `*.localhost` name per port); not done, because
   WebKit's resolution of `*.localhost` is not guaranteed. The desktop webview loads only the host's own
@@ -124,8 +126,9 @@ Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
   public key, the channel key and its binding (§ Channel), protocol version, the launcher's `publicUrls`,
-  the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
-  owner sessions its cookies name and clears both cookies) and `claim-link` (host admin only, else a plain
+  the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the owner
+  session and every session of the device its cookies name, clears both cookies and closes the connections those sessions opened, once
+  the answer is out) and `claim-link` (host admin only, else a plain
   403: a fresh claim token while the host has no owner person, `already-claimed` after, with the
   `linkFingerprint` its link carries; `thinkrail claim-link` sends the owner token as a bearer) and
   `owner-link` (host admin only: `AccessOwnerLink`, a link that pairs one more device as the owner person —
@@ -156,9 +159,12 @@ Then:
   socket whose principal is no longer current (`isCurrentPrincipal`,
   [[submodule-server-people]]): a revocation between the upgrade and `open()` finds no registered client
   to close. The socket then keeps the principal it was admitted with for its whole life.
-- **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
-  before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
-  and is not reported to Error Tracking.
+- **Wire:** each new request is checked by `access.authorize(principal, method, params, resourceLocator)`
+  before `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
+  and is not reported to Error Tracking. A request the replay cache already ran for the **same person** (its
+  fingerprint starts with the principal's id) is answered with its own saved reply and not checked again:
+  carrying it out may have taken away what the check looks for (a guest's answered dialog, a deleted chat).
+  Another person under the same client key and request id is refused, never handed that reply.
 - **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
   writes its `?workspace=` (or the host); `/images/<sessionId>/…` reads the chat in its path; fonts are read
@@ -171,10 +177,15 @@ Then:
   the requesting socket's principal (`RequestContext.principal`; § Boundary, `/view/`). Every change publishes `access.changed` (the whole `AccessState`)
   through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
   hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
-- **Revocation:** revoking a device, removing a person or changing their role closes every live client,
+- **Revocation:** revoking a device, removing a person, changing their role or giving them another share (approved,
+  or joined without approval: it may replace a higher role or a later end) closes every live client,
   `/speech` socket, channel and channel speech relay (the `SideConnection`s) whose `principal.deviceId` /
   `personId` matches, after the people state dropped their sessions; a role change's connections reconnect
-  on their session cookie, or their device key, with the new grants. A
+  on their session cookie, or their device key, with the new grants. Access that ends by time does the same: a
+  principal is resolved with its live grants only, and once a second every connection holding one that has
+  since run out (`hasLapsed`) is closed. **Terminals follow:** `open()` takes from the client key every terminal
+  whose workspace the new principal does not reach at `execute` (`detachClientTerminals`), so neither a lowered
+  role nor another person under a reused client key keeps receiving output. A
   rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
   new token has gone out, so the rotating client can sign itself in again with `?owner=`.
   `access.setTailscale` turning the mode or serve trust on or off, or changing the owner's logins, closes
@@ -214,6 +225,10 @@ pair, so all listeners serve the same handlers.
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
   drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+- **Unreadable requests:** every listener (these, the relay's and the gateway's model proxy) serves through
+  `plainFailures`: a request whose URL does not parse, because its `Host` is malformed, is a plain 400 before any
+  handler sees it, and a handler's fault is logged and answered with a plain 500. Without it Bun answers with its
+  development page, which names this machine's folders and source files.
 - **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
   current certificate on one port and rebinds it on every renewal; the gateway serves each person's port
   with it on its own manager ([[submodule-server-gateway]] § Origins).
@@ -447,7 +462,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **Presence** (`presence.update { sessionId | null, typing? }`, a `shared` read naming the chat): one
   chat per connection in host memory (`createPresence`), `typing` for `PRESENCE_TYPING_MS` unless renewed;
   each change publishes `presence.changed { sessionId, viewers }` — one viewer per person, typing if any
-  of their connections types — to the chat's readers at v153+. A closing connection leaves.
+  of their connections types — to the chat's readers at v153+. A closing connection leaves, and so does
+  one a newer connection under its client key replaces: the page starts with an empty list, so its next
+  `presence.update` must count as a change and send it the viewers.
 - **Interest** (`client.subscribe { sessionIds | null }`, `shared`): a connection that names chats gets
   `pi.event` only for them (`ClientData.interest`; at most 64; `null`, the default, is every chat). Every
   other push is unchanged, and a reconnect starts at every chat again.
@@ -544,8 +561,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   transport-free face — `ClientData` with its principal, `OutboundSocket` sends, `subscribe` /
   `isSubscribed` — that fan-out, every targeted push, backpressure and the reap use, so a client on another
   transport joins without any publisher changing. A client's whole life is one `ClientLifecycle` in
-  `server.ts` — `open` (the current-principal check of § Access, registry, held snapshots, subscriptions, welcome), `message` (ack/resume, access
-  check, replay cache, dispatch), `drain` and `close` (reap). A transport only adapts to it:
+  `server.ts` — `open` (the current-principal check of § Access, registry, held snapshots, subscriptions, welcome), `message` (ack/resume, replay
+  cache, access check, dispatch), `drain` and `close` (reap). A transport only adapts to it:
   `socketClient.ts` wraps a `/ws` socket, and no transport keeps a client type of its own) and the **replay-namespace
   retention timer** that outlives a reconnect (terminals are deliberately untouched by it); the
   **request replay cache** keyed by `(clientKey, requestId)` (the first frame
@@ -1518,7 +1535,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `HostTls`, `createRequestGuard`,
+  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
   `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);

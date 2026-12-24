@@ -15,7 +15,7 @@ export async function testRelay(
 	options: { limits?: Partial<RelayLimits>; now?: () => number } = {},
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "trpi-relay-"));
-	const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+	const first = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 	const relay = await startRelay({
 		dir,
 		publicHost: "127.0.0.1",

@@ -2,6 +2,7 @@ import {
 	bytesToBase64Url,
 	SPEECH_SOCKET_ROUTE,
 	SPEECH_STREAM_KIND,
+	sameOriginPath,
 	WIRE_STREAM_KIND,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
@@ -119,10 +120,15 @@ function responseHeaders(headers: HttpHeaders): Headers {
 	return out;
 }
 
-function pathOf(url: URL): string {
+function withoutToken(url: URL): URL {
 	const forwarded = new URL(url);
 	forwarded.searchParams.delete(ENTRY_TOKEN_PARAM);
-	return `${forwarded.pathname}${forwarded.search}`;
+	return forwarded;
+}
+
+function pathOf(url: URL): string {
+	const { pathname, search } = withoutToken(url);
+	return `${pathname}${search}`;
 }
 
 function socketCloseCode(code: number): number {
@@ -276,7 +282,7 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 				return new Response(null, {
 					status: 302,
 					headers: {
-						Location: pathOf(url),
+						Location: sameOriginPath(withoutToken(url)),
 						"Cache-Control": "no-store",
 						"Referrer-Policy": "no-referrer",
 						"Set-Cookie": `${cookie}=${token}; HttpOnly; SameSite=Strict; Path=/`,

@@ -15,12 +15,14 @@ const panel = (
 	settings: AccessTailscaleSettings,
 	status: AccessTailscaleStatus | null = RUNNING,
 	ownerLogins: readonly string[] = [],
+	behindProxy = false,
 ) =>
 	renderToStaticMarkup(
 		<TailscalePanel
 			status={status}
 			settings={settings}
 			ownerLogins={ownerLogins}
+			behindProxy={behindProxy}
 			onChange={() => {}}
 		/>,
 	);
@@ -75,6 +77,16 @@ test("while on, it shows the default for new people, the owner's logins and serv
 	expect(markup).toMatch(
 		/role="switch" aria-checked="true"[^>]*data-testid="access-tailscale-serve"/,
 	);
+});
+
+test("behind another proxy, serve trust is off and one line says why", () => {
+	const settings: AccessTailscaleSettings = { enabled: true, newPeople: "ask", serve: false };
+	const markup = panel(settings, RUNNING, [], true);
+	expect(disabled(markup, "access-tailscale-serve")).toBe(true);
+	expect(disabled(markup, "access-tailscale-new-people")).toBe(false);
+	expect(markup).toContain(text("settings.people.tailscale.serve.behindProxy"));
+	expect(markup).not.toContain(text("settings.people.tailscale.serve.description"));
+	expect(panel(settings)).not.toContain(text("settings.people.tailscale.serve.behindProxy"));
 });
 
 test("the status line says when Tailscale is still being looked for or is not running", () => {

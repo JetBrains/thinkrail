@@ -19,6 +19,7 @@ import {
 	denyJoin,
 	mintClaimToken,
 	type PeopleState,
+	type Revoked,
 	scopedGrantsOf,
 } from "./flows";
 import { OwnerPersonError, type StoredPerson, UnknownPersonError } from "./store";
@@ -33,13 +34,6 @@ export class AccessTargetGoneError extends CodedError<"ACCESS_UNKNOWN"> {
 		this.name = "AccessTargetGoneError";
 	}
 }
-
-/** What a change ended, so the host can close the connections it carried. */
-export type Revoked =
-	| { readonly deviceId: string }
-	| { readonly personId: string }
-	| { readonly ownerToken: true }
-	| { readonly tailnet: true };
 
 function gone<T>(run: () => T): T {
 	try {
@@ -175,8 +169,8 @@ export function cancelInvite(state: PeopleState, inviteId: string): void {
 	if (!state.invites.delete(inviteId)) throw new AccessTargetGoneError();
 }
 
-export function approvePendingJoin(state: PeopleState, joinId: string): void {
-	gone(() => approveJoin(state, joinId));
+export function approvePendingJoin(state: PeopleState, joinId: string): Revoked | undefined {
+	return gone(() => approveJoin(state, joinId));
 }
 
 export function denyPendingJoin(state: PeopleState, joinId: string): void {

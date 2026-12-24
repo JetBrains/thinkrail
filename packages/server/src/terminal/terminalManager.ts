@@ -229,7 +229,11 @@ function spawnForTab(
 			: undefined;
 		const exit: TerminalExitPush = { id, exitCode };
 		if (entry.attachedClient) {
-			completions.enqueue(entry.attachedClient, { ...(data ? { data } : {}), exit });
+			completions.enqueue(entry.attachedClient, {
+				workspaceId: entry.workspaceId,
+				...(data ? { data } : {}),
+				exit,
+			});
 		}
 	});
 	return { id, entry };
@@ -415,6 +419,19 @@ export function resumeClientTerminals(clientKey: string): void {
 		if (entry.attachedClient === clientKey) entry.output.resume();
 	}
 	completions.resume(clientKey);
+}
+
+/** Takes from a client the terminals of the workspaces it may no longer use, with any output they still owe it. */
+export function detachClientTerminals(
+	clientKey: string,
+	keeps: (workspaceId: string) => boolean,
+): void {
+	for (const entry of terminals.values()) {
+		if (entry.attachedClient === clientKey && !keeps(entry.workspaceId)) {
+			entry.attachedClient = null;
+		}
+	}
+	completions.discard(clientKey, keeps);
 }
 
 export function closeWorkspaceTerminals(workspaceId: string): void {

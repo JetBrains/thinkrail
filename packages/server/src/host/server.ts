@@ -53,7 +53,9 @@ import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	type AccessResource,
 	authorize,
+	canReach,
 	hasHostAccess,
+	hasLapsed,
 	holdsGrant,
 	type Principal,
 } from "../access";
@@ -209,6 +211,7 @@ import { createLocalApi, type LocalApi } from "../tailscale";
 import {
 	clearTerminalClient,
 	closeAllTerminals,
+	detachClientTerminals,
 	persistTerminalSessions,
 	resumeClientTerminals,
 	reviveTerminalSessions,
@@ -273,6 +276,7 @@ import {
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import {
 	currentAccessState,
+	endAccessAfterReply,
 	publishAccessChanged,
 	setAccessWireHost,
 	viewerOf,
@@ -455,6 +459,7 @@ export interface RunningServer {
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
 const CHANNEL_HANDSHAKES_PER_MINUTE = 30;
 const MINUTE_MS = 60_000;
+const LAPSE_CHECK_MS = 1_000;
 const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
 const RECENT_FOLDER_CHECK_BUDGET_MS = 250;
 
@@ -629,10 +634,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
 	const accessRoutes = createAccessRoutes({
 		onChanged: publishAccessChanged,
+		onRevoked: endAccessAfterReply,
 		publicUrls: currentPublicUrls,
 	});
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
-	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
+	const tailnetAttribution = {
+		identifier: tailnetIdentifier,
+		behindProxy,
+		onChanged: publishAccessChanged,
+	};
 	const sideConnections = new Set<SideConnection>();
 	const gatewayAccess = options.gateway ? createGatewayAccess(options.gateway) : null;
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
@@ -693,6 +703,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	});
 
+	/** What a connection leaves behind ends with it, whether it closed or a newer one took its client key. */
+	const forgetConnection = (clientKey: string): void => {
+		terminalBackpressured.delete(clientKey);
+		hostSearch().cancelText(clientKey);
+		presence.drop(clientKey);
+	};
+
 	const wire: ClientLifecycle = {
 		open(client) {
 			if (!isCurrentPrincipal(peopleState(), client.data.principal)) {
@@ -706,8 +723,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				send: (frame) =>
 					sendOrQuarantine(client, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
 			});
-			replaced?.close();
-			terminalBackpressured.delete(client.data.clientKey);
+			if (replaced) {
+				forgetConnection(client.data.clientKey);
+				replaced.close();
+			}
 			const pendingReap = reapTimers.get(client.data.clientKey);
 			if (pendingReap !== undefined) {
 				clearTimeout(pendingReap);
@@ -795,6 +814,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (welcomeDelivery === "backpressured") {
 				terminalBackpressured.add(client.data.clientKey);
 			}
+			detachClientTerminals(client.data.clientKey, (id) =>
+				canReach(principal, "execute", { kind: "workspace", id }, resourceLocator),
+			);
 			resumeClientTerminals(client.data.clientKey);
 			redeliverInvitation(client.data.clientKey);
 		},
@@ -836,22 +858,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				.digest("hex");
 			log.debug(`ws ${methodDiagnostic}`);
 			try {
-				authorize(client.data.principal, method, params, resourceLocator);
-				authorizeDialogReply(client.data.principal, method, params);
-			} catch (err) {
-				sendOrQuarantine(
-					client,
-					failureReply(requestId, err),
-					`${methodDiagnostic} reply`,
-					warnSlowConsumer,
-				);
-				return;
-			}
-			try {
 				const response = await requestReplays.run(
 					client.data.clientKey,
 					requestId,
-					fingerprint,
+					`${client.data.principal.id} ${fingerprint}`,
 					async () => {
 						try {
 							const { clientKey, protocolVersion, principal } = client.data;
@@ -874,6 +884,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 						}
 					},
 					methodDiagnostic,
+					() => {
+						authorize(client.data.principal, method, params, resourceLocator);
+						authorizeDialogReply(client.data.principal, method, params);
+					},
 				);
 				sendOrQuarantine(client, response, `${methodDiagnostic} reply`, warnSlowConsumer);
 			} catch (err) {
@@ -900,11 +914,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			client.data.held?.clear();
 			const { clientKey } = client.data;
 			if (stopping) return;
-			if (clients.detach(client)) {
-				terminalBackpressured.delete(clientKey);
-				hostSearch().cancelText(clientKey);
-				presence.drop(clientKey);
-			}
+			if (clients.detach(client)) forgetConnection(clientKey);
 			if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
 			armClientReap(clientKey);
 		},
@@ -1117,6 +1127,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	}
 
+	const closeConnections = (matches: (principal: Principal) => boolean): void => {
+		for (const client of [...clients.all()]) {
+			if (matches(client.data.principal)) client.close();
+		}
+		for (const connection of [...sideConnections]) {
+			if (matches(connection.principal)) connection.close();
+		}
+	};
+	const lapseTimer = setInterval(() => closeConnections((p) => hasLapsed(p)), LAPSE_CHECK_MS);
+
 	const backpressureReconciler = setInterval(() => {
 		for (const client of clients.all()) {
 			if (settleSlowConsumer(client) === "healthy") client.data.held?.drain();
@@ -1292,6 +1312,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPushHost(pushHost);
 
 	setAccessWireHost({
+		behindProxy,
 		tailscaleStatus: tailnetIdentifier.status,
 		get publicUrls() {
 			return currentPublicUrls();
@@ -1316,14 +1337,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				access: "admin",
 			});
 		},
-		close: (matches: (principal: Principal) => boolean) => {
-			for (const client of [...clients.all()]) {
-				if (matches(client.data.principal)) client.close();
-			}
-			for (const connection of [...sideConnections]) {
-				if (matches(connection.principal)) connection.close();
-			}
-		},
+		close: closeConnections,
 	});
 
 	setTerminalPublisher((clientKey, channel, data) => {
@@ -1866,6 +1880,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		reapTimers.clear();
 		clients.clear();
 		presence.clear();
+		clearInterval(lapseTimer);
 		clearInterval(backpressureReconciler);
 		terminalBackpressured.clear();
 		requestReplays.clear();

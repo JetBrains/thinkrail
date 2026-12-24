@@ -23,7 +23,10 @@ function forwardedUrl(req: Request, url: URL): URL {
 			: url.protocol.slice(0, -1);
 	const host = firstValue(req.headers.get("x-forwarded-host")) ?? url.host;
 	try {
-		return new URL(`${url.pathname}${url.search}`, `${proto}://${host}`);
+		const forwarded = new URL(`${proto}://${host}`);
+		forwarded.pathname = url.pathname;
+		forwarded.search = url.search;
+		return forwarded;
 	} catch {
 		return url;
 	}
