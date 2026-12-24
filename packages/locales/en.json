@@ -901,6 +901,7 @@
 	"hostShell.add.deviceDefault": "ThinkRail desktop",
 	"hostShell.add.deviceName": "This device",
 	"hostShell.add.error.alreadyAdded": "This host is already in the list.",
+	"hostShell.add.error.busy": "Another server is still being added. Wait a moment and try again.",
 	"hostShell.add.error.denied": "The owner declined this request.",
 	"hostShell.add.error.expired": "The link or the request expired. Ask for a new link.",
 	"hostShell.add.error.failed": "That didn't work. Try again.",

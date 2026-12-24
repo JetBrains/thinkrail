@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -16,7 +16,9 @@ import {
 	serveCommand,
 	sshConfigHosts,
 	startCommand,
+	systemSshRunner,
 	tunnelArgv,
+	undoCommand,
 } from "./ssh";
 
 describe("~/.ssh/config", () => {
@@ -137,6 +139,7 @@ describe("argv", () => {
 });
 
 const ok = (stdout = ""): SshResult => ({ code: 0, stdout, stderr: "" });
+const BARE = ok("bare=yes\n");
 const RELEASE = { version: "0.5.0", protocolVersion: 1 };
 const TOKEN = "owner-token-0123456789abcdef";
 const running = (port: number) =>
@@ -180,12 +183,13 @@ function bootstrap(runner: SshRunner, extra: Partial<SshBootstrapOptions> = {}) 
 
 describe("bootstrap", () => {
 	test("an empty server gets the desktop's release as a service, then names its running host", async () => {
-		const server = fakeServer([ok(), ok("version=0.5.0\nservice=yes\n"), running(24242)]);
+		const server = fakeServer([BARE, ok("version=0.5.0\nservice=yes\n"), running(24242)]);
 		const steps: string[] = [];
 		expect(await bootstrap(server, { onStep: (step) => steps.push(step) })).toEqual({
 			protocol: "http:",
 			port: 24242,
 			ownerToken: TOKEN,
+			undo: expect.any(Function),
 		});
 		expect(steps).toEqual(["connecting", "installing", "starting"]);
 		expect(server.commands).toEqual([
@@ -312,7 +316,7 @@ describe("looking at a server", () => {
 		}
 		const result = Bun.spawnSync(["sh", "-c", lookCommand().join(" ")], {
 			cwd: home,
-			env: { PATH: process.env.PATH ?? "", HOME: home },
+			env: { PATH: `${home}/on-path:/usr/bin:/bin`, HOME: home },
 		});
 		expect(result.exitCode).toBe(0);
 		return readLook(result.stdout.toString());
@@ -321,11 +325,25 @@ describe("looking at a server", () => {
 	const BINARY = { ".local/bin/thinkrail": "#!/bin/sh\necho 0.4.0\n" };
 
 	test("nothing there", () => {
-		expect(look({})).toEqual({ version: null, service: false, host: null });
+		expect(look({})).toEqual({ bare: true, version: null, service: false, host: null });
+	});
+
+	test("any trace of an earlier install means the server is not bare", () => {
+		for (const trace of [
+			".local/bin/thinkrail",
+			".config/thinkrail/install.json",
+			"on-path/thinkrail",
+			".config/systemd/user/thinkrail.service",
+			"Library/LaunchAgents/ai.thinkrail.serve.plist",
+		]) {
+			expect(look({ [trace]: "" })).toMatchObject({ bare: false, version: null });
+		}
+		expect(readLook("").bare).toBe(false);
 	});
 
 	test("an installed ThinkRail whose last host is gone", () => {
 		expect(look({ ...BINARY, ".thinkrail/serve.json": record(2 ** 30) })).toEqual({
+			bare: false,
 			version: "0.4.0",
 			service: false,
 			host: null,
@@ -342,7 +360,7 @@ describe("looking at a server", () => {
 				".thinkrail/serve.json": record(process.pid),
 				".thinkrail/access/owner-token": `${TOKEN}\n`,
 			}),
-		).toEqual({ version: "0.4.0", service: true, host });
+		).toEqual({ bare: false, version: "0.4.0", service: true, host });
 		for (const [path, text] of [
 			[
 				".config/systemd/user/thinkrail.service",
@@ -359,7 +377,7 @@ describe("looking at a server", () => {
 					"my data/serve.json": record(process.pid),
 					"my data/access/owner-token": TOKEN,
 				}),
-			).toEqual({ version: null, service: true, host });
+			).toEqual({ bare: false, version: null, service: true, host });
 		}
 	});
 
@@ -369,5 +387,140 @@ describe("looking at a server", () => {
 				`motd\nhost={"pid":1,"url":"https://127.0.0.1:443","serverName":"box.example"}\ntoken=${TOKEN}`,
 			).host,
 		).toEqual({ protocol: "https:", port: 443, serverName: "box.example", ownerToken: TOKEN });
+	});
+});
+
+describe("cancelling a bootstrap", () => {
+	/** A server whose first `ssh` call that matches `when` is where the person cancels. */
+	function cancelledAt(looks: readonly SshResult[], when: (command: string[]) => boolean) {
+		const controller = new AbortController();
+		const server = fakeServer(looks);
+		const run = server.run.bind(server);
+		return {
+			controller,
+			server: Object.assign(server, {
+				async run(argv: readonly string[], timeoutMs: number, signal?: AbortSignal) {
+					const result = await run(argv, timeoutMs, signal);
+					if (when(argv.slice(argv.indexOf("--") + 2))) controller.abort(new Error("cancelled"));
+					return result;
+				},
+			}),
+		};
+	}
+	const isInstall = (command: string[]) => command.join(" ") === installCommand("0.5.0").join(" ");
+
+	test("a cancel during the install stops there and removes what this attempt put on a bare server", async () => {
+		const { controller, server } = cancelledAt([BARE], isInstall);
+		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
+		expect(server.commands).toEqual([lookCommand(), installCommand("0.5.0"), undoCommand(false)]);
+	});
+
+	test("a cancel while the service is installed lets that finish before the undo", async () => {
+		const controller = new AbortController();
+		const server = fakeServer([BARE]);
+		const run = server.run.bind(server);
+		const events: string[] = [];
+		server.run = async (argv, timeoutMs, signal) => {
+			const result = await run(argv, timeoutMs, signal);
+			const command = server.commands.at(-1)?.join();
+			if (command === undoCommand(true).join()) events.push("undo");
+			if (command !== serveCommand(24242).join()) return result;
+			controller.abort(new Error("cancelled"));
+			expect(signal).toBeUndefined();
+			await Bun.sleep(5);
+			events.push("service written");
+			return result;
+		};
+		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
+		expect(events).toEqual(["service written", "undo"]);
+	});
+
+	test("a cancel before anything was installed changes nothing on the server", async () => {
+		const { controller, server } = cancelledAt(
+			[BARE],
+			(command) => command.join() === lookCommand().join(),
+		);
+		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
+		expect(server.commands).toEqual([lookCommand()]);
+	});
+
+	test("a server that had ThinkRail already is never undone", async () => {
+		const { controller, server } = cancelledAt(
+			[ok("version=0.5.0\n")],
+			(command) => command.join() === serveCommand(24242).join(),
+		);
+		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
+		expect(server.commands.at(-1)).toEqual(serveCommand(24242));
+		const broken = cancelledAt([ok("version=\n")], isInstall);
+		await expect(bootstrap(broken.server, { signal: broken.controller.signal })).rejects.toThrow(
+			"cancelled",
+		);
+		expect(broken.server.commands.at(-1)).toEqual(installCommand("0.5.0"));
+		const stopped = cancelledAt(
+			[ok("version=0.4.0\nservice=yes\n")],
+			(command) => command.join() === startCommand().join(),
+		);
+		await expect(bootstrap(stopped.server, { signal: stopped.controller.signal })).rejects.toThrow(
+			"cancelled",
+		);
+		expect(stopped.server.commands.at(-1)).toEqual(startCommand());
+	});
+
+	describe("the undo script", () => {
+		const UNIT = ".config/systemd/user/thinkrail.service";
+		const AGENT = "Library/LaunchAgents/ai.thinkrail.serve.plist";
+		const BINARY = ".local/bin/thinkrail";
+		const RECORD = ".config/thinkrail/install.json";
+		const KEPT = [".bashrc", ".thinkrail/serve.json", "apps/bin/thinkrail"];
+		const homes: string[] = [];
+		afterEach(() => {
+			for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+		});
+
+		/** Runs the undo over a home with `files`, beside stand-in service managers and a binary that records its calls. */
+		function undo(served: boolean, files: readonly string[]) {
+			const home = mkdtempSync(join(tmpdir(), "tr-undo-"));
+			homes.push(home);
+			const recorder = `#!/bin/sh\necho "\${0##*/} $*" >> "${home}/calls"\n`;
+			for (const name of ["calls", "bin/systemctl", "bin/launchctl", ...files]) {
+				mkdirSync(dirname(join(home, name)), { recursive: true });
+				writeFileSync(join(home, name), name === "calls" ? "" : recorder, { mode: 0o755 });
+			}
+			const result = Bun.spawnSync(["sh", "-c", undoCommand(served).join(" ")], {
+				cwd: home,
+				env: { PATH: `${home}/bin:/usr/bin:/bin`, HOME: home },
+			});
+			expect(result.exitCode).toBe(0);
+			return {
+				left: files.filter((name) => existsSync(join(home, name))),
+				calls: readFileSync(join(home, "calls"), "utf8"),
+			};
+		}
+
+		test("removes the service, the binary and its record, and nothing else", () => {
+			const { left, calls } = undo(true, [UNIT, AGENT, BINARY, RECORD, ...KEPT]);
+			expect(left).toEqual(KEPT);
+			expect(calls).toContain("systemctl --user disable --now thinkrail\n");
+			expect(calls).toContain("ai.thinkrail.serve\n");
+			expect(calls).not.toContain("uninstall");
+		});
+
+		test("before a service was installed, removes the binary but keeps all when a service appeared", () => {
+			expect(undo(false, [BINARY, RECORD, ...KEPT])).toEqual({ left: KEPT, calls: "" });
+			const others = [UNIT, BINARY, RECORD, ...KEPT];
+			expect(undo(false, others)).toEqual({ left: others, calls: "" });
+		});
+	});
+
+	test("the system ssh child is killed when the signal fires", async () => {
+		const controller = new AbortController();
+		setTimeout(() => controller.abort(new Error("cancelled")), 50);
+		const started = Date.now();
+		await expect(
+			systemSshRunner.run(["sleep", "30"], 60_000, controller.signal),
+		).resolves.toMatchObject({
+			code: expect.any(Number),
+		});
+		expect(Date.now() - started).toBeLessThan(5000);
 	});
 });
