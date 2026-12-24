@@ -1,0 +1,143 @@
+import {
+	ChannelError,
+	type ChannelErrorCode,
+	type ChannelKeys,
+	type ChannelStream,
+	type ChannelTransport,
+	connectChannel,
+	type SecureChannel,
+	wsTransport,
+} from "@thinkrail/channel";
+import { type HostLinkBackoff, reconnectDelay } from "@thinkrail/channel/link";
+import { base64UrlToBytes, type RelayAddress } from "@thinkrail/contracts";
+import { decodeAssignment, encodeHello, type RelayAssignment } from "./protocol";
+
+export interface RelayLinkOptions {
+	readonly relay: RelayAddress;
+	/** The host's channel keys, bound to its identity: the key the relay pairs. */
+	readonly keys: () => Promise<ChannelKeys>;
+	readonly name: string;
+	/** The relay's one-time pairing token; sent until the relay admits this host once. */
+	readonly token?: string;
+	/** Every stream the relay opens over the link: `client` channels and browser `http` requests. */
+	readonly onStream: (stream: ChannelStream, assignment: RelayAssignment) => void;
+	readonly connect?: (url: string) => ChannelTransport;
+	readonly backoff?: HostLinkBackoff;
+	readonly random?: () => number;
+	readonly timeoutMs?: number;
+	readonly keepaliveMs?: number;
+	readonly deadMs?: number;
+}
+
+/** `stopped` for good: closed here, refused (not paired, a bad token), or not the relay the URL pins. */
+export type RelayLinkState =
+	| { readonly kind: "connecting"; readonly attempt: number }
+	| { readonly kind: "open"; readonly assignment: RelayAssignment }
+	| {
+			readonly kind: "waiting";
+			readonly attempt: number;
+			readonly delayMs: number;
+			readonly error: ChannelErrorCode;
+	  }
+	| { readonly kind: "stopped"; readonly reason: "closed" | "refused" | "identity_mismatch" };
+
+export interface RelayLink {
+	readonly state: RelayLinkState;
+	/** Calls `listener` on every change; returns the unsubscribe. */
+	onState(listener: (state: RelayLinkState) => void): () => void;
+	close(): void;
+}
+
+/** Keeps the host's link to its relay up, reconnecting with jittered backoff until refused or closed. */
+export function openRelayLink(options: RelayLinkOptions): RelayLink {
+	const random = options.random ?? Math.random;
+	const connect = options.connect ?? ((url: string) => wsTransport(new WebSocket(url)));
+	const relayKey = base64UrlToBytes(options.relay.key) ?? new Uint8Array(32);
+	const listeners = new Set<(state: RelayLinkState) => void>();
+	let token = options.token;
+	let state: RelayLinkState = { kind: "connecting", attempt: 0 };
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let current: SecureChannel | undefined;
+
+	const set = (next: RelayLinkState): void => {
+		state = next;
+		for (const listener of listeners) listener(next);
+	};
+	const stopped = (): boolean => state.kind === "stopped";
+
+	const retry = (attempt: number, error: ChannelErrorCode): void => {
+		const delayMs = reconnectDelay(attempt, options.backoff ?? {}, random);
+		set({ kind: "waiting", attempt, delayMs, error });
+		timer = setTimeout(() => {
+			timer = undefined;
+			void attemptLink(attempt + 1);
+		}, delayMs);
+	};
+
+	const attemptLink = async (attempt: number): Promise<void> => {
+		if (stopped()) return;
+		set({ kind: "connecting", attempt });
+		let channel: SecureChannel;
+		try {
+			channel = await connectChannel({
+				transport: connect(options.relay.linkUrl),
+				keys: await options.keys(),
+				expect: { signingPublicKey: relayKey },
+				payload: encodeHello(
+					token === undefined ? { name: options.name } : { name: options.name, token },
+				),
+				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
+				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
+			});
+		} catch (error) {
+			if (stopped()) return;
+			const code = error instanceof ChannelError ? error.code : "closed";
+			if (code === "refused" || code === "identity_mismatch") {
+				set({ kind: "stopped", reason: code });
+				return;
+			}
+			retry(attempt, code);
+			return;
+		}
+		if (stopped()) {
+			channel.close();
+			return;
+		}
+		const assignment = decodeAssignment(channel.peer.payload);
+		if (!assignment) {
+			channel.close();
+			retry(attempt, "protocol");
+			return;
+		}
+		token = undefined;
+		current = channel;
+		set({ kind: "open", assignment });
+		channel.onStream((stream) => options.onStream(stream, assignment));
+		channel.onClose((event) => {
+			if (current !== channel) return;
+			current = undefined;
+			if (!stopped()) retry(0, event.error?.code ?? "closed");
+		});
+	};
+
+	void attemptLink(0);
+
+	return {
+		get state() {
+			return state;
+		},
+		onState(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		close() {
+			if (stopped()) return;
+			if (timer !== undefined) clearTimeout(timer);
+			set({ kind: "stopped", reason: "closed" });
+			const open = current;
+			current = undefined;
+			open?.close();
+		},
+	};
+}

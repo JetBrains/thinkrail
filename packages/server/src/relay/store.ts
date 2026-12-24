@@ -1,0 +1,185 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { renameSync } from "node:fs";
+import { join } from "node:path";
+import { isAccessKey } from "@thinkrail/contracts";
+import { logger } from "../log";
+import { hostIdOf, readSecretFile, writeSecretFile } from "../people";
+import { dataDir } from "../persistence";
+import { assignmentFrom, type RelayAssignment } from "./protocol";
+
+const HOSTS_FILE = "hosts.json";
+const TOKEN_FILE = "pairing-token.json";
+const LINK_FILE = "link.json";
+const VERSION = 1;
+/** How long a relay pairing token stays usable once minted. */
+export const PAIRING_TOKEN_TTL_MS = 60 * 60_000;
+
+const log = logger("relay");
+
+/** `<dataDir>/relay/`: the relay role's identity, paired hosts and token, and a host's link to its relay. */
+export function relayDir(): string {
+	return join(dataDir(), "relay");
+}
+
+/** The ports a relay hands out, one per paired host. */
+export interface PortRange {
+	readonly first: number;
+	readonly last: number;
+}
+
+/** A host the relay owner paired with this relay. */
+export interface RelayedHost {
+	readonly hostId: string;
+	/** Its Ed25519 identity, base64url: the only key this relay admits for it. */
+	readonly publicKey: string;
+	readonly name: string;
+	/** The port its browsers reach it on. */
+	readonly port: number;
+	readonly pairedAt: number;
+}
+
+export class RelayFullError extends Error {
+	constructor() {
+		super("Every port in the relay's host range is taken.");
+		this.name = "RelayFullError";
+	}
+}
+
+function isRelayedHost(value: unknown): value is RelayedHost {
+	if (typeof value !== "object" || value === null) return false;
+	const host = value as Record<string, unknown>;
+	return (
+		isAccessKey(host.publicKey) &&
+		host.hostId === hostIdOf(host.publicKey) &&
+		typeof host.name === "string" &&
+		Number.isInteger(host.port) &&
+		typeof host.pairedAt === "number"
+	);
+}
+
+function readHosts(path: string, now: () => number): RelayedHost[] {
+	const text = readSecretFile(path);
+	if (text === null) return [];
+	try {
+		const stored = JSON.parse(text) as { version?: unknown; hosts?: unknown };
+		if (stored.version === VERSION && Array.isArray(stored.hosts)) {
+			return stored.hosts.filter(isRelayedHost);
+		}
+	} catch {}
+	const aside = `${path}.corrupt-${now()}`;
+	renameSync(path, aside);
+	log.warn("the relay's paired hosts did not parse; set aside, starting with none");
+	return [];
+}
+
+/** The hosts paired with this relay (`<dir>/hosts.json`, 0600); the relay process is its only writer. */
+export class RelayHosts {
+	readonly #path: string;
+	readonly #ports: PortRange;
+	readonly #reserved: ReadonlySet<number>;
+	readonly #now: () => number;
+	#hosts: RelayedHost[];
+
+	constructor(dir: string, ports: PortRange, reserved: readonly number[], now: () => number) {
+		this.#path = join(dir, HOSTS_FILE);
+		this.#ports = ports;
+		this.#reserved = new Set(reserved);
+		this.#now = now;
+		this.#hosts = readHosts(this.#path, now);
+	}
+
+	all(): readonly RelayedHost[] {
+		return this.#hosts;
+	}
+
+	byKey(publicKey: string): RelayedHost | undefined {
+		return this.#hosts.find((host) => host.publicKey === publicKey);
+	}
+
+	byId(hostId: string): RelayedHost | undefined {
+		return this.#hosts.find((host) => host.hostId === hostId);
+	}
+
+	/** Remembers `publicKey` with the lowest free port of the range. */
+	pair(publicKey: string, name: string): RelayedHost {
+		const taken = new Set(this.#hosts.map((host) => host.port));
+		let port = this.#ports.first;
+		while (port <= this.#ports.last && (taken.has(port) || this.#reserved.has(port))) port += 1;
+		if (port > this.#ports.last) throw new RelayFullError();
+		const host: RelayedHost = {
+			hostId: hostIdOf(publicKey),
+			publicKey,
+			name,
+			port,
+			pairedAt: this.#now(),
+		};
+		this.#hosts = [...this.#hosts, host];
+		writeSecretFile(
+			this.#path,
+			`${JSON.stringify({ version: VERSION, hosts: this.#hosts }, null, "\t")}\n`,
+		);
+		return host;
+	}
+}
+
+const digest = (token: string): Buffer => createHash("sha256").update(token).digest();
+
+/** Mints the one live pairing token (`<dir>/pairing-token.json` keeps only its hash), replacing any other. */
+export function mintPairingToken(
+	dir: string = relayDir(),
+	now: () => number = Date.now,
+): { readonly token: string; readonly expiresAt: number } {
+	const token = randomBytes(32).toString("base64url");
+	const expiresAt = now() + PAIRING_TOKEN_TTL_MS;
+	writeSecretFile(
+		join(dir, TOKEN_FILE),
+		`${JSON.stringify({ version: VERSION, hash: digest(token).toString("base64url"), expiresAt })}\n`,
+	);
+	return { token, expiresAt };
+}
+
+/** Uses the live token up when `token` matches it before it expires; read fresh, so `thinkrail relay-token` may mint meanwhile. */
+export function redeemPairingToken(dir: string, token: string, now: () => number): boolean {
+	const path = join(dir, TOKEN_FILE);
+	let stored: { version?: unknown; hash?: unknown; expiresAt?: unknown };
+	try {
+		stored = JSON.parse(readSecretFile(path) ?? "null") ?? {};
+	} catch {
+		return false;
+	}
+	if (stored.version !== VERSION || typeof stored.hash !== "string") return false;
+	if (typeof stored.expiresAt !== "number" || stored.expiresAt <= now()) return false;
+	const expected = Buffer.from(stored.hash, "base64url");
+	const given = digest(token);
+	if (expected.length !== given.length || !timingSafeEqual(expected, given)) return false;
+	writeSecretFile(path, `${JSON.stringify({ version: VERSION })}\n`);
+	return true;
+}
+
+/** A host's link to its relay (`<dir>/link.json`): the relay URL and, once admitted, its assignment. */
+export interface RelayLinkRecord {
+	readonly url: string;
+	readonly assignment?: RelayAssignment;
+}
+
+export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null {
+	try {
+		const stored = JSON.parse(readSecretFile(join(dir, LINK_FILE)) ?? "null") as {
+			version?: unknown;
+			url?: unknown;
+			assignment?: unknown;
+		} | null;
+		if (stored?.version !== VERSION || typeof stored.url !== "string") return null;
+		const assignment = assignmentFrom(stored.assignment);
+		return assignment ? { url: stored.url, assignment } : { url: stored.url };
+	} catch {
+		return null;
+	}
+}
+
+export function writeLinkRecord(record: RelayLinkRecord | null, dir: string = relayDir()): void {
+	writeSecretFile(
+		join(dir, LINK_FILE),
+		`${JSON.stringify(record ? { version: VERSION, ...record } : { version: VERSION }, null, "\t")}\n`,
+	);
+}

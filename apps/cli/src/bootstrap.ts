@@ -8,6 +8,7 @@ import { type CliOptions, openOrigin, parseArgs, parseSubcommand, USAGE } from "
 import { openUiThenStartAttribution } from "./attributionReadiness";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { runClaimLink } from "./claimLink";
+import { runRelay, runRelayToken } from "./relay";
 import { runServe } from "./serve";
 import { runUninstall } from "./uninstall";
 import { createCliHostUpdate, runUpdate } from "./update";
@@ -50,13 +51,20 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		if (exitCode !== null) process.exit(exitCode);
 		return;
 	}
+	if (subcommand === "relay") {
+		const exitCode = await runRelay(argv.slice(1));
+		if (exitCode !== null) process.exit(exitCode);
+		return;
+	}
 	if (subcommand) {
 		const exitCode =
-			subcommand === "update"
-				? await runUpdate(argv.slice(1), process.env, build)
-				: subcommand === "claim-link"
-					? await runClaimLink(argv.slice(1))
-					: await runUninstall(argv.slice(1), process.env);
+			subcommand === "relay-token"
+				? runRelayToken(argv.slice(1))
+				: subcommand === "update"
+					? await runUpdate(argv.slice(1), process.env, build)
+					: subcommand === "claim-link"
+						? await runClaimLink(argv.slice(1))
+						: await runUninstall(argv.slice(1), process.env);
 		process.exit(exitCode);
 	}
 

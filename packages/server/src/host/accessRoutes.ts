@@ -101,7 +101,8 @@ async function readBody(req: Request): Promise<unknown> {
 export interface AccessRoutesOptions {
 	/** Called after a sign-in, a claim or a join changed who may connect, who is waiting or who was seen. */
 	readonly onChanged: () => void;
-	readonly publicUrls?: readonly string[];
+	/** The origins people reach this host at now (a relay link adds one). */
+	readonly publicUrls?: () => readonly string[];
 	readonly now?: () => number;
 }
 
@@ -118,7 +119,7 @@ export interface AccessRoutes {
 /** The `/access/*` HTTP routes: who am I, a challenge, and the sign-in, claim and join flows. */
 export function createAccessRoutes({
 	onChanged,
-	publicUrls = [],
+	publicUrls = () => [],
 	now,
 }: AccessRoutesOptions): AccessRoutes {
 	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
@@ -197,7 +198,7 @@ export function createAccessRoutes({
 			if (req.method === "GET" || req.method === "HEAD") {
 				if (route === "whoami") {
 					return reply(
-						await whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls, tailnet),
+						await whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls(), tailnet),
 					);
 				}
 				if (route === "challenge") return reply(issueChallenge(peopleState()));

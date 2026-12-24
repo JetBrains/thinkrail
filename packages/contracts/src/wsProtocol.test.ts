@@ -92,6 +92,7 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	RELAY_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
@@ -1012,8 +1013,9 @@ test("settling past attention and coordinated read/unread overrides are pinned t
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });
 
-test("access is pinned to v149 and Tailscale mode to v150", () => {
-	expect(PROTOCOL_VERSION).toBe(150);
+test("access is pinned to v149, Tailscale mode to v150 and the relay link to v151", () => {
+	expect(PROTOCOL_VERSION).toBe(151);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(149);
 	expect(TAILSCALE_PROTOCOL_VERSION).toBe(150);
+	expect(RELAY_PROTOCOL_VERSION).toBe(151);
 });
