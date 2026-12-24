@@ -14,10 +14,20 @@ export interface PushSubscribeParams {
 	subscription: WebPushSubscriptionJson;
 }
 
-/** `push.openChat`: push this chat's route to every subscribed device of the caller's person. */
+/** `push.unsubscribe`: the asking browser's own subscription, since several browsers may share one device id. */
+export interface PushUnsubscribeParams {
+	endpoint: string;
+}
+
+export interface PushTestParams {
+	endpoint: string;
+}
+
+/** `push.openChat`: push this chat's route to every subscribed browser of the caller's person but `endpoint`, the caller's own. */
 export interface PushOpenChatParams {
 	workspaceId: string;
 	sessionId: string;
+	endpoint?: string;
 }
 
 /** How many devices' push services accepted the push. */

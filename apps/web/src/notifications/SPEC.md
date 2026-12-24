@@ -81,12 +81,15 @@ else opens `/`). The worker never intercepts a fetch. `webPush.ts` is this devic
 
 - `browserWebPush()` is the browser's push pieces, or null without a secure context, a service worker
   container, `PushManager` or `Notification`.
-- `webPushDevice(port, env)` over the host's `push.vapidKey` / `push.subscribe` / `push.unsubscribe` (the
+- `webPushDevice(port, env)` over the host's `push.vapidKey` / `push.subscribe` / `push.unsubscribe` / `push.test` (the
   injected `WebPushPort`): `state()` is `on` only while the browser holds a subscription made with the
   host's current VAPID key ([[submodule-server-push]]: a new host key orphans old subscriptions), `denied`
   when notifications are blocked; `subscribe()` asks notification permission first (the user's gesture),
   replaces a subscription made with another key, subscribes with `userVisibleOnly` and hands its
-  `toJSON()` to the host; `unsubscribe()` tells the host, then drops the browser's subscription.
+  `toJSON()` to the host; `unsubscribe()` tells the host, then drops the browser's subscription;
+  `test()` asks the host to push this browser alone. Each names the browser's own endpoint, because
+  browsers of one tailnet login share a device id. `ownPushEndpoint()` is that endpoint for a caller
+  outside Settings (Remote control's *Open on my devices* leaves it out).
 
 Settings → Notifications → *Push to this device* drives it ([[submodule-web-panels]]). A push is not
 suppressed by window focus: the host waits a few seconds and drops a push whose chat was read or answered
@@ -146,7 +149,7 @@ toggle is host-synced app config and defaults on (notifications still require th
   implementations (browser Notifications API + the native desktop bridge wrapper).
 - **Public surface (`index.ts` barrel):** `useAttentionNotifications`, `NotificationPermissionPrompt`,
   `selectNotificationChannel`, `NotificationChannel`, `NotificationPermissionState`, `ATTENTION_WINDOW_MS`,
-  `browserWebPush`, `webPushDevice`, `WebPushDevice`, `WebPushState`.
+  `browserWebPush`, `ownPushEndpoint`, `webPushDevice`, `WebPushDevice`, `WebPushState`.
 - **Allowed deps:** [[submodule-web-store]] (session-state reads, prompt state, `activateWorkspaceFromRoute`
   and `openSearch` actions), `ui` (the preface dialog), [[module-contracts]] (`SessionState` /
   `SessionCompletion` / `NativeNotificationBridge` types; the push wire types and the base64url codec), `@thinkrail/locales` (notification and preface

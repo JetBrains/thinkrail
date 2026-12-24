@@ -6,6 +6,7 @@ import { decodeBase64url, P256_POINT_BYTES, p256Jwk } from "./keys";
 const SUBSCRIPTIONS_FILE = "subscriptions.json";
 const SUBSCRIPTIONS_VERSION = 1;
 const AUTH_SECRET_BYTES = 16;
+const MAX_PER_DEVICE = 20;
 
 /** A browser's `PushSubscription.toJSON()`, narrowed to what a push needs. */
 export interface WebPushSubscription {
@@ -26,8 +27,7 @@ export interface DeviceWebPushSubscription {
 
 export interface PushSubscriptionStore {
 	upsert(deviceId: string, subscription: WebPushSubscription): void;
-	remove(deviceId: string, endpoint?: string): boolean;
-	forDevice(deviceId: string): WebPushSubscription | null;
+	remove(deviceId: string, endpoint: string): boolean;
 	all(): DeviceWebPushSubscription[];
 }
 
@@ -66,7 +66,7 @@ export function parseWebPushSubscription(value: unknown): WebPushSubscription | 
 	return decodeWebPushSubscription(value)?.subscription ?? null;
 }
 
-function storedSubscriptions(value: unknown): Map<string, WebPushSubscription> | null {
+function storedSubscriptions(value: unknown): Map<string, DeviceWebPushSubscription> | null {
 	if (
 		!isObject(value) ||
 		value.version !== SUBSCRIPTIONS_VERSION ||
@@ -74,20 +74,21 @@ function storedSubscriptions(value: unknown): Map<string, WebPushSubscription> |
 	) {
 		return null;
 	}
-	const devices = new Map<string, WebPushSubscription>();
+	const held = new Map<string, DeviceWebPushSubscription>();
 	for (const entry of value.subscriptions) {
 		if (!isObject(entry) || typeof entry.deviceId !== "string" || entry.deviceId === "") continue;
 		const subscription = parseWebPushSubscription(entry);
-		if (subscription !== null) devices.set(entry.deviceId, subscription);
+		if (subscription === null) continue;
+		held.set(subscription.endpoint, { deviceId: entry.deviceId, subscription });
 	}
-	return devices;
+	return held;
 }
 
-function loadSubscriptions(file: string): Map<string, WebPushSubscription> {
+function loadSubscriptions(file: string): Map<string, DeviceWebPushSubscription> {
 	const stored = readJsonFile(file);
 	if (!stored.found) return new Map();
-	const devices = storedSubscriptions(stored.value);
-	if (devices !== null) return devices;
+	const held = storedSubscriptions(stored.value);
+	if (held !== null) return held;
 	setAside(file);
 	return new Map();
 }
@@ -96,17 +97,20 @@ function copy(subscription: WebPushSubscription): WebPushSubscription {
 	return { endpoint: subscription.endpoint, keys: { ...subscription.keys } };
 }
 
-/** The device → subscription map persisted at `<dir>/subscriptions.json` (0600). */
+/** The subscriptions by endpoint, each with the device that owns it, persisted at `<dir>/subscriptions.json` (0600). */
 export function createPushSubscriptionStore(dir: string = pushDir()): PushSubscriptionStore {
 	const file = join(dir, SUBSCRIPTIONS_FILE);
-	let devices = loadSubscriptions(file);
+	let held = loadSubscriptions(file);
 
-	const save = (next: Map<string, WebPushSubscription>): void => {
+	const save = (next: Map<string, DeviceWebPushSubscription>): void => {
 		replacePrivateJson(file, {
 			version: SUBSCRIPTIONS_VERSION,
-			subscriptions: [...next].map(([deviceId, subscription]) => ({ deviceId, ...subscription })),
+			subscriptions: [...next.values()].map(({ deviceId, subscription }) => ({
+				deviceId,
+				...subscription,
+			})),
 		});
-		devices = next;
+		held = next;
 	};
 
 	return {
@@ -115,27 +119,22 @@ export function createPushSubscriptionStore(dir: string = pushDir()): PushSubscr
 			if (deviceId === "" || parsed === null) {
 				throw new TypeError("not a usable Web Push subscription");
 			}
-			const next = new Map(
-				[...devices].filter(([id, held]) => id !== deviceId && held.endpoint !== parsed.endpoint),
-			);
-			next.set(deviceId, parsed);
+			const next = new Map(held);
+			next.delete(parsed.endpoint);
+			next.set(parsed.endpoint, { deviceId, subscription: parsed });
+			const own = [...next].filter(([, entry]) => entry.deviceId === deviceId);
+			for (const [endpoint] of own.slice(0, -MAX_PER_DEVICE)) next.delete(endpoint);
 			save(next);
 		},
 		remove(deviceId, endpoint) {
-			const held = devices.get(deviceId);
-			const renewed = endpoint !== undefined && held?.endpoint !== endpoint;
-			if (held === undefined || renewed) return false;
-			const next = new Map(devices);
-			next.delete(deviceId);
+			if (held.get(endpoint)?.deviceId !== deviceId) return false;
+			const next = new Map(held);
+			next.delete(endpoint);
 			save(next);
 			return true;
 		},
-		forDevice(deviceId) {
-			const held = devices.get(deviceId);
-			return held === undefined ? null : copy(held);
-		},
 		all() {
-			return [...devices].map(([deviceId, subscription]) => ({
+			return [...held.values()].map(({ deviceId, subscription }) => ({
 				deviceId,
 				subscription: copy(subscription),
 			}));

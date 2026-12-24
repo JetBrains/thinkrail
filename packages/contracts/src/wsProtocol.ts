@@ -137,7 +137,14 @@ import type {
 	WireCustomMessage,
 	WireModel,
 } from "./piProtocol";
-import type { PushOpenChatParams, PushSent, PushSubscribeParams, PushVapidKey } from "./push";
+import type {
+	PushOpenChatParams,
+	PushSent,
+	PushSubscribeParams,
+	PushTestParams,
+	PushUnsubscribeParams,
+	PushVapidKey,
+} from "./push";
 import type { AccessRelayLinkParams } from "./relay";
 import type { AccessRevokeGrantParams, ClientSubscribeParams, PresenceUpdateParams } from "./share";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
@@ -1822,8 +1829,8 @@ export interface WsMethodMap {
 	"client.subscribe": { params: ClientSubscribeParams; result: Ack };
 	"push.vapidKey": { params: Record<string, never>; result: PushVapidKey };
 	"push.subscribe": { params: PushSubscribeParams; result: Ack };
-	"push.unsubscribe": { params: Record<string, never>; result: Ack };
-	"push.test": { params: Record<string, never>; result: PushSent };
+	"push.unsubscribe": { params: PushUnsubscribeParams; result: Ack };
+	"push.test": { params: PushTestParams; result: PushSent };
 	"push.openChat": { params: PushOpenChatParams; result: PushSent };
 }
 

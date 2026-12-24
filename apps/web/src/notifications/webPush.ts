@@ -1,15 +1,17 @@
 import {
 	base64UrlToBytes,
 	bytesToBase64Url,
+	type PushSent,
 	type PushVapidKey,
 	type WebPushSubscriptionJson,
 } from "@thinkrail/contracts";
 
-/** The host's side of this device's push subscription (`push.vapidKey`, `push.subscribe`, `push.unsubscribe`). */
+/** The host's side of this device's push subscription (`push.vapidKey`, `push.subscribe`, `push.unsubscribe`, `push.test`). */
 export interface WebPushPort {
 	vapidKey(): Promise<PushVapidKey>;
 	subscribe(subscription: WebPushSubscriptionJson): Promise<void>;
-	unsubscribe(): Promise<void>;
+	unsubscribe(endpoint: string): Promise<void>;
+	test(endpoint: string): Promise<PushSent>;
 }
 
 export type WebPushState = "on" | "off" | "denied";
@@ -30,6 +32,7 @@ export interface WebPushDevice {
 	state(): Promise<WebPushState>;
 	subscribe(): Promise<WebPushState>;
 	unsubscribe(): Promise<WebPushState>;
+	test(): Promise<PushSent>;
 }
 
 /** The browser's push pieces, or null where it cannot receive a push: no secure context, worker or `PushManager`. */
@@ -42,6 +45,13 @@ export function browserWebPush(): WebPushEnvironment | null {
 		permission: () => Notification.permission,
 		requestPermission: () => Notification.requestPermission(),
 	};
+}
+
+/** The endpoint this browser receives pushes at, or null while push is off or unsupported here. */
+export async function ownPushEndpoint(): Promise<string | null> {
+	if (!browserWebPush()) return null;
+	const registration = await navigator.serviceWorker.getRegistration();
+	return (await registration?.pushManager.getSubscription())?.endpoint ?? null;
 }
 
 function sameKey(key: ArrayBuffer | null | undefined, applicationServerKey: string): boolean {
@@ -88,6 +98,7 @@ export function webPushDevice(port: WebPushPort, env: WebPushEnvironment): WebPu
 				subscription &&
 				!sameKey(subscription.options.applicationServerKey, applicationServerKey)
 			) {
+				await port.unsubscribe(subscription.endpoint);
 				await subscription.unsubscribe();
 				subscription = null;
 			}
@@ -101,9 +112,16 @@ export function webPushDevice(port: WebPushPort, env: WebPushEnvironment): WebPu
 			return "on";
 		},
 		async unsubscribe() {
-			await port.unsubscribe();
-			await (await current())?.unsubscribe();
+			const subscription = await current();
+			if (subscription) {
+				await port.unsubscribe(subscription.endpoint);
+				await subscription.unsubscribe();
+			}
 			return "off";
+		},
+		async test() {
+			const subscription = await current();
+			return subscription ? port.test(subscription.endpoint) : { sent: 0 };
 		},
 	};
 }

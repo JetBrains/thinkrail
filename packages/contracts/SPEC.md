@@ -412,13 +412,14 @@ or a path that is not in that method's params fails to compile.
 
 - **Methods**, all `read`: `push.vapidKey` → `PushVapidKey { applicationServerKey }`; `push.subscribe`
   (`PushSubscribeParams { subscription: WebPushSubscriptionJson }`, a browser's
-  `PushSubscription.toJSON()`) and `push.unsubscribe` → `Ack`, for the connection's own device;
-  `push.test` → `PushSent { sent }`; `push.openChat` (`PushOpenChatParams { workspaceId, sessionId }`, on
-  that session) → `PushSent`. The host-level ones are `shared`: a guest's device subscribes too, and the
+  `PushSubscription.toJSON()`) and `push.unsubscribe` (`PushUnsubscribeParams { endpoint }`) → `Ack`, for
+  the connection's own device; `push.test` (`PushTestParams { endpoint }`) → `PushSent { sent }`;
+  `push.openChat` (`PushOpenChatParams { workspaceId, sessionId, endpoint? }`, on that session) →
+  `PushSent`. The browser names its own `endpoint` because browsers of one tailnet login share a device id. The host-level ones are `shared`: a guest's device subscribes too, and the
   notifier pushes it only the chats it reads.
 - **Refusals** (`WsErrorCode`): `WEB_PUSH_NO_DEVICE` (the connection is no device, e.g. the owner-token
   holder), `WEB_PUSH_INVALID`, `WEB_PUSH_ENDPOINT_REFUSED` (not a known push service), and
-  `WEB_PUSH_NOT_SUBSCRIBED` (`push.test` from a device without a subscription).
+  `WEB_PUSH_NOT_SUBSCRIBED` (`push.test` from a device that does not own the endpoint).
 - **`PushPayload { title, body, route }`** is what a push carries, encrypted to the device. `chatRoute(projectId,
   workspaceId, sessionId)` is a chat's route, `/` plus the navigation fragment
   ([[submodule-web-navigation]] § Route contract), which the host puts in a push and the web in a
