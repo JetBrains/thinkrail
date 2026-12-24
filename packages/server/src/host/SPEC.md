@@ -157,9 +157,12 @@ Then:
   socket whose principal is no longer current (`isCurrentPrincipal`,
   [[submodule-server-people]]): a revocation between the upgrade and `open()` finds no registered client
   to close. The socket then keeps the principal it was admitted with for its whole life.
-- **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
-  before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
-  and is not reported to Error Tracking.
+- **Wire:** each new request is checked by `access.authorize(principal, method, params, resourceLocator)`
+  before `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
+  and is not reported to Error Tracking. A request the replay cache already ran for the **same person** (its
+  fingerprint starts with the principal's id) is answered with its own saved reply and not checked again:
+  carrying it out may have taken away what the check looks for (a guest's answered dialog, a deleted chat).
+  Another person under the same client key and request id is refused, never handed that reply.
 - **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) next. `routeAccess.ts` names
   what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
   writes its `?workspace=` (or the host); `/images/<sessionId>/…` reads the chat in its path; fonts are read
@@ -554,8 +557,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   transport-free face — `ClientData` with its principal, `OutboundSocket` sends, `subscribe` /
   `isSubscribed` — that fan-out, every targeted push, backpressure and the reap use, so a client on another
   transport joins without any publisher changing. A client's whole life is one `ClientLifecycle` in
-  `server.ts` — `open` (the current-principal check of § Access, registry, held snapshots, subscriptions, welcome), `message` (ack/resume, access
-  check, replay cache, dispatch), `drain` and `close` (reap). A transport only adapts to it:
+  `server.ts` — `open` (the current-principal check of § Access, registry, held snapshots, subscriptions, welcome), `message` (ack/resume, replay
+  cache, access check, dispatch), `drain` and `close` (reap). A transport only adapts to it:
   `socketClient.ts` wraps a `/ws` socket, and no transport keeps a client type of its own) and the **replay-namespace
   retention timer** that outlives a reconnect (terminals are deliberately untouched by it); the
   **request replay cache** keyed by `(clientKey, requestId)` (the first frame

@@ -113,12 +113,14 @@ export class RequestReplayCache<T> {
 		this.trackedLowWater = Math.floor(maxTrackedPerClient * 0.9);
 	}
 
+	/** Answers a request it knows with that request's own result; `admit` checks a new one, whose refusal is not kept. */
 	run(
 		clientKey: string,
 		requestId: string,
 		fingerprint: string,
 		execute: () => Promise<T> | T,
 		label = "unknown method",
+		admit: () => void = () => {},
 	): Promise<T> {
 		let namespace = this.clients.get(clientKey);
 		if (!namespace) {
@@ -133,6 +135,7 @@ export class RequestReplayCache<T> {
 			if (existing.result === null) throw new RequestReplayUnretainedError(requestId);
 			return existing.result;
 		}
+		admit();
 
 		const live = requests.size - namespace.abandoned;
 		if (live >= this.maxRequestsPerClient || requests.size >= this.maxTrackedPerClient) {
