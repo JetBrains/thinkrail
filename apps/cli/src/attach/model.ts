@@ -12,15 +12,16 @@ import { isSessionWorking, isTranscriptMessageRole } from "@thinkrail/contracts"
 
 export const ASK_USER_QUESTION_TOOL = "ask_user_question";
 
-export type ChatStatus = "needs input" | "working" | "failed" | "done";
+export type ChatStatus = "needs input" | "working" | "failed" | "interrupted" | "done";
 
-const URGENCY: readonly ChatStatus[] = ["needs input", "working", "failed", "done"];
+const URGENCY: readonly ChatStatus[] = ["needs input", "working", "failed", "interrupted", "done"];
 
 export function chatStatus(state: SessionState | undefined): ChatStatus {
 	if (!state) return "done";
 	if (state.needsInput) return "needs input";
 	if (isSessionWorking(state)) return "working";
-	return state.completion?.outcome === "failed" ? "failed" : "done";
+	const outcome = state.completion?.outcome;
+	return outcome === "failed" || outcome === "interrupted" ? outcome : "done";
 }
 
 /** The most urgent status among `statuses`, or null for none. */

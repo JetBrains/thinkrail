@@ -88,7 +88,7 @@ const QUESTIONS = [
 ];
 
 describe("chat status", () => {
-	test("needs input beats working, a failed completion is failed, else done", () => {
+	test("needs input beats working, a failed or cut-off run says so, else done", () => {
 		expect(chatStatus(undefined)).toBe("done");
 		expect(chatStatus(idle)).toBe("done");
 		expect(chatStatus({ ...idle, execution: "running" })).toBe("working");
@@ -100,11 +100,17 @@ describe("chat status", () => {
 				completion: { completionId: "c", outcome: "failed", failure: "error" },
 			}),
 		).toBe("failed");
+		const ended = (outcome: "succeeded" | "interrupted" | "cancelled") =>
+			chatStatus({ ...idle, completion: { completionId: "c", outcome } });
+		expect(ended("interrupted")).toBe("interrupted");
+		expect(ended("succeeded")).toBe("done");
+		expect(ended("cancelled")).toBe("done");
 	});
 
 	test("a rollup names the most urgent chat", () => {
 		expect(rollupStatus([])).toBeNull();
 		expect(rollupStatus(["done", "working", "failed"])).toBe("working");
+		expect(rollupStatus(["done", "interrupted"])).toBe("interrupted");
 		expect(rollupStatus(["working", "needs input"])).toBe("needs input");
 	});
 

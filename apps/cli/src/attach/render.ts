@@ -43,6 +43,7 @@ const STATUS_STYLE: Record<ChatStatus, (text: string) => string> = {
 	"needs input": style.yellow,
 	working: style.cyan,
 	failed: style.red,
+	interrupted: style.yellow,
 	done: style.dim,
 };
 
@@ -172,6 +173,15 @@ export function transcriptLines(transcript: Transcript, width: number): string[]
 		blocks.push(streaming.length > 0 ? streaming : [style.dim("…")]);
 	}
 	return blocks.flatMap((block, index) => (index === 0 ? block : ["", ...block]));
+}
+
+/** Says under the transcript that its last answer was cut off, else nothing. */
+export function interruptedLines(state: AttachState, width: number): string[] {
+	if (!state.hydrated || chatStatus(attachedState(state)) !== "interrupted") return [];
+	return [
+		"",
+		...wrap(["The last answer was interrupted: it is not complete."], width).map(style.yellow),
+	];
 }
 
 export function questionLines(flow: QuestionFlow, width: number): string[] {

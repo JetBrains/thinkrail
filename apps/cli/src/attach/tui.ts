@@ -17,6 +17,7 @@ import {
 	DONE,
 	footerLine,
 	headerLines,
+	interruptedLines,
 	NEW_CHAT,
 	OTHER,
 	projectItems,
@@ -98,7 +99,10 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 	tui.addChild(body);
 	tui.addChild(new Lines((width) => ["", footerLine(controller.state, width)]));
 
-	const transcript = new Lines((width) => transcriptLines(controller.state.transcript, width));
+	const transcript = new Lines((width) => [
+		...transcriptLines(controller.state.transcript, width),
+		...interruptedLines(controller.state, width),
+	]);
 	const question = new Lines((width) =>
 		controller.state.flow ? ["", ...questionLines(controller.state.flow, width)] : [],
 	);

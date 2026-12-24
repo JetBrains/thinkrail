@@ -12,6 +12,7 @@ import {
 	chatItems,
 	footerLine,
 	headerLines,
+	interruptedLines,
 	NEW_CHAT,
 	OTHER,
 	projectItems,
@@ -239,6 +240,26 @@ describe("chrome", () => {
 			"box › repo › fix-login › Login bug  ● working · disconnected",
 			"the host refused the request",
 		]);
+	});
+
+	test("a chat whose last run was cut off says so above the composer", () => {
+		const state: SessionState = {
+			...idle,
+			completion: { completionId: "c", outcome: "interrupted" },
+		};
+		const chat: AttachState = {
+			...listed,
+			states: new Map([["s1", record("s1", state)]]),
+			screen: { kind: "chat", project, workspace, sessionId: "s1" },
+			hydrated: true,
+		};
+		expect(plain(headerLines(chat, 80))[0]).toContain("● interrupted");
+		expect(plain(interruptedLines(chat, 80))).toEqual([
+			"",
+			"The last answer was interrupted: it is not complete.",
+		]);
+		expect(interruptedLines({ ...chat, hydrated: false }, 80)).toEqual([]);
+		expect(interruptedLines({ ...chat, states: listed.states }, 80)).toEqual([]);
 	});
 
 	test("the footer says what Enter does", () => {
