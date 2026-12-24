@@ -83,10 +83,14 @@ export async function startGuestHost() {
 	let count = 0;
 	const sockets: { destroy(): void }[] = [];
 
-	async function connect(headers: Record<string, string>, query = "") {
+	async function connect(
+		headers: Record<string, string>,
+		query = "",
+		clientKey = `guest-${++count}`,
+	) {
 		const raw = rawSocketClient(
 			server.port,
-			`/ws?client=guest-${++count}&protocol=${PROTOCOL_VERSION}${query}`,
+			`/ws?client=${clientKey}&protocol=${PROTOCOL_VERSION}${query}`,
 			headers,
 		);
 		sockets.push(raw.socket);
@@ -98,13 +102,12 @@ export async function startGuestHost() {
 			() => frames().some((frame) => frame.channel === WS_CHANNELS.serverWelcome),
 			"the welcome",
 		);
-		const send = (method: string, params: unknown) => {
-			const id = `r${++count}`;
+		const send = (method: string, params: unknown, id = `r${++count}`) => {
 			sendTextFrame(raw.socket, JSON.stringify({ id, method, params }));
 			return () => frames().find((frame) => frame.id === id);
 		};
-		const call = async (method: string, params: unknown) => {
-			const reply = send(method, params);
+		const call = async (method: string, params: unknown, id?: string) => {
+			const reply = send(method, params, id);
 			await until(() => reply() !== undefined, `the reply to ${method}`);
 			return reply() as Frame;
 		};
@@ -120,7 +123,7 @@ export async function startGuestHost() {
 		return { frames, send, call, request, pushes };
 	}
 
-	const owner = () => connect({}, `&owner=${server.ownerToken}`);
+	const owner = (clientKey?: string) => connect({}, `&owner=${server.ownerToken}`, clientKey);
 	type Client = Awaited<ReturnType<typeof connect>>;
 
 	function guest(role: AccessRole, scope?: AccessScope) {
