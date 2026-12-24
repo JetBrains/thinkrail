@@ -1,11 +1,12 @@
 import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import { defaultWorkspaceRow, openAppFresh, openChatMenu } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { toolCallReplay } from "./fixtures/streamReplay";
 
 test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
 
@@ -142,6 +143,52 @@ async function serveRunningCommand(page: Page): Promise<void> {
 		});
 	});
 }
+
+test("a chat that loses its host says Disconnected and stops looking busy", async ({ page }) => {
+	let offline = false;
+	let browserSocket: WebSocketRoute | undefined;
+	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
+		if (offline) return void socket.close();
+		browserSocket = socket;
+		socket.connectToServer();
+	});
+	await openFixtureProjectOnPhone(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [
+			{ role: "user", text: "Plan the rollout.", timestamp: BASE_TS },
+			{ role: "assistant", text: "On it.", timestamp: BASE_TS + 1 },
+		],
+	});
+	try {
+		await page.reload();
+		await defaultWorkspaceRow(page).locator("[data-focus-row-primary]").tap();
+		await expect(page.getByText("On it.")).toBeVisible();
+		const status = page.getByTestId("connection-status");
+		const activity = page.getByTestId("stream-indicator");
+		await expect(status).toHaveCount(0);
+		for (const frame of toolCallReplay(
+			session.id,
+			{ type: "toolCall", id: "t1", name: "bash", arguments: { command: "sleep 8" } },
+			BASE_TS + 10_000,
+		)) {
+			browserSocket?.send(frame);
+		}
+		await expect(activity).toBeVisible();
+
+		offline = true;
+		await browserSocket?.close();
+		await expect(status).toHaveAttribute("data-status", "disconnected");
+		await expect(status).toBeInViewport();
+		await expect(status).toHaveText("Disconnected");
+		await expect(activity).toHaveCount(0);
+
+		offline = false;
+		await expect(status).toHaveCount(0, { timeout: 20_000 });
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
 
 test("the chat's Resources row and its card's Open all show the Resources screen", async ({
 	page,

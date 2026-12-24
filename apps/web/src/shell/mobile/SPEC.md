@@ -71,7 +71,8 @@ values:
 4. the attention center tab when it is **not** a chat — a file, diff, Changes review, plan document,
    extension panel, resource tab or center terminal — rendered with the desktop's own resource bodies.
 
-Only the top screen mounts. The shell hears chat events only for the chat screen it shows
+Only the top screen mounts. Its header shows the connection status: always on a tab's root, and on every
+screen above it while the host is not connected, so no screen looks live when it is not. The shell hears chat events only for the chat screen it shows
 (`client.subscribe`, through `chat`'s `useChatInterest` / `useShownChat`, [[submodule-web-chat]] § Shared
 chats): a phone on a host with many busy chats receives one chat's stream, and a chat it comes back to
 re-reads its transcript. The chat screen carries the chip row: Changes (`openChangesTab` at the
