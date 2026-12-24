@@ -4914,7 +4914,7 @@
 	"settings.people.tailscale.newPeople.prompter": "Join as Prompter",
 	"settings.people.tailscale.newPeople.viewer": "Join as Viewer",
 	"settings.people.tailscale.notRunning": "Tailscale isn't running on this host, or isn't logged in.",
-	"settings.people.tailscale.ownerLogins.description": "Your own tailnet logins: they open this host as you, the owner.",
+	"settings.people.tailscale.ownerLogins.description": "Your own tailnet logins: they open this host as you, the owner. This machine itself is never signed in this way, because others may use it too.",
 	"settings.people.tailscale.ownerLogins.label": "Your tailnet logins",
 	"settings.people.tailscale.ownerLogins.placeholder": "you@example.com",
 	"settings.people.tailscale.running": "This host is {{name}} on the tailnet {{tailnet}}.",

@@ -57,7 +57,8 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
    in a terminal, and a `prompter` asks the agent, whose command waits. Pairing a
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
-   user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
+   user can reach TCP loopback, and connect from the machine's own tailnet address, so that address names
+   nobody. The local owner is the holder of an owner token its own launcher hands to
    its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and exchanged for an
    in-memory owner session in an HttpOnly cookie named by the host's port), or, for a gateway-spawned host,
    a principal its gateway signs with a per-person secret, honoured on the host's 0600 unix socket only

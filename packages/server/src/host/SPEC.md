@@ -95,7 +95,9 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
 - **Tailscale mode** (`requestAccess`, `tailnetIdentity.ts`), only while the setting is on and nothing
   above matched: a request whose TCP peer (`requestIP`, never a forwarded-for header) is a tailnet
   address is asked about through LocalAPI WhoIs, at most once per 30 s per peer IP (answers, failures
-  included, are cached; at most 1024 IPs); with serve trust on, a loopback peer's `tailscale serve`
+  included, are cached; at most 1024 IPs). A peer at one of this machine's own addresses
+  (`networkInterfaces`) stays anonymous and is never asked about: WhoIs would name the machine's login, and
+  any OS user's program here can connect from that address. With serve trust on, a loopback peer's `tailscale serve`
   headers name the login instead. Serve trust is a separate admin switch, because loopback is no
   credential ([[remote-access]] Decision 3): any local process, or another reverse proxy in front of the
   host, can send those headers to it. The login goes through [[submodule-server-people]]'s
