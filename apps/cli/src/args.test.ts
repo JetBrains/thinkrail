@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
 	bootsHost,
+	DEFAULT_GATEWAY_HOST_PORTS,
+	DEFAULT_GATEWAY_PORT,
 	DEFAULT_HOST,
+	DEFAULT_LLM_PORT,
 	DEFAULT_PORT,
 	openOrigin,
 	parseArgs,
 	parseClaimLinkArgs,
+	parseGatewayArgs,
 	parseRelayArgs,
 	parseServeArgs,
 	parseSubcommand,
@@ -36,6 +40,7 @@ describe("parseSubcommand", () => {
 		expect(bootsHost(["relay"])).toBe(false);
 		expect(bootsHost([])).toBe(true);
 		expect(bootsHost(["serve"])).toBe(true);
+		expect(bootsHost(["gateway"])).toBe(true);
 		expect(bootsHost(["claim-link"])).toBe(false);
 		expect(bootsHost(["update"])).toBe(false);
 	});
@@ -48,6 +53,7 @@ describe("parseServeArgs", () => {
 			port: DEFAULT_PORT,
 			identifiers: [],
 			socket: undefined,
+			gatewaySecretFile: undefined,
 			relay: undefined,
 			relayUrl: undefined,
 			relayToken: undefined,
@@ -206,6 +212,66 @@ describe("parseServeArgs", () => {
 			"--port",
 			String(DEFAULT_PORT),
 		]);
+	});
+});
+
+describe("a gateway's host and the gateway", () => {
+	test("--gateway-secret-file needs a socket and is restated for a service", () => {
+		expect(() => parseServeArgs(["--gateway-secret-file", "/run/x/secret"])).toThrow(
+			"--gateway-secret-file needs --socket",
+		);
+		const options = parseServeArgs([
+			"--port",
+			"0",
+			"--socket",
+			"/run/x/host.sock",
+			"--gateway-secret-file=/run/x/secret",
+		]);
+		expect(options).toMatchObject({ port: 0, gatewaySecretFile: "/run/x/secret" });
+		expect(serveArgv(options, "/run/x/host.sock")).toContain("--gateway-secret-file");
+	});
+
+	test("parseGatewayArgs listens like serve, on its own default ports", () => {
+		expect(parseGatewayArgs([])).toEqual({
+			mode: "local",
+			port: DEFAULT_GATEWAY_PORT,
+			identifiers: [],
+			hostPorts: DEFAULT_GATEWAY_HOST_PORTS,
+			llmPort: DEFAULT_LLM_PORT,
+			binary: undefined,
+			verbose: false,
+			help: false,
+		});
+		expect(
+			parseGatewayArgs([
+				"--public",
+				"--domain",
+				"team.example.com",
+				"--llm-port=9000",
+				"--host-ports",
+				"9443-9450",
+				"--binary",
+				"/opt/thinkrail/bin/thinkrail",
+			]),
+		).toMatchObject({
+			mode: "public",
+			port: 443,
+			identifiers: [{ type: "dns", value: "team.example.com" }],
+			hostPorts: { first: 9443, last: 9450 },
+			llmPort: 9000,
+			binary: "/opt/thinkrail/bin/thinkrail",
+		});
+		expect(parseGatewayArgs(["--port", "8443"]).port).toBe(8443);
+		for (const argv of [
+			["--socket", "/x"],
+			["--install"],
+			["--binary", "thinkrail"],
+			["--llm-port", "x"],
+			["--host-ports", "9000"],
+			["--host-ports", "9010-9000"],
+		]) {
+			expect(() => parseGatewayArgs(argv)).toThrow();
+		}
 	});
 });
 

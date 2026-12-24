@@ -14,13 +14,20 @@ export interface HostTls {
 	readonly httpPort?: number;
 }
 
+/** Which listener a request arrived on: only the unix socket may carry a gateway-signed principal. */
+export type ListenerKind = "tcp" | "socket";
+
 export interface ListenOptions<D> {
 	readonly port: number;
 	readonly hostname: string;
 	readonly tls?: HostTls;
 	/** An additional unix-socket listener for the same handlers, created 0600. */
 	readonly socket?: string;
-	fetch(req: Request, server: Server<D>): Promise<Response | undefined> | Response | undefined;
+	fetch(
+		req: Request,
+		server: Server<D>,
+		via: ListenerKind,
+	): Promise<Response | undefined> | Response | undefined;
 	readonly websocket: WebSocketHandler<D>;
 }
 
@@ -54,7 +61,7 @@ function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
 	try {
 		const server = Bun.serve<D, never>({
 			unix: path,
-			fetch: options.fetch,
+			fetch: (req, srv) => options.fetch(req, srv, "socket"),
 			websocket: options.websocket,
 		});
 		chmodSync(path, SOCKET_MODE);
@@ -69,7 +76,7 @@ export interface CertifiedOptions<D> {
 	readonly hostname: string;
 	/** A started manager; null serves plain http. */
 	readonly certificates: CertificateManager | null;
-	fetch(req: Request, server: Server<D>): Promise<Response | undefined> | Response | undefined;
+	fetch: ListenOptions<D>["fetch"];
 	readonly websocket: WebSocketHandler<D>;
 }
 
@@ -84,7 +91,7 @@ export function certifiedServer<D>(options: CertifiedOptions<D>): Listeners {
 			port,
 			hostname,
 			...(served ? { tls: { cert: served.cert, key: served.key } } : {}),
-			fetch: options.fetch,
+			fetch: (req, srv) => options.fetch(req, srv, "tcp"),
 			websocket: options.websocket,
 		});
 	let main = serve(certificate);

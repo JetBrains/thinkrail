@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, submodule-server-agent, submodule-web-chat, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface]
+references: [submodule-server-access, submodule-server-people, submodule-server-agent, submodule-web-chat, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface, submodule-server-gateway, submodule-web-gateway]
 tags: [architecture, remote]
 ---
 
@@ -95,10 +95,30 @@ first-answer-wins questions and dialogs show. While a prompter's message drives 
 a queued follow-up, the subagents and background work it starts — anything the agent wants to do that may
 leave the chat (shell and background commands, MCP and web tools, reads or writes outside the workspace)
 waits for the owner's approval, once or for that guest in that chat; only owner clients get the question. A
-phone hears `pi.event` only for the chat it shows (`client.subscribe`). The other routes are decided but not
-built; the spawner module
-([[submodule-server-spawner]]) exists for the gateway
-but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
+phone hears `pi.event` only for the chat it shows (`client.subscribe`). **The team
+gateway** ([[submodule-server-gateway]], [[submodule-web-gateway]], [[module-cli]] § Team gateway):
+`thinkrail gateway`, run as root on Linux with systemd, has its own people — the claimer is its admin,
+others join by invite and an approved code through the same flows — and starts one host per person
+through the OS-user spawner ([[submodule-server-spawner]]) as `serve --socket … --gateway-secret-file …`.
+Each person's host gets its own origin: a port of the gateway's from `--host-ports` (8443–8942), kept
+for good, on the same certificate; the gateway's own port keeps claim, join, sessions, the admin API and
+page. Signing in there hands the person to their host origin with a one-time token (60 s, single-use,
+posted from the gateway origin), which sets an `HttpOnly` cookie named by that port: a port-bound alias of
+the gateway session that ends with it. A person's port routes only to that person's host, only for that
+person's own session, and the admin API accepts only the gateway origin (`Origin`, `Sec-Fetch-Site`, the
+access request header). It routes the person's https and WebSocket traffic to their own host's unix
+socket with an HMAC-signed principal (method, target, person, time; 60 s skew, single-use nonces) that the
+host trusts on that socket only and never over TCP; there the person is the owner
+([[submodule-server-host]] § Gateway). Admin-shared API-key providers (Anthropic Messages, OpenAI-compatible) sit behind a loopback
+model proxy (`/llm/<provider>/…`): each person's host gets `gateway-*` pi providers pointing at it with a
+per-person token the admin can revoke, the real key never enters a host, usage is recorded per person
+from the provider's responses, and personal subscriptions and keys keep working beside them. The admin
+page (`/gateway/`, a second web entry) shows people, approvals, invites, each person's host
+(start / stop / restart), shared providers with write-only keys, and usage; each person's host is served
+on a port (origin) of its own. Reaching another person's host through the gateway is not wired yet: the
+gateway refuses everyone but a port's owner, so Share on a gateway person's host reaches only people who
+reach it otherwise ([[submodule-server-gateway]] § Open). The other routes are decided but not built.
+Everything else below moves into the owning module specs as it lands.
 
 ## Decisions
 
@@ -114,8 +134,9 @@ but nothing runs it yet. Everything else below moves into the owning module spec
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
    its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and exchanged for an
-   in-memory owner session in an HttpOnly cookie named by the host's port), or a peer-checked 0600 Unix
-   socket (gateway-spawned hosts, local recovery; not built). A browser shares a hostname's cookies across
+   in-memory owner session in an HttpOnly cookie named by the host's port), or, for a gateway-spawned host,
+   a principal its gateway signs with a per-person secret, honoured on the host's 0600 unix socket only
+   (built, [[submodule-server-host]] § Gateway; peer-checked local recovery over a socket is not built). A browser shares a hostname's cookies across
    its ports, so another local service the user browses on `127.0.0.1` sees that session until the host
    restarts; see [[submodule-server-host]] § Access.
 4. **One authorization point.** Wire methods are classified by access level and the resources their params
@@ -136,7 +157,10 @@ but nothing runs it yet. Everything else below moves into the owning module spec
 7. **Each host's surface runs in its own origin.** A window is a small trusted shell (the tree across
    hosts, attention, switching, pairing) that never runs host-supplied code; each host's workbench, with
    its extensions, runs in that host's own origin and store. "A window follows a host" switches surfaces
-   and keeps the others alive.
+   and keeps the others alive. A node that serves several hosts to browsers gives each its own port on one
+   certificate — the relay per paired host, the gateway per person, with its own surface on a port of its
+   own — and, since a browser shares a name's cookies across ports, every port reads only its own cookie,
+   sessions cross ports only by a one-time token, and node-level APIs accept only their own `Origin`.
 8. **Certificates are automatic.** A node a browser reaches gets a Let's Encrypt certificate itself (for its
    public IP, or a domain when given), or sits behind the user's own reverse proxy. Nodes only installed
    clients reach need none.
@@ -157,3 +181,6 @@ but nothing runs it yet. Everything else below moves into the owning module spec
 - **Service-Worker-virtualised byte routes in the browser** — not transparent (sandboxed previews are not
   SW clients; a suspended PWA page loses its channel).
 - **A multi-tenant host** — no security boundary while the agent has a shell.
+- **One gateway origin for its admin surface and every person's host** (as first built) — host-supplied
+  code, an extension's web half included, ran beside the gateway session and could call the admin API with
+  an admin's cookie, or later act as a visiting guest on that guest's own host.
