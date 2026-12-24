@@ -203,8 +203,10 @@ test("host-home paths resolve consistently across inspect, open, and init", asyn
 	mkdirSync(plain);
 	const savedHome = process.env.HOME;
 	const savedUserProfile = process.env.USERPROFILE;
+	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 	process.env.HOME = home;
 	process.env.USERPROFILE = home;
+	process.env.PI_CODING_AGENT_DIR = join(tempRoot, "agent");
 	try {
 		expect(inspectProjectPath("~")).toEqual({ kind: "initable" });
 		expect(inspectProjectPath("~/repo")).toEqual({ kind: "repo" });
@@ -216,6 +218,8 @@ test("host-home paths resolve consistently across inspect, open, and init", asyn
 	} finally {
 		if (savedHome === undefined) delete process.env.HOME;
 		else process.env.HOME = savedHome;
+		if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
 		if (savedUserProfile === undefined) delete process.env.USERPROFILE;
 		else process.env.USERPROFILE = savedUserProfile;
 	}
