@@ -514,11 +514,15 @@ version, since a browser never opens it:
   **`WIRE_STREAM_KIND`** (`wire`, one wire client) and **`SPEECH_STREAM_KIND`** (`speech`, one voice-input
   relay) beside the channel's own `http`. A `wire` or `speech` stream's OPEN header is the `/ws` or
   `/speech` upgrade's request head (the `http` head encoding); its messages are the socket's messages.
+- **`UPDATE_STREAM_KIND`** (`update`): the only stream a host serves a device of another release. The device
+  sends nothing on it; the host answers one text message, **`HostUpdateAnswer`** `{ ok: true }` or
+  `{ ok: false, error }` (`encodeHostUpdateAnswer` / `decodeHostUpdateAnswer`). Two different releases
+  speak it, so the kind and the answer never change.
 - **Release check** ([[remote-access]] Decision 9): the device's handshake payload is a
   **`ChannelRelease`** `{ version, protocolVersion }` (`encodeChannelRelease` / `decodeChannelRelease`,
   compact JSON); the host's accept payload is a **`ChannelAdmission`** `{ release, refused? }`
   (`encodeChannelAdmission` / `decodeChannelAdmission`). `sameRelease` is exact equality of both fields.
-  A host that sets `refused: CHANNEL_VERSION_MISMATCH` closes the channel right after it opens.
+  A host that sets `refused: CHANNEL_VERSION_MISMATCH` serves one `update` stream on that channel and nothing else.
 - **Close reasons** of an open channel the host refuses, with **`CHANNEL_REFUSED_CODE`** (4403, the
   channel's own `refused` code): **`CHANNEL_VERSION_MISMATCH`** and **`CHANNEL_REVOKED`**.
 

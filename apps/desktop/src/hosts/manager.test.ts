@@ -271,7 +271,7 @@ describe("status", () => {
 		const made = manager({
 			fetch,
 			requestUpdate: async (request) => {
-				updates.push(request.origin);
+				updates.push(request.route);
 			},
 		});
 		await made.hosts.addByLink({

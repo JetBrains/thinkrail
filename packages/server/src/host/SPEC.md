@@ -282,9 +282,12 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   host's accept payload is a `ChannelAdmission` carrying the host's own (`appVersion`, or `source` for a
   build without one, and `PROTOCOL_VERSION`) ([[module-contracts]] § Channel). A release that does not
   match exactly ([[remote-access]] Decision 9) still completes the handshake with
-  `refused: "version_mismatch"` in the admission, and the host closes the channel at once (4403
-  `version_mismatch`) without serving a stream. *Why:* an IK refusal carries no reason, and the device
-  needs both versions to say which side to update.
+  `refused: "version_mismatch"` in the admission. *Why:* an IK refusal carries no reason, and the device
+  needs both versions to say which side to update. Such a channel is registered for revocation and stays
+  open for 30 seconds for one `update` stream, which runs `host.update` with that method's own
+  authorization (host `admin`) and answers `HostUpdateAnswer`; any other stream, a second one or the end
+  of the wait closes it (4403 `version_mismatch`). *Why:* the handshake already proved the device, so
+  asking an older host to update needs no session, which a plain HTTP route would show to a relay.
 - **`wire` streams** are wire clients. The OPEN header is the `/ws` upgrade's request head; only its
   `?client=` / `?protocol=` count (`clientDataOf`, shared with `/ws`). `StreamClient` is the stream's
   `HostClient` adapter and drives the same `ClientLifecycle`, so the registry, replay cache, held

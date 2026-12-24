@@ -904,6 +904,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		prepareWire: () => refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS),
 		handle: (request, principal, address) =>
 			handle(request, new URL(request.url), { principal, address, cookies: null }),
+		update: (principal) => {
+			authorize(principal, "host.update", {}, resourceLocator);
+			requestHostUpdate();
+		},
 	};
 
 	const route = async (incoming: Incoming): Promise<Response | undefined> => {
