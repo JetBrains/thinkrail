@@ -6,6 +6,7 @@
 	"exports": {
 		"./shellEnv": "./src/shellEnv.ts",
 		"./freePort": "./src/freePort.ts",
+		"./loopback": "./src/loopback.ts",
 		"./startupMark": "./src/startupMark.ts",
 		"./version": "./src/version.ts",
 		"./windowsIdentity": "./src/windowsIdentity.ts",

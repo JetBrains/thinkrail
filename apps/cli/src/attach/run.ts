@@ -6,7 +6,7 @@ import { type AccessWhoami, normalizeAccessName, PROTOCOL_VERSION } from "@think
 import { dataDir, storedOwnerToken } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import { DEFAULT_PORT } from "../args";
-import { runningServe, type ServeRecord } from "../claimLink";
+import { ownerRequest, runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
 import { cleanLine } from "./clean";
 import { LIVENESS, linkConnect, localConnect } from "./connect";
@@ -33,22 +33,19 @@ interface Target {
 
 const attachDir = (): string => join(dataDir(), "attach");
 
-function localOrigin(serving: ServeRecord | null): string {
-	if (!serving) return `http://127.0.0.1:${DEFAULT_PORT}`;
-	if (!serving.serverName) return serving.url;
-	const url = new URL(serving.url);
-	url.hostname = serving.serverName.includes(":") ? `[${serving.serverName}]` : serving.serverName;
-	return url.origin;
+function localHost(url: string | undefined): Pick<ServeRecord, "url" | "serverName"> {
+	return url ? { url } : (runningServe() ?? { url: `http://127.0.0.1:${DEFAULT_PORT}` });
 }
 
 async function localTarget(options: AttachOptions): Promise<Target> {
 	const ownerToken = storedOwnerToken();
 	if (!ownerToken) throw new Error(`No ThinkRail host has run with the data dir ${dataDir()}.`);
-	const origin = options.url ?? localOrigin(runningServe());
+	const { url: origin, serverName } = localHost(options.url);
 	let who: AccessWhoami;
 	try {
 		const response = await fetch(`${origin}/access/whoami`, {
 			headers: { Authorization: `Bearer ${ownerToken}` },
+			...ownerRequest(serverName),
 		});
 		who = (await response.json()) as AccessWhoami;
 	} catch {
@@ -57,7 +54,11 @@ async function localTarget(options: AttachOptions): Promise<Target> {
 	if (who.principal?.kind !== "owner") {
 		throw new Error(`The host at ${origin} does not use the data dir ${dataDir()}.`);
 	}
-	return { host: who.hostName, connect: localConnect(origin, ownerToken), close: () => {} };
+	return {
+		host: who.hostName,
+		connect: localConnect(origin, ownerToken, serverName ? { serverName } : {}),
+		close: () => {},
+	};
 }
 
 async function pairedRecord(

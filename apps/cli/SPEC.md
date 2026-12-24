@@ -183,7 +183,8 @@ only.
 `src/claimLink.ts` asks the running host for a new claim token: `POST /access/claim-link` with the data
 dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
 smoke's frames). The host comes from `--url`, else `serve.json` while its pid
-lives; an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
+lives. The token only ever goes to this machine: `localOriginOf` refuses a `--url` that is not loopback, for
+`attach` too, no redirect is followed and no `HTTP_PROXY` is used (`ownerRequest`); an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
 1:1 NAT need not reach its own public address. The link's origin is the host's first public URL from
 `whoami`, else the origin asked; the link carries the token and the answer's `linkFingerprint` in its
 fragment (`claimUrl`), so a client checks the host key before it pins it; it prints the same block as
@@ -479,6 +480,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `@earendil-works/pi-tui` (its terminal UI);
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
+  `@thinkrail/shared/loopback` (where an owner token may go) +
   `@thinkrail/shared/windowsIdentity` (the Windows file properties and ICO the build stamps), Bun/Node;
   the generated build module may
   value-import the bundled extension packages' entries (resolved via the server package — build-time

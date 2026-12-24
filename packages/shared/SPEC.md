@@ -21,6 +21,9 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
 - **Public surface:** `@thinkrail/shared/shellEnv` → `resolveShellEnv()`, `repairShellEnv()`, `mergePath()`,
   `loginShellImports()`, `parseLoginShellEnv()`, `LOGIN_ENV_MARKER`, `localeRepair()`, `launchEnvKeys()`;
   `@thinkrail/shared/freePort` → `findFreePort()`, `isPortFree()`, `parsePort()`;
+  `@thinkrail/shared/loopback` → `isLoopbackAddress()` (a peer's IP) and `isLoopbackUrl()` (where a request
+  goes), the one answer to whether something is this machine, which decides whose forwarded headers count and
+  where an owner token may be sent;
   `@thinkrail/shared/startupMark` → the static recursive wordmark plus the pure responsive/ANSI renderer
   and interactive-output gate used by every launcher;
   `@thinkrail/shared/version` → the baked `{ version, channel, commit }` release identity shared by CLI,

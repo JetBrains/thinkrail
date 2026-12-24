@@ -28,6 +28,7 @@ keeps no domain state of its own.
 - **Allowed deps:** `@thinkrail/contracts` (wire types, method and channel names, access constants),
   `@thinkrail/channel` (stream framing) and `@thinkrail/channel/link` (`pairDevice`, `openHostLink`),
   `@thinkrail/server`'s `dataDir` and `storedOwnerToken`, `@thinkrail/shared/version`,
+  the launcher's `../args` (flag values, `localOriginOf`) and `../claimLink` (`runningServe`),
   `@earendil-works/pi-tui`, Bun and `node:` globals.
 - **Forbidden:** server internals; `@earendil-works/pi-coding-agent`; the ask-user-question packages (the
   card reads the call's arguments and builds the answer shape from the wire, defensively); recomputing
@@ -36,8 +37,10 @@ keeps no domain state of its own.
 ## Connections
 
 - **Local** (no `<host>`): the data dir's owner token (`storedOwnerToken`) on `/ws?owner=`, at `--url`,
-  else the running `thinkrail serve` (`serve.json`; an https one by the name its certificate holds), else
-  `http://127.0.0.1:24242`. A `whoami` with the token as a bearer first proves the host is reachable and
+  else the running `thinkrail serve` (`serve.json`), else `http://127.0.0.1:24242`. The token opens
+  everything on this machine, so it only ever goes to a loopback address (`isLoopbackUrl`): another `--url`
+  is refused with a pointer to `--pair`, an https host is reached at loopback with TLS checked against
+  the name its certificate holds, no redirect is followed and no `HTTP_PROXY` is used. A `whoami` with the token as a bearer first proves the host is reachable and
   takes this data dir's token, so a wrong port fails with a sentence, not a retry loop.
 - **Paired** (`<host>`: a name, host id, origin or host name from `hosts.json`): `openHostLink` with the
   pins from pairing and the CLI's release, then one `wire` stream per connection, its head the `/ws`
