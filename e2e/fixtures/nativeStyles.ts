@@ -1,14 +1,16 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 
-const ASSETS = fileURLToPath(new URL("../../apps/web/dist/assets/", import.meta.url));
+const DIST = fileURLToPath(new URL("../../apps/web/dist/", import.meta.url));
+const STYLESHEET = /<link rel="stylesheet"[^>]* href="\/([^"]+)"/;
 let bundledCss: string | undefined;
 
 export function readBundledCss(): string {
-	const file = readdirSync(ASSETS).find((name) => /^index-.+\.css$/.test(name));
+	const page = `${DIST}index.html`;
+	const file = existsSync(page) ? STYLESHEET.exec(readFileSync(page, "utf8"))?.[1] : undefined;
 	if (!file) throw new Error("the ordinary web build is missing: run `bun run build:web`");
-	return readFileSync(`${ASSETS}${file}`, "utf8");
+	return readFileSync(`${DIST}${file}`, "utf8");
 }
 
 /**
@@ -18,9 +20,7 @@ export function readBundledCss(): string {
 export async function expectNativeStyles(page: Page, name: string): Promise<void> {
 	bundledCss ??= readBundledCss();
 	const differences = await page.evaluate(async (css) => {
-		const app = document.querySelector<HTMLLinkElement>(
-			'link[rel="stylesheet"][href*="/assets/index-"]',
-		);
+		const app = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"][href*="/assets/"]');
 		if (!app) return null;
 		// The app's faces leave with its sheet; an equal copy keeps text metrics the same in both.
 		if (!document.querySelector("style[data-native-styles-fonts]")) {

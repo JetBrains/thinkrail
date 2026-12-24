@@ -52,7 +52,7 @@ test("every class an extension uses has the ordinary app's rules, in the ordinar
 						.replaceAll(/var\((--[\w-]+),[^()]*\)/g, "var($1)")
 						.replaceAll(/var\((--radius-\w+)\)/g, (_, name) => root.getPropertyValue(name).trim());
 				const app = document.querySelector<HTMLLinkElement>(
-					'link[rel="stylesheet"][href*="/assets/index-"]',
+					'link[rel="stylesheet"][href*="/assets/"]',
 				);
 				const reference = new CSSStyleSheet();
 				reference.replaceSync(bundled);
