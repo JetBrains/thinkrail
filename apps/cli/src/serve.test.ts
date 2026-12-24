@@ -101,3 +101,22 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 		expect(Bun.spawnSync([process.execPath, entry, "claim-link"], { env }).exitCode).toBe(1);
 	}
 }, 60_000);
+
+test("serve says when it cannot reach its relay", async () => {
+	const port = await findFreePort(45_300, "127.0.0.1");
+	const relayPort = await findFreePort(port + 1, "127.0.0.1");
+	const relayUrl = `ws://127.0.0.1:${relayPort}#${"A".repeat(43)}`;
+	const serve = Bun.spawn(
+		[process.execPath, entry, "serve", "--port", String(port), "--relay-url", relayUrl],
+		{ env: cliEnv(), stdout: "ignore", stderr: "pipe" },
+	);
+	try {
+		await readUntil(
+			serve.stderr,
+			new RegExp(`^Cannot reach the relay at 127\\.0\\.0\\.1:${relayPort}\\.`, "m"),
+		);
+	} finally {
+		serve.kill("SIGTERM");
+		await serve.exited;
+	}
+}, 30_000);

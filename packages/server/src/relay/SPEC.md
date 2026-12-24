@@ -63,7 +63,8 @@ A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the 
 (no static key to pin; the binding proves the X25519 key). Its handshake payload is the hello
 `{ name, token?, standby? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
 key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
-assignment `{ hostId, browserUrl, clientUrl }`. A new link for a host replaces its old one (closed
+assignment `{ hostId, browserUrl, clientUrl }`; a host refuses one whose addresses hold control or format
+characters or white space (`assignmentFrom`). A new link for a host replaces its old one (closed
 4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused while the host's link is up. The relay opens streams; the one stream a host may open is `unpair`
 (`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
 (`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so

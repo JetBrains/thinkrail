@@ -118,7 +118,9 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   remembered link on every start. When the link opens, `serve` prints `through the relay → <browser
   URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
   origin; a refusal, a relay that is not the pinned one, or another ThinkRail with this data folder that took
-  the link over is said on stderr.
+  the link over is said on stderr. So is a relay that cannot be reached: once, after the link was down for
+  5 s, not on each retry; when it opens again `serve` says so in one line (`src/relayReport.ts`). The addresses
+  come from the relay, so their control characters are taken out before the terminal shows them.
 - **`--gateway-secret-file <path>`** (needs `--socket`) makes it a team gateway's person host
   ([[submodule-server-host]] § Gateway): the file's person is its owner from boot and the gateway's signed
   principal counts on the socket only. The gateway's spawner runs it as `serve --port 0 --socket …
@@ -457,7 +459,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `USAGE`, and `serve` / `claim-link` / `relay` / `gateway`'s `parseServeArgs`, `publicUrlsOf`, `serveArgv`,
   `parseClaimLinkArgs`, `parseRelayArgs`, `parseGatewayArgs` and usage), `src/serve.ts`, `src/gateway.ts`,
   `src/service.ts`, `src/claimLink.ts` (with `<dataDir>/serve.json` and `runningServe`), `src/relay.ts`
-  (with `<dataDir>/relay.json`), `src/qr.ts`, `src/attach/` ([[submodule-cli-attach]]),
+  (with `<dataDir>/relay.json`), `src/relayReport.ts`, `src/qr.ts`, `src/attach/` ([[submodule-cli-attach]]),
   `src/index.ts` (the run-from-source `bootstrap()`: shell env → server → browser open → signal handlers),
   and the binary build (`scripts/build-binary.ts`,
   `scripts/artifactName.ts` — exposed as `@thinkrail/cli/artifact` and the one place the artifact filename
