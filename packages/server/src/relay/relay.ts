@@ -27,6 +27,7 @@ import {
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
 import { fingerprintOf, HostChannelKey, loadIdentity } from "../people";
+import { belongsToHost, cookiesForHost } from "./cookies";
 import {
 	DEFAULT_RELAY_LIMITS,
 	type Exchange,
@@ -183,19 +184,23 @@ function isUpgrade(req: Request): boolean {
 	return req.headers.get("upgrade")?.toLowerCase() === "websocket";
 }
 
-function relayedHeaders(headers: Headers, address: string): HttpHeaders {
+function relayedHeaders(headers: Headers, address: string, cookies: string): HttpHeaders {
 	const out: HttpHeaders = [];
 	headers.forEach((value, name) => {
-		if (!HOP_BY_HOP.has(name)) out.push([name, value]);
+		if (!HOP_BY_HOP.has(name) && name !== "cookie") out.push([name, value]);
 	});
+	if (cookies !== "") out.push(["cookie", cookies]);
 	out.push([RELAYED_FOR_HEADER, address]);
 	return out;
 }
 
-function responseHeaders(head: HttpResponseHead): Headers {
+function responseHeaders(head: HttpResponseHead, port: number): Headers {
 	const out = new Headers();
 	for (const [name, value] of head.headers) {
-		if (!HOP_BY_HOP.has(name.toLowerCase())) out.append(name, value);
+		const lower = name.toLowerCase();
+		if (HOP_BY_HOP.has(lower)) continue;
+		if (lower === "set-cookie" && !belongsToHost(value, port)) continue;
+		out.append(name, value);
 	}
 	return out;
 }
@@ -441,6 +446,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		}
 		const linked = links.get(relayed.hostId);
 		if (!linked) return offline();
+		const cookies = cookiesForHost(req.headers.get("cookie") ?? "", relayed.port);
 		const exchange = meters.open(relayed.hostId);
 		if (!exchange) return busy();
 		let stream: ChannelStream;
@@ -450,7 +456,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				encodeHttpRequestHead({
 					method: req.method,
 					path: `${url.pathname}${url.search}`,
-					headers: relayedHeaders(req.headers, address),
+					headers: relayedHeaders(req.headers, address, cookies),
 				}),
 			);
 		} catch {
@@ -484,7 +490,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			return text("ws upgrade failed", 400);
 		}
 		if (upgrade) stream.end();
-		const headers = responseHeaders(head);
+		const headers = responseHeaders(head, relayed.port);
 		if (req.method === "HEAD" || NULL_BODY_STATUS.has(head.status)) {
 			stream.onData(() => {});
 			handOver();
