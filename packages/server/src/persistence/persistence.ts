@@ -659,6 +659,20 @@ export function saveRepeatHintMuted(muted: readonly PersistedMutedRepeat[]): voi
 	writeJsonAtomic("repeat-hints.json", { muted: muted.slice(-REPEAT_HINT_MUTED_LIMIT) });
 }
 
+export const RECEIVED_SENDS_LIMIT = 1000;
+
+/** Hashes of the message requests this host took, oldest first. */
+export function loadReceivedSends(): string[] {
+	const raw = readJson<{ received?: unknown }>("received-sends.json", {}, isRecord);
+	return Array.isArray(raw.received)
+		? raw.received.filter((id): id is string => typeof id === "string")
+		: [];
+}
+
+export function saveReceivedSends(received: readonly string[]): void {
+	writeJsonAtomic("received-sends.json", { received }, NEW_FILE_MODE);
+}
+
 export interface PersistedTerminalTab {
 	tabKey: string;
 	title: string;

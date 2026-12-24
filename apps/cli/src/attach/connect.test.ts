@@ -1,0 +1,76 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createServer, type Server, type Socket } from "node:net";
+import { localConnect } from "./connect";
+
+const LIVENESS = { keepaliveMs: 20, deadMs: 100 };
+const sockets: Socket[] = [];
+let host: Bun.Server<undefined>;
+let line: Server;
+let origin: string;
+let frozen = false;
+
+beforeAll(async () => {
+	host = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: (req, server) =>
+			server.upgrade(req) ? undefined : new Response("no upgrade", { status: 400 }),
+		websocket: { message: (socket, text) => void socket.send(text) },
+	});
+	line = createServer((client) => {
+		sockets.push(client);
+		client.on("error", () => {});
+		if (frozen) return;
+		const upstream = Bun.connect({
+			hostname: "127.0.0.1",
+			port: host.port ?? 0,
+			socket: {
+				data: (_socket, bytes) => void (frozen || client.write(bytes)),
+			},
+		});
+		client.on("data", async (bytes) => {
+			if (!frozen) (await upstream).write(bytes);
+		});
+	});
+	await new Promise<void>((resolve) => line.listen(0, "127.0.0.1", resolve));
+	origin = `http://127.0.0.1:${(line.address() as { port: number }).port}`;
+});
+afterAll(() => {
+	for (const socket of sockets) socket.destroy();
+	line.close();
+	host.stop(true);
+});
+
+function open() {
+	const closes: string[] = [];
+	const received: string[] = [];
+	const transport = localConnect(
+		origin,
+		"token",
+		LIVENESS,
+	)("/ws", {
+		message: (text) => received.push(text),
+		close: (reason) => closes.push(reason),
+	});
+	return { transport, closes, received };
+}
+
+test("a connection that freezes ends, and one that answers pings stays", async () => {
+	frozen = false;
+	const { transport, closes, received } = open();
+	await Bun.sleep(300);
+	expect(closes).toEqual([]);
+	transport.send("hello");
+	await Bun.sleep(20);
+	expect(received).toEqual(["hello"]);
+	frozen = true;
+	await Bun.sleep(200);
+	expect(closes[0]).toBe("the host stopped answering");
+});
+
+test("a connection that never opens ends too", async () => {
+	frozen = true;
+	const { closes } = open();
+	await Bun.sleep(200);
+	expect(closes[0]).toBe("the host stopped answering");
+});

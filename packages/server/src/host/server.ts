@@ -328,6 +328,7 @@ import {
 import { projectToolsHost } from "./projectTools";
 import { createPushHost, setPushHost, vapidSubject } from "./push";
 import { RateWindow } from "./rateLimit";
+import { ReceivedSends } from "./receivedSends";
 import { createRelayHosting, type RelayHosting, RelayUrlError } from "./relayHost";
 import { type RelayedServing, serveRelayStream } from "./relayStreams";
 import {
@@ -560,6 +561,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const clients = new ClientRegistry();
 	const reapTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	const requestReplays = new RequestReplayCache<string>();
+	const receivedSends = new ReceivedSends();
 	const abandonmentReports = new AbandonmentReporter(log, (method) =>
 		reportError(new RequestAbandonedError(), requestErrorReport(method)),
 	);
@@ -852,12 +854,18 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					fingerprint,
 					async () => {
 						try {
-							const result = await handleRequest(method, params, {
-								clientKey: client.data.clientKey,
-								protocolVersion: client.data.protocolVersion,
-								principal: client.data.principal,
-								...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
-							});
+							const { clientKey, protocolVersion, principal } = client.data;
+							const result = await receivedSends.run(
+								method,
+								{ clientKey, id: requestId, fingerprint },
+								() =>
+									handleRequest(method, params, {
+										clientKey,
+										protocolVersion,
+										principal,
+										...(hostUpdate ? { runHostUpdate: requestHostUpdate } : {}),
+									}),
+							);
 							return JSON.stringify({ id: requestId, ok: true, result });
 						} catch (err) {
 							log.debug(`ws ${methodDiagnostic} failed`);

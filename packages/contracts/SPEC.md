@@ -72,7 +72,9 @@ table (§ Method access), kept here so a client can hide what its principal may 
   **`REQUEST_REPLAY_OVERFLOW`** — the host's replay namespace for this page is full
   ([[submodule-server-host]]), and the page treats it as an ordinary retryable failure — and **`GIT_TIMEOUT`**
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
-  code, so it needs no protocol bump. Two codes are only ever logged by the host, never sent:
+  code, so it needs no protocol bump. **`SEND_ALREADY_RECEIVED`** answers a message resent over a host
+  restart that the host already took and will not run again ([[submodule-server-host]]): a client gives the
+  text back. Two codes are only ever logged by the host, never sent:
   **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
   ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
   It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. **`TLS_ACME_FAILED`**, the built-in

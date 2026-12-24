@@ -38,6 +38,21 @@ export class WireRequestError extends Error {
 	}
 }
 
+/** No answer in time; `reached` when the request went out, so the host may still carry it out. */
+export class WireTimeoutError extends WireRequestError {
+	readonly reached: boolean;
+
+	constructor(method: WsMethodName, reached: boolean) {
+		super(
+			reached
+				? `${method}: no answer from the host, which may still carry it out`
+				: `${method}: the host could not be reached`,
+		);
+		this.name = "WireTimeoutError";
+		this.reached = reached;
+	}
+}
+
 export interface WireClient {
 	readonly status: WireStatus;
 	/** Sends once the host has welcomed this client; a request in flight across a reconnect is replayed. */
@@ -63,7 +78,10 @@ interface Pending {
 	readonly resolve: (value: unknown) => void;
 	readonly reject: (error: Error) => void;
 	readonly timer: ReturnType<typeof setTimeout>;
+	/** On the present connection. */
 	sent: boolean;
+	/** On any connection. */
+	reached: boolean;
 }
 
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -112,6 +130,7 @@ export function createWireClient(
 		for (const request of pending.values()) {
 			transport?.send(request.frame);
 			request.sent = true;
+			request.reached = true;
 		}
 	};
 
@@ -200,7 +219,7 @@ export function createWireClient(
 					const request = pending.get(id);
 					pending.delete(id);
 					if (request?.sent) ack(id);
-					reject(new WireRequestError(`${method} timed out`));
+					reject(new WireTimeoutError(method, request?.reached === true));
 				}, timeoutMs);
 				const request: Pending = {
 					frame,
@@ -208,11 +227,13 @@ export function createWireClient(
 					reject,
 					timer,
 					sent: false,
+					reached: false,
 				};
 				pending.set(id, request);
 				if (status.kind === "open") {
 					transport?.send(frame);
 					request.sent = true;
+					request.reached = true;
 				}
 			});
 		},

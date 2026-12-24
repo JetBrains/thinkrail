@@ -8,7 +8,7 @@ import { version } from "@thinkrail/shared/version";
 import { DEFAULT_PORT } from "../args";
 import { runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
-import { linkConnect, localConnect } from "./connect";
+import { LIVENESS, linkConnect, localConnect } from "./connect";
 import { createAttachController } from "./controller";
 import { linkNames, pairWithLink } from "./pair";
 import { findHost, loadDevice, type PairedHostRecord, readHosts, saveHost } from "./store";
@@ -99,6 +99,7 @@ async function pairedTarget(record: PairedHostRecord): Promise<Target> {
 		pins: record.pins,
 		deviceKeys: channelKeys,
 		release: { version, protocolVersion: PROTOCOL_VERSION },
+		...LIVENESS,
 	});
 	return { host: record.hostName, connect: linkConnect(link), close: () => link.close() };
 }

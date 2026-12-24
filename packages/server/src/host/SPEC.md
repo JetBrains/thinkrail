@@ -1839,6 +1839,14 @@ enabled/confirmed choice before entering analytics attribution.
   conflicts are accepted rather than serialized by the host.
 - `shutdown()` is safe under concurrent signal/native-quit calls: callers receive one promise, lifecycle
   work runs once, and resource disposal remains ordered after session settling and turn-receipt draining.
+- **A message is run at most once, over a host restart too** (`receivedSends.ts`). The replay cache dies with
+  the process, while a client resends every request that has no reply yet: after a crash the same prompt
+  would run again. So `session.prompt` / `steer` / `followUp` record a hash of client, request id and
+  payload in `received-sends.json` **before** they run (newest 1000), and forget it when the send is
+  refused. A resend found there is refused with **`SEND_ALREADY_RECEIVED`**, never answered `ok`: the
+  record cannot tell whether the crash came before the message reached the transcript, so the sender gets
+  the text back and is asked to look, instead of a prompt that vanished in silence. A record that cannot be
+  written is logged and the message still runs.
 - **A send (prompt/steer/followUp/respondToTool) is acked when ACCEPTED, not when the turn ends**
   (`ackSend`): pi's send methods resolve only at turn end, and a turn can outlive the client's request
   timeout (long tool rounds and multi-minute reasoning turns are routine) — awaiting completion would

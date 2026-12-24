@@ -2713,7 +2713,8 @@ Unknown custom messages retain their existing behavior.
   events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, and one the
   host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
   staged; the error turn says so in the user's language), so their text and images also go back to the
-  composer, to be trimmed, or resent once the removal is undone.
+  composer, to be trimmed, or resent once the removal is undone. One refused as **`SEND_ALREADY_RECEIVED`**
+  (resent over a host restart) goes back too: the error turn asks the person to check the chat first.
 
 ## Streaming model
 
