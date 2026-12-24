@@ -153,6 +153,51 @@ test("the host serves the manifest and a service worker that shows a pushed chat
 	await expect(push.getByTestId("web-push-toggle")).toBeDisabled();
 });
 
+test("a link only this computer can open says so and leads to Settings, and a public one draws its QR code", async ({
+	page,
+}) => {
+	let publicUrls = "[]";
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		server.onMessage((message) =>
+			browser.send(message.toString().replaceAll('"publicUrls":[]', `"publicUrls":${publicUrls}`)),
+		);
+	});
+	await openFixtureProject(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [{ role: "user", text: "Plan the rollout.", timestamp: BASE_TS }],
+	});
+	const dialog = page.getByTestId("remote-control-dialog");
+	const openDialog = async () => {
+		await (await openChatMenu(page)).getByTestId("remote-control").click();
+		await expect(dialog.getByTestId("invite-link")).toBeVisible();
+	};
+	try {
+		await page.reload();
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, CHAT);
+		await openDialog();
+		await expect(dialog.getByTestId("invite-local-only")).toContainText("only on this computer");
+		await expect(dialog.getByTestId("invite-qr")).toHaveCount(0);
+		await dialog.getByTestId("invite-local-settings").click();
+		await expect(dialog).toHaveCount(0);
+		const people = page.getByTestId("settings-people");
+		await expect(people).toBeVisible();
+		await expect(people.locator('[data-setting-row="relay-link"]')).toBeInViewport();
+
+		publicUrls = '["https://host.example"]';
+		await page.reload();
+		await expect(page.getByText("Plan the rollout.")).toBeVisible();
+		await openDialog();
+		await expect(dialog.getByTestId("invite-link")).toHaveValue(/^https:\/\/host\.example\/join#/);
+		await expect(dialog.getByTestId("invite-qr")).toBeVisible();
+		await expect(dialog.getByTestId("invite-local-only")).toHaveCount(0);
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
 test("Remote control adds a device to the owner that lands on the chat, and Open on my devices pushes the chat to it", {
 	tag: "@dev-seam",
 }, async ({ browser, page }) => {
@@ -181,7 +226,7 @@ test("Remote control adds a device to the owner that lands on the chat, and Open
 
 		await (await openChatMenu(page)).getByTestId("remote-control").click();
 		const dialog = page.getByTestId("remote-control-dialog");
-		await expect(dialog.getByTestId("invite-qr")).toBeVisible();
+		await expect(dialog.getByTestId("invite-local-only")).toBeVisible();
 		const link = await dialog.getByTestId("invite-link").inputValue();
 		const url = new URL(link);
 		expect(url.pathname).toBe("/join");

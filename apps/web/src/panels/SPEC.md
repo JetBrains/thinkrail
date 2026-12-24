@@ -2119,7 +2119,10 @@ a project picker, the prompt hero, and the reused
   one line saying plainly what it allows — Prompter and Full name the agent's and the shell's reach), *Ask
   me to approve* (on by default) and an expiry (10 minutes to 7 days); for a device of an existing person
   only approval and expiry. Its answer is the link (`access.inviteLink`) with Copy and a QR code
-  (`qrcode` 1.5.4, the version OLavrik's #1090 used) — `LinkView`, which Remote control reuses. Every
+  (`qrcode` 1.5.4, the version OLavrik's #1090 used) — `LinkView`, which Remote control and Share reuse.
+  When the link opens a loopback address, no other device can use it: `LinkView` then shows no QR code but
+  one line saying so, with a button that closes the dialog and opens Settings → People & devices on
+  *Make reachable through my relay* (Tailscale is just below). Every
   change goes through the wire; the push redraws the section, and a failure is a toast.
   **`RemoteControlDialog`** ([[remote-access]] Decision 2, mockup `share-a-my-devices`): `useRemoteControl`
   returns the row `shell` puts in a saved chat's header menu for a host admin, and the dialog it opens. It mints an invite for the owner

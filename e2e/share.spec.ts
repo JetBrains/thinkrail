@@ -204,7 +204,7 @@ test("the owner shares a chat as Prompter: the guest sees only it, writes as her
 	await dialog.getByTestId("share-expiry-1440").click();
 	await shot(page, "share-dialog");
 	await dialog.getByTestId("share-create").click();
-	await expect(dialog.getByTestId("invite-qr")).toBeVisible();
+	await expect(dialog.getByTestId("invite-local-only")).toBeVisible();
 	const link = await dialog.getByTestId("invite-link").inputValue();
 	const fragment = new URLSearchParams(new URL(link).hash.slice(1));
 	expect(new URL(link).pathname).toBe("/join");

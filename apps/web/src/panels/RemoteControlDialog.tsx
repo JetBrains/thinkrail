@@ -224,7 +224,11 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 						{failed}
 					</p>
 				) : created ? (
-					<LinkView created={created} descriptionKey="remoteControl.linkDescription" />
+					<LinkView
+						created={created}
+						descriptionKey="remoteControl.linkDescription"
+						onLeave={close}
+					/>
 				) : null}
 				{waiting.length > 0 ? (
 					<section className="flex flex-col gap-4">
