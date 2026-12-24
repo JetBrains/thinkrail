@@ -31,6 +31,7 @@ import {
 	forwardedRequest,
 	type HostTls,
 	listen,
+	plainFailures,
 	refusalResponse,
 } from "../host";
 import { logger } from "../log";
@@ -255,12 +256,12 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 			port: llmPort,
 			hostname,
 			idleTimeout: 0,
-			fetch(req) {
+			...plainFailures((req) => {
 				const url = new URL(req.url);
 				return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
 					? modelProxy(req, url)
 					: new Response("not found", { status: 404 });
-			},
+			}),
 		});
 	const llm = serveModels(LOOPBACK);
 	llmPort = llm.port ?? llmPort;

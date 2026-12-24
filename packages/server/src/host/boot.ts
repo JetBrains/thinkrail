@@ -21,7 +21,7 @@ import {
 } from "../tls";
 import { installCrashLog } from "./crashLog";
 import { initializeHostRuntime } from "./hostRuntime";
-import { certifiedServer, httpsRedirect } from "./listeners";
+import { certifiedServer, challengeServer } from "./listeners";
 import {
 	type CreateServerOptions,
 	createServer,
@@ -185,14 +185,14 @@ export async function bootRelay(options: BootRelayOptions): Promise<RunningRelay
 	});
 	installCrashLog(options.appVersion);
 	let certificates: CertificateManager | null = null;
-	let challenges: ReturnType<typeof Bun.serve> | null = null;
+	let challenges: ReturnType<typeof challengeServer> | null = null;
 	if (options.acme) {
 		const tls = publicTls(options.acme);
 		const manager = tls.certificates;
-		challenges = Bun.serve({
+		challenges = challengeServer(manager, {
 			port: ACME_CHALLENGE_PORT,
 			hostname: options.host,
-			fetch: (req) => manager.http01Handler(req) ?? httpsRedirect(req, options.port),
+			httpsPort: () => options.port,
 		});
 		try {
 			if (!(await manager.start())) throw new Error("No certificate to serve.");
