@@ -102,7 +102,7 @@ beforeAll(async () => {
 	resetConfigCache();
 	await resetJbcentralStateForTests();
 	configurePiRuntime(null);
-	httpPort = await findFreePort(41_080, "127.0.0.1");
+	httpPort = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 	server = await createServer({
 		port: 0,
 		host: "127.0.0.1",
