@@ -230,6 +230,7 @@ const build = (setting: GatewaySpawnerSetting) => {
 	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
 };
 const provider = fakeProvider();
+let otherProgram: Server<undefined>;
 let gateway: RunningGateway;
 let origin: string;
 let llm: string;
@@ -318,6 +319,7 @@ beforeAll(async () => {
 		"<!doctype html><title>gateway</title>",
 	);
 	const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+	otherProgram = Bun.serve({ port: first, hostname: "127.0.0.1", fetch: () => new Response() });
 	gateway = await createGateway({
 		port: 0,
 		hostname: "127.0.0.1",
@@ -359,6 +361,7 @@ beforeAll(async () => {
 
 afterAll(() => {
 	gateway.stop();
+	otherProgram.stop(true);
 	spawned.stopAll();
 	contained.stopAll();
 	provider.stop();
@@ -439,6 +442,10 @@ describe("each person's host origin", () => {
 		expect(dana.hostCookie).toStartWith(`tr_gateway_host_${portOf(dana.hostOrigin)}=`);
 		const again = await handoff(dana);
 		expect(again.origin).toBe(dana.hostOrigin);
+	});
+
+	test("a port another program holds is passed over", () => {
+		expect(portOf(admin.hostOrigin)).toBeGreaterThan(otherProgram.port ?? 0);
 	});
 
 	test("the handoff token works once, only on its own port, and only from the gateway origin", async () => {

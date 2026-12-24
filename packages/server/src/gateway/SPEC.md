@@ -70,7 +70,10 @@ gateway), written 0600 through a temporary file and a rename:
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
 - `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
-  the lowest the range never handed out, given on first need and kept for good. A removed person's port
+  the lowest free one the range never handed out, given on first need and kept for good. The gateway
+  listens on a new port before it keeps it, so one another program holds is skipped for that person and
+  stays available for a later one; a person's own port, once kept, is never replaced (their handoff is
+  `host-failed` while it is busy). A removed person's port
   is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
   state, an extension's) and would hand it to the next holder. An entry outside the configured range is
   dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
