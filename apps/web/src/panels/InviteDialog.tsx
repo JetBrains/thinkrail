@@ -23,9 +23,13 @@ import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import QRCode from "qrcode";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { inviteLink, linkOrigin } from "@/access";
+import { isLoopbackHost } from "@/auth";
 import { useNow } from "@/components/useNow";
 import { copyText } from "@/lib";
+import { SettingsNotice } from "@/settingsKit";
+import { SettingsSection, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { SETTING } from "./settingsCatalog";
 
 /** Each role's name and the one line saying plainly what it lets the invitee do. */
 export const ROLE_COPY: { readonly [R in AccessRole]: { label: MessageKey; hint: MessageKey } } = {
@@ -111,21 +115,12 @@ export function RoleChoice({
 	);
 }
 
-/** An invite link with Copy and its QR code; `descriptionKey` (with its `{{time}}`) words it, by default for a person invited. */
-export function LinkView({
-	created,
-	descriptionKey,
-}: {
-	created: CreatedLink;
-	descriptionKey?: MessageKey;
-}) {
+function LinkQr({ link }: { link: string }) {
 	const t = useT();
-	const now = useNow();
 	const [qr, setQr] = useState<string | null>(null);
-	const [copied, setCopied] = useState(false);
 	useEffect(() => {
 		let cancelled = false;
-		QRCode.toString(created.link, { type: "svg" })
+		QRCode.toString(link, { type: "svg" })
 			.then((svg) => {
 				if (!cancelled) setQr(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
 			})
@@ -133,7 +128,57 @@ export function LinkView({
 		return () => {
 			cancelled = true;
 		};
-	}, [created.link]);
+	}, [link]);
+	return qr ? (
+		<img
+			src={qr}
+			alt={t("settings.people.inviteDialog.qr")}
+			data-testid="invite-qr"
+			className="size-[12rem] self-center rounded-md"
+		/>
+	) : null;
+}
+
+function LocalLinkNotice({ onLeave }: { onLeave: () => void }) {
+	const t = useT();
+	return (
+		<SettingsNotice
+			variant="warning"
+			testId="invite-local-only"
+			action={
+				<Button
+					variant="outline"
+					size="m"
+					tabIndex={0}
+					data-testid="invite-local-settings"
+					onClick={() => {
+						onLeave();
+						useAppStore.getState().openSettings(SettingsSection.People, SETTING.relayLink.id);
+					}}
+				>
+					{t("settings.people.inviteDialog.localOnlyAction")}
+				</Button>
+			}
+		>
+			{t("settings.people.inviteDialog.localOnly")}
+		</SettingsNotice>
+	);
+}
+
+/** An invite link with Copy and its QR code, or why no other device can open it; `descriptionKey` (with its `{{time}}`) words it, by default for a person invited. */
+export function LinkView({
+	created,
+	descriptionKey,
+	onLeave,
+}: {
+	created: CreatedLink;
+	descriptionKey?: MessageKey;
+	/** Closes the dialog around the link before Settings opens. */
+	onLeave: () => void;
+}) {
+	const t = useT();
+	const now = useNow();
+	const [copied, setCopied] = useState(false);
 	const copy = () => {
 		void copyText(created.link).then(setCopied);
 	};
@@ -171,14 +216,11 @@ export function LinkView({
 					{copied ? t("common.copied") : t("settings.people.inviteDialog.copy")}
 				</Button>
 			</div>
-			{qr ? (
-				<img
-					src={qr}
-					alt={t("settings.people.inviteDialog.qr")}
-					data-testid="invite-qr"
-					className="size-[12rem] self-center rounded-md"
-				/>
-			) : null}
+			{isLoopbackHost(new URL(created.link).hostname) ? (
+				<LocalLinkNotice onLeave={onLeave} />
+			) : (
+				<LinkQr link={created.link} />
+			)}
 		</div>
 	);
 }
@@ -264,7 +306,7 @@ export function InviteDialog({
 				</DialogHeader>
 				{created ? (
 					<>
-						<LinkView created={created} />
+						<LinkView created={created} onLeave={onClose} />
 						<DialogFooter>
 							<Button tabIndex={0} data-testid="invite-done" onClick={onClose}>
 								{t("common.done")}

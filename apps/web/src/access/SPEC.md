@@ -84,6 +84,8 @@ or read, so a link can never send the page elsewhere; the navigation restore the
 fragment ([[submodule-web-navigation]]), and a phone's mobile shell lands on that chat. `linkOrigin(pageOrigin, publicUrls)` picks its
 origin: the page's own when it is one of the host's public URLs (`AccessState.publicUrls`) or none is
 known, else the first public URL — an owner on `localhost` or an SSH tunnel shares a link others can open.
+A `localhost` page of a host with no public URL still yields a loopback link; the dialogs that show links
+say so instead of drawing its QR code ([[submodule-web-panels]]).
 
 ## Boundary
 
