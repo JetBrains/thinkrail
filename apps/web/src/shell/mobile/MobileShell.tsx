@@ -6,6 +6,7 @@ import { useChatInterest } from "../../chat/sharedChatWire";
 import { QuietScrollArea } from "../../components/QuietScrollArea";
 import { NotificationPermissionPrompt, useAttentionNotifications } from "../../notifications";
 import { AnalyticsConsentDialog } from "../../panels/AnalyticsConsentDialog";
+import { useAccessRequestBadge, useAccessRequestNotice } from "../../panels/accessRequests";
 import { NewWorkspaceDialog } from "../../panels/NewWorkspaceDialog";
 import { ProjectTree } from "../../panels/ProjectTree";
 import { SettingsDialog } from "../../panels/SettingsDialog";
@@ -102,6 +103,7 @@ export function MobileShell() {
 	useLocalLayoutState();
 	useAttentionNotifications();
 	useSettledRemovalNotice();
+	useAccessRequestNotice();
 	useContinuations();
 	useCreationChatHandoff();
 	useChatInterest();
@@ -114,6 +116,7 @@ export function MobileShell() {
 	const analyticsConsentOpen = useAppStore(selectAnalyticsConsentPromptOpen);
 	const workspaceRetryDraft = useAppStore((s) => s.workspaceRetryDraft);
 	const inbox = useInboxItems();
+	const accessRequests = useAccessRequestBadge();
 	const closeTool = () => setTool(null);
 	const press = (pressed: MobileTabPress) => {
 		const next = mobileTabPress(pressed, { workspaceId, creationId });
@@ -166,6 +169,7 @@ export function MobileShell() {
 			<MobileTabBar
 				active={settingsOpen ? "settings" : tab}
 				inboxCount={inbox.length}
+				settingsBadge={accessRequests}
 				onPress={press}
 			/>
 			<SettingsDialog layoutSettings={<LayoutSettings />} keyboardSettings={<KeyboardSettings />} />

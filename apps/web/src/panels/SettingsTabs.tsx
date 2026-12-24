@@ -5,6 +5,9 @@ import { Fragment, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { navAction, navIndex } from "@/settingsKit";
 import { SettingsSection } from "@/store";
+import { badgedName } from "../components/CountBadge";
+import { WaitingCount } from "../components/WaitingCount";
+import type { ActionBadge } from "../lib";
 import type { SettingsNavGroup } from "./settingsNav";
 
 export const SETTINGS_PANEL_ID = "settings-panel";
@@ -22,6 +25,8 @@ export interface SettingsTabsProps {
 	readonly groups: readonly SettingsNavGroup[];
 	readonly selected: SettingsSection;
 	readonly searching: boolean;
+	/** Who waits for access, on the People & devices tab. */
+	readonly peopleBadge?: ActionBadge | undefined;
 	readonly onSelect: (section: SettingsSection) => void;
 	readonly onEnter: () => void;
 	readonly onSearch: () => void;
@@ -35,6 +40,7 @@ export function SettingsTabs({
 	groups,
 	selected,
 	searching,
+	peopleBadge,
 	onSelect,
 	onEnter,
 	onSearch,
@@ -60,7 +66,11 @@ export function SettingsTabs({
 		event.currentTarget.querySelector<HTMLElement>(`#${settingsTabId(next)}`)?.focus();
 	};
 
-	const tab = (id: SettingsSection, content: ReactNode, feedback = false) => {
+	const tab = (
+		id: SettingsSection,
+		content: ReactNode,
+		{ feedback = false, name }: { feedback?: boolean; name?: string | undefined } = {},
+	) => {
 		const active = id === selected;
 		return (
 			<button
@@ -68,6 +78,7 @@ export function SettingsTabs({
 				type="button"
 				role="tab"
 				id={settingsTabId(id)}
+				aria-label={name}
 				aria-selected={active}
 				aria-controls={SETTINGS_PANEL_ID}
 				tabIndex={active ? 0 : -1}
@@ -106,15 +117,24 @@ export function SettingsTabs({
 					>
 						{t(group.label)}
 					</div>
-					{group.sections.map(({ id, label, icon: Icon }) =>
-						tab(
+					{group.sections.map(({ id, label, icon: Icon }) => {
+						const badge = id === SettingsSection.People ? peopleBadge : undefined;
+						return tab(
 							id,
 							<>
 								<Icon aria-hidden className="size-14 shrink-0" />
 								<span className="min-w-0 wrap-anywhere">{t(label)}</span>
+								{badge ? (
+									<WaitingCount
+										count={badge.count}
+										testId="settings-people-badge"
+										className="ml-auto"
+									/>
+								) : null}
 							</>,
-						),
-					)}
+							{ name: badge && badgedName(t, t(label), badge) },
+						);
+					})}
 				</Fragment>
 			))}
 			<div
@@ -124,7 +144,7 @@ export function SettingsTabs({
 			{tab(
 				SettingsSection.Feedback,
 				<span className="min-w-0 wrap-anywhere">{t("settings.dialog.feedbackCta")}</span>,
-				true,
+				{ feedback: true },
 			)}
 		</div>
 	);

@@ -3,6 +3,7 @@ import {
 	type AccessPrincipalSummary,
 	type AccessResourceKind,
 	type AccessRole,
+	type AccessState,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
@@ -29,6 +30,7 @@ import {
 	type MethodPolicy,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	type PendingJoin,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
@@ -276,6 +278,14 @@ export function selectHostAdmin(
 	if (state.protocolVersion === null) return false;
 	if (state.protocolVersion < ACCESS_PROTOCOL_VERSION) return true;
 	return state.accessPrincipal?.role === "owner";
+}
+
+/** Who waits for an owner to let them in; only an owner's connection holds the `accessState` it reads. */
+export function selectWaitingJoins(
+	state: { accessState: AccessState | null },
+	now: number,
+): PendingJoin[] {
+	return (state.accessState?.pending ?? []).filter((join) => join.expiresAt > now);
 }
 
 /** Whether this connection may add a project from a host folder: a role that runs commands, or a host older than people. */
