@@ -58,6 +58,8 @@ gateway), written 0600 through a temporary file and a rename:
   through its own backend, and a restart starts it under the new one; `GatewayHost.spawner` names it.
   A gateway restart knows only the stored setting, so the admin restarts everyone's hosts before switching
   for good.
+  **Data does not move:** an OS-user host keeps its data in the person's home, a container host in its own
+  volume, so a new backend starts empty and the old data stays where it was until the setting goes back.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
   host; a browser signs in again with its device key.

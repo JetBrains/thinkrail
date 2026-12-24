@@ -52,8 +52,8 @@ requests, knows people beyond their id, or reads a person's data.
   Validation runs before any command. `stop` and `status` derive the same name, so they need no state and
   survive a gateway restart.
 - **Support.** Linux only, with systemd as the service manager (`/run/systemd/system` exists) and a
-  launchable `systemd-run`; anything else is `SPAWNER_UNSUPPORTED` from every method. Checked once per
-  spawner.
+  launchable `systemd-run`; anything else is `SPAWNER_UNSUPPORTED` from every method. A success is
+  remembered; a failure is not saved: the next call checks again, at most once a second.
 - **`ensure`, in order:** `getent passwd <user>` (exit 2 = absent), else `useradd --create-home --shell
   /usr/sbin/nologin --user-group <user>` (nobody logs in to the account; the host gets `SHELL=/bin/bash`, which
   its terminals use); an account that resolves to uid 0 is refused. Then
@@ -163,8 +163,9 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   command when its `osUser` is not the derived one, its socket is not directly in `<socketRoot>/<user>/`
   with a plain name, its `dataDir` is not `CONTAINER_HOME` or under it, its `gatewaySecretFile` is not an
   absolute normalized path, or its `env` breaks the OS-user rules. Every command is an argv; `--env NAME=value` and `--volume` values are single entries.
-- **Support.** Linux and a reachable engine (`<engine> version` exits 0), checked once; else
-  `SPAWNER_UNSUPPORTED`. A unix socket created inside Docker Desktop's VM is not reachable from the
+- **Support.** Linux and a reachable engine (`<engine> version` exits 0); else
+  `SPAWNER_UNSUPPORTED`. A success is remembered; a failure is not saved: the next call checks again, at most
+  once a second, so an engine that starts late is used. A unix socket created inside Docker Desktop's VM is not reachable from the
   macOS host, so macOS is not supported.
 - **`ensure`, in order:** `install -d -m 0700 <socketRoot>` (root-only: no other host account reaches any
   person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`, the person's

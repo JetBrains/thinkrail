@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
@@ -103,6 +103,17 @@ async function addDevice(browser: Browser, admin: Page, name: string): Promise<P
 	return device;
 }
 
+/** Waits for the gateway and the hosts it started to exit, so nothing still writes when the folder goes. */
+async function stopGateway(running: RunningGateway | undefined): Promise<void> {
+	if (!running) return;
+	if (running.child.exitCode === null && running.child.signalCode === null) {
+		const exited = new Promise<void>((resolve) => running.child.once("exit", () => resolve()));
+		running.child.kill("SIGTERM");
+		await exited;
+	}
+	rmSync(running.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
 let gateway: RunningGateway;
 
 test.beforeAll(async ({ browserName }) => {
@@ -110,10 +121,7 @@ test.beforeAll(async ({ browserName }) => {
 	gateway = await startGateway();
 });
 
-test.afterAll(() => {
-	gateway?.child.kill("SIGTERM");
-	if (gateway) rmSync(gateway.dir, { recursive: true, force: true });
-});
+test.afterAll(() => stopGateway(gateway));
 
 test("the claimer administers the gateway: approves a joiner by code, who lands on their host's own origin; shares a write-only key; removes the person", async ({
 	browser,
@@ -122,6 +130,35 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	const admin = await claim(browser, gateway, "Ada");
 	const ada = admin.getByTestId("gateway-person").filter({ hasText: "Ada" });
 	await expect(ada).toContainText("Admin");
+
+	const adminSwitch = admin.getByRole("switch", { name: "Invite as an admin" });
+	await adminSwitch.click();
+	await admin.getByTestId("gateway-invite-create").click();
+	await expect(admin.getByTestId("gateway-invite-admin-dialog")).toBeVisible();
+	await admin.screenshot({ path: join(SHOTS, "admin-invite-dialog.png") });
+	await admin.getByRole("button", { name: "Cancel" }).click();
+	await expect(admin.getByTestId("gateway-invite-link")).toHaveCount(0);
+	await admin.getByTestId("gateway-invite-create").click();
+	await admin.getByTestId("gateway-invite-admin-confirm").click();
+	const adminLink = await admin.getByTestId("gateway-invite-link").inputValue();
+	await expect(adminSwitch).not.toBeChecked();
+	const eli = await anonymousPage(browser);
+	await eli.goto(adminLink);
+	await eli.getByTestId("access-person-name").fill("Eli");
+	await eli.getByTestId("access-submit").click();
+	const waiting = admin.getByTestId("gateway-join").filter({ hasText: "Eli" });
+	await expect(waiting).toContainText("Will be an admin", { timeout: 15_000 });
+	await waiting.getByTestId("gateway-join-approve").click();
+	await expect(admin.getByTestId("gateway-approve-admin-dialog")).toContainText(
+		"Make Eli an admin?",
+	);
+	await admin.screenshot({ path: join(SHOTS, "admin-approve-dialog.png") });
+	await admin.getByTestId("gateway-approve-admin-confirm").click();
+	await expect(waiting).toHaveCount(0);
+	await eli.context().close();
+	await admin.reload();
+	await expect(admin.getByTestId("gateway-admin")).toBeVisible();
+	await expect(admin.getByTestId("gateway-invite-link")).toHaveCount(0);
 
 	const joiner = await invite(browser, admin, "Dana");
 	await expect(joiner.getByTestId("e2e-person-host")).toHaveText(
@@ -179,6 +216,13 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await spawner.getByTestId("gateway-spawner-kind-container").click();
 	await spawner.getByTestId("gateway-spawner-image").fill("ghcr.io/jetbrains/thinkrail-host:1.2.3");
 	await spawner.getByTestId("gateway-spawner-save").click();
+	const switching = admin.getByTestId("gateway-spawner-switch-dialog");
+	await expect(switching).toContainText("Chats and files do not move");
+	await expect(switching).toContainText("Switching back brings them back");
+	await switching.getByRole("button", { name: "Cancel" }).click();
+	await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("Linux user");
+	await spawner.getByTestId("gateway-spawner-save").click();
+	await admin.getByTestId("gateway-spawner-switch-confirm").click();
 	await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("Docker container");
 	const danaRow = admin.getByTestId("gateway-person").filter({ hasText: "Dana" });
 	await expect(danaRow).toContainText("Restart to use the new spawner");
@@ -193,7 +237,7 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 		{ timeout: 15_000 },
 	);
 	expect(new URL(second.url()).origin).toBe(hostOrigin);
-	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
+	await expect(admin.getByTestId("gateway-person")).toHaveCount(3);
 	await admin.screenshot({ path: join(SHOTS, "devices.png"), fullPage: true });
 	await danaRow
 		.getByTestId("gateway-device")
@@ -213,7 +257,7 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 		.getByTestId("gateway-person-remove")
 		.click();
 	await admin.getByTestId("gateway-remove-confirm").click();
-	await expect(admin.getByTestId("gateway-person")).toHaveCount(1);
+	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
 	await joiner.reload();
 	await expect(joiner.getByTestId("access-locked")).toBeVisible();
 });
@@ -246,12 +290,21 @@ const SHARED = "Release plan";
 const PRIVATE = "Ada's private notes";
 
 /** A projectless chat on Ada's host with one persisted exchange, seeded into her host's own agent dir. */
-async function seedChat(page: Page, title: string, text: string): Promise<ChatCreateResult> {
+async function seedChat(
+	team: RunningGateway,
+	page: Page,
+	title: string,
+	text: string,
+): Promise<ChatCreateResult> {
 	const chat = await pageRequest<ChatCreateResult>(page, "chat.create", {});
 	if (!chat) throw new Error("chat.create failed on the person's host");
 	await pageRequest(page, "session.dispose", { sessionId: chat.sessionId });
 	const { worktreePath } = chat.workspace;
-	const home = worktreePath.slice(0, worktreePath.indexOf("/data/"));
+	const people = realpathSync(join(team.dir, "people"));
+	const person = relative(people, worktreePath).split(sep)[0] ?? "";
+	if (!person || person === "..")
+		throw new Error("the chat is not under the gateway's people folder");
+	const home = join(people, person);
 	seedWorkspaceSession(
 		worktreePath,
 		{
@@ -275,10 +328,7 @@ test.describe("sharing across the gateway", () => {
 		team = await startGateway("hosts");
 	});
 
-	test.afterAll(() => {
-		team?.child.kill("SIGTERM");
-		if (team) rmSync(team.dir, { recursive: true, force: true });
-	});
+	test.afterAll(() => stopGateway(team));
 
 	test("a gateway person opens another's Share link, joins as themself by code, sees only that chat, and revoking cuts them off", async ({
 		browser,
@@ -302,8 +352,8 @@ test.describe("sharing across the gateway", () => {
 		});
 		const adaOrigin = new URL(ada.url()).origin;
 		expect([team.origin, danaOrigin]).not.toContain(adaOrigin);
-		const shared = await seedChat(ada, SHARED, "Ship on Thursday after the smoke run.");
-		await seedChat(ada, PRIVATE, "Only Ada reads this.");
+		const shared = await seedChat(team, ada, SHARED, "Ship on Thursday after the smoke run.");
+		await seedChat(team, ada, PRIVATE, "Only Ada reads this.");
 		await pageRequest(ada, "settings.update", { config: E2E_BASE_CONFIG });
 		await ada.reload();
 		await ada.getByTestId("chat-item").filter({ hasText: SHARED }).click();

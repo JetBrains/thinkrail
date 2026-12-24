@@ -105,7 +105,7 @@ export function GatewayApp() {
 				{failed ? (
 					<p className="tr-text-ui text-text-muted">{t("gateway.loadFailed")}</p>
 				) : (
-					<SkeletonRows rows={4} />
+					<GatewayWaiting label={t("gateway.loading")} />
 				)}
 			</main>
 		);
@@ -119,6 +119,15 @@ export function GatewayApp() {
 			invite={invite}
 			openWorkspace={openWorkspace}
 		/>
+	);
+}
+
+function GatewayWaiting({ label }: { label: string }) {
+	return (
+		<div className="flex w-full max-w-sm flex-col gap-12" data-testid="gateway-waiting">
+			<p className="tr-text-ui text-center text-text-muted">{label}</p>
+			<SkeletonRows rows={4} label={label} />
+		</div>
 	);
 }
 
@@ -163,7 +172,7 @@ export function GatewayOpenHost({ destination = null }: { destination?: HostDest
 					{t("gateway.openFailed")}
 				</p>
 			) : (
-				<SkeletonRows rows={4} />
+				<GatewayWaiting label={t("gateway.opening")} />
 			)}
 		</main>
 	);

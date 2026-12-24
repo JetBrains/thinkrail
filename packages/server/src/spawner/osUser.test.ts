@@ -64,6 +64,7 @@ function world(options: WorldOptions = {}) {
 	const files = new Map<string, SpawnerFileStat>();
 	const calls: string[][] = [];
 	let clock = 0;
+	let systemdRun = options.systemdRun !== false;
 	let nextUid = 1001;
 	let kills = options.kills ?? 1;
 	const opens = options.hostOpensSocket ?? ((uid) => ({ uid, mode: 0o600, isSocket: true }));
@@ -75,7 +76,7 @@ function world(options: WorldOptions = {}) {
 		calls.push([...argv]);
 		const [command, ...args] = argv;
 		if (command === "systemd-run") {
-			if (options.systemdRun === false) return { exitCode: null, stdout: "", stderr: "" };
+			if (!systemdRun) return { exitCode: null, stdout: "", stderr: "" };
 			if (args[0] === "--version") return ok("systemd 255 (255.4-1)\n");
 			units.set(flag(argv, "unit"), "active");
 			const socket = argv[argv.indexOf("--socket") + 1] ?? "";
@@ -143,7 +144,20 @@ function world(options: WorldOptions = {}) {
 			clock += ms;
 		},
 	});
-	return { spawner, calls, users, units, files, clock: () => clock };
+	return {
+		spawner,
+		calls,
+		users,
+		units,
+		files,
+		clock: () => clock,
+		advance: (ms: number) => {
+			clock += ms;
+		},
+		setSystemdRun: (up: boolean) => {
+			systemdRun = up;
+		},
+	};
 }
 
 const spec = (overrides: Partial<PersonHostSpec> = {}): PersonHostSpec => ({
@@ -332,6 +346,20 @@ describe("createOsUserSpawner", () => {
 				calls.every(([command, flag]) => command === "systemd-run" && flag === "--version"),
 			).toBe(true);
 		}
+	});
+
+	test("a failed support check is asked again after a short pause", async () => {
+		const { spawner, calls, advance, setSystemdRun } = world({ systemdRun: false });
+		const checks = () => calls.filter(([command]) => command === "systemd-run").length;
+		expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+		expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+		expect(checks()).toBe(1);
+		setSystemdRun(true);
+		advance(1_000);
+		expect(await codeOf(spawner.status(PERSON))).toBeUndefined();
+		expect(checks()).toBe(2);
+		await spawner.status(PERSON);
+		expect(checks()).toBe(2);
 	});
 
 	test("gives up after 15 s without a socket and stops the unit", async () => {

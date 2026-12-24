@@ -55,6 +55,7 @@ function world(options: WorldOptions = {}) {
 	const files = new Map<string, SpawnerFileStat>();
 	const calls: string[][] = [];
 	let clock = 0;
+	let engineUp = options.engineUp !== false;
 	const opens =
 		options.hostOpensSocket === undefined
 			? { uid: 1000, mode: 0o600, isSocket: true }
@@ -67,7 +68,7 @@ function world(options: WorldOptions = {}) {
 		if (command !== engine) return { exitCode: null, stdout: "", stderr: "" };
 		const [verb, sub] = args;
 		if (verb === "version") {
-			return options.engineUp === false
+			return !engineUp
 				? { exitCode: 1, stdout: "", stderr: "Cannot connect to the daemon" }
 				: ok("24.0.7\n");
 		}
@@ -128,7 +129,20 @@ function world(options: WorldOptions = {}) {
 		},
 		...options.options,
 	});
-	return { spawner, calls, containers, volumes, files, clock: () => clock };
+	return {
+		spawner,
+		calls,
+		containers,
+		volumes,
+		files,
+		clock: () => clock,
+		advance: (ms: number) => {
+			clock += ms;
+		},
+		setEngineUp: (up: boolean) => {
+			engineUp = up;
+		},
+	};
 }
 
 const spec = (overrides: Partial<PersonHostSpec> = {}): PersonHostSpec => ({
@@ -471,6 +485,22 @@ describe("status and stop", () => {
 			expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
 			expect(await codeOf(spawner.stop(PERSON))).toBe("SPAWNER_UNSUPPORTED");
 		}
+	});
+});
+
+describe("the support check", () => {
+	test("a failed check is asked again after a short pause, so an engine that comes up late is used", async () => {
+		const { spawner, calls, advance, setEngineUp } = world({ engineUp: false });
+		const versions = () => calls.filter((argv) => argv[1] === "version").length;
+		expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+		expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+		expect(versions()).toBe(1);
+		setEngineUp(true);
+		advance(1_000);
+		expect(await spawner.status(PERSON)).toBe("missing");
+		expect(versions()).toBe(2);
+		await spawner.status(PERSON);
+		expect(versions()).toBe(2);
 	});
 });
 

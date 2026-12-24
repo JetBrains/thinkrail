@@ -143,10 +143,24 @@ function Section({
 	);
 }
 
-function hostLabel(t: Translator, host: GatewayHost | undefined): string {
+function hostErrorText(
+	t: Translator,
+	error: GatewayHostError,
+	setting: GatewaySpawnerSetting | undefined,
+): string {
+	return error === "SPAWNER_UNSUPPORTED" && setting?.kind === "container"
+		? t("gateway.hostError.unsupportedContainer", { engine: t(ENGINE_LABEL[setting.engine]) })
+		: t(HOST_ERROR[error]);
+}
+
+function hostLabel(
+	t: Translator,
+	host: GatewayHost | undefined,
+	setting: GatewaySpawnerSetting | undefined,
+): string {
 	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
 	return host?.error
-		? t("gateway.host.withError", { status, error: t(HOST_ERROR[host.error]) })
+		? t("gateway.host.withError", { status, error: hostErrorText(t, host.error, setting) })
 		: status;
 }
 
@@ -154,7 +168,7 @@ function PersonRow({
 	person,
 	host,
 	revoked,
-	spawner,
+	setting,
 	deviceLink,
 	act,
 	invite,
@@ -163,8 +177,8 @@ function PersonRow({
 	person: AccessPerson;
 	host: GatewayHost | undefined;
 	revoked: boolean;
-	/** The kind new hosts start under, when the admin can switch it. */
-	spawner: GatewaySpawnerKind | undefined;
+	/** The setting new hosts start under, when the admin can switch it. */
+	setting: GatewaySpawnerSetting | undefined;
 	deviceLink: string | null;
 	act: GatewayAct;
 	invite: GatewayAdminViewProps["invite"];
@@ -181,12 +195,12 @@ function PersonRow({
 					<span className="tr-title-compact text-text-default">{person.name}</span>
 					{person.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
 					{revoked ? <Tag>{t("gateway.models.revoked")}</Tag> : null}
-					{host?.spawner && spawner && host.spawner !== spawner ? (
+					{host?.spawner && setting && host.spawner !== setting.kind ? (
 						<Tag>{t("gateway.spawner.restartToSwitch")}</Tag>
 					) : null}
 				</span>
 				<span data-testid="gateway-host-status" className="tr-text-metadata text-text-muted">
-					{hostLabel(t, host)}
+					{hostLabel(t, host, setting)}
 				</span>
 			</div>
 			<div className="flex flex-wrap items-center gap-4">
@@ -262,7 +276,7 @@ function PeopleSection({
 						person={person}
 						host={state.hosts.find((host) => host.personId === person.id)}
 						revoked={revoked.has(person.id)}
-						spawner={state.spawner?.kind}
+						setting={state.spawner}
 						deviceLink={inviteLink?.forPersonId === person.id ? inviteLink.link : null}
 						act={act}
 						invite={invite}
@@ -287,8 +301,11 @@ function PeopleSection({
 	);
 }
 
+const makesAdmin = (join: PendingJoin) => join.role === "owner" && !join.forPersonId;
+
 function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: GatewayAct }) {
 	const t = useT();
+	const [approving, setApproving] = useState<PendingJoin | null>(null);
 	if (pending.length === 0) return null;
 	return (
 		<Section
@@ -300,7 +317,10 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 				{pending.map((join) => (
 					<li key={join.id} data-testid="gateway-join" className={ROW}>
 						<div className="flex min-w-0 flex-col gap-4">
-							<span className="tr-title-compact text-text-default">{join.personName}</span>
+							<span className="flex items-center gap-8 tr-title-compact text-text-default">
+								{join.personName}
+								{makesAdmin(join) ? <Tag>{t("gateway.joins.willBeAdmin")}</Tag> : null}
+							</span>
 							<span className="tr-text-metadata text-text-muted">
 								{join.forPersonId
 									? t("gateway.joins.newDevice", { device: join.deviceName })
@@ -316,7 +336,9 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 							<Button
 								size="m"
 								data-testid="gateway-join-approve"
-								onClick={() => act("approve", { joinId: join.id })}
+								onClick={() =>
+									makesAdmin(join) ? setApproving(join) : act("approve", { joinId: join.id })
+								}
 							>
 								{t("gateway.joins.approve")}
 							</Button>
@@ -327,6 +349,19 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 					</li>
 				))}
 			</ul>
+			{approving ? (
+				<ConfirmAction
+					testId="gateway-approve-admin"
+					title={t("gateway.joins.adminTitle", { name: approving.personName })}
+					description={t("gateway.people.adminPowers")}
+					confirmLabel={t("gateway.joins.approveAdmin")}
+					onCancel={() => setApproving(null)}
+					onConfirm={() => {
+						act("approve", { joinId: approving.id });
+						setApproving(null);
+					}}
+				/>
+			) : null}
 		</Section>
 	);
 }
@@ -346,6 +381,7 @@ function InvitesSection({
 }) {
 	const t = useT();
 	const [admin, setAdmin] = useState(false);
+	const [confirming, setConfirming] = useState(false);
 	return (
 		<Section
 			testId="gateway-invites"
@@ -357,7 +393,7 @@ function InvitesSection({
 					size="l"
 					iconLeft={RiAddLine}
 					data-testid="gateway-invite-create"
-					onClick={() => invite({ admin })}
+					onClick={() => (admin ? setConfirming(true) : invite({ admin }))}
 				>
 					{t("gateway.invites.create")}
 				</Button>
@@ -366,6 +402,20 @@ function InvitesSection({
 					{t("gateway.invites.admin")}
 				</span>
 			</div>
+			{confirming ? (
+				<ConfirmAction
+					testId="gateway-invite-admin"
+					title={t("gateway.invites.adminTitle")}
+					description={t("gateway.people.adminPowers")}
+					confirmLabel={t("gateway.invites.adminConfirm")}
+					onCancel={() => setConfirming(false)}
+					onConfirm={() => {
+						invite({ admin: true });
+						setConfirming(false);
+						setAdmin(false);
+					}}
+				/>
+			) : null}
 			{inviteLink ? <CopyLink link={inviteLink} /> : null}
 			{invites.length > 0 ? (
 				<ul className="flex flex-col">
@@ -531,6 +581,14 @@ function ProviderForm({
 	);
 }
 
+/** Each backend keeps its own copy of a person's chats and files; the image and network do not decide where they live. */
+export function sameBackend(a: GatewaySpawnerSetting, b: GatewaySpawnerSetting): boolean {
+	return (
+		a.kind === b.kind &&
+		(a.kind !== "container" || (b.kind === "container" && a.engine === b.engine))
+	);
+}
+
 function spawnerSummary(t: Translator, setting: GatewaySpawnerSetting): string {
 	return setting.kind === "os-user"
 		? t("gateway.spawner.current.osUser")
@@ -569,10 +627,14 @@ export function SpawnerSection({
 						...(network.trim() ? { network: network.trim() } : {}),
 					}
 				: null;
+	const [confirming, setConfirming] = useState<GatewaySpawnerSetting | null>(null);
 	const changed = chosen !== null && JSON.stringify(chosen) !== JSON.stringify(setting);
+	const movesData = chosen !== null && !sameBackend(chosen, setting);
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (chosen && changed) act("spawner", chosen);
+		if (!chosen || !changed) return;
+		if (movesData) setConfirming(chosen);
+		else act("spawner", chosen);
 	};
 	return (
 		<Section
@@ -652,6 +714,19 @@ export function SpawnerSection({
 					</Button>
 				</div>
 			</form>
+			{confirming ? (
+				<ConfirmAction
+					testId="gateway-spawner-switch"
+					title={t("gateway.spawner.confirmTitle")}
+					description={t("gateway.spawner.confirmDescription")}
+					confirmLabel={t("gateway.spawner.confirmSwitch")}
+					onCancel={() => setConfirming(null)}
+					onConfirm={() => {
+						act("spawner", confirming);
+						setConfirming(null);
+					}}
+				/>
+			) : null}
 		</Section>
 	);
 }

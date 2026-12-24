@@ -189,6 +189,33 @@ export function envEntries(spec: PersonHostSpec): string[] {
 	];
 }
 
+const SUPPORT_RECHECK_MS = 1_000;
+
+/** Remembers a successful support check for good; a failed one is asked again, at most once per `SUPPORT_RECHECK_MS`. */
+export function supportCheck(
+	detect: () => Promise<boolean>,
+	now: () => number,
+): () => Promise<boolean> {
+	let supported = false;
+	let failedAt = Number.NEGATIVE_INFINITY;
+	let pending: Promise<boolean> | null = null;
+	return async () => {
+		if (supported) return true;
+		if (pending) return pending;
+		if (now() - failedAt < SUPPORT_RECHECK_MS) return false;
+		pending = detect()
+			.then((result) => {
+				supported = result;
+				if (!result) failedAt = now();
+				return result;
+			})
+			.finally(() => {
+				pending = null;
+			});
+		return pending;
+	};
+}
+
 /** Runs each person's tasks one after another, so concurrent calls for one person never interleave. */
 export function personQueue(): <T>(personId: string, task: () => Promise<T>) => Promise<T> {
 	const queues = new Map<string, Promise<void>>();
@@ -224,7 +251,6 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		refuse("SPAWNER_INVALID_SPEC", "the thinkrail binary must be an absolute path");
 	}
 
-	let support: Promise<boolean> | null = null;
 	const serial = personQueue();
 
 	async function detectSupport(): Promise<boolean> {
@@ -232,9 +258,10 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		return (await run(["systemd-run", "--version"])).exitCode === 0;
 	}
 
+	const supported = supportCheck(detectSupport, now);
+
 	async function requireSupport(): Promise<void> {
-		support ??= detectSupport();
-		if (!(await support)) {
+		if (!(await supported())) {
 			refuse("SPAWNER_UNSUPPORTED", "per-person hosts need Linux with systemd and systemd-run");
 		}
 	}
