@@ -51,6 +51,7 @@ export type ShellAddError =
 	| "refused"
 	| "ssh-failed"
 	| "install-failed"
+	| "update-needed"
 	| "failed";
 
 /** An Add server attempt in progress; `code` is the six digits to compare while the owner approves. */
@@ -76,6 +77,11 @@ export interface ShellLinkInput {
 	deviceName: string;
 }
 
+export interface ShellSshOptions {
+	/** The person agreed to replace the older ThinkRail installed on the server (`update-needed`). */
+	update?: boolean;
+}
+
 /** `__THINKRAIL_NATIVE_HOST_SHELL__`: the desktop's host list and actions, installed in the shell page only. */
 export interface NativeHostShellBridge {
 	getState(): Promise<ShellState>;
@@ -84,7 +90,7 @@ export interface NativeHostShellBridge {
 	addByLink(input: ShellLinkInput): Promise<ShellAddResult>;
 	/** The `Host` aliases of `~/.ssh/config`, without patterns. */
 	sshHosts(): Promise<string[]>;
-	addBySsh(alias: string): Promise<ShellAddResult>;
+	addBySsh(alias: string, options?: ShellSshOptions): Promise<ShellAddResult>;
 	cancelAdd(): Promise<void>;
 	update(hostId: string): Promise<void>;
 	remove(hostId: string): Promise<void>;

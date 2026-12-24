@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import type { ChannelRelease } from "@thinkrail/contracts";
+import { olderRelease } from "./release";
 
-/** The one installer, run on the server pinned to the desktop's own release. */
+/** The one installer, run on a server without ThinkRail, pinned to the desktop's own release. */
 export const INSTALL_SCRIPT_URL = "https://install.thinkrail.ai";
 /** `thinkrail serve`'s default port; without `--public` it listens on the server's loopback only. */
-export const REMOTE_HOST_PORT = 24242;
+const REMOTE_HOST_PORT = 24242;
 /** Where install.sh puts the binary, relative to the SSH user's home (the remote command's working directory). */
 const REMOTE_BINARY = ".local/bin/thinkrail";
-const REMOTE_OWNER_TOKEN = ".thinkrail/access/owner-token";
 
 const ALIAS = /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}$/;
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(-nightly\.\d+)?$/;
@@ -30,7 +31,7 @@ export interface SshRunner {
 	spawn(argv: readonly string[]): SshProcess;
 }
 
-export type SshFailure = "ssh-failed" | "install-failed";
+export type SshFailure = "ssh-failed" | "install-failed" | "update-needed";
 
 export class SshBootstrapError extends Error {
 	readonly code: SshFailure;
@@ -159,8 +160,6 @@ export function isInstallableVersion(version: string): boolean {
 	return RELEASE_VERSION.test(version);
 }
 
-export const versionCommand = (): string[] => [REMOTE_BINARY, "--version"];
-
 /** `sh -c` over a constant script: the server's login shell (bash, zsh, fish) only unquotes it. */
 function shScript(script: string): string[] {
 	if (script.includes("'")) throw new Error("a remote script never carries a single quote");
@@ -176,71 +175,153 @@ export function installCommand(version: string): string[] {
 	);
 }
 
-/** Installs the user service and restarts it, so a replaced binary runs; it listens on the server's loopback. */
+/** What `thinkrail serve --install` wrote for this user: a systemd unit, or a launchd agent. */
+const FIND_SERVICE = [
+	`unit="\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/thinkrail.service"`,
+	`agent="$HOME/Library/LaunchAgents/ai.thinkrail.serve.plist"`,
+].join("; ");
+
+/** Reads, and changes nothing: the installed version, the service, and a running host with its owner token. */
+export const lookCommand = (): string[] =>
+	shScript(
+		[
+			`[ -x ${REMOTE_BINARY} ] && echo "version=$(${REMOTE_BINARY} --version)"`,
+			FIND_SERVICE,
+			`{ [ -e "$unit" ] || [ -e "$agent" ]; } && echo service=yes`,
+			`data=$(sed -nE "s/.*THINKRAIL_DATA_DIR(=|<.key><string>)([^\\"<]*).*/\\2/p" "$unit" "$agent" 2>/dev/null | head -n 1)`,
+			`data="\${data:-\${THINKRAIL_DATA_DIR:-$HOME/.thinkrail}}"`,
+			`pid=$(sed -nE "s/.*pid.:([0-9]+).*/\\1/p" "$data/serve.json" 2>/dev/null)`,
+			`[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "host=$(cat "$data/serve.json")" && echo "token=$(cat "$data/access/owner-token")"`,
+			"true",
+		].join("; "),
+	);
+
+/** Starts the service the server already has, as it is. */
+export const startCommand = (): string[] =>
+	shScript(
+		`${FIND_SERVICE}; if [ -e "$unit" ]; then systemctl --user start thinkrail; else launchctl kickstart "gui/$(id -u)/ai.thinkrail.serve"; fi`,
+	);
+
+/** Installs and starts the user service of a server that has none; it listens on the server's loopback. */
 export function serveCommand(port: number): string[] {
 	if (!Number.isInteger(port) || port <= 0 || port >= 65536) throw new Error("not a port");
-	return shScript(
-		`${REMOTE_BINARY} serve --install --port ${port} && { systemctl --user restart thinkrail 2>/dev/null || true; }`,
-	);
+	return shScript(`${REMOTE_BINARY} serve --install --port ${port}`);
 }
 
-export const ownerTokenCommand = (): string[] => ["cat", REMOTE_OWNER_TOKEN];
+/** A host running on the server, as its `serve.json` names it. */
+export interface RemoteHost {
+	readonly protocol: "http:" | "https:";
+	readonly port: number;
+	/** The name its certificate is checked against, when it serves https. */
+	readonly serverName?: string;
+	readonly ownerToken: string;
+}
+
+interface RemoteState {
+	readonly version: string | null;
+	readonly service: boolean;
+	readonly host: RemoteHost | null;
+}
+
+function remoteHost(record: string | undefined, ownerToken: string | undefined): RemoteHost | null {
+	if (!record || !ownerToken || !/^[A-Za-z0-9_-]{16,}$/.test(ownerToken)) return null;
+	try {
+		const { url, serverName }: { url?: unknown; serverName?: unknown } = JSON.parse(record);
+		const { protocol, port } = new URL(String(url));
+		if (protocol !== "http:" && protocol !== "https:") return null;
+		return {
+			protocol,
+			port: Number(port) || (protocol === "https:" ? 443 : 80),
+			...(protocol === "https:" && typeof serverName === "string" ? { serverName } : {}),
+			ownerToken,
+		};
+	} catch {
+		return null;
+	}
+}
+
+/** What `lookCommand` printed; a login shell's own output around it is ignored. */
+export function readLook(output: string): RemoteState {
+	const line = (name: string) =>
+		output
+			.split(/\r?\n/)
+			.find((one) => one.startsWith(`${name}=`))
+			?.slice(name.length + 1)
+			.trim();
+	return {
+		version: line("version") || null,
+		service: line("service") === "yes",
+		host: remoteHost(line("host"), line("token")),
+	};
+}
 
 export interface SshBootstrapOptions {
 	readonly runner: SshRunner;
 	readonly alias: string;
-	/** The desktop's release version, which the server must run. */
-	readonly version: string;
-	readonly remotePort?: number;
+	/** The desktop's release, installed on a server that has no ThinkRail. */
+	readonly release: ChannelRelease;
+	/** The person agreed to replace an older ThinkRail that nothing runs. */
+	readonly update?: boolean;
 	readonly onStep?: (step: "connecting" | "installing" | "starting") => void;
 	readonly sleep?: (ms: number) => Promise<void>;
-	readonly tokenAttempts?: number;
+	readonly startAttempts?: number;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
-const SSH_FAILED = 255;
 
 function failure(code: SshFailure, what: string, result: SshResult): SshBootstrapError {
 	const detail = result.stderr.trim().split(/\r?\n/).slice(-3).join(" ").slice(0, 500);
 	return new SshBootstrapError(code, detail ? `${what}: ${detail}` : what);
 }
 
-/** Serves this desktop's release on the server's loopback and reads its owner token (hosts SPEC § Add server). */
-export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<string> {
-	const { runner, alias, version } = options;
-	const port = options.remotePort ?? REMOTE_HOST_PORT;
+/** The server's running host, started or installed only when there is none (hosts SPEC § Add server). */
+export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<RemoteHost> {
+	const { runner, alias } = options;
 	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
+	const look = async (): Promise<RemoteState> => {
+		const looked = await runner.run(remoteArgv(alias, lookCommand()), CONNECT_TIMEOUT_MS);
+		if (looked.code !== 0) throw failure("ssh-failed", `ssh ${alias} failed`, looked);
+		return readLook(looked.stdout);
+	};
 	options.onStep?.("connecting");
-	const current = await runner.run(remoteArgv(alias, versionCommand()), CONNECT_TIMEOUT_MS);
-	if (current.code === SSH_FAILED) throw failure("ssh-failed", `ssh ${alias} failed`, current);
-	if (current.code !== 0 || current.stdout.trim() !== version) {
-		if (!isInstallableVersion(version)) {
-			throw new SshBootstrapError(
-				"install-failed",
-				`this ThinkRail (${version}) is not a release, so the server cannot install the same one`,
-			);
-		}
-		options.onStep?.("installing");
-		const installed = await runner.run(
-			remoteArgv(alias, installCommand(version)),
-			INSTALL_TIMEOUT_MS,
-		);
-		if (installed.code !== 0) throw failure("install-failed", "install.sh failed", installed);
-	}
+	const found = await look();
+	if (found.host) return found.host;
+	if (!found.service) await installRelease(options, found.version);
 	options.onStep?.("starting");
-	const served = await runner.run(remoteArgv(alias, serveCommand(port)), CONNECT_TIMEOUT_MS);
-	if (served.code !== 0)
-		throw failure("install-failed", "thinkrail serve --install failed", served);
-	const attempts = options.tokenAttempts ?? 30;
+	const started = await runner.run(
+		remoteArgv(alias, found.service ? startCommand() : serveCommand(REMOTE_HOST_PORT)),
+		CONNECT_TIMEOUT_MS,
+	);
+	if (started.code !== 0) throw failure("install-failed", "the service did not start", started);
+	const attempts = options.startAttempts ?? 30;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
-		const token = await runner.run(remoteArgv(alias, ownerTokenCommand()), CONNECT_TIMEOUT_MS);
-		const value = token.stdout.trim();
-		if (token.code === 0 && /^[A-Za-z0-9_-]{16,}$/.test(value)) return value;
-		if (token.code === SSH_FAILED) throw failure("ssh-failed", `ssh ${alias} failed`, token);
+		const { host } = await look();
+		if (host) return host;
 		await sleep(500);
 	}
-	throw new SshBootstrapError("install-failed", "the host never wrote its owner token");
+	throw new SshBootstrapError("install-failed", "the host never started");
+}
+
+/** Installs the desktop's release where there is none, or over an older one the person agreed to replace. */
+async function installRelease(
+	{ runner, alias, release, update, onStep }: SshBootstrapOptions,
+	installed: string | null,
+): Promise<void> {
+	const { version } = release;
+	if (installed !== null) {
+		if (!olderRelease({ ...release, version: installed }, release)) return;
+		if (!update) throw new SshBootstrapError("update-needed", `${installed} → ${version}`);
+	}
+	if (!isInstallableVersion(version)) {
+		throw new SshBootstrapError(
+			"install-failed",
+			`this ThinkRail (${version}) is not a release, so the server cannot install the same one`,
+		);
+	}
+	onStep?.("installing");
+	const result = await runner.run(remoteArgv(alias, installCommand(version)), INSTALL_TIMEOUT_MS);
+	if (result.code !== 0) throw failure("install-failed", "install.sh failed", result);
 }
 
 async function text(stream: ReadableStream<Uint8Array> | null | undefined): Promise<string> {

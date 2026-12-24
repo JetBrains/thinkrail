@@ -32,6 +32,7 @@ const ERROR_KEY = {
 	refused: "hostShell.add.error.refused",
 	"ssh-failed": "hostShell.add.error.sshFailed",
 	"install-failed": "hostShell.add.error.installFailed",
+	"update-needed": "hostShell.add.error.updateNeeded",
 	failed: "hostShell.add.error.failed",
 } satisfies Record<ShellAddError, MessageKey>;
 
@@ -120,6 +121,7 @@ export function AddServerDialog({
 	const [alias, setAlias] = useState<string | null>(null);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [busy, setBusy] = useState(false);
+	const updateNeeded = mode === "ssh" && failure?.error === "update-needed";
 	const claim = isClaimLink(link);
 	const person = claim ? normalizeAccessName(personName) : "";
 	const device = normalizeAccessName(deviceName);
@@ -157,7 +159,7 @@ export function AddServerDialog({
 		}
 		if (!alias) return;
 		setBusy(true);
-		bridge.addBySsh(alias).then(finish, fail);
+		bridge.addBySsh(alias, { update: updateNeeded }).then(finish, fail);
 	};
 
 	const close = (open: boolean) => {
@@ -233,7 +235,10 @@ export function AddServerDialog({
 											label={name}
 											active={alias === name}
 											disabled={busy}
-											onClick={() => setAlias(name)}
+											onClick={() => {
+												setAlias(name);
+												setFailure(null);
+											}}
 										/>
 									))}
 								</div>
@@ -261,7 +266,7 @@ export function AddServerDialog({
 							{t("common.cancel")}
 						</Button>
 						<Button type="submit" data-testid="add-server-submit" disabled={!ready} loading={busy}>
-							{t("hostShell.add.submit")}
+							{t(updateNeeded ? "hostShell.add.updateSubmit" : "hostShell.add.submit")}
 						</Button>
 					</DialogFooter>
 				</form>
