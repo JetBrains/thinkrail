@@ -122,6 +122,7 @@ async function serveRequest(
 	}
 	if (response === undefined) return;
 	if (!(await sendResponse(stream, response, head.method, true))) aborted.abort();
+	body?.fail();
 }
 
 /** Serves a stream the relay opened: an installed client's own channel, or a browser's request. */

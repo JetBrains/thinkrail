@@ -246,7 +246,8 @@ function sendBody(
 	stream: ChannelStream,
 	body: ReadableStream<Uint8Array> | null,
 	exchange: Exchange,
-): void {
+): () => void {
+	let sent = false;
 	void (async () => {
 		if (body) {
 			for await (const chunk of body) {
@@ -257,14 +258,19 @@ function sendBody(
 				await stream.write(chunk);
 			}
 		}
+		sent = true;
 		stream.end();
 	})().catch(() => stream.reset(CANCELLED, "request body failed"));
+	return () => {
+		if (!sent) stream.reset(CANCELLED, "answered without the rest of the body");
+	};
 }
 
-/** The response body as read from the stream, counted against the host's minute. */
+/** The response body as read from the stream, counted against the host's minute; `answered` runs at its end. */
 function meteredBody(
 	body: ReadableStream<Uint8Array>,
 	exchange: Exchange,
+	answered: () => void,
 ): ReadableStream<Uint8Array> {
 	const reader = body.getReader();
 	return new ReadableStream<Uint8Array>({
@@ -272,6 +278,7 @@ function meteredBody(
 			try {
 				const { done, value } = await reader.read();
 				if (done) {
+					answered();
 					exchange.close();
 					controller.close();
 					return;
@@ -463,14 +470,16 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			exchange.close();
 			return offline();
 		}
+		let stopBody = (): void => {};
 		if (!upgrade) {
 			req.signal.addEventListener("abort", () => stream.reset(CANCELLED, "request aborted"), {
 				once: true,
 			});
-			sendBody(stream, req.body, exchange);
+			stopBody = sendBody(stream, req.body, exchange);
 		}
 		const answer = await responseHead(stream);
 		if (!answer) {
+			stopBody();
 			exchange.close();
 			return offline();
 		}
@@ -494,13 +503,17 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		if (req.method === "HEAD" || NULL_BODY_STATUS.has(head.status)) {
 			stream.onData(() => {});
 			handOver();
+			stopBody();
 			exchange.close();
 			return new Response(null, { status: head.status, headers });
 		}
 		const body = streamBody(stream, rest);
 		stream.onReset(() => body.fail());
 		handOver();
-		return new Response(meteredBody(body.body, exchange), { status: head.status, headers });
+		return new Response(meteredBody(body.body, exchange, stopBody), {
+			status: head.status,
+			headers,
+		});
 	};
 
 	const accept = async (transport: ServerSocketTransport, release: () => void): Promise<void> => {

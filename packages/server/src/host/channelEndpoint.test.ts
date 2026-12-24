@@ -186,9 +186,7 @@ function wireStream(channel: SecureChannel, clientKey: string) {
 	};
 }
 
-async function httpGet(channel: SecureChannel, path: string, headers: HttpHeaders = []) {
-	const stream = channel.openStream(HTTP_STREAM_KIND, head(path, headers));
-	stream.end();
+async function httpAnswer(stream: ChannelStream) {
 	const received = await new Promise<Uint8Array>((resolve, reject) => {
 		const chunks: Uint8Array[] = [];
 		stream.onData((chunk) => {
@@ -202,9 +200,28 @@ async function httpGet(channel: SecureChannel, path: string, headers: HttpHeader
 	return { ...response.head, text: new TextDecoder().decode(response.body) };
 }
 
+async function httpGet(channel: SecureChannel, path: string, headers: HttpHeaders = []) {
+	const stream = channel.openStream(HTTP_STREAM_KIND, head(path, headers));
+	stream.end();
+	return httpAnswer(stream);
+}
+
 function resetOf(stream: ChannelStream): Promise<[number, string]> {
 	return new Promise((resolve) => stream.onReset((code, reason) => resolve([code, reason])));
 }
+
+test("an upload the host refuses unread is dropped, not kept", async () => {
+	const { keys } = await pairedDevice("Uploader");
+	const channel = await connect(keys);
+	const stream = channel.openStream(
+		HTTP_STREAM_KIND,
+		encodeHttpRequestHead({ method: "POST", path: "/nowhere", headers: [] }),
+	);
+	const sent = stream.write(new Uint8Array(2 * 1024 * 1024)).then(() => "taken");
+	expect((await httpAnswer(stream)).status).toBe(404);
+	expect(await Promise.race([sent, Bun.sleep(2000).then(() => "kept waiting")])).toBe("taken");
+	stream.end();
+});
 
 test("whoami advertises the channel key, bound to the host identity", () => {
 	expect(

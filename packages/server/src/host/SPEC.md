@@ -303,7 +303,9 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   cookie and sign-out clears none). `Cookie`, `Authorization` and hop-by-hop headers are dropped from the
   request and `Set-Cookie` from the response, so a channel never reads or mints a credential; `Host` is kept as the request URL's origin, so a `/view` page's policy names
   the origin the client loaded it from. Bodies stream both ways under the channel's flow control, and a
-  reset aborts the request's signal (a `/blob` relay kills its `git`).
+  reset aborts the request's signal (a `/blob` relay kills its `git`). Once the answer is sent, what a
+  route left unread of the body is dropped and the rest credited, here and for a relayed request (§ Relay),
+  so a refused upload never stays in memory.
 - **`speech` streams** are voice-input relays ([[submodule-server-speech]]), refused below
   `SPEECH_PROTOCOL_VERSION` (reset 1008) and, like `/speech`, without a host `write` grant (reset 4403).
   Any other kind is reset.
