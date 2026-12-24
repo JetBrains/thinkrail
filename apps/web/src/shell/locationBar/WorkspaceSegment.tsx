@@ -47,6 +47,7 @@ import {
 import {
 	isDefaultWorkspace,
 	isExternalWorkspace,
+	selectAllows,
 	selectWorkspaceIsRunning,
 	selectWorkspacePartition,
 	selectWorkspaceReadAction,
@@ -111,6 +112,9 @@ export function WorkspaceSegment({
 		workspace !== null && supportsWorkspaceReadState(protocolVersion)
 			? selectWorkspaceReadAction(s, workspace.id)
 			: null,
+	);
+	const mayRemove = useAppStore(
+		(s) => workspace !== null && selectAllows(s, "workspace.remove", { workspaceId: workspace.id }),
 	);
 	const editors = useEditors();
 	const [removing, setRemoving] = useState<Workspace | null>(null);
@@ -292,7 +296,7 @@ export function WorkspaceSegment({
 										</DropdownMenuItem>
 									)
 								) : null}
-								{isDefault ? null : (
+								{isDefault || !mayRemove ? null : (
 									<DropdownMenuItem
 										data-testid="scope-workspace-remove"
 										className="text-feedback-error focus:bg-feedback-error-subtle [&_svg]:text-feedback-error"

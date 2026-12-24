@@ -1,4 +1,4 @@
-import type { OpenBranchReview, ReviewMergeState } from "@thinkrail/contracts";
+import type { OpenBranchReview, ReviewMergeState, WsMethodName } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import { isShellInert } from "../lib";
 import type { BranchFacts } from "./branchStatusState";
@@ -62,7 +62,33 @@ export interface ShipContext {
 	settled: boolean;
 	removable: boolean;
 	reviewActions: boolean;
+	allows: (method: ShipMethod) => boolean;
 }
+
+export const SHIP_METHODS = [
+	"workspace.push",
+	"workspace.deleteRemoteBranch",
+	"pr.open",
+	"pr.ready",
+	"pr.reopen",
+	"pr.merge",
+	"workspace.remove",
+] as const satisfies readonly WsMethodName[];
+export type ShipMethod = (typeof SHIP_METHODS)[number];
+
+const ACTION_METHOD: Partial<Record<ShipActionId, ShipMethod>> = {
+	publish: "workspace.push",
+	push: "workspace.push",
+	openPr: "pr.open",
+	openDraftPr: "pr.open",
+	createMr: "pr.open",
+	mergeLocal: "pr.merge",
+	ready: "pr.ready",
+	mergePr: "pr.merge",
+	reopen: "pr.reopen",
+	deleteRemote: "workspace.deleteRemoteBranch",
+	remove: "workspace.remove",
+};
 
 const MERGEABLE_STATES = new Set<ReviewMergeState>(["clean", "unstable", "has_hooks"]);
 
@@ -271,16 +297,30 @@ function reviewArm(t: Translator, context: ShipContext, noun: "PR" | "MR"): Ship
 	return { primary: null, secondary: [mergeLocal] };
 }
 
+function allowedArm({ primary, secondary }: ShipArm, allows: ShipContext["allows"]): ShipArm {
+	const allowed = ({ id }: ShipAction): boolean => {
+		const method = ACTION_METHOD[id];
+		return method === undefined || allows(method);
+	};
+	return {
+		primary: primary && allowed(primary) ? primary : null,
+		secondary: secondary.filter(allowed),
+	};
+}
+
 export function shipActions(t: Translator, context: ShipContext): ShipModel {
 	const { status, review } = context;
 	const noun =
 		review?.kind === "merge-request" || (!review && status.provider === "gitlab") ? "MR" : "PR";
 	return {
 		noun,
-		remote: { value: remoteValue(status), primary: remotePrimary(t, status), secondary: [] },
+		remote: {
+			value: remoteValue(status),
+			...allowedArm({ primary: remotePrimary(t, status), secondary: [] }, context.allows),
+		},
 		review: {
 			value: review ? "review" : status.onBase ? "base" : "none",
-			...reviewArm(t, context, noun),
+			...allowedArm(reviewArm(t, context, noun), context.allows),
 		},
 	};
 }

@@ -8,10 +8,12 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	PHONE_VIEWPORT,
+	revealWorkbenchTool,
 	worktreeRow,
 } from "./fixtures/app";
 import { commitFile, gitAs } from "./fixtures/git";
 import { writeGhScenario } from "./fixtures/github";
+import { joinAsGuest } from "./fixtures/guests";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 
 // The topbar's Remote and Pull request segments without a forge review (v87 `workspace.branchStatus`).
@@ -377,5 +379,68 @@ test("an Open PR draft belongs to its workspace and closes when the scope moves"
 		await expect(compose).toHaveCount(0);
 	} finally {
 		gitAs(second.worktreePath, "config", "--unset", "protocol.https.allow");
+	}
+});
+
+test("a prompter reads the branch's state but is offered no push, no PR, no closing and no removing", async ({
+	page,
+	browser,
+}) => {
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("topbar-ship.spec needs the project's host baseURL");
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	commitFile(workspace.worktreePath, "ship.ts", "export const ship = 1;\n", "feat: ship it");
+	gitAs(workspace.worktreePath, "remote", "add", "origin", "https://github.com/acme/sample.git");
+	gitAs(workspace.worktreePath, "config", "protocol.https.allow", "never");
+	writeGhScenario({ prs: [] });
+	const guest = await joinAsGuest(browser, Number(new URL(baseURL).port), "prompter", "Sam");
+	try {
+		await revalidate(page);
+		await expect(page.getByTestId("scope-ship-remote-primary")).toHaveAttribute(
+			"data-action",
+			"publish",
+		);
+		await expect(page.getByTestId("scope-ship-review-primary")).toHaveAttribute(
+			"data-action",
+			"openPr",
+		);
+
+		const sam = guest.page;
+		await sam.getByTestId("project-item").first().click();
+		await worktreeRow(sam, workspace.name).click();
+		await expect(sam.getByTestId("scope-remote-value")).toHaveAttribute("data-kind", "unpublished");
+		await expect(sam.getByTestId("scope-review-value")).toHaveText("No PR");
+		for (const control of [
+			"scope-ship-remote-primary",
+			"scope-ship-review-primary",
+			"scope-ship-review-menu",
+		]) {
+			await expect(sam.getByTestId(control)).toHaveCount(0);
+		}
+
+		for (const [viewer, controls] of [
+			[page, 1],
+			[sam, 0],
+		] as const) {
+			await viewer.getByTestId("project-item").first().click({ button: "right" });
+			await expect(viewer.getByTestId("project-menu-create-workspace")).toBeVisible();
+			await expect(viewer.getByTestId("project-menu-close")).toHaveCount(controls);
+			await viewer.keyboard.press("Escape");
+			await worktreeRow(viewer, workspace.name).getByTestId("workspace-menu").click();
+			await expect(viewer.getByTestId("workspace-menu-settle")).toBeVisible();
+			await expect(viewer.getByTestId("workspace-remove")).toHaveCount(controls);
+			await viewer.keyboard.press("Escape");
+			await revealWorkbenchTool(viewer, "plan");
+			await viewer.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
+			await expect(viewer.getByTestId("plan-pane")).toBeVisible();
+			await expect(viewer.getByTestId("plan-open-pr")).toHaveCount(controls);
+			await viewer.getByTestId("plan-menu").click();
+			await expect(viewer.getByTestId("plan-copy-markdown")).toBeVisible();
+			await expect(viewer.getByTestId("plan-open-draft-pr")).toHaveCount(controls);
+		}
+	} finally {
+		await guest.leave();
+		gitAs(workspace.worktreePath, "config", "--unset", "protocol.https.allow");
 	}
 });

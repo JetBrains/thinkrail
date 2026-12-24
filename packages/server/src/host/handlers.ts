@@ -795,6 +795,12 @@ async function sendToFileChat(
 	return { ...created, reused: false };
 }
 
+function searchAudience({ principal, protocolVersion }: RequestContext) {
+	const chats = seesChats(protocolVersion);
+	if (readsHost(principal)) return { chats };
+	return { chats, readsSession: (id: string) => reads(principal, { kind: "session", id }) };
+}
+
 const sharedSessionStateList = trailingSingleFlight(() =>
 	listSessionStates(listAllWorkspaceRecords().map(sessionStateWorkspace)),
 );
@@ -2133,10 +2139,10 @@ const handlers: WsHandlers = {
 			...(p.sessionId ? { sessionId: p.sessionId } : {}),
 		}),
 
-	"search.query": (p, ctx) => hostSearch().query(p, { chats: seesChats(ctx.protocolVersion) }),
+	"search.query": (p, ctx) => hostSearch().query(p, searchAudience(ctx)),
 	"search.text": (p, ctx) =>
 		hostSearch().text(ctx.clientKey, p, (batch) => publishSearchText(ctx.clientKey, batch)),
-	"search.preview": (p, ctx) => hostSearch().preview(p, { chats: seesChats(ctx.protocolVersion) }),
+	"search.preview": (p, ctx) => hostSearch().preview(p, searchAudience(ctx)),
 
 	"review.get": async (p) => {
 		void ensureWatch(p.workspaceId);

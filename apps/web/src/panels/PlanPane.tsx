@@ -1024,6 +1024,7 @@ export default function PlanPane({
 		refresh: refreshBranchStatus,
 	});
 	const prBusy = ship.busy;
+	const mayOpenPr = useAppStore((s) => selectAllows(s, "pr.open", { workspaceId, sessionId }));
 	const [focusRequest, setFocusRequest] = useState<{ id: string; tick: number } | null>(null);
 	const agentComments = useAppStore((s) => selectAgentReviewCommentCount(s, workspaceId));
 	const reviewComments = useAppStore((s) => s.reviewsByWorkspace[workspaceId]?.comments);
@@ -1273,7 +1274,7 @@ export default function PlanPane({
 							</span>
 						)
 					) : null}
-					{chat ? null : (
+					{chat || !mayOpenPr ? null : (
 						<Button
 							variant={
 								(planReady && !openReview) || unpushed > 0 || (openReview && diverged)
@@ -1334,7 +1335,7 @@ export default function PlanPane({
 								<Download />
 								{t("plan.menu.saveMarkdown")}
 							</DropdownMenuItem>
-							{!openReview ? (
+							{!openReview && mayOpenPr ? (
 								<DropdownMenuItem
 									data-testid="plan-open-draft-pr"
 									disabled={prBusy || sameBranch}
@@ -1425,7 +1426,7 @@ export default function PlanPane({
 							</Button>
 						) : null}
 					</div>
-				) : openReview && unpushed > 0 ? (
+				) : openReview && unpushed > 0 && mayOpenPr ? (
 					<div data-testid="plan-next-action" data-kind="push" className={NEXT_ACTION_CLASS}>
 						<GitPullRequestArrow className="size-16 shrink-0 text-primary" />
 						<span className="min-w-0 flex-1 tr-text-ui text-text-default">
@@ -1442,7 +1443,7 @@ export default function PlanPane({
 							{t("plan.openPr.pushUpdates")}
 						</Button>
 					</div>
-				) : planReady && !openReview && !sameBranch ? (
+				) : planReady && !openReview && !sameBranch && mayOpenPr ? (
 					<div data-testid="plan-next-action" data-kind="ship" className={NEXT_ACTION_CLASS}>
 						<GitPullRequestArrow className="size-16 shrink-0 text-feedback-success" />
 						<span className="min-w-0 flex-1 tr-text-ui text-text-default">

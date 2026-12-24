@@ -65,9 +65,16 @@ export interface SearchReaders {
 /** What the asking client may learn of; one older than chats without a project never sees the Chats container, its chats or their sessions. */
 export interface SearchAudience {
 	readonly chats: boolean;
+	/** Whether it may read the session, when its access does not cover the whole host. */
+	readonly readsSession?: (sessionId: string) => boolean;
 }
 
 const EVERY_CLIENT: SearchAudience = { chats: true };
+
+const readableBy = <T extends { readonly sessionId: string }>(
+	{ readsSession }: SearchAudience,
+	items: readonly T[],
+): readonly T[] => (readsSession ? items.filter((item) => readsSession(item.sessionId)) : items);
 
 export interface SearchService {
 	query(params: WsParams<"search.query">, audience?: SearchAudience): Promise<SearchQueryResult>;
@@ -304,18 +311,19 @@ export function createSearchService(readers: SearchReaders): SearchService {
 			);
 
 			const read = history ? await history : null;
+			const sessions = read ? readableBy(audience, read.sessions) : [];
 			const workspaces = openWorkspaces(visibleProjects(audience));
 			push("transcript", () =>
 				read
-					? searchTranscripts(read.sessions, read.state, chatLabeler(workspaces), input())
+					? searchTranscripts(sessions, read.state, chatLabeler(workspaces), input())
 					: emptyGroup("transcript", "failed"),
 			);
 			push("plan", () =>
 				read
 					? searchPlans(
 							workspaces,
-							readers.plans,
-							new Set(read.sessions.map((session) => session.sessionId)),
+							(root) => readableBy(audience, readers.plans(root)),
+							new Set(sessions.map((session) => session.sessionId)),
 							input(),
 							read.state,
 						)
@@ -328,7 +336,9 @@ export function createSearchService(readers: SearchReaders): SearchService {
 			for (let round = 0; ; round += 1) {
 				const { sessions, state } = await readers.sessions();
 				if (state === "ready" || round >= SEARCH_BUDGET.previewIndexRounds) {
-					const session = sessions.find((candidate) => candidate.sessionId === target.sessionId);
+					const session = readableBy(audience, sessions).find(
+						(candidate) => candidate.sessionId === target.sessionId,
+					);
 					const workspaces = openWorkspaces(visibleProjects(audience));
 					if (!session || !chatLabeler(workspaces)(session.cwd)) return { kind: "unavailable" };
 					return transcriptPreview(session, target.messageIndex, target.anchorText?.slice(0, 120));

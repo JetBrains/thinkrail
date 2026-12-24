@@ -32,6 +32,7 @@ import {
 import { SettingsSection, selectHostAdmin, selectInstalledExtensions, useAppStore } from "@/store";
 import { loadInAppSurvey, supportsExtensionSettings } from "@/transport";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { useAccessRequestBadge } from "./accessRequests";
 import { ChatSettings } from "./ChatSettings";
 import { EnvironmentSettings } from "./EnvironmentSettings";
 import { ExtensionsSettings } from "./ExtensionsSettings";
@@ -166,6 +167,7 @@ function SettingsFrame({
 	useProviderStatus();
 	const resultKeys = useLocalKeys("settings", LOCAL_KEY_DEFAULTS.settings);
 	const hostAdmin = useAppStore(selectHostAdmin);
+	const accessRequests = useAccessRequestBadge();
 	const groups = settingsNavGroups(protocolVersion, updateSettings !== undefined, hostAdmin);
 	const selected = resolveSettingsSection(section, groups);
 	const sectionLabels = settingsSectionLabels(t, groups);
@@ -391,6 +393,7 @@ function SettingsFrame({
 					groups={groups}
 					selected={selected}
 					searching={showResults}
+					peopleBadge={accessRequests}
 					onSelect={selectSection}
 					onEnter={enterContent}
 					onSearch={focusSearch}

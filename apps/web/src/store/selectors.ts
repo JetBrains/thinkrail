@@ -3,6 +3,7 @@ import {
 	type AccessPrincipalSummary,
 	type AccessResourceKind,
 	type AccessRole,
+	type AccessState,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
@@ -29,6 +30,7 @@ import {
 	type MethodPolicy,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	ONBOARDING_PROTOCOL_VERSION,
+	type PendingJoin,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	type Project,
@@ -278,6 +280,14 @@ export function selectHostAdmin(
 	return state.accessPrincipal?.role === "owner";
 }
 
+/** Who waits for an owner to let them in; only an owner's connection holds the `accessState` it reads. */
+export function selectWaitingJoins(
+	state: { accessState: AccessState | null },
+	now: number,
+): PendingJoin[] {
+	return (state.accessState?.pending ?? []).filter((join) => join.expiresAt > now);
+}
+
 /** Whether this connection may add a project from a host folder: a role that runs commands, or a host older than people. */
 export function selectMayAddProjects(state: {
 	accessPrincipal: AccessPrincipalSummary | null;
@@ -288,6 +298,7 @@ export function selectMayAddProjects(state: {
 
 /** What an access check names: a chat in its workspace, a workspace, or (neither) the whole host. */
 export interface AccessTarget {
+	readonly projectId?: string;
 	readonly workspaceId?: string;
 	readonly sessionId?: string;
 }
@@ -310,7 +321,7 @@ function coveringScopes(
 ): { kind: AccessScopeLevel; id: string }[] {
 	const projectId =
 		target.workspaceId === undefined
-			? undefined
+			? target.projectId
 			: Object.values(state.workspaces)
 					.flat()
 					.find((workspace) => workspace.id === target.workspaceId)?.projectId;
@@ -832,6 +843,7 @@ export function selectSettledRemovalCandidates(
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
 		sessionStateSnapshotInstalled: boolean;
+		accessPrincipal: AccessPrincipalSummary | null;
 	},
 	now: number,
 ): SettledRow[] {
@@ -846,6 +858,8 @@ export function selectSettledRemovalCandidates(
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
 			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
+			if (!selectAllows(state, "workspace.removeSettled", { workspaceId: row.workspace.id }))
+				continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
 		}

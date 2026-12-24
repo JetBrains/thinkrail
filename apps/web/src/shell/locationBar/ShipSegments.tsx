@@ -31,9 +31,11 @@ import {
 	DropdownMenuTrigger,
 } from "@thinkrail/ui/dropdown-menu";
 import { cn } from "@thinkrail/ui/utils";
+import { useShallow } from "zustand/react/shallow";
 import type { BranchFacts } from "../../panels/branchStatusState";
 import {
 	type RemoteValue,
+	SHIP_METHODS,
 	type ShipAction,
 	type ShipActionId,
 	type ShipArm,
@@ -43,6 +45,7 @@ import { type ShipRunner, useShipRunner } from "../../panels/useShipRunner";
 import { canSettleWorkspace } from "../../panels/workspaceActions";
 import {
 	isDefaultWorkspace,
+	selectAllows,
 	selectWorkspaceChatTab,
 	selectWorkspaceSettleBlocked,
 	useAppStore,
@@ -233,6 +236,11 @@ function ShipSegments({
 	const t = useT();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const settleBlocked = useAppStore((s) => selectWorkspaceSettleBlocked(s, workspace.id));
+	const allowed = useAppStore(
+		useShallow((s) =>
+			SHIP_METHODS.filter((method) => selectAllows(s, method, { workspaceId: workspace.id })),
+		),
+	);
 	const model = shipActions(t, {
 		status,
 		review,
@@ -242,6 +250,7 @@ function ShipSegments({
 		settled,
 		removable: !isDefaultWorkspace(workspace),
 		reviewActions: protocolVersion !== null && protocolVersion >= REVIEW_ACTIONS_PROTOCOL_VERSION,
+		allows: (method) => allowed.includes(method),
 	});
 	const remoteAction = model.remote.primary;
 	const showRemoteValue = !remoteAction || remoteAction.id === "sync";

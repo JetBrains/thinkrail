@@ -99,7 +99,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   pre-v107 host), the connection's **`accessPrincipal`** (`null` from a pre-v149 host) with
   **`accessState`** reset to `null` and **`viewTokens`** (the `access.viewToken` answers the panels hold
   by workspace and folder, `installViewToken`) to `{}` — People & devices belongs to the principal and host of one connection,
-  so a new welcome never shows the previous one's — + navigation repair and then advances that readiness
+  so a new welcome never shows the previous one's; `selectWaitingJoins(state, now)` is its undecided, unexpired
+  joins — + navigation repair and then advances that readiness
   edge in one Zustand write; route validation and capability reads never observe a partial welcome.
   `installSpeechStatus` replaces `speech` whole on each `speech.changed` push. **`selectHostAdmin`** is
   whether this connection may manage the host: an `owner` role, or any connection to a pre-v149 host.

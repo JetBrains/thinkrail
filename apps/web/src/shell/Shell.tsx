@@ -10,9 +10,12 @@ import { LocalKeymapProvider } from "@thinkrail/ui/local-keys";
 import { useEffect, useState } from "react";
 import { useContinuations } from "../chat/continuations";
 import { REVIEW_PULL_REQUEST_PROMPT } from "../chat/pullRequestArguments";
+import { badgedName } from "../components/CountBadge";
+import { WaitingCount } from "../components/WaitingCount";
 import { openFindInFiles } from "../findInFiles";
 import { NotificationPermissionPrompt, useAttentionNotifications } from "../notifications";
 import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
+import { useAccessRequestBadge, useAccessRequestNotice } from "../panels/accessRequests";
 import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
 import { SettingsDialog } from "../panels/SettingsDialog";
@@ -90,6 +93,8 @@ function ShellLayout() {
 	useLocalLayoutState();
 	useAttentionNotifications();
 	useSettledRemovalNotice();
+	useAccessRequestNotice();
+	const accessRequests = useAccessRequestBadge();
 	useContinuations();
 	const status = useAppStore((s) => s.status);
 	const analyticsConsentOpen = useAppStore(selectAnalyticsConsentPromptOpen);
@@ -243,19 +248,30 @@ function ShellLayout() {
 							{t(CONNECTION_STATUS_LABEL[status])}
 						</span>
 					</span>
-					<IconButton
-						variant="ghost"
-						size="m"
-						icon={Settings}
-						label={t("shell.topbar.settings")}
-						tooltip={
-							settingsShortcut
-								? t("shell.topbar.settingsWithShortcut", { shortcut: settingsShortcut })
-								: t("shell.topbar.settings")
-						}
-						data-testid="open-settings"
-						onClick={() => useAppStore.getState().openSettings()}
-					/>
+					<span className="relative inline-flex">
+						<IconButton
+							variant="ghost"
+							size="m"
+							icon={Settings}
+							label={badgedName(t, t("shell.topbar.settings"), accessRequests)}
+							tooltip={badgedName(
+								t,
+								settingsShortcut
+									? t("shell.topbar.settingsWithShortcut", { shortcut: settingsShortcut })
+									: t("shell.topbar.settings"),
+								accessRequests,
+							)}
+							data-testid="open-settings"
+							onClick={() => useAppStore.getState().openSettings()}
+						/>
+						{accessRequests ? (
+							<WaitingCount
+								count={accessRequests.count}
+								testId="access-requests-badge"
+								className="pointer-events-none absolute -top-2 -right-4"
+							/>
+						) : null}
+					</span>
 				</div>
 				<div
 					aria-hidden="true"
