@@ -76,13 +76,17 @@ unit-tested without a terminal.
   `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion),
   *interrupted* (a run the host or its crash cut off), else *done* (with *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
 - **Transcript.** `session.getMessages` hydrates the chat (and re-opens a disk-only one); until it
-  answers the chat's `pi.event`s are dropped and the composer is off. Then `message_end` appends each
+  answers the chat's `pi.event`s are dropped and the composer sends nothing. Then `message_end` appends each
   transcript message and the streamed reply renders from each `message_update` snapshot, never from
   deltas ([[module-contracts]] § `SessionEventPayload`). Shown: user prompts (control messages hidden),
   assistant text, one dim line per tool call, failed tool results, displayed custom messages, a
   compaction marker, and one line after the last message while the chat is *interrupted*. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
   reaches the terminal.
-- **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`.
+- **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`. Each chat has its
+  own editor, so text typed in one never goes to another. Text the client could not send (the chat is still
+  loading, the host refused it, it timed out) comes back to that chat's editor, before anything typed
+  since. Why stays in the footer until the next accepted send or another screen: the header scrolls away
+  in a long chat, so in a chat the footer carries the notice and the lost connection.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
   `ask_user_question`, the card shows each question in turn: its options, *Other…* (type an answer; Esc
   goes back to the options) and, for a multi-select question, ticks and *Done*. The last answer sends

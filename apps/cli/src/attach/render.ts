@@ -239,11 +239,13 @@ export function headerLines(state: AttachState, width: number): string[] {
 		state.screen.kind === "chat" ? `  ${statusBadge(chatStatus(attachedState(state)))}` : "";
 	return [
 		truncateToWidth(`${style.bold(crumbs(state).join(" › "))}${status}${connection}`, width),
-		...(state.notice ? [truncateToWidth(style.red(clean(state.notice).join(" ")), width)] : []),
+		...(state.notice && state.screen.kind !== "chat"
+			? [truncateToWidth(style.red(clean(state.notice).join(" ")), width)]
+			: []),
 	];
 }
 
-export function footerLine(state: AttachState, width: number): string {
+export function footerLines(state: AttachState, width: number): string[] {
 	const hints =
 		state.screen.kind === "chat"
 			? state.hydrated
@@ -252,5 +254,12 @@ export function footerLine(state: AttachState, width: number): string {
 			: state.screen.kind === "projects"
 				? "Enter: open · Ctrl+C: detach"
 				: "Enter: open · Esc: back · Ctrl+C: detach";
-	return truncateToWidth(style.dim(hints), width);
+	const inChat = state.screen.kind === "chat";
+	return [
+		...(inChat && state.notice ? wrap(clean(state.notice), width).map(style.red) : []),
+		...(inChat && state.connection !== "open"
+			? [truncateToWidth(style.yellow("Not connected: what you send waits for the host."), width)]
+			: []),
+		truncateToWidth(style.dim(hints), width),
+	];
 }

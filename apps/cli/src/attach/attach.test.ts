@@ -2,12 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stripTerminalSequences, type Terminal } from "@earendil-works/pi-tui";
 import type { TranscriptMessage, WireModel } from "@thinkrail/contracts";
 import { createServer, type RunningServer } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import { localConnect } from "./connect";
 import { runAttach } from "./run";
+import { CTRL_C, DOWN, ENTER, ScriptedTerminal } from "./scriptedTerminal.fixture";
 import { readHosts } from "./store";
 import { createWireClient, type WireClient } from "./wire";
 
@@ -139,54 +139,6 @@ function git(...args: string[]): void {
 	const result = Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "ignore", stderr: "pipe" });
 	if (!result.success) throw new Error(result.stderr.toString());
 }
-
-/** A terminal the test types into and reads the drawn text of. */
-class ScriptedTerminal implements Terminal {
-	written = "";
-	#input: ((data: string) => void) | undefined;
-
-	start(onInput: (data: string) => void): void {
-		this.#input = onInput;
-	}
-	stop(): void {}
-	async drainInput(): Promise<void> {}
-	write(data: string): void {
-		this.written += data;
-	}
-	get columns(): number {
-		return 100;
-	}
-	get rows(): number {
-		return 40;
-	}
-	get kittyProtocolActive(): boolean {
-		return false;
-	}
-	moveBy(): void {}
-	hideCursor(): void {}
-	showCursor(): void {}
-	clearLine(): void {}
-	clearFromCursor(): void {}
-	clearScreen(): void {}
-	setTitle(): void {}
-	setProgress(): void {}
-	setProgramStatus(): void {}
-
-	/** The text drawn since `mark`, without escape sequences. */
-	text(mark = 0): string {
-		return stripTerminalSequences(this.written.slice(mark));
-	}
-	press(...keys: string[]): void {
-		for (const key of keys) this.#input?.(key);
-	}
-	type(text: string): void {
-		this.press(...text, "\r");
-	}
-}
-
-const ENTER = "\r";
-const DOWN = "\x1b[B";
-const CTRL_C = "\x03";
 
 async function until(
 	check: () => boolean,
