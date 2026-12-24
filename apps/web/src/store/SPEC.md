@@ -113,7 +113,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   and the welcome principal — its host role, else a live share on the named resource or what holds it (any
   share for a shared or catalog method naming none); true before v149 or before a welcome names the
   connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
-  authors and viewers name this connection by. **`markTranscriptsStale`** resets chats' synced generations,
+  authors name this connection by, and **`selectOtherViewers`** the chat's viewers without this connection's
+  person. A host makes its owner person on first need, often just after the welcome of an owner-token
+  connection, so `installAccessState` puts that person into its `accessPrincipal`, and for such a connection
+  every `owner` viewer is itself, whichever id the viewer carries. **`markTranscriptsStale`** resets chats' synced generations,
   so a chat whose events the client stopped hearing (`client.subscribe`) re-reads its transcript when
   shown, and no read already on its way installs.
   `installProjectSnapshot` remains the project-only primitive for focused

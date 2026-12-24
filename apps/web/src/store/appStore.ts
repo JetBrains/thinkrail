@@ -1281,7 +1281,7 @@ interface AppState {
 	hostPlatform: HostPlatform | null;
 	hostAppVersion: string | null;
 	hostUpdate: HostUpdateNotice | null;
-	/** Who this connection acts as, from its welcome; `null` from a host older than v149. */
+	/** Who this connection acts as, from its welcome; `null` from a host older than v149. `installAccessState` names an owner. */
 	accessPrincipal: AccessPrincipalSummary | null;
 	/** View tokens (`/view/~<token>/…`) this client holds, by workspace and folder; reset by every welcome. */
 	viewTokens: Record<string, AccessViewToken>;
@@ -2867,7 +2867,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 	installViewToken: (key, token) =>
 		set((state) => ({ viewTokens: { ...state.viewTokens, [key]: token } })),
 	accessState: null,
-	installAccessState: (accessState) => set({ accessState }),
+	installAccessState: (accessState) =>
+		set(({ accessPrincipal }) => {
+			const owner = accessState?.people.find((person) => person.owner);
+			if (accessPrincipal?.kind !== "owner" || !owner) return { accessState };
+			return {
+				accessState,
+				accessPrincipal: { ...accessPrincipal, personId: owner.id, name: owner.name },
+			};
+		}),
 	presence: {},
 	applyPresence: ({ sessionId, viewers }) =>
 		set((state) => {
