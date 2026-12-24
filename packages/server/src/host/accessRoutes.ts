@@ -18,7 +18,6 @@ import {
 	type PeopleState,
 	pendingJoinPolled,
 	peopleState,
-	type SignedIn,
 	signIn,
 	signOut,
 	summaryOf,
@@ -145,32 +144,28 @@ export function createAccessRoutes({
 		{ principal, cookies, gatewayGuest }: AccessRequest,
 		body: unknown,
 	): Promise<Response> => {
-		const signedInReply = (signed: SignedIn, body: unknown): Response =>
-			reply(
-				body,
-				200,
-				cookies
-					? [credentialCookie(url, cookies.session, signed.session.value, SESSION_COOKIE_MAX_AGE_S)]
-					: [],
-			);
 		const state = stateOf();
 		switch (route) {
 			case "session": {
-				const signed = signIn(state, body);
+				const { principal, session } = signIn(state, body);
 				onChanged();
-				return signedInReply(signed, { principal: summaryOf(state, signed.principal) });
+				return reply(
+					{ principal: summaryOf(state, principal) },
+					200,
+					cookies
+						? [credentialCookie(url, cookies.session, session.value, SESSION_COOKIE_MAX_AGE_S)]
+						: [],
+				);
 			}
 			case "claim": {
-				const signed = claim(state, body);
+				const claimed = claim(state, body);
 				onChanged();
-				return signedInReply(signed, { principal: summaryOf(state, signed.principal) });
+				return reply({ principal: summaryOf(state, claimed) });
 			}
 			case "join": {
 				const joined = join(state, body);
 				onChanged();
-				return joined.signedIn
-					? signedInReply(joined.signedIn, joined.result)
-					: reply(joined.result);
+				return reply(joined.result);
 			}
 			case "gateway-join": {
 				if (gatewayGuest === undefined) return refuse("invalid-request");

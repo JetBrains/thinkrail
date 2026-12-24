@@ -346,7 +346,14 @@ beforeAll(async () => {
 		mac: tokenMac(claimToken.token, admin.publicKey, claimChallenge),
 	});
 	expect(claimed.status).toBe(200);
-	admin.take(claimed);
+	const sessionChallenge = await challenge();
+	admin.take(
+		await accessPost("/gateway/access/session", {
+			devicePublicKey: admin.publicKey,
+			challenge: sessionChallenge,
+			signature: admin.sign(sessionTranscript(who.hostPublicKey, sessionChallenge)),
+		}),
+	);
 	adminId = (await state()).access.people[0]?.id ?? "";
 });
 

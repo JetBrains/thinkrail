@@ -336,21 +336,17 @@ export interface SignedIn {
 	readonly session: { readonly value: string; readonly expiresAt: number };
 }
 
-function signedIn(state: PeopleState, found: DeviceOf): SignedIn {
-	state.store.touch(found.device.id);
-	return {
-		principal: personPrincipal(state, found.person, found.device.id),
-		session: state.sessions.create(found.person.id, found.device.id),
-	};
-}
-
-/** `POST /access/session`: a registered device signs the host's challenge. */
+/** `POST /access/session`: a registered device signs the host's challenge. No other flow makes a session. */
 export function signIn(state: PeopleState, body: unknown): SignedIn {
 	const { proof } = proofOf(body);
 	verifyProof(state, proof, sessionTranscript(state.identity.publicKey, proof.challenge));
 	const found = state.store.findDeviceByKey(proof.devicePublicKey);
 	if (!found) throw new AccessFlowError("unknown-device");
-	return signedIn(state, found);
+	state.store.touch(found.device.id);
+	return {
+		principal: personPrincipal(state, found.person, found.device.id),
+		session: state.sessions.create(found.person.id, found.device.id),
+	};
 }
 
 function tokenOrRefuse<T>(lookup: T | "expired" | "unknown"): T {
@@ -364,7 +360,7 @@ function refuseRegistered(state: PeopleState, devicePublicKey: string): void {
 }
 
 /** `POST /access/claim`: the first device of a host without an owner becomes the owner person's. */
-export function claim(state: PeopleState, input: unknown): SignedIn {
+export function claim(state: PeopleState, input: unknown): Principal {
 	const { body, proof } = proofOf(input);
 	const tokenId = keyField(body, "tokenId");
 	const mac = field(body, "mac");
@@ -383,7 +379,7 @@ export function claim(state: PeopleState, input: unknown): SignedIn {
 		name: deviceName,
 		publicKey: proof.devicePublicKey,
 	});
-	return signedIn(state, { person: state.store.person(owner.id) ?? owner, device });
+	return personPrincipal(state, state.store.person(owner.id) ?? owner, device.id);
 }
 
 function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): string {
@@ -462,7 +458,6 @@ function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
 
 export interface Joined {
 	readonly result: AccessJoinResult;
-	readonly signedIn?: SignedIn;
 }
 
 /** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. */
@@ -499,11 +494,9 @@ export function join(state: PeopleState, input: unknown): Joined {
 		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
 	};
 	if (!invite.requireApproval) {
-		const admitted = signedIn(state, admit(state, request));
-		return {
-			result: { status: "joined", principal: summaryOf(state, admitted.principal) },
-			signedIn: admitted,
-		};
+		const admitted = admit(state, request);
+		const principal = personPrincipal(state, admitted.person, admitted.device.id);
+		return { result: { status: "joined", principal: summaryOf(state, principal) } };
 	}
 	const pending = state.joins.add({
 		kind: "device",

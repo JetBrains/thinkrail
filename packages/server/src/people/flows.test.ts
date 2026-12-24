@@ -106,19 +106,21 @@ function joinBody(device: Device, token: string, personName?: string) {
 }
 
 describe("claim", () => {
-	test("makes the first device the owner person's and signs it in", () => {
+	test("makes the first device the owner person's, which then signs in with its key", () => {
 		const claimToken = mintClaimToken(state);
 		if (!claimToken) throw new Error("no claim token");
 		const device = newDevice();
 		const claimed = claim(state, claimBody(device, claimToken.token));
 		const ownerId = state.store.ownerPersonId();
-		expect(claimed.principal).toMatchObject({ kind: "person", personId: ownerId });
+		expect(claimed).toMatchObject({ kind: "person", personId: ownerId });
 		expect(state.store.person(ownerId ?? "")).toMatchObject({
 			name: "Dana",
 			grants: [{ role: "owner", on: "host" }],
 			devices: [{ name: "Laptop", publicKey: device.publicKey }],
 		});
-		expect(principalFor(state, { session: claimed.session.value })).toMatchObject({
+		expect(
+			principalFor(state, { session: signIn(state, sessionBody(device)).session.value }),
+		).toMatchObject({
 			kind: "person",
 			personId: ownerId,
 		});
@@ -235,7 +237,6 @@ describe("join", () => {
 		const open = state.invites.create({ role: "viewer", requireApproval: false });
 		const first = join(state, joinBody(newDevice(), open.token, "Ivan"));
 		expect(first.result).toMatchObject({ status: "joined", principal: { name: "Ivan" } });
-		expect(first.signedIn?.principal.kind).toBe("person");
 
 		const ivan = state.store.people()[0];
 		if (!ivan) throw new Error("no person");
@@ -272,7 +273,8 @@ describe("share invites", () => {
 			scope: { kind: "session", id: "s1" },
 			grantTtlMinutes: 60,
 		});
-		const joined = join(state, joinBody(newDevice(), invite.token, "Misha"));
+		const device = newDevice();
+		const joined = join(state, joinBody(device, invite.token, "Misha"));
 		expect(joined.result).toMatchObject({
 			status: "joined",
 			principal: {
@@ -288,7 +290,7 @@ describe("share invites", () => {
 			{ role: "prompter", on: { kind: "session", id: "s1" }, expiresAt: now + 3_600_000 },
 		]);
 		now += 3_600_000;
-		expect(summaryOf(state, joined.signedIn?.principal ?? LOCAL_OWNER).grants).toBeUndefined();
+		expect(summaryOf(state, signIn(state, sessionBody(device)).principal).grants).toBeUndefined();
 	});
 
 	test("a waiting share join names its scope, and approving it grants the scope", () => {
@@ -327,7 +329,7 @@ describe("share invites", () => {
 		});
 		const joined = join(state, joinBody(device, invite.token, "Someone else"));
 		expect(joined.result).toMatchObject({ status: "joined", principal: { name: "Ivan" } });
-		expect(joined.signedIn?.principal.deviceId).toBe(registered.id);
+		expect(signIn(state, sessionBody(device)).principal.deviceId).toBe(registered.id);
 		expect(state.store.people()).toHaveLength(1);
 		expect(state.store.person(person.id)?.grants).toEqual([
 			{ role: "viewer", on: { kind: "session", id: "s1" } },

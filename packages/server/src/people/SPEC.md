@@ -74,7 +74,7 @@ outcome, never reported to Error Tracking.
   person and else an owner-person invite without approval: how a launcher holding the owner token — the
   desktop after an SSH bootstrap — pairs a device as the owner.
   `claim` is allowed only while no owner person exists; it creates the owner person (with the name the
-  device gave) and its first device, and signs it in.
+  device gave) and its first device.
 - **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, scope?,
   grantExpiresAt?, createdAt, expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single
   use. An invite with a **scope** is a **share** ([[remote-access]] Decision 2): it grants its role (`viewer` or
@@ -85,17 +85,20 @@ outcome, never reported to Error Tracking.
   reaches a server log. `join` with approval adds a
   pending join (`joins.ts`) whose six-digit code comes from SHA-256 of the join handshake
   (`joinCodeInput`), which the joining page derives on its own, so both screens show the same digits;
-  without approval it adds the device at once and signs it in. An invite for an existing person adds the
+  without approval it adds the device at once. An invite for an existing person adds the
   device to them and keeps their grants; otherwise the person is created with the invite's role, named by
   the device (or the invite's name). A share's join creates the person with just the scoped grant; one for an
   existing person adds the grant to them. A **device already on this host** may open a share (a guest
   given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
-  invite without it) adds the share's grant to that device's person and signs the device in again.
+  invite without it) adds the share's grant to that device's person.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
 - **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device (a tailnet login, or a
   gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
   `denyJoin` refuses. A decided or expired join still answers
   `join-status` for 10 more minutes.
+- **Only `signIn` makes a session.** A claim or join answers who the device now is and no credential,
+  whoever asked: an installed client pairs over plain HTTP routes a relay can read, and then proves its
+  key on the channel. A browser follows its claim or join with `POST /access/session`.
 - **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
   most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
 - **Owner sessions** (`OwnerSessions`): what `ownerSignIn` exchanges a matching owner token for (the

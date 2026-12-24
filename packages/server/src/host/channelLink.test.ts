@@ -103,6 +103,17 @@ async function device(): Promise<Device> {
 	};
 }
 
+/** `fetch`, keeping every cookie an answer sets. */
+function cookieJar() {
+	const cookies: string[] = [];
+	const jarred = async (input: string | URL | Request, init?: RequestInit) => {
+		const response = await fetch(input, init);
+		cookies.push(...response.headers.getSetCookie());
+		return response;
+	};
+	return { cookies, fetch: Object.assign(jarred, { preconnect: fetch.preconnect }) };
+}
+
 function hostLink(paired: PairedHost, keys: ChannelKeys, release = RELEASE): HostLink {
 	const opened = openHostLink({
 		route: paired.origin,
@@ -190,15 +201,18 @@ test("a link pins only the host it names: another fingerprint or none pairs noth
 	expect(peopleState().store.hasOwner()).toBe(false);
 });
 
-test("a claimed device runs the web app's wire and byte routes through its entry point", async () => {
+test("a claimed device gets no cookie and runs the web app's wire and byte routes through its entry point", async () => {
 	const claim = mintClaimToken(peopleState());
 	if (!claim) throw new Error("the fresh host has an owner");
 	const owner = await device();
+	const claiming = cookieJar();
 	const paired = await pairDevice({
 		claimUrl: `${origin}/claim#k=${claim.token}&fp=${server.linkFingerprint}`,
 		deviceKey: owner.deviceKey,
 		names: { personName: "Olya", deviceName: "Olya's CLI" },
+		fetch: claiming.fetch,
 	});
+	expect(claiming.cookies).toEqual([]);
 	const who = await (await fetch(`${origin}/access/whoami`)).json();
 	expect(paired.pins).toEqual({
 		signingPublicKey: who.hostPublicKey,
@@ -295,6 +309,7 @@ test("the owner token's owner link adds a device to the owner person without app
 	const link = (await minted.json()) as AccessOwnerLink;
 	expect(link).toMatchObject({ kind: "join", linkFingerprint: server.linkFingerprint });
 	const laptop = await device();
+	const joining = cookieJar();
 	const paired = await pairDevice({
 		joinUrl: `${origin}/join#k=${link.token}&fp=${link.linkFingerprint}`,
 		deviceKey: laptop.deviceKey,
@@ -302,7 +317,9 @@ test("the owner token's owner link adds a device to the owner person without app
 		onPending: () => {
 			throw new Error("an owner link never waits for approval");
 		},
+		fetch: joining.fetch,
 	});
+	expect(joining.cookies).toEqual([]);
 	expect((await settled(hostLink(paired, laptop.channelKeys))).kind).toBe("open");
 	const ownerPerson = peopleState().store.ownerPerson();
 	expect(ownerPerson.devices.map((one) => one.name)).toContain("Desktop over SSH");

@@ -26,12 +26,21 @@ const pair = generateKeyPairSync("ed25519");
 const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 const signed = (data: Uint8Array) => sign(null, data, pair.privateKey).toString("base64url");
 
+function signedIn(): string {
+	const { challenge } = issueChallenge(state);
+	return signIn(state, {
+		devicePublicKey,
+		challenge,
+		signature: signed(sessionTranscript(state.identity.publicKey, challenge)),
+	}).session.value;
+}
+
 function claimed(): string {
 	const token = mintClaimToken(state);
 	if (!token) throw new Error("a fresh state mints a claim token");
 	const { challenge } = issueChallenge(state);
 	const tokenId = tokenIdOf(token.token);
-	return claim(state, {
+	claim(state, {
 		tokenId,
 		challenge,
 		devicePublicKey,
@@ -39,7 +48,8 @@ function claimed(): string {
 		personName: "Ada",
 		signature: signed(claimTranscript(state.identity.publicKey, challenge, tokenId)),
 		mac: tokenMac(token.token, devicePublicKey, challenge),
-	}).session.value;
+	});
+	return signedIn();
 }
 
 const session = claimed();
@@ -71,12 +81,7 @@ test("an alias lives as long as the gateway session it stands for", () => {
 	expect(sessions.aliasAt(alias, 8443)?.personId ?? null).toBeNull();
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBe(personId);
 
-	const { challenge } = issueChallenge(state);
-	const other = signIn(state, {
-		devicePublicKey,
-		challenge,
-		signature: signed(sessionTranscript(state.identity.publicKey, challenge)),
-	}).session.value;
+	const other = signedIn();
 	const otherAlias = sessions.redeem(sessions.mint(other, 8443).token, 8443);
 	signOut(state, { session, ownerSession: null });
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBeNull();
