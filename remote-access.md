@@ -52,7 +52,9 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
    browser, a 0600 file elsewhere), optionally a passkey on a domain origin, or a Tailscale login. A
    *grant* gives a role (`viewer` → read, `prompter` → write, `full` → execute, `owner` → admin) on the
    host or on one project, workspace, session, terminal or dialog, optionally until an expiry. A
-   share gives `viewer` or `prompter` only (*Known limit*, below). Pairing a
+   share gives `viewer` or `prompter` only (*Known limit*, below). Pushing, deleting a remote branch and
+   opening or merging a PR use the owner's own login, so they need `execute`: `full` already runs `git push`
+   in a terminal, and a `prompter` asks the agent, whose command waits. Pairing a
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to

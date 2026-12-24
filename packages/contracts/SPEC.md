@@ -309,7 +309,10 @@ or a path that is not in that method's params fails to compile.
   table); `execute` runs commands or reaches host files directly (terminal attach/write/resize,
   `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`) or points the host at a folder of the
   caller's choice (`project.open` / `inspect` / `init` / `create` / `cloneDestination` / `clone` /
-  `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; `admin` changes the host itself —
+  `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; or changes the
+  remote repository with the host's own login (`workspace.push`, `workspace.deleteRemoteBranch`, `pr.open`,
+  `pr.ready`, `pr.reopen`, `pr.merge`; a prompter asks the agent, whose command waits for approval;
+  `pr.generate` only drafts text and stays `write`); `admin` changes the host itself —
   settings, environment, credentials, installed code (packages, extensions, MCP servers, speech), trust,
   and personal skills/rules/templates, which every later session loads.
 - **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending
