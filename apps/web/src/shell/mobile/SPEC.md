@@ -27,7 +27,7 @@ the draft's separate per-host stores, remote sessions and wire reads are deliber
   - `useMobileShell`
   - `MOBILE_SHELL_QUERY`
 - **Owns:** the phone-class decision, the screen stack and its back/tab rules (`screens.ts`, pure), the
-  screen frame (header, edge swipe, body), the chip row, the tab bar, the Inbox list, and the
+  screen frame (header, edge swipe, body), the chip row, the tab bar, the Inbox and Chats lists, and the
   phone-local tab and open-tool state.
 - **Allowed deps:** the parent shell's shared workspace orchestration and resource bodies
   (`workspaceResources.tsx`), its appearance effects (`useShellAppearance`), connection-status words
@@ -63,7 +63,7 @@ values:
    `WorkspaceCreationView`, or the active workspace's **chat**: the attention center tab when it is a
    chat, else the placed tab of `selectWorkspaceChatTab`'s session, else the first placed chat
    (`mobileChatTab`); with none, an empty screen whose New chat runs `startChatInTab`;
-3. an open **tool** — Files (`FilesPanel`), Terminal (`TerminalWorkbenchBody` for the active terminal,
+3. an open **tool** — Chats (`MobileChats`: every chat of the workspace, § below), Files (`FilesPanel`), Terminal (`TerminalWorkbenchBody` for the active terminal,
    a picker when there are several, New terminal when there is none), Plan (`PlanPane` for the chat) or Resources
    (`ResourcesRailPane` for the chat) — phone-local and tied to its workspace, so it never follows into another one.
    The chat's own ways to Resources (the `⋯` menu row, the Resources card's Open all, ✓N) open this screen
@@ -75,10 +75,17 @@ Only the top screen mounts. Its header shows the connection status: always on a 
 screen above it while the host is not connected, so no screen looks live when it is not. The shell hears chat events only for the chat screen it shows
 (`client.subscribe`, through `chat`'s `useChatInterest` / `useShownChat`, [[submodule-web-chat]] § Shared
 chats): a phone on a host with many busy chats receives one chat's stream, and a chat it comes back to
-re-reads its transcript. The chat screen carries the chip row: Changes (`openChangesTab` at the
+re-reads its transcript. The chat screen's header has **New chat** (`MobileNewChat`: `startChatInTab`, hidden
+from who may not create one), and it carries the chip row: Chats, Changes (`openChangesTab` at the
 workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
-chat without a project), Files, Terminal, Plan, Resources. A file tapped in Files or a file link in the chat
+chat without a project, as Chats and New chat are: that workspace is one chat), Files, Terminal, Plan, Resources. A file tapped in Files or a file link in the chat
 becomes the center resource the same way, so it stands over the tool it came from.
+
+**Chats** lists what the desktop's tab strip and chat history hold together (`mobileWorkspaceChats`): the
+placed chats in tab order, then the closed ones, newest first with when each was last open, so a read chat
+that left the Inbox stays reachable. A row shows the chat's attention as the Inbox does (`MobileChatRow` is
+both lists' row), marks the chat on screen, and opens through `openChatInTab`; that and the list's own New
+chat close the tool, so the chat is on top.
 
 Because the chat and resource screens read the route's own state (`activeWorkspaceId` and the layout
 attention [[submodule-web-navigation]] derives its location from), a URL route opens the matching
