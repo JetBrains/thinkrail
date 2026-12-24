@@ -22,7 +22,7 @@ keeps no domain state of its own.
 - **Public surface (`index.ts`):** `runAttach(argv, io?)`, `AttachIo`, `attachDir()`.
 - **Files:** `args.ts` (pure `parseAttachArgs`, `ATTACH_USAGE`), `store.ts` (device key and paired
   hosts), `pair.ts` (pairing through a link, its names and refusals), `wire.ts` (the wire client),
-  `connect.ts` (the two connections), `model.ts` (pure state and reducers), `render.ts` (pure lines and
+  `connect.ts` (the two connections), `clean.ts` (host text made safe to print), `model.ts` (pure state and reducers), `render.ts` (pure lines and
   list items), `controller.ts` (the client without a terminal), `tui.ts` (the `@earendil-works/pi-tui`
   binding), `run.ts` (the subcommand).
 - **Allowed deps:** `@thinkrail/contracts` (wire types, method and channel names, access constants),
@@ -87,8 +87,10 @@ unit-tested without a terminal.
   transcript message and the streamed reply renders from each `message_update` snapshot, never from
   deltas ([[module-contracts]] § `SessionEventPayload`). Shown: user prompts (control messages hidden),
   assistant text, one dim line per tool call, failed tool results, displayed custom messages, a
-  compaction marker, and one line after the last message while the chat is *interrupted*. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
-  reaches the terminal.
+  compaction marker, and one line after the last message while the chat is *interrupted*.
+- **Untrusted text.** Every text a host sends (names, branches, its version, messages, errors) passes
+  through `clean.ts` before the terminal, on the screens and in every line `runAttach` prints before and
+  after them, so no control character or escape sequence it holds reaches the terminal.
 - **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`. Each chat has its
   own editor, so text typed in one never goes to another. Text the client could not send (the chat is still
   loading, the host refused it, it timed out) comes back to that chat's editor, before anything typed

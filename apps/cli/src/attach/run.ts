@@ -8,6 +8,7 @@ import { version } from "@thinkrail/shared/version";
 import { DEFAULT_PORT } from "../args";
 import { runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
+import { cleanLine } from "./clean";
 import { LIVENESS, linkConnect, localConnect } from "./connect";
 import { createAttachController } from "./controller";
 import { linkNames, pairWithLink } from "./pair";
@@ -106,9 +107,11 @@ async function pairedTarget(record: PairedHostRecord): Promise<Target> {
 
 /** `thinkrail attach`: pair if asked, then drive the host's chats from this terminal. */
 export async function runAttach(argv: readonly string[], io: AttachIo = {}): Promise<number> {
+	const print = io.log ?? ((line) => console.log(line));
+	const printError = io.error ?? ((line) => console.error(line));
 	const out = {
-		log: io.log ?? ((line) => console.log(line)),
-		error: io.error ?? ((line) => console.error(line)),
+		log: (line: string) => print(cleanLine(line)),
+		error: (line: string) => printError(cleanLine(line)),
 		interactive: io.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true),
 	};
 	let options: AttachOptions;
@@ -116,11 +119,11 @@ export async function runAttach(argv: readonly string[], io: AttachIo = {}): Pro
 		options = parseAttachArgs(argv);
 	} catch (error) {
 		out.error(error instanceof Error ? error.message : String(error));
-		out.error(`\n${ATTACH_USAGE}`);
+		printError(`\n${ATTACH_USAGE}`);
 		return 1;
 	}
 	if (options.help) {
-		out.log(ATTACH_USAGE);
+		print(ATTACH_USAGE);
 		return 0;
 	}
 	let target: Target;
