@@ -20,7 +20,8 @@ requests, knows people beyond their id, or reads a person's data.
 ## Boundary
 
 - **Owns:** `HostSpawner` (`kind`, idempotent `ensure(spec)` → `{ socketPath }`, the gateway's own name for
-  the socket and not the spec's (§ The held socket), `stop(personId)`,
+  the socket and not the spec's (§ The held socket), `stop(personId)`, the optional
+  `retire(personId)` (§ Removing a person),
   `status(personId)` → `running | stopped | missing`, and the optional `hostAddress()` → the address on
   this machine its hosts reach it at when they do not share its loopback), `PersonHostSpec` (`personId`, `osUser`,
   `socketPath`, `dataDir`, `gatewaySecretFile`, `env`), the OS-user backend (`createOsUserSpawner`), the
@@ -54,13 +55,14 @@ requests, knows people beyond their id, or reads a person's data.
   launchable `systemd-run`; anything else is `SPAWNER_UNSUPPORTED` from every method. Checked once per
   spawner.
 - **`ensure`, in order:** `getent passwd <user>` (exit 2 = absent), else `useradd --create-home --shell
-  /bin/bash --user-group <user>`; an account that resolves to uid 0 is refused. Then
+  /usr/sbin/nologin --user-group <user>` (nobody logs in to the account; the host gets `SHELL=/bin/bash`, which
+  its terminals use); an account that resolves to uid 0 is refused. Then
   `install -d -m 0755 /run/thinkrail` and `install -d -m 0700 -o <user> -g <user> /run/thinkrail/<user>`
   (separately, so the shared parent is never owned by a person), then the person's own copy of their gateway
   link, refreshed on every `ensure`, which their host reads at start (§ The gateway link). Then `systemctl show
   thinkrail-host-<user> --property=ActiveState`; unless `active`/`activating`/`reloading`, a stale socket
   is unlinked and the host starts as `systemd-run --uid=<user> --gid=<user> --unit=thinkrail-host-<user>
-  --collect --property=Restart=on-failure [--setenv=K=V, sorted]… --setenv=THINKRAIL_DATA_DIR=<dataDir>
+  --collect --property=Restart=on-failure --setenv=SHELL=/bin/bash [--setenv=K=V, sorted]… --setenv=THINKRAIL_DATA_DIR=<dataDir>
   -- <thinkrailBinary> serve --port 0 --socket <socketPath> --gateway-secret-file
   /run/thinkrail/<user>.gateway/gateway-secret` (`--port 0`: every person's host also binds a free loopback port,
   never a shared fixed one). `--collect` unloads a unit that gave up, so a later
@@ -76,6 +78,26 @@ requests, knows people beyond their id, or reads a person's data.
 - The person's host (`thinkrail serve --socket`, [[remote-access]] Decision 3) creates its socket with
   mode 0600. The data directory belongs to the gateway's per-person layout (by default under the person's
   home, which the host creates as that user); one data directory never serves two people.
+
+## Removing a person
+
+**Decision: a removed person can run nothing on the server any more; their files stay.** Their agent could
+have added an SSH key, a crontab or a lingering user service, so stopping the host is not enough. `retire`
+runs every step below even when one fails, then throws the first failure, which the gateway shows the admin:
+
+1. `usermod --expiredate 1 <user>` first: sshd, cron and user services then refuse the account, whatever
+   is still in place.
+2. Stop the host's unit; `loginctl disable-linger` and `terminate-user` (either may fail: not every account
+   lingers or has a session).
+3. `pkill --signal KILL --uid <user>` until none matches, at most 5 s.
+4. `crontab -u <user> -r` when there is one.
+5. `rm -f` of `~/.ssh/authorized_keys` and `authorized_keys2`, run as the person (`setpriv`), so a link in
+   their home leads root nowhere.
+
+An account that resolves to uid 0 is refused before any step, and a person without one is done. The container
+backend has no `retire`: `stop` removes the container, and nothing of the person runs outside it. Removal
+closes the backend the person's host runs under now; an account left from before a switch to containers is
+the admin's to close.
 
 ## The gateway link
 
@@ -194,7 +216,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
 
 ## Privileges
 
-For the OS-user backend, `getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, the
+For the OS-user backend, `getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, `retire`'s commands, the
 four `install`s, `systemd-run`, `systemctl stop` and holding the socket need root. Root is the supported deployment, and
 `thinkrail gateway` requires it ([[submodule-server-gateway]] § Runtime), because `ensure` links the socket
 out of a 0700 directory owned by the person into a root-owned one, and the gateway then connects to a 0600
@@ -203,12 +225,17 @@ regular-expression arguments) and exactly:
 
 ```sudoers
 Cmnd_Alias TR_PROVISION = \
-  /usr/sbin/useradd ^--create-home --shell /bin/bash --user-group tr-[0-9a-f]{24}$, \
+  /usr/sbin/useradd ^--create-home --shell /usr/sbin/nologin --user-group tr-[0-9a-f]{24}$, \
   /usr/bin/install -d -m 0755 /run/thinkrail, \
   /usr/bin/install ^-d -m 0700 -o tr-[0-9a-f]{24} -g tr-[0-9a-f]{24} /run/thinkrail/tr-[0-9a-f]{24}$, \
   /usr/bin/install ^-d -m 0755 /run/thinkrail/tr-[0-9a-f]{24}\.gateway$, \
   /usr/bin/install ^-m 0600 -o tr-[0-9a-f]{24} -g tr-[0-9a-f]{24} /var/lib/thinkrail-gateway/gateway/links/tr-[0-9a-f]{24}\.json /run/thinkrail/tr-[0-9a-f]{24}\.gateway/gateway-secret$, \
   /usr/bin/systemctl ^stop thinkrail-host-tr-[0-9a-f]{24}$, \
+  /usr/sbin/usermod ^--expiredate 1 tr-[0-9a-f]{24}$, \
+  /usr/bin/loginctl ^(disable-linger|terminate-user) tr-[0-9a-f]{24}$, \
+  /usr/bin/pkill ^--signal KILL --uid tr-[0-9a-f]{24}$, \
+  /usr/bin/crontab ^-u tr-[0-9a-f]{24} -[lr]$, \
+  /usr/bin/setpriv ^--reuid=tr-[0-9a-f]{24} --regid=tr-[0-9a-f]{24} --clear-groups rm -f -- /home/tr-[0-9a-f]{24}/\.ssh/authorized_keys /home/tr-[0-9a-f]{24}/\.ssh/authorized_keys2$, \
   /usr/bin/systemd-run ^--uid=tr-[0-9a-f]{24} --gid=tr-[0-9a-f]{24} --unit=thinkrail-host-tr-[0-9a-f]{24} --collect --property=Restart=on-failure( --setenv=[A-Za-z_][A-Za-z0-9_]*=[^ ]*)* -- /opt/thinkrail/bin/thinkrail serve --port 0 --socket /run/thinkrail/tr-[0-9a-f]{24}/[^/ ]+ --gateway-secret-file /run/thinkrail/tr-[0-9a-f]{24}\.gateway/gateway-secret$
 thinkrail-gateway ALL=(root) NOPASSWD: TR_PROVISION
 ```

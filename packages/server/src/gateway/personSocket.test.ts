@@ -135,7 +135,8 @@ function osUsers(on: Machine): HostSpawner {
 	let active = false;
 	const run: CommandRunner = async (argv) => {
 		const [command, ...args] = argv;
-		if (command === "getent") return ok(`${args[1]}:x:${PERSON_UID}:${PERSON_UID}::/:/bin/sh\n`);
+		if (command === "getent")
+			return ok(`${args[1]}:x:${PERSON_UID}:${PERSON_UID}::/home/${args[1]}:/usr/sbin/nologin\n`);
 		if (command === "install" && args[0] === "-d") {
 			mkdirSync(on.inRoot(args.at(-1) ?? ""), { recursive: true });
 		}
