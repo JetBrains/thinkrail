@@ -89,6 +89,9 @@ written by [[submodule-server-host]] once the link opened.
   certificate (an IP certificate covers every port). The relay forwards the request head with the
   browser's own headers — `Host`, `Origin`, cookies — minus hop-by-hop and forwarding headers, adds
   `RELAYED_FOR_HEADER`, streams the body, and answers with the host's head (cookies included) and body.
+  Browsers send a cookie to every port of an address, so of ThinkRail's own cookies (`tr_*`) a host gets,
+  on a request or an upgrade, and may set only those named by its port (`cookies.ts`): one paired host
+  never sees or replaces the session a browser holds on another.
   A WebSocket upgrade keeps `upgrade: websocket`; a `101` head turns the stream into the socket's
   messages both ways, any other head is answered as a plain response. The relay terminates TLS for this
   traffic, so it sees what a browser sends ([[remote-access]] Decision 6).
@@ -112,8 +115,9 @@ written by [[submodule-server-host]] once the link opened.
 
 ## Verification
 
-`store.test.ts`, `limits.test.ts` and `protocol.test.ts` cover pairing, ports, the token, the link
-record, the meters and the payload codecs. [[submodule-server-host]]'s `relay.test.ts` runs a TLS
+`store.test.ts`, `limits.test.ts`, `protocol.test.ts` and `cookies.test.ts` cover pairing, ports, the
+token, the link record, the meters, the payload codecs and which cookies are a host's. `relay.test.ts`
+runs the relay with stand-in hosts. [[submodule-server-host]]'s `relay.test.ts` runs a TLS
 relay, a real host and an installed client in one process: the owner links through `access.relayLink`,
 a browser gets the app and an anonymous `whoami` at the relay port (the Locked page) and signs in with a
 `Secure` cookie named by that port, an installed client's channel crosses `/c/<hostId>` end to end with
