@@ -699,6 +699,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	});
 
+	const forgetConnection = (clientKey: string): void => {
+		terminalBackpressured.delete(clientKey);
+		hostSearch().cancelText(clientKey);
+		presence.drop(clientKey);
+	};
+
 	const wire: ClientLifecycle = {
 		open(client) {
 			if (!isCurrentPrincipal(peopleState(), client.data.principal)) {
@@ -712,8 +718,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				send: (frame) =>
 					sendOrQuarantine(client, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
 			});
-			replaced?.close();
-			terminalBackpressured.delete(client.data.clientKey);
+			if (replaced) {
+				forgetConnection(client.data.clientKey);
+				replaced.close();
+			}
 			const pendingReap = reapTimers.get(client.data.clientKey);
 			if (pendingReap !== undefined) {
 				clearTimeout(pendingReap);
@@ -901,11 +909,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			client.data.held?.clear();
 			const { clientKey } = client.data;
 			if (stopping) return;
-			if (clients.detach(client)) {
-				terminalBackpressured.delete(clientKey);
-				hostSearch().cancelText(clientKey);
-				presence.drop(clientKey);
-			}
+			if (clients.detach(client)) forgetConnection(clientKey);
 			if (clients.has(clientKey) || reapTimers.has(clientKey)) return;
 			armClientReap(clientKey);
 		},

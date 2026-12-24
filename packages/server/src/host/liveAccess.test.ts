@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import {
 	type ChatCreateResult,
+	type PresenceChanged,
 	type TerminalDataPush,
 	type Workspace,
 	WS_CHANNELS,
@@ -153,4 +154,26 @@ describe("a request sent again after a dropped connection", () => {
 		expect(reply).not.toHaveProperty("result");
 		guest.close();
 	});
+});
+
+test("a page that comes back before its old connection is gone learns again who is in the chat", async () => {
+	const { sessionId } = await owner.request<ChatCreateResult>("chat.create", {});
+	const olivia = await host.owner();
+	const sam = host.person("prompter", { kind: "session", id: sessionId });
+	const look = { sessionId };
+	const names = (client: Client) =>
+		client
+			.pushes<PresenceChanged>(WS_CHANNELS.presenceChanged)
+			.at(-1)
+			?.viewers.map((viewer) => viewer.owner);
+	await olivia.request("presence.update", look);
+	const old = await sam.connect("roaming-page");
+	await old.request("presence.update", look);
+	await until(() => names(old)?.length === 2, "both people on the first connection");
+	const next = await sam.connect("roaming-page");
+	await next.request("presence.update", look);
+	await until(() => names(next)?.length === 2, "both people on the new connection");
+	await until(() => names(olivia)?.length === 2, "both people on the owner's page");
+	next.close();
+	olivia.close();
 });
