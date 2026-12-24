@@ -845,22 +845,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				.digest("hex");
 			log.debug(`ws ${methodDiagnostic}`);
 			try {
-				authorize(client.data.principal, method, params, resourceLocator);
-				authorizeDialogReply(client.data.principal, method, params);
-			} catch (err) {
-				sendOrQuarantine(
-					client,
-					failureReply(requestId, err),
-					`${methodDiagnostic} reply`,
-					warnSlowConsumer,
-				);
-				return;
-			}
-			try {
 				const response = await requestReplays.run(
 					client.data.clientKey,
 					requestId,
-					fingerprint,
+					`${client.data.principal.id} ${fingerprint}`,
 					async () => {
 						try {
 							const { clientKey, protocolVersion, principal } = client.data;
@@ -883,6 +871,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 						}
 					},
 					methodDiagnostic,
+					() => {
+						authorize(client.data.principal, method, params, resourceLocator);
+						authorizeDialogReply(client.data.principal, method, params);
+					},
 				);
 				sendOrQuarantine(client, response, `${methodDiagnostic} reply`, warnSlowConsumer);
 			} catch (err) {

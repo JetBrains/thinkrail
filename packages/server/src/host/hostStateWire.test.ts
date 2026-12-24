@@ -98,7 +98,7 @@ function guest(role: AccessRole) {
 		publicKey: randomBytes(32).toString("base64url"),
 	});
 	const session = state.sessions.create(person.id, device.id);
-	return connect(role, {
+	return connect(`${role}-${person.id}`, {
 		Cookie: `${accessCookieNames(server.port).session}=${session.value}`,
 	});
 }

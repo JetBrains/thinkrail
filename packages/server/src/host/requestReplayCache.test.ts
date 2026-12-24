@@ -20,6 +20,20 @@ function deferred<T>() {
 }
 
 describe("request replay cache", () => {
+	test("only a new request is checked; a refused one is not kept and may be asked again", async () => {
+		const cache = new RequestReplayCache<string>();
+		let refused = true;
+		const admit = () => {
+			if (refused) throw new Error("refused");
+		};
+		const ask = () => cache.run("page", "req-1", "same", () => "done", "method", admit);
+		expect(ask).toThrow("refused");
+		refused = false;
+		expect(await ask()).toBe("done");
+		refused = true;
+		expect(await ask()).toBe("done");
+	});
+
 	test("concurrent and settled replays execute once and share the result", async () => {
 		const cache = new RequestReplayCache<string>();
 		const run = deferred<string>();

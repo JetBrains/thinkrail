@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
 import {
+	type ChatCreateResult,
 	type TerminalDataPush,
 	type Workspace,
 	WS_CHANNELS,
 	type WsResult,
 } from "@thinkrail/contracts";
+import { setTrashImplementationForTests } from "../trash";
 import { startGuestHost } from "./guestHost.fixture";
 import { until } from "./testFixtures";
 
@@ -18,6 +21,11 @@ const savedShell = process.env.SHELL;
 
 beforeAll(async () => {
 	process.env.SHELL = "/bin/sh";
+	setTrashImplementationForTests(async (input) => {
+		for (const path of typeof input === "string" ? [input] : input) {
+			rmSync(path, { recursive: true, force: true });
+		}
+	});
 	host = await startGuestHost();
 	owner = await host.owner();
 	const project = await host.project(owner, "live-access");
@@ -29,6 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	await host.stop();
+	setTrashImplementationForTests(undefined);
 	if (savedShell === undefined) delete process.env.SHELL;
 	else process.env.SHELL = savedShell;
 });
@@ -112,3 +121,36 @@ describe.skipIf(process.platform === "win32")(
 		});
 	},
 );
+
+describe("a request sent again after a dropped connection", () => {
+	test("gets its own saved answer, though carrying it out took away what the check looks for", async () => {
+		const { sessionId } = await owner.request<WsResult<"session.create">>("session.create", {
+			workspaceId,
+		});
+		const guest = host.person("prompter", { kind: "session", id: sessionId });
+		const params = { sessionId, workspaceId };
+		const before = await guest.connect("resending-page");
+		expect(await before.call("session.delete", params, "delete-1")).toMatchObject({ ok: true });
+		before.close();
+		const after = await guest.connect("resending-page");
+		expect(await after.call("session.delete", params, "delete-1")).toMatchObject({ ok: true });
+		expect(await after.call("session.delete", params, "delete-2")).toMatchObject({
+			ok: false,
+			errorCode: "ACCESS_DENIED",
+		});
+		after.close();
+	});
+
+	test("is never answered with what another person was told", async () => {
+		const chat = await owner.request<ChatCreateResult>("chat.create", {});
+		const mine = await host.owner("reused-page");
+		expect(await mine.call("project.list", {}, "list-1")).toMatchObject({ ok: true });
+		const guest = await host
+			.person("viewer", { kind: "session", id: chat.sessionId })
+			.connect("reused-page");
+		const reply = await guest.call("project.list", {}, "list-1");
+		expect(reply).toMatchObject({ ok: false });
+		expect(reply).not.toHaveProperty("result");
+		guest.close();
+	});
+});
