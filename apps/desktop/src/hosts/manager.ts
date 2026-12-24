@@ -528,7 +528,11 @@ export class HostManager {
 				this.#save(paired, identity, { kind: "ssh", ssh }, tunnel);
 				kept = true;
 			}
-			return { ok: true, hostId: paired.hostId };
+			return {
+				ok: true,
+				hostId: paired.hostId,
+				...(remote.keepRunning ? { keepRunning: remote.keepRunning } : {}),
+			};
 		} catch (error) {
 			return { ok: false, ...addError(error) };
 		} finally {

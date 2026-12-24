@@ -42,6 +42,12 @@ dialog is open; a view's visibility is applied once Electrobun has created it. S
 (`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
 entry point changed after a host update — opens on the route it last reported.
 
+## Add server
+
+The dialog shows each step and, for a join that waits, the six digits. `update-needed` turns its button into
+"Update and add", which repeats the SSH add with `update`. A result with `keepRunning` ends on that command
+instead of closing.
+
 ## Browsers
 
 A plain browser tab stays one host ([[remote-access]] Decision 6): the bridge exists only in the desktop's

@@ -268,7 +268,8 @@ keeps as the desktop does), selects and removes other hosts, and expects the ver
 stands a plain element in for Electrobun's webview, whose preload differs on every read, and expects the
 local surface's element to stay when another host is removed. Another stops the second host before the
 shell opens: its status card shows, its first load is made to fail once it is back, and after one more
-restart its page appears.
+restart its page appears. The Add server dialog's SSH answers are the harness's own: it asks before an older
+ThinkRail is replaced, and ends on the command that keeps the host running.
 
 ## Custom model servers
 

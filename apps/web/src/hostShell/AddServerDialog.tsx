@@ -44,6 +44,32 @@ const STEP_KEY = {
 	pending: "hostShell.add.step.pending",
 } satisfies Record<ShellAdding["step"], MessageKey>;
 
+/** The host was added, but the server stops it at logout until this command runs there. */
+function KeepRunningDialog({ command, onClose }: { command: string; onClose: () => void }) {
+	const t = useT();
+	return (
+		<Dialog open onOpenChange={onClose}>
+			<DialogContent data-testid="keep-running-dialog" size="md" className="gap-12">
+				<DialogHeader>
+					<DialogTitle>{t("hostShell.keepRunning.title")}</DialogTitle>
+					<DialogDescription>{t("hostShell.keepRunning.description")}</DialogDescription>
+				</DialogHeader>
+				<code
+					data-testid="keep-running-command"
+					className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text text-text-default"
+				>
+					{command}
+				</code>
+				<DialogFooter>
+					<Button data-testid="keep-running-done" onClick={onClose}>
+						{t("common.done")}
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
 type Failure = Extract<ShellAddResult, { ok: false }>;
 
 function isClaimLink(link: string): boolean {
@@ -121,6 +147,7 @@ export function AddServerDialog({
 	const [alias, setAlias] = useState<string | null>(null);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [keepRunning, setKeepRunning] = useState<string | null>(null);
 	const updateNeeded = mode === "ssh" && failure?.error === "update-needed";
 	const claim = isClaimLink(link);
 	const person = claim ? normalizeAccessName(personName) : "";
@@ -136,8 +163,9 @@ export function AddServerDialog({
 
 	const finish = (result: ShellAddResult) => {
 		setBusy(false);
-		if (result.ok) onClose();
-		else setFailure(result);
+		if (!result.ok) setFailure(result);
+		else if (result.keepRunning) setKeepRunning(result.keepRunning);
+		else onClose();
 	};
 	const fail = () => finish({ ok: false, error: "failed" });
 
@@ -171,6 +199,7 @@ export function AddServerDialog({
 	const ready =
 		mode === "link" ? Boolean(link.trim()) && person !== null && Boolean(device) : alias !== null;
 
+	if (keepRunning) return <KeepRunningDialog command={keepRunning} onClose={onClose} />;
 	return (
 		<Dialog open onOpenChange={close}>
 			<DialogContent data-testid="add-server-dialog" size="md" className="gap-12">

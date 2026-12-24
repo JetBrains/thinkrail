@@ -68,7 +68,12 @@ export interface ShellState {
 }
 
 export type ShellAddResult =
-	| { ok: true; hostId: string }
+	| {
+			ok: true;
+			hostId: string;
+			/** The host was added, but stops when its user logs out until this command runs on the server. */
+			keepRunning?: string;
+	  }
 	| { ok: false; error: ShellAddError; detail?: string };
 
 export interface ShellLinkInput {

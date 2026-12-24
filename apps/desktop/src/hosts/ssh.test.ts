@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
 	bootstrapOverSsh,
 	INSTALL_SCRIPT_URL,
 	installCommand,
+	lingerCommand,
 	lookCommand,
 	readLook,
 	remoteArgv,
@@ -113,7 +114,10 @@ const running = (port: number) =>
 	);
 
 /** An `ssh` whose look answers `looks` in turn (the last one again and again), and that records every command. */
-function fakeServer(looks: readonly SshResult[]): SshRunner & { commands: string[][] } {
+function fakeServer(
+	looks: readonly SshResult[],
+	linger = ok(),
+): SshRunner & { commands: string[][] } {
 	const commands: string[][] = [];
 	let looked = 0;
 	return {
@@ -121,6 +125,7 @@ function fakeServer(looks: readonly SshResult[]): SshRunner & { commands: string
 		async run(argv) {
 			const command = argv.slice(argv.indexOf("--") + 2);
 			commands.push(command);
+			if (command.join(" ") === lingerCommand().join(" ")) return linger;
 			if (command.join(" ") !== lookCommand().join(" ")) return ok();
 			looked += 1;
 			return looks[Math.min(looked, looks.length) - 1] ?? ok();
@@ -156,6 +161,7 @@ describe("bootstrap", () => {
 			lookCommand(),
 			installCommand("0.5.0"),
 			serveCommand(24242),
+			lingerCommand(),
 			lookCommand(),
 			lookCommand(),
 		]);
@@ -176,7 +182,12 @@ describe("bootstrap", () => {
 	test("a newer ThinkRail that nothing runs is served, not downgraded", async () => {
 		const server = fakeServer([ok("version=9.9.9\n"), running(24242)]);
 		await bootstrap(server);
-		expect(server.commands).toEqual([lookCommand(), serveCommand(24242), lookCommand()]);
+		expect(server.commands).toEqual([
+			lookCommand(),
+			serveCommand(24242),
+			lingerCommand(),
+			lookCommand(),
+		]);
 	});
 
 	test("an older ThinkRail that nothing runs is replaced only when the person agreed", async () => {
@@ -203,6 +214,54 @@ describe("bootstrap", () => {
 		).rejects.toMatchObject({ code: "install-failed" });
 		expect(empty.commands).toHaveLength(1);
 		await expect(bootstrap(fakeServer([ok()]))).rejects.toMatchObject({ code: "install-failed" });
+	});
+});
+
+describe("keeping a new service running after the last logout", () => {
+	/** Runs the script against a stand-in `loginctl` that lets `user` linger or not. */
+	function linger(loginctl: string | null): { printed: string; asked: string } {
+		const dir = mkdtempSync(join(tmpdir(), "tr-linger-"));
+		try {
+			writeFileSync(join(dir, "id"), "#!/bin/sh\necho olivia\n", { mode: 0o755 });
+			if (loginctl !== null) {
+				const script = `#!/bin/sh\necho "$*" >> ${dir}/asked\n${loginctl}\n`;
+				writeFileSync(join(dir, "loginctl"), script, { mode: 0o755 });
+			}
+			writeFileSync(join(dir, "asked"), "");
+			const result = Bun.spawnSync(
+				["/bin/sh", "-c", lingerCommand().slice(2).join(" ").slice(1, -1)],
+				{
+					env: { PATH: dir },
+				},
+			);
+			return {
+				printed: result.stdout.toString().trim(),
+				asked: readFileSync(join(dir, "asked"), "utf8"),
+			};
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	const TURNED_ON = `case "$*" in *enable-linger*) echo "Linger=yes" > "$0.on" ;; *) [ -e "$0.on" ] && echo "Linger=yes" || echo "Linger=no" ;; esac`;
+
+	test("turns lingering on where the server lets the user", () => {
+		const { printed, asked } = linger(TURNED_ON);
+		expect(printed).toBe("");
+		expect(asked).toContain("--no-ask-password enable-linger olivia");
+	});
+
+	test("asks for nothing where the user already lingers or no systemd runs", () => {
+		const lingering = linger("echo Linger=yes");
+		expect(lingering.printed).toBe("");
+		expect(lingering.asked).not.toContain("enable-linger");
+		expect(linger(null).printed).toBe("");
+	});
+
+	test("names the exact command where the server refuses", async () => {
+		const refused = linger('case "$*" in *enable-linger*) exit 1 ;; *) echo Linger=no ;; esac');
+		expect(refused.printed).toBe("sudo loginctl enable-linger olivia");
+		const server = fakeServer([ok(), running(24242)], ok(`${refused.printed}\n`));
+		expect(await bootstrap(server)).toMatchObject({ keepRunning: refused.printed });
 	});
 });
 

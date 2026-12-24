@@ -208,6 +208,21 @@ export function serveCommand(port: number): string[] {
 	return shScript(`${REMOTE_BINARY} serve --install --port ${port}`);
 }
 
+/**
+ * systemd stops a user's services at their last logout unless they linger: turns lingering on where the
+ * server lets them, else prints the command that needs an administrator.
+ */
+export const lingerCommand = (): string[] =>
+	shScript(
+		[
+			"command -v loginctl >/dev/null || exit 0",
+			"user=$(id -un)",
+			`lingers() { [ "$(loginctl show-user "$user" -p Linger 2>/dev/null)" = Linger=yes ]; }`,
+			`lingers || loginctl --no-ask-password enable-linger "$user" >/dev/null 2>&1`,
+			`lingers || echo "sudo loginctl enable-linger $user"`,
+		].join("; "),
+	);
+
 /** A host running on the server, as its `serve.json` names it. */
 export interface RemoteHost {
 	readonly protocol: "http:" | "https:";
@@ -215,6 +230,11 @@ export interface RemoteHost {
 	/** The name its certificate is checked against, when it serves https. */
 	readonly serverName?: string;
 	readonly ownerToken: string;
+}
+
+export interface BootstrappedHost extends RemoteHost {
+	/** What an administrator must run there, or the host stops when its user logs out. */
+	readonly keepRunning?: string;
 }
 
 interface RemoteState {
@@ -276,7 +296,7 @@ function failure(code: SshFailure, what: string, result: SshResult): SshBootstra
 }
 
 /** The server's running host, started or installed only when there is none (hosts SPEC § Add server). */
-export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<RemoteHost> {
+export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<BootstrappedHost> {
 	const { runner, alias } = options;
 	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const look = async (): Promise<RemoteState> => {
@@ -294,13 +314,19 @@ export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<Re
 		CONNECT_TIMEOUT_MS,
 	);
 	if (started.code !== 0) throw failure("install-failed", "the service did not start", started);
+	const keepRunning = found.service ? undefined : await linger(options);
 	const attempts = options.startAttempts ?? 30;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
 		const { host } = await look();
-		if (host) return host;
+		if (host) return keepRunning ? { ...host, keepRunning } : host;
 		await sleep(500);
 	}
 	throw new SshBootstrapError("install-failed", "the host never started");
+}
+
+async function linger({ runner, alias }: SshBootstrapOptions): Promise<string | undefined> {
+	const { stdout } = await runner.run(remoteArgv(alias, lingerCommand()), CONNECT_TIMEOUT_MS);
+	return /^sudo loginctl enable-linger \S+$/m.exec(stdout)?.[0];
 }
 
 /** Installs the desktop's release where there is none, or over an older one the person agreed to replace. */

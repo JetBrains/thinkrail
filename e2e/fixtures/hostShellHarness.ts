@@ -226,7 +226,13 @@ const api = Bun.serve({
 				await startSecondHost(/^thinkrail serve → (\S+)$/m);
 				return Response.json(null);
 			case "sshHosts":
-				return Response.json([]);
+				return Response.json(["old-box"]);
+			case "addBySsh":
+				return Response.json(
+					(arg as { update?: boolean }).update
+						? { ok: true, hostId: added.hostId, keepRunning: "sudo loginctl enable-linger dana" }
+						: { ok: false, error: "update-needed", detail: "0.4.0 → 0.5.0" },
+				);
 			default:
 				return Response.json({ ok: false, error: "failed" });
 		}

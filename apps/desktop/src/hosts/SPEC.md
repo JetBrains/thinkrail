@@ -73,6 +73,11 @@ update controller to check.
   | an older ThinkRail, no service | `update-needed`: replaced only when the person agrees, then as above |
   | nothing | `install.sh` pinned to this release, then `serve --install` |
 
+  A user service ends with its user's last session, and the tunnel's session ends with the desktop. So after
+  `serve --install` on a systemd server `lingerCommand` turns lingering on (`loginctl enable-linger`, which
+  often needs no administrator for one's own user); where it stays off the result carries the exact `sudo`
+  command (`keepRunning`), which the dialog shows. A host that was already there is not touched.
+
   `install.sh` gets `--channel`, `--version` and `--no-modify-path`; a development build has no release to
   install and stops there. A paired host of another release shows "Needs update", whose action asks as for
   any other host. Each remote command is `sh -c` over a constant script whose only values are that validated
@@ -97,6 +102,6 @@ update controller to check.
 
 `store.test.ts` (0600 files, reload, invalid entries), `ssh.test.ts` (config aliases through `Include`,
 every argv with a fake runner, the look script run by a real shell over fixture homes, and which
-commands each kind of server gets) and `manager.test.ts` (a link pairs
+commands each kind of server gets, the linger script against a stand-in `loginctl`) and `manager.test.ts` (a link pairs
 with the host it names and no other, statuses from the link, the update action, the SSH flow against a
 fake runner and a fake host). `e2e/host-shell.spec.ts` runs the manager against a second real host.
