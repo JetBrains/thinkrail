@@ -2,7 +2,15 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
-import { closeSettings, openAppFresh, openSettingsSection, PHONE_VIEWPORT } from "./fixtures/app";
+import {
+	closeSettings,
+	defaultWorkspaceRow,
+	openAppFresh,
+	openFixtureProject,
+	openSettingsSection,
+	PHONE_VIEWPORT,
+} from "./fixtures/app";
+import { joinAsGuest } from "./fixtures/guests";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { fakeTailscaleServe } from "./fixtures/tailscaleServe";
@@ -300,5 +308,22 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 	} finally {
 		await olyaContext.close();
 		await serve.close();
+	}
+});
+
+test("a Viewer is offered no New chat button, and the owner is", async ({ browser, page }) => {
+	await openFixtureProject(page);
+	await defaultWorkspaceRow(page).click();
+	await expect(page.getByTestId("start-chat")).toBeVisible();
+	const port = Number(new URL(test.info().project.use.baseURL ?? "").port);
+	const viewer = await joinAsGuest(browser, port, "viewer", "Vera");
+	try {
+		await viewer.page.getByTestId("project-item").first().click();
+		await defaultWorkspaceRow(viewer.page).click();
+		await expect(viewer.page.getByTestId("workspace-ready")).toBeVisible();
+		await expect(viewer.page.getByTestId("start-chat")).toHaveCount(0);
+		await expect(viewer.page.getByTestId("new-chat")).toHaveCount(0);
+	} finally {
+		await viewer.leave();
 	}
 });

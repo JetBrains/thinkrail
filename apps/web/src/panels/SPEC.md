@@ -49,7 +49,7 @@ treatment.
   workspace under its container in the store, activate it, open the host-created session, prewarm the
   watcher, send the first prompt, end a first-run wizard still showing; a start already in flight is
   joined, so a double click makes one chat), `deleteProjectlessChat`, `inspectProjectlessChat`;
-  `canStartProjectlessChat` is the protocol gate every start surface shares. Start surfaces: the Chats
+  `canStartProjectlessChat` is the protocol and role gate every start surface shares (a connection whose role cannot `chat.create` sees none). Start surfaces: the Chats
   `+`, the Welcome's "Chat without a project" card (next to Open project when no repository is open),
   the Create dialog's **Chat without a project** target (`ws-target-chat` — the only target when no
   repository is open; it hides the project and branch pickers and Manage skills — the container is

@@ -91,7 +91,7 @@ export interface WorkbenchProps {
 	chatFirstPrompts?: ChatFirstPrompts;
 	chatActions?: ChatTabActions;
 	fileReveal?: FileTabReveal;
-	onNewChat: (groupId: string) => void;
+	onNewChat?: (groupId: string) => void;
 	/** Absent: this page runs no terminals, so no rail, pane or menu offers one. */
 	onNewTerminal?: (
 		groupId: string,
