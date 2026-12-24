@@ -300,8 +300,11 @@ function PeopleSection({
 	);
 }
 
+const makesAdmin = (join: PendingJoin) => join.role === "owner" && !join.forPersonId;
+
 function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: GatewayAct }) {
 	const t = useT();
+	const [approving, setApproving] = useState<PendingJoin | null>(null);
 	if (pending.length === 0) return null;
 	return (
 		<Section
@@ -313,7 +316,10 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 				{pending.map((join) => (
 					<li key={join.id} data-testid="gateway-join" className={ROW}>
 						<div className="flex min-w-0 flex-col gap-4">
-							<span className="tr-title-compact text-text-default">{join.personName}</span>
+							<span className="flex items-center gap-8 tr-title-compact text-text-default">
+								{join.personName}
+								{makesAdmin(join) ? <Tag>{t("gateway.joins.willBeAdmin")}</Tag> : null}
+							</span>
 							<span className="tr-text-metadata text-text-muted">
 								{join.forPersonId
 									? t("gateway.joins.newDevice", { device: join.deviceName })
@@ -329,7 +335,9 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 							<Button
 								size="m"
 								data-testid="gateway-join-approve"
-								onClick={() => act("approve", { joinId: join.id })}
+								onClick={() =>
+									makesAdmin(join) ? setApproving(join) : act("approve", { joinId: join.id })
+								}
 							>
 								{t("gateway.joins.approve")}
 							</Button>
@@ -340,6 +348,19 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 					</li>
 				))}
 			</ul>
+			{approving ? (
+				<ConfirmAction
+					testId="gateway-approve-admin"
+					title={t("gateway.joins.adminTitle", { name: approving.personName })}
+					description={t("gateway.people.adminPowers")}
+					confirmLabel={t("gateway.joins.approveAdmin")}
+					onCancel={() => setApproving(null)}
+					onConfirm={() => {
+						act("approve", { joinId: approving.id });
+						setApproving(null);
+					}}
+				/>
+			) : null}
 		</Section>
 	);
 }
@@ -359,6 +380,7 @@ function InvitesSection({
 }) {
 	const t = useT();
 	const [admin, setAdmin] = useState(false);
+	const [confirming, setConfirming] = useState(false);
 	return (
 		<Section
 			testId="gateway-invites"
@@ -370,7 +392,7 @@ function InvitesSection({
 					size="l"
 					iconLeft={RiAddLine}
 					data-testid="gateway-invite-create"
-					onClick={() => invite({ admin })}
+					onClick={() => (admin ? setConfirming(true) : invite({ admin }))}
 				>
 					{t("gateway.invites.create")}
 				</Button>
@@ -379,6 +401,20 @@ function InvitesSection({
 					{t("gateway.invites.admin")}
 				</span>
 			</div>
+			{confirming ? (
+				<ConfirmAction
+					testId="gateway-invite-admin"
+					title={t("gateway.invites.adminTitle")}
+					description={t("gateway.people.adminPowers")}
+					confirmLabel={t("gateway.invites.adminConfirm")}
+					onCancel={() => setConfirming(false)}
+					onConfirm={() => {
+						invite({ admin: true });
+						setConfirming(false);
+						setAdmin(false);
+					}}
+				/>
+			) : null}
 			{inviteLink ? <CopyLink link={inviteLink} /> : null}
 			{invites.length > 0 ? (
 				<ul className="flex flex-col">

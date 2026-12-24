@@ -212,3 +212,17 @@ test("only a change of backend moves where chats and files live", () => {
 	expect(sameBackend(docker, { ...docker, engine: "podman" })).toBe(false);
 	expect(sameBackend(docker, { ...docker, image: "b", network: "n" })).toBe(true);
 });
+
+test("a waiting row says when approving makes the person an admin, and not for a new device of a person", () => {
+	const [join] = STATE.access.pending;
+	if (!join) throw new Error("no join");
+	const withJoin = (extra: Partial<typeof join>): GatewayState => ({
+		...STATE,
+		access: { ...STATE.access, pending: [{ ...join, ...extra }] },
+	});
+	expect(render(STATE)).not.toContain("Will be an admin");
+	expect(render(withJoin({ role: "owner" }))).toContain("Will be an admin");
+	expect(render(withJoin({ role: "owner", forPersonId: "p_dana" }))).not.toContain(
+		"Will be an admin",
+	);
+});
