@@ -64,6 +64,9 @@ export function publishAccessChanged(): void {
 function revokes(revoked: Revoked): (principal: Principal) => boolean {
 	if ("deviceId" in revoked) return (principal) => principal.deviceId === revoked.deviceId;
 	if ("personId" in revoked) return (principal) => principal.personId === revoked.personId;
+	if ("signInIds" in revoked) {
+		return ({ signInId }) => signInId !== undefined && revoked.signInIds.includes(signInId);
+	}
 	if ("tailnet" in revoked) return (principal) => isTailnetKey(principal.deviceId);
 	return (principal) => principal.kind === "owner";
 }

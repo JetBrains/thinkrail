@@ -102,6 +102,7 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 export type Revoked =
 	| { readonly deviceId: string }
 	| { readonly personId: string }
+	| { readonly signInIds: readonly string[] }
 	| { readonly ownerToken: true }
 	| { readonly tailnet: true };
 
@@ -123,24 +124,39 @@ export interface AccessCredentials {
 	readonly session?: string | null;
 }
 
-function personPrincipal(state: PeopleState, person: StoredPerson, deviceId: string): Principal {
+function personPrincipal(
+	state: PeopleState,
+	person: StoredPerson,
+	deviceId: string,
+	signInId?: string,
+): Principal {
 	return {
 		id: person.id,
 		kind: "person",
 		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
 		deviceId,
+		...(signInId === undefined ? {} : { signInId }),
 		generation: state.store.generation(person.id),
 	};
 }
 
-const ownerPrincipal = (state: PeopleState): Principal => ({
+const ownerPrincipal = (state: PeopleState, signInId?: string): Principal => ({
 	...LOCAL_OWNER,
+	...(signInId === undefined ? {} : { signInId }),
 	generation: state.ownerToken.generation,
 });
 
-/** Whether nothing revoked, removed, re-roled, rotated or outlived the principal's access since it was resolved. */
+/** Whether nothing revoked, removed, re-roled, rotated, signed out or outlived the principal's access since it was resolved. */
 export function isCurrentPrincipal(state: PeopleState, principal: Principal): boolean {
+	const { signInId } = principal;
+	if (
+		signInId !== undefined &&
+		!state.sessions.has(signInId) &&
+		!state.ownerSessions.has(signInId)
+	) {
+		return false;
+	}
 	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
 	if (hasLapsed(principal, state.now())) return false;
 	if (principal.personId === undefined) return true;
@@ -148,12 +164,11 @@ export function isCurrentPrincipal(state: PeopleState, principal: Principal): bo
 }
 
 export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {
-	if (
-		credentials.ownerTokens?.some((token) => state.ownerToken.matches(token)) ||
-		state.ownerSessions.has(credentials.ownerSession)
-	) {
+	if (credentials.ownerTokens?.some((token) => state.ownerToken.matches(token))) {
 		return ownerPrincipal(state);
 	}
+	const ownerSignInId = state.ownerSessions.idOf(credentials.ownerSession);
+	if (ownerSignInId !== undefined) return ownerPrincipal(state, ownerSignInId);
 	if (!credentials.session) return ANONYMOUS;
 	const session = state.sessions.resolve(credentials.session);
 	if (!session) return ANONYMOUS;
@@ -163,7 +178,7 @@ export function principalFor(state: PeopleState, credentials: AccessCredentials)
 		return ANONYMOUS;
 	}
 	state.store.touch(found.device.id);
-	return personPrincipal(state, found.person, found.device.id);
+	return personPrincipal(state, found.person, found.device.id, session.id);
 }
 
 /** `access.viewToken`: lends the principal's read access to the folder of `path`, for a short while. */
@@ -173,11 +188,12 @@ export function mintViewToken(
 	workspaceId: string,
 	path: string,
 ): AccessViewToken {
+	const signIn = principal.signInId === undefined ? {} : { signInId: principal.signInId };
 	const holder: ViewHolder | null =
 		principal.kind === "owner"
-			? { owner: true }
+			? { owner: true, ...signIn }
 			: principal.personId !== undefined && principal.deviceId !== undefined
-				? { personId: principal.personId, deviceId: principal.deviceId }
+				? { personId: principal.personId, deviceId: principal.deviceId, ...signIn }
 				: null;
 	if (holder === null) throw new Error("Only a signed-in principal can open a browser view.");
 	const folder = typeof path === "string" ? viewFolderOf(path) : null;
@@ -643,15 +659,26 @@ export function denyJoin(state: PeopleState, joinId: string): void {
 	state.joins.decide(joinId, "denied");
 }
 
-/** `?owner=<token>`: a new owner session for a matching token, else null. */
-export function ownerSignIn(state: PeopleState, token: string): string | null {
-	return state.ownerToken.matches(token) ? state.ownerSessions.create() : null;
+/** `?owner=<token>`: for a matching token the owner session the browser already holds, or a new one; else null. */
+export function ownerSignIn(
+	state: PeopleState,
+	token: string,
+	held: string | null = null,
+): string | null {
+	if (!state.ownerToken.matches(token)) return null;
+	return held !== null && state.ownerSessions.idOf(held) !== undefined
+		? held
+		: state.ownerSessions.create();
 }
 
 export function signOut(
 	state: PeopleState,
 	cookies: { readonly session: string | null; readonly ownerSession: string | null },
-): void {
-	if (cookies.session) state.sessions.drop(cookies.session);
-	if (cookies.ownerSession) state.ownerSessions.drop(cookies.ownerSession);
+): Revoked {
+	const signInIds = [
+		...(cookies.session === null ? [] : state.sessions.dropDevice(cookies.session)),
+		cookies.ownerSession === null ? undefined : state.ownerSessions.drop(cookies.ownerSession),
+	].filter((id) => id !== undefined);
+	state.viewTokens.dropSignIns(signInIds);
+	return { signInIds };
 }

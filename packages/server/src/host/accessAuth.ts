@@ -122,7 +122,7 @@ export function ownerRedirect(req: Request, url: URL, cookies: AccessCookieNames
 		"Cache-Control": "no-store",
 		"Referrer-Policy": "no-referrer",
 	});
-	const session = ownerSignIn(peopleState(), token);
+	const session = ownerSignIn(peopleState(), token, cookieValue(req, cookies.owner));
 	if (session !== null) {
 		headers.append(
 			"Set-Cookie",

@@ -199,10 +199,12 @@ export function createAccessRoutes({
 			}
 			case "sign-out":
 				if (!cookies) return reply({ principal: { kind: "anonymous", role: null } });
-				signOut(state, {
-					session: cookieValue(req, cookies.session),
-					ownerSession: cookieValue(req, cookies.owner),
-				});
+				onRevoked(
+					signOut(state, {
+						session: cookieValue(req, cookies.session),
+						ownerSession: cookieValue(req, cookies.owner),
+					}),
+				);
 				return reply({ principal: { kind: "anonymous", role: null } }, 200, [
 					credentialCookie(url, cookies.session, "", 0),
 					credentialCookie(url, cookies.owner, "", 0),

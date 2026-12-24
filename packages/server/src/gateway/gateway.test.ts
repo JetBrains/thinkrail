@@ -61,10 +61,12 @@ function fakeSpawner(kind = "os-user") {
 	const guestAsks: string[] = [];
 	let next = 0;
 	let closing = true;
+	let started = Promise.resolve();
 	const spawner: HostSpawner = {
 		kind,
 		async ensure(spec) {
 			specs.push(spec);
+			await started;
 			const running = hosts.get(spec.personId);
 			if (running) return { socketPath: running.path };
 			const link = readGatewayLink(spec.gatewaySecretFile);
@@ -145,6 +147,12 @@ function fakeSpawner(kind = "os-user") {
 		/** Whether a host can be closed; false makes every close fail. */
 		allowClosing: (allowed: boolean) => {
 			closing = allowed;
+		},
+		/** Every start waits until the answered function is called. */
+		holdStarts: () => {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			started = promise;
+			return resolve;
 		},
 		stopAll: () => {
 			for (const { server } of hosts.values()) server.stop(true);
@@ -292,7 +300,10 @@ async function joinWith(device: Device, deviceName: string, personName: string, 
 	const pending = (await state()).access.pending;
 	expect(pending.map((join) => join.personName)).toEqual(["Dana"]);
 	expect((await adminApi("approve", { joinId: pending[0]?.id })).status).toBe(200);
+	await signIn(device);
+}
 
+async function signIn(device: Device): Promise<void> {
 	const sessionChallenge = await challenge();
 	const signedIn = await accessPost("/gateway/access/session", {
 		devicePublicKey: device.publicKey,
@@ -852,16 +863,54 @@ describe("a person's devices", () => {
 		expect((await adminApi("invite", { forPersonId: "p_gone" })).status).toBe(404);
 	});
 
+	const socketOf = async (device: Device) => {
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(device.hostOrigin)}/ws`, {
+			headers: { Cookie: device.hostCookie },
+		});
+		await new Promise<void>((resolve) => {
+			socket.onopen = () => resolve();
+		});
+		return socket;
+	};
+
+	test("signing out on the gateway ends what that browser had open on a host, and nothing else", async () => {
+		const left = await socketOf(laptop);
+		const kept = await socketOf(dana);
+		const closed = new Promise<number>((resolve) => {
+			left.onclose = (event) => resolve(event.code);
+		});
+		expect((await accessPost("/gateway/access/sign-out", {}, laptop.cookie)).status).toBe(200);
+		expect(await closed).toBe(1001);
+		expect(kept.readyState).toBe(WebSocket.OPEN);
+		kept.close();
+		await signIn(laptop);
+		await openHost(laptop);
+	});
+
+	test("a socket or request still waiting for the host to start is refused once its browser signed out", async () => {
+		await adminApi("host", { personId: danaId, action: "stop" });
+		const starts = spawned.specs.length;
+		const start = spawned.holdStarts();
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(laptop.hostOrigin)}/ws`, {
+			headers: { Cookie: laptop.hostCookie },
+		});
+		const outcome = new Promise<string>((resolve) => {
+			socket.onopen = () => resolve("open");
+			socket.onclose = () => resolve("closed");
+		});
+		const request = asPerson(laptop, "/x");
+		const other = asPerson(dana, "/x");
+		while (spawned.specs.length === starts) await Bun.sleep(5);
+		expect((await accessPost("/gateway/access/sign-out", {}, laptop.cookie)).status).toBe(200);
+		start();
+		expect(await outcome).toBe("closed");
+		expect((await request).status).toBe(401);
+		expect((await other).status).toBe(200);
+		await signIn(laptop);
+		await openHost(laptop);
+	});
+
 	test("revoking one device ends its connections and leaves the person's others", async () => {
-		const socketOf = async (device: Device) => {
-			const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(device.hostOrigin)}/ws`, {
-				headers: { Cookie: device.hostCookie },
-			});
-			await new Promise<void>((resolve) => {
-				socket.onopen = () => resolve();
-			});
-			return socket;
-		};
 		const lost = await socketOf(laptop);
 		const kept = await socketOf(dana);
 		const closed = new Promise<number>((resolve) => {

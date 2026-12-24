@@ -302,6 +302,9 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 			} catch {
 				return text("Your ThinkRail host could not be started. Ask your admin.", 503);
 			}
+			if (visitor.signInId !== undefined && !state.sessions.has(visitor.signInId)) {
+				return text("unauthorized", 401);
+			}
 			if (isUpgrade(req)) {
 				return srv.upgrade(req, { data: relay.data(req, url, host, visitor) })
 					? undefined

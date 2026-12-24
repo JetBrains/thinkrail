@@ -114,7 +114,7 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
   port of `127.0.0.1`, so a local service on another port that the user browses — possibly another OS
   user's — receives the owner or device session cookie and can replay it to this host. What bounds it:
   the cookie is a session, not the owner token, so it dies with the host process, a token rotation
-  (owner sessions) or a revocation (device sessions), and sign-out drops it; and the launchers open
+  (owner sessions) or a revocation (device sessions), and sign-out drops it with whatever it has open; and the launchers open
   `127.0.0.1`, never `localhost`, so the `localhost:<port>` dev servers most tools print never see it.
   Full isolation needs a hostname of its own per host (a `*.localhost` name per port); not done, because
   WebKit's resolution of `*.localhost` is not guaranteed. The desktop webview loads only the host's own
@@ -124,8 +124,9 @@ Then:
 
 - **`/access/*`** (`accessRoutes.ts`) is public: `GET whoami` (`AccessWhoami`: host id, fingerprint, name,
   public key, the channel key and its binding (§ Channel), protocol version, the launcher's `publicUrls`,
-  the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the device and
-  owner sessions its cookies name and clears both cookies) and `claim-link` (host admin only, else a plain
+  the request's principal summary, and a waiting tailnet login's `tailnet`), `GET challenge`, and `POST session`, `claim`, `join`, `join-status`, `sign-out` (which drops the owner
+  session and every session of the device its cookies name, clears both cookies and closes the connections those sessions opened, once
+  the answer is out) and `claim-link` (host admin only, else a plain
   403: a fresh claim token while the host has no owner person, `already-claimed` after, with the
   `linkFingerprint` its link carries; `thinkrail claim-link` sends the owner token as a bearer) and
   `owner-link` (host admin only: `AccessOwnerLink`, a link that pairs one more device as the owner person —

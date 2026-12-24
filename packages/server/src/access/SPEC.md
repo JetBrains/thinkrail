@@ -27,7 +27,7 @@ credentials through [[submodule-server-people]]; this module never sees a creden
 
 ## Boundary
 
-- **Owns:** `Principal` (with optional `personId` / `deviceId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
+- **Owns:** `Principal` (with optional `personId` / `deviceId` / `signInId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
   `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
   `ROLE_ACCESS`, contracts' `ROLE_METHOD_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `liveGrants`, `hasLapsed`, `hostRoleOf` (the highest
   live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
