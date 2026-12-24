@@ -3,7 +3,7 @@ import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatewayRequestError, hostDestination } from "./api";
 import { GatewayAdminView, type GatewayAdminViewProps, parseModels } from "./GatewayAdmin";
-import { gatewayErrorKey } from "./GatewayApp";
+import { GatewayOpenHost, gatewayErrorKey } from "./GatewayApp";
 
 const STATE: GatewayState = {
 	access: {
@@ -181,4 +181,12 @@ test("each person's devices are listed; one can be added or revoked, but not the
 	expect(danaRow.match(/gateway-device-revoke/g)).toHaveLength(2);
 	expect(markup.match(/gateway-invite-link/g)).toHaveLength(1);
 	expect(danaRow.split('data-testid="gateway-invites"')[0]).toContain("gateway-invite-link");
+});
+
+test("the page that waits for a person's host shows a sized loading bar and a line of text", () => {
+	const markup = renderToStaticMarkup(<GatewayOpenHost />);
+	expect(markup).toContain("Starting your workspace");
+	expect(markup).toContain(
+		'class="flex w-full max-w-sm flex-col gap-12" data-testid="gateway-waiting"',
+	);
 });
