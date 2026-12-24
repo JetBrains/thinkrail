@@ -144,6 +144,54 @@ async function serveRunningCommand(page: Page): Promise<void> {
 	});
 }
 
+test("a phone lists the chats of a workspace, opens a read one and starts a new one", async ({
+	page,
+}) => {
+	await openFixtureProjectOnPhone(page);
+	const sessions = ["Checkout page", "Button colours"].map((name, index) =>
+		seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name,
+			messages: [
+				{ role: "user", text: `Ask about ${name}`, timestamp: BASE_TS + index },
+				{ role: "assistant", text: `Answer about ${name}`, timestamp: BASE_TS + index + 10 },
+			],
+		}),
+	);
+	try {
+		await page.reload();
+		await defaultWorkspaceRow(page).locator("[data-focus-row-primary]").tap();
+		const screen = page.getByTestId("mobile-screen");
+		const title = page.getByTestId("mobile-title");
+		const rows = page.getByTestId("mobile-chat-item");
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+
+		for (const name of ["Button colours", "Checkout page"]) {
+			await page.getByTestId("mobile-chip-chats").tap();
+			await expect(title).toHaveText("Chats");
+			await expect(rows).toHaveCount(2);
+			await rows.filter({ hasText: name }).tap();
+			await expect(title).toHaveText(name);
+			await expect(page.getByText(`Answer about ${name}`)).toBeVisible();
+		}
+
+		await page.getByTestId("mobile-new-chat").tap();
+		await expect(title).toHaveText("Chat");
+		await expect(page.getByTestId("chat-input")).toBeVisible();
+		await page.getByTestId("mobile-chip-chats").tap();
+		await expect(rows).toHaveCount(3);
+		await expect(rows.and(page.locator("[aria-current]"))).toHaveText("Chat");
+
+		await page.getByTestId("mobile-new-chat").tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await page.getByTestId("mobile-chip-chats").tap();
+		await expect(rows).toHaveCount(4);
+		await page.getByTestId("mobile-back").tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+	} finally {
+		for (const session of sessions) rmSync(session.path, { force: true });
+	}
+});
+
 test("a chat that loses its host says Disconnected and stops looking busy", async ({ page }) => {
 	let offline = false;
 	let browserSocket: WebSocketRoute | undefined;

@@ -33,12 +33,13 @@ function MobileConnectionStatus({ whileConnected }: { whileConnected: boolean })
 	);
 }
 
-/** One full-height phone screen: a header with back, title and connection status, an optional strip under it, and the body. */
+/** One full-height phone screen: a header with back, title, connection status and an action, an optional strip under it, and the body. */
 export function MobileScreenFrame({
 	screen,
 	title,
 	subtitle,
 	onBack,
+	action,
 	below,
 	children,
 }: {
@@ -46,6 +47,7 @@ export function MobileScreenFrame({
 	title: string;
 	subtitle?: string | undefined;
 	onBack?: (() => void) | undefined;
+	action?: ReactNode;
 	below?: ReactNode;
 	children: ReactNode;
 }) {
@@ -92,6 +94,7 @@ export function MobileScreenFrame({
 					) : null}
 				</div>
 				<MobileConnectionStatus whileConnected={onBack === undefined} />
+				{action}
 			</header>
 			{below}
 			<div className="relative min-h-0 flex-1">
