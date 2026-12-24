@@ -3,6 +3,7 @@ import {
 	type accessCookieNames,
 	OWNER_TOKEN_PARAM,
 	SPEECH_SOCKET_ROUTE,
+	sameOriginPath,
 	WORKSPACE_VIEW_ROUTE,
 } from "@thinkrail/contracts";
 import { ANONYMOUS, type Principal } from "../access";
@@ -118,7 +119,7 @@ export function ownerRedirect(req: Request, url: URL, cookies: AccessCookieNames
 	const target = new URL(url);
 	target.searchParams.delete(OWNER_TOKEN_PARAM);
 	const headers = new Headers({
-		Location: `${target.pathname}${target.search}`,
+		Location: sameOriginPath(target),
 		"Cache-Control": "no-store",
 		"Referrer-Policy": "no-referrer",
 	});

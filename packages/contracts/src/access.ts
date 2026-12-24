@@ -497,3 +497,8 @@ export function hostFingerprintOfDigest(digest: Uint8Array): string {
 	const hex = Array.from(digest.subarray(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
 	return (hex.join("").toUpperCase().match(/.{4}/g) ?? []).join(" ");
 }
+
+/** The URL's path and query as a `Location` that stays on the origin: a browser reads `//host` as another one. */
+export function sameOriginPath(url: URL): string {
+	return `${url.pathname.replace(/^[/\\]+/, "/")}${url.search}`;
+}

@@ -356,7 +356,7 @@ or a path that is not in that method's params fails to compile.
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
-  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`) and
+  on `port`), `sameOriginPath(url)` (a redirect target no browser reads as another host), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`) and
   `ACCESS_LINK_FINGERPRINT_KEY` (`fp`: base64url SHA-256 of the raw host key, which a client checks
   against the host it reaches before it signs or pins anything).
 - **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,

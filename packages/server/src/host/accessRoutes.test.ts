@@ -29,6 +29,7 @@ import {
 	viewPrincipal,
 } from "../people";
 import { resetConfigCache } from "../settings";
+import { ownerRedirect } from "./accessAuth";
 import { createAccessRoutes, MAX_ACCESS_BODY_BYTES } from "./accessRoutes";
 import { createServer, type RunningServer } from "./server";
 import { CLOSE_OPCODE, rawSocketClient, serverFrames, until } from "./testFixtures";
@@ -148,6 +149,29 @@ describe("owner credentials", () => {
 			`${cookieNames.session}=${value}`,
 		]) {
 			expect((await whoami({ Cookie: cookie })).principal.kind).toBe("anonymous");
+		}
+	});
+
+	test("the redirect stays on this origin, whatever the path looks like", async () => {
+		for (const path of [
+			"//elsewhere.example/x",
+			"///elsewhere.example/x",
+			"/\\elsewhere.example/x",
+			"\\\\elsewhere.example/x",
+			"/.//elsewhere.example/x",
+			"/%2F%2Felsewhere.example/x",
+			"/%5Celsewhere.example/x",
+		]) {
+			for (const token of ["wrong", server.ownerToken]) {
+				const url = new URL(origin);
+				const response = ownerRedirect(
+					new Request(origin),
+					new URL(`${origin}${path}?owner=${token}`),
+					cookieNames,
+				);
+				const location = response?.headers.get("location") ?? "";
+				expect([path, new URL(location, url).origin]).toEqual([path, origin]);
+			}
 		}
 	});
 
