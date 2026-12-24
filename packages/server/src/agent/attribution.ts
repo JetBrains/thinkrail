@@ -63,21 +63,41 @@ export function answerAuthorEntry(author: MessageAuthor, toolCallId: string): Au
 }
 
 export interface ChatAuthors {
-	readonly messages: ReadonlyMap<number, MessageAuthor>;
+	/** The authors of the user messages at one timestamp, in transcript order; `null` is a message nobody is named on. */
+	readonly messages: ReadonlyMap<number, readonly (MessageAuthor | null)[]>;
 	readonly answers: ReadonlyMap<string, MessageAuthor>;
 }
 
-/** Every author a chat's entries name, by user message timestamp and by answered tool call. */
+/** Every author a chat's entries name, by user message and by answered tool call; a message's author entry comes before it. */
 export function chatAuthors(entries: readonly SessionEntry[]): ChatAuthors {
-	const messages = new Map<number, MessageAuthor>();
+	const messages = new Map<number, (MessageAuthor | null)[]>();
 	const answers = new Map<string, MessageAuthor>();
+	const add = (at: number, author: MessageAuthor | null) => {
+		const known = messages.get(at);
+		if (known) known.push(author);
+		else messages.set(at, [author]);
+	};
+	let pending: { readonly at: number; readonly author: MessageAuthor } | null = null;
+	const flush = () => {
+		if (pending) add(pending.at, pending.author);
+		pending = null;
+	};
 	for (const entry of entries) {
+		if (entry.type === "message" && entry.message.role === "user") {
+			if (pending?.at !== entry.message.timestamp) add(entry.message.timestamp, null);
+			flush();
+			continue;
+		}
 		if (entry.type !== "custom" || entry.customType !== AUTHOR_ENTRY) continue;
 		const data = authorOf(entry.data);
 		if (!data) continue;
 		if (data.toolCallId !== undefined) answers.set(data.toolCallId, authorOnly(data));
-		else if (data.messageAt !== undefined) messages.set(data.messageAt, authorOnly(data));
+		else if (data.messageAt !== undefined) {
+			flush();
+			pending = { at: data.messageAt, author: authorOnly(data) };
+		}
 	}
+	flush();
 	return { messages, answers };
 }
 
@@ -102,9 +122,12 @@ export function attributeMessages(
 	authors: ChatAuthors,
 ): TranscriptMessage[] {
 	if (authors.messages.size === 0 && authors.answers.size === 0) return [...messages];
+	const seen = new Map<number, number>();
 	return messages.map((message) => {
 		if (message.role === "user") {
-			const author = authors.messages.get(message.timestamp);
+			const nth = seen.get(message.timestamp) ?? 0;
+			seen.set(message.timestamp, nth + 1);
+			const author = authors.messages.get(message.timestamp)?.[nth];
 			return author ? { ...message, author } : message;
 		}
 		if (message.role === "toolResult") {

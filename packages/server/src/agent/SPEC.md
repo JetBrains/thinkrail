@@ -1773,7 +1773,7 @@ in the chat (empty: the sender may).
   survive Remove-from-queue's re-queue), else the oldest idle prompt's. So a failed send leaves no entry,
   and an entry names its message exactly. An answer — `respondToTool` once accepted, or an extension
   dialog answered on a tool call — gets `{ …author, toolCallId }`. `getMessages` adds `author` to user
-  messages (by timestamp) and `answeredBy` to tool results (by call) from every entry of the chat
+  messages (by timestamp, and by order among messages of one millisecond) and `answeredBy` to tool results (by call) from every entry of the chat
   (`chatAuthors`, `attributeMessages`); live `message_start` / `message_end` events carry the same fields
   from memory.
 - **Who drives the work** (`guestPolicy.ts`). A chat's **guest drivers** are the people, among those

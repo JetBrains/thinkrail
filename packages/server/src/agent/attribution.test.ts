@@ -12,6 +12,15 @@ import {
 const misha = { personId: "p_misha", name: "Misha", deviceId: "d_1", device: "Laptop" };
 const olya = { personId: "p_olya", name: "Olya" };
 
+const sent = (id: string, content: string, timestamp: number): SessionEntry =>
+	({
+		type: "message",
+		id,
+		parentId: null,
+		timestamp: "2026-01-01T00:00:00.000Z",
+		message: { role: "user", content, timestamp },
+	}) as SessionEntry;
+
 const custom = (id: string, data: unknown): SessionEntry =>
 	({
 		type: "custom",
@@ -48,4 +57,23 @@ test("the transcript names each user message's author by its timestamp and each 
 	expect(attributed[2]).not.toHaveProperty("author");
 	expect(attributed[3]).toMatchObject({ answeredBy: olya });
 	expect(attributeMessages(messages, chatAuthors([]))).toEqual(messages);
+});
+
+test("messages sent in the same millisecond keep their own authors", () => {
+	const entries = [
+		custom("a", messageAuthorEntry(olya, 100)),
+		sent("b", "from olya", 100),
+		sent("c", "from the owner", 100),
+		custom("d", messageAuthorEntry(misha, 100)),
+		sent("e", "from misha", 100),
+	];
+	const messages: TranscriptMessage[] = ["from olya", "from the owner", "from misha"].map(
+		(content) => ({ role: "user", content, timestamp: 100 }),
+	);
+	const attributed = attributeMessages(messages, chatAuthors(entries));
+	expect(attributed.map((message) => ("author" in message ? message.author?.name : null))).toEqual([
+		"Olya",
+		null,
+		"Misha",
+	]);
 });
