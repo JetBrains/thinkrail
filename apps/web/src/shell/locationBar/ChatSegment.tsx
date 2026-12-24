@@ -23,6 +23,7 @@ import { chatDisplayName, chatLabel, copyText } from "../../lib";
 import { ChatDeleteDialog } from "../../panels/ChatDeleteDialog";
 import { ContinueChatDialog } from "../../panels/ContinueChatDialog";
 import {
+	canStartProjectlessChat,
 	deleteProjectlessChat,
 	startProjectlessChat,
 	supportsChatContinuation,
@@ -63,6 +64,7 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 			),
 		),
 	);
+	const startsChats = useAppStore(canStartProjectlessChat);
 	const [confirming, setConfirming] = useState<string | null>(null);
 	const [continuing, setContinuing] = useState<string | null>(null);
 	const pending = workspace.deletionPending === true;
@@ -105,13 +107,15 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 						</DropdownMenuItem>
 					))}
 					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						data-testid="scope-chat-new"
-						onSelect={() => void startProjectlessChat()}
-					>
-						<Plus />
-						{t("panels.chats.newChat")}
-					</DropdownMenuItem>
+					{startsChats ? (
+						<DropdownMenuItem
+							data-testid="scope-chat-new"
+							onSelect={() => void startProjectlessChat()}
+						>
+							<Plus />
+							{t("panels.chats.newChat")}
+						</DropdownMenuItem>
+					) : null}
 					<DropdownMenuItem onSelect={() => void copyText(workspace.worktreePath)}>
 						<Copy />
 						{t("shell.location.workspace.copyPath")}

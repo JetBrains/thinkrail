@@ -214,6 +214,9 @@ function MobileChatScreen({
 		return workspace ? workspaceName(t, workspace) : "";
 	});
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
+	const startsChats = useAppStore((state) =>
+		selectAllows(state, "session.create", { workspaceId }),
+	);
 	const repository = useRepository(workspaceId);
 	const chatActions = useChatActions();
 	useShownChat(chat?.sessionId ?? null);
@@ -246,19 +249,21 @@ function MobileChatScreen({
 				/>
 			) : (
 				<MobileEmpty text={t("shell.mobile.noChat")}>
-					<Button
-						variant="outline"
-						size="l"
-						iconLeft={RiChatNewLine}
-						loading={chatStarting}
-						disabled={chatStarting}
-						data-testid="mobile-start-chat"
-						onClick={() => void startChatInTab(workspaceId)}
-					>
-						{chatStarting
-							? t("shell.workbench.ready.startingChat")
-							: t("shell.workbench.ready.newChat")}
-					</Button>
+					{startsChats ? (
+						<Button
+							variant="outline"
+							size="l"
+							iconLeft={RiChatNewLine}
+							loading={chatStarting}
+							disabled={chatStarting}
+							data-testid="mobile-start-chat"
+							onClick={() => void startChatInTab(workspaceId)}
+						>
+							{chatStarting
+								? t("shell.workbench.ready.startingChat")
+								: t("shell.workbench.ready.newChat")}
+						</Button>
+					) : null}
 				</MobileEmpty>
 			)}
 		</MobileScreenFrame>

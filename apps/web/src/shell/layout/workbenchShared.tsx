@@ -91,7 +91,8 @@ export interface WorkbenchProps {
 	chatFirstPrompts?: ChatFirstPrompts;
 	chatActions?: ChatTabActions;
 	fileReveal?: FileTabReveal;
-	onNewChat: (groupId: string) => void;
+	/** Absent: this connection may not start chats, so no tab strip offers one. */
+	onNewChat?: (groupId: string) => void;
 	/** Absent: this page runs no terminals, so no rail, pane or menu offers one. */
 	onNewTerminal?: (
 		groupId: string,
