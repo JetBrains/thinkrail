@@ -7,6 +7,7 @@ const OLD_KEY = new Uint8Array(65).fill(7);
 
 function fakeSubscription(key: Uint8Array, endpoint = "https://fcm.googleapis.com/fcm/send/a") {
 	const subscription = {
+		endpoint,
 		unsubscribed: false,
 		options: { applicationServerKey: key.buffer },
 		toJSON: () => ({ endpoint, keys: { p256dh: "pub", auth: "sec" } }),
@@ -32,8 +33,12 @@ function setup(options: { permission?: NotificationPermission; held?: Uint8Array
 		subscribe: async (subscription) => {
 			sent.push(subscription);
 		},
-		unsubscribe: async () => {
-			calls.push("unsubscribe");
+		unsubscribe: async (endpoint) => {
+			calls.push(`unsubscribe ${endpoint}`);
+		},
+		test: async (endpoint) => {
+			calls.push(`test ${endpoint}`);
+			return { sent: 1 };
 		},
 	};
 	const env: WebPushEnvironment = {
@@ -77,10 +82,14 @@ describe("webPushDevice", () => {
 	});
 
 	test("a subscription made with an older key is replaced", async () => {
-		const { device, held, subscribedWith } = setup({ permission: "granted", held: OLD_KEY });
+		const { device, held, subscribedWith, calls } = setup({
+			permission: "granted",
+			held: OLD_KEY,
+		});
 		const old = held();
 		expect(await device.subscribe()).toBe("on");
 		expect(old?.unsubscribed).toBe(true);
+		expect(calls).toContain("unsubscribe https://fcm.googleapis.com/fcm/send/a");
 		expect(subscribedWith).toEqual([HOST_KEY]);
 	});
 
@@ -90,11 +99,18 @@ describe("webPushDevice", () => {
 		expect(sent).toEqual([]);
 	});
 
+	test("a test names this browser's own subscription, and sends nothing without one", async () => {
+		const { device, calls } = setup({ permission: "granted", held: HOST_KEY });
+		expect(await device.test()).toEqual({ sent: 1 });
+		expect(calls).toContain("test https://fcm.googleapis.com/fcm/send/a");
+		expect(await setup().device.test()).toEqual({ sent: 0 });
+	});
+
 	test("unsubscribing tells the host and drops the browser's subscription", async () => {
 		const { device, calls, held } = setup({ permission: "granted", held: HOST_KEY });
 		const subscription = held();
 		expect(await device.unsubscribe()).toBe("off");
-		expect(calls).toContain("unsubscribe");
+		expect(calls).toContain("unsubscribe https://fcm.googleapis.com/fcm/send/a");
 		expect(subscription?.unsubscribed).toBe(true);
 	});
 });

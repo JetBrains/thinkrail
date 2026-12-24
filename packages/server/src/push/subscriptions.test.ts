@@ -27,7 +27,7 @@ afterEach(() => {
 
 const subscription = (endpoint: string) => createTestReceiver(endpoint).subscription;
 
-test("subscriptions are kept per device, persisted owner-only and reloaded", () => {
+test("subscriptions are kept with their device, persisted owner-only and reloaded", () => {
 	const store = createPushSubscriptionStore(dir);
 	const phone = subscription("https://fcm.googleapis.com/fcm/send/phone");
 	const tablet = subscription("https://web.push.apple.com/tablet");
@@ -35,8 +35,6 @@ test("subscriptions are kept per device, persisted owner-only and reloaded", () 
 	store.upsert("phone", phone);
 	store.upsert("tablet", tablet);
 
-	expect(store.forDevice("phone")).toEqual(phone);
-	expect(store.forDevice("laptop")).toBeNull();
 	expect(statSync(join(dir, "subscriptions.json")).mode & 0o777).toBe(0o600);
 	expect(createPushSubscriptionStore(dir).all()).toEqual([
 		{ deviceId: "phone", subscription: phone },
@@ -44,32 +42,44 @@ test("subscriptions are kept per device, persisted owner-only and reloaded", () 
 	]);
 });
 
-test("an upsert replaces the device's subscription and takes its endpoint from any other device", () => {
+test("browsers sharing a device id each keep their subscription, and a removal takes only the one it names", () => {
 	const store = createPushSubscriptionStore(dir);
-	const first = subscription("https://push.example.net/a");
-	const renewed = subscription("https://push.example.net/b");
+	const phone = subscription("https://push.example.net/phone");
+	const laptop = subscription("https://push.example.net/laptop");
+	store.upsert("tailscale:olya", phone);
+	store.upsert("tailscale:olya", laptop);
+	expect(createPushSubscriptionStore(dir).all()).toEqual([
+		{ deviceId: "tailscale:olya", subscription: phone },
+		{ deviceId: "tailscale:olya", subscription: laptop },
+	]);
 
-	store.upsert("phone", first);
-	store.upsert("phone", renewed);
-	store.upsert("re-paired-phone", renewed);
-
-	expect(store.all()).toEqual([{ deviceId: "re-paired-phone", subscription: renewed }]);
+	expect(store.remove("someone-else", phone.endpoint)).toBe(false);
+	expect(store.remove("tailscale:olya", phone.endpoint)).toBe(true);
+	expect(store.remove("tailscale:olya", phone.endpoint)).toBe(false);
+	expect(createPushSubscriptionStore(dir).all()).toEqual([
+		{ deviceId: "tailscale:olya", subscription: laptop },
+	]);
 });
 
-test("a removal names the endpoint it saw, so a renewed subscription survives a stale gone", () => {
+test("a re-paired browser moves its endpoint to the new device", () => {
 	const store = createPushSubscriptionStore(dir);
-	const stale = subscription("https://push.example.net/stale");
-	const renewed = subscription("https://push.example.net/renewed");
-	store.upsert("phone", stale);
-	store.upsert("phone", renewed);
+	const phone = subscription("https://push.example.net/phone");
+	store.upsert("phone", phone);
+	store.upsert("re-paired-phone", phone);
+	expect(store.all()).toEqual([{ deviceId: "re-paired-phone", subscription: phone }]);
+});
 
-	expect(store.remove("phone", stale.endpoint)).toBe(false);
-	expect(store.forDevice("phone")).toEqual(renewed);
-	expect(store.remove("phone", renewed.endpoint)).toBe(true);
-	expect(store.remove("phone")).toBe(false);
-	store.upsert("tablet", stale);
-	expect(store.remove("tablet")).toBe(true);
-	expect(createPushSubscriptionStore(dir).all()).toEqual([]);
+test("a device id keeps at most its 20 newest subscriptions", () => {
+	const store = createPushSubscriptionStore(dir);
+	const { keys } = subscription("https://push.example.net/any");
+	const endpoint = (index: number) => `https://push.example.net/${index}`;
+	store.upsert("tablet", { endpoint: "https://push.example.net/tablet", keys });
+	for (let index = 0; index < 22; index++)
+		store.upsert("phone", { endpoint: endpoint(index), keys });
+	expect(store.all().map((held) => held.subscription.endpoint)).toEqual([
+		"https://push.example.net/tablet",
+		...Array.from({ length: 20 }, (_, index) => endpoint(index + 2)),
+	]);
 });
 
 test("returned subscriptions are copies", () => {
@@ -77,12 +87,12 @@ test("returned subscriptions are copies", () => {
 	const phone = subscription("https://push.example.net/phone");
 	store.upsert("phone", phone);
 
-	const held = store.forDevice("phone");
+	const held = store.all()[0]?.subscription;
 	if (held) held.keys.auth = "changed";
 	phone.endpoint = "https://elsewhere.example/";
 
-	expect(store.forDevice("phone")?.keys.auth).not.toBe("changed");
-	expect(store.forDevice("phone")?.endpoint).toBe("https://push.example.net/phone");
+	expect(store.all()[0]?.subscription.keys.auth).not.toBe("changed");
+	expect(store.all()[0]?.subscription.endpoint).toBe("https://push.example.net/phone");
 });
 
 test("only an https endpoint with a P-256 point and a 16-octet auth secret is usable", () => {

@@ -91,11 +91,16 @@ function start(delayMs = 0): PushHost {
 	});
 }
 
-function subscribe(deviceId: string, personId: string): void {
-	const receiver = createTestReceiver(fcm(deviceId));
+function subscribe(deviceId: string, personId: string, browser = deviceId): void {
+	const receiver = createTestReceiver(fcm(browser));
 	receivers.set(receiver.subscription.endpoint, receiver);
 	host.subscribe(deviceOf(deviceId, personId), { subscription: receiver.subscription });
 }
+
+const subscribedDevices = () =>
+	createPushSubscriptionStore(dir)
+		.all()
+		.map(({ deviceId }) => deviceId);
 
 function payloadOf(push: Sent): unknown {
 	const receiver = receivers.get(push.url);
@@ -145,9 +150,13 @@ afterEach(() => {
 describe("push.subscribe", () => {
 	test("stores a known push service's subscription under the connection's device", () => {
 		subscribe("d-olya", "olya");
-		expect(createPushSubscriptionStore(dir).forDevice("d-olya")?.endpoint).toBe(fcm("d-olya"));
-		host.unsubscribe(deviceOf("d-olya", "olya"));
-		expect(createPushSubscriptionStore(dir).forDevice("d-olya")).toBeNull();
+		expect(createPushSubscriptionStore(dir).all()).toMatchObject([
+			{ deviceId: "d-olya", subscription: { endpoint: fcm("d-olya") } },
+		]);
+		host.unsubscribe(deviceOf("d-bob", "bob"), { endpoint: fcm("d-olya") });
+		expect(subscribedDevices()).toEqual(["d-olya"]);
+		host.unsubscribe(deviceOf("d-olya", "olya"), { endpoint: fcm("d-olya") });
+		expect(subscribedDevices()).toEqual([]);
 	});
 
 	test("refuses a connection without a device, a broken subscription and an unknown push service", () => {
@@ -215,7 +224,7 @@ describe("session state pushes", () => {
 		await settle();
 		expect(sent.map((push) => push.url)).toEqual([fcm("d-owner")]);
 		expect(payloadOf(sent[0] as Sent)).toMatchObject({ body: "The agent finished" });
-		expect(createPushSubscriptionStore(dir).forDevice("d-olya")).toBeNull();
+		expect(subscribedDevices()).toEqual(["d-owner"]);
 	});
 
 	test("a chat answered or read before the delay ends sends nothing", async () => {
@@ -269,7 +278,7 @@ describe("session state pushes", () => {
 		host.observe(record(asking("q1")));
 		await settle();
 		expect(sent).toHaveLength(1);
-		expect(createPushSubscriptionStore(dir).forDevice("d-owner")).toBeNull();
+		expect(subscribedDevices()).toEqual([]);
 	});
 });
 
@@ -277,13 +286,44 @@ describe("push.test and push.openChat", () => {
 	test("a test reaches only the asking device, which must have subscribed", async () => {
 		subscribe("d-owner", "owner");
 		subscribe("d-olya", "olya");
-		expect(await host.test(deviceOf("d-olya", "olya"))).toEqual({ sent: 1 });
+		expect(await host.test(deviceOf("d-olya", "olya"), { endpoint: fcm("d-olya") })).toEqual({
+			sent: 1,
+		});
 		expect(sent.map((push) => push.url)).toEqual([fcm("d-olya")]);
 		expect(payloadOf(sent[0] as Sent)).toMatchObject({ title: "ThinkRail", route: "/" });
-		await expect(host.test(deviceOf("d-bob", "bob"))).rejects.toMatchObject({
-			code: "WEB_PUSH_NOT_SUBSCRIBED",
+		await expect(
+			host.test(deviceOf("d-bob", "bob"), { endpoint: fcm("d-olya") }),
+		).rejects.toMatchObject({ code: "WEB_PUSH_NOT_SUBSCRIBED" });
+		await expect(host.test(LOCAL_OWNER, { endpoint: fcm("d-olya") })).rejects.toMatchObject({
+			code: "WEB_PUSH_NO_DEVICE",
 		});
-		await expect(host.test(LOCAL_OWNER)).rejects.toMatchObject({ code: "WEB_PUSH_NO_DEVICE" });
+	});
+
+	test("browsers signed in with one tailnet login each keep their pushes", async () => {
+		const login = "tailscale:olya";
+		people = [OWNER, person("olya", OLYA.principal.grants, [login])];
+		subscribe(login, "olya", "phone");
+		subscribe(login, "olya", "laptop");
+		host.observe(record({ execution: "running", runId: "r1" }));
+		host.observe(record(asking("q1")));
+		await settle();
+		expect(sent.map((push) => push.url).sort()).toEqual([fcm("laptop"), fcm("phone")]);
+
+		sent = [];
+		const olya = deviceOf(login, "olya");
+		await host.openChat(olya, { workspaceId: "w1", sessionId: "s1", endpoint: fcm("laptop") });
+		expect(sent.map((push) => push.url)).toEqual([fcm("phone")]);
+
+		sent = [];
+		await host.test(olya, { endpoint: fcm("laptop") });
+		expect(sent.map((push) => push.url)).toEqual([fcm("laptop")]);
+
+		host.unsubscribe(olya, { endpoint: fcm("laptop") });
+		sent = [];
+		await host.openChat(LOCAL_OWNER, { workspaceId: "w1", sessionId: "s1" });
+		expect(sent).toEqual([]);
+		await host.test(olya, { endpoint: fcm("phone") });
+		expect(sent.map((push) => push.url)).toEqual([fcm("phone")]);
 	});
 
 	test("open on my devices pushes the chat route to the owner person's other devices", async () => {
@@ -303,7 +343,11 @@ describe("push.test and push.openChat", () => {
 		});
 		sent = [];
 		expect(
-			await host.openChat(deviceOf("d-phone", "owner"), { workspaceId: "w1", sessionId: "s1" }),
+			await host.openChat(deviceOf("d-phone", "owner"), {
+				workspaceId: "w1",
+				sessionId: "s1",
+				endpoint: fcm("d-phone"),
+			}),
 		).toEqual({ sent: 1 });
 		expect(sent.map((push) => push.url)).toEqual([fcm("d-owner")]);
 	});
