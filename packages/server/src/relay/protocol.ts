@@ -26,6 +26,7 @@ export interface RelayAssignment {
 }
 
 const MAX_TOKEN_LENGTH = 256;
+const UNPRINTABLE = /[\p{Cc}\p{Cf}\s]/u;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
@@ -67,7 +68,7 @@ export function encodeAssignment(assignment: RelayAssignment): Uint8Array<ArrayB
 }
 
 function httpUrl(value: unknown, protocols: readonly string[]): value is string {
-	if (typeof value !== "string") return false;
+	if (typeof value !== "string" || UNPRINTABLE.test(value)) return false;
 	try {
 		return protocols.includes(new URL(value).protocol);
 	} catch {
