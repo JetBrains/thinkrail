@@ -84,7 +84,7 @@ import { chatHeaderItems } from "./chatHeaderItems";
 import { compactChat } from "./compaction";
 import { deriveComposerSuggestions } from "./composerSuggestions";
 import { ExtraUsageNotice } from "./ExtraUsageNotice";
-import { mentionLookup, type OpenChatFile } from "./fileTargets";
+import { mentionLookup, type OpenChanges, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
 import { type BubblePlacement, IslandBubbles } from "./IslandBubbles";
 import { awaitingToolCallIdOf } from "./interactionState";
@@ -150,6 +150,7 @@ export default function ChatView({
 	workspaceId,
 	onOpenFile,
 	onOpenResources,
+	onOpenChanges,
 	landingChord,
 	suggestionShortcuts,
 	composerKeys = NO_KEYS,
@@ -165,6 +166,7 @@ export default function ChatView({
 	chatActions?: readonly ChatAction[];
 	headerActions?: readonly ChatHeaderItem[];
 	onOpenResources?: (() => void) | undefined;
+	onOpenChanges?: OpenChanges | undefined;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -1166,6 +1168,7 @@ export default function ChatView({
 						disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
 						findModel={findModel}
 						dockTarget={dockTarget}
+						onOpenChanges={onOpenChanges}
 					/>
 				</ChatSelfContext.Provider>
 			</ChatMediaContext.Provider>

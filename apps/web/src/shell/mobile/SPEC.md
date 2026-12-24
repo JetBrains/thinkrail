@@ -79,7 +79,11 @@ re-reads its transcript. The chat screen's header has **New chat** (`MobileNewCh
 from who may not create one), and it carries the chip row: Chats, Changes (`openChangesTab` at the
 workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
 chat without a project, as Chats and New chat are: that workspace is one chat), Files, Terminal, Plan, Resources. A file tapped in Files or a file link in the chat
-becomes the center resource the same way, so it stands over the tool it came from.
+becomes the center resource the same way, so it stands over the tool it came from. The turn divider's
+files-changed chip, its file rows and Review turn do the same through `ChatView`'s `onOpenChanges`
+(the chip and rows at the workspace's diff scope, Review turn at that turn's scope), since no Changes rail
+is there to reveal; the workspace screen loads the host's turn receipts (`useLoadWorkspaceTurns`) so Review
+turn is offered on a phone too.
 
 **Chats** lists what the desktop's tab strip and chat history hold together (`mobileWorkspaceChats`): the
 placed chats in tab order, then the closed ones, newest first with when each was last open, so a read chat

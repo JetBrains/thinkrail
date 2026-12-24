@@ -1,4 +1,5 @@
 import { RiChatNewLine, RiTerminalBoxLine } from "@remixicon/react";
+import type { GitDiffScope } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -12,6 +13,7 @@ import { FilesPanel } from "../../panels/FilesPanel";
 import { startChatInTab } from "../../panels/openChat";
 import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/openTabs";
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
+import { useLoadWorkspaceTurns } from "../../panels/useWorkspaceTurns";
 import {
 	isChatWorkspace,
 	selectAllows,
@@ -87,6 +89,7 @@ export function MobileWorkspace({
 	onTool: (tool: MobileToolState | null) => void;
 }) {
 	const { terminals } = useWorkspaceResources(workspaceId, IGNORE_FOCUS);
+	useLoadWorkspaceTurns(workspaceId);
 	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
 	const centerTab = useAppStore((state) => selectAttentionCenterTab(state, workspaceId));
 	const preferredSessionId = useAppStore(
@@ -227,6 +230,16 @@ function MobileChatScreen({
 		},
 		[workspaceId],
 	);
+	const openChanges = useCallback(
+		(scope: GitDiffScope | null, path: string | null) =>
+			void openChangesTab(
+				workspaceId,
+				scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
+				{ revealPath: path },
+				"keep",
+			),
+		[workspaceId],
+	);
 	return (
 		<MobileScreenFrame
 			screen="chat"
@@ -246,6 +259,7 @@ function MobileChatScreen({
 					composerKeys={NO_KEYS}
 					chatActions={chatActions}
 					onOpenResources={() => onTool("resources")}
+					onOpenChanges={openChanges}
 				/>
 			) : (
 				<MobileEmpty text={t("shell.mobile.noChat")}>
