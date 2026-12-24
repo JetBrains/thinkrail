@@ -283,6 +283,23 @@ describe("status", () => {
 		expect(statusOf(hosts.state(), host.hostId)).toBe("identity-changed");
 	});
 
+	test("a host's surface URL stays the same while its surface moves to another route", async () => {
+		let route = "#/v1";
+		const { host, fetch } = await fakeHost("devbox");
+		const { hosts, links } = manager({ fetch, routeFor: () => route });
+		await hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		links.opened[0]?.set({ kind: "open", channel: {} as never });
+		const surfaceUrl = () => hosts.state().hosts[1]?.surfaceUrl;
+		const first = surfaceUrl();
+		expect(first).toEndWith("#/v1");
+		route = "#/v1/projects/p1";
+		hosts.select(LOCAL_HOST_ID);
+		expect(surfaceUrl()).toBe(first);
+	});
+
 	test("another release needs an update; the action asks the host to update and reconnects", async () => {
 		const updates: string[] = [];
 		const { host, fetch } = await fakeHost("devbox");

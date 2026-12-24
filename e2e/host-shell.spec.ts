@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
+import type { SurfaceEnvelope } from "@thinkrail/contracts";
 import { resetApp } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_OWNER_TOKEN } from "./fixtures/paths";
@@ -30,6 +31,7 @@ async function startHarness(): Promise<Harness> {
 			laneOrigin(),
 			E2E_OWNER_TOKEN,
 			join(rootDir, "apps/web/dist"),
+			E2E_FIXTURE_REPO,
 		],
 		{ cwd: rootDir, stdio: ["ignore", "pipe", "inherit"] },
 	);
@@ -73,6 +75,7 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 		if (window === window.top) {
 			const listeners = new Set<(state: unknown) => void>();
 			let last = "";
+			let preloads = 0;
 			setInterval(() => {
 				void call("getState").then((state) => {
 					const text = JSON.stringify(state);
@@ -94,7 +97,7 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 				cancelAdd: () => call("cancelAdd"),
 				update: (hostId: string) => call("update", hostId),
 				remove: (hostId: string) => call("remove", hostId),
-				surfacePreload: async () => null,
+				surfacePreload: async () => `preload ${++preloads}`,
 			});
 			return;
 		}
@@ -106,7 +109,12 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 		});
 		define("__THINKRAIL_NATIVE_SURFACE__", {
 			shellOrigin,
-			post: (envelope: unknown) => window.parent.postMessage(envelope, shellOrigin),
+			post: (envelope: SurfaceEnvelope) => {
+				if (envelope.message.type === "route") {
+					void call("routeChanged", { origin: location.origin, route: envelope.message.route });
+				}
+				window.parent.postMessage(envelope, shellOrigin);
+			},
 			subscribe: (listener: (data: unknown, origin: string) => void) => {
 				listeners.add(listener);
 				return () => listeners.delete(listener);
@@ -213,5 +221,76 @@ test.describe("the desktop shell over several hosts", () => {
 		expect(
 			await localFrame.evaluate(() => (globalThis as Record<string, unknown>).__keptAlive),
 		).toBe(true);
+	});
+
+	test("a remote host's page stays the same page after it moves and another host is selected or removed", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const section = (hostId: string) =>
+			page.locator(`[data-testid="host-section"][data-host-id="${hostId}"]`);
+		const second = section(harness.secondHostId);
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		await second.getByTestId("host-select").click();
+		const frame = page.locator(
+			`[data-testid="host-surface"][data-host-id="${harness.secondHostId}"] iframe`,
+		);
+		const surface = frame.contentFrame();
+		await expect(surface.getByTestId("welcome")).toBeVisible({ timeout: 30_000 });
+		await surface.locator("html").evaluate(() => {
+			(globalThis as Record<string, unknown>).__keptAlive = true;
+		});
+		await second.getByTestId("host-project").click();
+		await expect
+			.poll(() => surface.locator("html").evaluate(() => location.hash))
+			.toContain("projects");
+
+		await section("local").getByTestId("host-select").click();
+		await expect(section("local")).toHaveAttribute("data-active", "true");
+		await second.getByTestId("host-select").click();
+		await section("staleserveraaaaa").getByTestId("host-remove").click();
+		await page.getByTestId("remove-host-confirm").click();
+		await expect(section("staleserveraaaaa")).toHaveCount(0);
+		await expect(second).toHaveAttribute("data-active", "true");
+		expect(
+			await surface
+				.locator("html")
+				.evaluate(() => (globalThis as Record<string, unknown>).__keptAlive),
+		).toBe(true);
+	});
+
+	test("a native page is not made anew when a later read of its preload differs", async ({
+		page,
+	}) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.addInitScript(() => {
+			if (window !== window.top) return;
+			class StandInWebview extends HTMLElement {
+				webviewId = null;
+				on() {}
+				executeJavascript() {}
+				toggleHidden() {}
+			}
+			customElements.define("electrobun-webview", StandInWebview);
+		});
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const local = page.locator(
+			'[data-testid="host-surface"][data-host-id="local"] electrobun-webview',
+		);
+		await expect(local).toHaveCount(1);
+		await local.evaluate((element) => element.setAttribute("data-kept", ""));
+		const stale = page.locator('[data-testid="host-section"][data-host-id="staleserveraaaaa"]');
+		await expect(stale).toHaveAttribute("data-status", "needs-update");
+		await page
+			.locator(`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`)
+			.getByTestId("host-remove")
+			.click();
+		await page.getByTestId("remove-host-confirm").click();
+		await expect(page.getByTestId("host-section")).toHaveCount(2);
+		await expect(local).toHaveAttribute("data-kept", "");
 	});
 });
