@@ -25,7 +25,7 @@ the remembered link). It never decrypts an installed client's traffic and keeps 
   `type RelayListen`, `type RelayLimits`, `type PortRange`, `type RelayLink`, `type RelayLinkState`,
   `type RelayLinkRecord`, `type RelayAssignment`.
 - **Allowed deps:** `@thinkrail/channel` (the channel, `ServerSocketTransport`, the HTTP and message
-  conventions) and `@thinkrail/channel/link` (`reconnectDelay`), `@thinkrail/contracts` (the relay URL,
+  conventions) and `@thinkrail/channel/link` (`keepChannel`), `@thinkrail/contracts` (the relay URL,
   routes, `WS_MAX_FRAME_BYTES`), `people` (`loadIdentity`, `HostChannelKey`, `hostIdOf`, `fingerprintOf`,
   the relay's identity is the same kind of key, in its own directory), `@thinkrail/shared/secretFile`,
   `persistence` (`dataDir`), `log`, Bun.
@@ -71,7 +71,7 @@ characters or white space (`assignmentFrom`). A new link for a host replaces its
 nobody but the host can unpair it, and no relay-side command or file edit is needed.
 
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
-full-jitter backoff from `reconnectDelay`, and the terminal `stopped` for `refused` (not paired, a bad
+full-jitter backoff, the loop being `keepChannel` ([[submodule-channel-link]]), and the terminal `stopped` for `refused` (not paired, a bad
 token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
 After a 4409 close it is `replaced`: another process with this host's key holds the link, and dialing as
 usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
