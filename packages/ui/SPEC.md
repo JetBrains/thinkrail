@@ -337,6 +337,7 @@ outside one an item is natively tabbable and unmarked, as in an extension's tree
   is explicit because macOS WebKit synthesizes no `contextmenu` event from Shift+F10. Dropdowns are vertically bounded by
   the smaller of 60vh and Radix's available height, scrollable with horizontal overflow hidden so long rows
   truncate rather than scroll.
+- The toast viewport sits at the top of a phone-width or phone-height screen (below the safe area; narrower than 640px or shorter than 500px, so a phone turned sideways too), so it never covers the tab bar, the message box or a dialog's buttons; from 640px wide and 500px high up it stays bottom-right.
 - Toast exposes `ToastProvider`/`Toast`/`ToastViewport`/`ToastTitle`/`ToastDescription`/`ToastAction`/
   `ToastClose` and `toastVariants` (`error`/`success`/`warning`/`info`). Severity is a uniform semantic
   border (`border-feedback-*-muted`) on a neutral `bg-container-elevated-bg` background. `ToastAction` is
