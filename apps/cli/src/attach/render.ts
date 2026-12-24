@@ -1,15 +1,11 @@
-import {
-	replaceControlCharacters,
-	type SelectItem,
-	truncateToWidth,
-	wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
+import { type SelectItem, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import {
 	type AssistantMessage,
 	compareProjectRank,
 	isControlMessage,
 	type TranscriptMessage,
 } from "@thinkrail/contracts";
+import { cleanLine, cleanLines } from "./clean";
 import {
 	ASK_USER_QUESTION_TOOL,
 	type AttachState,
@@ -47,11 +43,6 @@ const STATUS_STYLE: Record<ChatStatus, (text: string) => string> = {
 	done: style.dim,
 };
 
-/** Host text is untrusted: its control characters never reach the terminal. */
-function clean(text: string): string[] {
-	return text.split(/\r?\n/).map((line) => replaceControlCharacters(line));
-}
-
 export function statusBadge(status: ChatStatus | null, unread = false): string {
 	if (!status) return "";
 	const label = unread && status === "done" ? "done · unread" : status;
@@ -62,7 +53,7 @@ export function projectItems(state: AttachState): SelectItem[] {
 	const records = [...state.states.values()];
 	return [...state.projects].sort(compareProjectRank).map((project) => ({
 		value: project.id,
-		label: clean(project.name).join(" "),
+		label: cleanLine(project.name),
 		description: statusBadge(
 			rollupStatus(
 				records
@@ -81,10 +72,10 @@ export function workspaceItems(state: AttachState): SelectItem[] {
 				.filter((record) => record.workspaceId === workspace.id)
 				.map((record) => chatStatus(record.state)),
 		);
-		const branch = workspace.branch ? style.dim(workspace.branch) : "";
+		const branch = workspace.branch ? style.dim(cleanLine(workspace.branch)) : "";
 		return {
 			value: workspace.id,
-			label: clean(workspace.name).join(" "),
+			label: cleanLine(workspace.name),
 			description: [statusBadge(status), branch].filter(Boolean).join("  "),
 		};
 	});
@@ -95,7 +86,7 @@ export function chatItems(state: AttachState): SelectItem[] {
 		{ value: NEW_CHAT, label: style.dim("+ New chat") },
 		...chatEntries(state.chats, state.states).map((chat) => ({
 			value: chat.sessionId,
-			label: clean(chat.title).join(" "),
+			label: cleanLine(chat.title),
 			description: statusBadge(chat.status, chat.unread),
 		})),
 	];
@@ -124,17 +115,18 @@ function textOf(content: string | readonly { type: string; text?: string }[]): s
 function assistantLines(message: AssistantMessage, width: number): string[] {
 	const lines: string[] = [];
 	for (const block of message.content) {
-		if (block.type === "text" && block.text.trim()) lines.push(...wrap(clean(block.text), width));
+		if (block.type === "text" && block.text.trim())
+			lines.push(...wrap(cleanLines(block.text), width));
 		else if (block.type === "toolCall") {
 			const label =
 				block.name === ASK_USER_QUESTION_TOOL
 					? "? asked you a question"
-					: `⚙ ${clean(block.name).join(" ")}`;
+					: `⚙ ${cleanLine(block.name)}`;
 			lines.push(truncateToWidth(style.dim(`  ${label}`), width));
 		}
 	}
 	if (message.stopReason === "error" && message.errorMessage) {
-		lines.push(...wrap(clean(message.errorMessage), width).map((line) => style.red(line)));
+		lines.push(...wrap(cleanLines(message.errorMessage), width).map((line) => style.red(line)));
 	}
 	return lines;
 }
@@ -144,17 +136,17 @@ function messageLines(message: TranscriptMessage, width: number): string[] {
 		case "user": {
 			const text = textOf(message.content);
 			if (isControlMessage(text)) return [];
-			return wrap(clean(text), width, "› ").map((line) => style.bold(line));
+			return wrap(cleanLines(text), width, "› ").map((line) => style.bold(line));
 		}
 		case "assistant":
 			return assistantLines(message, width);
 		case "toolResult":
 			return message.isError
-				? [truncateToWidth(style.red(`  ✗ ${clean(message.toolName).join(" ")} failed`), width)]
+				? [truncateToWidth(style.red(`  ✗ ${cleanLine(message.toolName)} failed`), width)]
 				: [];
 		case "custom":
 			return message.display
-				? wrap(clean(textOf(message.content)), width).map((line) => style.dim(line))
+				? wrap(cleanLines(textOf(message.content)), width).map((line) => style.dim(line))
 				: [];
 		case "compactionSummary":
 			return [style.dim("— earlier messages were compacted —")];
@@ -189,7 +181,7 @@ export function questionLines(flow: QuestionFlow, width: number): string[] {
 	if (flow.sent || !question) return [style.dim("Answer sent.")];
 	const total = flow.pending.questions.length;
 	const counter = total > 1 ? ` ${flow.index + 1}/${total}` : "";
-	const header = question.header ? ` · ${clean(question.header).join(" ")}` : "";
+	const header = question.header ? ` · ${cleanLine(question.header)}` : "";
 	const hint = flow.typing
 		? "Type your answer below and press Enter (Esc: back to the options)."
 		: question.multiSelect
@@ -197,7 +189,7 @@ export function questionLines(flow: QuestionFlow, width: number): string[] {
 			: "Choose an option, or Other to type your own answer.";
 	return [
 		style.yellow(style.bold(truncateToWidth(`? Question${counter}${header}`, width))),
-		...wrap(clean(question.question), width),
+		...wrap(cleanLines(question.question), width),
 		style.dim(truncateToWidth(hint, width)),
 	];
 }
@@ -208,8 +200,8 @@ export function questionItems(flow: QuestionFlow): SelectItem[] {
 	return [
 		...question.options.map((option, index) => ({
 			value: String(index),
-			label: `${question.multiSelect ? (flow.ticked.includes(index) ? "[x] " : "[ ] ") : ""}${clean(option.label).join(" ")}`,
-			description: clean(option.description).join(" "),
+			label: `${question.multiSelect ? (flow.ticked.includes(index) ? "[x] " : "[ ] ") : ""}${cleanLine(option.label)}`,
+			description: cleanLine(option.description),
 		})),
 		{ value: OTHER, label: "Other…", description: "type your own answer" },
 		...(question.multiSelect ? [{ value: DONE, label: "Done" }] : []),
@@ -226,7 +218,7 @@ function crumbs(state: AttachState): string[] {
 		const summary = state.chats.find((chat) => chat.sessionId === screen.sessionId);
 		parts.push(chatTitle(record, summary));
 	}
-	return parts.map((part) => clean(part).join(" "));
+	return parts.map((part) => cleanLine(part));
 }
 
 export function headerLines(state: AttachState, width: number): string[] {
@@ -241,7 +233,7 @@ export function headerLines(state: AttachState, width: number): string[] {
 	return [
 		truncateToWidth(`${style.bold(crumbs(state).join(" › "))}${status}${connection}`, width),
 		...(state.notice && state.screen.kind !== "chat"
-			? [truncateToWidth(style.red(clean(state.notice).join(" ")), width)]
+			? [truncateToWidth(style.red(cleanLine(state.notice)), width)]
 			: []),
 	];
 }
@@ -258,7 +250,7 @@ export function footerLines(state: AttachState, width: number): string[] {
 				: "Enter: open · Esc: back · Ctrl+C: detach";
 	const inChat = state.screen.kind === "chat";
 	return [
-		...(inChat && state.notice ? wrap(clean(state.notice), width).map(style.red) : []),
+		...(inChat && state.notice ? wrap(cleanLines(state.notice), width).map(style.red) : []),
 		...(inChat && state.connection !== "open"
 			? [truncateToWidth(style.yellow("Not connected: what you send waits for the host."), width)]
 			: []),

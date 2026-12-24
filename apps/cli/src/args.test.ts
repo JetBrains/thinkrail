@@ -370,6 +370,9 @@ describe("parseClaimLinkArgs", () => {
 		expect(parseClaimLinkArgs(["--help"]).help).toBe(true);
 		expect(() => parseClaimLinkArgs(["--url", "ftp://x"])).toThrow("Invalid --url");
 		expect(() => parseClaimLinkArgs(["--url", "nope"])).toThrow("Invalid --url");
+		expect(() => parseClaimLinkArgs(["--url", "https://host.example.com"])).toThrow(
+			"host.example.com is not this computer",
+		);
 		expect(() => parseClaimLinkArgs(["--port", "1"])).toThrow("Unknown option");
 	});
 });

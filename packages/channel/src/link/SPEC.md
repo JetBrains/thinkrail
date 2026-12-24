@@ -19,9 +19,9 @@ channel to it up, ask a host of another release to update, and serve the unchang
 ## Boundary
 
 - **Public surface:** `pairDevice`, `PairingError`, `openHostLink`, `HostLinkStoppedError`,
-  `reconnectDelay`, `requestHostUpdate`, `type HostDialOptions`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
+  `keepChannel`, `type KeepChannelOptions`, `type KeptState`, `type KeptStop`, `requestHostUpdate`, `type HostDialOptions`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
   `type PairedHost`, `type PairingErrorCode`, `type PairNames`, `type PairOptions`, `type HostLink`,
-  `type HostLinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
+  `type LinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
   `type EntryPoint`, `type EntryPointOptions`.
 - **Allowed deps:** the channel package's own modules, `@noble/hashes` (SHA-256, HMAC), and
   `@thinkrail/contracts` for the host's access HTTP API and the channel names and payloads
@@ -52,7 +52,9 @@ its own link, so nothing is posted to it.
 `openHostLink({ route, pins, deviceKeys, release })` keeps one channel to the host's `/channel`
 (`route` is the host's origin or the WebSocket URL), always IK against the pinned keys, with its
 `ChannelRelease` as the handshake payload. States: `connecting` → `open` → (drop) `waiting` → … and
-the terminal `stopped`. A failed attempt or a dropped channel waits `reconnectDelay` — full jitter, a
+the terminal `stopped`. The loop itself is `keepChannel`, which knows no host: a caller gives it how to dial,
+how to read the peer's answer and what a close means, and [[submodule-server-relay]] keeps a host's link to its
+relay with the same one. A failed attempt or a dropped channel waits `reconnectDelay` — full jitter, a
 uniform share of `initialMs · 2^attempt` capped at `maxMs` (500 ms and 30 s by default) — and a
 successful open resets the attempt count. It stops for good, never retrying, when the host refuses the
 device (`refused`: unknown or revoked), when the host is not the pinned one (`identity_mismatch`), when
@@ -102,7 +104,9 @@ as the stream head), so the unchanged web app runs against the remote host:
 - **Down link.** Requests and sockets wait for the link's next channel; once it stopped they answer 502
   or close with 1011. A dropped channel resets every stream, so the page reconnects as after any host
   restart. A request may wait or stay silent as long as the link does, so the server sets no idle timeout
-  (`Bun.serve` cuts a silent request after 10 s by default).
+  (`Bun.serve` cuts a silent request after 10 s by default). Only a response whose stream broke off gets a
+  one-second idle timeout: Bun does not always close the connection of an errored body, and the page would
+  wait for the rest for ever.
 
 ## Verification
 
@@ -112,7 +116,7 @@ opaque or foreign origin and a rebound `Host` get 403 and open no stream; a requ
 that waits 12 s for the host still gets its answer.
 `pair.test.ts` claims a host that answers with its own id and fingerprint, and refuses one that answers
 with another host's.
-`hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
+`keepChannel.test.ts` hands the channel to another process and takes it back. `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
 the web app's socket (with the page's cookie), byte routes and an upload through `serveEntryPoint`,

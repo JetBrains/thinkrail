@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { join } from "node:path";
-import { readSecretFile, writeSecretFile } from "./secretFile";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const OWNER_TOKEN_FILE = "owner-token";
 /** Overrides the stored token for one process (dev, e2e); a rotation replaces it. */

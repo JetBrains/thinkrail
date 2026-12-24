@@ -26,10 +26,6 @@ export function isAccessScope(value: unknown): value is AccessScope {
 	);
 }
 
-export function sameScope(a: AccessScope, b: AccessScope): boolean {
-	return a.kind === b.kind && a.id === b.id;
-}
-
 /** A grant on one project, workspace or chat, as People & devices, Share and the welcome show it. */
 export interface AccessScopedGrant {
 	role: AccessRole;

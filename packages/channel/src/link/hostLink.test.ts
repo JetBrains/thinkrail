@@ -8,13 +8,8 @@ import type { SecureChannel } from "../channel";
 import { type TestIdentity, testIdentity } from "../fixtures/identity";
 import { type AdmitDecision, acceptChannel } from "../handshake";
 import { type ChannelTransport, memoryTransportPair } from "../transport";
-import {
-	type HostLink,
-	type HostLinkState,
-	HostLinkStoppedError,
-	openHostLink,
-	reconnectDelay,
-} from "./hostLink";
+import { type HostLink, type HostLinkState, HostLinkStoppedError, openHostLink } from "./hostLink";
+import { reconnectDelay } from "./keepChannel";
 
 const RELEASE: ChannelRelease = { version: "1.0.0", protocolVersion: 1 };
 const links: HostLink[] = [];

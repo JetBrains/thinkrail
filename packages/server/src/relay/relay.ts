@@ -67,6 +67,7 @@ const PROTOCOL_ERROR = 1002;
 const TRY_AGAIN = 1013;
 const CANCELLED = 1011;
 const MAX_CLOSE_REASON = 120;
+const CUT_CLOSE_SECONDS = 1;
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
 /** Hop-by-hop headers, never relayed; `upgrade` is kept on a request, where it marks a WebSocket. */
@@ -270,11 +271,12 @@ function sendBody(
 	};
 }
 
-/** The response body as read from the stream, counted against the host's minute; `answered` runs at its end. */
+/** The response body as read from the stream, counted against the host's minute; `answered` runs at its end, `cut` when it breaks off before. */
 function meteredBody(
 	body: ReadableStream<Uint8Array>,
 	exchange: Exchange,
 	answered: () => void,
+	cut: () => void,
 ): ReadableStream<Uint8Array> {
 	const reader = body.getReader();
 	return new ReadableStream<Uint8Array>({
@@ -289,6 +291,7 @@ function meteredBody(
 				}
 				if (!exchange.count(value.length)) {
 					exchange.close();
+					cut();
 					await reader.cancel();
 					controller.error(new Error("relay limit"));
 					return;
@@ -296,6 +299,7 @@ function meteredBody(
 				controller.enqueue(value);
 			} catch (error) {
 				exchange.close();
+				cut();
 				controller.error(error);
 			}
 		},
@@ -527,7 +531,8 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		const body = streamBody(stream, rest);
 		stream.onReset(() => body.fail());
 		handOver();
-		return new Response(meteredBody(body.body, exchange, stopBody), {
+		const cut = (): void => srv.timeout(req, CUT_CLOSE_SECONDS);
+		return new Response(meteredBody(body.body, exchange, stopBody, cut), {
 			status: head.status,
 			headers,
 		});

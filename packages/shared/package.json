@@ -6,6 +6,7 @@
 	"exports": {
 		"./shellEnv": "./src/shellEnv.ts",
 		"./freePort": "./src/freePort.ts",
+		"./loopback": "./src/loopback.ts",
 		"./startupMark": "./src/startupMark.ts",
 		"./version": "./src/version.ts",
 		"./windowsIdentity": "./src/windowsIdentity.ts",
@@ -16,6 +17,7 @@
 		"./packageInstallError": "./src/packageInstallError.ts",
 		"./stripAnsi": "./src/stripAnsi.ts",
 		"./removeTree": "./src/removeTree.ts",
+		"./secretFile": "./src/secretFile.ts",
 		"./spawn": "./src/spawn.ts",
 		"./toolHomes": "./src/toolHomes.ts",
 		"./ambientCredentials": "./src/ambientCredentials.ts"

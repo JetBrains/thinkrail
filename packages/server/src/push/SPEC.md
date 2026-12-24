@@ -31,7 +31,7 @@ a push goes to and what it says.
   `WebPushSubscription`, `parseWebPushSubscription`, `isKnownPushService`, `createPushTriggers`,
   `PushTrigger`, `PushTriggers`.
 - **Allowed deps:** `persistence` (only `dataDir`, for the default folder); `@thinkrail/contracts`
-  (session state types); `node:crypto`, `node:fs`, `node:path`. The caller injects `fetch` and the clock.
+  (session state types); `@thinkrail/shared/secretFile`; `node:crypto`, `node:fs`, `node:path`. The caller injects `fetch` and the clock.
 - **Forbidden:**
   - importing `host` or any feature module;
   - deciding who is notified or what a notification says, because the caller builds the payload;

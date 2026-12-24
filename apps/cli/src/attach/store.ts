@@ -1,9 +1,10 @@
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type ChannelKeys, channelKeysFrom } from "@thinkrail/channel";
 import type { DeviceKey, HostPins, PairedHost } from "@thinkrail/channel/link";
 import { base64UrlToBytes, bytesToBase64Url, isAccessKey } from "@thinkrail/contracts";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const DEVICE_FILE = "device.json";
 const HOSTS_FILE = "hosts.json";
@@ -42,12 +43,7 @@ function readJson(path: string): unknown {
 }
 
 function writeSecret(dir: string, name: string, value: unknown): void {
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const target = join(dir, name);
-	const temp = join(dir, `.${name}.${process.pid}.tmp`);
-	writeFileSync(temp, `${JSON.stringify(value, null, "\t")}\n`, { mode: 0o600 });
-	chmodSync(temp, 0o600);
-	renameSync(temp, target);
+	writeSecretFile(join(dir, name), `${JSON.stringify(value, null, "\t")}\n`);
 }
 
 function storedDevice(value: unknown): StoredDevice | null {

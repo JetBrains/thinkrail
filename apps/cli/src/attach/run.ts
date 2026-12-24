@@ -6,8 +6,9 @@ import { type AccessWhoami, normalizeAccessName, PROTOCOL_VERSION } from "@think
 import { dataDir, storedOwnerToken } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import { DEFAULT_PORT } from "../args";
-import { runningServe, type ServeRecord } from "../claimLink";
+import { ownerRequest, runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
+import { cleanLine } from "./clean";
 import { LIVENESS, linkConnect, localConnect } from "./connect";
 import { createAttachController } from "./controller";
 import { linkNames, pairWithLink } from "./pair";
@@ -32,22 +33,19 @@ interface Target {
 
 const attachDir = (): string => join(dataDir(), "attach");
 
-function localOrigin(serving: ServeRecord | null): string {
-	if (!serving) return `http://127.0.0.1:${DEFAULT_PORT}`;
-	if (!serving.serverName) return serving.url;
-	const url = new URL(serving.url);
-	url.hostname = serving.serverName.includes(":") ? `[${serving.serverName}]` : serving.serverName;
-	return url.origin;
+function localHost(url: string | undefined): Pick<ServeRecord, "url" | "serverName"> {
+	return url ? { url } : (runningServe() ?? { url: `http://127.0.0.1:${DEFAULT_PORT}` });
 }
 
 async function localTarget(options: AttachOptions): Promise<Target> {
 	const ownerToken = storedOwnerToken();
 	if (!ownerToken) throw new Error(`No ThinkRail host has run with the data dir ${dataDir()}.`);
-	const origin = options.url ?? localOrigin(runningServe());
+	const { url: origin, serverName } = localHost(options.url);
 	let who: AccessWhoami;
 	try {
 		const response = await fetch(`${origin}/access/whoami`, {
 			headers: { Authorization: `Bearer ${ownerToken}` },
+			...ownerRequest(serverName),
 		});
 		who = (await response.json()) as AccessWhoami;
 	} catch {
@@ -56,7 +54,11 @@ async function localTarget(options: AttachOptions): Promise<Target> {
 	if (who.principal?.kind !== "owner") {
 		throw new Error(`The host at ${origin} does not use the data dir ${dataDir()}.`);
 	}
-	return { host: who.hostName, connect: localConnect(origin, ownerToken), close: () => {} };
+	return {
+		host: who.hostName,
+		connect: localConnect(origin, ownerToken, serverName ? { serverName } : {}),
+		close: () => {},
+	};
 }
 
 async function pairedRecord(
@@ -106,9 +108,11 @@ async function pairedTarget(record: PairedHostRecord): Promise<Target> {
 
 /** `thinkrail attach`: pair if asked, then drive the host's chats from this terminal. */
 export async function runAttach(argv: readonly string[], io: AttachIo = {}): Promise<number> {
+	const print = io.log ?? ((line) => console.log(line));
+	const printError = io.error ?? ((line) => console.error(line));
 	const out = {
-		log: io.log ?? ((line) => console.log(line)),
-		error: io.error ?? ((line) => console.error(line)),
+		log: (line: string) => print(cleanLine(line)),
+		error: (line: string) => printError(cleanLine(line)),
 		interactive: io.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true),
 	};
 	let options: AttachOptions;
@@ -116,11 +120,11 @@ export async function runAttach(argv: readonly string[], io: AttachIo = {}): Pro
 		options = parseAttachArgs(argv);
 	} catch (error) {
 		out.error(error instanceof Error ? error.message : String(error));
-		out.error(`\n${ATTACH_USAGE}`);
+		printError(`\n${ATTACH_USAGE}`);
 		return 1;
 	}
 	if (options.help) {
-		out.log(ATTACH_USAGE);
+		print(ATTACH_USAGE);
 		return 0;
 	}
 	let target: Target;

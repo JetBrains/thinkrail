@@ -10,6 +10,7 @@ import {
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
 import { CLIENT_ADMITTED, SIGNED_IN_HEADER } from "./protocol";
+import type { RelaySocket } from "./relay";
 import { testRelay } from "./testRelay";
 
 const cleanup: (() => void)[] = [];
@@ -173,3 +174,51 @@ test("a stranger who uses up the public pages' limits neither cuts nor keeps out
 	expect(await app.echo("still here")).toBe("still here");
 	expect([tab.closed(), app.closed()]).toEqual([undefined, undefined]);
 });
+
+/** `body` as a runtime sends it that keeps the connection open when a response body errors. */
+function silentOnError(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+	const reader = body.getReader();
+	return new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const { done, value } = await reader.read().catch(() => new Promise<never>(() => {}));
+			if (done) controller.close();
+			else controller.enqueue(value);
+		},
+	});
+}
+
+test("a download cut at the limit or by a lost host ends for the client, even when its error is not sent", async () => {
+	const relay = await relayWith({
+		limits: { bytesPerMinutePerAddress: 100_000 },
+		listen(port, handlers) {
+			const server: Bun.Server<RelaySocket> = Bun.serve<RelaySocket, never>({
+				port,
+				hostname: "127.0.0.1",
+				idleTimeout: 0,
+				websocket: handlers.websocket,
+				async fetch(req, srv) {
+					const response = await handlers.fetch(req, srv);
+					return response?.body ? new Response(silentOnError(response.body), response) : response;
+				},
+			});
+			return { port: server.port ?? port, stop: (force) => void server.stop(force) };
+		},
+	});
+	const { browserUrl } = await relay.host((stream) => {
+		const path = decodeHttpRequestHead(stream.header).path;
+		respond(stream, 200);
+		void stream.write(new Uint8Array(path === "/big" ? 150_000 : 10)).catch(() => {});
+		if (path === "/lost") setTimeout(() => stream.reset(1011), 50);
+	});
+	const outcome = async (path: string): Promise<string> => {
+		const response = await fetch(`${browserUrl}${path}`);
+		return Promise.race([
+			response.arrayBuffer().then(
+				() => "whole",
+				() => "cut",
+			),
+			Bun.sleep(8_000).then(() => "hangs"),
+		]);
+	};
+	expect(await Promise.all([outcome("/lost"), outcome("/big")])).toEqual(["cut", "cut"]);
+}, 15_000);

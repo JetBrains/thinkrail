@@ -6,15 +6,20 @@ export {
 } from "./entryPoint";
 export {
 	type HostLink,
-	type HostLinkBackoff,
 	type HostLinkOptions,
 	type HostLinkState,
 	type HostLinkStop,
 	HostLinkStoppedError,
 	openHostLink,
-	reconnectDelay,
 } from "./hostLink";
 export { requestHostUpdate } from "./hostUpdate";
+export {
+	type KeepChannelOptions,
+	type KeptState,
+	type KeptStop,
+	keepChannel,
+	type LinkBackoff,
+} from "./keepChannel";
 export {
 	type DeviceKey,
 	type HostPins,

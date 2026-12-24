@@ -6,6 +6,7 @@ import {
 	type GatewaySpawnerKind,
 	type GatewaySpawnerSetting,
 } from "@thinkrail/contracts";
+import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 
 export const DEFAULT_PORT = 24242;
 export const DEFAULT_HOST = "127.0.0.1";
@@ -262,7 +263,8 @@ Asks the \`thinkrail serve\` running on this data dir for a new claim link and p
 it with a QR code. The link works once, for 10 minutes, while nobody owns the host.
 
 Options:
-  --url <origin>   The host to ask (default: the running \`thinkrail serve\`).
+  --url <origin>   The host to ask, on this computer only (default: the running
+                   \`thinkrail serve\`).
   -h, --help       Show this help.`;
 
 export const RELAY_USAGE = `Usage: thinkrail relay [options]
@@ -695,6 +697,20 @@ export function relayArgv(options: RelayOptions): string[] {
 	];
 }
 
+/** The `--url` a command signs in at with the owner token, which may only go to this machine. */
+export function localOriginOf(raw: string, elsewhere: string): string {
+	const url = URL.canParse(raw) ? new URL(raw) : null;
+	if (url?.protocol !== "http:" && url?.protocol !== "https:") {
+		throw new Error(`Invalid --url: ${raw}`);
+	}
+	if (!isLoopbackUrl(url)) {
+		throw new Error(
+			`Invalid --url: ${url.host} is not this computer. This command signs in with this computer's owner secret, so --url only takes a local address like http://127.0.0.1:${DEFAULT_PORT}. ${elsewhere}`,
+		);
+	}
+	return url.origin;
+}
+
 export function parseClaimLinkArgs(argv: readonly string[]): {
 	url: string | undefined;
 	help: boolean;
@@ -707,16 +723,7 @@ export function parseClaimLinkArgs(argv: readonly string[]): {
 		else if (arg === "--url" || arg.startsWith("--url=")) {
 			const read = readFlagValue(arg, argv[i + 1]);
 			i += read.consumed - 1;
-			let parsed: URL;
-			try {
-				parsed = new URL(read.value);
-			} catch {
-				throw new Error(`Invalid --url: ${read.value}`);
-			}
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-				throw new Error(`Invalid --url: ${read.value}`);
-			}
-			url = parsed.origin;
+			url = localOriginOf(read.value, "On another machine, run `thinkrail claim-link` there.");
 		} else throw new Error(`Unknown option: ${arg}`);
 	}
 	return { url, help };

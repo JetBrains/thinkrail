@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { TranscriptMessage, WireModel } from "@thinkrail/contracts";
 import { createServer, type RunningServer } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
+import { removeServeRecord, runClaimLink, writeServeRecord } from "../claimLink";
 import { localConnect } from "./connect";
 import { runAttach } from "./run";
 import { CTRL_C, DOWN, ENTER, ScriptedTerminal } from "./scriptedTerminal.fixture";
@@ -327,6 +328,78 @@ test("lists, attaches, prompts and answers a question on the local host as its o
 	terminal.press(CTRL_C);
 	expect(await exit).toBe(0);
 }, 60_000);
+
+test("the owner secret stays on this computer: another address or a redirect never gets it", async () => {
+	const seen: (string | null)[] = [];
+	const elsewhere = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: (req) => {
+			seen.push(req.headers.get("authorization"));
+			return new Response(null, { status: 401 });
+		},
+	});
+	const moved = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: () => Response.redirect(`http://127.0.0.1:${elsewhere.port}/`),
+	});
+	const errors: string[] = [];
+	const attach = (...argv: string[]) =>
+		runAttach(argv, {
+			terminal: new ScriptedTerminal(),
+			interactive: true,
+			error: (line) => errors.push(line),
+		});
+	try {
+		expect(await attach("--url", "https://host.example.com")).toBe(1);
+		expect(errors[0]).toContain("host.example.com is not this computer");
+		expect(await attach("--url", `http://127.0.0.1:${moved.port}`)).toBe(1);
+		writeServeRecord({
+			pid: process.pid,
+			url: `http://127.0.0.1:${moved.port}`,
+			serverName: "host.example.com",
+		});
+		expect(await attach()).toBe(1);
+		expect(errors.at(-1)).toContain(`No ThinkRail host answers at http://127.0.0.1:${moved.port}`);
+		expect(seen).toEqual([]);
+	} finally {
+		removeServeRecord(process.pid);
+		elsewhere.stop(true);
+		moved.stop(true);
+	}
+});
+
+test("the owner secret never goes through a proxy the shell names", async () => {
+	const seen: string[] = [];
+	const proxy = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: (req) => {
+			seen.push(`${req.method} ${req.url}`);
+			return new Response(null, { status: 502 });
+		},
+	});
+	const names = ["HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"] as const;
+	const before = names.map((name) => [name, process.env[name]] as const);
+	for (const name of names) delete process.env[name];
+	process.env.HTTP_PROXY = `http://127.0.0.1:${proxy.port}`;
+	const terminal = new ScriptedTerminal();
+	try {
+		expect(await runClaimLink(["--url", origin])).toBe(0);
+		const exit = runAttach(["--url", origin], { terminal, interactive: true });
+		await until(() => terminal.text().includes("fixture-repo"), "the project list");
+		terminal.press(CTRL_C);
+		expect(await exit).toBe(0);
+		expect(seen).toEqual([]);
+	} finally {
+		for (const [name, value] of before) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+		proxy.stop(true);
+	}
+});
 
 test("a pairing link without the host's fingerprint, or with another's, is refused before anything is sent", async () => {
 	const claim = server.claimToken;

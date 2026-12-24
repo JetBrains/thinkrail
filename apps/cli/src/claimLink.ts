@@ -30,6 +30,13 @@ export function writeServeRecord(record: ServeRecord): void {
 	writeFileSync(recordPath(), `${JSON.stringify(record)}\n`);
 }
 
+/** How the owner secret is sent to this computer's own host: straight to it, never through a proxy or a redirect. */
+export const ownerRequest = (serverName?: string) => ({
+	proxy: false as const,
+	redirect: "error" as const,
+	...(serverName ? { tls: { serverName } } : {}),
+});
+
 /** Removes the record if it is still this process's. */
 export function removeServeRecord(pid: number): void {
 	if (readServeRecord()?.pid === pid) rmSync(recordPath(), { force: true });
@@ -88,14 +95,13 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 		console.error("No `thinkrail serve` is running with this data dir; start one, or pass --url.");
 		return 1;
 	}
-	const tls =
-		"serverName" in target && target.serverName ? { tls: { serverName: target.serverName } } : {};
+	const init = ownerRequest("serverName" in target ? target.serverName : undefined);
 	try {
-		const who = (await (await fetch(`${target.url}/access/whoami`, tls)).json()) as {
+		const who = (await (await fetch(`${target.url}/access/whoami`, init)).json()) as {
 			publicUrls?: unknown;
 		};
 		const response = await fetch(`${target.url}/access/claim-link`, {
-			...tls,
+			...init,
 			method: "POST",
 			headers: {
 				...ACCESS_HEADER,

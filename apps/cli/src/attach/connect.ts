@@ -10,6 +10,10 @@ import type { WireConnect } from "./wire";
 
 const MAX_HOST_MESSAGE_BYTES = 1024 * 1024 * 1024;
 const CLIENT_CLOSED = 1000;
+const ClientSocket = WebSocket as unknown as new (
+	url: URL,
+	options: Bun.WebSocketOptions,
+) => Bun.WebSocket;
 
 /** A ping goes out every `keepaliveMs`; an answer missing for `deadMs` ends the connection. */
 export const LIVENESS = { keepaliveMs: 5_000, deadMs: 20_000 };
@@ -34,20 +38,25 @@ function watchSocket(socket: Bun.WebSocket, liveness: typeof LIVENESS, dead: () 
 	});
 }
 
-/** The local host's `/ws`, as its owner: the data dir's owner token rides `?owner=`. */
-export function localConnect(origin: string, ownerToken: string, liveness = LIVENESS): WireConnect {
+/** The local host's `/ws`, as its owner: the data dir's owner token rides `?owner=`. An https host is checked against `serverName`. */
+export function localConnect(
+	origin: string,
+	ownerToken: string,
+	options: { readonly liveness?: typeof LIVENESS; readonly serverName?: string } = {},
+): WireConnect {
 	return (path, events) => {
 		const url = new URL(path, origin);
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 		url.searchParams.set(OWNER_TOKEN_PARAM, ownerToken);
-		const socket = new WebSocket(url) as Bun.WebSocket;
+		const { serverName } = options;
+		const socket = new ClientSocket(url, serverName ? { tls: { serverName } } : {});
 		socket.addEventListener("message", (event) => {
 			if (typeof event.data === "string") events.message(event.data);
 		});
 		socket.addEventListener("close", (event) =>
 			events.close(event.reason || `the connection closed (${event.code})`),
 		);
-		watchSocket(socket, liveness, () => {
+		watchSocket(socket, options.liveness ?? LIVENESS, () => {
 			events.close("the host stopped answering");
 			socket.terminate();
 		});

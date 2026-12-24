@@ -1,17 +1,4 @@
-import { randomUUID } from "node:crypto";
-import {
-	closeSync,
-	fchmodSync,
-	fsyncSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	realpathSync,
-	renameSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import {
@@ -46,6 +33,7 @@ import {
 	type WorkspaceCreation,
 	type WorkspaceKickoff,
 } from "@thinkrail/contracts";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
 import {
 	claimBrowserAttributionAttemptIn,
 	readAcquisitionIn,
@@ -160,21 +148,8 @@ function replacementMode(target: string): number {
 function writeJsonAtomic(file: string, value: unknown, mode?: number): void {
 	mkdirSync(dataDir(), { recursive: true });
 	const target = join(dataDir(), file);
-	const temporary = `${target}.${randomUUID()}.tmp`;
-	const permissions = mode ?? replacementMode(target);
-	try {
-		const fd = openSync(temporary, "w", permissions);
-		try {
-			fchmodSync(fd, permissions);
-			writeFileSync(fd, `${JSON.stringify(value, null, "\t")}\n`);
-			fsyncSync(fd);
-		} finally {
-			closeSync(fd);
-		}
-		renameSync(temporary, target);
-	} finally {
-		rmSync(temporary, { force: true });
-	}
+	const text = `${JSON.stringify(value, null, "\t")}\n`;
+	writeSecretFile(target, text, mode ?? replacementMode(target));
 }
 
 function stringRecord(value: unknown): Record<string, string> | null {

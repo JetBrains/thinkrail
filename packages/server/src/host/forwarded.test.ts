@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { credentialCookie } from "./accessAuth";
-import { forwardedRequest, isLoopback } from "./forwarded";
+import { forwardedRequest } from "./forwarded";
 
 const proxied = (headers: Record<string, string>) =>
 	new Request("http://127.0.0.1:24242/deep/path?x=1", {
@@ -9,8 +9,9 @@ const proxied = (headers: Record<string, string>) =>
 
 describe("forwarded requests", () => {
 	test("only a loopback peer is a trusted proxy", () => {
+		const relayed = proxied({ "X-Forwarded-For": "198.51.100.7" });
 		for (const address of ["127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1"]) {
-			expect(isLoopback(address)).toBe(true);
+			expect(forwardedRequest(relayed, address, true).address, address).toBe("198.51.100.7");
 		}
 		for (const address of [
 			undefined,
@@ -19,7 +20,7 @@ describe("forwarded requests", () => {
 			"::ffff:10.0.0.1",
 			"2001:db8::1",
 		]) {
-			expect(isLoopback(address)).toBe(false);
+			expect(forwardedRequest(relayed, address, true).address).toBe(address ?? "unknown");
 		}
 	});
 

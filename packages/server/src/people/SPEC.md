@@ -200,7 +200,7 @@ gateway that signs for it; `host` decides where the signature counts (its unix s
 - On the gateway these flows run on its own origin only. A person's host origin there has no flow of its
   own: its session is a port-bound alias the gateway keeps of a session these flows issued, resolved
   through `principalFor` on every request, so it ends whenever that session does.
-- The 0600 file helpers (`writeSecretFile`, `readSecretFile`) and `createPeopleState(dir)` are on the barrel
+- `createPeopleState(dir)` is on the barrel
   for the gateway, which keeps its own people under its own directory with the same flows.
 
 ## Management
@@ -232,10 +232,10 @@ shape and the mtime-cached registry, without the Nostr derivation.
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel. Besides the flows, it lends `loadIdentity`,
-  `HostChannelKey`, `hostIdOf`, `fingerprintOf` and the 0600 `readSecretFile` / `writeSecretFile` to
+  `HostChannelKey`, `hostIdOf` and `fingerprintOf` to
   [[submodule-server-relay]], whose own identity is the same kind of key in `<dataDir>/relay/`.
 - **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `hostRoleOf`), `persistence`
   (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/channel` (`channelKeysFrom`, the binding),
-  `@thinkrail/shared` (`CodedError`), `node:crypto`, `node:fs`, `node:os` (the host name).
+  `@thinkrail/shared` (`CodedError`, the secret-file helpers), `node:crypto`, `node:fs`, `node:os` (the host name).
 - **Forbidden:** transports, requests, sockets and the client registry (`host` owns them); deciding what a
   principal may do (`access`).
