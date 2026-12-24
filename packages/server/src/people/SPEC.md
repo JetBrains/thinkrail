@@ -211,8 +211,9 @@ guest whose share is revoked is anonymous again, devices and sessions gone), `re
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
 person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
-returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
-grants it was admitted with —, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
+returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change and a share given to someone already here
+(`approvePendingJoin`, `Joined.revoked`) too, since a connection carries the grants it was admitted
+with —, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
 owner's logins change), by which `host` closes the live connections it carried.
 `peopleDevices` lists each person as a principal of their grants, whether they are the owner person, and
 the ids their connections carry as `deviceId` (devices and tailnet keys), for what the host sends on its

@@ -293,7 +293,7 @@ describe("request limits", () => {
 		});
 
 	function routesAt(address: string) {
-		const routes = createAccessRoutes({ onChanged: () => {} });
+		const routes = createAccessRoutes({ onChanged: () => {}, onRevoked: () => {} });
 		return async (request: Request) => {
 			const response = await routes.serve(request, new URL(request.url), {
 				address,

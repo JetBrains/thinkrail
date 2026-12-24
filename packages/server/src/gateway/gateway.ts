@@ -222,6 +222,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const sessions = new HostSessions(people);
 	const accessRoutes = createAccessRoutes({
 		onChanged: () => {},
+		onRevoked: (revoked) => relay.closeFor(revoked),
 		publicUrls: () => publicUrls,
 		state: people,
 	});
