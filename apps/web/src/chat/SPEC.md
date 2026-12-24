@@ -776,7 +776,7 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   card, the routine step and the bare tool alike (`AnsweredBy`).
 - **Presence.** `ChatView` reports the chat it shows — the most recently mounted chat view — and, only while
   someone else looks at it, typing from the draft (renewed every 3 s, stopped 4 s after the last keystroke or
-  when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after every reconnect).
+  when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after the welcome of every reconnect).
   `ChatHeader`'s `people` slot shows the other viewers' initials (`ChatPeople`) first in the right cluster,
   and `TypingLine` ("Misha is typing…") sits beside the composer, on the transcript's side of it.
 - **Roles.** What the chat offers follows `selectAllows` ([[submodule-web-store]]) — the method's

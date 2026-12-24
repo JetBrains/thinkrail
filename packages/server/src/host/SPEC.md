@@ -460,7 +460,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **Presence** (`presence.update { sessionId | null, typing? }`, a `shared` read naming the chat): one
   chat per connection in host memory (`createPresence`), `typing` for `PRESENCE_TYPING_MS` unless renewed;
   each change publishes `presence.changed { sessionId, viewers }` — one viewer per person, typing if any
-  of their connections types — to the chat's readers at v153+. A closing connection leaves.
+  of their connections types — to the chat's readers at v153+. A closing connection leaves, and so does
+  one a newer connection under its client key replaces: the page starts with an empty list, so its next
+  `presence.update` must count as a change and send it the viewers.
 - **Interest** (`client.subscribe { sessionIds | null }`, `shared`): a connection that names chats gets
   `pi.event` only for them (`ClientData.interest`; at most 64; `null`, the default, is every chat). Every
   other push is unchanged, and a reconnect starts at every chat again.
