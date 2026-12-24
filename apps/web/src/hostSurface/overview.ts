@@ -30,6 +30,14 @@ function attention(needs: boolean, running: boolean): SurfaceAttention {
 	return needs ? "attention" : running ? "running" : "none";
 }
 
+/** The selected project whose workspaces the store has not loaded: the surface has no project tree to load them. */
+export function unlistedSelectedProject(state: OverviewState): string | undefined {
+	const { selectedProjectId } = state;
+	if (state.status !== "connected" || !selectedProjectId) return undefined;
+	const listed = selectRepoProjects(state).some((project) => project.id === selectedProjectId);
+	return listed && !state.workspaces[selectedProjectId] ? selectedProjectId : undefined;
+}
+
 /** What the shell's tree shows of this host: its projects, the workspaces it knows of, and their markers. */
 export function surfaceOverview(state: OverviewState, t: Translator): SurfaceOverview {
 	const projection = { sessionStateByWorkspace: state.sessionStateByWorkspace };
