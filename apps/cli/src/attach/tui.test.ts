@@ -1,0 +1,170 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { PROTOCOL_VERSION, type SessionSummary, type WsMethodName } from "@thinkrail/contracts";
+import { type AttachController, createAttachController } from "./controller";
+import { CTRL_C, ENTER, ESC, ScriptedTerminal } from "./scriptedTerminal.fixture";
+import { type AttachTui, startAttachTui } from "./tui";
+import { createWireClient, type WireEvents } from "./wire";
+
+const project = { id: "p", name: "repo", path: "/r", slug: "repo", lastOpened: 1 };
+const workspace = { id: "w", projectId: "p", name: "main", branch: "main", worktreePath: "/r" };
+const summary = (sessionId: string, updatedAt: number): SessionSummary => ({
+	sessionId,
+	workspaceId: "w",
+	title: `Chat ${sessionId}`,
+	model: null,
+	thinkingLevel: "off",
+	isStreaming: false,
+	messageCount: 0,
+	updatedAt,
+	live: true,
+});
+const chats = [summary("a", 2), summary("b", 1)];
+
+interface Request {
+	id: string;
+	method: WsMethodName;
+	params: { sessionId?: string; text?: string };
+}
+
+/** A host that answers reads at once, unless told to hold them, and leaves every send to the test. */
+function scriptedHost() {
+	let events: WireEvents | undefined;
+	let held: Request[] | null = null;
+	const sends: Request[] = [];
+	const results: Partial<Record<WsMethodName, unknown>> = {
+		"session.stateList": [],
+		"workspace.list": [workspace],
+		"session.list": chats,
+	};
+	const answer = (request: Request) =>
+		reply(request, {
+			ok: true,
+			result:
+				request.method === "session.getMessages"
+					? { summary: chats.find((c) => c.sessionId === request.params.sessionId), messages: [] }
+					: results[request.method],
+		});
+	const reply = (request: Request, body: object) =>
+		events?.message(JSON.stringify({ id: request.id, ...body }));
+	return {
+		sends,
+		reply,
+		connect(_path: string, next: WireEvents) {
+			events = next;
+			queueMicrotask(() =>
+				next.message(
+					JSON.stringify({
+						channel: "server.welcome",
+						data: { protocolVersion: PROTOCOL_VERSION, projects: [project] },
+					}),
+				),
+			);
+			return {
+				send(text: string) {
+					const frame = JSON.parse(text) as Request;
+					if (!frame.method) return;
+					if (frame.method === "session.prompt") sends.push(frame);
+					else if (held && frame.method === "session.getMessages") held.push(frame);
+					else queueMicrotask(() => answer(frame));
+				},
+				close() {},
+			};
+		},
+		drop: () => events?.close("network"),
+		holdReads: () => {
+			held = [];
+		},
+		releaseReads: () => {
+			for (const request of held?.splice(0) ?? []) answer(request);
+			held = null;
+		},
+	};
+}
+
+let host: ReturnType<typeof scriptedHost>;
+let terminal: ScriptedTerminal;
+let controller: AttachController;
+let tui: AttachTui;
+
+const drawn = async (mark = 0): Promise<string> => {
+	await Bun.sleep(60);
+	return terminal.text(mark);
+};
+
+beforeEach(async () => {
+	host = scriptedHost();
+	terminal = new ScriptedTerminal();
+	const wire = createWireClient(host.connect, { reconnect: { initialMs: 1, maxMs: 1 } });
+	controller = createAttachController(wire, "box");
+	tui = startAttachTui(controller, terminal);
+	for (const screen of ["projects", "workspaces"]) {
+		await Bun.sleep(20);
+		expect(controller.state.screen.kind).toBe(screen as "projects");
+		terminal.press(ENTER);
+	}
+	await Bun.sleep(20);
+});
+afterEach(async () => {
+	terminal.press(CTRL_C);
+	await tui.done;
+});
+
+const openChat = async (sessionId: string): Promise<void> => {
+	void controller.openChat(sessionId);
+	await Bun.sleep(20);
+};
+
+test("text typed in one chat stays there and never goes to another", async () => {
+	await openChat("a");
+	terminal.press(..."for chat a");
+	terminal.press(ESC);
+	await openChat("b");
+	terminal.press(ENTER);
+	terminal.type("for chat b");
+	await drawn();
+	expect(host.sends.map(({ params }) => params)).toEqual([{ sessionId: "b", text: "for chat b" }]);
+
+	terminal.press(ESC);
+	await openChat("a");
+	terminal.press(ENTER);
+	await drawn();
+	expect(host.sends.at(-1)?.params).toEqual({ sessionId: "a", text: "for chat a" });
+});
+
+test("text sent while the chat loads stays in the composer until the chat is there", async () => {
+	await openChat("a");
+	host.holdReads();
+	host.drop();
+	await Bun.sleep(30);
+	terminal.type("important text");
+	expect(await drawn()).toContain("Not sent: the chat is still loading.");
+	expect(host.sends).toEqual([]);
+	host.releaseReads();
+	await Bun.sleep(20);
+	expect(controller.state.notice).toBeNull();
+	terminal.press(ENTER);
+	await drawn();
+	expect(host.sends.map(({ params }) => params.text)).toEqual(["important text"]);
+});
+
+test("a refused send returns its text, before what was typed since, and says why through a reconnect", async () => {
+	await openChat("a");
+	terminal.type("first try");
+	terminal.press(..."next");
+	const [request] = host.sends;
+	if (!request) throw new Error("nothing was sent");
+	const mark = terminal.written.length;
+	host.reply(request, { ok: false, error: "Unknown session: a" });
+	expect(await drawn(mark)).toContain("Unknown session: a");
+	host.drop();
+	await Bun.sleep(40);
+	expect(controller.state.connection).toBe("open");
+	expect(controller.state.notice).toBe("Unknown session: a");
+	terminal.press(ENTER);
+	await drawn();
+	expect(host.sends.at(-1)?.params.text).toBe("first try\nnext");
+	const again = host.sends.at(-1);
+	if (again) host.reply(again, { ok: true, result: { ok: true } });
+	await Bun.sleep(10);
+	expect(controller.state.notice).toBeNull();
+});

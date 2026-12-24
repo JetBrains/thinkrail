@@ -15,7 +15,7 @@ import type { AttachState } from "./model";
 import {
 	chatItems,
 	DONE,
-	footerLine,
+	footerLines,
 	headerLines,
 	interruptedLines,
 	NEW_CHAT,
@@ -97,7 +97,7 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 	const body = new Container();
 	tui.addChild(new Lines((width) => headerLines(controller.state, width)));
 	tui.addChild(body);
-	tui.addChild(new Lines((width) => ["", footerLine(controller.state, width)]));
+	tui.addChild(new Lines((width) => ["", ...footerLines(controller.state, width)]));
 
 	const transcript = new Lines((width) => [
 		...transcriptLines(controller.state.transcript, width),
@@ -107,8 +107,20 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 		controller.state.flow ? ["", ...questionLines(controller.state.flow, width)] : [],
 	);
 	const empty = new Lines((width) => [style.dim(emptyText(controller.state).slice(0, width))]);
-	const editor = new Editor(tui, editorTheme);
-	editor.onSubmit = (text) => void controller.send(text);
+	const editors = new Map<string, Editor>();
+	const editorFor = (sessionId: string): Editor => {
+		const known = editors.get(sessionId);
+		if (known) return known;
+		const editor = new Editor(tui, editorTheme);
+		editor.onSubmit = async (text) => {
+			if (await controller.send(text)) return;
+			const typed = editor.getText();
+			editor.setText(typed ? `${text}\n${typed}` : text);
+			tui.requestRender();
+		};
+		editors.set(sessionId, editor);
+		return editor;
+	};
 	const lists: ListSlot = { key: "", list: null };
 	const answers: ListSlot = { key: "", list: null };
 	const visible = (): number => Math.max(5, terminal.rows - 6);
@@ -153,6 +165,7 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 		} else {
 			body.addChild(transcript);
 			const { flow } = state;
+			const editor = editorFor(state.screen.sessionId);
 			const items = flow ? questionItems(flow) : [];
 			if (flow) body.addChild(question);
 			if (flow && items.length > 0) {

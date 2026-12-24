@@ -10,7 +10,7 @@ import type {
 import { type AttachState, initialState, startFlow, toggleTick } from "./model";
 import {
 	chatItems,
-	footerLine,
+	footerLines,
 	headerLines,
 	interruptedLines,
 	NEW_CHAT,
@@ -238,8 +238,14 @@ describe("chrome", () => {
 		};
 		expect(plain(headerLines(chat, 80))).toEqual([
 			"box › repo › fix-login › Login bug  ● working · disconnected",
-			"the host refused the request",
 		]);
+		expect(plain(footerLines(chat, 80)).slice(0, 2)).toEqual([
+			"the host refused the request",
+			"Not connected: what you send waits for the host.",
+		]);
+		const workspaces: AttachState = { ...chat, screen: { kind: "workspaces", project } };
+		expect(plain(headerLines(workspaces, 80))[1]).toBe("the host refused the request");
+		expect(footerLines(workspaces, 80)).toHaveLength(1);
 	});
 
 	test("a chat whose last run was cut off says so above the composer", () => {
@@ -267,12 +273,12 @@ describe("chrome", () => {
 			...listed,
 			screen: { kind: "chat", project, workspace, sessionId: "s1" },
 		};
-		expect(plain([footerLine(chat, 80)])).toEqual([
+		expect(plain(footerLines(chat, 80))).toEqual([
 			"Reading the chat… · Esc: chats · Ctrl+C: detach",
 		]);
-		expect(plain([footerLine({ ...chat, hydrated: true }, 80)])).toEqual([
+		expect(plain(footerLines({ ...chat, hydrated: true }, 80))).toEqual([
 			"Enter: steer · Esc: chats · Ctrl+C: detach",
 		]);
-		expect(plain([footerLine(listed, 80)])).toEqual(["Enter: open · Ctrl+C: detach"]);
+		expect(plain(footerLines(listed, 80))).toEqual(["Enter: open · Ctrl+C: detach"]);
 	});
 });
