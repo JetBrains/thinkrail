@@ -1,6 +1,10 @@
 import { RiArrowLeftRightLine, RiMore2Line } from "@remixicon/react";
-import type { PanelHost, PanelProps } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost, PanelProps } from "@thinkrail/extension-sdk/web";
 import type {
 	AlignOp,
 	AlignRow,
@@ -9,10 +13,6 @@ import type {
 	SessionOverview,
 	SessionSummaryResult,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { OUTCOME_LABEL, sessionName } from "../copy";

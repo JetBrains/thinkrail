@@ -328,8 +328,9 @@ restart and toggle-reload regressions on upgrades.
   `agentSessionManager.test.ts` (same-name questionnaire before and after reload, and a chat created with
   ours off that re-enables it over the package) and `agent/extensions.test.ts` (an installed extension
   registering every class of host name) on every upgrade.
-- **Superseded vanilla packages** — [[submodule-server-extensions]], `omitSupersededPackages` in the
-  same `extensionsOverride`. It relies on pi letting the override drop entries of a
+- **Superseded vanilla packages** — [[submodule-server-extensions]], left out of the resolved paths before pi
+  runs them (`resolvesSupersedable`, [[submodule-server-agent]]), with `omitSupersededPackages` in the
+  same `extensionsOverride` for a package that very load installed. It relies on pi letting the override drop entries of a
   `LoadExtensionsResult` (the disabled filter does too) and on `Extension.resolvedPath` being the loaded
   file inside the package's install folder, whose nearest `package.json` names the package for npm, git
   and local installs alike. Remove it when pi offers a host-side package exclusion. Run

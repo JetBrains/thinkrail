@@ -1,4 +1,4 @@
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
 import { formatCount } from "../format";
 
 /** The matrix's frequency threshold: a range over the server's steps, greying cells below it. */

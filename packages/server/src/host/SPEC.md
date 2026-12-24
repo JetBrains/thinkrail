@@ -632,7 +632,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `extensions` runtime (`startInstalledExtensions` over the data dir — a background reconcile that never
   delays the server) and stops it on shutdown; its `onChange` calls the agent's
   `refreshInstalledExtensions()` (package revision bump + `refreshExtensionTools()`, so open chats rebuild
-  their loader when the turn ends) and publishes `extensions.changed`, subscribed from
+  their loader when the turn ends), publishes `packages.changed` to refresh `supersededBy`,
+  and publishes `extensions.changed`, subscribed from
   `INSTALLED_EXTENSIONS_PROTOCOL_VERSION`. `packages.install` returns `PackageInstallResult`: for an
   extension (the agent façade's kind rule) it drops the name from `disabledExtensions` and answers a
   user-scope row shaped for older clients plus the extension's catalog entry; `host/extensions.ts` answers
@@ -646,11 +647,16 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   runtime capability, not frontend state;
   **extension queries** are composed here too: `extension.query` goes to one `createExtensionQueries` over
   the `disabledExtensions` setting, whose `releaseDisabled()` the settings publisher calls
-  (`releaseDisabledExtensionQueries`) on every `disabledExtensions` change, so a switched-off extension's
+  (`releaseDisabledExtensionQueries`) on every `disabledExtensions` change. The host also calls it on
+  every registry change and at installed runtime stop, so a disabled, removed or replaced extension's
   table is aborted and dropped at once rather than at the next query; `extensionHost.ts` builds each
   extension's `ExtensionHostServices` from projects, workspaces, chats and `agent` — host facts and
   locations only, it parses no transcript: `signal` is the one its table was built with, `dataDir` is
-  `<dataDir>/extensions/<name>/`, `log` the `extension:<name>` logger scope, `sessionsRoot`
+  `<dataDir>/extensions/<name>/` for simple names (including the existing `session-insights` data);
+  scoped, dotted, device and installer-reserved names get an encoded single directory under
+  `<dataDir>/extensions/.data/` so they alias neither another name nor host state. `log` is the
+  `extension:<name>` logger scope. Only `history: true` gets `services.history`, the read-only
+  adapter below (installation is consent, not a sandbox). Its `sessionsRoot` is
   the `sessions` folder of pi's agent dir, read live. `sessionScope` reuses `history.search`'s `buildHistoryScope` +
   `historyHiddenCwd` and places a cwd: a registered workspace is `open`; a cwd under
   `<root>/<project slug>/` of an open project, for each of workspaces' `managedWorktreeRoots()` (the
@@ -661,7 +667,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   known workspace's delegation folder for the parent, else a scan of `<delegation root>/*/<parentSessionId>`,
   existing folders only, none for an id that is not a pi session id; `sessionStatus` joins `hasSession`
   with `agent`'s `sessionCompletionOf`; `messageAnchor(file, entryId)` reads a `.jsonl` strictly under
-  `sessionsRoot` (anything else is `null`) and answers `history`'s `locateEntry` — the entry's place in the
+  `sessionsRoot` (checked lexically and by realpath; anything else is `null`) and answers `history`'s `locateEntry` — the entry's place in the
   same display projection `session.getMessages` sends, or its nearest shown ancestor — so the chat jump
   never needs a second copy of that pi mirror; `contextWindow(provider, model)` reads the active pi
   runtime's `getModel(...).contextWindow` (catalog plus `models.json` overrides and custom endpoints),
@@ -669,8 +675,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   `turns` receipts across the registered workspaces (`listTurns`), oldest first, paths as git reported
   them; `turnTree(sessionId, startedAt, limits)` finds that receipt and reads its `headTree` from the
   workspace's repository (`git ls-tree -r --long`, regular files only — no links or submodules —, then
-  each blob), answering `tooLarge` past the file or byte limit before reading any blob and `null` when the
-  receipt, the workspace or the objects are gone; `ensureArtifactsDir(workspaceId)` seeds a registered
+  each blob), answering `tooLarge` past the file or byte limit (capped by the host at 400 files and 20 MiB) before reading any blob, checking cancellation between files, and `null` when the
+  receipt, the workspace or the objects are gone; `services.ensureArtifactsDir(workspaceId)` is outside history and seeds a registered
   workspace's `.thinkrail/context/` with `seedArtifactsDir` (as `workspaceFiles.ensureArtifactsDir` does)
   and answers it absolute and worktree-relative, `null` for an unknown workspace;
   **Review marks are memory-plus-disk, and only the disk half survives a restart.** The serial chain and

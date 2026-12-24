@@ -1,7 +1,7 @@
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { MetricId, Origin } from "@thinkrail/pi-session-insights/core";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import {
 	BADGE_TEXT,

@@ -23,12 +23,22 @@ import {
 	resolveProminence,
 } from "../chat/toolRegistry";
 import { followInstalledWebExtensions } from "./follow";
-import { installExtensionHost } from "./index";
+import {
+	enabledWebExtensions,
+	findExtensionPanel,
+	installExtensionHost,
+	registerWebExtensions,
+	webExtensionCommands,
+	webExtensionTitle,
+	webOnlyExtensions,
+} from "./index";
 import {
 	browserLoaderEnvironment,
+	installedWebExtensions,
 	type LoaderEnvironment,
 	loadWebExtensions,
 	setLoaderEnvironment,
+	syncWebExtensions,
 	unloadWebExtension,
 	type WebExtensionLoadFailure,
 	webExtensionLoads,
@@ -38,6 +48,7 @@ const FIXTURES = new URL("./fixtures/", import.meta.url).href;
 
 interface FakeLink {
 	url: string;
+	adopted: boolean;
 	removed: boolean;
 }
 
@@ -50,10 +61,13 @@ function fakeEnvironment(
 		baseUrl: () => FIXTURES,
 		importModule: overrides.importModule ?? ((url) => import(url)),
 		linkStylesheet: (url) => {
-			const link = { url, removed: false };
+			const link = { url, adopted: false, removed: false };
 			links.push(link);
 			return {
 				ready: overrides.failStyles ? Promise.reject(new Error("css 404")) : Promise.resolve(),
+				adopt: () => {
+					link.adopted = true;
+				},
 				remove: () => {
 					link.removed = true;
 				},
@@ -94,7 +108,7 @@ describe("web extension loader", () => {
 			status: "loaded",
 			tools: ["weather", "forecast"],
 		});
-		expect(links).toEqual([{ url: `${FIXTURES}weather.css`, removed: false }]);
+		expect(links).toEqual([{ url: `${FIXTURES}weather.css`, adopted: true, removed: false }]);
 		expect(getToolRenderer("weather")).not.toBe(DefaultToolRenderer);
 		expect(resolveProminence("weather").prominence).toBe("primary");
 		expect(isInteractiveTool("weather")).toBe(true);
@@ -216,6 +230,38 @@ describe("web extension loader", () => {
 		expect(result).toMatchObject({ status: "failed", reason: "styles" });
 		expect(links[0]?.removed).toBe(true);
 		expect(getToolRenderer("sibling_tool")).toBe(DefaultToolRenderer);
+	});
+
+	test("a stylesheet goes with its extension even while the bundle never settles, and joins the app only on registration", async () => {
+		let release: (module: unknown) => void = () => {};
+		const { links } = fakeEnvironment({
+			importModule: (url) =>
+				url.endsWith("stuck.js")
+					? new Promise((resolve) => {
+							release = resolve;
+						})
+					: import(url),
+		});
+		const styles = "weather-v1.css";
+		void loadWebExtensions([{ name: "stuck", url: "stuck.js", styles }]);
+		await Bun.sleep(0);
+		expect(links).toMatchObject([{ adopted: false, removed: false }]);
+		unloadWebExtension("stuck");
+		expect(links).toMatchObject([{ adopted: false, removed: true }]);
+
+		void loadWebExtensions([{ name: "stuck", url: "stuck.js", styles }]);
+		const [result] = await loadWebExtensions([{ name: "stuck", url: "weather-v1.js", styles }]);
+		expect(result?.status).toBe("loaded");
+		const settled = [
+			{ adopted: false, removed: true },
+			{ adopted: false, removed: true },
+			{ adopted: true, removed: false },
+		];
+		expect(links).toMatchObject(settled);
+		release({ default: { name: "stuck", toolRenderers: {} } });
+		await Bun.sleep(0);
+		expect(links).toMatchObject(settled);
+		unloadWebExtension("stuck");
 	});
 
 	test("loading a name again replaces its renderers and stylesheet; unload removes both", async () => {
@@ -447,5 +493,207 @@ describe("a runtime-loaded card inside a chat row", () => {
 				streaming: false,
 			}),
 		).toBe("forecast for Lisbon");
+	});
+});
+
+const shellDescriptor = (name: string) =>
+	({
+		name,
+		title: "hintMode.title",
+		description: "hintMode.description",
+		globalOverlay: () => null,
+		commands: [
+			{
+				id: `${name}.show`,
+				title: "hintMode.shortcuts.show",
+				chords: [{ code: "KeyF", key: "F" }],
+			},
+		],
+		shortcuts: [
+			{
+				id: `${name}.exit`,
+				title: "hintMode.shortcuts.exit",
+				keys: [{ code: "Escape", key: "Esc" }],
+			},
+		],
+		panels: {
+			view: {
+				title: "common.retry",
+				scopes: ["project"],
+				icon: () => null,
+				load: async () => ({ default: () => null }),
+				rail: { command: `${name}.show` },
+			},
+		},
+	}) as const;
+
+describe("installed shell contributions", () => {
+	test("the web half's manifest version, not the URL, gates all shell fields; old exports never read them", async () => {
+		const name = "test-shell";
+		const descriptor = { name, url: "unchanged.js" };
+		const candidate = {
+			...shellDescriptor(name),
+			toolRenderers: { historic: { renderer: () => null } },
+		};
+		fakeEnvironment({ importModule: async () => ({ default: candidate }) });
+		for (const api of [undefined, "1.0"]) {
+			await syncWebExtensions([{ ...descriptor, api }]);
+			expect(webExtensionTitle(name)).toBeUndefined();
+			expect(findExtensionPanel(name, "view")).toBeUndefined();
+			expect(getToolRenderer("historic")).toBe(candidate.toolRenderers.historic.renderer);
+		}
+		await syncWebExtensions([{ ...descriptor, api: "1.1" }]);
+		expect(webExtensionTitle(name)).toBe(candidate.title);
+		expect(findExtensionPanel(name, "view")?.declaration.rail).toEqual({ command: `${name}.show` });
+		expect(
+			enabledWebExtensions([]).find((extension) => extension.name === name)?.shortcuts,
+		).toEqual(candidate.shortcuts);
+		expect(enabledWebExtensions([name]).some((extension) => extension.name === name)).toBe(false);
+		expect(webExtensionCommands([name]).find((set) => set.extension === name)).toMatchObject({
+			enabled: false,
+			commands: candidate.commands,
+		});
+		expect(getToolRenderer("historic")).toBe(candidate.toolRenderers.historic.renderer);
+		await syncWebExtensions([]);
+		expect(findExtensionPanel(name, "view")).toBeUndefined();
+		expect(getToolRenderer("historic")).toBe(DefaultToolRenderer);
+	});
+	test("a pure overlay is a valid 1.1 half and never appears as another bundled Settings switch", async () => {
+		const name = "overlay-only";
+		const overlay = { name, title: "hintMode.title", globalOverlay: () => null };
+		fakeEnvironment({ importModule: async () => ({ default: overlay }) });
+		expect(await loadWebExtensions([{ name, url: "old", api: "1.0" }])).toMatchObject([
+			{ status: "failed", reason: "export" },
+		]);
+		expect(await loadWebExtensions([{ name, url: "new", api: "1.1" }])).toEqual([
+			{ name, status: "loaded", tools: [] },
+		]);
+		expect(
+			enabledWebExtensions([]).find((extension) => extension.name === name)?.globalOverlay,
+		).toBe(overlay.globalOverlay);
+		expect(webOnlyExtensions(new Set()).some((extension) => extension.name === name)).toBe(false);
+	});
+	test("keeps inherited panel members and getter chords", async () => {
+		const name = "class-panel";
+		class View {
+			title = "common.retry";
+			icon = () => null;
+			scopes = ["project"];
+			body = () => null;
+			async load() {
+				return { default: this.body };
+			}
+		}
+		class Chord {
+			get code() {
+				return "KeyY";
+			}
+			get key() {
+				return "Y";
+			}
+			get mod() {
+				return true;
+			}
+		}
+		const view = new View();
+		const commands = [{ id: `${name}.show`, title: "common.retry", chords: [new Chord()] }];
+		fakeEnvironment({
+			importModule: async () => ({ default: { name, commands, panels: { view } } }),
+		});
+		await loadWebExtensions([{ name, url: "class", api: "1.1" }]);
+		const loaded = findExtensionPanel(name, "view")?.declaration.load();
+		expect((await loaded)?.default).toBe(view.body);
+		const set = webExtensionCommands([]).find(({ extension }) => extension === name);
+		expect(set?.commands[0]?.chords).toEqual([{ code: "KeyY", key: "Y", mod: true }]);
+	});
+
+	test("an extension cannot take the id of a host command that only a cheatsheet row names", async () => {
+		const name = "review.surface";
+		const { commands, shortcuts } = shellDescriptor(name);
+		const taken = `${name}.comment`;
+		for (const invalid of [
+			{ commands: [{ ...commands[0], id: taken }] },
+			{ shortcuts: [{ ...shortcuts[0], id: taken }] },
+		]) {
+			fakeEnvironment({ importModule: async () => ({ default: { name, ...invalid } }) });
+			expect(await loadWebExtensions([{ name, url: "taken", api: "1.1" }])).toMatchObject([
+				{ status: "failed", reason: "export" },
+			]);
+		}
+	});
+	test("an invalid update drops its previous commands, panel and cards, not siblings or bundled identities", async () => {
+		registerWebExtensions();
+		const name = "bad-update";
+		const sibling = "good-sibling";
+		const valid = {
+			...shellDescriptor(name),
+			toolRenderers: { test_card: { renderer: () => null } },
+		};
+		let next: unknown = valid;
+		fakeEnvironment({
+			importModule: async (url) => ({
+				default: url.endsWith("sibling") ? shellDescriptor(sibling) : next,
+			}),
+		});
+		const descriptor = { name, url: "candidate", api: "1.1" };
+		await loadWebExtensions([descriptor, { name: sibling, url: "sibling", api: "1.1" }]);
+		const panel = findExtensionPanel(sibling, "view");
+		expect(panel).toBeDefined();
+		expect(findExtensionPanel(name, "view")).toBeDefined();
+		for (const invalid of [
+			{ name: "hint-mode" },
+			{ commands: [{ ...valid.commands[0], id: "hint-mode.show" }] },
+			{ commands: [{ ...valid.commands[0], chords: [null] }] },
+			{ shortcuts: [{ ...valid.shortcuts[0], keys: [] }] },
+			{ globalOverlay: {} },
+			{ panels: { view: { ...valid.panels.view, rail: { command: "hint-mode.show" } } } },
+			{ panels: { view: { ...valid.panels.view, chatAction: {} } } },
+			{ title: "not.a.message.key" },
+		]) {
+			next = { ...valid, ...invalid };
+			expect(await loadWebExtensions([descriptor])).toMatchObject([
+				{ status: "failed", reason: "export" },
+			]);
+			expect(findExtensionPanel(name, "view")).toBeUndefined();
+			expect(getToolRenderer("test_card")).toBe(DefaultToolRenderer);
+			expect(findExtensionPanel(sibling, "view")).toBe(panel);
+		}
+		next = { name: "search", shortcuts: [{ ...valid.shortcuts[0], id: "search.open" }] };
+		expect(await loadWebExtensions([{ ...descriptor, name: "search" }])).toMatchObject([
+			{ status: "failed", reason: "export" },
+		]);
+		next = shellDescriptor("hint-mode");
+		expect(await loadWebExtensions([{ ...descriptor, name: "hint-mode" }])).toMatchObject([
+			{ status: "failed", reason: "export" },
+		]);
+		expect(enabledWebExtensions([]).filter(({ name }) => name === "hint-mode")).toHaveLength(1);
+	});
+	test("host order wins despite late imports and reorders without replacing stable declarations", async () => {
+		const first = deferred<unknown>();
+		const a = {
+			...shellDescriptor("alpha"),
+			toolRenderers: { shared_test: { renderer: () => null } },
+		};
+		const b = {
+			...shellDescriptor("beta"),
+			toolRenderers: { shared_test: { renderer: () => null } },
+		};
+		fakeEnvironment({
+			importModule: async (url) => (url.endsWith("alpha") ? first.promise : { default: b }),
+		});
+		const alpha = { name: "alpha", url: "alpha", api: "1.1" };
+		const beta = { name: "beta", url: "beta", api: "1.1" };
+		const pending = syncWebExtensions([alpha, beta]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const panel = findExtensionPanel("beta", "view");
+		expect(panel).toBeDefined();
+		first.resolve({ default: a });
+		await pending;
+		expect(installedWebExtensions().map(({ name }) => name)).toEqual(["alpha", "beta"]);
+		expect(getToolRenderer("shared_test")).toBe(a.toolRenderers.shared_test.renderer);
+		expect(await syncWebExtensions([beta, alpha])).toEqual([]);
+		expect(installedWebExtensions().map(({ name }) => name)).toEqual(["beta", "alpha"]);
+		expect(findExtensionPanel("beta", "view")).toBe(panel);
+		expect(getToolRenderer("shared_test")).toBe(b.toolRenderers.shared_test.renderer);
 	});
 });

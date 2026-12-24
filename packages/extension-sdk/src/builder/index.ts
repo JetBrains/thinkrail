@@ -21,10 +21,13 @@ export function discardStagedOutputs(): void {
 export interface BuildOptions {
 	root: string;
 	prefix?: string | undefined;
+	hostUtilities?: boolean | undefined;
 	entry?: string | undefined;
 	css?: string | undefined;
 	minify?: boolean | undefined;
 	assetsDir: URL;
+	/** The list `tools/build.ts` writes beside the CLI; read for `hostUtilities` only. */
+	hostClasses?: URL | undefined;
 }
 
 export interface BuildOutput {
@@ -61,7 +64,15 @@ export async function buildExtension(options: BuildOptions): Promise<BuildOutput
 		}
 		return { name: pkg.name, files: [], warnings };
 	}
-	if (manifest.styles !== undefined && options.prefix === undefined) {
+	if (
+		options.hostUtilities &&
+		(options.prefix !== undefined || options.css !== undefined || manifest.styles === undefined)
+	) {
+		throw new ExtensionBuildError(
+			'--host-utilities needs "styles" and cannot be combined with --prefix or --css.',
+		);
+	}
+	if (manifest.styles !== undefined && options.prefix === undefined && !options.hostUtilities) {
 		throw new ExtensionBuildError(
 			'--prefix is required because the manifest declares "styles": choose lowercase letters unique to this extension (for example --prefix palette) and write its utilities as palette:p-8.',
 		);
@@ -87,8 +98,8 @@ export async function buildExtension(options: BuildOptions): Promise<BuildOutput
 	const staging = (path: string) => ({ path, temp: tempBeside(path) });
 	const web = staging(resolve(root, manifest.web));
 	const styles =
-		manifest.styles !== undefined && options.prefix !== undefined
-			? { ...staging(resolve(root, manifest.styles)), prefix: options.prefix }
+		manifest.styles !== undefined
+			? { ...staging(resolve(root, manifest.styles)), prefix: options.prefix ?? null }
 			: undefined;
 	const inputs: LabelledPath[] = [
 		{ label: options.entry === undefined ? "the web entry" : "--entry", path: entry },
@@ -130,6 +141,10 @@ export async function buildExtension(options: BuildOptions): Promise<BuildOutput
 				outFile: styles.temp,
 				minify,
 				assetsDir: options.assetsDir,
+				hostClasses:
+					options.hostUtilities && options.hostClasses
+						? (JSON.parse(readFileSync(options.hostClasses, "utf8")) as string[])
+						: undefined,
 			});
 			for (const path of stylesheet.dependencies)
 				read.push({ label: "a stylesheet the build reads", path });

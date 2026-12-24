@@ -11,9 +11,6 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@thinkrail/extension-api": "workspace:*",
-		"@thinkrail/locales": "workspace:*",
-		"@thinkrail/ui": "workspace:*",
 		"react": "catalog:",
 		"react-dom": "catalog:"
 	},
@@ -21,6 +18,7 @@
 		"@types/bun": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*"
 	}
 }

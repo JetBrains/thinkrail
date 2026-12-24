@@ -73,6 +73,21 @@ A tool whose call waits for the person to answer in its card:
 - web: register the card with `options: { interactive: true }` and call
   `props.interaction?.respond(value)`; `props.interaction.state` says whether it still accepts input.
 
+## Queries and artifacts (manifest API 1.1)
+
+Declare `queries: (services) => ({ "rows.list": async (params) => … })` with an optional positive integer
+`apiVersion` for your payload format. Return JSON-serializable values. The host builds the table
+lazily; do I/O inside a method, not at construction. Use `services.dataDir` for extension data and
+stop background work when `services.signal` aborts (disabled, replaced, removed). Request
+`history: true` only when necessary. The optional `services.history` then provides read-only local
+session locations, placement, status, message anchors, model limits, receipts and size-bounded files.
+Installation is consent to code running locally, not a sandbox. Never send history off-device.
+
+For tools that publish files, use `session.workspaceFiles.checkArtifacts(paths, cwd)` and return
+validated paths from `artifactTools.my_tool.published(args, details)`. `supersedesPackages` is for
+replacing a vanilla pi package you directly depend on: list only npm names from `dependencies`.
+Its extensions are omitted from sessions while yours is enabled. Built-ins still win.
+
 ## Skills
 
 Put skills in the package (`skills/<skill-name>/SKILL.md`, with `name` and `description` frontmatter),

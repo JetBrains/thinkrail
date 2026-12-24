@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ServerExtension } from "@thinkrail/extension-api/server";
+import type { ServerExtension } from "@thinkrail/extension-sdk/server";
 import { DEFAULT_PROMPT_GUIDELINES } from "@thinkrail/pi-next-steps";
 import descriptor, { QUESTIONS_GO_TO_ASK } from "./index";
 

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import type { ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import type { WorkspaceFiles } from "@thinkrail/extension-api/server";
+import type { WorkspaceFiles } from "@thinkrail/extension-sdk/server";
 import outputs from "./index";
 import { createPresentFilesExtension, publishedPaths, publishFiles } from "./presentFiles";
 
@@ -130,5 +130,6 @@ test("the tool is registered with its guidance naming the artifacts folder", asy
 	expect(guidance).toContain("By default");
 	expect(guidance).toContain("user explicitly requested another persistent destination");
 	expect(guidance).toContain("keep the file there and link its actual path");
+	expect(guidance).toContain("[Report](reports/report.md)");
 	expect(guidance).toContain("do not call present_files for it or copy it just to publish it");
 });

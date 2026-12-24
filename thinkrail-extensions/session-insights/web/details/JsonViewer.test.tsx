@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { JsonViewer } from "./JsonViewer";
 import {
 	childPath,

@@ -1,6 +1,6 @@
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { ToolFamily } from "@thinkrail/pi-session-insights/core";
-import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 import { FAMILY_SERIES, LLM_SERIES, type TraceModel } from "./model";
 import { SERIES_SWATCH } from "./TraceTree";

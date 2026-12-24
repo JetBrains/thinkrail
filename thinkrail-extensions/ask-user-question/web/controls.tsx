@@ -6,11 +6,11 @@ import {
 	RiListCheck3 as ListChecks,
 	RiPencilLine as Pencil,
 } from "@remixicon/react";
-import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import type { LocalKeys } from "@thinkrail/ui/local-keys";
-import { cn } from "@thinkrail/ui/utils";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import type { LocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useId } from "react";
 import { AutosizeField } from "./AutosizeField";

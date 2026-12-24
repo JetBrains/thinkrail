@@ -1,6 +1,6 @@
 import { RiInformationLine } from "@remixicon/react";
-import { IconButton } from "@thinkrail/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
+import { IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/extension-sdk/ui/popover";
 
 /** A view's rules or method, kept out of its body: an ⓘ that names it and opens it on a click or a tap. */
 export function InfoHint({ text, testId }: { text: string; testId: string }) {

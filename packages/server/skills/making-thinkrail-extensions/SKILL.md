@@ -1,22 +1,21 @@
 ---
 name: making-thinkrail-extensions
-description: Use when the user asks you to make, change, rebuild, switch off or remove a ThinkRail extension — agent tools with their own chat cards, settings or skills, added to ThinkRail as a package — or asks why one they made did not load. You write it to a local folder, build it with @thinkrail/extension-sdk and install it yourself by editing extensions.json. Not for plain pi packages, MCP servers, or ThinkRail's own built-in extensions.
+description: Use when the user asks you to make, change, rebuild, switch off or remove a ThinkRail extension — agent tools, cards, settings, skills, panels, commands or overlays, added to ThinkRail as a package — or asks why one they made did not load. You write it to a local folder, build it with @thinkrail/extension-sdk and install it yourself by editing extensions.json. Not for plain pi packages, MCP servers, or ThinkRail's own built-in extensions.
 ---
 
 # Making ThinkRail extensions
 
 A ThinkRail extension is an npm-style package with a `thinkrail` manifest. Its **server half** gives the
-agent tools (pi `registerTool`), boolean settings, interactive tools and skills; its **web half** draws a
-card in chat for a tool call. Either half may be missing: a web-only extension can give cards to tools
-that come from elsewhere (a pi package, an MCP server). It cannot add panels, commands, menus,
-non-boolean settings or translations — say so instead of faking them.
+agent tools (pi `registerTool`), boolean settings and skills. Its **web half** can draw chat cards,
+even for tools from elsewhere (pi, MCP). API 1.1 also supports panels, commands, shortcuts and a
+global overlay. Either half can stand alone; for a panel that queries local data, use both.
 
 The user asked you to write it **and install it**: do both, without asking for a confirmation click.
 
 ## Is it an extension at all?
 
 - Only agent tools or skills, no card wanted → a plain pi package also works (Settings → Extensions →
-  Add extension → Install from a link…). Make an extension when they want a card, a setting with a toggle, or ask for one.
+  Add extension → Install from a link…). Make an extension for custom UI or settings.
 - Wrapping an external service that already has an MCP server → configure the MCP server instead (the
   `managing-mcp-servers` skill). An MCP server is not an extension.
 - Changing ThinkRail's own code or its built-in extensions → ordinary repository work, not this skill.
@@ -33,9 +32,10 @@ node <this skill's directory>/scripts/extensions.mjs where
 
 `where` prints the data dir (`$THINKRAIL_DATA_DIR`, which ThinkRail gives every agent shell; otherwise
 `~/.thinkrail`), the paths of `extensions.json` and `status.json`, `api` — the extension API this
-ThinkRail loads (for example `"1.0"`) — and `hostReported`, when the host last wrote its status. If both
-are `null`, ThinkRail is older than this skill or not running: use `"1.0"` and verify in Settings →
-Extensions.
+ThinkRail loads (for example `"1.1"`) — and `hostReported`, when the host last wrote its status. If both
+are `null`, ThinkRail is older than this skill or not running: target `"1.0"` for compatibility and
+verify in Settings → Extensions. A 1.1 host still loads 1.0 extensions. Using `props.t` in a card
+requires API 1.1 or newer. Only use 1.1 features with a 1.1 manifest and host.
 
 ### 2. Check that the SDK can be installed
 
@@ -132,7 +132,9 @@ The printed entry comes from `<data dir>/extensions/status.json`, which the host
 change: `{ api, updatedAt, fileError?, extensions: [{ source, name, version, state, error?, tools?,
 shadowed? }] }`.
 
-- `loaded` and `tools` lists your tool names → done. A `loaded` server half with a tool missing from
+- `loaded` confirms the host accepted the package, not that the web UI rendered. Check any panel,
+  command or overlay in the app. A web-only or query-only extension needs no tools.
+- A `loaded` server half with an expected tool missing from
   `tools` threw or skipped `registerTool` in its factory — fix it. A name in `shadowed` is one ThinkRail
   already owns: its own tool wins and yours never runs — rename it.
 - `failed`, `incompatible`, or a top-level `fileError` → `reference/troubleshooting.md`, fix, rebuild and
@@ -140,7 +142,7 @@ shadowed? }] }`.
 
 ### 8. Tell the user
 
-- what you installed (title, tools, card, settings) and the folder path;
+- what you installed (title, tools, UI, settings and any history access) and the folder path;
 - that it runs code on their machine and in the app, like any installed extension;
 - that it is in **Settings → Extensions**, where they can switch it off, change its settings or remove
   it;
@@ -156,6 +158,6 @@ shadowed? }] }`.
   changing a dependency or a plain-JavaScript file the entry imports, ask the user to restart ThinkRail:
   the host keeps its first copy of such a module. Open chats see it after their turn.
 - **Switch off:** the user's switch in Settings → Extensions; there is no file for it. If a loaded
-  extension's tools are missing, check whether it is switched off there.
+  extension's tools or panels are missing, check there. Switching off keeps cards in old chats.
 - **Uninstall:** `node <this skill's directory>/scripts/extensions.mjs remove <folder>` (or the
   Remove button). The folder stays — it is the user's; delete it only if they ask.

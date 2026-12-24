@@ -62,6 +62,7 @@ const MODULE_RULES: readonly ModuleRule[] = [
 
 const SDK_ROOT = "packages/extension-sdk";
 const SDK_SOURCES = [
+	"packages/locales",
 	"packages/contracts",
 	"packages/extension-api",
 	"packages/ui",
@@ -155,14 +156,7 @@ function declaredRules(roots: readonly string[], extensions: readonly string[]):
 			.map((root) => ({ root, allowed: [] })),
 		...extensions.map((root) => ({
 			root,
-			allowed: [
-				"packages/contracts",
-				"packages/locales",
-				"packages/ui",
-				"packages/extension-api",
-				"packages/resource-renderers",
-				piExtensionRoot(root),
-			],
+			allowed: [SDK_ROOT, piExtensionRoot(root)],
 		})),
 		...roots.filter((root) => root === SDK_ROOT).map((root) => ({ root, allowed: SDK_SOURCES })),
 		...roots
@@ -307,27 +301,10 @@ function sourceHalf(subpath: string): "web" | "server" | undefined {
 
 function sourceRule(rule: ModuleRule, subpath: string): ModuleRule {
 	if (rule.root === SDK_ROOT) {
+		if (subpath === "src/server.ts") return { ...rule, allowed: ["packages/extension-api"] };
 		return /^(?:src\/types|tools)\//.test(subpath) ? rule : { ...rule, allowed: [] };
 	}
-	if (!rule.root.startsWith("thinkrail-extensions/")) return rule;
-	switch (sourceHalf(subpath)) {
-		case "web":
-			return {
-				...rule,
-				allowed: [
-					"packages/contracts",
-					"packages/locales",
-					"packages/ui",
-					"packages/extension-api",
-					"packages/resource-renderers",
-					piExtensionRoot(rule.root),
-				],
-			};
-		case "server":
-			return { ...rule, allowed: ["packages/extension-api", piExtensionRoot(rule.root)] };
-		default:
-			return rule;
-	}
+	return rule;
 }
 
 function sdkEntries(half: "web" | "server" | undefined, exports: readonly string[]): string[] {
@@ -350,6 +327,11 @@ function sourceViolation(
 	const example = rule.root.startsWith(EXAMPLES);
 	const extension = rule.root.startsWith("thinkrail-extensions/") || example;
 	const half = sourceHalf(subpath);
+	if (extension && !example && !/\.test\.[cm]?[jt]sx?$/.test(subpath)) {
+		if (specifier.startsWith(".") && !target) return "escapes the extension package";
+		if (target?.root === rule.root && /\.test(?:\.[cm]?[jt]sx?)?$/.test(target.subpath))
+			return "imports a test fixture into shipped sources";
+	}
 	const sdk = rule.root === "packages/extension-api";
 	const sdkHalf = sourceHalf(subpath.replace(/^src\//, ""));
 	if (target) {
@@ -365,7 +347,9 @@ function sourceViolation(
 		) {
 			return "leaks extension-api's server half into browser sources";
 		}
-		if (example && target.root === SDK_ROOT) {
+		if (extension && target.root === SDK_ROOT) {
+			if (!example && half === "server" && !typeOnly)
+				return "bundled servers may only import SDK types";
 			const entries = sdkEntries(half, sdkExports);
 			if (!entries.some((entry) => specifier === `${target.name}${entry.slice(1)}`)) {
 				return `may use only ${entries.map((entry) => `${target.name}${entry.slice(1)}`).join(", ")}`;

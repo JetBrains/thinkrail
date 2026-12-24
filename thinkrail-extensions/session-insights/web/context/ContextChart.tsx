@@ -1,6 +1,6 @@
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
 import type { ContextCall, SessionContext } from "@thinkrail/pi-session-insights/core";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { OVERVIEW_HEIGHT } from "../chartBands";
 import { type ChartLabel, placeLabels, textMeasure } from "../chartLabels";

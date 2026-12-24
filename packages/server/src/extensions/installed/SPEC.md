@@ -88,7 +88,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   extension code runs**; `failed` — the reason text: install error, not an extension source, no or
   invalid manifest (including a built-in's name, from the injected `reservedNames`), a declared file
   missing or resolving outside the package (realpath), a load error, a wrong descriptor shape or a
-  host-only hook, a
+  field newer than the manifest API, a
   descriptor `name` other than the package name (the package name is the identity, and a silent rename
   would surprise the author), an unresolvable `skillPackages` entry, or a name an earlier declaration
   already owns (`duplicateOf`). A row's `error` is the user's
@@ -131,11 +131,16 @@ A folder source is never copied: it loads from where it is, and nothing under it
   process's ordinary env. Tests inject a shorter `loadTimeoutMs`. **Identity guard:** the shim's `createAgentSession` and `Type` must be the
   host's own (`===`; a jiti namespace is a Proxy, so members are compared, never namespaces), else the load
   fails — the loader proves on every load that the extension resolution yields the host's single pi. The
-  descriptor's shape is then validated field by field. **Host-only hooks are refused:** a descriptor that
-  declares `queries`, `apiVersion` or `supersedesPackages` is a `failed` row saying the field is not part of
-  extension API 1.0. A query table receives `ExtensionHostServices` and answers `extension.query` with no
-  timeout, and superseding a package would silently drop a user's pi package from every session — both
-  stay with the built-ins until an API version takes them on.
+  descriptor's shape is then validated field by field. **Gate on the package's manifest API, not the host version.**
+  A 1.0 manifest still refuses `queries`, `apiVersion`, `history`, `supersedesPackages` and artifact
+  `published`; its session factories do not receive `workspaceFiles.checkArtifacts`
+  (`workspaceFilesFor`, at the call: the descriptor itself is never copied, since it may be a class instance). In 1.1
+  `queries` is a synchronous table factory (not invoked at load), `apiVersion` a positive integer
+  identifying query payloads, and `history: true` opts in to a read-only local history adapter.
+  `supersedesPackages` may name only direct npm dependencies in the package's own `dependencies`,
+  never itself or a dev/peer/transitive dependency. Artifact tool declarations are checked as
+  objects with optional function members `presented`, `picked`, `published`. The parent registry
+  supplies protected tool names before publication, independently of the status probe.
 - **Kind detection at install** ([[submodule-server-agent-packages]] § Kind detection runs it): pi installs
   an npm/git source first and `isExtensionAt(root)` reads the package pi installed — a `thinkrail` key makes
   it an extension — so a plain pi package is fetched once, by pi, as before extensions existed. Only an
@@ -151,7 +156,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   and after each npm/git install inside one — the runtime atomically rewrites `status.json`:
 
   ```json
-  { "api": "1.0", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
+  { "api": "1.1", "updatedAt": "<ISO time>", "declarations": "<data dir>/extensions.json",
     "fileError": "<why extensions.json was refused — only then>",
     "extensions": [{ "source": "<as declared>", "name": "…", "version": "…",
                      "state": "loaded | failed | incompatible | installing", "error": "…", "tools": ["…"],
@@ -195,7 +200,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
 - **Web half URLs** (`assets.ts`): `/extensions/<encodeURIComponent(name)>/<version>-<hash>/<file>`,
   `<hash>` the first 12 hex of a sha-256 over the served files' paths, mtimes and sizes, so a changed file
   — a folder source's edit, an update — is a new URL and the route may answer immutable. `webHalfOf`
-  gives the URLs only for a `loaded` record with a `web` file. `resolveExtensionAsset(records, pathname)`
+  gives the URLs and the manifest `api` only for a `loaded` record with a `web` file. `resolveExtensionAsset(records, pathname)`
   answers only the manifest's `web` or `styles` path of a loaded extension whose current token matches,
   re-checked by realpath to stay inside the package, and names its content type.
 
@@ -237,7 +242,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
 - **Public surface (barrel):** `InstalledExtensions`, `InstalledExtensionsOptions`,
   `InstalledExtensionRecord`, `InstalledServerExtension`, `StagedExtension`, `installedExtensions`,
   `setInstalledExtensions`, `ExtensionInstaller`, `NpmCommand`, `piExtensionInstaller`, `extensionSourceKind`,
-  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `EXTENSION_LOAD_TIMEOUT_MS`,
+  `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `workspaceFilesFor`, `hasArtifactChecks`, `EXTENSION_LOAD_TIMEOUT_MS`,
   `webHalfOf`, `webToken`,
   `resolveExtensionAsset`, `ExtensionAsset`.
 - `InstalledExtensions` is the runtime (`records`, `servers`, `fileError`, `reconcile`, `watch`, `isExtensionAt`, `stage`,

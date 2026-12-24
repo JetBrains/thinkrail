@@ -1,6 +1,6 @@
-import { strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { MermaidView } from "./MermaidView";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { MermaidView } from "@thinkrail/extension-sdk/resources";
+import { strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 
 export function DiagramCard({ args, status }: ToolRenderProps) {
 	const t = useT();

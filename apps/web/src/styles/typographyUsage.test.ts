@@ -34,7 +34,7 @@ const PRIMITIVE_ALLOWLIST = new Set([
 	"packages/resource-renderers/src/support/monacoSetup.ts",
 	"panels/TerminalInstance.tsx",
 	"packages/resource-renderers/src/renderers/code/pierreVirtualizer.ts",
-	"thinkrail-extensions/visualize/web/mermaid.ts",
+	"packages/resource-renderers/src/mermaid/mermaid.ts",
 ]);
 
 const componentFiles = () => FILES.filter((p) => !PRIMITIVE_ALLOWLIST.has(rel(p)));

@@ -26,6 +26,7 @@ export {
 	type HostSessionServices,
 	omitDisabledRegistryExtensions,
 	omitSupersededPackages,
+	packageNameOf,
 	preferRegistryTools,
 	type RegistryExtensionKind,
 	registryExtensionName,

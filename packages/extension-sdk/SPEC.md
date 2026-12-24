@@ -4,7 +4,7 @@ type: module-design
 status: draft
 title: Published extension SDK (@thinkrail/extension-sdk)
 parent: architecture
-depends-on: [module-extension-api, module-ui, module-resource-renderers, module-contracts]
+depends-on: [module-extension-api, module-ui, module-resource-renderers, module-contracts, module-locales]
 references: [module-thinkrail-extensions, module-pi-extensions, module-extension-examples]
 tags: [extensions, sdk, publishing]
 ---
@@ -12,11 +12,11 @@ tags: [extensions, sdk, publishing]
 ## Responsibility
 
 The one published package an outside author builds a ThinkRail extension with — the "SDK" of
-[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.0**: the server and
+[[module-thinkrail-extensions]] § Installed extensions. It carries extension API **1.1**: the server and
 web contracts, type declarations for the modules the app shares with extension web halves, the
 `thinkrail-extension build` command, the manifest of shared export names and the theme file. It is the
-published face of the private `extension-api`, `ui` and `resource-renderers` packages, which stay
-private and unchanged. It imports no pi value at runtime.
+published face of `extension-api`, `ui`, `locales` and `resource-renderers`, which stay private.
+Built-in extensions use the same SDK surface as installed ones. It imports no pi value at runtime.
 
 An extension installs the SDK as a **dev dependency**. Its server descriptor uses a type-only
 `ServerExtension` import and `satisfies ServerExtension`, so the installed extension does not load the
@@ -25,15 +25,19 @@ extension that value-imports it must still provide the SDK at runtime.
 
 ## Public surface (what API v1 promises)
 
-- `./server` — `defineServerExtension` (identity) and `ServerExtension`, `ExtensionSessionServices`,
-  `WorkspaceFiles`, `ExtensionSetting` / `ExtensionBooleanSetting` (`{ type: "boolean", default, title?,
-  description? }` — an installed extension's setting carries its own, untranslated copy), `InteractiveTool`,
-  `ArtifactTool`, `ToolResponse`. Runtime is `dist/server.js`; pi types come from the optional peer
-  `@earendil-works/pi-coding-agent`. It is the installed subset of the built-ins' `extension-api/server`:
-  the host-only hooks — `queries` with its `apiVersion`, `supersedesPackages`, `WorkspaceFiles.checkArtifacts`
-  and `ArtifactTool.published` — are not in API 1.0 (the host refuses an installed descriptor that
-  declares `queries` (with its `apiVersion`) or `supersedesPackages`, [[submodule-server-extensions-installed]]).
-- `./web`, `./resources`, `./ui/button`, `./ui/theme`, `./ui/utils` — **type declarations** of the
+- `./server` — `defineServerExtension` (identity) and the named server types of
+  [[module-extension-api]]. Runtime is `dist/server.js`; pi types come from the optional peer
+  `@earendil-works/pi-coding-agent`. `ServerExtension` requires `name` and `extensions`; API 1.1
+  adds `supersedesPackages` (direct vanilla pi dependencies, only while enabled), `queries`, its
+  optional payload `apiVersion`, `history?: true`, `WorkspaceFiles.checkArtifacts` and
+  `ArtifactTool.published`. Settings remain boolean with extension-supplied copy.
+- `queries(services)` builds a method table lazily for one enabled descriptor. `ExtensionHostServices`
+  supplies extension storage, logging, workspace artifacts and a signal aborted on disable, replacement
+  or removal. A panel's own request signal cancels only its local wait. Only `history: true` adds the
+  optional `services.history`: read-only local history (session locations, placement, status, message
+  anchors, model limits, turn receipts and size-bounded recorded files). This is an explicit contract,
+  not a sandbox.
+- `./web`, `./resources`, `./i18n` and the listed `./ui/*` subpaths — **type declarations** of the
   shared set. At runtime these specifiers are the app's own modules on
   `globalThis.__thinkrailExtensionHost = { api, modules }`, keyed by exactly these specifiers plus
   `react`, `react/jsx-runtime` and `react-dom`, each holding only its allow-listed names. The canonical
@@ -42,28 +46,27 @@ extension that value-imports it must still provide the SDK at runtime.
   private package, so `src/shared.ts` keeps a runtime copy (`SHARED_SPECIFIERS`,
   `EXTENSION_API_VERSION`, `HOST_OBJECT`) and `tools/shared.test.ts` fails when it differs in a value or
   in order.
-- `./web` is **the installed-extension contract**, narrower than the built-ins' `extension-api/web`: a
-  `WebExtension` of `{ name, toolRenderers }` (both required — the app's loader rejects a web half
-  without `toolRenderers`), each entry a `renderer: ToolRenderer` and optional `options:
-  ToolRegistrationOptions` (`summary`, `chrome`, `prominence`, `width`, `defaultExpanded`,
-  `interactive`, `dock`, `composerSuggestions` — every option the app applies to an installed
-  renderer). `defineWebExtension<T>(extension: T & Record<Exclude<keyof T, keyof WebExtension>,
-  never>): T` rejects any other top-level key at compile time. Also `ToolRenderProps`, `ToolRenderer`,
-  `ToolStatus`, `ToolInteraction`, `ToolInteractionState`, `ToolPlacement`, `ToolSummary`,
-  `ToolChrome`, `ToolProminence`, `ToolWidth`, `ComposerSuggestionsReader` and the helpers `strArg`,
-  `numArg`, `resultText`. The built-in-only fields and their types (`title`, `description`,
-  `globalOverlay`, `commands`, `shortcuts`, `panels`, `GlobalOverlayProps`, `ExtensionCommand`,
-  `ExtensionChord`, `ExtensionShortcut`, `ExtensionShortcutKey`, `PanelDeclaration`, `MessageKey`) and the dropped helpers
-  (`languageFromPath`, `parseToolResultContent`, `toolValueText`, `ParsedToolResultContent`) do not
-  appear in the generated declarations at all: `src/types/web.ts` is a curated façade re-exporting
-  named members, never `export *`, and so are `src/types/ui/*.ts`.
-- `./resources` promises `FramedResourcePreview`, `ResourcePreview`, `useResourceScope` and
+- `./web` — `defineWebExtension` and the full `WebExtension` descriptor: `name` is required;
+  `title`, `description`, `toolRenderers`, `globalOverlay`, `commands`, `shortcuts` and `panels` are
+  optional. The façade exports the associated types (including `PanelHost` with host-owned chat
+  rendering), `ToolRenderProps`, `ToolRegistrationOptions` and the helpers `strArg`, `numArg`,
+  `resultText`, not private parsing helpers. Installed manifests before 1.1 still require
+  `toolRenderers` and ignore other web contributions; the server refuses the new hooks and withholds
+  `checkArtifacts` ([[submodule-server-extensions-installed]]). The 1.0 snapshot stays frozen.
+- `./i18n` — `useT`, `localeOf`, and types `Translator` and `MessageKey`. The app owns language and
+  overrides. Message keys themselves are not versioned SDK exports; no extension catalogs.
+- `./resources` — `FramedResourcePreview`, `ResourcePreview`, `useResourceScope` and
   `useOptionalResourceHost`, whose `ResourceHost` is narrowed to `markdown` (`{ text, className? }`),
-  `openFile` and `openComparison`; the two previews' props are the in-repo ones in full (`reveal`,
-  `htmlViewport`, `frameFocus`, `sideLabels`, `reviewable`, `onFullscreen` included, their small value
-  types inlined in the façade). `./ui/button` promises `Button`, `IconButton`, `withIconClass` and their
-  prop / variant types; `./ui/theme` `onThemeSwap`; `./ui/utils` `cn`.
-- Each subpath's `default` condition is a generated stub that reads the host object (so a non-SDK
+  `openFile` and `openComparison`. API 1.1 adds `HtmlViewportSwitch`, `outputFileIcon`,
+  `outputFileLabel`, `MermaidView`, `Collapsible` and `ToolFileLink`. The host supplies the rendering
+  implementations; extensions do not bundle another Mermaid runtime.
+- `./ui/*` — only the subpaths and names selected for extension UI, including buttons, input and
+  dialog controls, menus, toolbars, focus, keyboard, fonts and theme helpers. Not the whole UI kit.
+  Overlay façades (`dialog`, `dropdown-menu`, `popover`, `tooltip`) declare their own props over
+  `src/types/overlay.ts`. A third-party library's prop types never enter a snapshot: upgrading Radix would
+  otherwise be an API break. A wrapper that is only such a library, like resizable panels, is not shared;
+  the extension bundles it.
+- Each shared SDK subpath's `default` condition is a generated stub that reads the host object (so a non-SDK
   bundler gets the same runtime error as an SDK build), never code of its own.
 - The exact export names per specifier are the allow-list, generated into `assets/shared-modules.json`
   (also exported as `./shared-modules.json`); the props, variants and names in the declarations are the
@@ -71,11 +74,11 @@ extension that value-imports it must still provide the SDK at runtime.
   (TooltipProvider, locale store, portals, `html[data-theme]`, semantic variables and utility names,
   spacing/radius scales, typography classes, Tailwind major and layer order, React major).
   `src/types/conformance.ts` holds each façade's value exports equal to its allow-list entry, the
-  narrowed `WebExtension` assignable to the built-ins' with exactly the built-in-only keys removed, and
+  SDK `WebExtension` assignable to the in-repo one with the same keys, and
   `ToolRegistrationOptions` / `ToolRenderProps` equal to the in-repo ones.
 - `bin` `thinkrail-extension` — a committed launcher, `bin/thinkrail-extension.js`, importing
   `dist/cli.js`, so a workspace install links it before the SDK is built: `thinkrail-extension build
-  [--prefix <a-z>] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]`. Exit codes: 0 on
+  [--prefix <a-z> | --host-utilities] [--entry <file>] [--css <file>] [--cwd <dir>] [--no-minify]`. Exit codes: 0 on
   success and for `--help` / `-h` (usage on stdout), 1 when the build fails (`thinkrail-extension:
   <message>`, no stack), 2 on a usage error — an unknown command, option or extra argument, a
   missing option value, or an output path that collides with an input (§ The build command) — with
@@ -83,7 +86,7 @@ extension that value-imports it must still provide the SDK at runtime.
   (the theme file) and `assets/extension.css` (the stylesheet template).
 - Versioning: the package's `major.minor` is the extension API it builds (`EXTENSION_API_VERSION` in
   `src/shared.ts`); patch releases change no promise, so an extension depends on `~<major.minor>.0`
-  (`~1.0.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
+  (`~1.1.0`) — a caret range would take a later minor whose build stamps a newer `api` an older app
   refuses. The first changeset is a major bump from `0.0.0` to `1.0.0`. Enforced twice from one
   rule, `tools/version.ts` (`versionMismatch`): `tools/shared.test.ts` fails when `package.json`'s
   `major.minor` differs from `EXTENSION_API_VERSION`, and `check:extension-packages` fails when the
@@ -117,10 +120,10 @@ extension that value-imports it must still provide the SDK at runtime.
   property reads; narrowing to the names an extension imports is a deferred optimisation. `react/jsx-dev-runtime` maps onto the production `jsx`. Rejected with a hint, naming the
   importer: `react-dom/client`, `react/compiler-runtime` / `react-compiler-runtime` (the React Compiler
   is not supported in v1), any other `react` / `react-dom` subpath, `./server` and unknown SDK subpaths
-  (an unshared `./ui/*` one — dialog, textarea, … — says the extension brings its own and names the shared
-  UI modules), the private `@thinkrail/ui|extension-api|resource-renderers` names (the hint derives from
+  (an unshared `./ui/*` one says the extension brings its own and names the shared UI modules), the
+  private `@thinkrail/ui|extension-api|resource-renderers|locales|contracts` names (the hint derives from
   `SHARED_SPECIFIERS`: the SDK counterpart when it is shared, else that counterpart's own rejection, else
-  the shared SDK modules), and CSS imported from JavaScript.
+  the shared SDK modules), and side-effect CSS imports. `*.css?inline` reads a self-contained vendor sheet as text (also tracked as a build input) so a component can mount it only while in use.
 - **Names outside the allow-list.** A named import (or re-export) of a name a shared specifier does not
   export fails the build with the name, the specifier, its importer, the API version and the specifier's
   names — from rolldown's `MISSING_EXPORT`, inside `node_modules` too, since such an import is an ESM link
@@ -155,12 +158,20 @@ extension that value-imports it must still provide the SDK at runtime.
   the signal (`discardStagedOutputs`), so an interrupted build leaves nothing in `dist/` to be
   published.
 - The stylesheet: when the manifest declares `styles`, `--prefix` (lowercase letters, Tailwind's rule) is
-  **required** — there is no default, because the author writes it into every class. The template's
+  **required unless using `--host-utilities`** — there is no default, because the author writes it into every class. The template's
   Tailwind and theme imports are rewritten to absolute paths inside the SDK (the extension need not
   resolve `tailwindcss` itself), `@source` is the entry's folder, `--css` appends the author's file, and
   `@tailwindcss/node` + `@tailwindcss/oxide` compile and lightningcss minifies. The output holds only the
   prefixed utilities, pointing at the app's runtime variables. The app's `tr-*` typography classes are
   used unprefixed and come from the app's sheet.
+  Alternatively `--host-utilities` emits unprefixed native utilities in the layer `utilities.extensions`.
+  The layer is the marker by which the app gives the classes it lacks their place in its own cascade
+  ([[submodule-web-extensions]]); left where it is, the layer would lose to every app utility, and any
+  variant (`first:`, `@3xl:`) of a class the app has would stop working. So the same source looks the same
+  without the app's source scan. The sheet also keeps, for each of its classes, the last class of the app's
+  shared components before it in Tailwind's order (`dist/host-classes.json`, written per SDK build), so a
+  variant passed to a shared button lands after the button's own class. No `--css` or `--prefix` with this mode; the rules are global, not scoped
+  to a panel.
 
 Every path the build reports (`files[].path`, the CLI summary and build-error messages) is relative to the extension folder and uses `/` on every platform, matching the manifest.
 
@@ -168,7 +179,7 @@ Every path the build reports (`files[].path`, the CLI summary and build-error me
 
 `api/<major>.<minor>.api.md` is the committed surface of one extension API version: the allow-list as
 JSON and every generated declaration file (`dist/**/*.d.ts` — `./server`, `./web`, `./resources`,
-`./ui/*` and their shared chunks, whose names carry no hash so the text is stable), rendered by
+`./i18n`, `./ui/*` and their shared chunks, whose names carry no hash so the text is stable), rendered by
 `tools/apiSnapshot.ts` (`bun run api:snapshot`). The declaration text is the type digest: it is what an
 author's compiler reads, and rolldown-plugin-dts and tsgo are pinned, so it changes only when the surface
 or the pinned toolchain does. `tools/apiSnapshot.test.ts` builds the SDK into a temporary folder and
@@ -180,7 +191,7 @@ and each name an entry's `.d.ts` declares or exports (`lostSince`; shared chunks
 be there, so a minor can add but never remove even when its own snapshot is written fresh. A change
 *inside* a kept type across minors is left to review of the new snapshot's diff.
 `bun run api:snapshot` writes a snapshot only when the file is absent; `--rewrite` replaces one, which is
-legitimate only while that API is unreleased (the SDK is still `0.0.0`, as for 1.0 today) or for a
+legitimate only while that API is unreleased (before its first publication) or for a
 reprint-only toolchain diff; `--print` shows the current surface. The snapshot is not shipped.
 
 ## Generated assets and how they stay in step
@@ -206,16 +217,11 @@ reprint-only toolchain diff; `--print` shows the current surface. The snapshot i
 - Declarations (`tools/build.ts`, also `prepack`, output `dist/`, never committed): tsgo emits from the
   in-repo sources (`tsconfig.dts.json`) and rolldown-plugin-dts bundles them, inlining third-party and
   private types and keeping React (and, for `./server`, pi) external. `@thinkrail/locales` is replaced by
-  a stub — `Translator` is a plain string function, since an installed extension's text is its own.
-  Every type entry is a curated façade naming its members (§ Public surface): `./resources`
-  (`src/types/resources.ts`) even forks its types, because bundling the real package dragged monaco and
-  hast globals into authors' programs and v1 promises only the tab actions and markdown of
-  `ResourceHost`; `./web` and `./ui/*` re-export named members of the in-repo modules.
-  `src/types/conformance.ts` type-checks the forked `./server` and `./resources` types against the
-  in-repo sources (mutual assignability and equal key sets, per union variant; for `./server` against
-  the installed subset — the in-repo types minus the host-only hooks above — plus an SDK descriptor
-  assignable to the in-repo one and the host's session services to the SDK's), each façade's value
-  exports against the allow-list, and the narrowed `./web` contract against the built-ins' one. The build
+  a stub — `Translator` is a string function and `MessageKey` a string, not a bundled catalog.
+  The façades name their exports; `./resources` forks its types to avoid dragging monaco and hast
+  globals into authors' programs and to expose only the promised subset of `ResourceHost`.
+  `src/types/conformance.ts` checks server, web and resource types against the in-repo sources and
+  each shared façade's value exports against the allow-list. The build
   fails if any output imports a private `@thinkrail/*` package, declares globals or keeps a triple-slash
   reference.
 
@@ -223,7 +229,7 @@ reprint-only toolchain diff; `--print` shows the current surface. The snapshot i
 
 - **Allowed deps:** runtime — `rolldown`, `tailwindcss`, `@tailwindcss/node`, `@tailwindcss/oxide`; peers
   — `@types/react` / `@types/react-dom` 19 and pi, all optional; dev-only, to generate declarations and
-  assets — `extension-api`, `ui`, `resource-renderers` (their own `contracts` / `locales` imports resolve
+  assets — `extension-api`, `ui`, `resource-renderers`, `locales` (their `contracts` imports resolve
   from them; `tsconfig.dts.json` includes the contracts sources by path), React. Shipped code uses
   `node:` builtins and standard ESM only. The packed manifest still lists the dev dependencies (the
   private ones as `0.0.0`); npm never installs them for a consumer.
@@ -262,8 +268,11 @@ Gates:
   installs the tarballs and the catalog's React, types, pi and typebox there with npm, type-checks it
   with the catalog TypeScript and TypeScript 5.9, builds it under Node and under Bun (identical output),
   asserts each bundle — the sample's packed one too — has no React or UI-kit code, loads inside a fake
-  1.0 host and refuses a missing host and another major, that each stylesheet holds only its prefix's
+  compatible host and refuses a missing host and another major, that each stylesheet holds only its prefix's
   utilities, and that each server half imports to a descriptor under Bun. A separate production
   installation of the packed samples provides only the host's typebox peer: no SDK, rolldown or
   Tailwind package may enter its dependency graph, and the server descriptors and web bundles must
   still load there. The generated fixture's type-only server descriptor is checked there too.
+  The same gate type-checks and builds each shipped extension's real sources against the packed SDK,
+  without private imports or source rewrites. It compares bundled and standalone contributions through
+  the real loaders, excluding the corresponding bundled registration for the installed run.

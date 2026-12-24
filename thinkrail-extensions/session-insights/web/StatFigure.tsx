@@ -1,4 +1,4 @@
-import { IconTooltip } from "@thinkrail/ui/tooltip";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
 import type { ReactNode } from "react";
 import { isBadged } from "./copy";
 import { FigureBadge, FigureDetails, type FigureView, type Sources } from "./FigureCell";

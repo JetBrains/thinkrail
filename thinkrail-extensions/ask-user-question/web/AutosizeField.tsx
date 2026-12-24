@@ -1,6 +1,6 @@
-import { onFontsChange } from "@thinkrail/ui/fonts";
-import { Textarea } from "@thinkrail/ui/textarea";
-import { cn } from "@thinkrail/ui/utils";
+import { onFontsChange } from "@thinkrail/extension-sdk/ui/fonts";
+import { Textarea } from "@thinkrail/extension-sdk/ui/textarea";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type ComponentProps, type RefObject, useLayoutEffect, useRef } from "react";
 
 const HEIGHT = "--ask-field-height";

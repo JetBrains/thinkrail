@@ -374,7 +374,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     command as typed), and **`SkillCatalogEntry`** + **`SkillDecision`** (`load`/`untrusted`/`pending-ack`/
     `disabled`) — the workspace Skills manager's `skills.state` rows; the additive optional `manualOnly`
     marks pi's `disable-model-invocation` skills, which pi never lists in the prompt (an older host omits it).
-  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasParentExtensions?, hasChildExtensions, settings?, apiVersion? }`) — one
+  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasParentExtensions?, hasChildExtensions, settings?, apiVersion?, history?, publishes? }`) — one
     host-registry ThinkRail extension as `extension.list` reports it; `name` is the identity the
     `AppConfig.disabledExtensions` list keys on, `tools` the names its parent factories register,
     `hasParentExtensions` (absent below `EXTENSION_QUERY_PROTOCOL_VERSION`) whether its descriptor
@@ -382,6 +382,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     "its factories failed to load" ([[module-artifact-tests]]' smoke relies on it),
     `settings` (`ExtensionSettingDescriptor[]`, `{ key, default: boolean }`, absent below
     `EXTENSION_SETTINGS_PROTOCOL_VERSION` = v105) the boolean settings the extension declares, and
+    `publishes` says one of its tools hands files to Outputs, so the client offers that view;
+    `history` says its server half asked for the local session history, so Settings can say so;
     `apiVersion` (absent when undeclared, and below `EXTENSION_QUERY_PROTOCOL_VERSION` = v130) the version
     of the payloads its server half answers through `extension.query`. Neither query methods nor panels are
     in the catalog: the extension's own halves agree on the methods, and the web registry is the panels' one
@@ -1701,8 +1703,8 @@ what they always did.
   the target of the methods below), `version`, `state` (`InstalledExtensionState`: `loaded` — also a
   web-only extension; `failed` — install or load error, a duplicate name; `incompatible` — the manifest's
   `api` is not this host's major or is a newer minor), `error` (the reason, the host's or pi's text) and
-  `web` (`ExtensionWebHalf`, `{ url, styles?, shadowed? }`: host-relative URLs, only when the extension is
-  loaded, compatible and has a web half, whether switched on or off; `shadowed` names the tools its server
+  `web` (`ExtensionWebHalf`, `{ url, api?, styles?, shadowed? }`: host-relative URLs, only when the extension is
+  loaded, compatible and has a web half, whether switched on or off; `api` repeats the manifest API for the web loader (absent on older hosts; no API 1.1 contributions then); `shadowed` names the tools its server
   half registers that the host keeps, which the client never draws with this web half's renderers). `name` is the npm package name — the key of
   `disabledExtensions` and `extensionSettings` as for a built-in; `title` is the manifest's, else the
   name; `description` the package's. An installed entry's `settings` carry the extension's own `title` /

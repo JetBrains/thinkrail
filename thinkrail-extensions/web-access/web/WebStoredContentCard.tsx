@@ -1,6 +1,6 @@
 import { RiLinksLine as LinkIcon } from "@remixicon/react";
-import { numArg, resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { numArg, resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import { WebResultBody } from "./WebResultBody";
 
 function detailString(result: unknown, key: string): string {

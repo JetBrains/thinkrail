@@ -1357,6 +1357,76 @@ describe("registry extensions", () => {
 		}
 	});
 
+	it("suppresses an installed 1.1 descriptor's direct vanilla package only while enabled", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-installed-supersession-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "agent");
+		const dataDir = join(root, "data");
+		const folder = join(root, "replacement");
+		for (const dir of [project, home, agentDir, dataDir, folder])
+			mkdirSync(dir, { recursive: true });
+		const vanilla = writeFixturePiPackage(join(root, "vanilla"));
+		const runs = globalThis as { supersededRuns?: number };
+		runs.supersededRuns = 0;
+		writeFileSync(
+			join(vanilla, "extensions", "probe.ts"),
+			"export default () => void globalThis.supersededRuns++;\n",
+		);
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [vanilla] }));
+		writeFileSync(
+			join(folder, "package.json"),
+			JSON.stringify({
+				name: "replacement",
+				thinkrail: { api: "1.1", server: "server.ts" },
+				dependencies: { "@fixture/pi-tools": "*", "pi-todos": "*" },
+			}),
+		);
+		writeFileSync(
+			join(folder, "server.ts"),
+			`export default { name: "replacement", extensions: [], supersedesPackages: ["@fixture/pi-tools", "pi-todos"] };`,
+		);
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		const restore = stubSkillEnv(home, agentDir);
+		const disabled = new Set<string>();
+		setDisabledExtensionsResolver(() => disabled);
+		const stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		try {
+			await installedExtensions()?.reconcile();
+			const settings = createPiSettings(project, agentDir, {
+				projectTrusted: true,
+				packages: "enabled",
+			});
+			const loader = await buildResourceLoader(project, settings, () => ctx(true));
+			const vanillaLoaded = () =>
+				loader.getExtensions().extensions.some((extension) => extension.tools.has("fixture_hello"));
+			expect(vanillaLoaded()).toBe(false);
+			// Leaving it out of the result is not enough: its factory must never have run.
+			expect(runs.supersededRuns).toBe(0);
+			expect(loader.getSkills().skills.map(({ name }) => name)).toContain("triage");
+			expect(loader.getExtensions().extensions.map((entry) => entry.resolvedPath)).toContain(
+				createRequire(import.meta.url).resolve("pi-todos/index.ts"),
+			);
+			disabled.add("replacement");
+			expect(isLoaderPolicyStale(loader)).toBe(true);
+			await loader.reload();
+			expect(vanillaLoaded()).toBe(true);
+			expect(runs.supersededRuns).toBe(1);
+			disabled.clear();
+			expect(isLoaderPolicyStale(loader)).toBe(true);
+			await loader.reload();
+			expect(vanillaLoaded()).toBe(false);
+			expect(runs.supersededRuns).toBe(1);
+			expect(isLoaderPolicyStale(loader)).toBe(false);
+		} finally {
+			stop();
+			delete runs.supersededRuns;
+			setDisabledExtensionsResolver(() => new Set());
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it("leaves a user's install of the vanilla /insights package out while session insights is on", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-superseded-"));
 		const project = join(root, "project");
@@ -1593,7 +1663,8 @@ describe("pi packages", () => {
 		const original = DefaultPackageManager.prototype.resolve;
 		const resolveSpy = spyOn(DefaultPackageManager.prototype, "resolve").mockImplementation(
 			async function (this: DefaultPackageManager, ...args) {
-				if (!existsSync(pkg)) {
+				// Only a resolve that may install does: "skip" leaves a missing package alone.
+				if (args[0] === undefined && !existsSync(pkg)) {
 					mkdirSync(pkg, { recursive: true });
 					writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "late", pi: {} }));
 				}
@@ -1612,6 +1683,42 @@ describe("pi packages", () => {
 		} finally {
 			resolveSpy.mockRestore();
 			setInstalledPackagesListener(previousListener);
+			restore();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("leaves out a superseded package that the chat's own load has just installed", async () => {
+		const root = mkdtempSync(join(tmpdir(), "thinkrail-superseded-late-"));
+		const project = join(root, "project");
+		const home = join(root, "home");
+		const agentDir = join(root, "pi-agent");
+		for (const dir of [project, home, agentDir]) mkdirSync(dir, { recursive: true });
+		const restore = stubSkillEnv(home, agentDir);
+		const pkg = join(root, "pkgs", "late");
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
+		const original = DefaultPackageManager.prototype.resolve;
+		const resolveSpy = spyOn(DefaultPackageManager.prototype, "resolve").mockImplementation(
+			async function (this: DefaultPackageManager, ...args) {
+				if (args[0] === undefined && !existsSync(pkg)) {
+					writeFixturePiPackage(pkg, { name: "@thinkrail/pi-session-insights" });
+				}
+				return original.apply(this, args);
+			},
+		);
+		try {
+			const settingsManager = createPiSettings(project, agentDir, {
+				projectTrusted: true,
+				packages: "enabled",
+			});
+			const loader = await buildResourceLoader(project, settingsManager, () => ctx(true));
+			expect(existsSync(pkg)).toBe(true);
+			expect(
+				loader.getExtensions().extensions.some((extension) => extension.tools.has("fixture_hello")),
+			).toBe(false);
+			expect(isLoaderPolicyStale(loader)).toBe(false);
+		} finally {
+			resolveSpy.mockRestore();
 			restore();
 			rmSync(root, { recursive: true, force: true });
 		}

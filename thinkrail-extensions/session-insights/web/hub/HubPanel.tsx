@@ -4,14 +4,14 @@ import {
 	RiExternalLinkLine,
 	RiRefreshLine,
 } from "@remixicon/react";
-import type { PanelProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/extension-sdk/ui/popover";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelProps } from "@thinkrail/extension-sdk/web";
 import type { SearchFilterKey, SessionRef } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
-import { cn } from "@thinkrail/ui/utils";
 import {
 	Fragment,
 	type ReactNode,

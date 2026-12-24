@@ -12,14 +12,14 @@ import {
 	RiSkipForwardLine as SkipForward,
 	RiStopCircleLine as StopGlyph,
 } from "@remixicon/react";
-import type { ToolInteraction } from "@thinkrail/extension-api/web";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
 import type {
 	AskUserQuestionAnswer,
 	AskUserQuestionItem,
 	AskUserQuestionResult,
 } from "@thinkrail/pi-ask-user-question/core";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { CompareOverlay } from "./CompareOverlay";
 import { compareIndexOf } from "./compareModel";

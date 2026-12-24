@@ -55,9 +55,9 @@ describe(`extension API ${EXTENSION_API_VERSION} is frozen`, () => {
 		);
 	});
 
-	it("declares no built-in-only part of the web contract", () => {
+	it("publishes shell contributions without private parsing helpers", () => {
 		const web = /### `types\/web\.d\.ts`\n\n```ts\n([\s\S]*?)\n```/.exec(current)?.[1] ?? "";
-		expect(web).toContain("export interface WebExtension");
+		expect(web).toContain("interface WebExtension");
 		for (const name of [
 			"globalOverlay",
 			"GlobalOverlayProps",
@@ -69,10 +69,10 @@ describe(`extension API ${EXTENSION_API_VERSION} is frozen`, () => {
 			"MessageKey",
 			"title?",
 			"description?",
-			"languageFromPath",
-			"parseToolResultContent",
-			"toolValueText",
-		]) {
+			"panels?",
+		])
+			expect(web).toContain(name);
+		for (const name of ["languageFromPath", "parseToolResultContent", "toolValueText"]) {
 			expect(web).not.toContain(name);
 		}
 	});

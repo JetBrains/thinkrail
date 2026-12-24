@@ -51,7 +51,7 @@ import type { EditorInfo, NativePageZoomBridge, Workspace } from "@thinkrail/con
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import type { Command, CommandShortcut } from "../commands";
-import type { RegisteredPanel } from "../extensions";
+import { panelKey, type RegisteredPanel } from "../extensions";
 import {
 	DESKTOP_KEYS,
 	FOCUS_GROUP_BINDINGS,
@@ -64,6 +64,7 @@ import type { SettingEntry } from "../panels/settingsCatalog";
 import type { SettingsNavGroup } from "../panels/settingsNav";
 import type { PaletteItem } from "../search";
 import type { SettingsSection } from "../store";
+import { panelCommandId } from "./keybindingState";
 import type { LayoutToolId, TabAction } from "./layout";
 
 export type PaletteTool = Exclude<LayoutToolId, "projects">;
@@ -416,9 +417,10 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 	if (openPanel) {
 		for (const panel of deps.extensionPanels) {
 			const { declaration } = panel;
+			const command = panelCommandId(deps.keybindings, panel);
 			if (!declaration.scopes.includes("project")) continue;
 			commands.push({
-				id: `view.extension.${panel.extension}.${panel.panel}`,
+				id: `view.extension.${panelKey(panel)}`,
 				title: t("commands.view.openPanel", { panel: t(declaration.title) }),
 				group: "view",
 				icon: declaration.icon,
@@ -429,7 +431,7 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 					panel.panel,
 					...(declaration.keywords ? [t(declaration.keywords)] : []),
 				],
-				...(declaration.rail?.command ? shortcutOf(deps, declaration.rail.command) : {}),
+				...(command === null ? {} : shortcutOf(deps, command)),
 				run: () => openPanel(panel),
 			});
 		}

@@ -1,7 +1,7 @@
 import { RiLoader4Line } from "@remixicon/react";
 import { cva } from "class-variance-authority";
 import type * as React from "react";
-import { IconTooltip } from "./tooltip";
+import { IconTooltip, type TooltipAlign, type TooltipSide } from "./tooltip";
 import { cn } from "./utils";
 
 export type ButtonVariant = "primary" | "soft-primary" | "outline" | "ghost" | "destructive";
@@ -148,8 +148,8 @@ interface SharedProps {
 interface TooltipProps {
 	tooltip?: React.ReactNode;
 	tooltipShortcut?: readonly string[] | undefined;
-	tooltipSide?: React.ComponentProps<typeof IconTooltip>["side"];
-	tooltipAlign?: React.ComponentProps<typeof IconTooltip>["align"];
+	tooltipSide?: TooltipSide | undefined;
+	tooltipAlign?: TooltipAlign | undefined;
 	wrapTrigger?: boolean;
 }
 
