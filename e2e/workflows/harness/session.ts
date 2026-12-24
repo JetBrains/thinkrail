@@ -26,7 +26,7 @@ export async function promptTurn(
 	expectedAbort: () => boolean = () => false,
 ): Promise<void> {
 	try {
-		await promptSession(sessionId, text);
+		await promptSession(sessionId, "host", text);
 	} catch (error) {
 		if (isAbortError(error) && expectedAbort()) return;
 		throw error;

@@ -124,6 +124,7 @@ export function projectAuxiliaryRail(
 	document: WorkspaceLayoutDocument,
 	attention: LayoutAttention,
 	region: LayoutAuxiliaryRegion,
+	offersTerminals = true,
 ): readonly AuxiliaryRailEntry[] {
 	const entries: AuxiliaryRailEntry[] = [];
 	for (const group of document[region].groups) {
@@ -143,7 +144,7 @@ export function projectAuxiliaryRail(
 					selected: selected?.id === tab.id,
 					expanded,
 				});
-			} else if (!terminalEntryAdded) {
+			} else if (offersTerminals && !terminalEntryAdded) {
 				terminalEntryAdded = true;
 				entries.push({
 					kind: "terminals",
@@ -179,7 +180,7 @@ export function projectAuxiliaryRail(
 			expanded: false,
 		});
 	}
-	if (region === "bottom" && document.bottom.groups.length === 0)
+	if (offersTerminals && region === "bottom" && document.bottom.groups.length === 0)
 		entries.push({
 			kind: "empty",
 			key: tupleKey("rail-empty", region, "unplaced"),

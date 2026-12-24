@@ -198,7 +198,7 @@ test("a reload requested while the turn streams is deferred and runs at settleme
 	const p = await parent();
 	const before = reloads();
 	faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
-	const turn = promptSession(p.sessionId, "Say many words.");
+	const turn = promptSession(p.sessionId, "host", "Say many words.");
 	await waitFor(() => getSessionState(p.sessionId).execution === "running");
 	expect(await requestSessionReload(p.sessionId)).toBe("deferred");
 	await expect(reloadSessionResources(p.sessionId)).rejects.toThrow(/busy/);
@@ -228,16 +228,16 @@ test.each(["steering", "followUp", "staged steer", "withdrawn steer", "compactin
 			},
 		]);
 		for (const file of [settlementHold, startHold, inputHold]) writeFileSync(file, "");
-		const turn = promptSession(p.sessionId, "Start");
+		const turn = promptSession(p.sessionId, "host", "Start");
 		try {
 			await waitFor(() => observed("settling"));
-			await followUpSession(p.sessionId, "held start");
+			await followUpSession(p.sessionId, "host", "held start");
 			const staged = lane.endsWith("steer");
-			if (staged) await steerSession(p.sessionId, "slow:next", images);
+			if (staged) await steerSession(p.sessionId, "host", "slow:next", images);
 			rmSync(settlementHold);
 			await waitFor(() => observed("starting"));
 			const send = lane === "followUp" ? followUpSession : steerSession;
-			const sending = staged ? undefined : send(p.sessionId, "slow:next", images);
+			const sending = staged ? undefined : send(p.sessionId, "host", "slow:next", images);
 			if (sending) await waitFor(() => observed("next"));
 			rmSync(startHold);
 			await running.promise;
@@ -316,11 +316,11 @@ test("a slow staged steer that outlives its run waits through the next settlemen
 	]);
 	writeFileSync(inputHold, "");
 	writeFileSync(settlementHold, "");
-	const first = promptSession(p.sessionId, "Start");
+	const first = promptSession(p.sessionId, "host", "Start");
 	try {
 		await waitFor(() => count("settling") === 1);
-		await followUpSession(p.sessionId, "second turn");
-		await steerSession(p.sessionId, "slow:next");
+		await followUpSession(p.sessionId, "host", "second turn");
+		await steerSession(p.sessionId, "host", "slow:next");
 		rmSync(settlementHold);
 		await waitFor(() => count("next") === 1);
 		writeFileSync(settlementHold, "");
@@ -365,9 +365,9 @@ test.each(["delete", "rollback", "rollback in preflight"])(
 			faux.setResponses([fauxAssistantMessage("First"), fauxAssistantMessage("After rollback")]);
 			writeFileSync(settlementHold, "");
 			writeFileSync(inputHold, "");
-			const first = promptSession(p.sessionId, "Start");
+			const first = promptSession(p.sessionId, "host", "Start");
 			await waitFor(() => count("settling") === 1);
-			await steerSession(p.sessionId, "slow:next");
+			await steerSession(p.sessionId, "host", "slow:next");
 			const preflight = scenario === "rollback in preflight";
 			if (preflight) {
 				rmSync(settlementHold);
@@ -449,12 +449,12 @@ test.each([
 				fauxAssistantMessage("second"),
 				fauxAssistantMessage("third"),
 			]);
-			await promptSession(p.sessionId, "Start");
+			await promptSession(p.sessionId, "host", "Start");
 			writeFileSync(inputHold, "");
 			if (kind === "transform" && action === "rollback") writeFileSync(startHold, "");
 			await abortSession(p.sessionId);
-			await steerSession(p.sessionId, `forward:${kind}`);
-			await promptSession(p.sessionId, "ignore");
+			await steerSession(p.sessionId, "host", `forward:${kind}`);
+			await promptSession(p.sessionId, "host", "ignore");
 			await waitFor(() => count(kind === "admission" ? "child" : "parent") === 1);
 			if (action === "remove") {
 				expect((await removeQueuedSession(p.sessionId, "steering", 0)).removed?.text).toBe(
@@ -468,7 +468,7 @@ test.each([
 			}
 			if (action === "Interrupt" || action === "Stop") {
 				await abortSession(p.sessionId);
-				if (action === "Interrupt") await promptSession(p.sessionId, "REPLACEMENT");
+				if (action === "Interrupt") await promptSession(p.sessionId, "host", "REPLACEMENT");
 			} else {
 				deletion = deleteSession(p.sessionId, p.workspaceId, p.cwd);
 				await trash.promise;
@@ -545,18 +545,18 @@ test.each(["remove", "Stop", "command", "Interrupt"])(
 		writeFileSync(settlementHold, "");
 		writeFileSync(inputHold, "");
 		rmSync(latch, { force: true });
-		const turn = promptSession(p.sessionId, "Start");
+		const turn = promptSession(p.sessionId, "host", "Start");
 		try {
 			await waitFor(() => count("settling") === 1);
-			if (streaming) await followUpSession(p.sessionId, "next turn");
-			await steerSession(p.sessionId, action === "command" ? "/gate-wait" : "slow:next");
+			if (streaming) await followUpSession(p.sessionId, "host", "next turn");
+			await steerSession(p.sessionId, "host", action === "command" ? "/gate-wait" : "slow:next");
 			rmSync(settlementHold);
 			await waitFor(() => count("next") === 1);
 			if (action === "Interrupt") {
 				const aborting = abortSession(p.sessionId);
 				finish.resolve();
 				await aborting;
-				await promptSession(p.sessionId, "replacement");
+				await promptSession(p.sessionId, "host", "replacement");
 				rmSync(inputHold);
 				await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
 				const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
@@ -618,15 +618,15 @@ test.each(["slow:next", "/gate-wait"])(
 		writeFileSync(settlementHold, "");
 		writeFileSync(inputHold, "");
 		rmSync(latch, { force: true });
-		const turn = promptSession(p.sessionId, "Work");
+		const turn = promptSession(p.sessionId, "host", "Work");
 		try {
 			await waitFor(() =>
 				events()
 					.slice(start)
 					.some((e) => e.kind === "settling"),
 			);
-			await steerSession(p.sessionId, "before the held preflight");
-			await steerSession(p.sessionId, text);
+			await steerSession(p.sessionId, "host", "before the held preflight");
+			await steerSession(p.sessionId, "host", text);
 			rmSync(settlementHold);
 			await waitFor(() =>
 				events()
@@ -650,7 +650,7 @@ test("a prompt held in preflight (a slash command) defers the reload until it is
 	const p = await parent();
 	const before = reloads();
 	rmSync(latch, { force: true });
-	const command = promptSession(p.sessionId, "/gate-wait");
+	const command = promptSession(p.sessionId, "host", "/gate-wait");
 	await Bun.sleep(50);
 	expect(getSessionState(p.sessionId).execution).not.toBe("running");
 	expect(await requestSessionReload(p.sessionId)).toBe("deferred");
@@ -681,11 +681,11 @@ test("removing a queued message keeps the others when the run settles with a rel
 		fauxAssistantMessage("kept two"),
 		fauxAssistantMessage("kept one"),
 	]);
-	const turn = promptSession(p.sessionId, "Say many words.");
+	const turn = promptSession(p.sessionId, "host", "Say many words.");
 	await waitFor(() => getSessionState(p.sessionId).execution === "running");
-	await followUpSession(p.sessionId, "keep one");
-	await followUpSession(p.sessionId, "drop me");
-	await followUpSession(p.sessionId, "keep two");
+	await followUpSession(p.sessionId, "host", "keep one");
+	await followUpSession(p.sessionId, "host", "drop me");
+	await followUpSession(p.sessionId, "host", "keep two");
 	expect(await requestSessionReload(p.sessionId)).toBe("deferred");
 	const release = Promise.withResolvers<void>();
 	const original = AgentSession.prototype.prompt;
@@ -749,17 +749,17 @@ test("editing native steers across idle never replays a rejected staged send", a
 		fauxAssistantMessage("unexpected replay"),
 	]);
 	writeFileSync(settlementHold, "");
-	const first = promptSession(p.sessionId, "Start");
+	const first = promptSession(p.sessionId, "host", "Start");
 	try {
 		await waitFor(() => observed("settling"));
-		await followUpSession(p.sessionId, "rejected");
+		await followUpSession(p.sessionId, "host", "rejected");
 		rmSync(settlementHold);
 		await first;
 		await waitFor(() => !hasActivelyWorkingSession(p.workspaceId));
-		const turn = promptSession(p.sessionId, "unrelated");
+		const turn = promptSession(p.sessionId, "host", "unrelated");
 		await running.promise;
-		await steerSession(p.sessionId, "keeper");
-		await steerSession(p.sessionId, "remove");
+		await steerSession(p.sessionId, "host", "keeper");
+		await steerSession(p.sessionId, "host", "remove");
 		const removal = removeQueuedSession(p.sessionId, "steering", 1);
 		finish.resolve();
 		await turn;
@@ -783,8 +783,8 @@ test("editing native steers across idle never replays a rejected staged send", a
 test("nothing is admitted while a reload runs", async () => {
 	const p = await parent();
 	const reload = requestSessionReload(p.sessionId);
-	await expect(promptSession(p.sessionId, "hello")).rejects.toThrow(/reloading/);
+	await expect(promptSession(p.sessionId, "host", "hello")).rejects.toThrow(/reloading/);
 	await reload;
 	faux.setResponses([fauxAssistantMessage("ok")]);
-	await promptSession(p.sessionId, "hello");
+	await promptSession(p.sessionId, "host", "hello");
 });

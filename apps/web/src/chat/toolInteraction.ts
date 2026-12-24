@@ -9,6 +9,7 @@ import { useChatActions } from "./ChatActions";
 import { useFoldGeometry } from "./foldState";
 import {
 	useInteractionAccepting,
+	useInteractionAnswers,
 	useInteractionDocked,
 	useInteractionFocusScope,
 	useInteractionState,
@@ -28,6 +29,7 @@ export function useToolInteraction(
 	const superseded = interaction?.superseded ?? false;
 	const ended = interaction?.terminal ?? false;
 	const accepting = useInteractionAccepting(toolCallId);
+	const answers = useInteractionAnswers();
 	const docked = useInteractionDocked(toolCallId);
 	const placement = dockPlacement ?? (docked ? "stub" : undefined);
 	const hostProtocol = useAppStore((store) => store.protocolVersion) ?? undefined;
@@ -37,7 +39,9 @@ export function useToolInteraction(
 		[response, superseded, ended, accepting],
 	);
 	return useMemo(() => {
-		if (!isInteractiveTool(toolName, registry) || !actions || !focusScope) return undefined;
+		if (!answers || !isInteractiveTool(toolName, registry) || !actions || !focusScope) {
+			return undefined;
+		}
 		return {
 			state,
 			respond: (value) => actions.respondToTool(toolCallId, value),
@@ -52,6 +56,7 @@ export function useToolInteraction(
 		};
 	}, [
 		actions,
+		answers,
 		focusScope,
 		hostProtocol,
 		placement,

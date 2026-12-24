@@ -244,7 +244,7 @@ posix(
 		});
 		try {
 			const kickoff = { text: "Fix the login flow", images: [] };
-			const creation = startWorkspaceCreation("p1", { name: "Login fix", kickoff });
+			const creation = startWorkspaceCreation("p1", { name: "Login fix", kickoff, sender: "host" });
 			expect(creation.kickoff).toEqual({ text: "Fix the login flow", imageCount: 0 });
 			expect(creation.name).toBe("Login fix");
 
@@ -361,7 +361,11 @@ posix("a repo with submodules and submodule.recurse creates like plain worktree 
 posix("a stalled checkout fails, cleans up, and keeps a retryable record", async () => {
 	hook("sleep 3");
 	setCheckoutStallForTests(300);
-	const creation = startWorkspaceCreation("p1", { kickoff: { text: "do it" } });
+	const misha = { personId: "p1", name: "Misha" };
+	const creation = startWorkspaceCreation("p1", {
+		kickoff: { text: "do it" },
+		sender: { author: misha, guests: [misha] },
+	});
 	const message = await awaitWorkspaceCreation(creation.id).then(
 		() => "",
 		(err: Error) => err.message,
@@ -379,10 +383,24 @@ posix("a stalled checkout fails, cleans up, and keeps a retryable record", async
 
 	setCheckoutStallForTests(undefined);
 	hook("true");
-	retryWorkspaceCreation(creation.id);
+	const senders: unknown[] = [];
+	setWorkspaceCreationHandoff(async (_workspace, _kickoff, _origin, sender) => {
+		senders.push(sender);
+		return {};
+	});
+	retryWorkspaceCreation(creation.id, [{ personId: "p2", name: "Olya" }]);
 	const workspace = await awaitWorkspaceCreation(creation.id);
 	expect(workspace.branch).toBe("workspace-1");
 	expect(listWorkspaceCreations()).toEqual([]);
+	expect(senders).toEqual([
+		{
+			author: misha,
+			guests: [
+				{ personId: "p1", name: "Misha" },
+				{ personId: "p2", name: "Olya" },
+			],
+		},
+	]);
 });
 
 posix("a failing checkout reports git's error and dismiss hands the kickoff back", async () => {
@@ -392,7 +410,7 @@ posix("a failing checkout reports git's error and dismiss hands the kickoff back
 	git(repo, "config", "filter.boom.smudge", "echo smudge exploded >&2; exit 1");
 	git(repo, "config", "filter.boom.required", "true");
 	const kickoff = { text: "keep me" };
-	const creation = startWorkspaceCreation("p1", { kickoff });
+	const creation = startWorkspaceCreation("p1", { kickoff, sender: "host" });
 	const message = await awaitWorkspaceCreation(creation.id).then(
 		() => "",
 		(err: Error) => err.message,
@@ -420,7 +438,7 @@ posix("a checkout cut short by shutdown comes back interrupted and retries clean
 	});
 
 	hook("true");
-	retryWorkspaceCreation(creation.id);
+	retryWorkspaceCreation(creation.id, []);
 	const workspace = await awaitWorkspaceCreation(creation.id);
 	expect(existsSync(join(workspace.worktreePath, "README.md"))).toBe(true);
 	expect(gitOut(workspace.worktreePath, "status", "--porcelain")).toBe("");
@@ -454,7 +472,7 @@ posix(
 				{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
 			]),
 		);
-		retryWorkspaceCreation(creation.id);
+		retryWorkspaceCreation(creation.id, []);
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		const [record] = listWorkspaceCreations();
 		expect(record?.failure?.code).toBe("WORKSPACE_PATH_TAKEN");
@@ -526,7 +544,7 @@ posix(
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		expect(listWorkspaceCreations()[0]?.failure?.code).toBe("WORKSPACE_PATH_TAKEN");
 		expect(existsSync(join(path, "README.md"))).toBe(true);
-		expect(() => retryWorkspaceCreation(creation.id)).toThrow("Edit & retry");
+		expect(() => retryWorkspaceCreation(creation.id, [])).toThrow("Edit & retry");
 
 		await dismissWorkspaceCreation(creation.id);
 		expect(existsSync(join(path, "README.md"))).toBe(true);
@@ -550,7 +568,7 @@ posix("dismissing an interrupted creation never touches a folder opened since", 
 	);
 
 	const dismissing = dismissWorkspaceCreation(creation.id);
-	expect(() => retryWorkspaceCreation(creation.id)).toThrow("being dismissed");
+	expect(() => retryWorkspaceCreation(creation.id, [])).toThrow("being dismissed");
 	await expect(dismissWorkspaceCreation(creation.id)).rejects.toThrow("already being dismissed");
 	await dismissing;
 	expect(existsSync(path)).toBe(true);
@@ -585,6 +603,7 @@ posix(
 					phase: "checking-out",
 					startedAt: 1,
 					kickoff: { text: "still here" },
+					sender: { guests: [{ personId: "p1", name: "Misha" }] },
 					origin: "agent",
 				},
 			]),
@@ -593,13 +612,18 @@ posix(
 		expect(listWorkspaceCreations()[0]?.state).toBe("running");
 
 		const handed: unknown[] = [];
-		setWorkspaceCreationHandoff(async (ws, kickoff, origin) => {
-			handed.push({ id: ws.id, kickoff, origin });
+		setWorkspaceCreationHandoff(async (ws, kickoff, origin, sender) => {
+			handed.push({ id: ws.id, kickoff, origin, sender });
 			return { sessionId: "s-replayed" };
 		});
 		await replayPendingHandoffs();
 		expect(handed).toEqual([
-			{ id: workspace.id, kickoff: { text: "still here" }, origin: "agent" },
+			{
+				id: workspace.id,
+				kickoff: { text: "still here" },
+				origin: "agent",
+				sender: { guests: [{ personId: "p1", name: "Misha" }] },
+			},
 		]);
 		expect(listWorkspaceCreations()).toEqual([]);
 		expect(removed().at(-1)).toMatchObject({ id: workspace.id, sessionId: "s-replayed" });
@@ -619,7 +643,11 @@ posix(
 			return { sessionId: "s-1", model, thinkingLevel: "high" };
 		});
 		const kickoff = { text: "Fix the flaky test" };
-		const handed = await createWorkspaceWithChat("p1", { kickoff, origin: "agent" });
+		const handed = await createWorkspaceWithChat("p1", {
+			kickoff,
+			sender: "host",
+			origin: "agent",
+		});
 		expect(seen).toEqual([{ kickoff, origin: "agent", persisted: "agent" }]);
 		expect(handed).toMatchObject({ sessionId: "s-1", model, thinkingLevel: "high" });
 		expect(removed()).toEqual([
@@ -641,7 +669,11 @@ posix(
 
 		hook("sleep 5");
 		const stop = new AbortController();
-		const running = createWorkspaceWithChat("p1", { kickoff: { text: "x" } }, stop.signal);
+		const running = createWorkspaceWithChat(
+			"p1",
+			{ kickoff: { text: "x" }, sender: "host" },
+			stop.signal,
+		);
 		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
 		stop.abort();
 		await expect(running).rejects.toThrow("The workspace creation was stopped");
@@ -657,7 +689,11 @@ posix(
 			late.abort();
 			return { sessionId: "s-kept", thinkingLevel: "medium" };
 		});
-		const kept = await createWorkspaceWithChat("p1", { kickoff: { text: "y" } }, late.signal);
+		const kept = await createWorkspaceWithChat(
+			"p1",
+			{ kickoff: { text: "y" }, sender: "host" },
+			late.signal,
+		);
 		expect(kept.sessionId).toBe("s-kept");
 		expect(registered()).toContain(resolve(kept.workspace.worktreePath));
 	},
@@ -670,7 +706,11 @@ posix(
 		hook("mkdir -p locked && touch locked/f && chmod 555 locked && sleep 5");
 		const stop = new AbortController();
 		try {
-			const running = createWorkspaceWithChat("p1", { kickoff: { text: "x" } }, stop.signal);
+			const running = createWorkspaceWithChat(
+				"p1",
+				{ kickoff: { text: "x" }, sender: "host" },
+				stop.signal,
+			);
 			await until(
 				() =>
 					existsSync(join(path, "locked", "f")) &&
@@ -726,7 +766,7 @@ posix("a cleanup that cannot finish claims nothing and leaves the record retryab
 
 		chmodSync(join(path, "locked"), 0o755);
 		hook("true");
-		retryWorkspaceCreation(creation.id);
+		retryWorkspaceCreation(creation.id, []);
 		const workspace = await awaitWorkspaceCreation(creation.id);
 		expect(workspace.branch).toBe("workspace-1");
 		expect(existsSync(join(workspace.worktreePath, "locked"))).toBe(false);

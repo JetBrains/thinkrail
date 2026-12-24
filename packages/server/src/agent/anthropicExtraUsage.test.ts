@@ -248,7 +248,7 @@ describe("session extra-usage notice", () => {
 		await settle();
 		expect(notices).toEqual([]);
 
-		await promptSession(sessionId, "/to-anthropic");
+		await promptSession(sessionId, "host", "/to-anthropic");
 		await settle();
 		expect(notices).toEqual([
 			expect.objectContaining({ sessionId, notice: "anthropicExtraUsage" }),

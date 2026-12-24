@@ -167,9 +167,10 @@ export function createPushHost(options: PushHostOptions): PushHost {
 		return { sent: results.filter(Boolean).length };
 	};
 
-	const notify = async (trigger: PushTrigger): Promise<void> => {
+	const notify = async (trigger: PushTrigger, ownersOnly: boolean): Promise<void> => {
 		const readers = devicesOf(
-			(person) => person.owner || options.canRead(person.principal, trigger.sessionId),
+			(person) =>
+				person.owner || (!ownersOnly && options.canRead(person.principal, trigger.sessionId)),
 		);
 		await deliver(
 			readers,
@@ -253,10 +254,17 @@ export function createPushHost(options: PushHostOptions): PushHost {
 		observe(record) {
 			const trigger = triggers.observe(record);
 			if (!trigger) return;
+			const input = record.state.needsInput;
+			const ownersOnly =
+				trigger.kind === "needs-input" &&
+				input?.kind === "dialog" &&
+				input.request.answerAccess === "admin";
 			const timer = setTimeout(() => {
 				timers.delete(timer);
 				if (!triggers.stillDue(trigger)) return;
-				void notify(trigger).catch((error: unknown) => log.warn("push notification failed", error));
+				void notify(trigger, ownersOnly).catch((error: unknown) =>
+					log.warn("push notification failed", error),
+				);
 			}, delayMs);
 			timers.add(timer);
 		},

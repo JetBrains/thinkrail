@@ -10,6 +10,8 @@ import type {
 	Workspace,
 	WorkspaceKickoff,
 } from "@thinkrail/contracts";
+import type { TurnSender } from "../agent";
+import { clearGuestDrivers, noteGuestDriver } from "../agent/guestPolicy";
 import { WorkspaceCreationStopped } from "../workspaces";
 import {
 	type ChatReport,
@@ -225,6 +227,21 @@ test("startWorkspace creates in the named project from its default base and hand
 		model: "anthropic/claude",
 		effort: "high",
 	});
+});
+
+test("startWorkspace carries the guests behind the asking chat into the new one", async () => {
+	const senders: TurnSender[] = [];
+	const recorded = startDeps();
+	const { create } = recorded.deps;
+	recorded.deps.create = (projectId, baseRef, kickoff, signal, sender) => {
+		senders.push(sender);
+		return create(projectId, baseRef, kickoff, signal, sender);
+	};
+	noteGuestDriver("s1", { personId: "p1", name: "Misha" });
+	await startWorkspace("s1", { prompt: "x" }, recorded.deps);
+	clearGuestDrivers("s1");
+	await startWorkspace("s1", { prompt: "x" }, recorded.deps);
+	expect(senders).toEqual([{ guests: [{ personId: "p1", name: "Misha" }] }, "host"]);
 });
 
 test("startWorkspace validates project, model, and attachments before any worktree exists", async () => {

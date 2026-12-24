@@ -28,6 +28,7 @@ import { logger } from "../log";
 import {
 	type CreationOrigin,
 	dataDir,
+	type KickoffSender,
 	landsInChatsRoot,
 	loadWorkspaces,
 	type WorkspaceCreationRecord,
@@ -67,7 +68,19 @@ export type CreationHandoff = (
 	workspace: Workspace,
 	kickoff: WorkspaceKickoff | undefined,
 	origin: CreationOrigin | undefined,
+	sender: KickoffSender,
 ) => Promise<HandoffOutcome>;
+
+/** What the new workspace's chat starts with; a kickoff always names its sender. */
+type CreationStart =
+	| { kickoff: WorkspaceKickoff; sender: KickoffSender }
+	| { kickoff?: undefined; sender?: undefined };
+
+type CreationOptions = {
+	name?: string;
+	baseRef?: string;
+	origin?: CreationOrigin;
+} & CreationStart;
 
 export interface HandedOff extends HandoffOutcome {
 	workspace: Workspace;
@@ -476,12 +489,12 @@ async function discard(record: WorkspaceCreationRecord): Promise<void> {
 
 async function handOff(
 	workspace: Workspace,
-	record: Pick<WorkspaceCreationRecord, "kickoff" | "origin">,
+	record: Pick<WorkspaceCreationRecord, "kickoff" | "origin" | "sender">,
 ): Promise<HandedOff> {
 	let outcome: HandoffOutcome = {};
 	if (handoff) {
 		try {
-			outcome = await handoff(workspace, record.kickoff, record.origin);
+			outcome = await handoff(workspace, record.kickoff, record.origin, record.sender ?? "host");
 		} catch (err) {
 			outcome = { kickoffError: err instanceof Error ? err.message : String(err) };
 		}
@@ -511,12 +524,7 @@ function run(id: string): void {
 
 export function startWorkspaceCreation(
 	projectId: string,
-	opts: {
-		name?: string;
-		baseRef?: string;
-		kickoff?: WorkspaceKickoff;
-		origin?: CreationOrigin;
-	} = {},
+	opts: CreationOptions = {},
 ): WorkspaceCreation {
 	const plan = planManagedWorkspace(projectId, opts.name, opts.baseRef);
 	const record: WorkspaceCreationRecord = {
@@ -531,7 +539,7 @@ export function startWorkspaceCreation(
 		phase: "preparing",
 		startedAt: Date.now(),
 		...(plan.renamed ? { renamed: true as const } : {}),
-		...(opts.kickoff ? { kickoff: opts.kickoff } : {}),
+		...(opts.kickoff ? { kickoff: opts.kickoff, sender: opts.sender } : {}),
 		...(opts.origin ? { origin: opts.origin } : {}),
 	};
 	addCreation(record);
@@ -562,7 +570,7 @@ export class WorkspaceCreationStopped extends Error {}
 
 export async function createWorkspaceWithChat(
 	projectId: string,
-	opts: { name?: string; baseRef?: string; kickoff?: WorkspaceKickoff; origin?: CreationOrigin },
+	opts: CreationOptions,
 	signal?: AbortSignal,
 ): Promise<HandedOff> {
 	const creation = startWorkspaceCreation(projectId, opts);
@@ -602,7 +610,11 @@ export function listWorkspaceCreations(): WorkspaceCreation[] {
 	return creationRecords().map(creationView);
 }
 
-export function retryWorkspaceCreation(id: string): WorkspaceCreation {
+/** Runs it again; `guests` are whoever asked for the retry and may not run commands: they join the kickoff's own. */
+export function retryWorkspaceCreation(
+	id: string,
+	guests: Exclude<KickoffSender, "host">["guests"],
+): WorkspaceCreation {
 	const record = findCreation(id);
 	if (!record) throw new Error(`Unknown workspace creation: ${id}`);
 	if (record.state === "running") return creationView(record);
@@ -612,6 +624,10 @@ export function retryWorkspaceCreation(id: string): WorkspaceCreation {
 	const updated = updateCreation(id, (r) => {
 		r.state = "running";
 		r.phase = "preparing";
+		if (guests.length > 0) {
+			const sender = !r.sender || r.sender === "host" ? { guests: [] } : r.sender;
+			r.sender = { ...sender, guests: [...sender.guests, ...guests] };
+		}
 		delete r.failure;
 		delete r.progress;
 	});

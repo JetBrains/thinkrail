@@ -2,19 +2,14 @@ import {
 	ACCESS_ROLES,
 	type AccessResourceKind,
 	type AccessRole,
-	type MethodAccess,
+	ROLE_METHOD_ACCESS,
 } from "@thinkrail/contracts";
 
 /** What a grant lets its holder do, each role including the ones before it. */
 export const ROLES = ACCESS_ROLES;
 export type Role = AccessRole;
 
-export const ROLE_ACCESS: { readonly [R in Role]: MethodAccess } = {
-	viewer: "read",
-	prompter: "write",
-	full: "execute",
-	owner: "admin",
-};
+export const ROLE_ACCESS = ROLE_METHOD_ACCESS;
 
 export interface AccessResource {
 	readonly kind: AccessResourceKind;

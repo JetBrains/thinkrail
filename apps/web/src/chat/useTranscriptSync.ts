@@ -49,7 +49,7 @@ export async function synchronizeTranscript(
 	if (state.status !== "connected" || state.connectionGeneration !== input.connectionGeneration) {
 		return "stale";
 	}
-	if (result.summary.isStreaming) return "deferred-streaming";
+	if (result.summary.isStreaming && input.reason === "compaction") return "deferred-streaming";
 	const applied = state.reconcileSession(
 		result.summary,
 		deps.hydrate(result.messages, result.summary.lastSettlement),
@@ -89,14 +89,19 @@ export function transcriptSyncRetryDelay(failureCount: number): number | null {
 }
 
 export function transcriptSyncNeed(
-	runtime: Pick<SessionRuntime, "turns" | "syncedConnectionGeneration">,
+	runtime: Pick<
+		SessionRuntime,
+		"turns" | "syncedConnectionGeneration" | "runningSnapshotGeneration" | "isStreaming"
+	>,
 	connectionGeneration: number,
 ): TranscriptSyncNeed | null {
 	const compaction = runtime.turns.findLast(
 		(turn) => turn.kind === "compaction" && turn.status === "done" && turn.summary === undefined,
 	);
-	const generation =
-		runtime.syncedConnectionGeneration < connectionGeneration ? connectionGeneration : null;
+	const readGeneration = runtime.isStreaming
+		? Math.max(runtime.syncedConnectionGeneration, runtime.runningSnapshotGeneration)
+		: runtime.syncedConnectionGeneration;
+	const generation = readGeneration < connectionGeneration ? connectionGeneration : null;
 	if (generation === null && compaction === undefined) return null;
 	return {
 		connectionGeneration: generation,
@@ -117,7 +122,11 @@ export function useTranscriptSync({
 	sessionId: string;
 	runtime: Pick<
 		SessionRuntime,
-		"turns" | "syncedConnectionGeneration" | "eventRevision" | "isStreaming"
+		| "turns"
+		| "syncedConnectionGeneration"
+		| "runningSnapshotGeneration"
+		| "eventRevision"
+		| "isStreaming"
 	>;
 	status: ConnectionStatus;
 	connectionGeneration: number;

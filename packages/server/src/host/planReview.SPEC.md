@@ -182,12 +182,12 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
 
 ## Boundary
 
-- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
+- **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, guests, runSubagent?)`,
   `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
   `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
-  `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
+  `notifyExtUi`, `guestsDriving`, `withGuests`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
   `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks
   automatic fixes as internal and preserves the submission grant through staged delivery).
 - **Forbidden:** importing `requestReview` from `todoReview` (the dependency runs one way, so

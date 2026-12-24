@@ -2657,6 +2657,8 @@ export interface ReviewComment {
 	author?: "user" | "agent";
 	/** Provenance of an agent finding: the plan step (in its session) and the newest reviewed commit sha. */
 	origin?: { todoId: string; reviewedSha: string; sessionId: string };
+	/** Who wrote or edited the body without being allowed to run commands: sending it starts a turn that asks the owner. */
+	guests?: { personId: string; name: string }[];
 	/** Server-derived for the client, never persisted: the reviewed code was overwritten after review. */
 	stale?: boolean;
 	resolvedBy?: "agent" | "user";

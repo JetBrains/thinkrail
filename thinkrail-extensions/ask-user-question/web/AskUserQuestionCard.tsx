@@ -704,7 +704,7 @@ export function AskUserQuestionCard({
 				{tabs}
 				<div className="flex flex-col gap-12 p-12">
 					{pages}
-					{footer}
+					{interaction ? footer : null}
 				</div>
 			</section>
 		</div>

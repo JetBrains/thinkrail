@@ -108,6 +108,48 @@ export function hasHostAccess(
 const sameResource = (a: AccessResource, b: AccessResource | "host"): boolean =>
 	b !== "host" && a.kind === b.kind && a.id === b.id;
 
+/** Whether any live grant, on the host or on one resource, reaches `access`. */
+export function holdsGrant(
+	principal: Principal,
+	access: MethodAccess,
+	now: number = Date.now(),
+): boolean {
+	return principal.grants.some((grant) => allows(grant, access, now));
+}
+
+/** Whether a live grant reaching `access` covers the resource: on the host, on it, or on something it lives in. */
+export function canReach(
+	principal: Principal,
+	access: MethodAccess,
+	resource: AccessResource,
+	locator: ResourceLocator,
+	now: number = Date.now(),
+): boolean {
+	const usable = principal.grants.filter((grant) => allows(grant, access, now));
+	if (usable.some((grant) => grant.on === "host")) return true;
+	if (usable.length === 0) return false;
+	const ancestors = ancestorsOf(resource, locator);
+	if (!ancestors) return false;
+	return usable.some((grant) =>
+		[resource, ...ancestors].some((candidate) => sameResource(candidate, grant.on)),
+	);
+}
+
+/** Whether a catalog shows the resource: the principal reaches it, or holds a live grant inside it. */
+export function canSee(
+	principal: Principal,
+	access: MethodAccess,
+	resource: AccessResource,
+	locator: ResourceLocator,
+	now: number = Date.now(),
+): boolean {
+	if (canReach(principal, access, resource, locator, now)) return true;
+	return principal.grants.some((grant) => {
+		if (grant.on === "host" || !allows(grant, access, now)) return false;
+		return ancestorsOf(grant.on, locator)?.some((ancestor) => sameResource(ancestor, resource));
+	});
+}
+
 /** Refuses access the principal's grants do not cover; the rules are in this module's SPEC. */
 export function authorizeAccess(
 	principal: Principal,
@@ -147,11 +189,17 @@ export function authorize(
 	now: number = Date.now(),
 ): void {
 	const policy = policyOf(method);
-	authorizeAccess(
-		principal,
-		policy?.access ?? "admin",
-		policy ? namedResources(params, policy.on) : [],
-		locator,
-		now,
-	);
+	const access = policy?.access ?? "admin";
+	const resources = policy ? namedResources(params, policy.on) : [];
+	if ((policy?.shared || policy?.lists) && resources.length === 0) {
+		if (!holdsGrant(principal, access, now)) throw new AccessDeniedError();
+		return;
+	}
+	if (policy?.lists) {
+		for (const resource of resources) {
+			if (!canSee(principal, access, resource, locator, now)) throw new AccessDeniedError();
+		}
+		return;
+	}
+	authorizeAccess(principal, access, resources, locator, now);
 }

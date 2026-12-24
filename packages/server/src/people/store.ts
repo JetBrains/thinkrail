@@ -8,7 +8,7 @@ import {
 	isAccessRole,
 	isTailnetNewPeople,
 } from "@thinkrail/contracts";
-import type { Grant, Role } from "../access";
+import type { AccessResource, Grant, Role } from "../access";
 import { readSecretFile, writeSecretFile } from "./secretFile";
 
 const PEOPLE_FILE = "people.json";
@@ -145,7 +145,10 @@ export class DeviceRegisteredError extends Error {
 	}
 }
 
-/** `people.json`: the host's people, their host grants and their devices. Writes are atomic and 0600. */
+const sameTarget = (a: Grant["on"], b: Grant["on"]): boolean =>
+	a === "host" || b === "host" ? a === b : a.kind === b.kind && a.id === b.id;
+
+/** `people.json`: the host's people, their grants and their devices. Writes are atomic and 0600. */
 export class PeopleStore {
 	readonly #path: string;
 	readonly #now: () => number;
@@ -238,18 +241,25 @@ export class PeopleStore {
 		return existing ?? this.addPerson({ name: OWNER_NAME, role: "owner", owner: true });
 	}
 
-	/** Adds a person with one host grant; `owner` makes them the host's owner person when it has none. */
+	/** Adds a person with one grant, on the host unless `on` names a resource; `owner` makes them the owner person when there is none. */
 	addPerson(input: {
 		name: string;
 		role: Role;
+		on?: AccessResource;
+		expiresAt?: number;
 		owner?: boolean;
 		identities?: readonly string[];
 	}): StoredPerson {
+		const grant: Grant = {
+			role: input.role,
+			on: input.on ?? "host",
+			...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt } : {}),
+		};
 		const person: StoredPerson = {
 			id: newId("p_"),
 			name: input.name,
 			createdAt: this.#now(),
-			grants: [{ role: input.role, on: "host" }],
+			grants: [grant],
 			devices: [],
 			...(input.identities?.length ? { identities: input.identities } : {}),
 		};
@@ -296,6 +306,26 @@ export class PeopleStore {
 			grants: [{ role, on: "host" }, ...person.grants.filter((grant) => grant.on !== "host")],
 		}));
 		this.#revoked(personId);
+	}
+
+	/** Gives the person `grant`, replacing any grant they hold on the same resource. */
+	addGrant(personId: string, grant: Grant): void {
+		this.#mapPerson(personId, (person) => ({
+			...person,
+			grants: [...person.grants.filter((held) => !sameTarget(held.on, grant.on)), grant],
+		}));
+		this.#revoked(personId);
+	}
+
+	/** Ends the person's grant on `on`, reporting how many grants they still hold; false when they held none there. */
+	removeGrant(personId: string, on: AccessResource): number | false {
+		const person = this.person(personId);
+		if (!person) throw new UnknownPersonError();
+		if (!person.grants.some((grant) => sameTarget(grant.on, on))) return false;
+		const kept = person.grants.filter((grant) => !sameTarget(grant.on, on));
+		this.#mapPerson(personId, (current) => ({ ...current, grants: kept }));
+		this.#revoked(personId);
+		return kept.length;
 	}
 
 	removePerson(personId: string): StoredPerson {

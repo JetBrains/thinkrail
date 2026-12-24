@@ -136,7 +136,7 @@ function fallbackModel(runtime: ModelRuntime): Model<string> {
 
 async function failedChat(model: Model<string>): Promise<string> {
 	const { sessionId } = await createSession({ cwd, workspaceId: "ws", model: toWireModel(model) });
-	await promptSession(sessionId, "hello");
+	await promptSession(sessionId, "host", "hello");
 	return sessionId;
 }
 
@@ -214,7 +214,7 @@ describe("disableSessionServerFallback", () => {
 		expect(requests.at(-1)?.beta).toContain("server-side-fallback");
 
 		await disableSessionServerFallback(sessionId);
-		await promptSession(sessionId, "Try again.");
+		await promptSession(sessionId, "host", "Try again.");
 
 		expect(requests.at(-1)?.body).not.toHaveProperty("fallbacks");
 		expect(requests.at(-1)?.beta).not.toContain("server-side-fallback");
@@ -320,7 +320,7 @@ describe("disableSessionServerFallback", () => {
 			model: toWireModel(fable),
 		});
 		setSessionThinkingLevel(sessionId, "low");
-		await promptSession(sessionId, "hello");
+		await promptSession(sessionId, "host", "hello");
 		expect(sessionContext().thinkingLevel).toBe("low");
 
 		await disableSessionServerFallback(sessionId);

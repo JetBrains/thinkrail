@@ -105,6 +105,7 @@ export function ChatHeader({
 	stats,
 	statusEntries,
 	links = NO_LINKS,
+	people,
 	items = NO_ITEMS,
 	onOpenContext,
 	menuData,
@@ -113,6 +114,8 @@ export function ChatHeader({
 	stats: SessionStats | null;
 	statusEntries: [string, string][];
 	links?: readonly ChatHeaderLink[];
+	/** Who else looks at this chat. */
+	people?: ReactNode;
 	items?: readonly ChatHeaderItem[];
 	onOpenContext?: (() => void) | undefined;
 	menuData?: Readonly<Record<`data-${string}`, string>> | undefined;
@@ -133,6 +136,7 @@ export function ChatHeader({
 			/>
 			{island}
 			<div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-8 pr-8 pl-12">
+				{people}
 				{stats ? (
 					<div
 						data-testid="session-stats"

@@ -23,7 +23,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import type { Principal } from "../access";
+import { type AccessResource, hasHostAccess, type Principal } from "../access";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -38,6 +38,7 @@ import {
 	disableSessionServerFallback,
 	ensureSessionAttached,
 	followUpSession,
+	type GuestDriver,
 	getContextBreakdown,
 	getResourceHistoryPage,
 	getSessionCommands,
@@ -64,9 +65,11 @@ import {
 	listSubagentCatalog,
 	markWorkspaceRead,
 	markWorkspaceUnread,
+	noteDialogAnswer,
 	notifyExtUi,
 	nudgeSession,
 	PROJECT_SKILL_ROOTS,
+	pendingExtUiRequest,
 	probeCustomEndpoint,
 	projectTrustSummary,
 	promptSession,
@@ -88,6 +91,7 @@ import {
 	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
+	sessionStateRecordOf,
 	setModelContextWindow,
 	setSessionModel,
 	setSessionThinkingLevel,
@@ -95,6 +99,8 @@ import {
 	stopAllSubagents,
 	stopBackgroundCommand,
 	stopSubagent,
+	type TurnSender,
+	withGuests,
 	writeCacheWarmingMode,
 } from "../agent";
 import {
@@ -220,6 +226,7 @@ import {
 	buildReviewFixDetails,
 	buildSendPackage,
 	clearReview,
+	commentGuests,
 	deleteComment,
 	fileReviewSession,
 	getReviewSnapshot,
@@ -309,7 +316,17 @@ import {
 	unsettleWorkspace,
 	workspaceDiffStats,
 } from "../workspaces";
-import { accessWire } from "./accessWire";
+import {
+	notePlacement,
+	reads,
+	readsHost,
+	recordFor,
+	sees,
+	senderOf,
+	stateFor,
+	workspaceFor,
+} from "./accessGate";
+import { accessWire, authorOf } from "./accessWire";
 import { ackSend } from "./ackSend";
 import { copyLocalAttachment } from "./attachments";
 import { sessionProviderAnalytics } from "./authAnalytics";
@@ -333,7 +350,7 @@ import {
 	extensionsUpdate,
 } from "./extensions";
 import { nudgeBaseRefWorkspaces } from "./fsNudge";
-import { buildHistoryScope } from "./historyScope";
+import { assertHistoryScope, buildHistoryScope } from "./historyScope";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { dropLogin, recordLoginStart } from "./loginAnalytics";
 import {
@@ -365,6 +382,7 @@ import {
 	packagesUpdate,
 } from "./packages";
 import { planReviewRunning } from "./planReviewQueue";
+import { clientViewWire } from "./presence";
 import {
 	additionalCapture,
 	captureAdditional,
@@ -545,7 +563,12 @@ async function sendUserMessage(
 
 const creationClients = new Map<string, string>();
 
-export const workspaceCreationHandoff: CreationHandoff = async (workspace, kickoff, origin) => {
+export const workspaceCreationHandoff: CreationHandoff = async (
+	workspace,
+	kickoff,
+	origin,
+	sender,
+) => {
 	const clientKey = creationClients.get(workspace.id) ?? "";
 	creationClients.delete(workspace.id);
 	provisionInitialTerminal(workspace);
@@ -567,7 +590,10 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 		preflighted = resolve;
 	});
 	const send = (stage: StageInput) =>
-		promptSession(sessionId, kickoff.text, kickoff.images, { onPreflight: preflighted, stage });
+		promptSession(sessionId, sender, kickoff.text, kickoff.images, {
+			onPreflight: preflighted,
+			stage,
+		});
 	const sent = internal
 		? ackSend(runObservation.send(sessionId, "internal", send))
 		: sendUserMessage("prompt", sessionId, kickoff.text, clientKey, send);
@@ -630,6 +656,7 @@ function fireReviewPrompt(
 	workspaceId: string,
 	comments: readonly ReviewComment[],
 	sessionId: string,
+	sender: TurnSender,
 	pkg: string,
 	capture: AdditionalAnalyticsCapture | null,
 	send: typeof followUpSession = promptSession,
@@ -647,7 +674,7 @@ function fireReviewPrompt(
 	});
 	void runObservation
 		.send(sessionId, "internal", (stage) =>
-			send(sessionId, pkg, undefined, {
+			send(sessionId, withGuests(sender, commentGuests(comments)), pkg, undefined, {
 				stage,
 				onPreflightFailure: rollback,
 				onPreflight: () => {
@@ -661,6 +688,7 @@ function fireReviewPrompt(
 
 function fireTodoFixPrompt(
 	p: { workspaceId: string; sessionId: string; id: string },
+	sender: TurnSender,
 	pkg: string,
 	details: ReviewFixDetails,
 	previous: TodoReviewRecord | undefined,
@@ -683,11 +711,17 @@ function fireTodoFixPrompt(
 	});
 	void ackSend(
 		runObservation.send(p.sessionId, "internal", (stage) =>
-			sendReviewFixToSession(p.sessionId, pkg, details, {
-				stage,
-				onDropped: rollback,
-				onDelivered: () => captureReviewCommentsSent(capture, findings),
-			}),
+			sendReviewFixToSession(
+				p.sessionId,
+				withGuests(sender, commentGuests(findings)),
+				pkg,
+				details,
+				{
+					stage,
+					onDropped: rollback,
+					onDelivered: () => captureReviewCommentsSent(capture, findings),
+				},
+			),
 		),
 	)
 		.then(() => {
@@ -720,6 +754,7 @@ async function sendToFileChat(
 	workspaceId: string,
 	comments: ReviewComment[],
 	opts: { model?: WireModel; thinkingLevel?: ThinkingLevel; sessionId?: string },
+	principal: Principal | undefined,
 	capture: AdditionalAnalyticsCapture | null,
 ): Promise<ReviewSendResult> {
 	const ids = comments.map((c) => c.id);
@@ -730,7 +765,8 @@ async function sendToFileChat(
 	const existing = opts.sessionId ?? (await fileReviewSession(workspaceId, path));
 	if (existing && (await ensureSessionAttached(existing, workspaceId, ws.worktreePath))) {
 		await markCommentsSent(workspaceId, ids, existing);
-		fireReviewPrompt(workspaceId, comments, existing, pkg, capture, followUpSession);
+		const sender = messageSender(existing, principal);
+		fireReviewPrompt(workspaceId, comments, existing, sender, pkg, capture, followUpSession);
 		return {
 			sessionId: existing,
 			model: null,
@@ -745,7 +781,8 @@ async function sendToFileChat(
 	}
 	const created = await startChatSession(ws, opts);
 	await markCommentsSent(workspaceId, ids, created.sessionId);
-	fireReviewPrompt(workspaceId, comments, created.sessionId, pkg, capture);
+	const sender = messageSender(created.sessionId, principal);
+	fireReviewPrompt(workspaceId, comments, created.sessionId, sender, pkg, capture);
 	return { ...created, reused: false };
 }
 
@@ -827,11 +864,30 @@ async function deliverToolResponse(
 	sessionId: string,
 	toolCallId: string,
 	response: unknown,
+	principal: Principal | undefined,
 ): Promise<Ack> {
 	if (!hasSession(sessionId)) throw new Error(`Unknown session: ${sessionId}`);
 	if (response === undefined) throw new Error("A tool response must carry a value");
-	await ackSend(respondToTool(sessionId, toolCallId, response));
+	const sender = messageSender(sessionId, principal);
+	await ackSend(respondToTool(sessionId, toolCallId, response, sender));
 	return { ok: true };
+}
+
+/** Unread belongs to the host's owner: only a principal with a host write grant reads a chat or marks it. */
+const keepsUnread = (principal: Principal | undefined): boolean =>
+	principal === undefined || hasHostAccess(principal, "write");
+
+/** Who sends this message: its author entry and whether the turn it drives needs the owner for commands. */
+const messageSender = (sessionId: string, principal: Principal | undefined) =>
+	senderOf(principal, { kind: "session", id: sessionId }, authorOf(principal));
+
+/** The requester, when they may not run commands in the resource. */
+function requestGuests(
+	principal: Principal | undefined,
+	resource: AccessResource,
+): readonly GuestDriver[] {
+	const sender = senderOf(principal, resource, authorOf(principal));
+	return sender === "host" ? [] : sender.guests;
 }
 
 function invalidSurveyOnThrow<T>(build: () => T): T {
@@ -859,6 +915,9 @@ const handlers: WsHandlers = {
 	"access.setTailscale": accessWire.setTailscale,
 	"access.relayLink": accessWire.relayLink,
 	"access.relayUnlink": accessWire.relayUnlink,
+	"access.revokeGrant": accessWire.revokeGrant,
+	"presence.update": clientViewWire.presence,
+	"client.subscribe": clientViewWire.subscribe,
 	"push.vapidKey": pushWire.vapidKey,
 	"push.subscribe": pushWire.subscribe,
 	"push.unsubscribe": pushWire.unsubscribe,
@@ -883,7 +942,9 @@ const handlers: WsHandlers = {
 		observeSetupRead(
 			() =>
 				listProjects().filter(
-					(project) => seesChats(ctx.protocolVersion) || !isChatsContainer(project),
+					(project) =>
+						(seesChats(ctx.protocolVersion) || !isChatsContainer(project)) &&
+						sees(ctx.principal, { kind: "project", id: project.id }),
 				),
 			(projects) => ({
 				project_present: projects.some((project) => !isChatsContainer(project)) ? "yes" : "no",
@@ -934,7 +995,16 @@ const handlers: WsHandlers = {
 		const creation = startWorkspaceCreation(p.projectId, {
 			...(p.name ? { name: p.name } : {}),
 			...(p.baseRef ? { baseRef: p.baseRef } : {}),
-			...(p.kickoff ? { kickoff: p.kickoff } : {}),
+			...(p.kickoff
+				? {
+						kickoff: p.kickoff,
+						sender: senderOf(
+							ctx.principal,
+							{ kind: "project", id: p.projectId },
+							authorOf(ctx.principal),
+						),
+					}
+				: {}),
 		});
 		creationClients.set(creation.id, ctx.clientKey);
 		void observeSetupAction("worktree_create", () => awaitWorkspaceCreation(creation.id)).catch(
@@ -944,7 +1014,9 @@ const handlers: WsHandlers = {
 	},
 	"workspace.listCreations": () => listWorkspaceCreations(),
 	"workspace.retryCreation": (p, ctx) => {
-		const creation = retryWorkspaceCreation(p.id);
+		const projectId = listWorkspaceCreations().find(({ id }) => id === p.id)?.projectId ?? "";
+		const guests = requestGuests(ctx.principal, { kind: "project", id: projectId });
+		const creation = retryWorkspaceCreation(p.id, guests);
 		creationClients.set(creation.id, ctx.clientKey);
 		return creation;
 	},
@@ -974,7 +1046,11 @@ const handlers: WsHandlers = {
 		if (!seesChats(ctx.protocolVersion) && isChatsContainerId(p.projectId)) return [];
 		const rows = (
 			await listWorkspaces(p.projectId, { includeDiffStats: p.includeDiffStats ?? true })
-		).map((workspace) => ({ ...workspace, ...provisionInitialTerminal(workspace) }));
+		)
+			.filter((workspace) => sees(ctx.principal, { kind: "workspace", id: workspace.id }))
+			.map((workspace) =>
+				workspaceFor(ctx.principal, { ...workspace, ...provisionInitialTerminal(workspace) }),
+			);
 		void scheduleLifecyclePass(p.projectId).catch(() =>
 			log.warn(`settled lifecycle pass failed for project ${p.projectId}`),
 		);
@@ -1045,7 +1121,7 @@ const handlers: WsHandlers = {
 		await deleteRemoteBranch(p);
 		return { ok: true } as const;
 	},
-	"workspace.settle": (params) => {
+	"workspace.settle": (params, ctx) => {
 		const assertNotWorking = () => {
 			if (hasActivelyWorkingSession(params.id)) throw new Error("Workspace has an active agent");
 		};
@@ -1072,7 +1148,7 @@ const handlers: WsHandlers = {
 			let questions: Workspace["settledQuestions"];
 			if (isSessionStateInitialized()) {
 				const confirmed = await markWorkspaceRead(sessionStateWorkspace(current), {
-					observedUnread: params.observedUnread ?? {},
+					observedUnread: keepsUnread(ctx.principal) ? (params.observedUnread ?? {}) : {},
 					observedQuestions: params.observedQuestions ?? {},
 					shouldCommit: () => {
 						assertNotWorking();
@@ -1089,16 +1165,19 @@ const handlers: WsHandlers = {
 	},
 	"workspace.unsettle": (params) =>
 		withChangeLock(params.id, async () => unsettleWorkspace(params.id)),
-	"workspace.markUnread": (params) =>
+	"workspace.markUnread": (params, ctx) =>
 		withChangeLock(params.id, async () => {
+			if (!keepsUnread(ctx.principal)) return { record: null };
 			const workspace = getWorkspace(params.id);
 			const record = await markWorkspaceUnread(sessionStateWorkspace(workspace));
 			if (record) clearWorkspaceSettledOverride(params.id);
-			return { record };
+			return { record: record && recordFor(ctx.principal, record) };
 		}),
-	"workspace.markRead": async (params) => ({
-		records: await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id))),
-	}),
+	"workspace.markRead": async (params, ctx) => {
+		if (!keepsUnread(ctx.principal)) return { records: [] };
+		const records = await markWorkspaceRead(sessionStateWorkspace(getWorkspace(params.id)));
+		return { records: records.map((record) => recordFor(ctx.principal, record)) };
+	},
 	"workspace.remove": (params) => {
 		archiveWorkspace(params.id);
 		return { ok: true } as const;
@@ -1112,7 +1191,10 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"chat.inspect": (params) => inspectChat(params.workspaceId),
-	"chat.continue": (params) => startContinuation(params.workspaceId, params.projectId),
+	"chat.continue": (params, ctx) =>
+		startContinuation(params.workspaceId, params.projectId, (sessionId) =>
+			messageSender(sessionId, ctx.principal),
+		),
 	"chat.continuationStatus": (params) => continuationStatus(params.operationId),
 	"workspace.openIn": async (p) => {
 		await openEditor(p.editor, getWorkspace(p.id).worktreePath);
@@ -1337,15 +1419,16 @@ const handlers: WsHandlers = {
 		});
 		return result;
 	},
-	"todo.startReview": async (p) => {
+	"todo.startReview": async (p, ctx) => {
 		const ws = getWorkspace(p.workspaceId);
 		if (!(await ensureSessionAttached(p.sessionId, p.workspaceId, ws.worktreePath)))
 			throw new Error("This plan's chat is no longer on disk — can't review.");
-		if (!startPlanReview(p.workspaceId, p.sessionId, p.id))
+		const guests = requestGuests(ctx.principal, { kind: "session", id: p.sessionId });
+		if (!startPlanReview(p.workspaceId, p.sessionId, p.id, guests))
 			throw new Error("This step is already being reviewed.");
 		return { ok: true };
 	},
-	"todo.reviewAll": async (p) => {
+	"todo.reviewAll": async (p, ctx) => {
 		const ws = getWorkspace(p.workspaceId);
 		if (!(await ensureSessionAttached(p.sessionId, p.workspaceId, ws.worktreePath)))
 			throw new Error("This plan's chat is no longer on disk — can't review.");
@@ -1363,13 +1446,16 @@ const handlers: WsHandlers = {
 				r.reviewing !== true
 			);
 		});
-		const started = targets.filter((it) => startPlanReview(p.workspaceId, p.sessionId, it.id));
+		const guests = requestGuests(ctx.principal, { kind: "session", id: p.sessionId });
+		const started = targets.filter((it) =>
+			startPlanReview(p.workspaceId, p.sessionId, it.id, guests),
+		);
 		if (started.length === 0 && planReviewRunning(p.workspaceId, p.sessionId))
 			return { ok: true, total: 0, alreadyRunning: true };
 		return { ok: true, total: started.length };
 	},
 	"todo.generateSummary": (params) => generateTodoSummary(params),
-	"todo.requestFix": async (p) => {
+	"todo.requestFix": async (p, ctx) => {
 		const capture = additionalCapture();
 		if (!claimItemFix(p.sessionId, p.id))
 			throw new Error(`A fix request is already active for ${p.id}.`);
@@ -1406,6 +1492,7 @@ const handlers: WsHandlers = {
 			try {
 				fireTodoFixPrompt(
 					p,
+					messageSender(p.sessionId, ctx.principal),
 					prepared.fixText,
 					prepared.details,
 					prepared.previous,
@@ -1606,18 +1693,21 @@ const handlers: WsHandlers = {
 		return startChatSession(ws, p, { pick: true });
 	},
 	"session.prompt": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			promptSession(p.sessionId, p.text, p.images, { stage }),
+			promptSession(p.sessionId, sender, p.text, p.images, { stage }),
 		);
 	},
 	"session.steer": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			steerSession(p.sessionId, p.text, p.images, { stage }),
+			steerSession(p.sessionId, sender, p.text, p.images, { stage }),
 		);
 	},
 	"session.followUp": (p, ctx) => {
+		const sender = messageSender(p.sessionId, ctx.principal);
 		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			followUpSession(p.sessionId, p.text, p.images, { stage }),
+			followUpSession(p.sessionId, sender, p.text, p.images, { stage }),
 		);
 	},
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
@@ -1674,7 +1764,14 @@ const handlers: WsHandlers = {
 		if (!seesChats(ctx.protocolVersion) && isChatWorkspaceId(workspaceId)) {
 			throw new Error(`Unknown workspace: ${workspaceId}`);
 		}
-		const summaries = await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath);
+		const summaries = (await listSessions(workspaceId, getWorkspace(workspaceId).worktreePath))
+			.filter((summary) => {
+				notePlacement(summary.sessionId, workspaceId);
+				return reads(ctx.principal, { kind: "session", id: summary.sessionId });
+			})
+			.map((summary) =>
+				summary.state ? { ...summary, state: stateFor(ctx.principal, summary.state) } : summary,
+			);
 		return summaries.map((summary) => {
 			try {
 				return {
@@ -1688,14 +1785,26 @@ const handlers: WsHandlers = {
 	},
 	"session.stateList": async (_params, ctx) => {
 		const records = await sharedSessionStateList();
-		return seesChats(ctx.protocolVersion)
-			? records
-			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));
+		for (const record of records) notePlacement(record.sessionId, record.workspaceId);
+		return records
+			.filter(
+				(record) =>
+					(seesChats(ctx.protocolVersion) || !isChatWorkspaceId(record.workspaceId)) &&
+					reads(ctx.principal, { kind: "session", id: record.sessionId }),
+			)
+			.map((record) => recordFor(ctx.principal, record));
 	},
-	"session.acknowledgeCompletion": (p) => {
-		return acknowledgeCompletion(p.sessionId, p.completionId);
+	"session.acknowledgeCompletion": (p, ctx) => {
+		if (!keepsUnread(ctx.principal)) {
+			return {
+				acknowledged: false,
+				record: recordFor(ctx.principal, sessionStateRecordOf(p.sessionId)),
+			};
+		}
+		const acknowledged = acknowledgeCompletion(p.sessionId, p.completionId);
+		return { ...acknowledged, record: recordFor(ctx.principal, acknowledged.record) };
 	},
-	"session.nudge": async (p) => {
+	"session.nudge": async (p, ctx) => {
 		const workspace = getWorkspace(p.workspaceId);
 		const attachedWorkspaceId = getSessionWorkspaceId(p.sessionId);
 		if (
@@ -1706,15 +1815,28 @@ const handlers: WsHandlers = {
 			throw new Error(`Unknown session: ${p.sessionId}`);
 		}
 		if (!isControlMessage(p.text)) throw new Error("Session nudge must be a control message");
-		const nudge = nudgeSession(p.sessionId, p.text, p.images);
+		const nudge = nudgeSession(
+			p.sessionId,
+			messageSender(p.sessionId, ctx.principal),
+			p.text,
+			p.images,
+		);
 		if (nudge.disposition !== "needs_input") {
 			await ackSend(runObservation.send(p.sessionId, "internal", nudge.send));
 		}
 		return { disposition: nudge.disposition };
 	},
 	"session.activityList": () => [],
-	"session.getMessages": (p) => {
-		return getSessionMessages(p.sessionId, p.workspaceId, getWorkspace(p.workspaceId).worktreePath);
+	"session.getMessages": async (p, ctx) => {
+		const read = await getSessionMessages(
+			p.sessionId,
+			p.workspaceId,
+			getWorkspace(p.workspaceId).worktreePath,
+		);
+		const { state } = read.summary;
+		return state
+			? { ...read, summary: { ...read.summary, state: stateFor(ctx.principal, state) } }
+			: read;
 	},
 	"mcp.list": (params) => mcpList(params),
 	"mcp.add": (params) => mcpAdd(params),
@@ -1785,12 +1907,19 @@ const handlers: WsHandlers = {
 		);
 		return readChildTranscript(p.workspaceId, p.parentSessionId, p.childSessionId);
 	},
-	"session.extUiReply": (params) => {
+	"session.extUiReply": (params, ctx) => {
+		const request = pendingExtUiRequest(params.response.id);
+		if (request) {
+			const sender = messageSender(request.sessionId, ctx.principal);
+			noteDialogAnswer(request.sessionId, request.toolCallId, sender);
+		}
 		resolveExtUi(params.response);
 		return { ok: true } as const;
 	},
-	"session.respondToTool": (p) => deliverToolResponse(p.sessionId, p.toolCallId, p.response),
-	"session.answerQuestion": (p) => deliverToolResponse(p.sessionId, p.toolCallId, p.result),
+	"session.respondToTool": (p, ctx) =>
+		deliverToolResponse(p.sessionId, p.toolCallId, p.response, ctx.principal),
+	"session.answerQuestion": (p, ctx) =>
+		deliverToolResponse(p.sessionId, p.toolCallId, p.result, ctx.principal),
 	"model.list": () =>
 		observeSetupRead(listAvailableModels, (models) => ({
 			model_available: models.length > 0 ? "yes" : "no",
@@ -1926,6 +2055,7 @@ const handlers: WsHandlers = {
 		return { ok: true } as const;
 	},
 	"history.search": (p, ctx) => {
+		assertHistoryScope(p.scope);
 		const { filter, labels } = buildHistoryScope(
 			p.scope,
 			listProjects(),
@@ -1934,7 +2064,10 @@ const handlers: WsHandlers = {
 		);
 		return getHistoryIndex().search({
 			query: p.query,
-			filter,
+			filter: readsHost(ctx.principal)
+				? filter
+				: (cwd, sessionId) =>
+						filter(cwd, sessionId) && reads(ctx.principal, { kind: "session", id: sessionId }),
 			labels,
 			limit: clampLimit(p.limit),
 		});
@@ -1976,22 +2109,28 @@ const handlers: WsHandlers = {
 		void ensureWatch(p.workspaceId);
 		return markClientStale(await getReviewSnapshot(p.workspaceId), p.workspaceId);
 	},
-	"review.commentAdd": (p) => {
+	"review.commentAdd": (p, ctx) => {
 		const capture = additionalCapture();
 		return withReviewLock(p.workspaceId, async () => {
-			const comment = await addComment(p);
+			const comment = await addComment({
+				...p,
+				guests: requestGuests(ctx.principal, { kind: "workspace", id: p.workspaceId }),
+			});
 			captureReviewCommentAdded(capture, comment);
 			return comment;
 		});
 	},
-	"review.commentUpdate": (p) => {
+	"review.commentUpdate": (p, ctx) => {
 		const capture = additionalCapture();
 		return withReviewLock(p.workspaceId, async () => {
 			const terminal = p.status === "resolved" || p.status === "dismissed" ? p.status : null;
 			const before = terminal
 				? (await getReviewSnapshot(p.workspaceId)).comments.find((c) => c.id === p.id)?.status
 				: undefined;
-			const updated = await updateComment(p);
+			const updated = await updateComment({
+				...p,
+				guests: requestGuests(ctx.principal, { kind: "workspace", id: p.workspaceId }),
+			});
 			if (terminal && before !== terminal && updated.status === terminal)
 				captureReviewCommentResolved(capture, "user", terminal);
 			// Resolving/dismissing the item's last open finding must clear its changes_requested verdict
@@ -2034,19 +2173,25 @@ const handlers: WsHandlers = {
 			return { ok: true } as const;
 		});
 	},
-	"review.sendComment": (p) => {
+	"review.sendComment": (p, ctx) => {
 		const capture = additionalCapture();
 		return withReviewLock(p.workspaceId, async () =>
-			sendToFileChat(p.workspaceId, await sendableComments(p.workspaceId, [p.id]), p, capture),
+			sendToFileChat(
+				p.workspaceId,
+				await sendableComments(p.workspaceId, [p.id]),
+				p,
+				ctx.principal,
+				capture,
+			),
 		);
 	},
-	"review.sendBatch": (p) => {
+	"review.sendBatch": (p, ctx) => {
 		const capture = additionalCapture();
 		return withReviewLock(p.workspaceId, async () => {
 			const comments = await sendableComments(p.workspaceId, p.commentIds);
 			const sessions: ReviewSendResult[] = [];
 			for (const group of reviewSendGroups(comments, p.sessionId)) {
-				sessions.push(await sendToFileChat(p.workspaceId, group, p, capture));
+				sessions.push(await sendToFileChat(p.workspaceId, group, p, ctx.principal, capture));
 			}
 			if (sessions.length === 0) throw new Error("No draft comments to send.");
 			return { sessions };

@@ -1,7 +1,7 @@
 import { useT } from "@thinkrail/locales/react";
 import type { ResourceOpenInBrowserProps } from "@thinkrail/resource-renderers";
 import { Button } from "@thinkrail/ui/button";
-import { useAppStore } from "../store";
+import { selectAllows, useAppStore } from "../store";
 import {
 	openWithDefaultApp,
 	revealInFileManager,
@@ -13,10 +13,11 @@ export function FileHostActions({ workspaceId, path }: ResourceOpenInBrowserProp
 	const t = useT();
 	const reveal = useFileManagerReveal();
 	const opens = useAppStore((s) => supportsFsOpenExternally(s.protocolVersion));
+	const allowed = useAppStore((s) => selectAllows(s, "fs.openExternally", { workspaceId }));
 	const offline = reveal.state === "offline";
 	return (
 		<>
-			{opens || offline ? (
+			{allowed && (opens || offline) ? (
 				<Button
 					variant="primary"
 					data-testid="binary-open-externally"

@@ -29,10 +29,12 @@ credentials through [[submodule-server-people]]; this module never sees a creden
 
 - **Owns:** `Principal` (with optional `personId` / `deviceId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
   `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
-  `ROLE_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
+  `ROLE_ACCESS`, contracts' `ROLE_METHOD_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
   live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
-  admin-only push), `AccessDeniedError` (`CodedError("ACCESS_DENIED")`), and the `ResourceLocator` port
-  through which it learns where a resource lives.
+  admin-only push), the catalog checks `holdsGrant` (any live grant reaching a level), `canReach` (a grant
+  on the resource or on something it lives in) and `canSee` (that, or a grant on something inside it),
+  `AccessDeniedError` (`CodedError("ACCESS_DENIED")`), and the `ResourceLocator` port through which it
+  learns where a resource lives.
 - **Public surface:** the `index.ts` barrel.
 - **Allowed deps:** `@thinkrail/contracts` (the method table and access levels), `@thinkrail/shared`
   (`CodedError`). A leaf: it never imports `host` or a feature module; `host` injects the locator built
@@ -52,4 +54,11 @@ credentials through [[submodule-server-people]]; this module never sees a creden
   terminal) unless a host grant applies.
 - **An unknown method needs host `admin`**, so a method added to the handlers without a policy is never
   reachable by a scoped principal.
+- **Shared and catalog methods** ([[module-contracts]] § Method access). A `shared` method that names no
+  resource needs only some live grant at its level, not a host grant: it reveals no project, workspace or
+  chat (models, themes, a device's own Web Push). A `lists` method is a catalog: with nothing named, any live
+  grant admits it; a resource it names needs only to be **visible** (`canSee`) — granted, inside a grant, or
+  holding one — so a person given one chat lists the project and workspace around it. The catalog's
+  handler then answers only what the grants reach; that filtering, and the same `canReach` / `canSee` test
+  for every push, are `host`'s ([[submodule-server-host]] § Share).
 - Expired grants count as absent. Refusals are expected outcomes: they are not reported to Error Tracking.

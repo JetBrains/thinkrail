@@ -37,6 +37,7 @@ import {
 	childExtensionFactories,
 	childInstalledExtensionFactories,
 } from "./extensions";
+import { type GuestDriver, noteGuestDriver, setGuestRootResolver } from "./guestPolicy";
 import { isHiddenProvider } from "./modelAvailability";
 import { getPiRuntime, settledAvailableModels } from "./piRuntime";
 import { isHostResourceId, isPiSessionId } from "./resourceIdentity";
@@ -97,9 +98,25 @@ export function reconcileSessionSubagentUsage(
 	});
 }
 
+/** The top-level chat a delegated child works for, following parents up; the session itself when it is no child. */
+export function rootSessionOf(sessionId: string): string {
+	let current = sessionId;
+	for (let depth = 0; depth < 16; depth++) {
+		let parent: string | undefined;
+		for (const service of services.values()) {
+			parent = service.findChild(current)?.record.parentSessionId;
+			if (parent !== undefined) break;
+		}
+		if (parent === undefined || parent === current) return current;
+		current = parent;
+	}
+	return current;
+}
+
 export function delegationServiceFor(workspaceId: string): DelegationService {
 	let service = services.get(workspaceId);
 	if (!service) {
+		setGuestRootResolver(rootSessionOf);
 		const maxConcurrentPerParent = concurrencyResolver?.(workspaceId);
 		const created = createDelegationService({
 			...(maxConcurrentPerParent === undefined ? {} : { maxConcurrentPerParent }),
@@ -274,7 +291,8 @@ export async function runReviewSubagent(
 		model?: { provider: string; id: string };
 		thinkingLevel?: ThinkingLevel;
 	},
-	signal?: AbortSignal,
+	signal: AbortSignal | undefined,
+	guests: readonly GuestDriver[],
 ): Promise<ReviewSubagentRun> {
 	const child = await delegationServiceFor(workspaceId).createChild({
 		parent: parentSessionId,
@@ -290,6 +308,7 @@ export async function runReviewSubagent(
 		},
 	});
 	try {
+		for (const guest of guests) noteGuestDriver(parentSessionId, guest);
 		const outcome = await child.runQueued(task, signal ? { signal } : {});
 		return {
 			childSessionId: child.sessionId,

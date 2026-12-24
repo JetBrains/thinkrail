@@ -13,6 +13,7 @@ import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import {
 	type ChatLocationRequest,
 	type ExtensionTab,
+	selectAllows,
 	selectContextRepoProject,
 	selectLayoutIdentityPlacement,
 	selectSupportsInstalledExtensions,
@@ -206,10 +207,12 @@ export function useExtensionCatalog(enabled: boolean): {
 export function openableExtensionPanels(input: {
 	disabled: readonly string[];
 	protocolVersion: number | null;
+	/** Whether this connection may make the `extension.query` every panel reads through. */
+	queries: boolean;
 	catalog: ExtensionCatalogRead;
 	panels?: readonly RegisteredPanel[];
 }): readonly RegisteredPanel[] {
-	if (!supportsExtensionQuery(input.protocolVersion)) return [];
+	if (!input.queries || !supportsExtensionQuery(input.protocolVersion)) return [];
 	const listed = Array.isArray(input.catalog)
 		? new Set(input.catalog.map((entry) => entry.name))
 		: null;
@@ -221,12 +224,13 @@ export function openableExtensionPanels(input: {
 
 export function useOpenableExtensionPanels(): readonly RegisteredPanel[] {
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const queries = useAppStore((state) => selectAllows(state, "extension.query"));
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const panels = useExtensionPanels();
-	const { read } = useExtensionCatalog(supportsExtensionQuery(protocolVersion));
+	const { read } = useExtensionCatalog(queries && supportsExtensionQuery(protocolVersion));
 	return useMemo(
-		() => openableExtensionPanels({ disabled, protocolVersion, panels, catalog: read }),
-		[disabled, protocolVersion, panels, read],
+		() => openableExtensionPanels({ disabled, protocolVersion, queries, panels, catalog: read }),
+		[disabled, protocolVersion, queries, panels, read],
 	);
 }
 
@@ -236,6 +240,7 @@ export function currentOpenableExtensionPanels(): readonly RegisteredPanel[] {
 	return openableExtensionPanels({
 		disabled: disabledExtensions,
 		protocolVersion,
+		queries: selectAllows(state, "extension.query"),
 		catalog: selectSupportsInstalledExtensions(state)
 			? state.extensionCatalog
 			: (cachedExtensionCatalog(connectionGeneration) ?? "loading"),

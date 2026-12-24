@@ -199,7 +199,7 @@ test("the source chat's agent summarizes and the tool creates the workspace, its
 	const project = openProject(gitRepo(join(root, "repo-a")));
 	const chat = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
 	faux.setResponses([fauxAssistantMessage("hello from the scratch chat")]);
-	await promptSession(chat.sessionId, "say hello");
+	await promptSession(chat.sessionId, "host", "say hello");
 
 	faux.setResponses([
 		fauxAssistantMessage([
@@ -296,10 +296,10 @@ test("a turn that settles without the tool fails the operation, a later gesture 
 	const project = openProject(gitRepo(join(root, "repo-b")));
 	const chat = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
 	faux.setResponses([fauxAssistantMessage("first")]);
-	await promptSession(chat.sessionId, "start");
+	await promptSession(chat.sessionId, "host", "start");
 
 	faux.setResponses([fauxAssistantMessage("I will not call the tool.")]);
-	const first = await startContinuation(chat.workspace.id, project.id);
+	const first = await startContinuation(chat.workspace.id, project.id, () => "host");
 	const failed = await phaseOf(first.operationId, "failed");
 	expect(failed.reason).toContain("without a summary");
 
@@ -307,7 +307,7 @@ test("a turn that settles without the tool fails the operation, a later gesture 
 		"No continuation is pending",
 	);
 	faux.setResponses([fauxAssistantMessage("Still not calling it.")]);
-	const retry = await startContinuation(chat.workspace.id, project.id);
+	const retry = await startContinuation(chat.workspace.id, project.id, () => "host");
 	expect(retry.operationId).not.toBe(first.operationId);
 	await phaseOf(retry.operationId, "failed");
 	observeContinuation(chat.sessionId, { type: "agent_settled" } as never);
@@ -328,7 +328,7 @@ function toolResultTexts(messages: readonly unknown[]): string[] {
 async function promptedChat(): Promise<ChatCreateResult> {
 	const chat = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
 	faux.setResponses([fauxAssistantMessage("ready")]);
-	await promptSession(chat.sessionId, "start");
+	await promptSession(chat.sessionId, "host", "start");
 	return chat;
 }
 
@@ -339,8 +339,8 @@ test("a request queued behind a running turn survives an edit of the user's queu
 	let phaseAfterEarlySettle: ChatContinuation["phase"] | undefined;
 	faux.setResponses([
 		async () => {
-			await followUpSession(chat.sessionId, "a queued question");
-			({ operationId } = await startContinuation(chat.workspace.id, project.id));
+			await followUpSession(chat.sessionId, "host", "a queued question");
+			({ operationId } = await startContinuation(chat.workspace.id, project.id, () => "host"));
 			await removeQueuedSession(chat.sessionId, "followUp", 0);
 			observeContinuation(chat.sessionId, { type: "agent_settled" } as never);
 			phaseAfterEarlySettle = published
@@ -352,7 +352,7 @@ test("a request queued behind a running turn survives an edit of the user's queu
 		fauxAssistantMessage("Continued."),
 		fauxAssistantMessage("Picking up the brief."),
 	]);
-	await promptSession(chat.sessionId, "keep working");
+	await promptSession(chat.sessionId, "host", "keep working");
 	expect(phaseAfterEarlySettle).toBe("summarizing");
 	const started = await phaseOf(operationId, "started");
 	expect(started.firstMessage).toBe("sent");
@@ -386,7 +386,7 @@ test.each(["stable", "pre-grant", "regrant"])(
 			);
 			await abortSession(chat.sessionId);
 			const settled = nextSettle(chat.sessionId);
-			const request = startContinuation(chat.workspace.id, project.id);
+			const request = startContinuation(chat.workspace.id, project.id, () => "host");
 			await nextPush(
 				(push) => push.sourceSessionId === chat.sessionId && push.phase === "summarizing",
 			);
@@ -423,13 +423,13 @@ test.each(["before", "after"])(
 			});
 		try {
 			await abortSession(chat.sessionId);
-			const request = startContinuation(chat.workspace.id, project.id);
+			const request = startContinuation(chat.workspace.id, project.id, () => "host");
 			const { operationId } = await nextPush(
 				(push) => push.sourceSessionId === chat.sessionId && push.phase === "summarizing",
 			);
 			if (timing === "before") {
 				faux.setResponses([fauxAssistantMessage("replacement")]);
-				await promptSession(chat.sessionId, "replace");
+				await promptSession(chat.sessionId, "host", "replace");
 			} else await request;
 			expect((await continuationStatus(operationId)).phase).toBe("summarizing");
 			await attempted.promise;
@@ -456,12 +456,14 @@ test("Stop drops a request still queued behind the turn and fails its operation"
 	const release = Promise.withResolvers<void>();
 	faux.setResponses([
 		async () => {
-			queued.resolve((await startContinuation(chat.workspace.id, project.id)).operationId);
+			queued.resolve(
+				(await startContinuation(chat.workspace.id, project.id, () => "host")).operationId,
+			);
 			await release.promise;
 			return fauxAssistantMessage("stopped turn");
 		},
 	]);
-	const running = promptSession(chat.sessionId, "keep working");
+	const running = promptSession(chat.sessionId, "host", "keep working");
 	try {
 		const operationId = await queued.promise;
 		const stopping = handleRequest(
@@ -489,7 +491,7 @@ test("two calls in one response make one workspace, one chat and one link, and b
 		fauxAssistantMessage("Picking up the brief."),
 	]);
 	const settled = nextSettle(chat.sessionId);
-	const { operationId } = await startContinuation(chat.workspace.id, project.id);
+	const { operationId } = await startContinuation(chat.workspace.id, project.id, () => "host");
 	const started = await phaseOf(operationId, "started");
 	await settled;
 
@@ -534,9 +536,9 @@ test("two gestures at once on a chat whose session is only on disk bind one oper
 		},
 	]);
 	const [first, second, elsewhere] = await Promise.allSettled([
-		startContinuation(chat.workspace.id, project.id),
-		startContinuation(chat.workspace.id, project.id),
-		startContinuation(chat.workspace.id, other.id),
+		startContinuation(chat.workspace.id, project.id, () => "host"),
+		startContinuation(chat.workspace.id, project.id, () => "host"),
+		startContinuation(chat.workspace.id, other.id, () => "host"),
 	]);
 	if (first.status !== "fulfilled" || second.status !== "fulfilled") {
 		throw new Error("the same project's gestures were refused");
@@ -546,10 +548,10 @@ test("two gestures at once on a chat whose session is only on disk bind one oper
 		status: "rejected",
 		reason: { code: "CONTINUATION_IN_FLIGHT" },
 	});
-	await expect(startContinuation(chat.workspace.id, other.id)).rejects.toMatchObject({
+	await expect(startContinuation(chat.workspace.id, other.id, () => "host")).rejects.toMatchObject({
 		code: "CONTINUATION_IN_FLIGHT",
 	});
-	expect(await startContinuation(chat.workspace.id, project.id)).toEqual(first.value);
+	expect(await startContinuation(chat.workspace.id, project.id, () => "host")).toEqual(first.value);
 	release();
 	await phaseOf(first.value.operationId, "failed");
 	expect(new Set(published.map((push) => push.operationId))).toEqual(
@@ -568,12 +570,12 @@ test("two gestures at once on a chat whose session is only on disk bind one oper
 test("an empty chat, one whose delete begins while the gesture is admitted and one whose delete did not finish ask nothing", async () => {
 	const project = openProject(gitRepo(join(root, "repo-refusals")));
 	const empty = (await handleRequest("chat.create", {}, CTX)) as ChatCreateResult;
-	await expect(startContinuation(empty.workspace.id, project.id)).rejects.toThrow(
+	await expect(startContinuation(empty.workspace.id, project.id, () => "host")).rejects.toThrow(
 		"no conversation to continue",
 	);
 
 	const deleted = await promptedChat();
-	const admitting = startContinuation(deleted.workspace.id, project.id);
+	const admitting = startContinuation(deleted.workspace.id, project.id, () => "host");
 	const deleting = deleteChat(deleted.workspace.id);
 	await expect(admitting).rejects.toMatchObject({ code: "CHAT_DELETING" });
 	await deleting;
@@ -612,7 +614,7 @@ test("a retry reuses the workspace a failed attempt left in the project, and mak
 			fauxAssistantMessage("Picking up the brief."),
 		]);
 		const settled = nextSettle(chat.sessionId);
-		const { operationId } = await startContinuation(chat.workspace.id, project.id);
+		const { operationId } = await startContinuation(chat.workspace.id, project.id, () => "host");
 		await settled;
 		return continuationStatus(operationId);
 	};
@@ -643,7 +645,7 @@ test("a project closed between the gesture and the tool fails the operation befo
 		fauxAssistantMessage("The project is gone."),
 	]);
 	const settled = nextSettle(chat.sessionId);
-	const { operationId } = await startContinuation(chat.workspace.id, project.id);
+	const { operationId } = await startContinuation(chat.workspace.id, project.id, () => "host");
 	await settled;
 	expect(await continuationStatus(operationId)).toMatchObject({
 		phase: "failed",

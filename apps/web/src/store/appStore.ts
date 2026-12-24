@@ -19,6 +19,8 @@ import type {
 	McpListResult,
 	McpStatusSnapshot,
 	PiEvent,
+	PresenceChanged,
+	PresenceViewer,
 	Project,
 	ProviderStatusReport,
 	ProviderWarning,
@@ -668,6 +670,9 @@ export interface SessionRuntime {
 	thinkingLevel: ThinkingLevel;
 	eventRevision: number;
 	syncedConnectionGeneration: number;
+	runningSnapshotGeneration: number;
+	/** A read begun before this event revision may no longer install. */
+	snapshotFloor: number;
 	stats: SessionStats | null;
 	commands: SlashCommandInfo[];
 	draft: string;
@@ -706,6 +711,8 @@ function newRuntime(
 		thinkingLevel,
 		eventRevision: 0,
 		syncedConnectionGeneration,
+		runningSnapshotGeneration: 0,
+		snapshotFloor: 0,
 		stats: null,
 		commands: [],
 		draft: "",
@@ -723,6 +730,12 @@ function newRuntime(
 }
 
 export const EMPTY_RUNTIME: SessionRuntime = newRuntime(null, "medium");
+
+type AssistantTurn = Extract<ChatTurn, { kind: "assistant" }>;
+
+function isAssistantTurn(turn: ChatTurn): turn is AssistantTurn {
+	return turn.kind === "assistant";
+}
 
 function clearTurnStreaming(turns: ChatTurn[]): ChatTurn[] {
 	if (!turns.some((t) => t.kind === "assistant" && t.streaming)) return turns;
@@ -810,6 +823,13 @@ function reconcileCompactionTurns(
 				}
 			: turn,
 	);
+}
+
+function repliesNewerThan(hydrated: ChatTurn[], current: ChatTurn[]): AssistantTurn[] {
+	const newest = hydrated
+		.filter(isAssistantTurn)
+		.reduce((latest, turn) => Math.max(latest, turn.message.timestamp), 0);
+	return current.filter(isAssistantTurn).filter((turn) => turn.message.timestamp > newest);
 }
 
 type RetrySource = Extract<ChatTurn, { kind: "retry" }>["source"];
@@ -928,6 +948,21 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			};
 		}
 		case "message_end": {
+			if (event.message.role === "toolResult" && event.message.answeredBy) {
+				const { toolCallId, answeredBy } = event.message;
+				const held = rt.toolResults[toolCallId];
+				return {
+					...rt,
+					toolResults: {
+						...rt.toolResults,
+						[toolCallId]: {
+							status: held?.status ?? (event.message.isError ? "error" : "done"),
+							raw: held?.raw ?? { content: event.message.content, details: event.message.details },
+							answeredBy,
+						},
+					},
+				};
+			}
 			const toolResponse = readToolResponseMessage(event.message);
 			if (toolResponse) {
 				const { toolCallId, response } = toolResponse;
@@ -1005,8 +1040,13 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					],
 				};
 			}
-			if (event.message.role !== "assistant" || !rt.currentAssistantId) return rt;
-			const id = rt.currentAssistantId;
+			if (event.message.role !== "assistant") return rt;
+			const { timestamp } = event.message;
+			const missedStart =
+				rt.isStreaming &&
+				!rt.turns.some((turn) => isAssistantTurn(turn) && turn.message.timestamp === timestamp);
+			if (!rt.currentAssistantId && !missedStart) return rt;
+			const id = rt.currentAssistantId ?? randomUuid();
 			const turn: ChatTurn = { kind: "assistant", id, message: event.message, streaming: false };
 			return {
 				...rt,
@@ -1033,14 +1073,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					[event.toolCallId]: { status: "running", raw: event.partialResult },
 				},
 			};
-		case "tool_execution_end":
+		case "tool_execution_end": {
+			const answeredBy = rt.toolResults[event.toolCallId]?.answeredBy;
 			return {
 				...rt,
 				toolResults: {
 					...rt.toolResults,
-					[event.toolCallId]: { status: event.isError ? "error" : "done", raw: event.result },
+					[event.toolCallId]: {
+						status: event.isError ? "error" : "done",
+						raw: event.result,
+						...(answeredBy ? { answeredBy } : {}),
+					},
 				},
 			};
+		}
 		case "agent_end":
 			return rt;
 		case "agent_settled": {
@@ -1236,6 +1282,9 @@ interface AppState {
 	/** People & devices, for a principal with host `admin`; reset by every welcome. */
 	accessState: AccessState | null;
 	installAccessState: (state: AccessState | null) => void;
+	/** Who looks at each chat and who types there (`presence.changed`), by session; reset by every welcome. */
+	presence: Record<string, PresenceViewer[]>;
+	applyPresence: (change: PresenceChanged) => void;
 	projects: Project[];
 	recentProjects: Project[];
 	workspaces: Record<string, Workspace[]>;
@@ -1706,6 +1755,8 @@ interface AppState {
 		hydrated: HydratedRuntime,
 		syncedTick?: number,
 	) => void;
+	/** The client stopped hearing these chats' events (`client.subscribe`): each re-reads its transcript when shown again. */
+	markTranscriptsStale: (sessionIds: readonly string[]) => void;
 	reconcileSession: (
 		summary: SessionSummary,
 		hydrated: HydratedRuntime,
@@ -2810,6 +2861,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => ({ viewTokens: { ...state.viewTokens, [key]: token } })),
 	accessState: null,
 	installAccessState: (accessState) => set({ accessState }),
+	presence: {},
+	applyPresence: ({ sessionId, viewers }) =>
+		set((state) => {
+			if (viewers.length > 0) return { presence: { ...state.presence, [sessionId]: viewers } };
+			if (!(sessionId in state.presence)) return state;
+			const { [sessionId]: _gone, ...rest } = state.presence;
+			return { presence: rest };
+		}),
 	projects: [],
 	recentProjects: [],
 	workspaces: {},
@@ -3178,6 +3237,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				accessPrincipal: access?.principal ?? null,
 				viewTokens: {},
 				accessState: null,
+				presence: {},
 				...(config ? configPatch(config) : {}),
 				...reconcileProjectNavigation(state, openProjects),
 				...pruneExpandedProjects(state, openProjects),
@@ -5023,13 +5083,33 @@ export const useAppStore = create<AppState>((set, get) => ({
 		});
 		replayExtUiOrphans(summary.sessionId, set, get);
 	},
+	markTranscriptsStale: (sessionIds) =>
+		set((s) => {
+			const stale = sessionIds.filter((sessionId) => s.sessions[sessionId] !== undefined);
+			if (stale.length === 0) return s;
+			const sessions = { ...s.sessions };
+			for (const sessionId of stale) {
+				const runtime = sessions[sessionId];
+				if (runtime) {
+					sessions[sessionId] = {
+						...runtime,
+						syncedConnectionGeneration: 0,
+						runningSnapshotGeneration: 0,
+						eventRevision: runtime.eventRevision + 1,
+						snapshotFloor: runtime.eventRevision + 1,
+					};
+				}
+			}
+			return { sessions };
+		}),
 	reconcileSession: (summary, hydrated, expectedEventRevision, connectionGeneration) => {
 		let applied = false;
 		set((s) => {
 			const current = s.sessions[summary.sessionId];
 			if (
 				!current ||
-				current.eventRevision !== expectedEventRevision ||
+				(current.eventRevision !== expectedEventRevision &&
+					!(summary.isStreaming && expectedEventRevision >= current.snapshotFloor)) ||
 				s.removedWorkspaceIds[summary.workspaceId] ||
 				isSessionDeleted(s, summary.workspaceId, summary.sessionId) ||
 				!selectWorkspaceSessionIds(s, summary.workspaceId).includes(summary.sessionId)
@@ -5038,17 +5118,27 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
-			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
+			const running = summary.isStreaming;
+			const kept = running ? repliesNewerThan(hydrated.turns, current.turns) : [];
+			const turns = [...reconcileCompactionTurns(current.turns, hydrated.turns, running), ...kept];
+			const keepsCurrent = kept.some((turn) => turn.id === current.currentAssistantId);
 			const runtime: SessionRuntime = {
 				...preserved,
 				turns,
-				toolResults: hydrated.toolResults,
-				toolResponses: hydrated.toolResponses,
-				currentAssistantId: null,
-				attemptAssistantId: null,
-				isStreaming: summary.isStreaming,
-				runStartedAt: summary.isStreaming ? current.runStartedAt : null,
-				idleTurnCount: summary.isStreaming ? null : turns.length,
+				toolResults: running
+					? { ...current.toolResults, ...hydrated.toolResults }
+					: hydrated.toolResults,
+				toolResponses: running
+					? { ...current.toolResponses, ...hydrated.toolResponses }
+					: hydrated.toolResponses,
+				currentAssistantId: keepsCurrent ? current.currentAssistantId : null,
+				attemptAssistantId:
+					running && current.attemptAssistantId
+						? (turns.findLast(isAssistantTurn)?.id ?? null)
+						: null,
+				isStreaming: running,
+				runStartedAt: running ? current.runStartedAt : null,
+				idleTurnCount: running ? null : turns.length,
 				queue: summary.queue ?? EMPTY_QUEUE,
 				model: summary.model,
 				thinkingLevel: summary.thinkingLevel,
@@ -5057,10 +5147,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 					s.sessionStateByWorkspace[summary.workspaceId]?.[summary.sessionId]?.state ??
 					current.hostState,
 				eventRevision: current.eventRevision + 1,
-				syncedConnectionGeneration: Math.max(
-					current.syncedConnectionGeneration,
-					connectionGeneration,
-				),
+				...(running
+					? { runningSnapshotGeneration: connectionGeneration }
+					: {
+							syncedConnectionGeneration: Math.max(
+								current.syncedConnectionGeneration,
+								connectionGeneration,
+							),
+						}),
 				...(hydrated.turnIdByMessageIndex
 					? { turnIdByMessageIndex: hydrated.turnIdByMessageIndex }
 					: {}),
@@ -5136,9 +5230,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				if (!runtime) continue;
 				if (sessions === s.sessions) sessions = { ...sessions };
 				const next = reduceSessionEvent(runtime, event);
+				const eventRevision = runtime.eventRevision + 1;
 				sessions[sessionId] = {
 					...next,
-					eventRevision: runtime.eventRevision + 1,
+					eventRevision,
+					snapshotFloor: event.type === "agent_settled" ? eventRevision : runtime.snapshotFloor,
 					statsRefreshTick: runtime.statsRefreshTick + (invalidatesSessionStats(event) ? 1 : 0),
 				};
 			}

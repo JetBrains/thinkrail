@@ -144,7 +144,7 @@ export function attachDialog(
 		const round: AnsweredRound = { questions, result, rung, ...(error ? { error } : {}) };
 		answered.push(round);
 		try {
-			await respondToTool(sessionId, toolCallId, result);
+			await respondToTool(sessionId, toolCallId, result, "host");
 		} catch (err) {
 			const message = err instanceof Error ? err.message : String(err);
 			round.error = round.error ? `${round.error}; delivery: ${message}` : `delivery: ${message}`;
