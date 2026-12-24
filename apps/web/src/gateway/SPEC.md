@@ -44,14 +44,14 @@ is not shared with them and offers their own workspace.
 (`api.ts`, `POST` with the access request header); a refusal shows its closed code's words
 (`gatewayErrorKey`). `GatewayAdminView` is props-driven:
 
-- **Waiting for approval** (only while some join waits): name, device, the six-digit code, Approve / Deny.
+- **Waiting for approval** (only while some join waits): name, device, the six-digit code, Approve / Deny. A person who will be an admin (role `owner`, not a new device) carries a *Will be an admin* tag, and Approve asks first.
 - **People:** name, an Admin tag, revoked models, the host's status from the spawner (with its error's
   words), Start or Restart / Stop, Revoke / Restore shared models, and Remove with a confirmation (never for
   the admin person). Under each person their devices with when each was last seen (`PersonDevices`): Add a
   device shows a one-time link there, which joins as that person, and Revoke, with a confirmation, ends one
   (never offered for the admin person's last device, which the gateway refuses). A waiting device says it
   is one.
-- **Invite:** Create invite link (optionally as an admin); the link (`inviteLink` on the page's origin, so
+- **Invite:** Create invite link (optionally as an admin: the switch asks first and resets after the invite); the link (`inviteLink` on the page's origin, so
   `/gateway/join#k=…`) is shown once with Copy, live invites with their expiry and Cancel.
 - **Shared providers:** name, API kind, base URL, models (or every built-in model) and "Key saved"; Add / Edit
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and

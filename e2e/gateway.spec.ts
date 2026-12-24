@@ -131,6 +131,35 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	const ada = admin.getByTestId("gateway-person").filter({ hasText: "Ada" });
 	await expect(ada).toContainText("Admin");
 
+	const adminSwitch = admin.getByRole("switch", { name: "Invite as an admin" });
+	await adminSwitch.click();
+	await admin.getByTestId("gateway-invite-create").click();
+	await expect(admin.getByTestId("gateway-invite-admin-dialog")).toBeVisible();
+	await admin.screenshot({ path: join(SHOTS, "admin-invite-dialog.png") });
+	await admin.getByRole("button", { name: "Cancel" }).click();
+	await expect(admin.getByTestId("gateway-invite-link")).toHaveCount(0);
+	await admin.getByTestId("gateway-invite-create").click();
+	await admin.getByTestId("gateway-invite-admin-confirm").click();
+	const adminLink = await admin.getByTestId("gateway-invite-link").inputValue();
+	await expect(adminSwitch).not.toBeChecked();
+	const eli = await anonymousPage(browser);
+	await eli.goto(adminLink);
+	await eli.getByTestId("access-person-name").fill("Eli");
+	await eli.getByTestId("access-submit").click();
+	const waiting = admin.getByTestId("gateway-join").filter({ hasText: "Eli" });
+	await expect(waiting).toContainText("Will be an admin", { timeout: 15_000 });
+	await waiting.getByTestId("gateway-join-approve").click();
+	await expect(admin.getByTestId("gateway-approve-admin-dialog")).toContainText(
+		"Make Eli an admin?",
+	);
+	await admin.screenshot({ path: join(SHOTS, "admin-approve-dialog.png") });
+	await admin.getByTestId("gateway-approve-admin-confirm").click();
+	await expect(waiting).toHaveCount(0);
+	await eli.context().close();
+	await admin.reload();
+	await expect(admin.getByTestId("gateway-admin")).toBeVisible();
+	await expect(admin.getByTestId("gateway-invite-link")).toHaveCount(0);
+
 	const joiner = await invite(browser, admin, "Dana");
 	await expect(joiner.getByTestId("e2e-person-host")).toHaveText(
 		"Dana's host, opened by its owner",
@@ -208,7 +237,7 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 		{ timeout: 15_000 },
 	);
 	expect(new URL(second.url()).origin).toBe(hostOrigin);
-	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
+	await expect(admin.getByTestId("gateway-person")).toHaveCount(3);
 	await admin.screenshot({ path: join(SHOTS, "devices.png"), fullPage: true });
 	await danaRow
 		.getByTestId("gateway-device")
@@ -228,7 +257,7 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 		.getByTestId("gateway-person-remove")
 		.click();
 	await admin.getByTestId("gateway-remove-confirm").click();
-	await expect(admin.getByTestId("gateway-person")).toHaveCount(1);
+	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
 	await joiner.reload();
 	await expect(joiner.getByTestId("access-locked")).toBeVisible();
 });
