@@ -10,3 +10,8 @@ test("renders one cap per key in order, a repeated key included", () => {
 		"K",
 	]);
 });
+
+test("hides the caps on touch screens", () => {
+	const markup = renderToStaticMarkup(<Keycaps keys={["S"]} />);
+	expect(markup).toContain("pointer-coarse:hidden");
+});

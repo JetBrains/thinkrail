@@ -46,6 +46,10 @@ const count = (html: string, needle: string) => html.split(needle).length - 1;
 describe("stacked question pages", () => {
 	const html = render([question(1, 2), question(2, 4), question(3, 3)]);
 
+	it("hides the keyboard hints on touch screens", () => {
+		expect(html).toMatch(/data-testid="ask-shortcuts"[^>]*pointer-coarse:hidden/);
+	});
+
 	it("renders every page so the card takes the tallest one's height", () => {
 		for (const n of [1, 2, 3]) expect(html).toContain(`Question ${n}?`);
 		expect(count(html, "data-ask-active=")).toBe(3);
