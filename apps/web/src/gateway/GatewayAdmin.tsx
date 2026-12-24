@@ -142,10 +142,24 @@ function Section({
 	);
 }
 
-function hostLabel(t: Translator, host: GatewayHost | undefined): string {
+function hostErrorText(
+	t: Translator,
+	error: GatewayHostError,
+	setting: GatewaySpawnerSetting | undefined,
+): string {
+	return error === "SPAWNER_UNSUPPORTED" && setting?.kind === "container"
+		? t("gateway.hostError.unsupportedContainer", { engine: t(ENGINE_LABEL[setting.engine]) })
+		: t(HOST_ERROR[error]);
+}
+
+function hostLabel(
+	t: Translator,
+	host: GatewayHost | undefined,
+	setting: GatewaySpawnerSetting | undefined,
+): string {
 	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
 	return host?.error
-		? t("gateway.host.withError", { status, error: t(HOST_ERROR[host.error]) })
+		? t("gateway.host.withError", { status, error: hostErrorText(t, host.error, setting) })
 		: status;
 }
 
@@ -153,7 +167,7 @@ function PersonRow({
 	person,
 	host,
 	revoked,
-	spawner,
+	setting,
 	deviceLink,
 	act,
 	invite,
@@ -162,8 +176,8 @@ function PersonRow({
 	person: AccessPerson;
 	host: GatewayHost | undefined;
 	revoked: boolean;
-	/** The kind new hosts start under, when the admin can switch it. */
-	spawner: GatewaySpawnerKind | undefined;
+	/** The setting new hosts start under, when the admin can switch it. */
+	setting: GatewaySpawnerSetting | undefined;
 	deviceLink: string | null;
 	act: GatewayAct;
 	invite: GatewayAdminViewProps["invite"];
@@ -180,12 +194,12 @@ function PersonRow({
 					<span className="tr-title-compact text-text-default">{person.name}</span>
 					{person.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
 					{revoked ? <Tag>{t("gateway.models.revoked")}</Tag> : null}
-					{host?.spawner && spawner && host.spawner !== spawner ? (
+					{host?.spawner && setting && host.spawner !== setting.kind ? (
 						<Tag>{t("gateway.spawner.restartToSwitch")}</Tag>
 					) : null}
 				</span>
 				<span data-testid="gateway-host-status" className="tr-text-metadata text-text-muted">
-					{hostLabel(t, host)}
+					{hostLabel(t, host, setting)}
 				</span>
 			</div>
 			<div className="flex flex-wrap items-center gap-4">
@@ -261,7 +275,7 @@ function PeopleSection({
 						person={person}
 						host={state.hosts.find((host) => host.personId === person.id)}
 						revoked={revoked.has(person.id)}
-						spawner={state.spawner?.kind}
+						setting={state.spawner}
 						deviceLink={inviteLink?.forPersonId === person.id ? inviteLink.link : null}
 						act={act}
 						invite={invite}

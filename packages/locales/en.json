@@ -805,6 +805,7 @@
 	"gateway.hostError.startTimeout": "it did not start in time",
 	"gateway.hostError.unreachable": "it is not answering",
 	"gateway.hostError.unsupported": "per-person hosts need Linux with systemd",
+	"gateway.hostError.unsupportedContainer": "{{engine}} is not reachable on this server",
 	"gateway.invites.admin": "Invite as an admin",
 	"gateway.invites.create": "Create invite link",
 	"gateway.invites.description": "An invite link works once. The person joins once you approve the code they tell you.",

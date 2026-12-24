@@ -19,6 +19,7 @@ import {
 	refuse,
 	SOCKET_TIMEOUT_MS,
 	type SpawnerFs,
+	supportCheck,
 	validateEnv,
 } from "./osUser";
 import type { HostSpawner, PersonHostSpec, PersonHostStatus } from "./spawner";
@@ -182,14 +183,13 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 	const now = options.now ?? Date.now;
 	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const serial = personQueue();
-	let support: Promise<boolean> | null = null;
+	const supported = supportCheck(
+		async () => platform === "linux" && (await run([engine, "version"])).exitCode === 0,
+		now,
+	);
 
 	async function requireSupport(): Promise<void> {
-		support ??=
-			platform === "linux"
-				? run([engine, "version"]).then((result) => result.exitCode === 0)
-				: Promise.resolve(false);
-		if (!(await support)) {
+		if (!(await supported())) {
 			refuse("SPAWNER_UNSUPPORTED", `per-person containers need Linux and a reachable ${engine}`);
 		}
 	}
