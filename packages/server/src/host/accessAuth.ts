@@ -66,6 +66,15 @@ export function viewTokenPrincipal(url: URL): Principal | null {
 		: ANONYMOUS;
 }
 
+/** Whether the request proves a live sign-in of its own: an owner's, a device's session or a view token. */
+export function isSignedIn(req: Request, url: URL, cookies: AccessCookieNames): boolean {
+	const view = viewTokenPrincipal(url);
+	return (
+		(view !== null && view.kind !== "anonymous") ||
+		credentialPrincipal(req, url, cookies).kind !== "anonymous"
+	);
+}
+
 export interface RequestAccess {
 	readonly principal: Principal;
 	/** An anonymous tailnet login waiting for an owner, or refused, which whoami tells the page. */

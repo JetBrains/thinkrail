@@ -13,12 +13,14 @@ import { base64UrlToBytes, type RelayAddress } from "@thinkrail/contracts";
 import {
 	decodeAssignment,
 	encodeHello,
+	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
 	UNPAIR_STREAM_KIND,
 	UNPAIRED_CLOSE_CODE,
 } from "./protocol";
 
 const UNPAIR_TIMEOUT_MS = 10_000;
+const STANDBY_MS = 60_000;
 
 export interface RelayLinkOptions {
 	readonly relay: RelayAddress;
@@ -31,13 +33,15 @@ export interface RelayLinkOptions {
 	readonly onStream: (stream: ChannelStream, assignment: RelayAssignment) => void;
 	readonly connect?: (url: string) => ChannelTransport;
 	readonly backoff?: HostLinkBackoff;
+	/** How often a replaced link asks whether the relay is free again. */
+	readonly standbyMs?: number;
 	readonly random?: () => number;
 	readonly timeoutMs?: number;
 	readonly keepaliveMs?: number;
 	readonly deadMs?: number;
 }
 
-/** `stopped` for good: closed here, refused (not paired, a bad token), or not the relay the URL pins. */
+/** `stopped` for good: closed here, refused (not paired, a bad token), not the relay the URL pins, or unpaired. `replaced`: another process with this host's key holds the link; this one takes it only once it is free. */
 export type RelayLinkState =
 	| { readonly kind: "connecting"; readonly attempt: number }
 	| { readonly kind: "open"; readonly assignment: RelayAssignment }
@@ -47,6 +51,7 @@ export type RelayLinkState =
 			readonly delayMs: number;
 			readonly error: ChannelErrorCode;
 	  }
+	| { readonly kind: "replaced" }
 	| {
 			readonly kind: "stopped";
 			readonly reason: "closed" | "refused" | "identity_mismatch" | "unpaired";
@@ -87,18 +92,28 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 		}, delayMs);
 	};
 
-	const attemptLink = async (attempt: number): Promise<void> => {
+	const standBy = (): void => {
+		if (state.kind !== "replaced") set({ kind: "replaced" });
+		timer = setTimeout(() => {
+			timer = undefined;
+			void attemptLink(0, true);
+		}, options.standbyMs ?? STANDBY_MS);
+	};
+
+	const attemptLink = async (attempt: number, standby = false): Promise<void> => {
 		if (stopped()) return;
-		set({ kind: "connecting", attempt });
+		if (!standby) set({ kind: "connecting", attempt });
 		let channel: SecureChannel;
 		try {
 			channel = await connectChannel({
 				transport: connect(options.relay.linkUrl),
 				keys: await options.keys(),
 				expect: { signingPublicKey: relayKey },
-				payload: encodeHello(
-					token === undefined ? { name: options.name } : { name: options.name, token },
-				),
+				payload: encodeHello({
+					name: options.name,
+					...(token === undefined ? {} : { token }),
+					...(standby ? { standby } : {}),
+				}),
 				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
 				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
 				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
@@ -106,6 +121,10 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 		} catch (error) {
 			if (stopped()) return;
 			const code = error instanceof ChannelError ? error.code : "closed";
+			if (standby) {
+				standBy();
+				return;
+			}
 			if (code === "refused" || code === "identity_mismatch") {
 				set({ kind: "stopped", reason: code });
 				return;
@@ -131,6 +150,7 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 			if (current !== channel) return;
 			current = undefined;
 			if (event.code === UNPAIRED_CLOSE_CODE) set({ kind: "stopped", reason: "unpaired" });
+			else if (event.code === REPLACED_CLOSE_CODE) standBy();
 			else if (!stopped()) retry(0, event.error?.code ?? "closed");
 		});
 	};

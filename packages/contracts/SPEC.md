@@ -384,7 +384,8 @@ or a path that is not in that method's params fails to compile.
   host keys it, shared with the UI.
 - **Relay link** (from **`RELAY_PROTOCOL_VERSION`**, 151; `relay.ts`, [[submodule-server-host]] § Relay):
   `AccessState.relay?` is `AccessRelayLink { url, status, browserUrl?, clientUrl? }` with
-  `AccessRelayStatus` (`connecting`, `connected`, `retrying`, `refused`, `mismatch`);
+  `AccessRelayStatus` (`connecting`, `connected`, `retrying`, `refused`, `mismatch`,
+  `replaced`);
   `access.relayLink` (`AccessRelayLinkParams { url, token? }`) → `Ack` replaces any link and
   `access.relayUnlink` → `Ack` forgets it, both host `admin`; from **`RELAY_UNPAIR_PROTOCOL_VERSION`** (154)
   `access.relayUnpair` → `Ack` (host `admin`) has the relay forget the host first, refused as

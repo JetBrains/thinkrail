@@ -1,0 +1,99 @@
+import { afterEach, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
+import {
+	acceptChannel,
+	type ChannelStream,
+	connectChannel,
+	createChannelKeys,
+	decodeHttpResponseHead,
+	encodeHttpRequestHead,
+	HTTP_STREAM_KIND,
+	memoryTransportPair,
+	type SecureChannel,
+} from "@thinkrail/channel";
+import { base64UrlToBytes, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { SIGNED_IN_HEADER } from "../relay";
+import { type RelayedServing, serveRelayStream } from "./relayStreams";
+
+const open: SecureChannel[] = [];
+afterEach(() => {
+	for (const channel of open.splice(0)) channel.close();
+});
+
+async function keys() {
+	const pair = generateKeyPairSync("ed25519");
+	return createChannelKeys({
+		signingPublicKey:
+			base64UrlToBytes(pair.publicKey.export({ format: "jwk" }).x ?? "") ?? new Uint8Array(),
+		sign: async (message) => new Uint8Array(sign(null, message, pair.privateKey)),
+	});
+}
+
+/** A relay's end of the link to a host that serves its streams with `route`. */
+async function relayEnd(route: RelayedServing["route"], signedIn = false): Promise<SecureChannel> {
+	const [relay, host] = memoryTransportPair();
+	const [hostKeys, relayKeys] = await Promise.all([keys(), keys()]);
+	const [linked, served] = await Promise.all([
+		connectChannel({
+			transport: relay,
+			keys: relayKeys,
+			expect: { signingPublicKey: hostKeys.signingPublicKey },
+		}),
+		acceptChannel({ transport: host, keys: hostKeys, admit: async () => ({ ok: true }) }),
+	]);
+	open.push(linked, served);
+	const unused = () => {
+		throw new Error("not a channel stream");
+	};
+	const serving: RelayedServing = {
+		channel: {
+			release: { version: "0.0.0", protocolVersion: PROTOCOL_VERSION },
+			outboundLimitBytes: 1024,
+			wire: { open: unused, message: unused, drain: unused, close: unused },
+			connections: new Set(),
+			update: unused,
+			prepareWire: unused,
+			handle: unused,
+		},
+		guard: () => () => null,
+		admitChannel: () => true,
+		signedIn: () => signedIn,
+		route,
+	};
+	const assignment = {
+		hostId: "host",
+		browserUrl: "https://127.0.0.1:8444",
+		clientUrl: "wss://127.0.0.1/c/host",
+	};
+	served.onStream((stream) => serveRelayStream(stream, assignment, serving));
+	return linked;
+}
+
+const request = (channel: SecureChannel, method: string): ChannelStream =>
+	channel.openStream(HTTP_STREAM_KIND, encodeHttpRequestHead({ method, path: "/", headers: [] }));
+
+function answerOf(stream: ChannelStream) {
+	return new Promise<ReturnType<typeof decodeHttpResponseHead>>((resolve) => {
+		const chunks: Uint8Array[] = [];
+		stream.onData((chunk) => void chunks.push(chunk));
+		stream.onEnd(() => resolve(decodeHttpResponseHead(Buffer.concat(chunks))));
+	});
+}
+
+test("an upload a route refuses unread is dropped, not kept", async () => {
+	const channel = await relayEnd(async () => new Response("no", { status: 404 }));
+	const stream = request(channel, "POST");
+	const sent = stream.write(new Uint8Array(2 * 1024 * 1024)).then(() => "taken");
+	expect((await answerOf(stream))?.head.status).toBe(404);
+	expect(await Promise.race([sent, Bun.sleep(2000).then(() => "kept waiting")])).toBe("taken");
+	stream.end();
+});
+
+test("an answer tells the relay whether the request was signed in", async () => {
+	for (const signedIn of [true, false]) {
+		const stream = request(await relayEnd(async () => new Response("ok"), signedIn), "GET");
+		stream.end();
+		const headers = (await answerOf(stream))?.head.headers.map(([name]) => name);
+		expect(headers?.includes(SIGNED_IN_HEADER)).toBe(signedIn);
+	}
+});

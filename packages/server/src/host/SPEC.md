@@ -303,7 +303,9 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   cookie and sign-out clears none). `Cookie`, `Authorization` and hop-by-hop headers are dropped from the
   request and `Set-Cookie` from the response, so a channel never reads or mints a credential; `Host` is kept as the request URL's origin, so a `/view` page's policy names
   the origin the client loaded it from. Bodies stream both ways under the channel's flow control, and a
-  reset aborts the request's signal (a `/blob` relay kills its `git`).
+  reset aborts the request's signal (a `/blob` relay kills its `git`). Once the answer is sent, what a
+  route left unread of the body is dropped and the rest credited, here and for a relayed request (§ Relay),
+  so a refused upload never stays in memory.
 - **`speech` streams** are voice-input relays ([[submodule-server-speech]]), refused below
   `SPEECH_PROTOCOL_VERSION` (reset 1008) and, like `/speech`, without a host `write` grant (reset 4403).
   Any other kind is reset.
@@ -328,8 +330,13 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   `RELAY_UNPAIR_FAILED` and nothing changes here. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
-  (`connecting`, `connected`, `retrying`, `refused`, `mismatch`), and `RunningServer.relayLink()` /
+  (`connecting`, `connected`, `retrying`, `refused`, `mismatch`, `replaced`), and `RunningServer.relayLink()` /
   `onRelayLink` give `serve` the same.
+- **Two processes, one data folder** (`serve` and the desktop app) share the host's key and `link.json`, and
+  the relay keeps one link per key. The newer process gets it; the older waits at `replaced` and
+  takes the link again once the newer is gone, or at once by `access.relayLink` or a restart, which
+  replaces the other. *Why no lock:*
+  the relay already decides who holds the link, also for a copied data folder on another machine.
 - **Public URLs.** While a link is remembered, its `browserUrl` joins `publicUrls` for `whoami`,
   `access.state` and the invite links.
 - **`client` streams** are installed clients' channels: after the `/channel` rate limit (by the
@@ -343,6 +350,10 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   writing a `101` head and running the socket's handler on the stream's messages: `/ws` a wire client
   (`openWireStream`), `/speech` the voice relay (`openSpeechStream`), `/channel` a nested channel.
   Responses keep `Set-Cookie`; hop-by-hop headers are dropped both ways.
+- **Signed in, to the relay.** The relay limits strangers apart from signed-in people
+  ([[submodule-server-relay]] § Limits) and only the host can tell them apart: an answer carries
+  `SIGNED_IN_HEADER` when the request itself proved a live sign-in (`isSignedIn`), as does the `101` of
+  `/ws` and `/speech`, and a `client` stream gets `CLIENT_ADMITTED` once its device was admitted.
 - **The relay role.** `createServer({ relay: { publicHost, port, hostPorts, limits? } })` (`serve
   --public --relay`) starts `startRelay` on `certifiedServer`s with the host's own certificate manager, so
   one ACME order and one port 80 serve both; `RunningServer.relay` is the running relay. `bootRelay`

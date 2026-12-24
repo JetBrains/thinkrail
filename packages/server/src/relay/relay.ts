@@ -27,6 +27,7 @@ import {
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
 import { fingerprintOf, HostChannelKey, loadIdentity } from "../people";
+import { belongsToHost, cookiesForHost, credentialsOf } from "./cookies";
 import {
 	DEFAULT_RELAY_LIMITS,
 	type Exchange,
@@ -35,14 +36,18 @@ import {
 	type RelayLimits,
 } from "./limits";
 import {
+	CLIENT_ADMITTED,
 	CLIENT_STREAM_KIND,
 	decodeHello,
 	encodeAssignment,
 	RELAYED_FOR_HEADER,
+	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
+	SIGNED_IN_HEADER,
 	UNPAIR_STREAM_KIND,
 	UNPAIRED_CLOSE_CODE,
 } from "./protocol";
+import { KnownSessions } from "./sessions";
 import {
 	mintPairingToken,
 	type PortRange,
@@ -61,7 +66,6 @@ const NORMAL = 1000;
 const PROTOCOL_ERROR = 1002;
 const TRY_AGAIN = 1013;
 const CANCELLED = 1011;
-const REPLACED = 4409;
 const MAX_CLOSE_REASON = 120;
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
@@ -183,19 +187,23 @@ function isUpgrade(req: Request): boolean {
 	return req.headers.get("upgrade")?.toLowerCase() === "websocket";
 }
 
-function relayedHeaders(headers: Headers, address: string): HttpHeaders {
+function relayedHeaders(headers: Headers, address: string, cookies: string): HttpHeaders {
 	const out: HttpHeaders = [];
 	headers.forEach((value, name) => {
-		if (!HOP_BY_HOP.has(name)) out.push([name, value]);
+		if (!HOP_BY_HOP.has(name) && name !== "cookie") out.push([name, value]);
 	});
+	if (cookies !== "") out.push(["cookie", cookies]);
 	out.push([RELAYED_FOR_HEADER, address]);
 	return out;
 }
 
-function responseHeaders(head: HttpResponseHead): Headers {
+function responseHeaders(head: HttpResponseHead, port: number): Headers {
 	const out = new Headers();
 	for (const [name, value] of head.headers) {
-		if (!HOP_BY_HOP.has(name.toLowerCase())) out.append(name, value);
+		const lower = name.toLowerCase();
+		if (HOP_BY_HOP.has(lower) || lower === SIGNED_IN_HEADER) continue;
+		if (lower === "set-cookie" && !belongsToHost(value, port)) continue;
+		out.append(name, value);
 	}
 	return out;
 }
@@ -237,11 +245,13 @@ function responseHead(
 	});
 }
 
+/** Streams a request body to the host; the returned call resets the stream if any of it is still unsent. */
 function sendBody(
 	stream: ChannelStream,
 	body: ReadableStream<Uint8Array> | null,
 	exchange: Exchange,
-): void {
+): () => void {
+	let sent = false;
 	void (async () => {
 		if (body) {
 			for await (const chunk of body) {
@@ -252,14 +262,19 @@ function sendBody(
 				await stream.write(chunk);
 			}
 		}
+		sent = true;
 		stream.end();
 	})().catch(() => stream.reset(CANCELLED, "request body failed"));
+	return () => {
+		if (!sent) stream.reset(CANCELLED, "answered without the rest of the body");
+	};
 }
 
-/** The response body as read from the stream, counted against the host's minute. */
+/** The response body as read from the stream, counted against the host's minute; `answered` runs at its end. */
 function meteredBody(
 	body: ReadableStream<Uint8Array>,
 	exchange: Exchange,
+	answered: () => void,
 ): ReadableStream<Uint8Array> {
 	const reader = body.getReader();
 	return new ReadableStream<Uint8Array>({
@@ -267,6 +282,7 @@ function meteredBody(
 			try {
 				const { done, value } = await reader.read();
 				if (done) {
+					answered();
 					exchange.close();
 					controller.close();
 					return;
@@ -314,6 +330,10 @@ function pipe(
 	return {
 		async read(message) {
 			if (closed) return;
+			if (mode === "client" && message === CLIENT_ADMITTED) {
+				exchange.signIn();
+				return;
+			}
 			if (mode === "client" && typeof message === "string") {
 				closeSocket(streamCloseCode(message) ?? NORMAL);
 				stream.end();
@@ -389,6 +409,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 	const hosts = new RelayHosts(options.dir, options.hostPorts, [options.port], now);
 	const gate = new HandshakeGate(limits, now);
 	const meters = new HostMeters(limits, now);
+	const sessions = new KnownSessions();
 	const links = new Map<string, Linked>();
 	const hostListeners = new Map<string, RelayListener>();
 	const host = urlHost(options.publicHost);
@@ -419,7 +440,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		release();
 		if (!hosts.byId(hostId)) return text("No such host on this relay.", 404);
 		if (!links.has(hostId)) return offline();
-		const exchange = meters.open(hostId);
+		const exchange = meters.open(hostId, address, false);
 		if (!exchange) return busy();
 		if (srv.upgrade(req, { data: { kind: "client", hostId, address, exchange } })) {
 			return undefined;
@@ -441,7 +462,13 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		}
 		const linked = links.get(relayed.hostId);
 		if (!linked) return offline();
-		const exchange = meters.open(relayed.hostId);
+		const cookies = cookiesForHost(req.headers.get("cookie") ?? "", relayed.port);
+		const credentials = credentialsOf(cookies);
+		const exchange = meters.open(
+			relayed.hostId,
+			address,
+			sessions.has(relayed.hostId, credentials),
+		);
 		if (!exchange) return busy();
 		let stream: ChannelStream;
 		try {
@@ -450,25 +477,30 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				encodeHttpRequestHead({
 					method: req.method,
 					path: `${url.pathname}${url.search}`,
-					headers: relayedHeaders(req.headers, address),
+					headers: relayedHeaders(req.headers, address, cookies),
 				}),
 			);
 		} catch {
 			exchange.close();
 			return offline();
 		}
+		let stopBody = (): void => {};
 		if (!upgrade) {
 			req.signal.addEventListener("abort", () => stream.reset(CANCELLED, "request aborted"), {
 				once: true,
 			});
-			sendBody(stream, req.body, exchange);
+			stopBody = sendBody(stream, req.body, exchange);
 		}
 		const answer = await responseHead(stream);
 		if (!answer) {
+			stopBody();
 			exchange.close();
 			return offline();
 		}
 		const { head, rest, handOver } = answer;
+		const signedIn = head.headers.some(([name]) => name === SIGNED_IN_HEADER);
+		sessions.answered(relayed.hostId, credentials, signedIn);
+		if (signedIn) exchange.signIn();
 		if (upgrade && head.status === 101) {
 			const data: RelaySocket = { kind: "socket", stream, exchange, first: rest, handOver };
 			stream.onEnd(() => {
@@ -484,17 +516,21 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			return text("ws upgrade failed", 400);
 		}
 		if (upgrade) stream.end();
-		const headers = responseHeaders(head);
+		const headers = responseHeaders(head, relayed.port);
 		if (req.method === "HEAD" || NULL_BODY_STATUS.has(head.status)) {
 			stream.onData(() => {});
 			handOver();
+			stopBody();
 			exchange.close();
 			return new Response(null, { status: head.status, headers });
 		}
 		const body = streamBody(stream, rest);
 		stream.onReset(() => body.fail());
 		handOver();
-		return new Response(meteredBody(body.body, exchange), { status: head.status, headers });
+		return new Response(meteredBody(body.body, exchange, stopBody), {
+			status: head.status,
+			headers,
+		});
 	};
 
 	const accept = async (transport: ServerSocketTransport, release: () => void): Promise<void> => {
@@ -507,9 +543,12 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				...(options.handshakeTimeoutMs ? { timeoutMs: options.handshakeTimeoutMs } : {}),
 				admit: async (peer) => {
 					const publicKey = bytesToBase64Url(peer.signingPublicKey);
+					const hello = decodeHello(peer.payload);
 					let relayed = hosts.byKey(publicKey);
+					if (relayed && hello?.standby && links.has(relayed.hostId)) {
+						return { ok: false, reason: "in-use" };
+					}
 					if (!relayed) {
-						const hello = decodeHello(peer.payload);
 						if (!hello?.token || !redeemPairingToken(options.dir, hello.token, now)) {
 							return { ok: false, reason: "unpaired" };
 						}
@@ -541,7 +580,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		const linked: Linked = { channel, host: admitted };
 		const previous = links.get(admitted.hostId);
 		links.set(admitted.hostId, linked);
-		previous?.channel.close(REPLACED, "replaced");
+		previous?.channel.close(REPLACED_CLOSE_CODE, "replaced");
 		channel.onStream((stream) => {
 			if (stream.kind !== UNPAIR_STREAM_KIND) {
 				stream.reset(PROTOCOL_ERROR, "unexpected stream");

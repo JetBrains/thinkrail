@@ -47,10 +47,12 @@ import { resetConfigCache } from "../settings";
 import type { CertificateManager, ServedCertificate } from "../tls";
 import { issueTestCertificate } from "../tls/testAcme";
 import { certifiedServer } from "./listeners";
+import { createRelayHosting } from "./relayHost";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
 const HOUR = 60 * 60_000;
+const ANONYMOUS_BYTES = 50_000;
 const RELEASE: ChannelRelease = { version: "9.9.9-relay", protocolVersion: PROTOCOL_VERSION };
 const MARKER = `plaintext-marker-${crypto.randomUUID()}`;
 const insecure = { tls: { rejectUnauthorized: false } };
@@ -161,6 +163,7 @@ beforeAll(async () => {
 		hostPorts: await hostPorts(4),
 		secure: true,
 		listen: relayListen(selfSigned()),
+		limits: { bytesPerMinutePerAddress: ANONYMOUS_BYTES },
 	});
 	cleanup.push(() => relay.stop());
 	server = await createServer({
@@ -302,6 +305,9 @@ test("the owner link signs a browser in through the relay with a Secure cookie n
 	sendTextFrame(tab.socket, JSON.stringify({ id: "p1", method: "project.list", params: {} }));
 	await until(() => frames().some((frame) => frame.id === "p1"), "a reply through the relay");
 	expect(frames().find((frame) => frame.id === "p1")?.ok).toBe(true);
+	const pad = "x".repeat(ANONYMOUS_BYTES);
+	sendTextFrame(tab.socket, JSON.stringify({ id: "p2", method: "project.list", params: {}, pad }));
+	await until(() => frames().some((frame) => frame.id === "p2"), "a reply past a stranger's share");
 });
 
 test("an installed client's channel crosses the relay end to end; the relay forwards only ciphertext", async () => {
@@ -383,6 +389,15 @@ test("an installed client's channel crosses the relay end to end; the relay forw
 		return false;
 	};
 	expect(relayed.some(contains)).toBe(false);
+	const pad = "x".repeat(ANONYMOUS_BYTES);
+	await writeStreamMessage(
+		wire,
+		JSON.stringify({ id: "large", method: "project.list", params: {}, pad }),
+	);
+	await until(
+		() => frames.some((frame) => frame.id === "large"),
+		"a reply past a stranger's share",
+	);
 });
 
 test("the relay refuses a host it was not paired with, and a used token", async () => {
@@ -460,6 +475,51 @@ test("the owner unpairs the host: the relay forgets its key and port, the link i
 	browserUrl = link.browserUrl ?? "";
 });
 
+test("two hosts on one data folder do not fight over the relay: the newer keeps the link until it closes or the other takes it back", async () => {
+	const { keys } = await identity();
+	const dir = join(root, "shared-folder");
+	const open = (standbyMs?: number) => {
+		let dials = 0;
+		const hosting = createRelayHosting({
+			name: () => "Shared",
+			keys: async () => keys,
+			onStream: (stream) => stream.reset(1002),
+			onChange: () => {},
+			dir,
+			connect: (url) => {
+				dials += 1;
+				return trustingTransport(url);
+			},
+			...(standbyMs ? { standbyMs } : {}),
+		});
+		cleanup.push(() => hosting.stop());
+		return { hosting, dials: () => dials, status: () => hosting.status()?.status };
+	};
+	const older = open();
+	older.hosting.link(relay.url, relay.mintPairingToken().token);
+	await until(() => older.status() === "connected", "the first host's link");
+	const newer = open();
+	await until(() => older.status() === "replaced", "the first host to let go");
+	await Bun.sleep(1500);
+	expect([older.status(), newer.status()]).toEqual(["replaced", "connected"]);
+	expect([older.dials(), newer.dials()]).toEqual([1, 1]);
+
+	older.hosting.link(relay.url);
+	await until(() => newer.status() === "replaced", "the second host to let go");
+	expect(older.status()).toBe("connected");
+
+	const last = open(100);
+	await until(() => older.status() === "replaced", "the first host to let go again");
+	older.hosting.stop();
+	newer.hosting.stop();
+	const waiting = open(100);
+	await until(() => last.status() === "replaced", "the third host to let go");
+	await until(() => last.dials() > 2, "the replaced host to ask the relay");
+	expect([last.status(), waiting.status()]).toEqual(["replaced", "connected"]);
+	waiting.hosting.stop();
+	await until(() => last.status() === "connected", "the replaced host to come back");
+});
+
 test("the relay bounds a host's streams, its bytes per minute and handshakes per address", async () => {
 	let clock = Date.now();
 	const limited = await startRelay({
@@ -471,8 +531,8 @@ test("the relay bounds a host's streams, its bytes per minute and handshakes per
 		listen: relayListen(null),
 		now: () => clock,
 		limits: {
-			streamsPerHost: 1,
-			bytesPerMinutePerHost: 100_000,
+			streamsPerAddress: 1,
+			bytesPerMinutePerAddress: 100_000,
 			handshakesPerMinute: 4,
 			pendingHandshakes: 2,
 		},

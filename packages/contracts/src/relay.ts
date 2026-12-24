@@ -35,7 +35,14 @@ export function parseRelayUrl(text: string): RelayAddress | null {
 }
 
 /** How a host's link to its relay stands, as Settings → People & devices shows it. */
-export type AccessRelayStatus = "connecting" | "connected" | "retrying" | "refused" | "mismatch";
+/** `replaced`: another process with this host's key holds the link; this one takes it only once it is free. */
+export type AccessRelayStatus =
+	| "connecting"
+	| "connected"
+	| "retrying"
+	| "refused"
+	| "mismatch"
+	| "replaced";
 
 /** `access.state.relay`, from `RELAY_PROTOCOL_VERSION`: the relay this host is reachable through. */
 export interface AccessRelayLink {
