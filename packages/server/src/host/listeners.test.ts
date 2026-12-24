@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, X509Certificate } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { connect as connectPlain, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { connect } from "node:tls";
 import { type AccessWhoami, PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
@@ -13,7 +15,7 @@ import { OWNER_TOKEN_ENV } from "../people";
 import { resetConfigCache } from "../settings";
 import type { CertificateManager, ServedCertificate } from "../tls";
 import { issueTestCertificate } from "../tls/testAcme";
-import { httpsRedirect } from "./listeners";
+import { httpsRedirect, plainFailures } from "./listeners";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
@@ -212,6 +214,45 @@ describe("the plain-http port", () => {
 			expect(new URL(location).origin).toBe(origin);
 		}
 	});
+});
+
+/** The whole answer to a request written byte for byte, as no HTTP client would send it. */
+const raw = (socket: Socket, head: string): Promise<string> => {
+	socket.write(`${head}\r\nConnection: close\r\n\r\n`);
+	return text(socket);
+};
+
+test("a request that cannot be read gets a short plain 400 on every port, with nothing about this machine", async () => {
+	const ports = [
+		() => connect({ port: server.port, host: "127.0.0.1", rejectUnauthorized: false }),
+		() => connectPlain(httpPort, "127.0.0.1"),
+		() => connectPlain(socketPath),
+	];
+	for (const open of ports) {
+		for (const host of ["a b!", "[", "a%%", ""]) {
+			for (const path of ["/", "/access/whoami", "/?owner=x"]) {
+				const answer = await raw(open(), `GET ${path} HTTP/1.1\r\nHost: ${host}`);
+				expect(answer).toStartWith("HTTP/1.1 400");
+				expect(answer).toContain("text/plain");
+				expect(answer).toEndWith("\r\n\r\nbad request");
+			}
+		}
+	}
+});
+
+test("a fault while answering says nothing about what failed", async () => {
+	const { fetch, error, development } = plainFailures((): Response => {
+		throw new Error("secret detail");
+	});
+	expect(development).toBe(false);
+	const server = Bun.serve({ port: 0, hostname: "127.0.0.1", development, fetch, error });
+	try {
+		const response = await globalThis.fetch(server.url);
+		expect(response.status).toBe(500);
+		expect(await response.text()).toBe("internal error");
+	} finally {
+		server.stop(true);
+	}
 });
 
 describe("the unix socket", () => {

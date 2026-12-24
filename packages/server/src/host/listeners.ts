@@ -45,6 +45,42 @@ export function httpsRedirect(req: Request, httpsPort: number): Response {
 	return new Response(null, { status: 308, headers: { Location: target.href } });
 }
 
+const plain = (body: string, status: number): Response =>
+	new Response(body, {
+		status,
+		headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" },
+	});
+
+/**
+ * `fetch` for a listener anyone can reach: a request whose URL cannot be read (a malformed `Host`) gets a plain 400
+ * before any handler parses it, and a fault answers without Bun's development page, which shows folders and source.
+ */
+export function plainFailures<A extends unknown[], R extends Response | undefined>(
+	fetch: (req: Request, ...rest: A) => Promise<R> | R,
+) {
+	return {
+		development: false,
+		fetch: (req: Request, ...rest: A): Promise<R | Response> | R | Response =>
+			URL.canParse(req.url) ? fetch(req, ...rest) : plain("bad request", 400),
+		error(error: Error): Response {
+			log.error("a request failed", error);
+			return plain("internal error", 500);
+		},
+	};
+}
+
+/** The plain-http port of a host with a certificate: ACME challenges, and a redirect to https for the rest. */
+export function challengeServer(
+	certificates: CertificateManager,
+	{ port, hostname, httpsPort }: { port: number; hostname: string; httpsPort: () => number },
+): Server<undefined> {
+	return Bun.serve({
+		port,
+		hostname,
+		...plainFailures((req) => certificates.http01Handler(req) ?? httpsRedirect(req, httpsPort())),
+	});
+}
+
 function removeStaleSocket(path: string): void {
 	try {
 		if (!lstatSync(path).isSocket()) throw new Error(`${path} exists and is not a socket.`);
@@ -61,7 +97,7 @@ function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
 	try {
 		const server = Bun.serve<D, never>({
 			unix: path,
-			fetch: (req, srv) => options.fetch(req, srv, "socket"),
+			...plainFailures((req, srv: Server<D>) => options.fetch(req, srv, "socket")),
 			websocket: options.websocket,
 		});
 		chmodSync(path, SOCKET_MODE);
@@ -91,7 +127,7 @@ export function certifiedServer<D>(options: CertifiedOptions<D>): Listeners {
 			port,
 			hostname,
 			...(served ? { tls: { cert: served.cert, key: served.key } } : {}),
-			fetch: (req, srv) => options.fetch(req, srv, "tcp"),
+			...plainFailures((req, srv: Server<D>) => options.fetch(req, srv, "tcp")),
 			websocket: options.websocket,
 		});
 	let main = serve(certificate);
@@ -134,10 +170,10 @@ export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
 	const challenges =
 		tls?.httpPort === undefined
 			? null
-			: Bun.serve({
+			: challengeServer(tls.certificates, {
 					port: tls.httpPort,
 					hostname,
-					fetch: (req) => tls.certificates.http01Handler(req) ?? httpsRedirect(req, port),
+					httpsPort: () => port,
 				});
 	if (tls) {
 		try {

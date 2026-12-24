@@ -220,6 +220,10 @@ pair, so all listeners serve the same handlers.
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
   drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+- **Unreadable requests:** every listener (these, the relay's and the gateway's model proxy) serves through
+  `plainFailures`: a request whose URL does not parse, because its `Host` is malformed, is a plain 400 before any
+  handler sees it, and a handler's fault is logged and answered with a plain 500. Without it Bun answers with its
+  development page, which names this machine's folders and source files.
 - **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
   current certificate on one port and rebinds it on every renewal; the gateway serves each person's port
   with it on its own manager ([[submodule-server-gateway]] § Origins).
