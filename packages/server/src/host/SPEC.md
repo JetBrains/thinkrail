@@ -416,6 +416,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **History search.** `history.search` answers, counts and pages only transcripts of chats the principal
   reads (the `session.list` rule), and refuses a scope that names anything but its own kind's id
   (`assertHistoryScope`): authorization checks the ids a request names, the search follows its `kind`.
+- **Search palette.** `search.query`'s transcript and plan groups reach past the context the request names,
+  so `searchAudience` gives the search service the same per-session rule ([[submodule-server-search]]).
 - **Lasting approvals.** The host installs people's `guestApprovals` as the agent's `GuestApprovalStore`
   (`setGuestApprovalStore`, reset on stop), so the owner's "allow for this guest in this chat" outlives a
   restart and ends with the grant ([[submodule-server-people]]).
@@ -1451,7 +1453,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   history index's `sessions()`, `specSnapshot` and `listStoredPlans`, plus `listWorkspaces` (without diff
   stats) to provision a project's missing Default record and `ensureWatch(id, { prewarm: true })` to watch
   the root a query resolved, and `fs`'s `classifyBytes` as Find in Files' text check; a query carries no client state — the handler passes only the connection's
-  audience (`{ chats: seesChats(protocolVersion) }`). `search.text` is the one stateful request: the
+  audience (`searchAudience`: `{ chats: seesChats(protocolVersion) }`, plus `readsSession` for a principal
+  who does not read the whole host). `search.text` is the one stateful request: the
   handler passes the socket's `clientKey`, so the service supersedes an older `seq` and aborts the client's
   previous run; a closed socket cancels its run and a reaped client is forgotten. Find in Files' batches
   ride the **addressed** `search.textResults` push: `createServer` installs `setSearchTextPublisher`, which

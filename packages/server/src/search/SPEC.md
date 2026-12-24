@@ -53,8 +53,10 @@ multi-root file search: one root is faster and predictable). Transcripts come fr
 whose `cwd` is a persisted worktree of an open project (pi-CLI sessions and closed projects are
 dropped, like `history.search`'s labels); plans from every open project's workspace records, skipping
 plan files whose session has no transcript on disk (orphans). **Audience:** `query` and `preview` take
-what the asking client may learn of (`{ chats }`, from the host's one visibility policy; in-process callers
-see everything). A client older than chats without a project gets the projects without the Chats
+what the asking client may learn of (`{ chats, readsSession? }`, from the host's one visibility policy and
+the principal's grants; in-process callers see everything). `readsSession` is present for a principal who
+does not read the whole host: transcripts, plans and previews of any other session leave the corpus before
+a provider scans, ranks, counts or cuts it. A client older than chats without a project gets the projects without the Chats
 container, so every corpus — the root, files, plans, transcripts and previews — is built without its
 chats before any provider ranks or pages, and totals never count them.
 A chat whose deletion did not finish (`deletionPending`) is out of every corpus for every audience: its

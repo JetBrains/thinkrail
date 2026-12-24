@@ -1416,6 +1416,22 @@ describe("chats without a project", () => {
 		).toMatchObject({ kind: "transcript", title: "Refresh the garden" });
 	});
 
+	test("a client that reads only some sessions gets their messages and plans alone, before the limit and the count", async () => {
+		const service = withChats();
+		const audience = { chats: true, readsSession: (id: string) => id === "s-chat" };
+		const { groups } = await service.query(
+			{ query: "refresh", kinds: ["transcript", "plan"], context: chatContext, limit: 1 },
+			audience,
+		);
+		expect(groups.map(({ hits, total }) => ({ total, ids: hits.map((hit) => hit.id) }))).toEqual([
+			{ total: 1, ids: ["transcript:s-chat:g0"] },
+			{ total: 1, ids: ["plan:w-chat:s-chat:tg"] },
+		]);
+		expect(await service.preview({ kind: "chat", sessionId: "s1" }, audience)).toEqual({
+			kind: "unavailable",
+		});
+	});
+
 	test("a chat whose deletion did not finish is in no corpus for any audience and has no preview", async () => {
 		const service = createSearchService(
 			readers({
