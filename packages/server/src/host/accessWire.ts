@@ -21,6 +21,7 @@ import {
 
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
 export interface AccessWireHost {
+	readonly publicUrls: readonly string[];
 	publish(): void;
 	close(matches: (principal: Principal) => boolean): void;
 	tailscaleStatus(): Promise<AccessTailscaleStatus>;
@@ -53,7 +54,7 @@ function changed(revoked?: Revoked): Ack {
 }
 
 export const accessWire = {
-	state: (): WsResult<"access.state"> => accessState(peopleState()),
+	state: (): WsResult<"access.state"> => accessState(peopleState(), host?.publicUrls ?? []),
 	invite: (params: WsParams<"access.invite">): WsResult<"access.invite"> => {
 		const created = createInvite(peopleState(), params);
 		publishAccessChanged();

@@ -74,7 +74,7 @@ function personOf(state: PeopleState, person: StoredPerson, ownerId: string): Ac
 }
 
 /** Everything People & devices shows, the owner person first (created on first need). */
-export function accessState(state: PeopleState): AccessState {
+export function accessState(state: PeopleState, publicUrls: readonly string[]): AccessState {
 	const owner = state.store.ownerPerson();
 	const people = [...state.store.people()].sort(
 		(a, b) => Number(b.id === owner.id) - Number(a.id === owner.id) || a.createdAt - b.createdAt,
@@ -83,6 +83,7 @@ export function accessState(state: PeopleState): AccessState {
 		hostId: state.identity.hostId,
 		fingerprint: state.identity.fingerprint,
 		hostName: state.hostName,
+		publicUrls: [...publicUrls],
 		people: people.map((person) => personOf(state, person, owner.id)),
 		pending: state.joins.pending(),
 		invites: state.invites.list(),

@@ -121,6 +121,8 @@ export interface AccessState {
 	hostId: string;
 	fingerprint: string;
 	hostName: string;
+	/** The origins people reach this host at (`https://…`), first preferred; empty when only the page's own origin is known. */
+	publicUrls: string[];
 	people: AccessPerson[];
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
@@ -221,9 +223,17 @@ export interface AccessWhoami {
 	/** The base64url raw Ed25519 public key every device proof is bound to. */
 	hostPublicKey: string;
 	protocolVersion: number;
+	/** As `AccessState.publicUrls`. */
+	publicUrls: string[];
 	principal: AccessPrincipalSummary;
 	/** For an anonymous request from a tailnet login that waits for an owner or was refused. */
 	tailnet?: AccessTailnetWait;
+}
+
+/** `POST /access/claim-link`, host admin only: a fresh claim token while the host has no owner person. */
+export interface AccessClaimLink {
+	token: string;
+	expiresAt: number;
 }
 
 /** `GET /access/challenge`: single use, short-lived. */

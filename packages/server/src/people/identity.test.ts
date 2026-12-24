@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fingerprintOf, hostIdOf, loadIdentity, verifySignature } from "./identity";
-import { OWNER_TOKEN_ENV, OwnerToken } from "./ownerToken";
+import { OWNER_TOKEN_ENV, OwnerToken, readOwnerToken } from "./ownerToken";
 
 let dir: string;
 beforeEach(() => {
@@ -72,5 +72,14 @@ describe("OwnerToken", () => {
 		expect(token.matches("e2e-owner-token-0123456789-abcdefghij")).toBe(false);
 		expect(token.matches(rotated)).toBe(true);
 		expect(new OwnerToken(dir, {}).value).toBe(rotated);
+	});
+
+	test("reads the token a host uses without creating one", () => {
+		expect(readOwnerToken(dir, {})).toBeNull();
+		const token = new OwnerToken(dir, {});
+		expect(readOwnerToken(dir, {})).toBe(token.value);
+		expect(readOwnerToken(dir, { [OWNER_TOKEN_ENV]: " override-0123456789-abcdefghij " })).toBe(
+			"override-0123456789-abcdefghij",
+		);
 	});
 });

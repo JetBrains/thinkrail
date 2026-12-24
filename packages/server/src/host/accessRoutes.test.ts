@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	ACCESS_REQUEST_HEADER,
+	type AccessClaimLink,
 	type AccessWhoami,
 	accessCookieNames,
 	claimTranscript,
@@ -17,14 +18,7 @@ import { ANONYMOUS } from "../access";
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
-import {
-	mintClaimToken,
-	OWNER_TOKEN_ENV,
-	peopleState,
-	rotateOwnerToken,
-	tokenIdOf,
-	tokenMac,
-} from "../people";
+import { OWNER_TOKEN_ENV, peopleState, rotateOwnerToken, tokenIdOf, tokenMac } from "../people";
 import { resetConfigCache } from "../settings";
 import { createAccessRoutes, MAX_ACCESS_BODY_BYTES } from "./accessRoutes";
 import { createServer, type RunningServer } from "./server";
@@ -212,6 +206,11 @@ describe("anonymous requests", () => {
 		expect(malformed.status).toBe(400);
 		expect(await malformed.json()).toEqual({ error: "invalid-request" });
 	});
+
+	test("only the owner mints a claim link; whoami advertises no public URL by default", async () => {
+		expect((await post("/access/claim-link", {})).status).toBe(403);
+		expect((await whoami()).publicUrls).toEqual([]);
+	});
 });
 
 describe("device sessions", () => {
@@ -219,8 +218,11 @@ describe("device sessions", () => {
 		const pair = generateKeyPairSync("ed25519");
 		const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 		const signWith = (data: Uint8Array) => sign(null, data, pair.privateKey).toString("base64url");
-		const claimToken = mintClaimToken(peopleState());
-		if (!claimToken) throw new Error("the fresh host has an owner");
+		const owner = { Authorization: `Bearer ${server.ownerToken}` };
+		const minted = await post("/access/claim-link", {}, owner);
+		expect(minted.status).toBe(200);
+		const claimToken = (await minted.json()) as AccessClaimLink;
+		expect(server.claimToken).toEqual(claimToken);
 		const { hostPublicKey } = await whoami();
 		const challenge = async () =>
 			((await (await fetch(`${origin}/access/challenge`)).json()) as { challenge: string })
@@ -244,6 +246,10 @@ describe("device sessions", () => {
 		});
 		const session = cookiePair(claimed);
 		expect(session).toStartWith(`${cookieNames.session}=`);
+		expect(server.claimToken).toBeNull();
+		const again = await post("/access/claim-link", {}, owner);
+		expect(again.status).toBe(409);
+		expect(await again.json()).toEqual({ error: "already-claimed" });
 		expect((await whoami({ Cookie: session })).principal).toMatchObject({
 			kind: "person",
 			name: "Dana",
