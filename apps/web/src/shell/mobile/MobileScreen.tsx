@@ -1,7 +1,9 @@
-import { RiArrowLeftSLine } from "@remixicon/react";
+import { RiArrowLeftSLine, RiCircleFill, RiCircleLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { type ReactNode, type TouchEvent, useRef } from "react";
+import { useAppStore } from "../../store";
+import { CONNECTION_STATUS_DOT, CONNECTION_STATUS_LABEL } from "../connectionStatus";
 import { isEdgeSwipeBack, type MobileScreen, type TouchPoint } from "./screens";
 
 function touchPoint(event: TouchEvent, list: "touches" | "changedTouches"): TouchPoint | null {
@@ -9,13 +11,34 @@ function touchPoint(event: TouchEvent, list: "touches" | "changedTouches"): Touc
 	return touch ? { x: touch.clientX, y: touch.clientY } : null;
 }
 
-/** One full-height phone screen: a header with back and title, an optional strip under it, and the body. */
+function MobileConnectionStatus({ whileConnected }: { whileConnected: boolean }) {
+	const t = useT();
+	const status = useAppStore((s) => s.status);
+	if (status === "connected" && !whileConnected) return null;
+	const Dot = status === "connected" ? RiCircleFill : RiCircleLine;
+	return (
+		<span
+			data-testid="connection-status"
+			data-status={status}
+			role="status"
+			aria-label={t(CONNECTION_STATUS_LABEL[status])}
+			className="inline-flex shrink-0 items-center gap-8 px-8 tr-text-metadata text-text-muted"
+		>
+			<Dot
+				aria-hidden="true"
+				className={`size-8 shrink-0 fill-current ${CONNECTION_STATUS_DOT[status]}`}
+			/>
+			<span aria-hidden="true">{t(CONNECTION_STATUS_LABEL[status])}</span>
+		</span>
+	);
+}
+
+/** One full-height phone screen: a header with back, title and connection status, an optional strip under it, and the body. */
 export function MobileScreenFrame({
 	screen,
 	title,
 	subtitle,
 	onBack,
-	trailing,
 	below,
 	children,
 }: {
@@ -23,7 +46,6 @@ export function MobileScreenFrame({
 	title: string;
 	subtitle?: string | undefined;
 	onBack?: (() => void) | undefined;
-	trailing?: ReactNode;
 	below?: ReactNode;
 	children: ReactNode;
 }) {
@@ -69,7 +91,7 @@ export function MobileScreenFrame({
 						</p>
 					) : null}
 				</div>
-				{trailing}
+				<MobileConnectionStatus whileConnected={onBack === undefined} />
 			</header>
 			{below}
 			<div className="relative min-h-0 flex-1">

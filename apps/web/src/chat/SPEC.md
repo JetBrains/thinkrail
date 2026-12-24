@@ -1723,7 +1723,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
     the placeholder, and the field shrinks to a caret slot; with an unfocused draft it shrinks to icon +
     time. Expanded, the same status sits in the footer's middle column and the model pill truncates.
     `useLiveActivity` reads it from the store as a flat `useShallow` snapshot, so `ChatView` re-renders on
-    phase/tool/start/step changes, never per delta. A pass-through hover tooltip (`ActivityPreview`) adds
+    phase/tool/start/step changes, never per delta. While the host is not connected it is null: nobody
+    knows whether the agent still works, so a counting *Writing…* would lie. A pass-through hover tooltip (`ActivityPreview`) adds
     model · effort — those the run's latest response reports (`liveRunModel`), the current selection only
     before its first response, so switching models mid-response never relabels it — the live run's tool calls (`liveRoundToolCount`, counted from the elapsed time's run
     boundary, so a TODO nudge after a settled round starts at zero) and context %.
