@@ -112,7 +112,7 @@ export function MobileShell() {
 	return (
 		<div
 			data-testid="mobile-shell"
-			className="flex h-full min-h-0 flex-col bg-container-workspace-bg"
+			className="group/phone flex h-full min-h-0 flex-col bg-container-workspace-bg"
 		>
 			<div aria-hidden className="h-safe-area-top shrink-0 bg-container-header-bg" />
 			<div className="flex min-h-0 flex-1">

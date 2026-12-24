@@ -131,7 +131,7 @@ The frame is token-only: `h-`/`w-safe-area-*` spacers (sizing roles in `index.cs
 the top, both sides and under the tab bar, so nothing hides under the notch or the home indicator; the
 gate keeps padding on the canonical steps, which is why insets are spacers, as the topbar's window-chrome
 insets are. The viewport also asks for `interactive-widget=resizes-content`, so Android shrinks the
-layout for the keyboard and the composer stays above it. Tab bar icons use the 20px size Button L gives
+layout for the keyboard and the composer stays above it. While a text field has focus and the viewport is under 600px high (the keyboard is up), the chip row and the tab bar hide (`KEYBOARD_UP_HIDDEN`, a `group-has` rule on the shell root), so a docked question keeps room for a whole answer and its Submit. Tab bar icons use the 20px size Button L gives
 its icon, the touch tier; the chips are text-only outline Buttons in a `Toolbar`, as the mockup draws
 them.
 
