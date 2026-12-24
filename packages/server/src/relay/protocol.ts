@@ -5,6 +5,7 @@ export const CLIENT_STREAM_KIND = "client";
 /** The one stream a host opens over its link: forget me. The relay answers by closing the link with `UNPAIRED_CLOSE_CODE`. */
 export const UNPAIR_STREAM_KIND = "unpair";
 export const UNPAIRED_CLOSE_CODE = 4410;
+export const REPLACED_CLOSE_CODE = 4409;
 /** The header a relayed request or client stream names its peer address in; the relay sets it alone. */
 export const RELAYED_FOR_HEADER = "x-forwarded-for";
 export const SIGNED_IN_HEADER = "x-thinkrail-signed-in";
@@ -14,6 +15,7 @@ export const CLIENT_ADMITTED = "admitted";
 export interface RelayHello {
 	readonly name: string;
 	readonly token?: string;
+	readonly standby?: true;
 }
 
 /** The relay's accept payload: where browsers and installed clients reach the host through it. */
@@ -45,7 +47,7 @@ function parsed(bytes: Uint8Array | undefined): unknown {
 }
 
 export function encodeHello(hello: RelayHello): Uint8Array<ArrayBuffer> {
-	return json(hello.token === undefined ? { name: hello.name } : hello);
+	return json(hello);
 }
 
 export function decodeHello(bytes: Uint8Array | undefined): RelayHello | null {
@@ -53,9 +55,10 @@ export function decodeHello(bytes: Uint8Array | undefined): RelayHello | null {
 	if (!isRecord(value)) return null;
 	const name = normalizeAccessName(value.name) ?? "Host";
 	const { token } = value;
-	if (token === undefined) return { name };
+	const hello: RelayHello = value.standby === true ? { name, standby: true } : { name };
+	if (token === undefined) return hello;
 	return typeof token === "string" && token.length > 0 && token.length <= MAX_TOKEN_LENGTH
-		? { name, token }
+		? { ...hello, token }
 		: null;
 }
 
