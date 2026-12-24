@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
-import type { SurfaceEnvelope } from "@thinkrail/contracts";
+import type { ShellSshOptions, SurfaceEnvelope } from "@thinkrail/contracts";
 import { resetApp } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_OWNER_TOKEN } from "./fixtures/paths";
@@ -97,7 +97,7 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 				select: (hostId: string) => call("select", hostId),
 				addByLink: () => call("addByLink"),
 				sshHosts: () => call("sshHosts"),
-				addBySsh: () => call("addBySsh"),
+				addBySsh: (_alias: string, options?: ShellSshOptions) => call("addBySsh", options),
 				cancelAdd: () => call("cancelAdd"),
 				update: (hostId: string) => call("update", hostId),
 				remove: (hostId: string) => call("remove", hostId),
@@ -335,5 +335,25 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(surface.locator("iframe").contentFrame().getByTestId("welcome")).toBeVisible({
 			timeout: 30_000,
 		});
+	});
+
+	test("adding over SSH asks before an older ThinkRail is replaced, and ends on the command that keeps it running", async ({
+		page,
+	}) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		await page.getByTestId("add-server").click();
+		await page.getByTestId("add-server-mode-ssh").click();
+		await page.getByTestId("add-server-ssh-host").click();
+		await page.getByTestId("add-server-submit").click();
+		await expect(page.getByTestId("add-server-error")).toContainText("0.4.0 → 0.5.0");
+		await expect(page.getByTestId("add-server-submit")).toHaveText("Update and add");
+		await page.getByTestId("add-server-submit").click();
+		await expect(page.getByTestId("keep-running-command")).toHaveText(
+			"sudo loginctl enable-linger dana",
+		);
+		await page.getByTestId("keep-running-done").click();
+		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
 });

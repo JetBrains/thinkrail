@@ -68,7 +68,11 @@ export interface ShellState {
 }
 
 export type ShellAddResult =
-	| { ok: true; hostId: string }
+	| {
+			ok: true;
+			hostId: string;
+			keepRunning?: string;
+	  }
 	| { ok: false; error: ShellAddError; detail?: string };
 
 export interface ShellLinkInput {

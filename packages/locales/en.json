@@ -932,6 +932,8 @@
 	"hostShell.card.unreachableDescription": "The host at {{address}} does not answer. ThinkRail keeps trying.",
 	"hostShell.card.unreachableTitle": "{{name}} is unreachable",
 	"hostShell.card.versions": "The host runs {{host}}; this app is {{client}}.",
+	"hostShell.keepRunning.description": "It stops, with its agents, when you close this app: this server ends a user's programs at logout. To keep it running, run this command on the server once. It needs an administrator.",
+	"hostShell.keepRunning.title": "Server added",
 	"hostShell.localHost": "This computer",
 	"hostShell.remove.action": "Remove host",
 	"hostShell.remove.confirm": "Remove",
