@@ -1398,6 +1398,7 @@ interface AppState {
 	settingsOpen: boolean;
 	settingsSection: SettingsSection;
 	settingsTarget: string | null;
+	settingsSectionOpen: boolean;
 	surveyInvitationOpen: boolean;
 	surveyWindowOpen: boolean;
 	inAppSurvey: AppSurvey | null;
@@ -1824,6 +1825,7 @@ interface AppState {
 	openSettings: (section?: SettingsSection, settingId?: string) => void;
 	closeSettings: () => void;
 	setSettingsSection: (section: SettingsSection) => void;
+	setSettingsSectionOpen: (open: boolean) => void;
 	consumeSettingsTarget: () => string | null;
 	showSurveyInvitation: () => void;
 	hideSurveyInvitation: () => void;
@@ -2977,6 +2979,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	settingsOpen: false,
 	settingsSection: SettingsSection.Providers,
 	settingsTarget: null,
+	settingsSectionOpen: false,
 	surveyInvitationOpen: false,
 	surveyWindowOpen: false,
 	inAppSurvey: null,
@@ -5449,9 +5452,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 			settingsOpen: true,
 			settingsSection: section ?? state.settingsSection,
 			settingsTarget: settingId ?? null,
+			settingsSectionOpen: section !== undefined || settingId !== undefined,
 		})),
 	closeSettings: () => set({ settingsOpen: false, settingsTarget: null }),
 	setSettingsSection: (section) => set({ settingsSection: section }),
+	setSettingsSectionOpen: (open) => set({ settingsSectionOpen: open }),
 	consumeSettingsTarget: () => {
 		const target = get().settingsTarget;
 		if (target !== null) set({ settingsTarget: null });

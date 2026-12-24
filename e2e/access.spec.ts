@@ -209,8 +209,9 @@ test("an owner learns of a request for access from a toast and the Settings badg
 			const toast = owner.getByTestId("toast").filter({ hasText: "Sam asks for access" });
 			await expect(toast).toHaveCount(1);
 			await toast.getByTestId("toast-action").click();
-			await expect(owner.getByTestId("settings-people-badge")).toHaveText("1");
 			await expect(owner.getByTestId("access-pending")).toContainText("Sam");
+			if (owner === phone) await phone.getByTestId("settings-sheet-back").tap();
+			await expect(owner.getByTestId("settings-people-badge")).toHaveText("1");
 			await expect(toast).toHaveCount(0);
 		}
 		const pending = page.getByTestId("access-pending");

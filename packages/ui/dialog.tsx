@@ -47,7 +47,7 @@ function DialogOverlay({
 	);
 }
 
-function keepOpenOnToast<E extends Event>(handler: ((event: E) => void) | undefined) {
+export function keepOpenOnToast<E extends Event>(handler: ((event: E) => void) | undefined) {
 	return (event: E) => {
 		handler?.(event);
 		const original = event instanceof CustomEvent ? event.detail?.originalEvent : undefined;

@@ -111,8 +111,8 @@ for its Project Home location (`goToProjectHome`, which keeps the project expand
 returns to the project. Every step is a store navigation, so the browser's history and the route record
 it like any other. **A tab press** (`mobileTabPress`) on Projects or Inbox shows that root and leaves
 whatever is open; the phone keeps one stack, as the route keeps one location. Settings opens the
-existing `SettingsDialog`, the same sections as the desktop, and the tab reads selected while it is
-open.
+existing `SettingsDialog` as a bottom sheet (`presentation="sheet"`): the same sections as the desktop,
+listed first, one tapped section at a time, and the tab reads selected while it is open.
 
 ## Inbox
 
