@@ -356,4 +356,21 @@ test.describe("the desktop shell over several hosts", () => {
 		await page.getByTestId("keep-running-done").click();
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
+
+	test("an error of the Link tab is gone when the SSH tab opens", async ({ page }) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		await page.getByTestId("add-server").click();
+		const link = page.getByTestId("add-server-link");
+		await expect(link).toBeEditable();
+		await link.fill("https://example.test/join");
+		await expect(link).toHaveValue("https://example.test/join");
+		await page.getByTestId("add-server-submit").click();
+		await expect(page.getByTestId("add-server-error")).toBeVisible();
+		await page.getByTestId("add-server-mode-ssh").click();
+		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
+		await page.getByTestId("add-server-mode-link").click();
+		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
+	});
 });

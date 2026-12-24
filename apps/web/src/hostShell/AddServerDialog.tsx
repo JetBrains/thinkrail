@@ -190,6 +190,11 @@ export function AddServerDialog({
 		bridge.addBySsh(alias, { update: updateNeeded }).then(finish, fail);
 	};
 
+	const switchMode = (next: "link" | "ssh") => {
+		setMode(next);
+		setFailure(null);
+	};
+
 	const close = (open: boolean) => {
 		if (open) return;
 		if (busy) void bridge.cancelAdd();
@@ -213,14 +218,14 @@ export function AddServerDialog({
 						label={t("hostShell.add.mode.link")}
 						active={mode === "link"}
 						disabled={busy}
-						onClick={() => setMode("link")}
+						onClick={() => switchMode("link")}
 					/>
 					<ToggleSegment
 						testid="add-server-mode-ssh"
 						label={t("hostShell.add.mode.ssh")}
 						active={mode === "ssh"}
 						disabled={busy}
-						onClick={() => setMode("ssh")}
+						onClick={() => switchMode("ssh")}
 					/>
 				</div>
 				<form className="flex flex-col gap-12" onSubmit={submit}>
