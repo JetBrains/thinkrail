@@ -423,14 +423,14 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		if (!asked) return gatewayRefusal("invalid-request");
 		let hostPort: number;
 		try {
-			const own = ports.portOf(principal.personId);
-			const chosen =
-				asked.port === undefined || asked.port === own
-					? own
-					: await guestPort(asked.port, principal.personId, asked.inviteId);
-			if (chosen instanceof Response) return chosen;
-			hostPort = chosen;
-			servePort(hostPort);
+			if (asked.port === undefined || asked.port === ports.heldBy(principal.personId)) {
+				hostPort = ports.portOf(principal.personId, servePort);
+			} else {
+				const chosen = await guestPort(asked.port, principal.personId, asked.inviteId);
+				if (chosen instanceof Response) return chosen;
+				servePort(chosen);
+				hostPort = chosen;
+			}
 		} catch (error) {
 			log.warn("a person's host origin could not be served", error);
 			return gatewayRefusal("host-failed");
