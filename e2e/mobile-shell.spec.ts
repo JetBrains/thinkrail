@@ -1,4 +1,4 @@
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
@@ -61,7 +61,9 @@ test("a phone walks the projects tree into a chat, opens its changes and back, a
 	page,
 }) => {
 	await openFixtureProjectOnPhone(page);
-	writeFileSync(join(E2E_FIXTURE_REPO, "notes.txt"), `${EDIT}\n`);
+	const notes = join(E2E_FIXTURE_REPO, "notes.txt");
+	const committed = readFileSync(notes);
+	writeFileSync(notes, `${EDIT}\n`);
 	const session = seedWaitingChat();
 	try {
 		await page.reload();
@@ -107,6 +109,7 @@ test("a phone walks the projects tree into a chat, opens its changes and back, a
 		await page.getByTestId("mobile-back").tap();
 		await expect(screen).toHaveAttribute("data-screen", "inbox");
 	} finally {
+		writeFileSync(notes, committed);
 		rmSync(session.path, { force: true });
 	}
 });
