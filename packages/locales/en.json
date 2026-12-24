@@ -5721,6 +5721,7 @@
 	"tools.ask.questionPreview": "What this question is about",
 	"tools.ask.questionTab": "Q{{number}}",
 	"tools.ask.quotedAnswer": "“{{answer}}”",
+	"tools.ask.readOnly": "You can read this question. Only people who may prompt here can answer it.",
 	"tools.ask.receiptAllDiscuss_one": "{{count}} question to discuss",
 	"tools.ask.receiptAllDiscuss_other": "{{count}} questions to discuss",
 	"tools.ask.receiptAnsweredOf": "Answered {{count}} of {{total}} questions",

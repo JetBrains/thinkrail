@@ -202,6 +202,7 @@ export function OptionRow({
 	pageFocus,
 	focusClaim,
 	multi,
+	readOnly,
 	keyshortcuts,
 	glyph,
 	onFocus,
@@ -217,6 +218,7 @@ export function OptionRow({
 	pageFocus: boolean;
 	focusClaim: boolean;
 	multi: boolean;
+	readOnly: boolean;
 	keyshortcuts: string;
 	glyph?: ReactNode;
 	onFocus: () => void;
@@ -233,6 +235,7 @@ export function OptionRow({
 			{...(multi
 				? { role: "checkbox", "aria-checked": selected }
 				: { role: "radio", "aria-checked": selected })}
+			aria-disabled={readOnly || undefined}
 			aria-keyshortcuts={keyshortcuts}
 			tabIndex={cursor ? 0 : -1}
 			data-testid={tid("ask-option")}
