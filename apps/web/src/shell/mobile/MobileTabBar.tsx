@@ -10,6 +10,9 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
+import { badgedName } from "../../components/CountBadge";
+import { WaitingCount } from "../../components/WaitingCount";
+import type { ActionBadge } from "../../lib";
 import type { MobileTabPress } from "./screens";
 
 const TABS: readonly {
@@ -28,14 +31,18 @@ const TABS: readonly {
 	},
 ];
 
-/** The bottom tab bar: Projects, Inbox (badged with what waits for the user), Settings. */
+const COUNT_PLACE = "absolute top-4 left-[calc(50%+var(--space-8))]";
+
+/** The bottom tab bar: Projects, Inbox (badged with what waits for the user), Settings (with who waits for access). */
 export function MobileTabBar({
 	active,
 	inboxCount,
+	settingsBadge,
 	onPress,
 }: {
 	active: MobileTabPress;
 	inboxCount: number;
+	settingsBadge: ActionBadge | undefined;
 	onPress: (tab: MobileTabPress) => void;
 }) {
 	const t = useT();
@@ -55,6 +62,9 @@ export function MobileTabBar({
 							key={tab.id}
 							type="button"
 							data-testid={`mobile-tab-${tab.id}`}
+							aria-label={
+								tab.id === "settings" ? badgedName(t, t(tab.label), settingsBadge) : undefined
+							}
 							aria-current={selected ? "page" : undefined}
 							onClick={() => onPress(tab.id)}
 							className={cn(
@@ -65,12 +75,18 @@ export function MobileTabBar({
 							<Icon aria-hidden className="size-20" />
 							<span className="tr-text-caption">{t(tab.label)}</span>
 							{tab.id === "inbox" && inboxCount > 0 ? (
-								<span
-									data-testid="mobile-inbox-count"
-									className="absolute top-4 left-[calc(50%+var(--space-8))] inline-flex min-w-16 items-center justify-center rounded-full bg-primary px-2 tr-text-label-pill text-text-on-primary"
-								>
-									{inboxCount}
-								</span>
+								<WaitingCount
+									count={inboxCount}
+									testId="mobile-inbox-count"
+									className={COUNT_PLACE}
+								/>
+							) : null}
+							{tab.id === "settings" && settingsBadge ? (
+								<WaitingCount
+									count={settingsBadge.count}
+									testId="access-requests-badge"
+									className={COUNT_PLACE}
+								/>
 							) : null}
 						</button>
 					);

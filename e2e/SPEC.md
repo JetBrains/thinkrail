@@ -156,7 +156,9 @@ a QR code beside it); a second context with `ANONYMOUS_STORAGE_STATE` opens it, 
 name prefilled and the fragment gone from the address, and gets a six-digit code that the owner's pending
 row shows too; after Approve it loads the app as Olya, where `access.state` over its own socket answers
 `ACCESS_DENIED`, Settings has no People & devices, and it can start a chat without a project. Revoking her
-device from the owner's list closes her socket, her page locks itself, and a reload stays Locked. A third,
+device from the owner's list closes her socket, her page locks itself, and a reload stays Locked. Another test has an owner's desktop and phone
+learn of a waiting request from its one toast and the Settings badge, open People & devices from it, and lose
+both once it is approved. A third,
 anonymous context sees only the Locked page, with the fingerprint and no wire socket. Tailscale mode runs
 behind `fakeTailscaleServe` (`fixtures/tailscaleServe.ts`), a loopback proxy standing in for `tailscale
 serve` that sets the identity headers on every request and WebSocket upgrade, as serve does: the owner
