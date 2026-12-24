@@ -31,12 +31,13 @@ import {
 	type ShellHostMismatch,
 	type ShellHostStatus,
 	type ShellLinkInput,
+	type ShellSshOptions,
 	type ShellState,
 } from "@thinkrail/contracts";
 import { type DeviceIdentity, loadDeviceIdentity, newDeviceIdentity } from "./deviceKeys";
+import { olderRelease } from "./release";
 import {
 	bootstrapOverSsh,
-	REMOTE_HOST_PORT,
 	SshBootstrapError,
 	type SshProcess,
 	type SshRunner,
@@ -68,7 +69,7 @@ export interface HostManagerOptions {
 	readonly local: LocalHost;
 	readonly homeDir: string;
 	readonly deviceName: string;
-	/** The route the host's surface last showed, appended to its entry point URL. */
+	/** The route the host's surface last showed, read once per entry point for its surface URL. */
 	readonly routeFor?: (hostId: string) => string;
 	/** The desktop is the older side of a mismatch: its own update check. */
 	readonly updateClient?: () => void;
@@ -94,6 +95,7 @@ interface RunningHost {
 	route: string;
 	link?: HostLink;
 	entry?: EntryPoint;
+	surfaceUrl?: string;
 	tunnel?: Tunnel;
 	status: ShellHostStatus;
 	mismatch?: ShellHostMismatch;
@@ -104,33 +106,6 @@ interface RunningHost {
 
 interface Adding extends ShellAdding {
 	readonly abort: AbortController;
-}
-
-const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-[a-z]+\.(\d+))?/;
-
-/** Whether release `a` is older than `b`: by version (a prerelease before its release), then protocol. */
-export function olderRelease(a: ChannelRelease, b: ChannelRelease): boolean {
-	const parse = (version: string) => {
-		const match = VERSION.exec(version);
-		if (!match) return null;
-		const [, major, minor, patch, pre] = match;
-		return [
-			Number(major),
-			Number(minor),
-			Number(patch),
-			pre === undefined ? Infinity : Number(pre),
-		];
-	};
-	const left = parse(a.version);
-	const right = parse(b.version);
-	if (left && right) {
-		for (let index = 0; index < left.length; index += 1) {
-			const l = left[index] ?? 0;
-			const r = right[index] ?? 0;
-			if (l !== r) return l < r;
-		}
-	}
-	return a.protocolVersion < b.protocolVersion;
 }
 
 function mismatchOf(host: ChannelRelease | null, client: ChannelRelease): ShellHostMismatch {
@@ -251,15 +226,14 @@ export class HostManager {
 	}
 
 	#shellHost(running: RunningHost): ShellHost {
-		const { saved, entry } = running;
-		const route = this.#options.routeFor?.(saved.hostId) ?? "";
+		const { saved, entry, surfaceUrl } = running;
 		return {
 			hostId: saved.hostId,
 			name: saved.name,
 			kind: saved.kind,
 			status: running.status,
 			address: saved.ssh ? `ssh ${saved.ssh.alias}` : saved.route,
-			...(entry ? { surfaceUrl: `${entry.url}${route}`, surfaceOrigin: entry.origin } : {}),
+			...(entry && surfaceUrl ? { surfaceUrl, surfaceOrigin: entry.origin } : {}),
 			...(running.mismatch ? { mismatch: running.mismatch } : {}),
 			...(running.updating ? { updating: true } : {}),
 			...(running.updateFailed ? { updateFailed: true } : {}),
@@ -362,6 +336,7 @@ export class HostManager {
 		running.entry?.stop();
 		delete running.link;
 		delete running.entry;
+		delete running.surfaceUrl;
 	}
 
 	#onLinkState(running: RunningHost, state: HostLinkState): void {
@@ -372,6 +347,9 @@ export class HostManager {
 				break;
 			case "open":
 				running.status = "connected";
+				if (running.entry) {
+					running.surfaceUrl ??= `${running.entry.url}${this.#options.routeFor?.(running.saved.hostId) ?? ""}`;
+				}
 				delete running.mismatch;
 				running.updateFailed = false;
 				break;
@@ -390,8 +368,8 @@ export class HostManager {
 		if (running.status !== before || state.kind === "stopped") this.#emit();
 	}
 
-	async #whoami(origin: string, signal?: AbortSignal): Promise<AccessWhoami> {
-		const response = await this.#fetch(`${origin}${ACCESS_ROUTE}whoami`, signal ? { signal } : {});
+	async #whoami(origin: string, init: BunFetchRequestInit): Promise<AccessWhoami> {
+		const response = await this.#fetch(`${origin}${ACCESS_ROUTE}whoami`, init);
 		if (!response.ok) throw new PairingError("unreachable");
 		return (await response.json()) as AccessWhoami;
 	}
@@ -408,7 +386,7 @@ export class HostManager {
 	}
 
 	#step(adding: Adding, step: ShellAdding["step"], code?: string): void {
-		if (this.#adding !== adding) return;
+		if (this.#adding?.abort !== adding.abort) return;
 		this.#adding = { kind: adding.kind, step, abort: adding.abort, ...(code ? { code } : {}) };
 		this.#emit();
 	}
@@ -469,7 +447,11 @@ export class HostManager {
 		}
 	}
 
-	async #tunnelReady(tunnel: Tunnel, signal: AbortSignal): Promise<AccessWhoami> {
+	async #tunnelReady(
+		tunnel: Tunnel,
+		origin: string,
+		init: BunFetchRequestInit & { signal: AbortSignal },
+	): Promise<AccessWhoami> {
 		let exited = false;
 		void tunnel.process.exited.then(() => {
 			exited = true;
@@ -477,9 +459,9 @@ export class HostManager {
 		for (let attempt = 0; attempt < TUNNEL_READY_ATTEMPTS; attempt += 1) {
 			if (exited) throw new SshBootstrapError("ssh-failed", "the SSH tunnel closed");
 			try {
-				return await this.#whoami(`http://127.0.0.1:${tunnel.port}`, signal);
+				return await this.#whoami(origin, init);
 			} catch (error) {
-				if (signal.aborted) throw error;
+				if (init.signal.aborted) throw error;
 				await this.#sleep(250);
 			}
 		}
@@ -487,37 +469,42 @@ export class HostManager {
 	}
 
 	/**
-	 * Runs a host on an SSH server and pairs with it as its owner: the same release installed and served
-	 * on the server's loopback, its owner token read over SSH, and an `ssh -L` tunnel kept as its route.
+	 * Pairs with an SSH server's host as its owner, starting one only when the server has none. Its route is
+	 * an `ssh -L` tunnel to its loopback, or its public address when it has a certificate (see the SPEC).
 	 */
-	async addBySsh(alias: string): Promise<ShellAddResult> {
+	async addBySsh(alias: string, options: ShellSshOptions = {}): Promise<ShellAddResult> {
 		if (!this.sshHosts().includes(alias)) return { ok: false, error: "ssh-failed" };
 		const adding = this.#begin("ssh", "connecting");
 		if (!adding) return { ok: false, error: "failed" };
 		let tunnel: Tunnel | undefined;
 		let kept = false;
 		try {
-			const ownerToken = await bootstrapOverSsh({
+			const remote = await bootstrapOverSsh({
 				runner: this.#ssh,
 				alias,
-				version: this.#options.release.version,
+				release: this.#options.release,
+				update: options.update === true,
 				onStep: (step) => this.#step(adding, step),
 				sleep: (ms) => this.#sleep(ms),
 			});
 			this.#step(adding, "pairing");
-			tunnel = this.#spawnTunnel(alias, this.#freePort(), REMOTE_HOST_PORT);
-			const origin = `http://127.0.0.1:${tunnel.port}`;
-			const who = await this.#tunnelReady(tunnel, adding.abort.signal);
+			tunnel = this.#spawnTunnel(alias, this.#freePort(), remote.port);
+			const origin = `${remote.protocol}//127.0.0.1:${tunnel.port}`;
+			const init = {
+				signal: adding.abort.signal,
+				...(remote.serverName ? { tls: { serverName: remote.serverName } } : {}),
+			};
+			const who = await this.#tunnelReady(tunnel, origin, init);
 			if (this.#known(who.hostId)) return { ok: false, error: "already-added" };
 			const minted = await this.#fetch(`${origin}${ACCESS_ROUTE}owner-link`, {
+				...init,
 				method: "POST",
 				headers: {
-					Authorization: `Bearer ${ownerToken}`,
+					Authorization: `Bearer ${remote.ownerToken}`,
 					"Content-Type": "application/json",
 					[ACCESS_REQUEST_HEADER.name]: ACCESS_REQUEST_HEADER.value,
 				},
 				body: "{}",
-				signal: adding.abort.signal,
 			});
 			if (!minted.ok) throw new PairingError("unreachable", `owner link: ${minted.status}`);
 			const ownerLink = (await minted.json()) as AccessOwnerLink;
@@ -525,7 +512,8 @@ export class HostManager {
 				[ACCESS_LINK_TOKEN_KEY]: ownerLink.token,
 				[ACCESS_LINK_FINGERPRINT_KEY]: ownerLink.linkFingerprint,
 			});
-			const url = `${origin}${ownerLink.kind === "claim" ? CLAIM_PATH : JOIN_PATH}#${fragment}`;
+			const publicOrigin = remote.serverName ? who.publicUrls[0] : undefined;
+			const url = `${publicOrigin ?? origin}${ownerLink.kind === "claim" ? CLAIM_PATH : JOIN_PATH}#${fragment}`;
 			const identity = await newDeviceIdentity();
 			const paired = await pairDevice({
 				...(ownerLink.kind === "claim" ? { claimUrl: url } : { joinUrl: url }),
@@ -534,14 +522,17 @@ export class HostManager {
 				fetch: this.#fetch,
 				signal: adding.abort.signal,
 			});
-			this.#save(
-				paired,
-				identity,
-				{ kind: "ssh", ssh: { alias, remotePort: REMOTE_HOST_PORT } },
-				tunnel,
-			);
-			kept = true;
-			return { ok: true, hostId: paired.hostId };
+			if (publicOrigin) this.#save(paired, identity, { kind: "link" });
+			else {
+				const ssh = { alias, remotePort: remote.port };
+				this.#save(paired, identity, { kind: "ssh", ssh }, tunnel);
+				kept = true;
+			}
+			return {
+				ok: true,
+				hostId: paired.hostId,
+				...(remote.keepRunning ? { keepRunning: remote.keepRunning } : {}),
+			};
 		} catch (error) {
 			return { ok: false, ...addError(error) };
 		} finally {

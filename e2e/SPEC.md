@@ -262,7 +262,14 @@ nor a page another port frames ([[submodule-channel-link]] § Entry point). So `
 stands in front of it on `localhost` and passes each request on as the desktop's own webview sends it; the
 entry point's origin rule is covered by its unit test, not here. It asserts the tree lists every host with
 its status, the shell's `navigate` reaches the local surface, that surface hides Projects, switching to the second host and back keeps the local surface's
-terminal tab and the very same page, and the stale host shows "Needs update" with both releases.
+terminal tab and the very same page, and the stale host shows "Needs update" with both releases. Another
+test moves the second host's surface to a project (the frame's bridge reports the route, which the harness
+keeps as the desktop does), selects and removes other hosts, and expects the very same page. A last one
+stands a plain element in for Electrobun's webview, whose preload differs on every read, and expects the
+local surface's element to stay when another host is removed. Another stops the second host before the
+shell opens: its status card shows, its first load is made to fail once it is back, and after one more
+restart its page appears. The Add server dialog's SSH answers are the harness's own: it asks before an older
+ThinkRail is replaced, and ends on the command that keeps the host running.
 
 ## Custom model servers
 

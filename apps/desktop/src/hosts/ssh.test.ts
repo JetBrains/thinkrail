@@ -1,13 +1,21 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
 	bootstrapOverSsh,
 	INSTALL_SCRIPT_URL,
 	installCommand,
+	lingerCommand,
+	lookCommand,
+	readLook,
 	remoteArgv,
+	type SshBootstrapOptions,
 	type SshResult,
 	type SshRunner,
 	serveCommand,
 	sshConfigHosts,
+	startCommand,
 	tunnelArgv,
 } from "./ssh";
 
@@ -91,25 +99,36 @@ describe("argv", () => {
 		expect(serveCommand(24242)).toEqual([
 			"sh",
 			"-c",
-			"'.local/bin/thinkrail serve --install --port 24242 && { systemctl --user restart thinkrail 2>/dev/null || true; }'",
+			"'.local/bin/thinkrail serve --install --port 24242'",
 		]);
 		expect(() => serveCommand(70000)).toThrow();
 	});
 });
 
-/** A fake `ssh`: answers by the remote command's first word, and records every argv. */
-function fakeRunner(answers: Record<string, SshResult[]>): SshRunner & { calls: string[][] } {
-	const calls: string[][] = [];
+const ok = (stdout = ""): SshResult => ({ code: 0, stdout, stderr: "" });
+const RELEASE = { version: "0.5.0", protocolVersion: 1 };
+const TOKEN = "owner-token-0123456789abcdef";
+const running = (port: number) =>
+	ok(
+		`version=0.4.0\nservice=yes\nhost={"pid":7,"url":"http://127.0.0.1:${port}"}\ntoken=${TOKEN}\n`,
+	);
+
+/** An `ssh` whose look answers `looks` in turn (the last one again and again), and that records every command. */
+function fakeServer(
+	looks: readonly SshResult[],
+	linger = ok(),
+): SshRunner & { commands: string[][] } {
+	const commands: string[][] = [];
+	let looked = 0;
 	return {
-		calls,
+		commands,
 		async run(argv) {
-			calls.push([...argv]);
 			const command = argv.slice(argv.indexOf("--") + 2);
-			const word = command[0] === "sh" ? (command[2] ?? "").slice(1).split(" ")[0] : command[0];
-			const queue = answers[word ?? ""] ?? [];
-			return queue.length > 1
-				? (queue.shift() as SshResult)
-				: (queue[0] ?? { code: 0, stdout: "", stderr: "" });
+			commands.push(command);
+			if (command.join(" ") === lingerCommand().join(" ")) return linger;
+			if (command.join(" ") !== lookCommand().join(" ")) return ok();
+			looked += 1;
+			return looks[Math.min(looked, looks.length) - 1] ?? ok();
 		},
 		spawn() {
 			throw new Error("no tunnel in this test");
@@ -117,58 +136,207 @@ function fakeRunner(answers: Record<string, SshResult[]>): SshRunner & { calls: 
 	};
 }
 
-const ok = (stdout = ""): SshResult => ({ code: 0, stdout, stderr: "" });
+function bootstrap(runner: SshRunner, extra: Partial<SshBootstrapOptions> = {}) {
+	return bootstrapOverSsh({
+		runner,
+		alias: "devbox",
+		release: RELEASE,
+		sleep: async () => {},
+		startAttempts: 3,
+		...extra,
+	});
+}
 
 describe("bootstrap", () => {
-	test("installs the desktop's release when the server runs another, serves it, then reads the owner token", async () => {
-		const runner = fakeRunner({
-			".local/bin/thinkrail": [{ code: 127, stdout: "", stderr: "not found" }, ok()],
-			curl: [ok()],
-			cat: [{ code: 1, stdout: "", stderr: "no such file" }, ok("owner-token-0123456789abcdef\n")],
-		});
+	test("an empty server gets the desktop's release as a service, then names its running host", async () => {
+		const server = fakeServer([ok(), ok("version=0.5.0\nservice=yes\n"), running(24242)]);
 		const steps: string[] = [];
-		const token = await bootstrapOverSsh({
-			runner,
-			alias: "devbox",
-			version: "0.5.0",
-			onStep: (step) => steps.push(step),
-			sleep: async () => {},
+		expect(await bootstrap(server, { onStep: (step) => steps.push(step) })).toEqual({
+			protocol: "http:",
+			port: 24242,
+			ownerToken: TOKEN,
 		});
-		expect(token).toBe("owner-token-0123456789abcdef");
 		expect(steps).toEqual(["connecting", "installing", "starting"]);
-		const remote = runner.calls.map((argv) => argv.slice(argv.indexOf("--") + 1));
-		expect(remote).toEqual([
-			["devbox", ".local/bin/thinkrail", "--version"],
-			["devbox", ...installCommand("0.5.0")],
-			["devbox", ...serveCommand(24242)],
-			["devbox", "cat", ".thinkrail/access/owner-token"],
-			["devbox", "cat", ".thinkrail/access/owner-token"],
+		expect(server.commands).toEqual([
+			lookCommand(),
+			installCommand("0.5.0"),
+			serveCommand(24242),
+			lingerCommand(),
+			lookCommand(),
+			lookCommand(),
 		]);
 	});
 
-	test("skips the install when the server already runs the same release", async () => {
-		const runner = fakeRunner({
-			".local/bin/thinkrail": [ok("0.5.0\n")],
-			cat: [ok("owner-token-0123456789abcdef")],
-		});
-		await bootstrapOverSsh({ runner, alias: "devbox", version: "0.5.0", sleep: async () => {} });
-		expect(runner.calls.some((argv) => argv.includes("sh"))).toBe(true);
-		expect(runner.calls.some((argv) => argv.join(" ").includes(INSTALL_SCRIPT_URL))).toBe(false);
+	test("a running host is left as it is, whatever its release and port", async () => {
+		const server = fakeServer([running(4777)]);
+		expect(await bootstrap(server)).toMatchObject({ port: 4777 });
+		expect(server.commands).toEqual([lookCommand()]);
 	});
 
-	test("an SSH failure or a development build stops with its reason", async () => {
-		const unreachable = fakeRunner({
-			".local/bin/thinkrail": [
-				{ code: 255, stdout: "", stderr: "ssh: connect to host devbox: timed out" },
-			],
+	test("a stopped service is started with its own settings", async () => {
+		const server = fakeServer([ok("version=0.4.0\nservice=yes\n"), running(4777)]);
+		expect(await bootstrap(server)).toMatchObject({ port: 4777 });
+		expect(server.commands).toEqual([lookCommand(), startCommand(), lookCommand()]);
+	});
+
+	test("a newer ThinkRail that nothing runs is served, not downgraded", async () => {
+		const server = fakeServer([ok("version=9.9.9\n"), running(24242)]);
+		await bootstrap(server);
+		expect(server.commands).toEqual([
+			lookCommand(),
+			serveCommand(24242),
+			lingerCommand(),
+			lookCommand(),
+		]);
+	});
+
+	test("an older ThinkRail that nothing runs is replaced only when the person agreed", async () => {
+		const older = ok("version=0.4.0\n");
+		const asked = fakeServer([older]);
+		await expect(bootstrap(asked)).rejects.toMatchObject({
+			code: "update-needed",
+			message: "0.4.0 → 0.5.0",
 		});
+		expect(asked.commands).toEqual([lookCommand()]);
+		const agreed = fakeServer([older, running(24242)]);
+		await bootstrap(agreed, { update: true });
+		expect(agreed.commands).toContainEqual(installCommand("0.5.0"));
+	});
+
+	test("an SSH failure, a development build or a host that never starts stops with its reason", async () => {
+		const unreachable = fakeServer([
+			{ code: 255, stdout: "", stderr: "ssh: connect to host devbox: timed out" },
+		]);
+		await expect(bootstrap(unreachable)).rejects.toMatchObject({ code: "ssh-failed" });
+		const empty = fakeServer([ok()]);
 		await expect(
-			bootstrapOverSsh({ runner: unreachable, alias: "devbox", version: "0.5.0" }),
-		).rejects.toMatchObject({ code: "ssh-failed" });
-		const dev = fakeRunner({ ".local/bin/thinkrail": [ok("0.4.0")] });
-		await expect(
-			bootstrapOverSsh({ runner: dev, alias: "devbox", version: "0.0.0-dev" }),
+			bootstrap(empty, { release: { version: "0.0.0-dev", protocolVersion: 1 } }),
 		).rejects.toMatchObject({ code: "install-failed" });
-		expect(dev.calls).toHaveLength(1);
+		expect(empty.commands).toHaveLength(1);
+		await expect(bootstrap(fakeServer([ok()]))).rejects.toMatchObject({ code: "install-failed" });
+	});
+});
+
+describe("keeping a new service running after the last logout", () => {
+	/** Runs the script against a stand-in `loginctl` that lets `user` linger or not. */
+	function linger(loginctl: string | null): { printed: string; asked: string } {
+		const dir = mkdtempSync(join(tmpdir(), "tr-linger-"));
+		try {
+			writeFileSync(join(dir, "id"), "#!/bin/sh\necho olivia\n", { mode: 0o755 });
+			if (loginctl !== null) {
+				const script = `#!/bin/sh\necho "$*" >> ${dir}/asked\n${loginctl}\n`;
+				writeFileSync(join(dir, "loginctl"), script, { mode: 0o755 });
+			}
+			writeFileSync(join(dir, "asked"), "");
+			const result = Bun.spawnSync(
+				["/bin/sh", "-c", lingerCommand().slice(2).join(" ").slice(1, -1)],
+				{
+					env: { PATH: dir },
+				},
+			);
+			return {
+				printed: result.stdout.toString().trim(),
+				asked: readFileSync(join(dir, "asked"), "utf8"),
+			};
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}
+	const TURNED_ON = `case "$*" in *enable-linger*) echo "Linger=yes" > "$0.on" ;; *) [ -e "$0.on" ] && echo "Linger=yes" || echo "Linger=no" ;; esac`;
+
+	test("turns lingering on where the server lets the user", () => {
+		const { printed, asked } = linger(TURNED_ON);
+		expect(printed).toBe("");
+		expect(asked).toContain("--no-ask-password enable-linger olivia");
+	});
+
+	test("asks for nothing where the user already lingers or no systemd runs", () => {
+		const lingering = linger("echo Linger=yes");
+		expect(lingering.printed).toBe("");
+		expect(lingering.asked).not.toContain("enable-linger");
+		expect(linger(null).printed).toBe("");
+	});
+
+	test("names the exact command where the server refuses", async () => {
+		const refused = linger('case "$*" in *enable-linger*) exit 1 ;; *) echo Linger=no ;; esac');
+		expect(refused.printed).toBe("sudo loginctl enable-linger olivia");
+		const server = fakeServer([ok(), running(24242)], ok(`${refused.printed}\n`));
+		expect(await bootstrap(server)).toMatchObject({ keepRunning: refused.printed });
+	});
+});
+
+describe("looking at a server", () => {
+	const homes: string[] = [];
+	afterEach(() => {
+		for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
+	});
+
+	/** Runs the look as `ssh` does: its words joined, given to the login shell in the home directory. */
+	function look(files: Record<string, string>) {
+		const home = mkdtempSync(join(tmpdir(), "tr-look-"));
+		homes.push(home);
+		for (const [name, text] of Object.entries(files)) {
+			mkdirSync(dirname(join(home, name)), { recursive: true });
+			writeFileSync(join(home, name), text.replaceAll("$HOME", home), { mode: 0o755 });
+		}
+		const result = Bun.spawnSync(["sh", "-c", lookCommand().join(" ")], {
+			cwd: home,
+			env: { PATH: process.env.PATH ?? "", HOME: home },
+		});
+		expect(result.exitCode).toBe(0);
+		return readLook(result.stdout.toString());
+	}
+	const record = (pid: number, url = "http://127.0.0.1:4777") => JSON.stringify({ pid, url });
+	const BINARY = { ".local/bin/thinkrail": "#!/bin/sh\necho 0.4.0\n" };
+
+	test("nothing there", () => {
+		expect(look({})).toEqual({ version: null, service: false, host: null });
+	});
+
+	test("an installed ThinkRail whose last host is gone", () => {
+		expect(look({ ...BINARY, ".thinkrail/serve.json": record(2 ** 30) })).toEqual({
+			version: "0.4.0",
+			service: false,
+			host: null,
+		});
+	});
+
+	test("a running service, also one with a data directory of its own", () => {
+		const host = { protocol: "http:", port: 4777, ownerToken: TOKEN } as const;
+		const unit = "[Service]\nExecStart=/x/thinkrail serve --port 4777\n";
+		expect(
+			look({
+				...BINARY,
+				".config/systemd/user/thinkrail.service": unit,
+				".thinkrail/serve.json": record(process.pid),
+				".thinkrail/access/owner-token": `${TOKEN}\n`,
+			}),
+		).toEqual({ version: "0.4.0", service: true, host });
+		for (const [path, text] of [
+			[
+				".config/systemd/user/thinkrail.service",
+				`${unit}Environment="THINKRAIL_DATA_DIR=$HOME/my data"\n`,
+			],
+			[
+				"Library/LaunchAgents/ai.thinkrail.serve.plist",
+				"<dict>\n<key>THINKRAIL_DATA_DIR</key><string>$HOME/my data</string>\n</dict>\n",
+			],
+		] as const) {
+			expect(
+				look({
+					[path]: text,
+					"my data/serve.json": record(process.pid),
+					"my data/access/owner-token": TOKEN,
+				}),
+			).toEqual({ version: null, service: true, host });
+		}
+	});
+
+	test("a host with its own certificate is named by it", () => {
+		expect(
+			readLook(
+				`motd\nhost={"pid":1,"url":"https://127.0.0.1:443","serverName":"box.example"}\ntoken=${TOKEN}`,
+			).host,
+		).toEqual({ protocol: "https:", port: 443, serverName: "box.example", ownerToken: TOKEN });
 	});
 });

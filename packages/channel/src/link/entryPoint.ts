@@ -254,6 +254,7 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 	const server = Bun.serve<SocketData, never>({
 		hostname: "127.0.0.1",
 		port: options.port ?? 0,
+		idleTimeout: 0,
 		fetch(req, srv) {
 			if (!fromOwnOrigin(req.headers, new URL(`http://127.0.0.1:${srv.port}`))) {
 				return new Response("forbidden", { status: 403 });

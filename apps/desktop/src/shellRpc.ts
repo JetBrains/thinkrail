@@ -1,4 +1,9 @@
-import type { ShellAddResult, ShellLinkInput, ShellState } from "@thinkrail/contracts";
+import type {
+	ShellAddResult,
+	ShellLinkInput,
+	ShellSshOptions,
+	ShellState,
+} from "@thinkrail/contracts";
 import type { WindowChromeGeometry } from "./windowChrome";
 
 /** The trusted shell window's RPC: the host list and its actions; native bridges live in the surfaces. */
@@ -9,7 +14,7 @@ export type ShellRpc = {
 			selectHost: { params: { hostId: string }; response: undefined };
 			addHostByLink: { params: ShellLinkInput; response: ShellAddResult };
 			sshHosts: { params: undefined; response: string[] };
-			addHostBySsh: { params: { alias: string }; response: ShellAddResult };
+			addHostBySsh: { params: { alias: string } & ShellSshOptions; response: ShellAddResult };
 			cancelAddHost: { params: undefined; response: undefined };
 			updateHost: { params: { hostId: string }; response: undefined };
 			removeHost: { params: { hostId: string }; response: undefined };

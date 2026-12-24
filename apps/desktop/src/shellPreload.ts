@@ -1,4 +1,4 @@
-import type { NativeHostShellBridge, ShellState } from "@thinkrail/contracts";
+import type { NativeHostShellBridge, ShellSshOptions, ShellState } from "@thinkrail/contracts";
 import Electrobun, { Electroview } from "electrobun/view";
 import {
 	INITIAL_DESKTOP_PREFERENCES_GLOBAL,
@@ -47,7 +47,8 @@ const bridge: NativeHostShellBridge = Object.freeze({
 	addByLink: (input: Parameters<NativeHostShellBridge["addByLink"]>[0]) =>
 		rpc.request.addHostByLink(input),
 	sshHosts: () => rpc.request.sshHosts(),
-	addBySsh: (alias: string) => rpc.request.addHostBySsh({ alias }),
+	addBySsh: (alias: string, options?: ShellSshOptions) =>
+		rpc.request.addHostBySsh({ alias, ...options }),
 	cancelAdd: () => rpc.request.cancelAddHost(),
 	update: (hostId: string) => rpc.request.updateHost({ hostId }),
 	remove: (hostId: string) => rpc.request.removeHost({ hostId }),

@@ -28,7 +28,7 @@ export interface ShellHost {
 	status: ShellHostStatus;
 	/** What the person reached the host at: its origin, or `ssh <alias>`. */
 	address: string;
-	/** The page the host's surface opens (with its one-use credential) while the host has an entry point. */
+	/** The page the host's surface opens (with its one-use credential) from its first connection on, while it has an entry point. */
 	surfaceUrl?: string;
 	/** The surface's origin: the only one its messages are accepted from. */
 	surfaceOrigin?: string;
@@ -51,6 +51,7 @@ export type ShellAddError =
 	| "refused"
 	| "ssh-failed"
 	| "install-failed"
+	| "update-needed"
 	| "failed";
 
 /** An Add server attempt in progress; `code` is the six digits to compare while the owner approves. */
@@ -67,13 +68,23 @@ export interface ShellState {
 }
 
 export type ShellAddResult =
-	| { ok: true; hostId: string }
+	| {
+			ok: true;
+			hostId: string;
+			/** The host was added, but stops when its user logs out until this command runs on the server. */
+			keepRunning?: string;
+	  }
 	| { ok: false; error: ShellAddError; detail?: string };
 
 export interface ShellLinkInput {
 	link: string;
 	personName?: string;
 	deviceName: string;
+}
+
+export interface ShellSshOptions {
+	/** The person agreed to replace the older ThinkRail installed on the server (`update-needed`). */
+	update?: boolean;
 }
 
 /** `__THINKRAIL_NATIVE_HOST_SHELL__`: the desktop's host list and actions, installed in the shell page only. */
@@ -84,7 +95,7 @@ export interface NativeHostShellBridge {
 	addByLink(input: ShellLinkInput): Promise<ShellAddResult>;
 	/** The `Host` aliases of `~/.ssh/config`, without patterns. */
 	sshHosts(): Promise<string[]>;
-	addBySsh(alias: string): Promise<ShellAddResult>;
+	addBySsh(alias: string, options?: ShellSshOptions): Promise<ShellAddResult>;
 	cancelAdd(): Promise<void>;
 	update(hostId: string): Promise<void>;
 	remove(hostId: string): Promise<void>;

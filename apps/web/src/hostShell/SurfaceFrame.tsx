@@ -6,7 +6,7 @@ import {
 	shellEnvelope,
 } from "@thinkrail/contracts";
 import { cn } from "@thinkrail/ui/utils";
-import { useEffect, useInsertionEffect, useRef } from "react";
+import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { hostView } from "./views";
 
 /** How the shell reaches one mounted surface. */
@@ -155,13 +155,25 @@ export function SurfaceFrame({
 		visibleRef.current = visible;
 	});
 	const { hostId, kind, name, surfaceOrigin } = host;
+	const loadedRef = useRef(false);
+	const [attempt, setAttempt] = useState(0);
+	const connected = host.status === "connected";
+	useEffect(() => {
+		if (connected) return;
+		return () => {
+			if (!loadedRef.current) setAttempt((current) => current + 1);
+		};
+	}, [connected]);
 	useEffect(() => {
 		const container = containerRef.current;
+		loadedRef.current = false;
 		if (!container) return;
 		const target: SurfaceTarget = { kind, name, surfaceOrigin };
 		const accept = (data: unknown, senderOrigin: string) => {
 			const message = readSurfaceEnvelope(data, senderOrigin, surfaceOrigin);
-			if (message) onMessageRef.current(hostId, message);
+			if (!message) return;
+			loadedRef.current = true;
+			onMessageRef.current(hostId, message);
 		};
 		const route = hostView(hostId)?.route;
 		const page = route && !url.includes("#") ? `${url}${route}` : url;
@@ -176,7 +188,7 @@ export function SurfaceFrame({
 			onHandle(hostId, null);
 			mounted.dispose();
 		};
-	}, [hostId, kind, name, surfaceOrigin, url, preload, onHandle]);
+	}, [hostId, kind, name, surfaceOrigin, url, preload, attempt, onHandle]);
 	useEffect(() => {
 		mountedRef.current?.setVisible(visible);
 	}, [visible]);

@@ -36,7 +36,14 @@ Each remote host's status follows its link: `connecting` (until the first failur
 (`refused`: the device was revoked or its person removed), `identity-changed` (`identity_mismatch`) and
 `needs-update` (`version_mismatch`, with both releases and `update: "host" | "client"` — the older side,
 by version with a prerelease before its release, then by protocol). The shell mounts a surface only while
-its host can serve one.
+its host can serve one, so a host has none before its link first opens: a page loaded while the host is
+off would stay an error page.
+
+## Surface URL
+
+A host's `surfaceUrl` is its entry point's URL plus the route its surface last showed (`routeFor`). The
+route is read once per entry point, when its link first opens: the shell makes a surface anew when its URL changes, so a URL that
+followed the saved route would reload the surface on the next state push after every navigation.
 
 ## Update action
 
@@ -53,16 +60,34 @@ update controller to check.
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
   join that waits for approval shows its six digits.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
-  `ssh` runs with argv arrays only and never prompts (`BatchMode`): `thinkrail --version`; when it is not
-  this desktop's release, `install.sh` pinned to it (`--channel`, `--version`, `--no-modify-path`; a
-  development build has no release to install and stops here); `thinkrail serve --install` on the
-  server's loopback (port 24242) plus a user-service restart, so a replaced binary runs; and the host's
-  owner token read from `~/.thinkrail/access/owner-token`. Each remote command is `sh -c` over a constant
-  script whose only values are that validated version, its channel and the port, never user input; the
-  alias is one argv element after `--`. An `ssh -N -L 127.0.0.1:<free>:127.0.0.1:24242` tunnel becomes
-  the host's route, kept up while the host is saved (respawned on the same port when it exits). Over the
-  tunnel the owner token mints an owner link (`POST /access/owner-link`, [[submodule-server-people]]):
-  the SSH user is the host's OS user, so this device joins the owner person. The token is never stored.
+  `ssh` runs with argv arrays only and never prompts (`BatchMode`). It looks first (`lookCommand`, which
+  changes nothing): the installed version, the `serve --install` service, and a running host from its
+  `serve.json` with its owner token, in the data directory the service names. The server may serve other
+  people, so what is there decides:
+
+  | On the server | What happens |
+  |---|---|
+  | a running host | nothing: paired at the port it already uses |
+  | a stopped service | started with its own settings |
+  | ThinkRail of this release or newer, no service | `thinkrail serve --install` (port 24242) |
+  | an older ThinkRail, no service | `update-needed`: replaced only when the person agrees, then as above |
+  | nothing | `install.sh` pinned to this release, then `serve --install` |
+
+  A user service ends with its user's last session, and the tunnel's session ends with the desktop. So after
+  `serve --install` on a systemd server `lingerCommand` turns lingering on (`loginctl enable-linger`, which
+  often needs no administrator for one's own user); where it stays off the result carries the exact `sudo`
+  command (`keepRunning`), which the dialog shows. A host that was already there is not touched.
+
+  `install.sh` gets `--channel`, `--version` and `--no-modify-path`; a development build has no release to
+  install and stops there. A paired host of another release shows "Needs update", whose action asks as for
+  any other host. Each remote command is `sh -c` over a constant script whose only values are that validated
+  version, its channel and the port, never user input; the alias is one argv element after `--`. An
+  `ssh -N -L 127.0.0.1:<free>:127.0.0.1:<port>` tunnel becomes the host's route, kept up while the host is
+  saved (respawned on the same port when it exits). A host with its own certificate (`serve --public`) is
+  asked through the tunnel with TLS checked against its `serverName`, then paired and saved as a `link` host
+  at its public URL. Over the tunnel the owner token mints an owner link (`POST /access/owner-link`,
+  [[submodule-server-people]]): the SSH user is the host's OS user, so this device joins the owner person.
+  The token is never stored.
 
 ## Boundary
 
@@ -76,6 +101,7 @@ update controller to check.
 ## Verification
 
 `store.test.ts` (0600 files, reload, invalid entries), `ssh.test.ts` (config aliases through `Include`,
-every argv with a fake runner, the bootstrap order and its failures) and `manager.test.ts` (a link pairs
+every argv with a fake runner, the look script run by a real shell over fixture homes, and which
+commands each kind of server gets, the linger script against a stand-in `loginctl`) and `manager.test.ts` (a link pairs
 with the host it names and no other, statuses from the link, the update action, the SSH flow against a
 fake runner and a fake host). `e2e/host-shell.spec.ts` runs the manager against a second real host.
