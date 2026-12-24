@@ -6,7 +6,7 @@ import {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { useAppStore } from "../store";
-import { surfaceOverview } from "./overview";
+import { surfaceOverview, unlistedSelectedProject } from "./overview";
 
 const SURFACE_GLOBAL = "__THINKRAIL_NATIVE_SURFACE__";
 const POST_THROTTLE_MS = 250;
@@ -30,7 +30,9 @@ export function isHostSurface(): boolean {
 }
 
 /** Sends the shell this host's overview and route, and follows its `navigate` (see the SPEC). */
-export function startHostSurface(): () => void {
+export function startHostSurface(
+	loadWorkspaces: (projectId: string) => Promise<unknown>,
+): () => void {
 	const bridge = hostSurfaceBridge();
 	if (!bridge) return () => {};
 	const self = location.origin;
@@ -51,7 +53,15 @@ export function startHostSurface(): () => void {
 			send({ type: "route", route });
 		}
 	};
+	const requested = new Set<string>();
+	const loadSelected = () => {
+		const projectId = unlistedSelectedProject(useAppStore.getState());
+		if (projectId === undefined || requested.has(projectId)) return;
+		requested.add(projectId);
+		loadWorkspaces(projectId).catch(() => requested.delete(projectId));
+	};
 	const schedule = () => {
+		loadSelected();
 		timer ??= setTimeout(flush, POST_THROTTLE_MS);
 	};
 	const unsubscribeStore = useAppStore.subscribe(schedule);

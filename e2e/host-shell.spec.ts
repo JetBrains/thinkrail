@@ -373,4 +373,23 @@ test.describe("the desktop shell over several hosts", () => {
 		await page.getByTestId("add-server-mode-link").click();
 		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
 	});
+
+	test("a server's selected project lists its workspaces as soon as it is opened", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const second = page.locator(
+			`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`,
+		);
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		await second.getByTestId("host-select").click();
+		const project = second.getByTestId("host-project");
+		await expect(project).toBeVisible({ timeout: 30_000 });
+		await project.click();
+		await expect(project).toHaveAttribute("data-active", "true");
+		await expect(second.getByTestId("host-workspace").first()).toBeVisible({ timeout: 30_000 });
+	});
 });
