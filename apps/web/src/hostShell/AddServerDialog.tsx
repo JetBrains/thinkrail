@@ -29,6 +29,7 @@ const ERROR_KEY = {
 	denied: "hostShell.add.error.denied",
 	expired: "hostShell.add.error.expired",
 	"already-added": "hostShell.add.error.alreadyAdded",
+	busy: "hostShell.add.error.busy",
 	refused: "hostShell.add.error.refused",
 	"ssh-failed": "hostShell.add.error.sshFailed",
 	"install-failed": "hostShell.add.error.installFailed",
