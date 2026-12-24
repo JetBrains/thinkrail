@@ -3,9 +3,11 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+	type AccessScope,
 	type AccessState,
 	accessCookieNames,
 	PROTOCOL_VERSION,
+	type ServerWelcome,
 	WS_CHANNELS,
 	type WsResponse,
 } from "@thinkrail/contracts";
@@ -70,6 +72,7 @@ afterAll(async () => {
 
 interface Client {
 	request(id: string, method: string, params: unknown): Promise<WsResponse>;
+	welcome(): ServerWelcome;
 	pushes(channel: string): unknown[];
 	closed(): boolean;
 	close(): void;
@@ -100,6 +103,9 @@ async function connect(
 			await until(() => messages().some((message) => message.id === id), `the reply to ${id}`);
 			return messages().find((message) => message.id === id) as WsResponse;
 		},
+		welcome: () =>
+			messages().find((message) => message.channel === WS_CHANNELS.serverWelcome)
+				?.data as ServerWelcome,
 		pushes: (channel) =>
 			messages()
 				.filter((message) => message.channel === channel)
@@ -109,9 +115,9 @@ async function connect(
 	};
 }
 
-function personSession(role: "prompter" | "owner", name: string) {
+function personSession(role: "prompter" | "owner", name: string, on?: AccessScope) {
 	const state = peopleState();
-	const person = state.store.addPerson({ name, role });
+	const person = state.store.addPerson({ name, role, ...(on ? { on } : {}) });
 	const device = state.store.addDevice(person.id, {
 		name: "Phone",
 		publicKey: Buffer.alloc(32, name.charCodeAt(0)).toString("base64url"),
@@ -179,6 +185,36 @@ test("people are managed by admins only: pushes reach admins, and a revoke close
 		owner.close();
 		prompter.close();
 		adminDevice.close();
+	}
+});
+
+test("approving a share with a lower role takes the higher one from a page that is already open", async () => {
+	const owner = await connect("share-owner", {}, `&owner=${server.ownerToken}`);
+	const scope = { kind: "session", id: "chat-1" } as const;
+	const sam = personSession("prompter", "Sam", scope);
+	const open = await connect("share-guest", sam.cookie);
+	try {
+		expect(open.welcome().access?.principal.grants).toEqual([{ role: "prompter", scope }]);
+		const join = peopleState().joins.add({
+			kind: "device",
+			personName: "Sam",
+			deviceName: "Phone",
+			devicePublicKey: sam.device.publicKey,
+			existingDeviceId: sam.device.id,
+			role: "viewer",
+			scope,
+			code: "123456",
+		});
+		expect(await owner.request("j1", "access.approveJoin", { joinId: join.id })).toMatchObject({
+			ok: true,
+		});
+		await until(() => open.closed(), "the guest's open socket to close");
+		const reopened = await connect("share-guest", sam.cookie);
+		expect(reopened.welcome().access?.principal.grants).toEqual([{ role: "viewer", scope }]);
+		reopened.close();
+	} finally {
+		owner.close();
+		open.close();
 	}
 });
 

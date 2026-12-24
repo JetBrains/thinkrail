@@ -116,9 +116,19 @@ export function currentAccessState(): AccessState {
 	return relay ? { ...state, relay } : state;
 }
 
+/** Closes every connection the change ended; each reconnects with what its person still holds. */
+function endAccess(revoked: Revoked): void {
+	host?.close(revokes(revoked));
+}
+
+/** `endAccess` once the reply has gone out, which may be travelling over one of those connections. */
+export function endAccessAfterReply(revoked: Revoked): void {
+	setTimeout(() => endAccess(revoked), 0);
+}
+
 function changed(revoked?: Revoked): Ack {
 	publishAccessChanged();
-	if (revoked) host?.close(revokes(revoked));
+	if (revoked) endAccess(revoked);
 	return OK;
 }
 
@@ -135,8 +145,7 @@ export const accessWire = {
 		return changed();
 	},
 	approveJoin: (params: WsParams<"access.approveJoin">): Ack => {
-		approvePendingJoin(peopleState(), params.joinId);
-		return changed();
+		return changed(approvePendingJoin(peopleState(), params.joinId));
 	},
 	denyJoin: (params: WsParams<"access.denyJoin">): Ack => {
 		denyPendingJoin(peopleState(), params.joinId);
@@ -167,11 +176,10 @@ export const accessWire = {
 	},
 	tailscaleStatus: (): Promise<AccessTailscaleStatus> =>
 		host ? host.tailscaleStatus() : Promise.resolve({ available: false }),
-	/** Tailnet connections close after the reply, which may be travelling over one of them. */
 	setTailscale: (params: WsParams<"access.setTailscale">): Ack => {
 		const revoked = setTailscale(peopleState(), params);
 		publishAccessChanged();
-		if (revoked) setTimeout(() => host?.close(revokes(revoked)), 0);
+		if (revoked) endAccessAfterReply(revoked);
 		return OK;
 	},
 	relayLink: (params: WsParams<"access.relayLink">): Ack => {
@@ -188,10 +196,9 @@ export const accessWire = {
 		await host.relay.unpair();
 		return OK;
 	},
-	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */
 	rotateOwnerToken: (): WsResult<"access.rotateOwnerToken"> => {
 		const { token, revoked } = rotateOwnerToken(peopleState());
-		setTimeout(() => host?.close(revokes(revoked)), 0);
+		endAccessAfterReply(revoked);
 		return { token };
 	},
 };

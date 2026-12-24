@@ -273,6 +273,7 @@ import {
 import { type AccessRequest, createAccessRoutes } from "./accessRoutes";
 import {
 	currentAccessState,
+	endAccessAfterReply,
 	publishAccessChanged,
 	setAccessWireHost,
 	viewerOf,
@@ -629,6 +630,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const warnRefusal = throttledRefusalWarning((message, error) => log.warn(message, error));
 	const accessRoutes = createAccessRoutes({
 		onChanged: publishAccessChanged,
+		onRevoked: endAccessAfterReply,
 		publicUrls: currentPublicUrls,
 	});
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());

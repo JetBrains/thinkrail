@@ -90,6 +90,13 @@ export function createPeopleState(dir: string, options: PeopleStateOptions = {})
 	};
 }
 
+/** What a change ended, so the host can close the connections it carried. */
+export type Revoked =
+	| { readonly deviceId: string }
+	| { readonly personId: string }
+	| { readonly ownerToken: true }
+	| { readonly tailnet: true };
+
 /** A refused access request: an expected outcome named by a closed code, never reported as a fault. */
 export class AccessFlowError extends Error {
 	readonly code: AccessErrorCode;
@@ -415,32 +422,35 @@ function shareGrant(
 	};
 }
 
-function forgetApprovalsFor(state: PeopleState, personId: string, grant: Grant): void {
+/** Adds the grant to someone already on this host, whose connections still carry what they held before. */
+function regrant(state: PeopleState, personId: string, grant: Grant): Revoked {
+	state.store.addGrant(personId, grant);
 	state.guestApprovals.forgetPerson(
 		personId,
 		grant.on !== "host" && grant.on.kind === "session" ? grant.on.id : undefined,
 	);
+	return { personId };
 }
 
-function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
+interface Admitted extends DeviceOf {
+	readonly revoked?: Revoked;
+}
+
+function admit(state: PeopleState, join: AdmittedJoin): Admitted {
 	const grant = shareGrant(join);
 	if (join.existingDeviceId !== undefined) {
 		const found = state.store.findDevice(join.existingDeviceId);
 		if (!found || !grant || found.device.publicKey !== join.devicePublicKey) {
 			throw new AccessFlowError("unknown-token");
 		}
-		state.store.addGrant(found.person.id, grant);
-		forgetApprovalsFor(state, found.person.id, grant);
-		return state.store.findDevice(found.device.id) ?? found;
+		const revoked = regrant(state, found.person.id, grant);
+		return { ...(state.store.findDevice(found.device.id) ?? found), revoked };
 	}
 	refuseRegistered(state, join.devicePublicKey);
 	const existing =
 		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
 	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
-	if (existing && grant) {
-		state.store.addGrant(existing.id, grant);
-		forgetApprovalsFor(state, existing.id, grant);
-	}
+	const revoked = existing && grant ? regrant(state, existing.id, grant) : undefined;
 	const person =
 		existing ??
 		state.store.addPerson({
@@ -453,11 +463,16 @@ function admit(state: PeopleState, join: AdmittedJoin): DeviceOf {
 		name: join.deviceName,
 		publicKey: join.devicePublicKey,
 	});
-	return { person: state.store.person(person.id) ?? person, device };
+	return {
+		person: state.store.person(person.id) ?? person,
+		device,
+		...(revoked ? { revoked } : {}),
+	};
 }
 
 export interface Joined {
 	readonly result: AccessJoinResult;
+	readonly revoked?: Revoked;
 }
 
 /** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. */
@@ -496,7 +511,10 @@ export function join(state: PeopleState, input: unknown): Joined {
 	if (!invite.requireApproval) {
 		const admitted = admit(state, request);
 		const principal = personPrincipal(state, admitted.person, admitted.device.id);
-		return { result: { status: "joined", principal: summaryOf(state, principal) } };
+		return {
+			result: { status: "joined", principal: summaryOf(state, principal) },
+			...(admitted.revoked ? { revoked: admitted.revoked } : {}),
+		};
 	}
 	const pending = state.joins.add({
 		kind: "device",
@@ -511,14 +529,12 @@ type AdmittedGatewayJoin = Pick<
 	"key" | "personName" | "role" | "scope" | "grantExpiresAt"
 >;
 
-function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
+function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): Revoked | undefined {
 	const grant = shareGrant(join);
 	const existing = state.store.findByIdentity(join.key);
 	if (existing) {
 		if (!grant) throw new AccessFlowError("device-registered");
-		state.store.addGrant(existing.id, grant);
-		forgetApprovalsFor(state, existing.id, grant);
-		return;
+		return regrant(state, existing.id, grant);
 	}
 	state.store.addPerson({
 		name: join.personName,
@@ -527,6 +543,7 @@ function admitGateway(state: PeopleState, join: AdmittedGatewayJoin): void {
 		...(grant?.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
 		identities: [join.key],
 	});
+	return undefined;
 }
 
 /** `POST /access/gateway-join`, signed by the host's gateway for `personId`: the invite's grant goes to their `gateway:` key, after approval unless none is needed. */
@@ -557,9 +574,10 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
 	};
 	if (!invite.requireApproval) {
-		admitGateway(state, request);
+		const revoked = admitGateway(state, request);
 		return {
 			result: { status: "joined", principal: summaryOf(state, gatewayKeyPrincipal(state, key)) },
+			...(revoked ? { revoked } : {}),
 		};
 	}
 	const pending = state.joins.add({
@@ -602,13 +620,15 @@ export function joinStatus(state: PeopleState, input: unknown): AccessJoinStatus
 }
 
 /** An owner approved a waiting join: its device or tailnet login (and person) is added, and may now sign in. */
-export function approveJoin(state: PeopleState, joinId: string): void {
+export function approveJoin(state: PeopleState, joinId: string): Revoked | undefined {
 	const pending = state.joins.pendingJoin(joinId);
 	if (!pending) throw new AccessFlowError("unknown-join");
-	if (pending.kind === "device") admit(state, pending);
-	else if (pending.kind === "gateway") admitGateway(state, pending);
+	let revoked: Revoked | undefined;
+	if (pending.kind === "device") ({ revoked } = admit(state, pending));
+	else if (pending.kind === "gateway") revoked = admitGateway(state, pending);
 	else admitTailnet(state, pending);
 	state.joins.decide(joinId, "approved");
+	return revoked;
 }
 
 export function denyJoin(state: PeopleState, joinId: string): void {

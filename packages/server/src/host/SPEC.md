@@ -171,7 +171,8 @@ Then:
   the requesting socket's principal (`RequestContext.principal`; § Boundary, `/view/`). Every change publishes `access.changed` (the whole `AccessState`)
   through `publishScoped`'s `access: "admin"` filter, so only connections whose principal holds host admin
   hear it (and nothing is computed while none is open); sign-ins, claims and joins over HTTP publish it too.
-- **Revocation:** revoking a device, removing a person or changing their role closes every live client,
+- **Revocation:** revoking a device, removing a person, changing their role or giving them another share (approved,
+  or joined without approval: it may replace a higher role or a later end) closes every live client,
   `/speech` socket, channel and channel speech relay (the `SideConnection`s) whose `principal.deviceId` /
   `personId` matches, after the people state dropped their sessions; a role change's connections reconnect
   on their session cookie, or their device key, with the new grants. A
