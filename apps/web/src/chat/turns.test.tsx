@@ -18,6 +18,14 @@ function renderRow(row: ChatRow, isFinalAnswer: boolean): string {
 }
 
 describe("message copy layout", () => {
+	test("keeps the copy action visible where there is no hover", () => {
+		const html = renderRow({ kind: "markdown", id: "answer", text: "Final answer" }, true);
+		const classes = html.match(/<button[^>]*data-testid="chat-copy"[^>]*>/)?.[0] ?? "";
+
+		expect(classes).not.toContain(" opacity-0");
+		expect(classes).toContain("[@media(hover:hover)]:opacity-0");
+	});
+
 	test("places an assistant copy action inside the bottom-left content band", () => {
 		const html = renderRow({ kind: "markdown", id: "answer", text: "100. Final answer" }, true);
 
