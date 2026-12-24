@@ -94,7 +94,7 @@ host manually rather than aborting active work. Discovery and execution remain a
 port) and never opens a browser or signals attribution readiness. It prints the startup mark, the
 parse-stable `thinkrail serve → <origin>` line, `fingerprint: …`, each `public URL: …` and, while the host
 has no owner, `claim → <origin>/claim#k=<token>` with its expiry and a terminal QR (`src/qr.ts`, ported
-from OLavrik's #1090 draft, over `qrcode`). It never prints the owner token: a service's stdout ends up in
+from OLavrik's #1090 draft, over `qrcode`), or, for a loopback link no other device can open, one line saying so and no QR. It never prints the owner token: a service's stdout ends up in
 journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
 
 - **local** (default): `127.0.0.1:<port>` (24242), for an SSH tunnel; no public URL.
