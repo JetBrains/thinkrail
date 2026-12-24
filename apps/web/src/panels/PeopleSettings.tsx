@@ -20,7 +20,8 @@ import {
 	type WsMethodName,
 	type WsParams,
 } from "@thinkrail/contracts";
-import { t as translate, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/locales";
+import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
 	Dialog,
@@ -126,7 +127,51 @@ type Rename = { readonly kind: "person" | "device"; readonly id: string; readonl
 type Confirm =
 	| { readonly kind: "remove"; readonly person: AccessPerson }
 	| { readonly kind: "revoke"; readonly device: AccessDevice }
-	| { readonly kind: "rotate" };
+	| { readonly kind: "rotate" }
+	| { readonly kind: "makeOwner"; readonly personId: string; readonly name: string }
+	| { readonly kind: "approveOwner"; readonly joinId: string; readonly name: string };
+
+function confirmTitle(t: Translator, confirm: Confirm | null): string {
+	switch (confirm?.kind) {
+		case "remove":
+			return t("settings.people.removeTitle", { name: confirm.person.name });
+		case "revoke":
+			return t("settings.people.revokeTitle", { name: confirm.device.name });
+		case "makeOwner":
+		case "approveOwner":
+			return t("settings.people.makeOwnerTitle", { name: confirm.name });
+		default:
+			return t("settings.people.ownerToken.confirmTitle");
+	}
+}
+
+function confirmDescriptionKey(confirm: Confirm | null): MessageKey {
+	switch (confirm?.kind) {
+		case "remove":
+			return "settings.people.removeDescription";
+		case "revoke":
+			return "settings.people.revokeDescription";
+		case "makeOwner":
+		case "approveOwner":
+			return "settings.people.makeOwnerDescription";
+		default:
+			return "settings.people.ownerToken.confirmDescription";
+	}
+}
+
+function confirmLabel(t: Translator, confirm: Confirm | null): string {
+	switch (confirm?.kind) {
+		case "remove":
+			return t("common.remove");
+		case "revoke":
+			return t("settings.people.revoke");
+		case "makeOwner":
+		case "approveOwner":
+			return t("settings.people.makeOwner");
+		default:
+			return t("settings.people.ownerToken.rotate");
+	}
+}
 
 function NameDialog({ rename, onClose }: { rename: Rename; onClose: () => void }) {
 	const t = useT();
@@ -188,9 +233,11 @@ function NameDialog({ rename, onClose }: { rename: Rename; onClose: () => void }
 function RoleMenu({
 	person,
 	sideProps,
+	onMakeOwner,
 }: {
 	person: AccessPerson;
 	sideProps: { readonly tabIndex: number };
+	onMakeOwner: () => void;
 }) {
 	const t = useT();
 	const role = person.role ?? "viewer";
@@ -212,7 +259,8 @@ function RoleMenu({
 					value={role}
 					onValueChange={(value) => {
 						const next = ACCESS_ROLES.find((candidate) => candidate === value);
-						if (next && next !== person.role) {
+						if (next === "owner" && person.role !== "owner") onMakeOwner();
+						else if (next && next !== person.role) {
 							send("access.setRole", { personId: person.id, role: next });
 						}
 					}}
@@ -247,10 +295,12 @@ function PersonRow({
 	person,
 	onRename,
 	onRemove,
+	onMakeOwner,
 }: {
 	person: AccessPerson;
 	onRename: () => void;
 	onRemove: () => void;
+	onMakeOwner: () => void;
 }) {
 	const t = useT();
 	const { rowProps, primaryProps, sideProps } = useSettingsListRow(person.id);
@@ -285,7 +335,9 @@ function PersonRow({
 						: t("settings.people.deviceCount", { count: person.devices.length })}
 				</span>
 			</button>
-			{person.owner ? null : <RoleMenu person={person} sideProps={sideProps} />}
+			{person.owner ? null : (
+				<RoleMenu person={person} sideProps={sideProps} onMakeOwner={onMakeOwner} />
+			)}
 			<IconButton
 				icon={RiEditLine}
 				label={t("common.rename")}
@@ -362,7 +414,7 @@ function DeviceRow({
 	);
 }
 
-function PendingRow({ join }: { join: PendingJoin }) {
+function PendingRow({ join, onApproveOwner }: { join: PendingJoin; onApproveOwner: () => void }) {
 	const t = useT();
 	const { rowProps, sideProps } = useSettingsListRow(join.id);
 	return (
@@ -406,7 +458,11 @@ function PendingRow({ join }: { join: PendingJoin }) {
 				size="m"
 				{...sideProps}
 				data-testid="access-approve"
-				onClick={() => send("access.approveJoin", { joinId: join.id })}
+				onClick={() =>
+					join.role === "owner" && join.forPersonId === undefined
+						? onApproveOwner()
+						: send("access.approveJoin", { joinId: join.id })
+				}
 			>
 				{t("settings.people.approve")}
 			</Button>
@@ -536,7 +592,13 @@ function PeoplePage({ state }: { state: AccessState }) {
 							rowIds={pending.map((join) => join.id)}
 						>
 							{pending.map((join) => (
-								<PendingRow key={join.id} join={join} />
+								<PendingRow
+									key={join.id}
+									join={join}
+									onApproveOwner={() =>
+										setConfirm({ kind: "approveOwner", joinId: join.id, name: join.personName })
+									}
+								/>
 							))}
 						</SettingsList>
 					</SettingsGroup>
@@ -559,6 +621,9 @@ function PeoplePage({ state }: { state: AccessState }) {
 								person={person}
 								onRename={() => setRename({ kind: "person", id: person.id, name: person.name })}
 								onRemove={() => setConfirm({ kind: "remove", person })}
+								onMakeOwner={() =>
+									setConfirm({ kind: "makeOwner", personId: person.id, name: person.name })
+								}
 							/>
 						))}
 					</SettingsList>
@@ -653,28 +718,10 @@ function PeoplePage({ state }: { state: AccessState }) {
 				onOpenChange={(open) => {
 					if (!open) setConfirm(null);
 				}}
-				title={
-					confirm?.kind === "remove"
-						? t("settings.people.removeTitle", { name: confirm.person.name })
-						: confirm?.kind === "revoke"
-							? t("settings.people.revokeTitle", { name: confirm.device.name })
-							: t("settings.people.ownerToken.confirmTitle")
-				}
-				description={t(
-					confirm?.kind === "remove"
-						? "settings.people.removeDescription"
-						: confirm?.kind === "revoke"
-							? "settings.people.revokeDescription"
-							: "settings.people.ownerToken.confirmDescription",
-				)}
-				confirmLabel={
-					confirm?.kind === "remove"
-						? t("common.remove")
-						: confirm?.kind === "revoke"
-							? t("settings.people.revoke")
-							: t("settings.people.ownerToken.rotate")
-				}
-				destructive
+				title={confirmTitle(t, confirm)}
+				description={t(confirmDescriptionKey(confirm))}
+				confirmLabel={confirmLabel(t, confirm)}
+				destructive={confirm?.kind !== "makeOwner" && confirm?.kind !== "approveOwner"}
 				confirmTestId="access-confirm"
 				onConfirm={() => {
 					if (confirm?.kind === "remove")
@@ -682,6 +729,10 @@ function PeoplePage({ state }: { state: AccessState }) {
 					else if (confirm?.kind === "revoke")
 						send("access.revokeDevice", { deviceId: confirm.device.id });
 					else if (confirm?.kind === "rotate") rotateOwnerToken();
+					else if (confirm?.kind === "makeOwner")
+						send("access.setRole", { personId: confirm.personId, role: "owner" });
+					else if (confirm?.kind === "approveOwner")
+						send("access.approveJoin", { joinId: confirm.joinId });
 				}}
 			/>
 		</>

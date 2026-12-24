@@ -29,6 +29,7 @@ import { copyText } from "@/lib";
 import { SettingsNotice } from "@/settingsKit";
 import { SettingsSection, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { SETTING } from "./settingsCatalog";
 
 /** Each role's name and the one line saying plainly what it lets the invitee do. */
@@ -45,6 +46,8 @@ const EXPIRIES: readonly { minutes: number; label: MessageKey }[] = [
 	{ minutes: 24 * 60, label: "settings.people.inviteDialog.expiry1d" },
 	{ minutes: 7 * 24 * 60, label: "settings.people.inviteDialog.expiry7d" },
 ];
+
+const DEFAULT_EXPIRY_MINUTES = 24 * 60;
 
 /** Who the link is for: a new person, or another device of an existing one (the owner's own, say). */
 export type InviteTarget =
@@ -139,12 +142,12 @@ function LinkQr({ link }: { link: string }) {
 	) : null;
 }
 
-function LocalLinkNotice({ onLeave }: { onLeave: () => void }) {
+function LinkNotice({ kind, onLeave }: { kind: "localOnly" | "plainHttp"; onLeave: () => void }) {
 	const t = useT();
 	return (
 		<SettingsNotice
 			variant="warning"
-			testId="invite-local-only"
+			testId={kind === "localOnly" ? "invite-local-only" : "invite-plain-http"}
 			action={
 				<Button
 					variant="outline"
@@ -160,9 +163,19 @@ function LocalLinkNotice({ onLeave }: { onLeave: () => void }) {
 				</Button>
 			}
 		>
-			{t("settings.people.inviteDialog.localOnly")}
+			{t(
+				kind === "localOnly"
+					? "settings.people.inviteDialog.localOnly"
+					: "settings.people.inviteDialog.plainHttp",
+			)}
 		</SettingsNotice>
 	);
+}
+
+function linkNoticeOf(link: string): "localOnly" | "plainHttp" | null {
+	const { hostname, protocol } = new URL(link);
+	if (isLoopbackHost(hostname)) return "localOnly";
+	return protocol === "http:" ? "plainHttp" : null;
 }
 
 /** An invite link with Copy and its QR code, or why no other device can open it; `descriptionKey` (with its `{{time}}`) words it, by default for a person invited. */
@@ -179,6 +192,7 @@ export function LinkView({
 	const t = useT();
 	const now = useNow();
 	const [copied, setCopied] = useState(false);
+	const notice = linkNoticeOf(created.link);
 	const copy = () => {
 		void copyText(created.link).then(setCopied);
 	};
@@ -216,11 +230,7 @@ export function LinkView({
 					{copied ? t("common.copied") : t("settings.people.inviteDialog.copy")}
 				</Button>
 			</div>
-			{isLoopbackHost(new URL(created.link).hostname) ? (
-				<LocalLinkNotice onLeave={onLeave} />
-			) : (
-				<LinkQr link={created.link} />
-			)}
+			{notice ? <LinkNotice kind={notice} onLeave={onLeave} /> : <LinkQr link={created.link} />}
 		</div>
 	);
 }
@@ -241,7 +251,8 @@ export function InviteDialog({
 	const [name, setName] = useState("");
 	const [role, setRole] = useState<AccessRole>("viewer");
 	const [requireApproval, setRequireApproval] = useState(true);
-	const [ttlMinutes, setTtlMinutes] = useState(EXPIRIES[0]?.minutes ?? 10);
+	const [ttlMinutes, setTtlMinutes] = useState(DEFAULT_EXPIRY_MINUTES);
+	const [confirmingOwner, setConfirmingOwner] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [created, setCreated] = useState<CreatedLink | null>(null);
@@ -252,6 +263,11 @@ export function InviteDialog({
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (busy || nameInvalid) return;
+		if (role === "owner" && !forDevice) setConfirmingOwner(true);
+		else create();
+	};
+
+	const create = () => {
 		setBusy(true);
 		setError(null);
 		const params = forDevice
@@ -333,6 +349,9 @@ export function InviteDialog({
 									/>
 								</label>
 								<RoleChoice role={role} onChange={setRole} />
+								<p data-testid="invite-scope" className="tr-text-metadata text-text-muted">
+									{t("settings.people.inviteDialog.scope")}
+								</p>
 							</>
 						)}
 						<div className="flex items-center gap-12">
@@ -389,6 +408,15 @@ export function InviteDialog({
 						</DialogFooter>
 					</form>
 				)}
+				<ConfirmDialog
+					open={confirmingOwner}
+					onOpenChange={setConfirmingOwner}
+					title={t("settings.people.inviteDialog.ownerTitle")}
+					description={t("settings.people.makeOwnerDescription")}
+					confirmLabel={t("settings.people.inviteDialog.create")}
+					confirmTestId="invite-owner-confirm"
+					onConfirm={create}
+				/>
 			</DialogContent>
 		</Dialog>
 	);
