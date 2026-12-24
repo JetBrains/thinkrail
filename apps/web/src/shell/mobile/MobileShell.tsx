@@ -76,7 +76,7 @@ export function MobileShell() {
 	useLocalLayoutState();
 	useAttentionNotifications();
 	useSettledRemovalNotice();
-	useAccessRequestNotice();
+	useAccessRequestNotice(true);
 	useContinuations();
 	useCreationChatHandoff();
 	useChatInterest();
@@ -141,7 +141,11 @@ export function MobileShell() {
 				settingsBadge={accessRequests}
 				onPress={press}
 			/>
-			<SettingsDialog layoutSettings={<LayoutSettings />} keyboardSettings={<KeyboardSettings />} />
+			<SettingsDialog
+				presentation="sheet"
+				layoutSettings={<LayoutSettings />}
+				keyboardSettings={<KeyboardSettings />}
+			/>
 			{workspaceRetryDraft !== null ? (
 				<NewWorkspaceDialog
 					open

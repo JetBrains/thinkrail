@@ -77,7 +77,7 @@ change wins once its faces load, a change to none of the listed fields is skippe
 that publishes them.
 
 Workspace imports may reach `contracts` and `@thinkrail/locales/react` (the shared i18next instance, for
-primitive-owned strings such as the dialog's screen-reader Close and the toast's Dismiss label) only. External dependencies are React, Radix, cmdk,
+primitive-owned strings such as the dialog's screen-reader Close and the toast's Dismiss label) only. External dependencies are React, Radix, vaul (the drawer), cmdk,
 react-resizable-panels, Remix Icon, class-variance-authority, clsx and tailwind-merge. Host internals,
 pi, app stores, transport and theme runtime are forbidden. Tokens remain global CSS variables generated
 under `apps/web/src/styles`; utilities follow [[web-color]], [[web-spacing]] and [[web-typography]].
@@ -258,7 +258,7 @@ or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-edi
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`drawer` (the shadcn Drawer over vaul: a bottom sheet with a drag handle that closes with a swipe down; it takes `Dialog`'s toast, Escape and `data-modal-layer` rules, and a caller sets `handleOnly` on `Drawer` so scrolling its body never drags the sheet), `popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
 (the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one

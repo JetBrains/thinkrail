@@ -194,6 +194,7 @@ beforeEach(() => {
 		settingsOpen: false,
 		settingsSection: "providers",
 		settingsTarget: null,
+		settingsSectionOpen: false,
 		surveyInvitationOpen: false,
 		surveyWindowOpen: false,
 		inAppSurvey: null,
@@ -4553,6 +4554,20 @@ test("openSettings deep-links to a section, else reopens the remembered one (fir
 		settingsSection: "terminal",
 		settingsTarget: null,
 	});
+});
+
+test("an open names its section or setting, or not", () => {
+	const s = useAppStore.getState();
+	s.openSettings();
+	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
+	s.openSettings("people");
+	expect(useAppStore.getState().settingsSectionOpen).toBe(true);
+	s.openSettings();
+	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
+	s.openSettings(undefined, "double-shift");
+	expect(useAppStore.getState().settingsSectionOpen).toBe(true);
+	s.setSettingsSectionOpen(false);
+	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
 });
 
 test("a setting target is set with its section and consumed once", () => {
