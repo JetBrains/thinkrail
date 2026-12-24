@@ -40,8 +40,9 @@ key's own (a host cannot name itself as another), and a channel key whose bindin
 that key (all `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
 that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
 does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
-the host's own refusals keep their `AccessErrorCode`). It keeps no cookie: the device's key is its
-credential on the channel. The result is the host's name, the id and fingerprint computed from its key, and the **pins**
+the host's own refusals keep their `AccessErrorCode`). No answer carries a session: the device's key is
+its only credential, used on the channel. A relay on the way still reads the names, the device's public key
+and the invite's id, none of which signs anyone in. The result is the host's name, the id and fingerprint computed from its key, and the **pins**
 `{ signingPublicKey, channelPublicKey }`, pinned from the link rather than on first use: a node that
 answers `whoami` on a plain-HTTP route in the host's place cannot match the fingerprint the host put in
 its own link, so nothing is posted to it.

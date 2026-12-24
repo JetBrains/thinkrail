@@ -2,7 +2,6 @@ import type {
 	AccessJoinResult,
 	AccessJoinStatus,
 	AccessJoinStatusResult,
-	AccessSignedIn,
 	AccessWhoami,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
@@ -48,13 +47,14 @@ export async function claimHost(
 ): Promise<void> {
 	const key = await deviceKeyFor(who.hostId);
 	const { challenge } = await fetchChallenge();
-	await postAccess<AccessSignedIn>(
+	await postAccess(
 		"claim",
 		await claimRequest(key, who.hostPublicKey, challenge, link.token, {
 			personName: names.personName ?? "",
 			deviceName: names.deviceName,
 		}),
 	);
+	await signInAfterJoin(who);
 }
 
 export type JoinStart =
@@ -70,9 +70,9 @@ export async function requestJoin(
 	const { challenge } = await fetchChallenge();
 	const { request, code } = await joinRequest(key, who.hostPublicKey, challenge, link.token, names);
 	const result = await postAccess<AccessJoinResult>("join", request);
-	return result.status === "pending"
-		? { status: "pending", joinId: result.joinId, code }
-		: { status: "joined" };
+	if (result.status === "pending") return { status: "pending", joinId: result.joinId, code };
+	await signInAfterJoin(who);
+	return { status: "joined" };
 }
 
 /** A team gateway's person joining another person's host: the gateway's signature is who they are, so no device key is made. */
@@ -98,7 +98,7 @@ export async function joinStatus(joinId: string): Promise<AccessJoinStatus> {
 	return (await postAccess<AccessJoinStatusResult>("join-status", { joinId })).status;
 }
 
-/** After an approval: sign in with the key the join was made with. */
+/** After a claim, a join or an approval, none of which starts a session: signs in with the key it was made with. */
 export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
 	if (!(await signInWithStoredKey(who))) throw new AccessRequestError("unknown-device");
 }

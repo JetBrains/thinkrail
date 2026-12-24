@@ -135,7 +135,9 @@ Then:
   CSRF rule as fonts and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` /
   `HEAD`) whose `Origin` is present but not its own `Host` is refused by the request guard first (§ Get
   right). A refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
-  session or claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). A
+  session answer, and no other, sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days):
+  a claim or join answer passes through a relay in the clear, and an installed client never needs a
+  session ([[submodule-server-people]] § Flows). A
   body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
   `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
   declares nothing. An anonymous address gets 30 requests a minute and 10 failed proofs
