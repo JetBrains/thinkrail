@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { writeSecretFile } from "../people";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
 import {
 	CONTAINER_HOME,
 	type CommandRunner,

@@ -27,7 +27,7 @@ keeps no domain state of its own.
   binding), `run.ts` (the subcommand).
 - **Allowed deps:** `@thinkrail/contracts` (wire types, method and channel names, access constants),
   `@thinkrail/channel` (stream framing) and `@thinkrail/channel/link` (`pairDevice`, `openHostLink`),
-  `@thinkrail/server`'s `dataDir` and `storedOwnerToken`, `@thinkrail/shared/version`,
+  `@thinkrail/server`'s `dataDir` and `storedOwnerToken`, `@thinkrail/shared/version` and `/secretFile`,
   the launcher's `../args` (flag values, `localOriginOf`) and `../claimLink` (`runningServe`),
   `@earendil-works/pi-tui`, Bun and `node:` globals.
 - **Forbidden:** server internals; `@earendil-works/pi-coding-agent`; the ask-user-question packages (the
@@ -60,7 +60,7 @@ keeps no domain state of its own.
 
 ## Device and pairing
 
-- `<dataDir>/attach/device.json` (0600 in a 0700 directory, written atomically) holds the device's
+- `<dataDir>/attach/device.json` (0600 in a 0700 directory, written through `writeSecretFile`) holds the device's
   Ed25519 key (PKCS#8) and the X25519 secret its channel key is rebuilt from (`channelKeysFrom`), made on
   first use. `hosts.json` (0600) holds each paired host's origin, id, name, fingerprint, pins and a local
   name (the host name's slug, numbered on a clash; re-pairing a host replaces its entry, but an entry pinned

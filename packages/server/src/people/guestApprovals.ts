@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { readSecretFile, writeSecretFile } from "./secretFile";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const APPROVALS_FILE = "guest-approvals.json";
 const VERSION = 1;

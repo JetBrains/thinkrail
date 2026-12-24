@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { identityFromServeHeaders, isLoopbackAddress } from "./serveHeaders";
+import { identityFromServeHeaders } from "./serveHeaders";
 
 const SERVED = new Headers({
 	"Tailscale-User-Login": "olya@example.com",
@@ -68,12 +68,4 @@ describe("identityFromServeHeaders", () => {
 			"danya@example.com",
 		);
 	});
-});
-
-test("isLoopbackAddress", () => {
-	expect(isLoopbackAddress("127.0.0.1")).toBe(true);
-	expect(isLoopbackAddress("0:0:0:0:0:0:0:1")).toBe(true);
-	expect(isLoopbackAddress("::FFFF:127.0.0.1")).toBe(true);
-	expect(isLoopbackAddress("::2")).toBe(false);
-	expect(isLoopbackAddress("localhost")).toBe(false);
 });

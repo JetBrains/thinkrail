@@ -1,16 +1,7 @@
-import { createPrivateKey, generateKeyPairSync, type KeyObject, randomUUID } from "node:crypto";
-import {
-	closeSync,
-	fchmodSync,
-	fsyncSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { createPrivateKey, generateKeyPairSync, type KeyObject } from "node:crypto";
+import { readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
 import { dataDir } from "../persistence";
 
 export interface StoredCertificate {
@@ -27,32 +18,11 @@ export interface TlsStore {
 
 const ACCOUNT_FILE = "account.json";
 const ACCOUNT_VERSION = 1;
-const SECRET_MODE = 0o600;
 const PUBLIC_MODE = 0o644;
-const DIR_MODE = 0o700;
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 export function tlsDir(): string {
 	return join(dataDir(), "tls");
-}
-
-function writeAtomic(dir: string, file: string, content: string, mode: number): void {
-	mkdirSync(dir, { recursive: true, mode: DIR_MODE });
-	const target = join(dir, file);
-	const temporary = `${target}.${randomUUID()}.tmp`;
-	try {
-		const fd = openSync(temporary, "w", mode);
-		try {
-			fchmodSync(fd, mode);
-			writeFileSync(fd, content);
-			fsyncSync(fd);
-		} finally {
-			closeSync(fd);
-		}
-		renameSync(temporary, target);
-	} finally {
-		rmSync(temporary, { force: true });
-	}
 }
 
 function checkedName(name: string): string {
@@ -99,7 +69,7 @@ export function createTlsStore(dir: string = tlsDir()): TlsStore {
 			if (account) return account;
 			const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 			const record = { version: ACCOUNT_VERSION, key: privateKey.export({ format: "jwk" }) };
-			writeAtomic(dir, ACCOUNT_FILE, `${JSON.stringify(record, null, "\t")}\n`, SECRET_MODE);
+			writeSecretFile(path, `${JSON.stringify(record, null, "\t")}\n`);
 			account = privateKey;
 			return account;
 		},
@@ -115,9 +85,9 @@ export function createTlsStore(dir: string = tlsDir()): TlsStore {
 			}
 		},
 		writeCertificate(name, { cert, key }) {
-			const stem = checkedName(name);
-			writeAtomic(dir, `${stem}.key`, key, SECRET_MODE);
-			writeAtomic(dir, `${stem}.pem`, cert, PUBLIC_MODE);
+			const stem = join(dir, checkedName(name));
+			writeSecretFile(`${stem}.key`, key);
+			writeSecretFile(`${stem}.pem`, cert, PUBLIC_MODE);
 		},
 	};
 }

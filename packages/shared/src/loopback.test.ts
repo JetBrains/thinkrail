@@ -2,10 +2,26 @@ import { expect, test } from "bun:test";
 import { isLoopbackAddress, isLoopbackUrl } from "./loopback";
 
 test("loopback is 127.0.0.0/8, ::1 and mapped 127.x addresses", () => {
-	for (const address of ["127.0.0.1", "127.9.8.7", "::1", "[::1]", "::FFFF:127.0.0.1", "::1%lo"]) {
+	for (const address of [
+		"127.0.0.1",
+		"127.9.8.7",
+		"::1",
+		"0:0:0:0:0:0:0:1",
+		"[::1]",
+		"::FFFF:127.0.0.1",
+		"::1%lo",
+	]) {
 		expect(isLoopbackAddress(address), address).toBe(true);
 	}
-	for (const address of ["10.0.0.1", "128.0.0.1", "127.0.0.256", "::2", "::ffff:10.0.0.1", ""]) {
+	for (const address of [
+		"10.0.0.1",
+		"128.0.0.1",
+		"127.0.0.256",
+		"::2",
+		"::ffff:10.0.0.1",
+		"localhost",
+		"",
+	]) {
 		expect(isLoopbackAddress(address), address).toBe(false);
 	}
 });

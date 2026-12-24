@@ -30,10 +30,10 @@ unix socket only ([[submodule-server-host]] § Gateway).
 - **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
   for each person's port on the same certificate, the request guard, `forwardedRequest`,
   `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
-  `createPeopleState`, the link and signed-principal codec, the 0600 file helpers), `spawner`, `tls` (the
+  `createPeopleState`, the link and signed-principal codec), `spawner`, `tls` (the
   certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
-  `@thinkrail/shared` (`CodedError`), `node:net` (`isIP`), Bun.
+  `@thinkrail/shared` (`CodedError`, the secret-file helpers), `node:net` (`isIP`), Bun.
 - **Forbidden:** booting a host in its process (`createServer`, `agent`, any feature module), reading or
   writing a person's data directory, and sending a shared key anywhere but its provider.
 

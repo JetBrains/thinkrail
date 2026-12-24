@@ -7,14 +7,8 @@ import type {
 	GatewayUsage,
 } from "@thinkrail/contracts";
 import { isGatewayProviderId, isGatewayProviderKind } from "@thinkrail/contracts";
-import {
-	encodeGatewayLink,
-	type GatewayLink,
-	newGatewaySecret,
-	parseGatewayLink,
-	readSecretFile,
-	writeSecretFile,
-} from "../people";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
+import { encodeGatewayLink, type GatewayLink, newGatewaySecret, parseGatewayLink } from "../people";
 import { osUserForPerson } from "../spawner";
 
 const PROVIDERS_FILE = "providers.json";

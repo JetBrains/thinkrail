@@ -17,6 +17,7 @@
 		"./packageInstallError": "./src/packageInstallError.ts",
 		"./stripAnsi": "./src/stripAnsi.ts",
 		"./removeTree": "./src/removeTree.ts",
+		"./secretFile": "./src/secretFile.ts",
 		"./spawn": "./src/spawn.ts",
 		"./toolHomes": "./src/toolHomes.ts",
 		"./ambientCredentials": "./src/ambientCredentials.ts"

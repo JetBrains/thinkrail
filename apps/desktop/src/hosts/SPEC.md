@@ -94,7 +94,8 @@ update controller to check.
 - **Public surface:** the `index.ts` barrel — `HostManager`, `HostManagerOptions`, `LOCAL_HOST_ID`,
   `LocalHost`, `SshRunner`, `systemSshRunner`.
 - **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, the
-  update request, entry points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
+  update request, entry points), `@thinkrail/contracts` (access and host-shell types),
+  `@thinkrail/shared/secretFile`, Bun and Node built-ins.
 - **Forbidden:** Electrobun, the server, the web app; storing an owner token; building a shell string
   from user input.
 
