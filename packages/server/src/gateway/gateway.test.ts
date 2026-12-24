@@ -686,7 +686,7 @@ describe("the model proxy", () => {
 		const answer = await fetch(`${llm}/llm/team-openai/chat/completions`, {
 			method: "POST",
 			headers: { authorization: `Bearer ${danaToken()}` },
-			body: "{}",
+			body: JSON.stringify({ model: "gpt-x" }),
 		});
 		expect(answer.status).toBe(200);
 		await answer.text();

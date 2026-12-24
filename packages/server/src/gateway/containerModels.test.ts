@@ -205,7 +205,7 @@ test.skipIf(address === null)(
 			fetch(`${base}/chat/completions`, {
 				method: "POST",
 				headers: { authorization: `Bearer ${token}` },
-				body: "{}",
+				body: JSON.stringify({ model: "m" }),
 			});
 		const answer = await call(entry?.apiKey ?? "");
 		expect(answer.status).toBe(200);
