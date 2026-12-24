@@ -84,6 +84,25 @@ async function invite(browser: Browser, admin: Page, name: string): Promise<Page
 	return joiner;
 }
 
+/** The admin adds a device for `name`: a browser that opens the link is that person and asks for no name. */
+async function addDevice(browser: Browser, admin: Page, name: string): Promise<Page> {
+	const row = admin.getByTestId("gateway-person").filter({ hasText: name });
+	await row.getByTestId("gateway-device-add").click();
+	const link = await row.getByTestId("gateway-invite-link").inputValue();
+	const device = await anonymousPage(browser);
+	await device.goto(link);
+	await device.getByTestId("access-device-name").fill("Second browser");
+	await device.getByTestId("access-submit").click();
+	const code = (await device.getByTestId("access-join-code").textContent())?.trim() ?? "";
+	const pending = admin
+		.getByTestId("gateway-join")
+		.filter({ hasText: "New device: Second browser" });
+	await expect(pending).toContainText(name, { timeout: 15_000 });
+	await expect(pending.getByTestId("gateway-join-code")).toHaveText(code);
+	await pending.getByTestId("gateway-join-approve").click();
+	return device;
+}
+
 let gateway: RunningGateway;
 
 test.beforeAll(async ({ browserName }) => {
@@ -167,6 +186,26 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await expect(danaRow).toContainText("Host running");
 	await expect(danaRow).not.toContainText("Restart to use the new spawner");
 	await admin.screenshot({ path: join(SHOTS, "admin.png"), fullPage: true });
+
+	const second = await addDevice(browser, admin, "Dana");
+	await expect(second.getByTestId("e2e-person-host")).toHaveText(
+		"Dana's host, opened by its owner",
+		{ timeout: 15_000 },
+	);
+	expect(new URL(second.url()).origin).toBe(hostOrigin);
+	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
+	await admin.screenshot({ path: join(SHOTS, "devices.png"), fullPage: true });
+	await danaRow
+		.getByTestId("gateway-device")
+		.filter({ hasText: "Second browser" })
+		.getByTestId("gateway-device-revoke")
+		.click();
+	await admin.getByTestId("gateway-revoke-confirm").click();
+	await expect(danaRow.getByTestId("gateway-device")).toHaveCount(1);
+	await second.reload();
+	await expect(second.getByTestId("access-locked")).toBeVisible();
+	await joiner.reload();
+	await expect(joiner.getByTestId("e2e-person-host")).toBeVisible();
 
 	await admin
 		.getByTestId("gateway-person")

@@ -149,11 +149,13 @@ export function isGatewayNextPath(value: unknown): value is string {
 
 /** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
 export interface GatewayApiParams {
-	invite: { admin?: boolean; name?: string };
+	/** `forPersonId`: the link adds a device to that person instead of a new person. */
+	invite: { admin?: boolean; name?: string; forPersonId?: string };
 	"cancel-invite": { inviteId: string };
 	approve: { joinId: string };
 	deny: { joinId: string };
 	"remove-person": { personId: string };
+	"revoke-device": { deviceId: string };
 	host: { personId: string; action: GatewayHostAction };
 	provider: GatewayProviderDraft;
 	"remove-provider": { providerId: string };

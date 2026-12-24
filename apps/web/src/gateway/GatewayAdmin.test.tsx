@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatewayRequestError, hostDestination } from "./api";
-import { GatewayAdminView, parseModels } from "./GatewayAdmin";
+import { GatewayAdminView, type GatewayAdminViewProps, parseModels } from "./GatewayAdmin";
 import { gatewayErrorKey } from "./GatewayApp";
 
 const STATE: GatewayState = {
@@ -60,7 +60,7 @@ const STATE: GatewayState = {
 	],
 };
 
-const render = (state: GatewayState, inviteLink: string | null = null) =>
+const render = (state: GatewayState, inviteLink: GatewayAdminViewProps["inviteLink"] = null) =>
 	renderToStaticMarkup(
 		<GatewayAdminView
 			state={state}
@@ -100,7 +100,7 @@ test("a waiting join shows its code; usage shows each person's counts; a shared 
 });
 
 test("the invite link just created is shown once, read-only", () => {
-	const markup = render(STATE, "https://team.example/gateway/join#k=abc");
+	const markup = render(STATE, { link: "https://team.example/gateway/join#k=abc" });
 	expect(markup).toContain('data-testid="gateway-invite-link"');
 	expect(markup).toContain("https://team.example/gateway/join#k=abc");
 	expect(render(STATE)).not.toContain("gateway-invite-link");
@@ -151,4 +151,34 @@ test("the Spawner setting shows what new hosts start under, and a host still on 
 	expect(users).toContain("Each person&#x27;s host runs under a Linux user of their own.");
 	expect(users).not.toContain("Restart to use the new spawner");
 	expect(users).not.toContain('data-testid="gateway-spawner-image"');
+});
+
+test("each person's devices are listed; one can be added or revoked, but not the first admin's last", () => {
+	const device = (id: string, name: string) => ({ id, name, createdAt: 1, lastSeenAt: 2 });
+	const [ada, dana] = STATE.access.people;
+	const [join] = STATE.access.pending;
+	if (!ada || !dana || !join) throw new Error("the fixture has both people and a join");
+	const markup = render(
+		{
+			...STATE,
+			access: {
+				...STATE.access,
+				people: [
+					{ ...ada, devices: [device("d1", "Ada's Mac")] },
+					{ ...dana, devices: [device("d2", "Phone"), device("d3", "Laptop")] },
+				],
+				pending: [{ ...join, personName: "Dana", deviceName: "Tablet", forPersonId: "p_dana" }],
+			},
+		},
+		{ link: "https://team.example/gateway/join#k=abc", forPersonId: "p_dana" },
+	);
+	expect(markup).toContain("New device: Tablet");
+	const [adaRow = "", danaRow = ""] = markup.split('data-testid="gateway-person"').slice(1);
+	expect(adaRow).toContain("Ada&#x27;s Mac");
+	expect(adaRow).toContain("gateway-device-add");
+	expect(adaRow).not.toContain("gateway-device-revoke");
+	expect(adaRow).not.toContain("gateway-invite-link");
+	expect(danaRow.match(/gateway-device-revoke/g)).toHaveLength(2);
+	expect(markup.match(/gateway-invite-link/g)).toHaveLength(1);
+	expect(danaRow.split('data-testid="gateway-invites"')[0]).toContain("gateway-invite-link");
 });
