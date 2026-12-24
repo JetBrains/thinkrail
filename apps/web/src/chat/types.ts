@@ -26,7 +26,14 @@ export type ExtUiDialogRequest = Extract<
 export type FailureRecovery = "try-again";
 
 export type ChatTurn =
-	| { kind: "user"; id: string; message: WireUserMessage; attachmentNames?: string[] }
+	| {
+			kind: "user";
+			id: string;
+			message: WireUserMessage;
+			attachmentNames?: string[];
+			/** Typed here and not yet echoed by the host. */
+			optimistic?: true;
+	  }
 	| { kind: "assistant"; id: string; message: AssistantMessage; streaming: boolean }
 	| { kind: "system"; id: string; text?: string; endedAt?: number }
 	| ({ kind: "compaction"; id: string } & CompactionState)

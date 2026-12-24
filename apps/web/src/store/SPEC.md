@@ -553,8 +553,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   single-event **`handlePiEvent`** delegates to that same path so tests and non-wire callers cannot drift.
   Transport flushes a pending batch before delivering any later response or non-Pi push, preserving the
   revision fence's received-message ordering. **Only uncontested idle sends enter the transcript
-  optimistically** (`ChatView.onSubmit` → `appendUserMessage`); the last-turn echo dedup below is
-  sufficient precisely because nothing intervenes before the echo. A **potentially queued send (`steer`/`followUp`,
+  optimistically** (`ChatView.onSubmit` → `appendUserMessage`, which marks the turn `optimistic`); the echo dedup
+  below joins an echo to the newest `optimistic` turn with the same text, wherever it sits, so another
+  person's message landing first (two people sending at once) leaves one turn, in the host's order. A **potentially queued send (`steer`/`followUp`,
   Interrupt, or `session.prompt` dispatched while streaming, busy with admission or showing queued input)
   never appends a turn**: its text lives in `queue` (folded verbatim from the host-projected
   `queue_update`, seeded from the summary at hydration), alongside the optional conservative `hasImages`
@@ -564,7 +565,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   optimistic-append-for-everything model whose last-turn dedup missed whenever assistant content landed
   between the append and the echo — reproduced live as a duplicated, mispositioned queued bubble.)
   For the idle echo: an equal Pi `message_start` echo is ignored, while Pi's canonical expanded `<skill>`
-  echo **replaces** the immediately preceding matching raw `/skill:<name> …` turn in place (same turn id),
+  echo **replaces** the matching raw `/skill:<name> …` optimistic turn (same turn id),
   so live and hydrated transcripts both contain one canonical skill invocation; a malformed or mismatched
   block appends normally. **`handlePiEvent(event,
   sessionId)`** and **`applyExtUi(request)`** route by id via the `withRuntime` helper (a no-op for an
