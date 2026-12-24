@@ -102,7 +102,9 @@ as the stream head), so the unchanged web app runs against the remote host:
 - **Down link.** Requests and sockets wait for the link's next channel; once it stopped they answer 502
   or close with 1011. A dropped channel resets every stream, so the page reconnects as after any host
   restart. A request may wait or stay silent as long as the link does, so the server sets no idle timeout
-  (`Bun.serve` cuts a silent request after 10 s by default).
+  (`Bun.serve` cuts a silent request after 10 s by default). Only a response whose stream broke off gets a
+  one-second idle timeout: Bun does not always close the connection of an errored body, and the page would
+  wait for the rest for ever.
 
 ## Verification
 

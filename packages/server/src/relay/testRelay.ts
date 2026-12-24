@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { type ChannelStream, createChannelKeys } from "@thinkrail/channel";
 import { base64UrlToBytes, parseRelayUrl } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
-import type { RelayLimits } from "./limits";
 import { openRelayLink } from "./link";
 import type { RelayAssignment } from "./protocol";
-import { startRelay } from "./relay";
+import { type RelayOptions, startRelay } from "./relay";
 
 export async function testRelay(
-	options: { limits?: Partial<RelayLimits>; now?: () => number } = {},
+	options: Partial<Pick<RelayOptions, "limits" | "now" | "listen">> = {},
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "trpi-relay-"));
 	const first = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");

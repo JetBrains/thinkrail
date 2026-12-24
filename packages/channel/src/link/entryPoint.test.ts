@@ -11,7 +11,7 @@ import { utf8 } from "../bytes";
 import type { ChannelStream } from "../channel";
 import { testIdentity } from "../fixtures/identity";
 import { acceptChannel } from "../handshake";
-import { encodeHttpResponseHead, HTTP_STREAM_KIND } from "../http";
+import { decodeHttpRequestHead, encodeHttpResponseHead, HTTP_STREAM_KIND } from "../http";
 import { writeStreamMessage } from "../messages";
 import { memoryTransportPair } from "../transport";
 import { type EntryPoint, serveEntryPoint } from "./entryPoint";
@@ -33,6 +33,10 @@ function answerAsHost(stream: ChannelStream): void {
 	}
 	void stream.write(encodeHttpResponseHead({ status: 200, headers: [] }));
 	void stream.write(utf8("host"));
+	if (decodeHttpRequestHead(stream.header).path === "/lost") {
+		setTimeout(() => stream.reset(1011), 50);
+		return;
+	}
 	stream.end();
 }
 
@@ -109,6 +113,17 @@ describe("a credentialed request the entry point serves", () => {
 			for (const method of METHODS) expect(await request(method, headers()), method).toBe(200);
 		});
 	}
+});
+
+test("a download the host breaks off fails for the page", async () => {
+	const response = await fetch(`${entry.origin}/lost`, { headers: { Cookie: cookie } });
+	expect(response.status).toBe(200);
+	expect(
+		await response.arrayBuffer().then(
+			() => "whole",
+			() => "cut",
+		),
+	).toBe("cut");
 });
 
 test("a request waits 12 s for the host, past the usual idle timeout of a server", async () => {

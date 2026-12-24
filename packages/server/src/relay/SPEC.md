@@ -122,7 +122,9 @@ written by [[submodule-server-host]] once the link opened.
   guessed cookie or a revoked one gains nothing. A first request, and an installed client until its
   handshake is done, draws on its address's share; many addresses together can still use those up.
 - Past a limit a request or upgrade gets 503, and the stream whose bytes cross it ends — a response body
-  errors, a socket closes 1013, a request body resets. *Why cut, not throttle:* the bound protects the
+  errors, a socket closes 1013, a request body resets. An errored response, here or when the host's link
+  drops, also gets a one-second idle timeout, since Bun does not always close its connection: the client
+  sees a failed download, never one that hangs. *Why cut, not throttle:* the bound protects the
   owner's server from abuse, not fairness between a host's streams, and Bun's server sockets cannot be
   paused.
 - **Unauthenticated handshakes per address**: host-link handshakes and client connections share 30 a
