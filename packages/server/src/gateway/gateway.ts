@@ -45,7 +45,7 @@ import {
 	LETS_ENCRYPT_DIRECTORY,
 } from "../tls";
 import { createAdminApi, gatewayRefusal } from "./admin";
-import { HostSessions } from "./handoff";
+import { HostSessions, type HostVisitor } from "./handoff";
 import { PersonHosts } from "./hosts";
 import { createModelProxy } from "./modelProxy";
 import { HostPorts, type PortRange } from "./ports";
@@ -232,7 +232,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		store,
 		hosts,
 		publicUrls,
-		onRemoved: (personId) => relay.closeFor(personId),
+		onRevoked: (revoked) => relay.closeFor(revoked),
 		spawner: choice
 			? {
 					setting: () => spawnerSetting,
@@ -292,7 +292,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		url: URL,
 		srv: Server<RelayedSocket>,
 		owner: string,
-		visitor: string,
+		visitor: HostVisitor,
 	): Promise<Response | undefined> => {
 		for (let attempt = 0; ; attempt += 1) {
 			let host: Awaited<ReturnType<PersonHosts["reach"]>>;
@@ -307,7 +307,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 					: text("ws upgrade failed", 400);
 			}
 			try {
-				return await proxyHttp(req, url, host, visitor);
+				return await proxyHttp(req, url, host, visitor.personId);
 			} catch (error) {
 				hosts.forget(owner);
 				if (attempt > 0 || req.body !== null || req.signal.aborted) {
@@ -379,7 +379,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 				return navigates(req) ? toGateway() : text("This host is not shared with you.", 403);
 			}
 		}
-		return proxied(req, url, srv, owner, visitor);
+		return proxied(req, url, srv, owner, alias);
 	};
 
 	const personListeners = new Map<number, ReturnType<typeof certifiedServer>>();

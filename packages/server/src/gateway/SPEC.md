@@ -180,12 +180,18 @@ on the gateway would drift.
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
   another admin) with approval required, and approves the code each joiner tells them.
+- **A person has as many devices as the admin approves.** `invite { forPersonId }` makes a link that adds
+  one to that person (never a new person, whatever its other fields), approved by its code like any join.
+  Every device of theirs reaches the same host, OS account and port, so a lost browser costs nobody their
+  chats: the admin adds the new one and revokes the lost one.
 - A person's spec: `osUserForPerson(id)`, the socket and data dir of the Spawner setting's layout (by
   default `/run/thinkrail/<user>/host.sock` and `/home/<user>/.thinkrail`; `personSocket` and
   `personDataDir` replace them), the link file, and the env above. After every
   start the gateway pushes the person's models (below).
 - The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
-  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
+  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `revoke-device` (people's
+  revocation, then that device's relayed sockets close; the admin person's last device is refused, since
+  nobody else could let them back in), `remove-person` (people's removal, then the
   person's relayed sockets close at once, their token is forgotten and their host stopped; their host
   sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
   the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
