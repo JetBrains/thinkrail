@@ -252,3 +252,10 @@ commands run directly (`runCommand`, never a shell). The sudoers alternative in
 group-traversable by a gateway group (setgid), the socket group-writable and a link directory of its own,
 which neither the spawner nor `serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
 the gateway, run people's agents.
+
+Under OS users each person's host runs the gateway's own executable as that person, so every folder on its
+path, and the file, must be open to other users. `bootGateway` checks that for the setting it starts with and
+for one the admin page switches to (`requireSharedBinary`, symlinks followed): a closed one is
+`SPAWNER_INVALID_SPEC` naming the file or folder, and the gateway does not start. *Why:* a home folder is
+often closed (`/root`, new homes on Debian and Ubuntu), and without the check each person's host failed with
+a start timeout that names nothing. It reads mode bits only, not ACLs.
