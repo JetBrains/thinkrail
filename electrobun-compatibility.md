@@ -205,6 +205,12 @@ stays the list of what it re-checks.
   frame, on WebKit (macOS, Linux) and WebView2 — then remote surfaces may be full views with Electrobun's
   RPC and drag regions, and the host-message transport goes. Verify a scripted subframe and a remote
   surface calling `webviewTagExecuteJavascript` on the shell's view against the packaged app.
+- **Animation frames in a hidden window.** Owner [[module-desktop]], `hiddenWindow.ts`. The artifact smoke
+  and the desktop e2e run the app with `THINKRAIL_DESKTOP_HIDDEN=1`. `<electrobun-webview>` creates its
+  native view from `requestAnimationFrame`, which a hidden window never runs, so the host surface was never
+  made and the app never became ready. In that mode only, the shell preload runs frames on a timer.
+  **Removal gate:** `<electrobun-webview>` creates its view without an animation frame. Verify the desktop
+  smoke with the helper removed.
 - **The shell page's `viewsRoot`.** Owner [[module-desktop]], `index.ts`. Electrobun 2.0.5 resolves
   `views://` against the process cwd, which startup leaves for the user's home (§ Leaving the bundle
   directory), so the shell window passes `viewsRoot: PATHS.VIEWS_FOLDER`; without it `views://web/shell.html`

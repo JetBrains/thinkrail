@@ -30,6 +30,7 @@ import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation } from "./externalNavigation";
+import { windowIsHidden, withFramesWhileHidden } from "./hiddenWindow";
 import { HostManager, LOCAL_HOST_ID } from "./hosts";
 import { createKeyStateReader } from "./keyState";
 import { readNativeClipboard } from "./nativeClipboard";
@@ -272,7 +273,7 @@ async function start(): Promise<void> {
 		desktopError("cwd", "could not leave the app bundle working directory", error);
 	}
 	const shellEnv = resolveShellEnv();
-	if (!neutral && process.env.THINKRAIL_DESKTOP_HIDDEN !== "1") {
+	if (!neutral && !windowIsHidden()) {
 		startupSplash = await openStartupSplash(
 			(options) => {
 				const splash = new BrowserWindow(options);
@@ -589,7 +590,7 @@ async function start(): Promise<void> {
 			? null
 			: injectInitialWindowChrome(
 					injectInitialDesktopPreferences(
-						shellPreloadSource,
+						withFramesWhileHidden(shellPreloadSource, windowIsHidden()),
 						preferences.read(BACKEND_PROFILE_ID, WINDOW_ID),
 					),
 					{
@@ -606,7 +607,7 @@ async function start(): Promise<void> {
 			...(neutral ? {} : { viewsRoot: PATHS.VIEWS_FOLDER }),
 			preload: shellPreload,
 			...(neutral ? {} : { rpc: shellRpc }),
-			hidden: process.env.THINKRAIL_DESKTOP_HIDDEN === "1" || neutral,
+			hidden: windowIsHidden() || neutral,
 			frame: { width: 1440, height: 920 },
 			...(neutral
 				? {}

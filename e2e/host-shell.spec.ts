@@ -4,12 +4,16 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
-import { E2E_FIXTURE_REPO, E2E_OWNER_TOKEN, E2E_PORT } from "./fixtures/paths";
+import { E2E_FIXTURE_REPO, E2E_OWNER_TOKEN } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { E2eWire } from "./fixtures/wire";
 
 const rootDir = fileURLToPath(new URL("..", import.meta.url));
-const laneOrigin = `http://localhost:${E2E_PORT}`;
+function laneOrigin(): string {
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("host-shell.spec needs the project's host baseURL");
+	return `http://localhost:${new URL(baseURL).port}`;
+}
 
 interface Harness {
 	readonly api: string;
@@ -23,7 +27,7 @@ async function startHarness(): Promise<Harness> {
 		resolveBunExecutable(),
 		[
 			join(rootDir, "e2e/fixtures/hostShellHarness.ts"),
-			laneOrigin,
+			laneOrigin(),
 			E2E_OWNER_TOKEN,
 			join(rootDir, "apps/web/dist"),
 		],
@@ -108,7 +112,7 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 				return () => listeners.delete(listener);
 			},
 		});
-	}, laneOrigin);
+	}, laneOrigin());
 }
 
 test.describe("the desktop shell over several hosts", () => {
@@ -116,7 +120,7 @@ test.describe("the desktop shell over several hosts", () => {
 
 	test.beforeEach(async () => {
 		await resetApp();
-		const wire = await E2eWire.connect();
+		const wire = await E2eWire.connect(Number(new URL(laneOrigin()).port));
 		try {
 			await wire.request("project.open", { path: E2E_FIXTURE_REPO });
 		} finally {
@@ -136,7 +140,7 @@ test.describe("the desktop shell over several hosts", () => {
 		test.setTimeout(120_000);
 		if (!harness) throw new Error("no harness");
 		await installBridges(page, harness);
-		await page.goto(`${laneOrigin}/shell.html`);
+		await page.goto(`${laneOrigin()}/shell.html`);
 		const tree = page.getByTestId("host-tree");
 		const local = tree.locator('[data-testid="host-section"][data-host-id="local"]');
 		const second = tree.locator(
@@ -169,7 +173,7 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(terminalTab).toHaveCount(1);
 		const openedTab = await terminalTab.textContent();
 		const localFrame = page.frame({
-			url: (url) => url.origin === laneOrigin && url.pathname === "/",
+			url: (url) => url.origin === laneOrigin() && url.pathname === "/",
 		});
 		if (!localFrame) throw new Error("no local surface frame");
 		await localFrame.evaluate(() => {
