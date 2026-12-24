@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import type { ChatCreateResult, HistorySearchResult, Workspace } from "@thinkrail/contracts";
+import type {
+	ChatCreateResult,
+	HistorySearchResult,
+	SearchQueryResult,
+	Workspace,
+} from "@thinkrail/contracts";
 import { startGuestHost } from "./guestHost.fixture";
 import { until } from "./testFixtures";
 
@@ -76,4 +81,43 @@ test("history.search answers and counts only the chats the principal reads", asy
 	});
 	expect(shared.prompts).toHaveLength(2);
 	expect([shared.promptTotal, shared.messageTotal]).toEqual([3, 3]);
+});
+
+test("search.query answers and counts only the chats the principal reads", async () => {
+	const mine = await host.request<ChatCreateResult>("chat.create", {});
+	const other = await host.request<ChatCreateResult>("chat.create", {});
+	await say(mine.sessionId, "giraffe mine");
+	await say(other.sessionId, "giraffe other one");
+	await say(other.sessionId, "giraffe other two");
+	for (const chat of [mine, other]) {
+		await host.request("todo.add", {
+			workspaceId: chat.workspace.id,
+			sessionId: chat.sessionId,
+			title: "Feed the giraffe",
+		});
+	}
+
+	const search = async (client: typeof host, limit = 20) => {
+		const { groups } = await client.request<SearchQueryResult>("search.query", {
+			query: "giraffe",
+			kinds: ["transcript", "plan"],
+			context: { workspaceId: mine.workspace.id },
+			limit,
+		});
+		return groups.map(({ hits, total }) => ({
+			total,
+			sessions: hits.map((hit) => ("sessionId" in hit ? hit.sessionId : undefined)),
+		}));
+	};
+	let owned = await search(host);
+	while (owned[0]?.total !== 6 || owned[1]?.total !== 2) {
+		await Bun.sleep(25);
+		owned = await search(host);
+	}
+
+	const guest = await guests.guest("viewer", { kind: "workspace", id: mine.workspace.id });
+	expect(await search(guest, 1)).toEqual([
+		{ total: 2, sessions: [mine.sessionId] },
+		{ total: 1, sessions: [mine.sessionId] },
+	]);
 });
