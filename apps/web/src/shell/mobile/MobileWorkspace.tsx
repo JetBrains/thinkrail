@@ -4,6 +4,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
+import { cn } from "@thinkrail/ui/utils";
 import { Suspense, useCallback, useState } from "react";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
 import { useShownChat } from "../../chat/sharedChatWire";
@@ -51,6 +52,7 @@ import {
 	mobileStack,
 } from "./screens";
 import { runMobileBack } from "./transitions";
+import { KEYBOARD_UP_HIDDEN } from "./viewport";
 
 const NO_SHORTCUTS: readonly SuggestionShortcut[] = [];
 const NO_KEYS: readonly string[] = [];
@@ -161,7 +163,10 @@ function MobileChips({
 		<Toolbar
 			aria-label={t("shell.mobile.chips")}
 			data-testid="mobile-chips"
-			className="flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8"
+			className={cn(
+				"flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8",
+				KEYBOARD_UP_HIDDEN,
+			)}
 		>
 			{repository ? (
 				<>

@@ -116,6 +116,35 @@ test("a phone walks the projects tree into a chat, opens its changes and back, a
 	}
 });
 
+test("with the keyboard up a phone still shows one whole answer and the way to answer", async ({
+	page,
+}) => {
+	await openFixtureProjectOnPhone(page);
+	const session = seedWaitingChat();
+	try {
+		await page.reload();
+		await defaultWorkspaceRow(page).locator("[data-focus-row-primary]").tap();
+		await expect(page.getByTestId("ask-question-text").first()).toHaveText("Which rollout?");
+		await page.getByTestId("chat-input").tap();
+		await page.setViewportSize({ width: 393, height: 400 });
+		await expect(page.getByTestId("mobile-chips")).toBeHidden();
+		await expect(page.getByTestId("mobile-tab-bar")).toBeHidden();
+		const body = page.getByTestId("ask-dock-body");
+		await expect(async () => {
+			const area = await body.boundingBox();
+			const option = await page.getByTestId("ask-option").first().boundingBox();
+			if (!area || !option) throw new Error("the question is not laid out");
+			expect(option.y).toBeGreaterThanOrEqual(area.y);
+			expect(option.y + option.height).toBeLessThanOrEqual(area.y + area.height);
+		}).toPass();
+		await expect(page.getByTestId("ask-submit")).toBeInViewport();
+		await page.getByTestId("ask-option").first().tap();
+		await expect(page.getByTestId("ask-submit")).toBeEnabled();
+	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
 async function seedTurnReceipt(page: Page): Promise<{ path: string }> {
 	const promptAt = 1_700_000_000_000;
 	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
