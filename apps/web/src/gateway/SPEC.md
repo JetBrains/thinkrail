@@ -57,7 +57,9 @@ is not shared with them and offers their own workspace.
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
   nothing ever fills it back. The base URL follows the kind until the admin edits it.
 - **Spawner** (only while `GatewayState.spawner` is present): what new hosts start under — OS users, or
-  containers of an engine, image and optional network — and Save once it changed; a person's row says
+  containers of an engine, image and optional network — and Save once it changed. A change of kind or
+  engine first asks "Switch the spawner?": chats and files do not move (each backend keeps its own copy), and
+  switching back brings them back; a person's row says
   "Restart to use the new spawner" while their host still runs under another (`GatewayHost.spawner`).
 - **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
 - "Open my workspace" opens the admin's own host the same way (`openWorkspace`).

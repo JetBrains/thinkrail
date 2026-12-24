@@ -544,6 +544,13 @@ function ProviderForm({
 	);
 }
 
+export function sameBackend(a: GatewaySpawnerSetting, b: GatewaySpawnerSetting): boolean {
+	return (
+		a.kind === b.kind &&
+		(a.kind !== "container" || (b.kind === "container" && a.engine === b.engine))
+	);
+}
+
 function spawnerSummary(t: Translator, setting: GatewaySpawnerSetting): string {
 	return setting.kind === "os-user"
 		? t("gateway.spawner.current.osUser")
@@ -582,10 +589,14 @@ export function SpawnerSection({
 						...(network.trim() ? { network: network.trim() } : {}),
 					}
 				: null;
+	const [confirming, setConfirming] = useState<GatewaySpawnerSetting | null>(null);
 	const changed = chosen !== null && JSON.stringify(chosen) !== JSON.stringify(setting);
+	const movesData = chosen !== null && !sameBackend(chosen, setting);
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (chosen && changed) act("spawner", chosen);
+		if (!chosen || !changed) return;
+		if (movesData) setConfirming(chosen);
+		else act("spawner", chosen);
 	};
 	return (
 		<Section
@@ -665,6 +676,19 @@ export function SpawnerSection({
 					</Button>
 				</div>
 			</form>
+			{confirming ? (
+				<ConfirmAction
+					testId="gateway-spawner-switch"
+					title={t("gateway.spawner.confirmTitle")}
+					description={t("gateway.spawner.confirmDescription")}
+					confirmLabel={t("gateway.spawner.confirmSwitch")}
+					onCancel={() => setConfirming(null)}
+					onConfirm={() => {
+						act("spawner", confirming);
+						setConfirming(null);
+					}}
+				/>
+			) : null}
 		</Section>
 	);
 }
