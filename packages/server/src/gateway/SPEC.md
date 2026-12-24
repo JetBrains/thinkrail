@@ -209,9 +209,16 @@ can reach TCP loopback ([[remote-access]] Decision 3).
 - The token comes from `x-api-key` or `Authorization: Bearer`; an unknown or revoked token, or one whose
   person is gone, is 401 and an unknown provider 404, before anything is sent upstream. Errors are shaped
   `{ type: "error", error: { type, message } }`, which both SDKs surface.
-- Upstream is the provider's `baseUrl` plus `<rest>` and the query. The person's credentials, cookies,
+- **Only the shared models run.** The only request passed on is a `POST` to the path pi uses for the
+  provider's kind, `/v1/messages` (Anthropic) or `/chat/completions` (OpenAI-compatible); anything else on
+  the account — files, batches, billing — is 404. Every model the body names (`model`, and the
+  `models`, `fallbacks` and `tools[].model` a provider may switch to or run) must be on the admin's list,
+  else 403; an Anthropic provider shared with every built-in model has no list. The body goes on as it was
+  parsed, so what was checked is what is sent, a repeated key included. There is no spending limit per
+  person: usage is counted, not capped.
+- Upstream is the provider's `baseUrl` plus that path and the query. The person's credentials, cookies,
   hop-by-hop and forwarding headers and `Accept-Encoding` are dropped; the key is set as `x-api-key`
-  (Anthropic) or `Authorization: Bearer` (OpenAI-compatible). The body streams through untouched while
+  (Anthropic) or `Authorization: Bearer` (OpenAI-compatible). The answer streams through untouched while
   `UsageMeter` reads usage off it: SSE `data:` events or a JSON body, Anthropic Messages (`message_start`
   then the cumulative `message_delta`), OpenAI Chat Completions (`usage` chunk) and Responses
   (`response.completed`); later counts replace earlier ones. One request is recorded when the body ends
