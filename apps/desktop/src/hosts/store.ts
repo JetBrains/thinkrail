@@ -1,23 +1,12 @@
-import { randomUUID } from "node:crypto";
-import {
-	closeSync,
-	fchmodSync,
-	fsyncSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import type { HostPins } from "@thinkrail/channel/link";
 import { isAccessKey } from "@thinkrail/contracts";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const STORE_VERSION = 1;
 const HOSTS_FILE = "hosts.json";
 const KEYS_DIR = "keys";
-const SECRET_MODE = 0o600;
 const HOST_ID = /^[a-z2-7]{16}$/;
 const SSH_ALIAS = /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}$/;
 const MAX_NAME = 256;
@@ -120,25 +109,6 @@ function deviceKey(value: unknown): StoredDeviceKey | null {
 	return { privateKeyPem, publicKey, channelPrivateKey };
 }
 
-/** Writes `body` with `mode` through a temporary file and a rename, so a reader never sees half of it. */
-function writeAtomic(path: string, body: string, mode: number): void {
-	mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-	const temporary = `${path}.${randomUUID()}.tmp`;
-	try {
-		const fd = openSync(temporary, "w", mode);
-		try {
-			fchmodSync(fd, mode);
-			writeFileSync(fd, body);
-			fsyncSync(fd);
-		} finally {
-			closeSync(fd);
-		}
-		renameSync(temporary, path);
-	} finally {
-		rmSync(temporary, { force: true });
-	}
-}
-
 function readJson(path: string): unknown {
 	try {
 		return JSON.parse(readFileSync(path, "utf8"));
@@ -178,7 +148,7 @@ export class HostStore {
 
 	#write(hosts: readonly SavedHost[]): void {
 		const document: HostsDocument = { version: STORE_VERSION, hosts: [...hosts] };
-		writeAtomic(this.#hostsPath(), `${JSON.stringify(document, null, "\t")}\n`, SECRET_MODE);
+		writeSecretFile(this.#hostsPath(), `${JSON.stringify(document, null, "\t")}\n`);
 	}
 
 	/** The saved hosts that still have their key, in the order they were added. */
@@ -202,10 +172,9 @@ export class HostStore {
 		if (known && known.pins.signingPublicKey !== host.pins.signingPublicKey) {
 			throw new Error("a saved host with this id has another key");
 		}
-		writeAtomic(
+		writeSecretFile(
 			this.#keyPath(host.hostId),
 			`${JSON.stringify({ version: STORE_VERSION, ...key }, null, "\t")}\n`,
-			SECRET_MODE,
 		);
 		this.#write([...hosts.filter((one) => one !== known), host]);
 	}

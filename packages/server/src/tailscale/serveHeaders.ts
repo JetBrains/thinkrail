@@ -1,22 +1,12 @@
+import { isLoopbackAddress } from "@thinkrail/shared/loopback";
+
 export interface ServeIdentity {
 	loginName: string;
 	displayName: string;
 	profilePicUrl?: string;
 }
 
-const IPV4_LOOPBACK = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-const IPV6_LOOPBACK = new Set(["::1", "0:0:0:0:0:0:0:1"]);
 const ENCODED_WORD = /=\?([^?]+)\?([qQ])\?([^?]*)\?=/g;
-
-/** True only for a loopback peer: 127.0.0.0/8, ::1 or an IPv4-mapped 127.x address. */
-export function isLoopbackAddress(address: string): boolean {
-	const ip = (address.startsWith("[") ? address.slice(1, address.indexOf("]")) : address)
-		.toLowerCase()
-		.replace(/%.*$/, "");
-	if (IPV6_LOOPBACK.has(ip)) return true;
-	const match = IPV4_LOOPBACK.exec(ip.startsWith("::ffff:") ? ip.slice(7) : ip);
-	return match?.slice(1).every((octet) => Number(octet) <= 255) ?? false;
-}
 
 function qBytes(payload: string): Uint8Array | null {
 	const bytes: number[] = [];

@@ -51,6 +51,11 @@ paste into the folder, and extensions
   PI's complete ambient provider/cloud credential environment surface (names matched case-insensitively) —
   the single list both the provider-backed e2e runner and the server unit-test preload strip, so neither
   sees a developer's exported keys;
+  `@thinkrail/shared/secretFile` → `writeSecretFile()`, `createSecretFile()` (never overwrites) and
+  `readSecretFile()` (null when missing): the one atomic writer for keys, tokens and app state of the host,
+  the CLI and the desktop. It writes a sibling temporary file, 0600 unless a mode is given, flushes it and
+  only then gives it the name, in a directory it makes 0700, so neither a reader nor a power cut finds half
+  a file;
   `@thinkrail/shared/removeTree` → `removeTree()`, the retrying recursive remove every teardown of a tree
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the

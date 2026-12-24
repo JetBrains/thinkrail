@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { readSecretFile, writeSecretFile } from "../people";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const PORTS_FILE = "host-ports.json";
 

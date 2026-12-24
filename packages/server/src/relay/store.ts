@@ -2,8 +2,9 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { isAccessKey } from "@thinkrail/contracts";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 import { logger } from "../log";
-import { hostIdOf, readSecretFile, writeSecretFile } from "../people";
+import { hostIdOf } from "../people";
 import { dataDir } from "../persistence";
 import { assignmentFrom, type RelayAssignment } from "./protocol";
 

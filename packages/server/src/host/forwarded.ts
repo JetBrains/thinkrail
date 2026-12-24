@@ -1,9 +1,4 @@
-const LOOPBACK = /^(?:(?:::ffff:)?127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1)$/i;
-
-/** Whether `address` is this machine's loopback, the only peer whose forwarded headers are trusted. */
-export function isLoopback(address: string | undefined): boolean {
-	return address !== undefined && LOOPBACK.test(address);
-}
+import { isLoopbackAddress } from "@thinkrail/shared/loopback";
 
 function firstValue(header: string | null): string | undefined {
 	const value = header?.split(",")[0]?.trim();
@@ -49,7 +44,7 @@ export function forwardedRequest(
 	trustProxy: boolean,
 ): ForwardedRequest {
 	const url = new URL(req.url);
-	if (!trustProxy || !isLoopback(peer)) {
+	if (!trustProxy || !peer || !isLoopbackAddress(peer)) {
 		return { url, address: peer ?? "unknown", headers: req.headers };
 	}
 	const forwarded = forwardedUrl(req, url);

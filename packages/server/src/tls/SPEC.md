@@ -31,7 +31,7 @@ on port 80 and every `onChange` moves the https listener onto the new certificat
 - `testAcme.ts` is test-only, outside the barrel: a strict DER reader, a CSR parser, a fake CA that issues
   chains, and `startFakeAcme`, an RFC 8555 server on `Bun.serve` (JWS and nonce checks, `meta.profiles`,
   http-01 that fetches the token back, pending polls with `Retry-After`, injected problems).
-- **Allowed deps:** `@thinkrail/shared` (`CodedError`), `persistence` (`dataDir`), `log`, and Bun/Node
+- **Allowed deps:** `@thinkrail/shared` (`CodedError`, `writeSecretFile`), `persistence` (`dataDir`), `log`, and Bun/Node
   built-ins (`node:crypto` keys, signatures and `X509Certificate`; `fetch`) — no npm package.
 - **Forbidden:** `host` or any feature module, listening on a port, choosing the directory or the
   identifiers (the launcher's flags), and any third-party lookup of the public address.

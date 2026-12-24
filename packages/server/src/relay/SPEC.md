@@ -27,7 +27,7 @@ the remembered link). It never decrypts an installed client's traffic and keeps 
 - **Allowed deps:** `@thinkrail/channel` (the channel, `ServerSocketTransport`, the HTTP and message
   conventions) and `@thinkrail/channel/link` (`reconnectDelay`), `@thinkrail/contracts` (the relay URL,
   routes, `WS_MAX_FRAME_BYTES`), `people` (`loadIdentity`, `HostChannelKey`, `hostIdOf`, `fingerprintOf`,
-  the 0600 secret-file writer — the relay's identity is the same kind of key, in its own directory),
+  the relay's identity is the same kind of key, in its own directory), `@thinkrail/shared/secretFile`,
   `persistence` (`dataDir`), `log`, Bun.
 - **Forbidden:** `host` and every feature module; TLS, certificates and choosing ports to bind (the
   caller's `listen` decides; [[submodule-server-host]] composes it with [[submodule-server-tls]]); reading

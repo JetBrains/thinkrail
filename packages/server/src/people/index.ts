@@ -60,7 +60,6 @@ export {
 	signOutPerson,
 } from "./manage";
 export { OWNER_TOKEN_ENV } from "./ownerToken";
-export { readSecretFile, writeSecretFile } from "./secretFile";
 export { peopleState, resetPeopleState, storedOwnerToken } from "./service";
 export {
 	attributeTailnet,

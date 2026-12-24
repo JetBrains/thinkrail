@@ -1,9 +1,9 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizeAccessName } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { readSecretFile } from "@thinkrail/shared/secretFile";
 import { ANONYMOUS, liveGrants, type Principal } from "../access";
 import type { PeopleState } from "./flows";
-import { readSecretFile } from "./secretFile";
 import type { StoredPerson } from "./store";
 
 export const GATEWAY_KEY_PREFIX = "gateway:";
