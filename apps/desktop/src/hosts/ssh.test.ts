@@ -45,6 +45,37 @@ describe("~/.ssh/config", () => {
 		]);
 		expect(sshConfigHosts("/nobody", () => null)).toEqual([]);
 	});
+
+	describe("on disk", () => {
+		const roots: string[] = [];
+		afterEach(() => {
+			for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+		});
+		const home = (files: Record<string, string>) => {
+			const root = mkdtempSync(join(tmpdir(), "thinkrail-ssh-config-"));
+			roots.push(root);
+			for (const [name, text] of Object.entries(files)) {
+				mkdirSync(dirname(join(root, name)), { recursive: true });
+				writeFileSync(join(root, name), text);
+			}
+			return root;
+		};
+
+		test("an Include whose folder is missing adds nothing and hides nothing", () => {
+			const root = home({ ".ssh/config": "Include config.d/*\nHost box\nInclude gone.conf" });
+			expect(sshConfigHosts(root)).toEqual(["box"]);
+		});
+
+		test("an Include reads quoted paths and patterns", () => {
+			const root = home({
+				".ssh/config": 'Include "my extra" "conf.d/*.conf" # Host nope\nHost box # my box',
+				".ssh/my extra": "Host spaced",
+				".ssh/conf.d/a.conf": "Host globbed",
+				".ssh/conf.d/b.txt": "Host skipped",
+			});
+			expect(sshConfigHosts(root)).toEqual(["spaced", "globbed", "box"]);
+		});
+	});
 });
 
 describe("argv", () => {
