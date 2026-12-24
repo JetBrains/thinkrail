@@ -4898,7 +4898,7 @@
 	"settings.people.roles.owner": "Owner",
 	"settings.people.roles.ownerHint": "Everything, including settings, credentials, installed code and who has access.",
 	"settings.people.roles.prompter": "Prompter",
-	"settings.people.roles.prompterHint": "Chats and edits files. Commands and files outside the workspace wait for an owner.",
+	"settings.people.roles.prompterHint": "Chats and edits files. Commands and files outside the workspace wait for an owner. Only Full access and Owner can push and merge.",
 	"settings.people.roles.viewer": "Viewer",
 	"settings.people.roles.viewerHint": "Reads chats, files and changes. Changes nothing.",
 	"settings.people.securityTitle": "Security",

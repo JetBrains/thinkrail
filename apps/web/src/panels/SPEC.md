@@ -2607,7 +2607,10 @@ own section. The kebab menu (`plan-menu`, a
   remote arm (Publish / Push N / Sync…) and review arm (Open PR / Create MR / Open draft PR / the
   disabled Merge-locally stub / Settle; on a v88 host Fix with agent / Ready / Merge PR for an open GitHub
   PR and Reopen / Delete remote branch after it) — unit-tested over the full scenario table, as are the
-  agent prompt texts it builds (`fixChecksPrompt`, `integratePrompt`). `useShipRunner`
+  agent prompt texts it builds (`fixChecksPrompt`, `integratePrompt`). `context.allows` drops an action
+  whose method (`SHIP_METHODS`: push, delete remote branch, and open / ready / reopen / merge a PR, all
+  `execute`) the connection may not call, and the Plan pane hides its Open PR / Push updates controls by the
+  same `selectAllows`; the branch's state, Sync, Fix with agent and Settle stay. `useShipRunner`
   executes them and owns their dialogs: the shared `PrComposeDialog` (now also used for first-time
   creation from the topbar), `PrSetupDialog`, the diverged Sync dialog, the base-push confirmation,
   `MergePrDialog`, and the remote-branch deletion confirmation. The merge dialog and its toasts name the
