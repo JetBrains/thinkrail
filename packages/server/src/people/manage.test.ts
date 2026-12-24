@@ -157,7 +157,7 @@ test("people's devices carry each person's grants, the owner flag and every devi
 	]);
 });
 
-test("a share invite carries its scope and the access expiry, and refuses an owner share or a bad scope", () => {
+test("a share invite carries its scope and the access expiry, and refuses a share that runs commands or a bad scope", () => {
 	createInvite(state, {
 		role: "prompter",
 		scope: { kind: "session", id: "s1" },
@@ -172,9 +172,9 @@ test("a share invite carries its scope and the access expiry, and refuses an own
 			expiresAt: 5_000 + 3_600_000,
 		}),
 	]);
-	expect(() =>
-		createInvite(state, { role: "owner", scope: { kind: "session", id: "s1" } }),
-	).toThrow();
+	for (const role of ["full", "owner"]) {
+		expect(() => createInvite(state, { role, scope: { kind: "session", id: "s1" } })).toThrow();
+	}
 	expect(() =>
 		createInvite(state, { role: "viewer", scope: { kind: "terminal", id: "t1" } }),
 	).toThrow();

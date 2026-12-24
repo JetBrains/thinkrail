@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { METHOD_POLICIES } from "@thinkrail/contracts";
 import {
 	AccessDeniedError,
 	authorize,
@@ -101,6 +102,24 @@ describe("authorize", () => {
 		expect(allowed(full, "project.setTrust", { id: "p1", trusted: true })).toBe(false);
 		const owner = person({ role: "owner", on: { kind: "project", id: "p1" } });
 		expect(allowed(owner, "project.setTrust", { id: "p1", trusted: true })).toBe(true);
+	});
+
+	test("full access and owner stay two roles: full reaches every method but the host's own settings, trust and people", () => {
+		const full = person({ role: "full", on: "host" });
+		const owner = person({ role: "owner", on: "host" });
+		for (const [method, { access }] of Object.entries(METHOD_POLICIES)) {
+			expect([method, allowed(full, method, {})]).toEqual([method, access !== "admin"]);
+			expect([method, allowed(owner, method, {})]).toEqual([method, true]);
+		}
+		for (const method of [
+			"access.invite",
+			"access.setRole",
+			"access.rotateOwnerToken",
+			"settings.update",
+			"host.update",
+		]) {
+			expect([method, allowed(full, method, {})]).toEqual([method, false]);
+		}
 	});
 
 	test("checks every named resource, array elements included", () => {

@@ -2128,8 +2128,8 @@ a project picker, the prompt hero, and the reused
   link stops working with the dialog.
   **`ShareDialog`** ([[remote-access]] Decision 2, mockup `share-b-people`): `useShareChat`'s row, above Remote
   control in a saved chat's header menu for a host admin (v153+), opens it. A name (optional), the role
-  (`RoleChoice` over Viewer / Prompter / Full access with share-specific hints: a prompter's commands wait
-  for the owner, full access does not), when the access ends (1 hour, 1 day, 7 days, never) and *Approve each
+  (`RoleChoice` over `SHARE_ROLES`, Viewer / Prompter, with share-specific hints: a prompter's commands wait
+  for the owner), when the access ends (1 hour, 1 day, 7 days, never) and *Approve each
   person* (on by default) mint a share (`access.invite { scope: { kind: "session" }, grantTtlMinutes }`,
   link lifetime the access's, at most 7 days) whose link opens this chat (`inviteLink`'s `route`). Below:
   the share joins waiting for this chat with their codes, Approve and Deny, and **People with access** —

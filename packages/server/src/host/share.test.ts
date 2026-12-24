@@ -226,7 +226,7 @@ describe("filtered catalogs and pushes", () => {
 		{ label: "the project", scope: { kind: "project", id: container }, both: true },
 	];
 
-	for (const role of ["viewer", "prompter", "full"] as const) {
+	for (const role of ["viewer", "prompter"] as const) {
 		test(`a ${role} sees and hears only what a share on the chat, its workspace or its project reaches`, async () => {
 			for (const { label, scope, both } of scopes()) {
 				const share = guest(role, scope);

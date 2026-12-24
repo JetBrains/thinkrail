@@ -51,7 +51,8 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
 2. **People live on the host.** A *person* has devices: an Ed25519 key (non-extractable WebCrypto in a
    browser, a 0600 file elsewhere), optionally a passkey on a domain origin, or a Tailscale login. A
    *grant* gives a role (`viewer` → read, `prompter` → write, `full` → execute, `owner` → admin) on the
-   host or on one project, workspace, session, terminal or dialog, optionally until an expiry. Pairing a
+   host or on one project, workspace, session, terminal or dialog, optionally until an expiry. A
+   share gives `viewer` or `prompter` only (*Known limit*, below). Pairing a
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
@@ -91,6 +92,27 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
 10. **Phones are a PWA** over the same panels in a mobile shell, with standard Web Push (the host's own
     VAPID keys, payloads encrypted to the device). This is the one place a third-party service — the
     browser vendor's push service — carries ThinkRail traffic, and it carries ciphertext only.
+
+## Known limit: Full access is not contained yet
+
+`full` and `owner` are separate roles with separate levels (`execute`, `admin`), and the host refuses a
+`full` person every `admin` method. That is a limit on ThinkRail's own requests only. A `full` person's
+terminal and the agent they drive run as the host's OS user, so they can read every file that user can,
+the owner token included, and act as the owner with it. Give `full` only to someone trusted with the whole
+account. Encrypting the token at rest would not change this: the same OS user holds the key.
+
+The follow-up is containment, not another role model. These stay as they are when it lands: the four stored
+role names, `METHOD_POLICIES`' levels, and grants. It has to:
+
+1. Run a `full` person's terminals, and the agent's commands and file tools while they drive it, in an OS
+   sandbox (bubblewrap on Linux, Seatbelt on macOS) that shows the workspace but not the host's data
+   folder, the user's home or the owner's logins, and refuse them where no sandbox works. `guestPolicy.ts`
+   already knows whose request a chat's work follows, but records only people below `execute`; it must
+   record `full` people too. A terminal must know who opened it, so nobody contained types into the owner's.
+2. Close the ways around it: code the host loads from a workspace (`.pi`, `.agents`, git hooks and
+   config), symlinks followed by the host's own file reads, services on loopback, and the `execute` methods
+   that name a host path or open a program on the host.
+3. Review what `execute` may do with the owner's logins (push, pull requests), then let a share give `full`.
 
 ## Rejected
 
