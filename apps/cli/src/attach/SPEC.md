@@ -28,7 +28,7 @@ keeps no domain state of its own.
 - **Allowed deps:** `@thinkrail/contracts` (wire types, method and channel names, access constants),
   `@thinkrail/channel` (stream framing) and `@thinkrail/channel/link` (`pairDevice`, `openHostLink`),
   `@thinkrail/server`'s `dataDir` and `storedOwnerToken`, `@thinkrail/shared/version` and `/secretFile`,
-  the launcher's `../args` (flag values, `localOriginOf`) and `../claimLink` (`runningServe`),
+  the launcher's `../args` (flag values, `localOriginOf`) and `../claimLink` (`runningServe`, `ownerRequest`),
   `@earendil-works/pi-tui`, Bun and `node:` globals.
 - **Forbidden:** server internals; `@earendil-works/pi-coding-agent`; the ask-user-question packages (the
   card reads the call's arguments and builds the answer shape from the wire, defensively); recomputing

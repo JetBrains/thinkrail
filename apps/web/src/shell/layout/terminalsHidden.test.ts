@@ -59,3 +59,16 @@ test("its rails offer no terminal group and no bottom Terminal entry", () => {
 	expect(kinds(false)).not.toContain("terminals");
 	expect(kinds(true)).toContain("terminals");
 });
+
+test("an empty bottom group, which offers only a new terminal, goes too", () => {
+	const emptyBottom: WorkspaceLayoutDocument = {
+		...document,
+		bottom: {
+			visible: true,
+			height: 0.3,
+			alignment: "center",
+			groups: [{ id: "bottom-empty", weight: 1, folded: false, tabs: [] }],
+		},
+	};
+	expect(withoutTerminals(emptyBottom).bottom).toMatchObject({ visible: false, groups: [] });
+});

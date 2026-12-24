@@ -255,6 +255,9 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const runsTerminals = useAppStore((state) =>
 		selectAllows(state, "terminal.attach", { workspaceId }),
 	);
+	const startsChats = useAppStore((state) =>
+		selectAllows(state, "session.create", { workspaceId }),
+	);
 	const rendered = useMemo(() => {
 		const projected = document && attention ? { document, attention } : pendingProjection;
 		if (!projected) return null;
@@ -566,21 +569,23 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 							? t("shell.workbench.ready.defaultDescription")
 							: t("shell.workbench.ready.worktreeDescription")}
 				</p>
-				<Button
-					variant="outline"
-					size="m"
-					iconLeft={MessageSquarePlus}
-					loading={chatStarting}
-					data-testid="start-chat"
-					data-starting={chatStarting || undefined}
-					disabled={chatStarting}
-					onClick={() => startChat(groupId)}
-					className="mt-4"
-				>
-					{chatStarting
-						? t("shell.workbench.ready.startingChat")
-						: t("shell.workbench.ready.newChat")}
-				</Button>
+				{startsChats ? (
+					<Button
+						variant="outline"
+						size="m"
+						iconLeft={MessageSquarePlus}
+						loading={chatStarting}
+						data-testid="start-chat"
+						data-starting={chatStarting || undefined}
+						disabled={chatStarting}
+						onClick={() => startChat(groupId)}
+						className="mt-4"
+					>
+						{chatStarting
+							? t("shell.workbench.ready.startingChat")
+							: t("shell.workbench.ready.newChat")}
+					</Button>
+				) : null}
 			</div>
 		),
 		[
@@ -591,6 +596,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			isDefault,
 			isExternal,
 			startChat,
+			startsChats,
 			t,
 			workspace,
 		],
@@ -719,7 +725,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						})
 						.catch(() => {});
 				}}
-				onNewChat={startChat}
+				{...(startsChats ? { onNewChat: startChat } : {})}
 				{...(runsTerminals
 					? {
 							onNewTerminal: (groupId, area, options) =>

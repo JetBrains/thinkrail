@@ -33,6 +33,7 @@ import {
 	type PendingJoin,
 	PROJECT_CLONE_PROTOCOL_VERSION,
 	PROJECT_TRUST_PROTOCOL_VERSION,
+	type PresenceViewer,
 	type Project,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	type ResourceKind,
@@ -403,13 +404,28 @@ export function selectScopedGuest(state: {
 	return principal !== null && principal.kind === "person" && principal.role === null;
 }
 
-/** The id this connection's person is known by among a chat's authors and viewers, or null. */
+/** The id this connection's person is known by among a chat's authors, or null while they have none. */
 export function selectSelfPersonId(state: {
 	accessPrincipal: AccessPrincipalSummary | null;
 }): string | null {
-	const principal = state.accessPrincipal;
-	if (!principal) return null;
-	return principal.personId ?? (principal.kind === "owner" ? "owner" : null);
+	return state.accessPrincipal?.personId ?? null;
+}
+
+const NO_VIEWERS: readonly PresenceViewer[] = [];
+
+/** Everyone who looks at the chat but this connection's own person. */
+export function selectOtherViewers(
+	state: {
+		accessPrincipal: AccessPrincipalSummary | null;
+		presence: Record<string, PresenceViewer[]>;
+	},
+	sessionId: string,
+): readonly PresenceViewer[] {
+	const self = selectSelfPersonId(state);
+	const holdsOwnerToken = state.accessPrincipal?.kind === "owner";
+	return (state.presence[sessionId] ?? NO_VIEWERS).filter(
+		(viewer) => viewer.id !== self && !(holdsOwnerToken && viewer.owner),
+	);
 }
 
 export function selectSupportsMcp(state: ProtocolState): boolean {

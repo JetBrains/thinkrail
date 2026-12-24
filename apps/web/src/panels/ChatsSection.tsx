@@ -48,6 +48,7 @@ import {
 import { ChatDeleteDialog } from "./ChatDeleteDialog";
 import { ContinueChatDialog } from "./ContinueChatDialog";
 import {
+	canStartProjectlessChat,
 	deleteProjectlessChat,
 	startProjectlessChat,
 	supportsChatContinuation,
@@ -82,6 +83,7 @@ export function ChatsSection({
 	const t = useT();
 	const container = useAppStore(selectChatsContainer);
 	const supported = useAppStore((s) => supportsProjectlessChats(s.protocolVersion));
+	const startsChats = useAppStore(canStartProjectlessChat);
 	const chats = useAppStore(useShallow(selectChatWorkspaces));
 	const loaded = useAppStore((s) => (container ? s.workspaces[container.id] !== undefined : false));
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
@@ -119,16 +121,18 @@ export function ChatsSection({
 				onToggle={() => useAppStore.getState().togglePanelSection("chats")}
 				testId="chats-section"
 			>
-				<IconButton
-					icon={Plus}
-					label={t("panels.chats.newChat")}
-					variant="ghost"
-					size="s"
-					data-testid="add-chat"
-					data-focus-fallback="chats"
-					disabled={starting}
-					onClick={newChat}
-				/>
+				{startsChats ? (
+					<IconButton
+						icon={Plus}
+						label={t("panels.chats.newChat")}
+						variant="ghost"
+						size="s"
+						data-testid="add-chat"
+						data-focus-fallback="chats"
+						disabled={starting}
+						onClick={newChat}
+					/>
+				) : null}
 			</SectionHeader>
 			{collapsed ? null : chats.length === 0 ? (
 				<p data-testid="chats-empty" className="px-8 pb-4 tr-text-metadata text-text-subtle">

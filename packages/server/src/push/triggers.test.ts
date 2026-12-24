@@ -116,6 +116,12 @@ describe("push triggers", () => {
 		expect(triggers.observe(record(finished("c1", "cancelled")))).toBeNull();
 	});
 
+	test("a chat with an empty title is named by its first prompt", () => {
+		const triggers = createPushTriggers();
+		triggers.observe({ ...record(RUNNING, ""), firstPrompt: "Private plan for the team" });
+		expect(triggers.titleOf("s1")).toBe("Private plan for the team");
+	});
+
 	test("a forgotten chat primes again", () => {
 		const triggers = createPushTriggers();
 		triggers.observe(record(RUNNING));

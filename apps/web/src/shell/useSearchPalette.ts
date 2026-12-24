@@ -95,6 +95,8 @@ import { paletteWorkItems, watchWorkspaceBackfill } from "./workItemsSource";
 const LOCAL_SCOPES: readonly SearchScope[] = ["all", "work", "commands"];
 const HOST_SCOPES: readonly SearchScope[] = ["all", "work", "files", "specs", "commands"];
 const CHAT_SCOPES: readonly SearchScope[] = ["all", "work", "files", "commands"];
+const projectTarget = (projectId: string | undefined) => (projectId ? { projectId } : {});
+
 function useWorkspaceBackfill(): void {
 	useEffect(watchWorkspaceBackfill, []);
 }
@@ -148,6 +150,14 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const contextRepoProject = useAppStore(selectContextRepoProject);
 	const textSearchScoped = useAppStore(selectHasTextSearchScope);
 	const canStartChat = useAppStore(canStartProjectlessChat);
+	const canCreateWorkspace = useAppStore((s) =>
+		selectAllows(s, "workspace.create", projectTarget(selectContextRepoProject(s)?.id)),
+	);
+	const canChatInWorkspace = useAppStore(
+		(s) =>
+			s.activeWorkspaceId !== null &&
+			selectAllows(s, "session.create", { workspaceId: s.activeWorkspaceId }),
+	);
 	const historySessionId = useAppStore((s) => selectHistoryTarget(s)?.sessionId ?? null);
 	const readAction = useAppStore((s) =>
 		activeWorkspaceId && supportsWorkspaceReadState(s.protocolVersion)
@@ -246,17 +256,17 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	]);
 
 	const openNewWorkspace = options.openNewWorkspace;
-	const start = useMemo<PaletteStart | undefined>(
-		() =>
-			contextRepoProject || canStartChat
-				? { openDialog: (text) => openNewWorkspace(contextRepoProject?.id ?? null, text) }
-				: undefined,
-		[contextRepoProject, canStartChat, openNewWorkspace],
-	);
+	const start = useMemo<PaletteStart | undefined>(() => {
+		const projectId = canCreateWorkspace ? (contextRepoProject?.id ?? null) : null;
+		return projectId || canStartChat
+			? { openDialog: (text) => openNewWorkspace(projectId, text) }
+			: undefined;
+	}, [contextRepoProject, canCreateWorkspace, canStartChat, openNewWorkspace]);
 
 	const ask = useMemo<PaletteAsk | undefined>(() => {
 		const projectId = contextRepoProject?.id ?? null;
 		if (!hostSearch || (!activeWorkspaceId && !projectId)) return undefined;
+		if (activeWorkspaceId ? !canChatInWorkspace : !canCreateWorkspace) return undefined;
 		const target =
 			activeWorkspace ??
 			(projectId ? workspaces[projectId]?.find(isDefaultWorkspace) : undefined) ??
@@ -265,7 +275,16 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			ask: (text) => void askTheAgent(activeWorkspaceId, projectId, text),
 			...(target ? { target: workspaceName(t, target) } : {}),
 		};
-	}, [hostSearch, activeWorkspaceId, activeWorkspace, contextRepoProject, workspaces, t]);
+	}, [
+		hostSearch,
+		activeWorkspaceId,
+		activeWorkspace,
+		contextRepoProject,
+		canChatInWorkspace,
+		canCreateWorkspace,
+		workspaces,
+		t,
+	]);
 
 	const binding = useMemo(() => {
 		const store = () => useAppStore.getState();
@@ -274,6 +293,8 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			t,
 			contextProjectId: contextRepoProject?.id ?? null,
 			canStartChat,
+			canCreateWorkspace,
+			canChatInWorkspace,
 			reviewAvailable: supportsPullRequestReview(protocolVersion),
 			activeWorkspace,
 			terminalsAvailable,
@@ -387,6 +408,8 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		contextProject,
 		contextRepoProject,
 		canStartChat,
+		canCreateWorkspace,
+		canChatInWorkspace,
 		mayAddProjects,
 		textSearchScoped,
 		terminalsAvailable,

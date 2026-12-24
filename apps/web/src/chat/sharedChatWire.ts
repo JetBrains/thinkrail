@@ -1,6 +1,6 @@
 import { SHARE_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { useEffect, useLayoutEffect } from "react";
-import { selectSelfPersonId, useAppStore } from "../store";
+import { selectOtherViewers, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 const TYPING_REFRESH_MS = 3_000;
@@ -32,9 +32,7 @@ function reportPresence(typing: boolean): void {
 
 /** Whether anyone but this connection's person looks at the chat, so typing is worth telling. */
 function othersLook(sessionId: string): boolean {
-	const state = useAppStore.getState();
-	const self = selectSelfPersonId(state);
-	return (state.presence[sessionId] ?? []).some((viewer) => viewer.id !== self);
+	return selectOtherViewers(useAppStore.getState(), sessionId).length > 0;
 }
 
 /** Reports the chat this client shows (the newest chat view) and, while others look, typing (`presence.update`). */

@@ -42,6 +42,7 @@ export interface QuestionBodyProps {
 	keys: LocalKeys;
 	pageKeys: boolean;
 	discussAvailable: boolean;
+	readOnly: boolean;
 	primaryEnabled: boolean;
 	claimFocus: boolean;
 	onFocusFoot: (control: FootControl) => boolean;
@@ -71,6 +72,7 @@ export function QuestionBody({
 	keys,
 	pageKeys,
 	discussAvailable,
+	readOnly,
 	primaryEnabled,
 	claimFocus,
 	onFocusFoot,
@@ -101,7 +103,7 @@ export function QuestionBody({
 	const pendingFocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
 	const otherIndex = question.options.length;
 	const skipIndex = otherIndex + 1;
-	const choiceCount = skipIndex + (primaryEnabled ? 2 : 1);
+	const choiceCount = readOnly ? otherIndex : skipIndex + (primaryEnabled ? 2 : 1);
 	const cursor = Math.min(Math.max(state.cursor, 0), Math.max(otherIndex - 1, 0));
 	const discussing = discussAvailable && state.discuss;
 	const customOwnsPageFocus =
@@ -205,13 +207,15 @@ export function QuestionBody({
 		const option = question.options[index];
 		const source = paneShown && option ? previewSource(option) : null;
 		if (action.type === "none" || (action.type === "discuss" && !discussAvailable)) return;
+		if (readOnly && (action.type === "select" || action.type === "note")) return;
 		if (action.type === "compare" && !source) return;
 		if (action.type === "interact") {
 			if (enterPreviewFrame(pane)) event.preventDefault();
 			return;
 		}
 		event.preventDefault();
-		if (action.type === "move") moveTo(action.index);
+		if (action.type === "move")
+			moveTo(readOnly ? Math.min(action.index, otherIndex - 1) : action.index);
 		else if (action.type === "select") {
 			if (question.multiSelect) onToggleMulti(label, index);
 			else onSelect(label, index);
@@ -302,63 +306,70 @@ export function QuestionBody({
 										pageFocus={ownsCursor && !customOwnsPageFocus && !discussing}
 										focusClaim={claimFocus && ownsCursor && !customOwnsPageFocus}
 										multi={!!question.multiSelect}
+										readOnly={readOnly}
 										keyshortcuts={rowKeys(source)}
 										glyph={source ? <PreviewGlyph source={source} /> : null}
 										onFocus={() => onCursor(index)}
 										onKeyDown={(event) => onChoiceKeyDown(event, option.label, index)}
 										onClick={() =>
-											question.multiSelect
-												? onToggleMulti(option.label, index)
-												: onSelect(option.label, index)
+											readOnly
+												? onCursor(index)
+												: question.multiSelect
+													? onToggleMulti(option.label, index)
+													: onSelect(option.label, index)
 										}
 									/>
-									<NoteSlot
-										optionText={splitRecommended(option.label).text}
-										selected={selected}
-										editing={state.noteFor === option.label}
-										note={state.notes[option.label] ?? ""}
-										fieldRef={(node) => {
-											noteRef.current = node;
-										}}
-										buttonRef={(node) => {
-											if (node) noteButtonRefs.current.set(option.label, node);
-											else noteButtonRefs.current.delete(option.label);
-										}}
-										onOpen={() => openNote(option.label, index)}
-										onNote={(text) => onNote(option.label, text)}
-										onFinish={() => finishNote(option.label)}
-										onArrow={(key: LiftKey) => moveTo(key === "ArrowUp" ? index : index + 1)}
-									/>
+									{readOnly ? null : (
+										<NoteSlot
+											optionText={splitRecommended(option.label).text}
+											selected={selected}
+											editing={state.noteFor === option.label}
+											note={state.notes[option.label] ?? ""}
+											fieldRef={(node) => {
+												noteRef.current = node;
+											}}
+											buttonRef={(node) => {
+												if (node) noteButtonRefs.current.set(option.label, node);
+												else noteButtonRefs.current.delete(option.label);
+											}}
+											onOpen={() => openNote(option.label, index)}
+											onNote={(text) => onNote(option.label, text)}
+											onFinish={() => finishNote(option.label)}
+											onArrow={(key: LiftKey) => moveTo(key === "ArrowUp" ? index : index + 1)}
+										/>
+									)}
 								</div>
 							);
 						})}
 					</div>
 
-					<OtherRow
-						rowRef={(node) => {
-							otherRowRef.current = node;
-						}}
-						fieldRef={(node) => {
-							choiceRefs.current[otherIndex] = node;
-						}}
-						multi={!!question.multiSelect}
-						active={state.customActive}
-						text={state.customText}
-						pageFocus={!discussing && (question.options.length === 0 || customOwnsPageFocus)}
-						focusClaim={claimFocus && (question.options.length === 0 || customOwnsPageFocus)}
-						keyshortcuts={[FIELD_KEYS, keys.aria(CARD_KEYS.submit, CARD_KEYS.skip)]
-							.filter(Boolean)
-							.join(" ")}
-						onFocusField={() => onCursor(otherIndex)}
-						onToggle={onToggleCustom}
-						onText={onCustomText}
-						onMove={(key: LiftKey) => move(key, otherIndex)}
-						onDone={() => focusOf(otherRowRef.current)}
-						onReopen={() => {
-							onReopenCustom();
-							focusOf(choiceRefs.current[otherIndex]);
-						}}
-					/>
+					{readOnly ? null : (
+						<OtherRow
+							rowRef={(node) => {
+								otherRowRef.current = node;
+							}}
+							fieldRef={(node) => {
+								choiceRefs.current[otherIndex] = node;
+							}}
+							multi={!!question.multiSelect}
+							active={state.customActive}
+							text={state.customText}
+							pageFocus={!discussing && (question.options.length === 0 || customOwnsPageFocus)}
+							focusClaim={claimFocus && (question.options.length === 0 || customOwnsPageFocus)}
+							keyshortcuts={[FIELD_KEYS, keys.aria(CARD_KEYS.submit, CARD_KEYS.skip)]
+								.filter(Boolean)
+								.join(" ")}
+							onFocusField={() => onCursor(otherIndex)}
+							onToggle={onToggleCustom}
+							onText={onCustomText}
+							onMove={(key: LiftKey) => move(key, otherIndex)}
+							onDone={() => focusOf(otherRowRef.current)}
+							onReopen={() => {
+								onReopenCustom();
+								focusOf(choiceRefs.current[otherIndex]);
+							}}
+						/>
+					)}
 				</div>
 
 				{paneShown ? (
@@ -385,7 +396,7 @@ export function QuestionBody({
 					question={question}
 					start={compareStartAt ?? 0}
 					chosen={state.option}
-					onChoose={onSelect}
+					onChoose={readOnly ? undefined : onSelect}
 					onClosed={focusChosenRow}
 					onOpenFile={onOpenFile}
 				/>

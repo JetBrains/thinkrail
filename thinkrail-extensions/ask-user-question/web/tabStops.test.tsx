@@ -57,6 +57,7 @@ const body = (question: AskUserQuestionItem, qState: QState) =>
 				keys={localKeys(null, CARD_SCOPE, CARD_COMMANDS)}
 				pageKeys
 				discussAvailable
+				readOnly={false}
 				primaryEnabled
 				claimFocus
 				onFocusFoot={() => false}

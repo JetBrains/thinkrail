@@ -113,7 +113,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   and the welcome principal — its host role, else a live share on the named resource or what holds it (any
   share for a shared or catalog method naming none); true before v149 or before a welcome names the
   connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
-  authors and viewers name this connection by. **`markTranscriptsStale`** resets chats' synced generations,
+  authors name this connection by, and **`selectOtherViewers`** the chat's viewers without this connection's
+  person. A host makes its owner person on first need, often just after the welcome of an owner-token
+  connection, so `installAccessState` puts that person into its `accessPrincipal`, and for such a connection
+  every `owner` viewer is itself, whichever id the viewer carries. **`markTranscriptsStale`** resets chats' synced generations,
   so a chat whose events the client stopped hearing (`client.subscribe`) re-reads its transcript when
   shown, and no read already on its way installs.
   `installProjectSnapshot` remains the project-only primitive for focused
@@ -553,8 +556,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   single-event **`handlePiEvent`** delegates to that same path so tests and non-wire callers cannot drift.
   Transport flushes a pending batch before delivering any later response or non-Pi push, preserving the
   revision fence's received-message ordering. **Only uncontested idle sends enter the transcript
-  optimistically** (`ChatView.onSubmit` → `appendUserMessage`); the last-turn echo dedup below is
-  sufficient precisely because nothing intervenes before the echo. A **potentially queued send (`steer`/`followUp`,
+  optimistically** (`ChatView.onSubmit` → `appendUserMessage`, which marks the turn `optimistic`); the echo dedup
+  below joins an echo to the newest `optimistic` turn with the same text, wherever it sits, so another
+  person's message landing first (two people sending at once) leaves one turn, in the host's order. A **potentially queued send (`steer`/`followUp`,
   Interrupt, or `session.prompt` dispatched while streaming, busy with admission or showing queued input)
   never appends a turn**: its text lives in `queue` (folded verbatim from the host-projected
   `queue_update`, seeded from the summary at hydration), alongside the optional conservative `hasImages`
@@ -564,7 +568,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   optimistic-append-for-everything model whose last-turn dedup missed whenever assistant content landed
   between the append and the echo — reproduced live as a duplicated, mispositioned queued bubble.)
   For the idle echo: an equal Pi `message_start` echo is ignored, while Pi's canonical expanded `<skill>`
-  echo **replaces** the immediately preceding matching raw `/skill:<name> …` turn in place (same turn id),
+  echo **replaces** the matching raw `/skill:<name> …` optimistic turn (same turn id),
   so live and hydrated transcripts both contain one canonical skill invocation; a malformed or mismatched
   block appends normally. **`handlePiEvent(event,
   sessionId)`** and **`applyExtUi(request)`** route by id via the `withRuntime` helper (a no-op for an

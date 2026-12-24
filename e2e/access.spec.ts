@@ -2,7 +2,15 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
-import { closeSettings, openAppFresh, openSettingsSection, PHONE_VIEWPORT } from "./fixtures/app";
+import {
+	closeSettings,
+	defaultWorkspaceRow,
+	openAppFresh,
+	openFixtureProject,
+	openSettingsSection,
+	PHONE_VIEWPORT,
+} from "./fixtures/app";
+import { joinAsGuest } from "./fixtures/guests";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { fakeTailscaleServe } from "./fixtures/tailscaleServe";
@@ -166,7 +174,7 @@ test("the owner invites a prompter, approves her device by its code, and revokin
 	}
 });
 
-test("an owner learns of a request for access from a toast and the Settings badge, on a phone too", async ({
+test("an owner learns of a request for access from a toast and the Settings badge, on a phone too, and approving an owner asks first", async ({
 	browser,
 	page,
 }) => {
@@ -187,7 +195,7 @@ test("an owner learns of a request for access from a toast and the Settings badg
 		await expect(phone.getByTestId("mobile-tab-settings")).toBeVisible();
 		await expect(page.getByTestId("access-requests-badge")).toHaveCount(0);
 
-		const invite = await wire.request("access.invite", { role: "prompter", requireApproval: true });
+		const invite = await wire.request("access.invite", { role: "owner", requireApproval: true });
 		const { linkFingerprint } = await wire.request("access.state", {});
 		const sam = await samContext.newPage();
 		await sam.goto(`/join#${new URLSearchParams({ k: invite.token, fp: linkFingerprint })}`);
@@ -205,7 +213,13 @@ test("an owner learns of a request for access from a toast and the Settings badg
 			await expect(owner.getByTestId("access-pending")).toContainText("Sam");
 			await expect(toast).toHaveCount(0);
 		}
-		await page.getByTestId("access-pending").getByTestId("access-approve").click();
+		const pending = page.getByTestId("access-pending");
+		await pending.getByTestId("access-approve").click();
+		await expect(page.getByTestId("confirm-dialog")).toContainText("Make Sam an owner?");
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await expect(pending).toHaveCount(1);
+		await pending.getByTestId("access-approve").click();
+		await page.getByTestId("access-confirm").click();
 		for (const owner of [page, phone]) {
 			await expect(owner.getByTestId("access-requests-badge")).toHaveCount(0);
 			await expect(owner.getByTestId("settings-people-badge")).toHaveCount(0);
@@ -301,4 +315,57 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 		await olyaContext.close();
 		await serve.close();
 	}
+});
+
+test("a Viewer is offered no New chat button, and a role change to Owner asks first", async ({
+	browser,
+	page,
+}) => {
+	await openFixtureProject(page);
+	await defaultWorkspaceRow(page).click();
+	await expect(page.getByTestId("start-chat")).toBeVisible();
+	const port = Number(new URL(test.info().project.use.baseURL ?? "").port);
+	const viewer = await joinAsGuest(browser, port, "viewer", "Vera");
+	try {
+		await viewer.page.getByTestId("project-item").first().click();
+		await defaultWorkspaceRow(viewer.page).click();
+		await expect(viewer.page.getByTestId("workspace-ready")).toBeVisible();
+		await expect(viewer.page.getByTestId("start-chat")).toHaveCount(0);
+		await expect(viewer.page.getByTestId("new-chat")).toHaveCount(0);
+
+		const settings = await openSettingsSection(page, "people");
+		const person = settings.getByTestId("access-person").filter({ hasText: "Vera" });
+		await person.getByTestId("access-role-menu").click();
+		await page.getByTestId("access-role-owner").click();
+		await expect(page.getByTestId("confirm-dialog")).toContainText("Make Vera an owner?");
+		await page.getByRole("button", { name: "Cancel" }).click();
+		await expect(person.getByTestId("access-role-menu")).toContainText("Viewer");
+		await person.getByTestId("access-role-menu").click();
+		await page.getByTestId("access-role-owner").click();
+		await page.getByTestId("access-confirm").click();
+		await expect(person.getByTestId("access-role-menu")).toContainText("Owner");
+	} finally {
+		await viewer.leave();
+	}
+});
+
+test("an invite says it covers the whole host, lasts a day, and asks before it makes an owner", async ({
+	page,
+}) => {
+	await openAppFresh(page);
+	const settings = await openSettingsSection(page, "people");
+	await settings.getByTestId("access-invite-person").click();
+	const invite = page.getByTestId("invite-dialog");
+	await expect(invite.getByTestId("invite-scope")).toContainText("whole host");
+	await expect(invite.getByTestId("invite-expiry-1440")).toHaveAttribute("aria-pressed", "true");
+	await invite.getByTestId("invite-role-owner").check();
+	await invite.getByTestId("invite-create").click();
+	const confirm = page.getByTestId("confirm-dialog");
+	await expect(confirm).toContainText("Invite an owner?");
+	await expect(invite.getByTestId("invite-link")).toHaveCount(0);
+	await confirm.getByRole("button", { name: "Cancel" }).click();
+	await expect(invite.getByTestId("invite-link")).toHaveCount(0);
+	await invite.getByTestId("invite-create").click();
+	await page.getByTestId("invite-owner-confirm").click();
+	await expect(invite.getByTestId("invite-link")).toBeVisible();
 });

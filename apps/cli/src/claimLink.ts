@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claimUrl, dataDir, storedOwnerToken } from "@thinkrail/server";
+import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 import { CLAIM_LINK_USAGE, parseClaimLinkArgs } from "./args";
 import { renderQr } from "./qr";
 
@@ -62,13 +63,15 @@ export function runningServe(): ServeRecord | null {
 	return record && alive(record.pid) ? record : null;
 }
 
-/** The claim link block `serve` and `claim-link` print: the link, until when it works, and its QR. */
+/** The claim link block `serve` and `claim-link` print: the link, until when it works, and its QR unless only this computer can open it. */
 export async function claimLinkText(link: string, expiresAt: number): Promise<string> {
 	const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return [
 		`claim → ${link}`,
 		`Open it on the device that will own this host (once, until ${until}).`,
-		await renderQr(link),
+		isLoopbackUrl(new URL(link))
+			? "This link opens only on this computer, so there is no QR code. For another device, start with --public or use Tailscale."
+			: await renderQr(link),
 	].join("\n");
 }
 
