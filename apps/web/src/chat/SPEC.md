@@ -219,7 +219,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   (duplicated the CSS, drifted at its breakpoint), a full-pane-width row with an inner text measure
   (touches every row type and the virtualized list's measurement), per-tool-name width lists.
 - **Message copy** — plain user bubbles and the **round's concluding assistant answer** carry a
-  hover-revealed (`group`/`opacity-0 group-hover:opacity-100`) **`CopyButton`** (`chat/CopyButton.tsx`,
+  **`CopyButton`**, revealed on hover where the device hovers and always visible on touch screens, (`chat/CopyButton.tsx`,
   `data-testid="chat-copy"`) that copies the full message **source** — `userText(message.content)` for a
   user bubble, the markdown `text` for an assistant row — never the collapsed preview or any UI chrome.
   Only the **final** `markdown` row of a round is copyable, not the intermediate narration the agent emits
