@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createServer, type Server, type Socket } from "node:net";
+import { createSecureContext, createServer as createTlsServer } from "node:tls";
 import { localConnect } from "./connect";
 
 const LIVENESS = { keepaliveMs: 20, deadMs: 100 };
@@ -44,11 +45,7 @@ afterAll(() => {
 function open() {
 	const closes: string[] = [];
 	const received: string[] = [];
-	const transport = localConnect(
-		origin,
-		"token",
-		LIVENESS,
-	)("/ws", {
+	const transport = localConnect(origin, "token", { liveness: LIVENESS })("/ws", {
 		message: (text) => received.push(text),
 		close: (reason) => closes.push(reason),
 	});
@@ -73,4 +70,23 @@ test("a connection that never opens ends too", async () => {
 	const { closes } = open();
 	await Bun.sleep(200);
 	expect(closes[0]).toBe("the host stopped answering");
+});
+
+test("an https host is reached where it listens, by the name its certificate holds", async () => {
+	const asked = Promise.withResolvers<string>();
+	const secure = createTlsServer({
+		SNICallback: (name, done) => {
+			asked.resolve(name);
+			done(null, createSecureContext());
+		},
+	});
+	secure.on("tlsClientError", () => {});
+	await new Promise<void>((resolve) => secure.listen(0, "127.0.0.1", resolve));
+	const { port } = secure.address() as { port: number };
+	const transport = localConnect(`https://127.0.0.1:${port}`, "token", {
+		serverName: "host.example.com",
+	})("/ws", { message: () => {}, close: () => {} });
+	expect(await asked.promise).toBe("host.example.com");
+	transport.close();
+	secure.close();
 });
