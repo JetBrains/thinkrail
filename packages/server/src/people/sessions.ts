@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60_000;
 const MAX_SESSIONS_PER_DEVICE = 32;
@@ -7,6 +7,7 @@ export const MAX_OWNER_SESSIONS = 64;
 const sessionValue = (): string => randomBytes(32).toString("base64url");
 
 export interface Session {
+	readonly id: string;
 	readonly personId: string;
 	readonly deviceId: string;
 	expiresAt: number;
@@ -28,7 +29,7 @@ export class Sessions {
 		}
 		const value = sessionValue();
 		const expiresAt = this.#now() + SESSION_TTL_MS;
-		this.#byValue.set(value, { personId, deviceId, expiresAt });
+		this.#byValue.set(value, { id: randomUUID(), personId, deviceId, expiresAt });
 		return { value, expiresAt };
 	}
 
@@ -45,8 +46,19 @@ export class Sessions {
 		return session;
 	}
 
+	has(id: string): boolean {
+		return [...this.#byValue.values()].some((session) => session.id === id);
+	}
+
 	drop(value: string): void {
 		this.#byValue.delete(value);
+	}
+
+	dropDevice(value: string): string[] {
+		const deviceId = this.#byValue.get(value)?.deviceId;
+		const ended = [...this.#byValue].filter(([, session]) => session.deviceId === deviceId);
+		for (const [mine] of ended) this.#byValue.delete(mine);
+		return ended.map(([, session]) => session.id);
 	}
 
 	dropWhere(matches: (session: Session) => boolean): void {
@@ -58,25 +70,31 @@ export class Sessions {
 
 /** What `?owner=` exchanges the owner token for: in memory, so a leaked cookie dies with the process. */
 export class OwnerSessions {
-	readonly #live = new Set<string>();
+	readonly #live = new Map<string, string>();
 
 	create(): string {
 		while (this.#live.size >= MAX_OWNER_SESSIONS) {
-			const oldest = this.#live.values().next().value;
+			const oldest = this.#live.keys().next().value;
 			if (oldest === undefined) break;
 			this.#live.delete(oldest);
 		}
 		const value = sessionValue();
-		this.#live.add(value);
+		this.#live.set(value, randomUUID());
 		return value;
 	}
 
-	has(value: string | null | undefined): boolean {
-		return value !== null && value !== undefined && this.#live.has(value);
+	idOf(value: string | null | undefined): string | undefined {
+		return value ? this.#live.get(value) : undefined;
 	}
 
-	drop(value: string): void {
+	has(id: string): boolean {
+		return [...this.#live.values()].some((live) => live === id);
+	}
+
+	drop(value: string): string | undefined {
+		const id = this.#live.get(value);
 		this.#live.delete(value);
+		return id;
 	}
 
 	clear(): void {

@@ -26,6 +26,7 @@ interface Alias {
 /** Who a port's cookie signs in, and the invite they came to that host with. */
 export interface HostVisitor {
 	readonly personId: string;
+	readonly signInId?: string;
 	readonly deviceId?: string;
 	readonly inviteId?: string;
 }
@@ -88,7 +89,9 @@ export class HostSessions {
 	aliasAt(value: string | null, port: number): HostVisitor | null {
 		const alias = value ? this.#aliases.get(value) : undefined;
 		if (!value || !alias || alias.port !== port) return null;
-		const { personId, deviceId } = principalFor(this.#people(), { session: alias.session });
+		const { personId, deviceId, signInId } = principalFor(this.#people(), {
+			session: alias.session,
+		});
 		if (personId === undefined) {
 			this.#aliases.delete(value);
 			return null;
@@ -96,6 +99,7 @@ export class HostSessions {
 		return {
 			personId,
 			...(deviceId ? { deviceId } : {}),
+			...(signInId ? { signInId } : {}),
 			...(alias.inviteId ? { inviteId: alias.inviteId } : {}),
 		};
 	}

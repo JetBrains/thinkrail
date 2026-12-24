@@ -110,7 +110,9 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   host page without any server seeing it. Cookies never cross origins: no response on one port sets another's.
 - **Host sessions are aliases.** The cookie's value is a fresh random alias of the gateway session the
   token was minted for, bound to its port. Every request on the port resolves the gateway session behind
-  it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too.
+  it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too;
+  the first three also close the sockets it relays at once (`SocketRelay.closeFor`), and a request or socket
+  that waited for the host to start is refused when the session ended meanwhile.
   Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
 - **A person's port** routes only to that person's host, for that person's own session or a guest's
   (§ Guests): it reads only its own cookie, and an alias of another port is nobody. Without a session a
