@@ -26,6 +26,24 @@ function respond(stream: ChannelStream, status: number, headers: HttpHeaders = [
 	void stream.write(encodeHttpResponseHead({ status, headers })).catch(() => {});
 }
 
+test("an upload the host answered without reading ends with the answer", async () => {
+	const relay = await relayWith();
+	const freed: Promise<number>[] = [];
+	const { browserUrl } = await relay.host((stream) => {
+		freed.push(new Promise((resolve) => stream.onReset(resolve)));
+		const empty = headerOf(stream, "x-empty") !== "";
+		respond(stream, empty ? 204 : 404);
+		stream.end();
+	});
+	const body = new Uint8Array(1024 * 1024);
+	const refused = await fetch(browserUrl, { method: "POST", body });
+	expect(refused.status).toBe(404);
+	await refused.text();
+	const empty = await fetch(browserUrl, { method: "POST", body, headers: { "X-Empty": "1" } });
+	expect(empty.status).toBe(204);
+	expect(await Promise.all(freed)).toEqual([1011, 1011]);
+});
+
 test("two hosts share the relay's address, yet neither sees nor sets the other's credentials", async () => {
 	const relay = await relayWith();
 	const seen: { cookie: string; upgrade: string }[] = [];

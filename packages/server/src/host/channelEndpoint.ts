@@ -303,6 +303,7 @@ async function serveHttp(
 		response = new Response("internal error", { status: 500 });
 	}
 	if (!(await sendResponse(stream, response, head.method, false))) aborted.abort();
+	body?.fail();
 }
 
 /** Writes `response` as the stream's answer; false when the stream failed meanwhile. A channel never passes a cookie on. */

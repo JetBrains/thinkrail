@@ -92,6 +92,8 @@ written by [[submodule-server-host]] once the link opened.
   Browsers send a cookie to every port of an address, so of ThinkRail's own cookies (`tr_*`) a host gets,
   on a request or an upgrade, and may set only those named by its port (`cookies.ts`): one paired host
   never sees or replaces the session a browser holds on another.
+  A request body the host did not wait for ends with its answer: the relay stops sending it and resets
+  the stream, so a refused upload holds nothing here.
   A WebSocket upgrade keeps `upgrade: websocket`; a `101` head turns the stream into the socket's
   messages both ways, any other head is answered as a plain response. The relay terminates TLS for this
   traffic, so it sees what a browser sends ([[remote-access]] Decision 6).
