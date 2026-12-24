@@ -28,6 +28,21 @@ test("a chat's viewers are its people, one per person across devices, typing whi
 	expect(changes).toHaveLength(3);
 });
 
+test("an owner who looked before the host had their person stays one viewer, under the person's id", () => {
+	for (const order of [
+		["desk", "phone"],
+		["phone", "desk"],
+	]) {
+		const { presence } = watched();
+		for (const device of order) {
+			const viewer = device === "desk" ? { id: "owner", name: "", owner: true } : owner;
+			presence.update(device, viewer, "s1", device === "desk");
+		}
+		expect(presence.viewers("s1")).toEqual([{ ...owner, typing: true }]);
+		presence.clear();
+	}
+});
+
 test("moving to another chat, closing and a typing pause each tell both chats' viewers", async () => {
 	const { presence, changes } = watched();
 	presence.update("laptop", olya, "s1", true);
