@@ -17,6 +17,9 @@
 		"test": "bun test"
 	},
 	"dependencies": {
+		"@earendil-works/pi-tui": "catalog:",
+		"@thinkrail/channel": "workspace:*",
+		"@thinkrail/contracts": "workspace:*",
 		"@thinkrail/server": "workspace:*",
 		"@thinkrail/shared": "workspace:*",
 		"qrcode": "catalog:"
