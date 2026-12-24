@@ -72,6 +72,7 @@ export const SHIP_METHODS = [
 	"pr.ready",
 	"pr.reopen",
 	"pr.merge",
+	"workspace.remove",
 ] as const satisfies readonly WsMethodName[];
 export type ShipMethod = (typeof SHIP_METHODS)[number];
 
@@ -86,6 +87,7 @@ const ACTION_METHOD: Partial<Record<ShipActionId, ShipMethod>> = {
 	mergePr: "pr.merge",
 	reopen: "pr.reopen",
 	deleteRemote: "workspace.deleteRemoteBranch",
+	remove: "workspace.remove",
 };
 
 const MERGEABLE_STATES = new Set<ReviewMergeState>(["clean", "unstable", "has_hooks"]);

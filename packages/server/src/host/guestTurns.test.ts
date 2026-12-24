@@ -209,7 +209,6 @@ const STARTS_TURN: Record<string, (chat: Chat) => unknown> = {
 };
 
 const STARTS_NO_TURN = [
-	"project.close",
 	"project.rename",
 	"project.move",
 	"project.setSkillEnabled",
@@ -218,14 +217,12 @@ const STARTS_NO_TURN = [
 	"workspace.dismissCreation",
 	"workspace.rename",
 	"workspace.openExisting",
-	"workspace.remove",
 	"workspace.setSkillOverride",
 	"workspace.setSubagentsOverride",
 	"workspace.setSubagentMaxConcurrent",
 	"workspace.setDiffBase",
 	"workspace.settle",
 	"workspace.unsettle",
-	"workspace.removeSettled",
 	"workspace.markUnread",
 	"workspace.markRead",
 	"workspace.reveal",

@@ -74,6 +74,12 @@ describe("METHOD_POLICIES", () => {
 			expect([method, policyOf(method).access]).toEqual([method, "admin"]);
 	});
 
+	test("puts closing a project and removing a workspace at execute, and settling one at write", () => {
+		for (const method of ["project.close", "workspace.remove", "workspace.removeSettled"] as const)
+			expect([method, policyOf(method).access]).toEqual([method, "execute"]);
+		expect(policyOf("workspace.settle").access).toBe("write");
+	});
+
 	test("puts what reaches the remote repository with the host's login at execute, and a PR draft at write", () => {
 		const delivery: WsMethodName[] = [
 			"workspace.push",

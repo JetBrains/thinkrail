@@ -2611,8 +2611,8 @@ own section. The kebab menu (`plan-menu`, a
   disabled Merge-locally stub / Settle; on a v88 host Fix with agent / Ready / Merge PR for an open GitHub
   PR and Reopen / Delete remote branch after it) — unit-tested over the full scenario table, as are the
   agent prompt texts it builds (`fixChecksPrompt`, `integratePrompt`). `context.allows` drops an action
-  whose method (`SHIP_METHODS`: push, delete remote branch, and open / ready / reopen / merge a PR, all
-  `execute`) the connection may not call, and the Plan pane hides its Open PR / Push updates controls by the
+  whose method (`SHIP_METHODS`: push, delete remote branch, open / ready / reopen / merge a PR, and remove the
+  workspace, all `execute`) the connection may not call, and the Plan pane hides its Open PR / Push updates controls by the
   same `selectAllows`; the branch's state, Sync, Fix with agent and Settle stay. `useShipRunner`
   executes them and owns their dialogs: the shared `PrComposeDialog` (now also used for first-time
   creation from the topbar), `PrSetupDialog`, the diverged Sync dialog, the base-push confirmation,

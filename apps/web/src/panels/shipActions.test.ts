@@ -322,6 +322,6 @@ test("without push and PR access only the steps that stay in the workspace are o
 	}
 	expect(ids(model({ review: pr("closed") }, guest).review)).toEqual({
 		primary: "settle",
-		secondary: ["remove"],
+		secondary: [],
 	});
 });

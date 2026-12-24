@@ -382,7 +382,7 @@ test("an Open PR draft belongs to its workspace and closes when the scope moves"
 	}
 });
 
-test("a prompter reads the branch's state but is offered no push and no PR", async ({
+test("a prompter reads the branch's state but is offered no push, no PR, no closing and no removing", async ({
 	page,
 	browser,
 }) => {
@@ -423,6 +423,14 @@ test("a prompter reads the branch's state but is offered no push and no PR", asy
 			[page, 1],
 			[sam, 0],
 		] as const) {
+			await viewer.getByTestId("project-item").first().click({ button: "right" });
+			await expect(viewer.getByTestId("project-menu-create-workspace")).toBeVisible();
+			await expect(viewer.getByTestId("project-menu-close")).toHaveCount(controls);
+			await viewer.keyboard.press("Escape");
+			await worktreeRow(viewer, workspace.name).getByTestId("workspace-menu").click();
+			await expect(viewer.getByTestId("workspace-menu-settle")).toBeVisible();
+			await expect(viewer.getByTestId("workspace-remove")).toHaveCount(controls);
+			await viewer.keyboard.press("Escape");
 			await revealWorkbenchTool(viewer, "plan");
 			await viewer.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
 			await expect(viewer.getByTestId("plan-pane")).toBeVisible();
