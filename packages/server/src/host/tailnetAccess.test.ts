@@ -25,6 +25,7 @@ const saved = { data: process.env.THINKRAIL_DATA_DIR, owner: process.env[OWNER_T
 let root: string;
 let asked: string[];
 let changes: number;
+let ownAddresses: string[];
 let server: { stop(force?: boolean): unknown };
 let resolve: (
 	peer: RequestPeer | null,
@@ -38,6 +39,7 @@ beforeEach(() => {
 	resetPeopleState();
 	asked = [];
 	changes = 0;
+	ownAddresses = [];
 	const socketPath = join(root, "tailscaled.sock");
 	server = Bun.serve({
 		unix: socketPath,
@@ -49,7 +51,9 @@ beforeEach(() => {
 			return body ? Response.json(body) : new Response("no match", { status: 404 });
 		},
 	});
-	const identifier = createTailnetIdentifier(createLocalApi({ platform: "linux", socketPath }));
+	const identifier = createTailnetIdentifier(createLocalApi({ platform: "linux", socketPath }), {
+		ownAddresses: () => ownAddresses,
+	});
 	resolve = (peer, headers = {}) =>
 		requestAccess(
 			new Request("http://box.example-tailnet.ts.net/", { headers }),
@@ -123,6 +127,28 @@ posix("principal resolution in Tailscale mode", () => {
 		}
 		expect(asked).toEqual([]);
 		expect(peopleState().store.people()).toEqual([]);
+	});
+
+	test("a program on the host's own machine is nobody, even when the machine's login is the owner's", async () => {
+		setTailscale(peopleState(), {
+			enabled: true,
+			newPeople: "prompter",
+			ownerLogins: ["owner@example.com", "olya@example.com"],
+		});
+		ownAddresses = ["127.0.0.1", "100.64.0.2", "fd7a:115c:a1e0::3"];
+		for (const address of ["100.64.0.2", "::ffff:100.64.0.2", "fd7a:115c:a1e0::3"]) {
+			const access = await resolve({ address, port: 51234 });
+			expect([address, access.principal.kind, access.tailnet]).toEqual([
+				address,
+				"anonymous",
+				undefined,
+			]);
+		}
+		expect(asked).toEqual([]);
+		ownAddresses = ["100.64.0.9"];
+		expect((await resolve(tailnetPeer)).principal.personId).toBe(
+			peopleState().store.ownerPersonId(),
+		);
 	});
 
 	test("trusts serve headers from a loopback peer only, and only behind tailscale serve", async () => {
