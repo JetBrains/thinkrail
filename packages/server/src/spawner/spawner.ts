@@ -4,7 +4,7 @@ export interface PersonHostSpec {
 	/** Where the person's host binds its socket, in a directory they control; never connected to by this name. */
 	socketPath: string;
 	dataDir: string;
-	/** The gateway's own copy of the person's gateway link, installed beside the socket for the host to read. */
+	/** The gateway's own copy of the person's gateway link, installed in a root-owned directory for the host to read. */
 	gatewaySecretFile: string;
 	env: Record<string, string>;
 }
@@ -20,6 +20,8 @@ export interface HostSpawner {
 	 */
 	ensure(spec: PersonHostSpec): Promise<{ socketPath: string }>;
 	stop(personId: string): Promise<void>;
+	/** Stops a removed person's host for good and closes what else lets them run anything here, keeping their files; absent, `stop` is enough. */
+	retire?(personId: string): Promise<void>;
 	status(personId: string): Promise<PersonHostStatus>;
 	/** The address on this machine its hosts reach it at when that is not loopback (a container network's host side); absent for hosts that share loopback. */
 	hostAddress?(): Promise<string>;

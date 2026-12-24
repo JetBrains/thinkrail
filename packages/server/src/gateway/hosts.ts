@@ -161,14 +161,17 @@ export class PersonHosts {
 		}
 	}
 
-	/** Stops a removed person's host; their OS account and data stay for the admin to archive. */
+	/** Ends a removed person's host and the rest of their account's access; their files stay for the admin to archive. */
 	async retire(personId: string): Promise<void> {
+		const { spawner } = this.#backendOf(personId);
 		this.#errors.delete(personId);
+		this.#ready.delete(personId);
+		this.#startedBy.delete(personId);
 		try {
-			await this.#stop(personId);
+			await (spawner.retire?.(personId) ?? spawner.stop(personId));
 		} catch (error) {
-			this.#startedBy.delete(personId);
-			log.warn("a removed person's host could not be stopped", error);
+			log.error("a removed person's host or account could not be closed", error);
+			throw error;
 		}
 	}
 

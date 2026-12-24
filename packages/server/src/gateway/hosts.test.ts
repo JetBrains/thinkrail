@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PeopleState } from "../people";
+import type { HostSpawner } from "../spawner";
 import { PersonHosts } from "./hosts";
 import type { GatewayStore } from "./store";
 
@@ -19,7 +20,7 @@ function listen(answer: () => Response): string {
 	return unix;
 }
 
-function hostsOver(sockets: string[]): PersonHosts {
+function hostsOver(sockets: string[], spawner: Partial<HostSpawner> = {}): PersonHosts {
 	return new PersonHosts({
 		backend: {
 			spawner: {
@@ -27,6 +28,7 @@ function hostsOver(sockets: string[]): PersonHosts {
 				ensure: async () => ({ socketPath: sockets.shift() ?? "" }),
 				stop: async () => undefined,
 				status: async () => "running",
+				...spawner,
 			},
 			personSocket: () => "",
 			personDataDir: () => "",
@@ -65,4 +67,18 @@ test("a guest finds the owner's host again after it restarted on a new socket", 
 
 	expect((await hosts.guestOf("owner", "guest")).granted).toBe(false);
 	expect((await hosts.guestOf("owner", "guest")).granted).toBe(true);
+});
+
+test("removing a person closes their account where the spawner has one, and a failure is not hidden", async () => {
+	const asked: string[] = [];
+	const spawner = {
+		stop: async (personId: string) => void asked.push(`stop ${personId}`),
+		retire: async (personId: string) => void asked.push(`retire ${personId}`),
+	};
+	await hostsOver([], spawner).retire("p_dana");
+	await hostsOver([], { stop: spawner.stop }).retire("p_lev");
+	expect(asked).toEqual(["retire p_dana", "stop p_lev"]);
+
+	const failing = hostsOver([], { retire: () => Promise.reject(new Error("usermod failed")) });
+	await expect(failing.retire("p_dana")).rejects.toThrow("usermod failed");
 });

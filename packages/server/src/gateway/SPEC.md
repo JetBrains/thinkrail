@@ -70,12 +70,15 @@ gateway), written 0600 through a temporary file and a rename:
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
 - `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
-  the lowest the range never handed out, given on first need and kept for good. A removed person's port
+  the lowest free one the range never handed out, given on first need and kept for good. The gateway
+  listens on a new port before it keeps it, so one another program holds is skipped for that person and
+  stays available for a later one; a person's own port, once kept, is never replaced (their handoff is
+  `host-failed` while it is busy). A removed person's port
   is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
   state, an extension's) and would hand it to the next holder. An entry outside the configured range is
   dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
 - `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
-  the spawner installs a copy owned by the person beside their socket, which their host reads with
+  the spawner installs a copy owned by the person in a root-owned directory, which their host reads with
   `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
   forge principals only to their own host.
 
@@ -177,15 +180,22 @@ on the gateway would drift.
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
   another admin) with approval required, and approves the code each joiner tells them.
+- **A person has as many devices as the admin approves.** `invite { forPersonId }` makes a link that adds
+  one to that person (never a new person, whatever its other fields), approved by its code like any join.
+  Every device of theirs reaches the same host, OS account and port, so a lost browser costs nobody their
+  chats: the admin adds the new one and revokes the lost one.
 - A person's spec: `osUserForPerson(id)`, the socket and data dir of the Spawner setting's layout (by
   default `/run/thinkrail/<user>/host.sock` and `/home/<user>/.thinkrail`; `personSocket` and
   `personDataDir` replace them), the link file, and the env above. After every
   start the gateway pushes the person's models (below).
 - The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
-  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `remove-person` (people's removal, then the
-  person's relayed sockets close at once, their token is forgotten and their host stopped; their host
-  sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
-  the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
+  answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `revoke-device` (people's
+  revocation, then that device's relayed sockets close; the admin person's last device is refused, since
+  nobody else could let them back in), `remove-person` (their devices, sessions and invites end and
+  their relayed sockets close at once, their token is forgotten, their host and OS account are closed for good,
+  [[submodule-server-spawner]] § Removing a person, and only then they leave the list; a step that fails, or a
+  gateway that stops midway, leaves them listed without access, so the admin can remove them again; their host sessions end with their gateway sessions, their port stays
+  retired, and the files stay for the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
   `remove-provider`, `model-access`, `spawner` (§ State; `invalid-request` on a gateway whose backend is
   fixed). `GET state` asks `spawner.status` for every person; a spawner
   failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.
@@ -209,9 +219,16 @@ can reach TCP loopback ([[remote-access]] Decision 3).
 - The token comes from `x-api-key` or `Authorization: Bearer`; an unknown or revoked token, or one whose
   person is gone, is 401 and an unknown provider 404, before anything is sent upstream. Errors are shaped
   `{ type: "error", error: { type, message } }`, which both SDKs surface.
-- Upstream is the provider's `baseUrl` plus `<rest>` and the query. The person's credentials, cookies,
+- **Only the shared models run.** The only request passed on is a `POST` to the path pi uses for the
+  provider's kind, `/v1/messages` (Anthropic) or `/chat/completions` (OpenAI-compatible); anything else on
+  the account — files, batches, billing — is 404. Every model the body names (`model`, and the
+  `models`, `fallbacks` and `tools[].model` a provider may switch to or run) must be on the admin's list,
+  else 403; an Anthropic provider shared with every built-in model has no list. The body goes on as it was
+  parsed, so what was checked is what is sent, a repeated key included. There is no spending limit per
+  person: usage is counted, not capped.
+- Upstream is the provider's `baseUrl` plus that path and the query. The person's credentials, cookies,
   hop-by-hop and forwarding headers and `Accept-Encoding` are dropped; the key is set as `x-api-key`
-  (Anthropic) or `Authorization: Bearer` (OpenAI-compatible). The body streams through untouched while
+  (Anthropic) or `Authorization: Bearer` (OpenAI-compatible). The answer streams through untouched while
   `UsageMeter` reads usage off it: SSE `data:` events or a JSON body, Anthropic Messages (`message_start`
   then the cumulative `message_delta`), OpenAI Chat Completions (`usage` chunk) and Responses
   (`response.completed`); later counts replace earlier ones. One request is recorded when the body ends
@@ -236,3 +253,10 @@ commands run directly (`runCommand`, never a shell). The sudoers alternative in
 group-traversable by a gateway group (setgid), the socket group-writable and a link directory of its own,
 which neither the spawner nor `serve` does yet. Until then, a root gateway is the supported deployment; only the per-person hosts, never
 the gateway, run people's agents.
+
+Under OS users each person's host runs the gateway's own executable as that person, so every folder on its
+path, and the file, must be open to other users. `bootGateway` checks that for the setting it starts with and
+for one the admin page switches to (`requireSharedBinary`, symlinks followed): a closed one is
+`SPAWNER_INVALID_SPEC` naming the file or folder, and the gateway does not start. *Why:* a home folder is
+often closed (`/root`, new homes on Debian and Ubuntu), and without the check each person's host failed with
+a start timeout that names nothing. It reads mode bits only, not ACLs.

@@ -33,6 +33,17 @@ function readPorts(path: string, range: PortRange): Map<string, number> {
 	return ports;
 }
 
+/** False when another program holds the port. */
+function listens(listen: (port: number) => void, port: number): boolean {
+	try {
+		listen(port);
+		return true;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") return false;
+		throw error;
+	}
+}
+
 /** `<dir>/host-ports.json` (0600): each person's port, handed out once and never to anyone else. */
 export class HostPorts {
 	readonly #path: string;
@@ -47,30 +58,37 @@ export class HostPorts {
 		this.#ports = readPorts(this.#path, range);
 	}
 
+	/** The port the person holds, if they were ever given one. */
+	heldBy(personId: string): number | undefined {
+		return this.#ports.get(personId);
+	}
+
 	/** Every port handed out so far, a removed person's included. */
 	all(): number[] {
 		return [...this.#ports.values()];
 	}
 
-	/** The person's port: the one they hold, or the lowest the range has never handed out. */
-	portOf(personId: string): number {
+	/** The person's port, listened on: the one they hold, or the lowest free one never handed out, kept only once `listen` has it. */
+	portOf(personId: string, listen: (port: number) => void): number {
 		const held = this.#ports.get(personId);
-		if (held !== undefined) return held;
-		const taken = new Set(this.#ports.values());
-		let port = this.#range.first;
-		while (port <= this.#range.last && (taken.has(port) || this.#reserved.has(port))) port += 1;
-		if (port > this.#range.last) {
-			throw new CodedError(
-				"GATEWAY_PORTS_EXHAUSTED",
-				"Every port of the gateway's host range is taken.",
-			);
+		if (held !== undefined) {
+			listen(held);
+			return held;
 		}
-		this.#ports.set(personId, port);
-		writeSecretFile(
-			this.#path,
-			`${JSON.stringify({ version: 1, people: Object.fromEntries(this.#ports) }, null, "\t")}\n`,
+		const taken = new Set(this.#ports.values());
+		for (let port = this.#range.first; port <= this.#range.last; port += 1) {
+			if (taken.has(port) || this.#reserved.has(port) || !listens(listen, port)) continue;
+			this.#ports.set(personId, port);
+			writeSecretFile(
+				this.#path,
+				`${JSON.stringify({ version: 1, people: Object.fromEntries(this.#ports) }, null, "\t")}\n`,
+			);
+			return port;
+		}
+		throw new CodedError(
+			"GATEWAY_PORTS_EXHAUSTED",
+			"Every port of the gateway's host range is taken.",
 		);
-		return port;
 	}
 
 	/** Whose host the port is, or undefined for a port the gateway never handed out. */

@@ -1,10 +1,9 @@
 import {
 	RiAddLine,
 	RiAlertLine,
-	RiCheckLine,
 	RiDeleteBin6Line,
+	RiDeviceLine,
 	RiEditLine,
-	RiFileCopyLine,
 	RiTeamLine,
 } from "@remixicon/react";
 import type {
@@ -32,22 +31,13 @@ import {
 import type { MessageKey } from "@thinkrail/locales";
 import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@thinkrail/ui/dialog";
 import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { copyText } from "@/lib";
+import { PersonDevices } from "./PersonDevices";
+import { ConfirmAction, CopyLink, formatTime, ROW, Tag } from "./parts";
 
-const ROW =
-	"flex flex-wrap items-center justify-between gap-8 border-border-muted border-b py-8 last:border-b-0";
 const CELL = "px-8 py-4 text-left tr-text-ui text-text-default";
 const HEAD = "px-8 py-4 text-left tr-text-metadata text-text-muted";
 
@@ -94,13 +84,19 @@ export type GatewayAct = <R extends GatewayActionRoute>(
 	params: GatewayApiParams[R],
 ) => void;
 
+export interface CreatedInvite {
+	readonly link: string;
+	/** The person it adds a device to; absent, it invites a new one. */
+	readonly forPersonId?: string;
+}
+
 export interface GatewayAdminViewProps {
 	readonly state: GatewayState;
 	/** The invite link just created, shown once. */
-	readonly inviteLink: string | null;
+	readonly inviteLink: CreatedInvite | null;
 	readonly error: MessageKey | null;
 	readonly act: GatewayAct;
-	readonly invite: (admin: boolean) => void;
+	readonly invite: (params: GatewayApiParams["invite"]) => void;
 	/** Leaves for the admin's own host origin. */
 	readonly openWorkspace: () => void;
 }
@@ -115,12 +111,6 @@ export const parseModels = (text: string): string[] =>
 
 function formatNumber(t: Translator, value: number): string {
 	return new Intl.NumberFormat(localeOf(t)).format(value);
-}
-
-function formatTime(t: Translator, at: number): string {
-	return new Intl.DateTimeFormat(localeOf(t), { dateStyle: "medium", timeStyle: "short" }).format(
-		at,
-	);
 }
 
 function Section({
@@ -153,14 +143,6 @@ function Section({
 	);
 }
 
-function Tag({ children }: { children: ReactNode }) {
-	return (
-		<span className="rounded-sm border border-border-muted px-4 tr-text-metadata text-text-muted">
-			{children}
-		</span>
-	);
-}
-
 function hostLabel(t: Translator, host: GatewayHost | undefined): string {
 	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
 	return host?.error
@@ -173,7 +155,9 @@ function PersonRow({
 	host,
 	revoked,
 	spawner,
+	deviceLink,
 	act,
+	invite,
 	onRemove,
 }: {
 	person: AccessPerson;
@@ -181,7 +165,9 @@ function PersonRow({
 	revoked: boolean;
 	/** The kind new hosts start under, when the admin can switch it. */
 	spawner: GatewaySpawnerKind | undefined;
+	deviceLink: string | null;
 	act: GatewayAct;
+	invite: GatewayAdminViewProps["invite"];
 	onRemove: (person: AccessPerson) => void;
 }) {
 	const t = useT();
@@ -226,6 +212,15 @@ function PersonRow({
 				<Button
 					variant="ghost"
 					size="m"
+					iconLeft={RiDeviceLine}
+					data-testid="gateway-device-add"
+					onClick={() => invite({ forPersonId: person.id })}
+				>
+					{t("gateway.devices.add")}
+				</Button>
+				<Button
+					variant="ghost"
+					size="m"
 					data-testid="gateway-model-access"
 					onClick={() => act("model-access", { personId: person.id, enabled: revoked })}
 				>
@@ -244,51 +239,17 @@ function PersonRow({
 					</Button>
 				)}
 			</div>
+			<PersonDevices person={person} link={deviceLink} act={act} />
 		</li>
 	);
 }
 
-function RemoveDialog({
-	person,
-	onCancel,
-	onConfirm,
-}: {
-	person: AccessPerson;
-	onCancel: () => void;
-	onConfirm: () => void;
-}) {
-	const t = useT();
-	return (
-		<Dialog
-			open
-			onOpenChange={(open) => {
-				if (!open) onCancel();
-			}}
-		>
-			<DialogContent data-testid="gateway-remove-dialog" className="gap-12">
-				<DialogHeader>
-					<DialogTitle>{t("gateway.people.removeTitle", { name: person.name })}</DialogTitle>
-					<DialogDescription>{t("gateway.people.removeDescription")}</DialogDescription>
-				</DialogHeader>
-				<DialogFooter>
-					<Button variant="outline" tabIndex={0} onClick={onCancel}>
-						{t("common.cancel")}
-					</Button>
-					<Button
-						variant="destructive"
-						tabIndex={0}
-						data-testid="gateway-remove-confirm"
-						onClick={onConfirm}
-					>
-						{t("gateway.people.remove")}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-function PeopleSection({ state, act }: { state: GatewayState; act: GatewayAct }) {
+function PeopleSection({
+	state,
+	inviteLink,
+	act,
+	invite,
+}: Pick<GatewayAdminViewProps, "state" | "inviteLink" | "act" | "invite">) {
 	const t = useT();
 	const [removing, setRemoving] = useState<AccessPerson | null>(null);
 	const revoked = new Set(state.revoked);
@@ -302,14 +263,19 @@ function PeopleSection({ state, act }: { state: GatewayState; act: GatewayAct })
 						host={state.hosts.find((host) => host.personId === person.id)}
 						revoked={revoked.has(person.id)}
 						spawner={state.spawner?.kind}
+						deviceLink={inviteLink?.forPersonId === person.id ? inviteLink.link : null}
 						act={act}
+						invite={invite}
 						onRemove={setRemoving}
 					/>
 				))}
 			</ul>
 			{removing ? (
-				<RemoveDialog
-					person={removing}
+				<ConfirmAction
+					testId="gateway-remove"
+					title={t("gateway.people.removeTitle", { name: removing.name })}
+					description={t("gateway.people.removeDescription")}
+					confirmLabel={t("gateway.people.remove")}
 					onCancel={() => setRemoving(null)}
 					onConfirm={() => {
 						act("remove-person", { personId: removing.id });
@@ -335,7 +301,11 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 					<li key={join.id} data-testid="gateway-join" className={ROW}>
 						<div className="flex min-w-0 flex-col gap-4">
 							<span className="tr-title-compact text-text-default">{join.personName}</span>
-							<span className="tr-text-metadata text-text-muted">{join.deviceName}</span>
+							<span className="tr-text-metadata text-text-muted">
+								{join.forPersonId
+									? t("gateway.joins.newDevice", { device: join.deviceName })
+									: join.deviceName}
+							</span>
 						</div>
 						<div className="flex items-center gap-8">
 							{join.code ? (
@@ -361,42 +331,18 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 	);
 }
 
-function CopyLink({ link }: { link: string }) {
-	const t = useT();
-	const [copied, setCopied] = useState(false);
-	return (
-		<div className="flex items-center gap-8">
-			<input
-				readOnly
-				data-testid="gateway-invite-link"
-				value={link}
-				aria-label={t("gateway.invites.link")}
-				className={inputClass("l", "w-full min-w-0")}
-			/>
-			<Button
-				variant="outline"
-				size="l"
-				iconLeft={copied ? RiCheckLine : RiFileCopyLine}
-				onClick={() => {
-					void copyText(link).then(setCopied);
-				}}
-			>
-				{t(copied ? "common.copied" : "common.copy")}
-			</Button>
-		</div>
-	);
-}
-
 function InvitesSection({
 	invites,
+	people,
 	inviteLink,
 	act,
 	invite,
 }: {
 	invites: readonly AccessInviteSummary[];
+	people: readonly AccessPerson[];
 	inviteLink: string | null;
 	act: GatewayAct;
-	invite: (admin: boolean) => void;
+	invite: GatewayAdminViewProps["invite"];
 }) {
 	const t = useT();
 	const [admin, setAdmin] = useState(false);
@@ -411,7 +357,7 @@ function InvitesSection({
 					size="l"
 					iconLeft={RiAddLine}
 					data-testid="gateway-invite-create"
-					onClick={() => invite(admin)}
+					onClick={() => invite({ admin })}
 				>
 					{t("gateway.invites.create")}
 				</Button>
@@ -428,6 +374,13 @@ function InvitesSection({
 							<span className="flex items-center gap-8 tr-text-ui text-text-default">
 								{t("gateway.invites.expires", { time: formatTime(t, live.expiresAt) })}
 								{live.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
+								{live.forPersonId ? (
+									<Tag>
+										{t("gateway.invites.forDevice", {
+											name: people.find((person) => person.id === live.forPersonId)?.name ?? "",
+										})}
+									</Tag>
+								) : null}
 							</span>
 							<Button
 								variant="ghost"
@@ -885,10 +838,11 @@ export function GatewayAdminView({
 					</p>
 				) : null}
 				<JoinsSection pending={state.access.pending} act={act} />
-				<PeopleSection state={state} act={act} />
+				<PeopleSection state={state} inviteLink={inviteLink} act={act} invite={invite} />
 				<InvitesSection
 					invites={state.access.invites}
-					inviteLink={inviteLink}
+					people={state.access.people}
+					inviteLink={inviteLink && !inviteLink.forPersonId ? inviteLink.link : null}
 					act={act}
 					invite={invite}
 				/>

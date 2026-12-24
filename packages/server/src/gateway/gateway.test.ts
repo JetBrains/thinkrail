@@ -22,6 +22,7 @@ import {
 	joinTranscript,
 	sessionTranscript,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
@@ -59,6 +60,7 @@ function fakeSpawner(kind = "os-user") {
 	const invited = new Set<string>();
 	const guestAsks: string[] = [];
 	let next = 0;
+	let closing = true;
 	const spawner: HostSpawner = {
 		kind,
 		async ensure(spec) {
@@ -116,6 +118,7 @@ function fakeSpawner(kind = "os-user") {
 			return { socketPath: path };
 		},
 		async stop(personId) {
+			if (!closing) throw new CodedError("SPAWNER_COMMAND_FAILED", "the account is locked");
 			hosts.get(personId)?.server.stop(true);
 			hosts.delete(personId);
 		},
@@ -139,6 +142,10 @@ function fakeSpawner(kind = "os-user") {
 			else invited.delete(`${owner}:${inviteId}`);
 		},
 		running: (personId: string) => hosts.has(personId),
+		/** Whether a host can be closed; false makes every close fail. */
+		allowClosing: (allowed: boolean) => {
+			closing = allowed;
+		},
 		stopAll: () => {
 			for (const { server } of hosts.values()) server.stop(true);
 		},
@@ -230,6 +237,7 @@ const build = (setting: GatewaySpawnerSetting) => {
 	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
 };
 const provider = fakeProvider();
+let otherProgram: Server<undefined>;
 let gateway: RunningGateway;
 let origin: string;
 let llm: string;
@@ -263,6 +271,37 @@ const state = async (): Promise<GatewayState> =>
 	(await (
 		await fetch(`${origin}/gateway/api/state`, { headers: { Cookie: admin.cookie } })
 	).json()) as GatewayState;
+
+/** Opens an invite link on `device`; the admin approves its code and it signs in on the gateway. */
+async function joinWith(device: Device, deviceName: string, personName: string, params: object) {
+	const { body } = await adminApi<GatewayInviteResult>("invite", params);
+	const invite: AccessInviteCreated = body.invite;
+	const joinChallenge = await challenge();
+	const inviteId = tokenIdOf(invite.token);
+	const joined = await accessPost("/gateway/access/join", {
+		inviteId,
+		challenge: joinChallenge,
+		devicePublicKey: device.publicKey,
+		deviceName,
+		personName,
+		signature: device.sign(joinTranscript(who.hostPublicKey, joinChallenge, inviteId)),
+		mac: tokenMac(invite.token, device.publicKey, joinChallenge),
+	});
+	const result = (await joined.json()) as AccessJoinResult;
+	expect(result.status).toBe("pending");
+	const pending = (await state()).access.pending;
+	expect(pending.map((join) => join.personName)).toEqual(["Dana"]);
+	expect((await adminApi("approve", { joinId: pending[0]?.id })).status).toBe(200);
+
+	const sessionChallenge = await challenge();
+	const signedIn = await accessPost("/gateway/access/session", {
+		devicePublicKey: device.publicKey,
+		challenge: sessionChallenge,
+		signature: device.sign(sessionTranscript(who.hostPublicKey, sessionChallenge)),
+	});
+	expect(signedIn.status).toBe(200);
+	device.take(signedIn);
+}
 
 async function handoff(device: Device, body: unknown = {}): Promise<GatewayHandoff> {
 	const answer = await accessPost(GATEWAY_HANDOFF_ROUTE, body, device.cookie);
@@ -318,6 +357,7 @@ beforeAll(async () => {
 		"<!doctype html><title>gateway</title>",
 	);
 	const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+	otherProgram = Bun.serve({ port: first, hostname: "127.0.0.1", fetch: () => new Response() });
 	gateway = await createGateway({
 		port: 0,
 		hostname: "127.0.0.1",
@@ -359,6 +399,7 @@ beforeAll(async () => {
 
 afterAll(() => {
 	gateway.stop();
+	otherProgram.stop(true);
 	spawned.stopAll();
 	contained.stopAll();
 	provider.stop();
@@ -376,33 +417,7 @@ describe("people on the gateway", () => {
 	});
 
 	test("an invited person joins once the admin approves their code, and is no admin", async () => {
-		const { body } = await adminApi<GatewayInviteResult>("invite", {});
-		const invite: AccessInviteCreated = body.invite;
-		const joinChallenge = await challenge();
-		const inviteId = tokenIdOf(invite.token);
-		const joined = await accessPost("/gateway/access/join", {
-			inviteId,
-			challenge: joinChallenge,
-			devicePublicKey: dana.publicKey,
-			deviceName: "Phone",
-			personName: "Dana",
-			signature: dana.sign(joinTranscript(who.hostPublicKey, joinChallenge, inviteId)),
-			mac: tokenMac(invite.token, dana.publicKey, joinChallenge),
-		});
-		const result = (await joined.json()) as AccessJoinResult;
-		expect(result.status).toBe("pending");
-		const pending = (await state()).access.pending;
-		expect(pending.map((join) => join.personName)).toEqual(["Dana"]);
-		expect((await adminApi("approve", { joinId: pending[0]?.id })).status).toBe(200);
-
-		const sessionChallenge = await challenge();
-		const signedIn = await accessPost("/gateway/access/session", {
-			devicePublicKey: dana.publicKey,
-			challenge: sessionChallenge,
-			signature: dana.sign(sessionTranscript(who.hostPublicKey, sessionChallenge)),
-		});
-		expect(signedIn.status).toBe(200);
-		dana.take(signedIn);
+		await joinWith(dana, "Phone", "Dana", {});
 		danaId = (await state()).access.people.find((person) => person.name === "Dana")?.id ?? "";
 		expect(danaId).not.toBe("");
 		expect((await adminApi("state", {}, dana.cookie)).status).toBe(403);
@@ -439,6 +454,10 @@ describe("each person's host origin", () => {
 		expect(dana.hostCookie).toStartWith(`tr_gateway_host_${portOf(dana.hostOrigin)}=`);
 		const again = await handoff(dana);
 		expect(again.origin).toBe(dana.hostOrigin);
+	});
+
+	test("a port another program holds is passed over", () => {
+		expect(portOf(admin.hostOrigin)).toBeGreaterThan(otherProgram.port ?? 0);
 	});
 
 	test("the handoff token works once, only on its own port, and only from the gateway origin", async () => {
@@ -686,7 +705,7 @@ describe("the model proxy", () => {
 		const answer = await fetch(`${llm}/llm/team-openai/chat/completions`, {
 			method: "POST",
 			headers: { authorization: `Bearer ${danaToken()}` },
-			body: "{}",
+			body: JSON.stringify({ model: "gpt-x" }),
 		});
 		expect(answer.status).toBe(200);
 		await answer.text();
@@ -815,8 +834,59 @@ describe("another gateway person on a shared host", () => {
 	});
 });
 
+describe("a person's devices", () => {
+	const laptop = new Device();
+	const devicesOf = async (personId: string) =>
+		(await state()).access.people.find((person) => person.id === personId)?.devices ?? [];
+
+	test("a device link adds a device to the person it names, who reaches the same host from it", async () => {
+		await joinWith(laptop, "Laptop", "Someone else", { forPersonId: danaId, admin: true });
+		expect((await state()).access.people.map((person) => [person.name, person.role])).toEqual([
+			["Ada", "owner"],
+			["Dana", "full"],
+		]);
+		expect((await devicesOf(danaId)).map((device) => device.name)).toEqual(["Phone", "Laptop"]);
+		await openHost(laptop);
+		expect(laptop.hostOrigin).toBe(dana.hostOrigin);
+		expect(((await (await asPerson(laptop, "/x")).json()) as FakeHostAnswer).host).toBe(danaId);
+		expect((await adminApi("invite", { forPersonId: "p_gone" })).status).toBe(404);
+	});
+
+	test("revoking one device ends its connections and leaves the person's others", async () => {
+		const socketOf = async (device: Device) => {
+			const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(device.hostOrigin)}/ws`, {
+				headers: { Cookie: device.hostCookie },
+			});
+			await new Promise<void>((resolve) => {
+				socket.onopen = () => resolve();
+			});
+			return socket;
+		};
+		const lost = await socketOf(laptop);
+		const kept = await socketOf(dana);
+		const closed = new Promise<number>((resolve) => {
+			lost.onclose = (event) => resolve(event.code);
+		});
+		const lostDevice = (await devicesOf(danaId)).find((device) => device.name === "Laptop");
+		expect((await adminApi("revoke-device", { deviceId: lostDevice?.id })).status).toBe(200);
+		expect(await closed).toBe(1001);
+		expect(kept.readyState).toBe(WebSocket.OPEN);
+		kept.close();
+		expect((await asPerson(laptop, "/x")).status).toBe(401);
+		expect((await asPerson(dana, "/x")).status).toBe(200);
+		expect((await devicesOf(danaId)).map((device) => device.name)).toEqual(["Phone"]);
+		expect((await adminApi("revoke-device", { deviceId: lostDevice?.id })).status).toBe(404);
+	});
+
+	test("the first admin's last device stays: nobody else could let them back in", async () => {
+		const [own] = await devicesOf(adminId);
+		expect((await adminApi("revoke-device", { deviceId: own?.id })).status).toBe(400);
+		expect((await devicesOf(adminId)).length).toBe(1);
+	});
+});
+
 describe("removing a person", () => {
-	test("ends their relayed sockets, stops their host and refuses their session and token", async () => {
+	test("ends their access at once, can be tried again when a step fails, stops their host and refuses their session and token", async () => {
 		const token =
 			spawned.pushes.filter((push) => push.owner === danaId).at(-1)?.body.providers[0]?.apiKey ??
 			"";
@@ -829,9 +899,17 @@ describe("removing a person", () => {
 		const closed = new Promise<number>((resolve) => {
 			socket.onclose = (event) => resolve(event.code);
 		});
+		spawned.allowClosing(false);
+		expect((await adminApi("remove-person", { personId: danaId })).status).toBe(502);
+		expect(await closed).toBe(1001);
+		expect((await asPerson(dana, "/x")).status).toBe(401);
+		expect((await state()).access.people.find((person) => person.id === danaId)?.devices).toEqual(
+			[],
+		);
+
+		spawned.allowClosing(true);
 		const removed = await adminApi("remove-person", { personId: danaId });
 		expect(removed.body.access.people.map((person) => person.name)).toEqual(["Ada"]);
-		expect(await closed).toBe(1001);
 		expect(spawned.running(danaId)).toBe(false);
 		expect((await asPerson(dana, "/x")).status).toBe(401);
 		expect(

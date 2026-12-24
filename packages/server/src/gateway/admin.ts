@@ -18,7 +18,10 @@ import {
 	createInvite,
 	denyPendingJoin,
 	type PeopleState,
+	type Revoked,
 	removePerson,
+	revokeDevice,
+	signOutPerson,
 } from "../people";
 import type { PersonHosts } from "./hosts";
 import { parseSpawnerSetting } from "./spawnerSetting";
@@ -39,8 +42,8 @@ export interface AdminApiOptions {
 	readonly store: GatewayStore;
 	readonly hosts: PersonHosts;
 	readonly publicUrls: readonly string[];
-	/** A person was removed: their proxied connections end now. */
-	readonly onRemoved: (personId: string) => void;
+	/** A person was removed or a device revoked: the proxied connections it carried end now. */
+	readonly onRevoked: (revoked: Revoked) => void;
 	/** The Spawner setting new hosts start under, and switching it; null when the backend is fixed. */
 	readonly spawner: {
 		setting(): GatewaySpawnerSetting | undefined;
@@ -85,11 +88,13 @@ const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiPara
 	invite: (body) => ({
 		admin: body.admin === true,
 		...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
+		...(body.forPersonId === undefined ? {} : { forPersonId: id(body.forPersonId) }),
 	}),
 	"cancel-invite": (body) => ({ inviteId: id(body.inviteId) }),
 	approve: (body) => ({ joinId: id(body.joinId) }),
 	deny: (body) => ({ joinId: id(body.joinId) }),
 	"remove-person": (body) => ({ personId: id(body.personId) }),
+	"revoke-device": (body) => ({ deviceId: id(body.deviceId) }),
 	host: (body) => {
 		const action = body.action;
 		if (action !== "start" && action !== "stop" && action !== "restart") {
@@ -151,7 +156,7 @@ function codeOf(error: unknown): GatewayErrorCode | null {
 
 /** `/gateway/api/*`: the admin surface's state and actions, from the gateway origin, for a principal holding the gateway's admin. */
 export function createAdminApi(options: AdminApiOptions) {
-	const { people, store, hosts, publicUrls, onRemoved, spawner } = options;
+	const { people, store, hosts, publicUrls, onRevoked, spawner } = options;
 
 	const state = async (): Promise<GatewayState> => {
 		const access = accessState(people(), publicUrls);
@@ -174,11 +179,12 @@ export function createAdminApi(options: AdminApiOptions) {
 	const handlers: {
 		readonly [R in GatewayApiRoute]: (params: GatewayApiParams[R]) => Promise<GatewayApiResult<R>>;
 	} = {
-		invite: async ({ admin, name }) => {
+		invite: async ({ admin, name, forPersonId }) => {
 			const invite = createInvite(people(), {
 				role: admin ? "owner" : "full",
 				requireApproval: true,
 				...(name ? { name } : {}),
+				...(forPersonId ? { forPersonId } : {}),
 			});
 			return { state: await state(), invite };
 		},
@@ -195,10 +201,20 @@ export function createAdminApi(options: AdminApiOptions) {
 			return state();
 		},
 		"remove-person": async ({ personId }) => {
-			removePerson(people(), personId);
-			onRemoved(personId);
+			onRevoked(signOutPerson(people(), personId));
 			store.forgetPerson(personId);
 			await hosts.retire(personId);
+			removePerson(people(), personId);
+			store.forgetPerson(personId);
+			return state();
+		},
+		"revoke-device": async ({ deviceId }) => {
+			const { owner, devices } =
+				accessState(people(), publicUrls).people.find((person) =>
+					person.devices.some((device) => device.id === deviceId),
+				) ?? {};
+			if (owner && devices?.length === 1) throw new RequestError("invalid-request");
+			onRevoked(revokeDevice(people(), deviceId));
 			return state();
 		},
 		host: async ({ personId, action }) => {
