@@ -105,10 +105,10 @@ export interface AccessRoutesOptions {
 	readonly now?: () => number;
 }
 
-/** Who sent an `/access/*` request, and the cookie names of the host it reached. */
+/** Who sent an `/access/*` request, and the cookie names of the host it reached (none over a channel). */
 export interface AccessRequest extends RequestAccess {
 	readonly address: string;
-	readonly cookies: AccessCookieNames;
+	readonly cookies: AccessCookieNames | null;
 }
 
 export interface AccessRoutes {
@@ -133,9 +133,13 @@ export function createAccessRoutes({
 		body: unknown,
 	): Promise<Response> => {
 		const signedInReply = (signed: SignedIn, body: unknown): Response =>
-			reply(body, 200, [
-				credentialCookie(url, cookies.session, signed.session.value, SESSION_COOKIE_MAX_AGE_S),
-			]);
+			reply(
+				body,
+				200,
+				cookies
+					? [credentialCookie(url, cookies.session, signed.session.value, SESSION_COOKIE_MAX_AGE_S)]
+					: [],
+			);
 		const state = peopleState();
 		switch (route) {
 			case "session": {
@@ -167,6 +171,7 @@ export function createAccessRoutes({
 				} satisfies AccessClaimLink);
 			}
 			case "sign-out":
+				if (!cookies) return reply({ principal: { kind: "anonymous", role: null } });
 				signOut(state, {
 					session: cookieValue(req, cookies.session),
 					ownerSession: cookieValue(req, cookies.owner),
@@ -191,7 +196,9 @@ export function createAccessRoutes({
 				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
 			if (req.method === "GET" || req.method === "HEAD") {
 				if (route === "whoami") {
-					return reply(whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls, tailnet));
+					return reply(
+						await whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls, tailnet),
+					);
 				}
 				if (route === "challenge") return reply(issueChallenge(peopleState()));
 				return refuse("invalid-request");
