@@ -201,6 +201,17 @@ describe("the plain-http port", () => {
 		const response = httpsRedirect(new Request("http://host.example.com/a?b=1"), 443);
 		expect(response.headers.get("location")).toBe("https://host.example.com/a?b=1");
 	});
+
+	test("the redirect stays on the host it was asked on, whatever the path looks like", () => {
+		const request = new Request("http://host.example.com//elsewhere.example/a");
+		for (const [port, origin] of [
+			[443, "https://host.example.com"],
+			[8443, "https://host.example.com:8443"],
+		] as const) {
+			const location = httpsRedirect(request, port).headers.get("location") ?? "";
+			expect(new URL(location).origin).toBe(origin);
+		}
+	});
 });
 
 describe("the unix socket", () => {

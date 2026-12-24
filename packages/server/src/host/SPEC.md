@@ -85,7 +85,7 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
 - **Owner credentials.** `?owner=<token>` or `Authorization: Bearer <token>` matching the owner token,
   or the `tr_owner_<port>` cookie naming a live owner session, make the request `LOCAL_OWNER`. A
   non-socket `GET` carrying `?owner=` is answered `302` to the same path and query without it
-  (`Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
+  (contracts' `sameOriginPath`, so a path like `//name` never leaves this origin; `Referrer-Policy: no-referrer`), and a valid token is **exchanged** for a new in-memory owner session
   ([[submodule-server-people]]) set as `tr_owner_<port>=<session>; HttpOnly; SameSite=Strict; Path=/;
   Max-Age=<400 days>` (`Secure` over https): the launchers open their client with `?owner=` once, and
   neither the address bar nor any cookie ever holds the persistent token. The `/ws` and `/speech`

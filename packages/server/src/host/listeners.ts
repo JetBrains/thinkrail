@@ -39,9 +39,9 @@ export interface Listeners {
 
 /** The plain-http answer for anything but an ACME challenge: the same path on https. */
 export function httpsRedirect(req: Request, httpsPort: number): Response {
-	const url = new URL(req.url);
-	const target = new URL(`${url.pathname}${url.search}`, `https://${url.hostname}`);
-	if (httpsPort !== HTTPS_PORT) target.port = String(httpsPort);
+	const target = new URL(req.url);
+	target.protocol = "https:";
+	target.port = httpsPort === HTTPS_PORT ? "" : String(httpsPort);
 	return new Response(null, { status: 308, headers: { Location: target.href } });
 }
 
