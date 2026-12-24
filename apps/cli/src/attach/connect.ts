@@ -11,19 +11,46 @@ import type { WireConnect } from "./wire";
 const MAX_HOST_MESSAGE_BYTES = 1024 * 1024 * 1024;
 const CLIENT_CLOSED = 1000;
 
+/** A ping goes out every `keepaliveMs`; an answer missing for `deadMs` ends the connection. */
+export const LIVENESS = { keepaliveMs: 5_000, deadMs: 20_000 };
+
+/** Calls `dead` once the socket did not open, or stopped answering pings, for `deadMs`. */
+function watchSocket(socket: Bun.WebSocket, liveness: typeof LIVENESS, dead: () => void): void {
+	const expectAnswer = () => setTimeout(dead, liveness.deadMs);
+	let deadline: ReturnType<typeof setTimeout> | undefined = expectAnswer();
+	const pings = setInterval(() => {
+		if (deadline !== undefined) return;
+		socket.ping();
+		deadline = expectAnswer();
+	}, liveness.keepaliveMs);
+	const alive = (): void => {
+		clearTimeout(deadline);
+		deadline = undefined;
+	};
+	for (const event of ["open", "message", "pong"]) socket.addEventListener(event, alive);
+	socket.addEventListener("close", () => {
+		clearInterval(pings);
+		alive();
+	});
+}
+
 /** The local host's `/ws`, as its owner: the data dir's owner token rides `?owner=`. */
-export function localConnect(origin: string, ownerToken: string): WireConnect {
+export function localConnect(origin: string, ownerToken: string, liveness = LIVENESS): WireConnect {
 	return (path, events) => {
 		const url = new URL(path, origin);
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 		url.searchParams.set(OWNER_TOKEN_PARAM, ownerToken);
-		const socket = new WebSocket(url);
+		const socket = new WebSocket(url) as Bun.WebSocket;
 		socket.addEventListener("message", (event) => {
 			if (typeof event.data === "string") events.message(event.data);
 		});
 		socket.addEventListener("close", (event) =>
 			events.close(event.reason || `the connection closed (${event.code})`),
 		);
+		watchSocket(socket, liveness, () => {
+			events.close("the host stopped answering");
+			socket.terminate();
+		});
 		return {
 			send: (text) => {
 				if (socket.readyState === WebSocket.OPEN) socket.send(text);

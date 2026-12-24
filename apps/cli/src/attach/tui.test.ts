@@ -94,7 +94,10 @@ const drawn = async (mark = 0): Promise<string> => {
 beforeEach(async () => {
 	host = scriptedHost();
 	terminal = new ScriptedTerminal();
-	const wire = createWireClient(host.connect, { reconnect: { initialMs: 1, maxMs: 1 } });
+	const wire = createWireClient(host.connect, {
+		reconnect: { initialMs: 1, maxMs: 1 },
+		timeoutMs: 400,
+	});
 	controller = createAttachController(wire, "box");
 	tui = startAttachTui(controller, terminal);
 	for (const screen of ["projects", "workspaces"]) {
@@ -167,4 +170,14 @@ test("a refused send returns its text, before what was typed since, and says why
 	if (again) host.reply(again, { ok: true, result: { ok: true } });
 	await Bun.sleep(10);
 	expect(controller.state.notice).toBeNull();
+});
+
+test("a message without an answer comes back with the warning that it may still run", async () => {
+	await openChat("a");
+	terminal.type("deploy");
+	const mark = terminal.written.length;
+	await Bun.sleep(420);
+	const shown = await drawn(mark);
+	expect(shown).toContain("Your message may still run: check the chat before you send it again.");
+	expect(shown).toContain("deploy");
 });

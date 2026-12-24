@@ -24,7 +24,7 @@ import {
 	withEvent,
 	withRecord,
 } from "./model";
-import type { WireClient } from "./wire";
+import { type WireClient, WireTimeoutError } from "./wire";
 
 /** The attach client without its terminal: what the TUI shows and the gestures it can make. */
 export interface AttachController {
@@ -51,6 +51,13 @@ export interface AttachController {
 
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
+
+const sendFailure = (error: unknown): string => {
+	if (!(error instanceof WireTimeoutError)) return messageOf(error);
+	return error.reached
+		? "No answer from the host. Your message may still run: check the chat before you send it again."
+		: "Not sent: the host could not be reached.";
+};
 
 const STILL_READING = "Not sent: the chat is still loading. Press Enter again when it is there.";
 
@@ -216,7 +223,7 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			set({
 				...state,
 				...(asking ? { flow: startFlow(flow.pending) } : {}),
-				notice: messageOf(error),
+				notice: sendFailure(error),
 			});
 			return false;
 		}
@@ -290,7 +297,7 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 				set({ ...state, notice: null });
 				return true;
 			} catch (error) {
-				fail(error);
+				set({ ...state, notice: sendFailure(error) });
 				return false;
 			}
 		},

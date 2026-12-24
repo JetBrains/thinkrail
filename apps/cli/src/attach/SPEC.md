@@ -47,6 +47,13 @@ keeps no domain state of its own.
   requests, batched `{ ack }` for every reply, `{ resume }` then the replay of every unanswered request on
   each welcome), so a request in flight across a reconnect is answered once. It reconnects with doubling
   waits (0.5 s to 10 s) until a connection ends `final`.
+- **A frozen connection** ends by itself in 20 to 25 s (`LIVENESS`, both connections): a ping every 5 s, dead
+  when its answer, or the opening of the socket, is missing for 20 s. The local one uses WebSocket pings, the
+  paired one the channel's. The next connection then replays what is unanswered. The limit is not shorter
+  because a WebSocket's pong waits behind the message being received: on a slow line a large transcript
+  must fit in it.
+- **A request without an answer in 60 s** fails as `WireTimeoutError`. `reached` tells whether it ever went
+  out: such a message may still run on the host, and the composer says so instead of just giving it back.
 
 ## Device and pairing
 
