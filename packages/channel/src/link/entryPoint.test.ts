@@ -109,6 +109,24 @@ describe("a credentialed request the entry point serves", () => {
 	}
 });
 
+test("a request waits 12 s for the host, past the usual idle timeout of a server", async () => {
+	const waiting = serveEntryPoint({
+		state: { kind: "connecting", attempt: 0 },
+		onState: () => () => {},
+		channel: async () => {
+			await Bun.sleep(12_000);
+			throw new Error("the host is gone");
+		},
+		close() {},
+	});
+	cleanup.push(() => waiting.stop());
+	const landing = await fetch(waiting.url, { redirect: "manual" });
+	const page = await fetch(waiting.origin, {
+		headers: { Cookie: landing.headers.get("set-cookie") ?? "" },
+	});
+	expect(page.status).toBe(502);
+}, 20_000);
+
 describe("a credentialed request that never reaches the host", () => {
 	const refused: [string, () => Record<string, string>][] = [
 		["from another loopback port", () => ({ Origin: otherPort })],

@@ -266,7 +266,9 @@ terminal tab and the very same page, and the stale host shows "Needs update" wit
 test moves the second host's surface to a project (the frame's bridge reports the route, which the harness
 keeps as the desktop does), selects and removes other hosts, and expects the very same page. A last one
 stands a plain element in for Electrobun's webview, whose preload differs on every read, and expects the
-local surface's element to stay when another host is removed.
+local surface's element to stay when another host is removed. Another stops the second host before the
+shell opens: its status card shows, its first load is made to fail once it is back, and after one more
+restart its page appears.
 
 ## Custom model servers
 

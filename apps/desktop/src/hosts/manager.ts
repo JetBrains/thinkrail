@@ -351,7 +351,6 @@ export class HostManager {
 		});
 		running.link = link;
 		running.entry = (this.#options.serveEntry ?? serveEntryPoint)(link);
-		running.surfaceUrl = `${running.entry.url}${this.#options.routeFor?.(running.saved.hostId) ?? ""}`;
 		link.onState((state) => {
 			if (running.link === link) this.#onLinkState(running, state);
 		});
@@ -374,6 +373,9 @@ export class HostManager {
 				break;
 			case "open":
 				running.status = "connected";
+				if (running.entry) {
+					running.surfaceUrl ??= `${running.entry.url}${this.#options.routeFor?.(running.saved.hostId) ?? ""}`;
+				}
 				delete running.mismatch;
 				running.updateFailed = false;
 				break;

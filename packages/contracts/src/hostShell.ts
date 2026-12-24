@@ -28,7 +28,7 @@ export interface ShellHost {
 	status: ShellHostStatus;
 	/** What the person reached the host at: its origin, or `ssh <alias>`. */
 	address: string;
-	/** The page the host's surface opens (with its one-use credential) while the host has an entry point. */
+	/** The page the host's surface opens (with its one-use credential) from its first connection on, while it has an entry point. */
 	surfaceUrl?: string;
 	/** The surface's origin: the only one its messages are accepted from. */
 	surfaceOrigin?: string;

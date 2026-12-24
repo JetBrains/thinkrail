@@ -56,15 +56,19 @@ async function startHarness(): Promise<Harness> {
 	});
 }
 
+async function callHarness(harness: Harness, method: string, arg?: unknown): Promise<unknown> {
+	const response = await fetch(harness.api, {
+		method: "POST",
+		body: JSON.stringify({ method, arg }),
+	});
+	return response.json();
+}
+
 /** Stands in for the desktop's two preloads: the host-list bridge in the page, a `postMessage` surface bridge in frames. */
 async function installBridges(page: Page, harness: Harness): Promise<void> {
-	await page.exposeFunction("__e2eHostShell", async (method: string, arg?: unknown) => {
-		const response = await fetch(harness.api, {
-			method: "POST",
-			body: JSON.stringify({ method, arg }),
-		});
-		return response.json();
-	});
+	await page.exposeFunction("__e2eHostShell", (method: string, arg?: unknown) =>
+		callHarness(harness, method, arg),
+	);
 	await page.addInitScript((shellOrigin: string) => {
 		const call = (method: string, arg?: unknown) =>
 			(
@@ -292,5 +296,44 @@ test.describe("the desktop shell over several hosts", () => {
 		await page.getByTestId("remove-host-confirm").click();
 		await expect(page.getByTestId("host-section")).toHaveCount(2);
 		await expect(local).toHaveAttribute("data-kept", "");
+	});
+
+	test("a host that was off when the shell opened shows its page once it is back, also after a failed load", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await callHarness(harness, "stopSecond");
+		await callHarness(harness, "select", harness.secondHostId);
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const second = page.locator(
+			`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`,
+		);
+		const surface = page.locator(
+			`[data-testid="host-surface"][data-host-id="${harness.secondHostId}"]`,
+		);
+		await expect(second).toHaveAttribute("data-status", "unreachable", { timeout: 30_000 });
+		await expect(page.getByTestId("host-status-card")).toBeVisible();
+
+		let broken = 0;
+		await page.route(
+			(url) => url.pathname.startsWith("/assets/") && url.origin !== laneOrigin(),
+			(route) => {
+				broken += 1;
+				return route.abort();
+			},
+		);
+		await callHarness(harness, "startSecond");
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 60_000 });
+		await expect.poll(() => broken).toBeGreaterThan(0);
+		await page.unrouteAll();
+		await callHarness(harness, "stopSecond");
+		await expect(second).toHaveAttribute("data-status", "unreachable", { timeout: 30_000 });
+		await callHarness(harness, "startSecond");
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 60_000 });
+		await expect(surface.locator("iframe").contentFrame().getByTestId("welcome")).toBeVisible({
+			timeout: 30_000,
+		});
 	});
 });

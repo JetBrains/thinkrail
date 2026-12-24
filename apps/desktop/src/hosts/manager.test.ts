@@ -182,8 +182,6 @@ describe("adding by link", () => {
 			release: RELEASE,
 			pins: { signingPublicKey: host.hostPublicKey },
 		});
-		const remote = state.hosts[1];
-		expect(remote?.surfaceOrigin).toBe("http://127.0.0.1:41001");
 		expect(hosts.hostForOrigin("http://127.0.0.1:41001")).toBe(host.hostId);
 		expect(hosts.hostForOrigin(LOCAL.surfaceOrigin)).toBe(LOCAL_HOST_ID);
 		expect(hosts.hostForOrigin("http://127.0.0.1:9")).toBeUndefined();
@@ -281,6 +279,18 @@ describe("status", () => {
 		expect(statusOf(hosts.state(), host.hostId)).toBe("revoked");
 		link.set({ kind: "stopped", stop: { code: "identity_mismatch" } });
 		expect(statusOf(hosts.state(), host.hostId)).toBe("identity-changed");
+	});
+
+	test("a host has a surface only once it first connected, and keeps it when it drops", async () => {
+		const { hosts, link } = await added();
+		const surface = () => hosts.state().hosts[1]?.surfaceUrl;
+		link.set({ kind: "waiting", attempt: 0, delayMs: 10, error: new Error("off") as never });
+		expect(surface()).toBeUndefined();
+		link.set({ kind: "open", channel: {} as never });
+		expect(surface()).toBe("http://127.0.0.1:41001/?entry=e41001");
+		expect(hosts.state().hosts[1]?.surfaceOrigin).toBe("http://127.0.0.1:41001");
+		link.set({ kind: "waiting", attempt: 0, delayMs: 10, error: new Error("drop") as never });
+		expect(surface()).toBe("http://127.0.0.1:41001/?entry=e41001");
 	});
 
 	test("a host's surface URL stays the same while its surface moves to another route", async () => {

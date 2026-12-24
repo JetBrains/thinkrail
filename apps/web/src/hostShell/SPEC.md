@@ -35,7 +35,8 @@ layout survive a switch. In the desktop it is Electrobun's nested native webview
 a remote host's is `sandbox`ed, so it reaches no native bridge, and the local host's is not (it is this
 machine's own host); its preload comes from the bridge (`surfacePreload`). Without that element (the
 browser suite) it is a frame. The preload carries the host's saved preferences, so it is read once per
-surface URL: a later read differs and would make the open page anew. A native view lies above the page, so every surface is hidden while a shell
+surface URL: a later read differs and would make the open page anew. A surface that has told the shell nothing
+when its host drops never loaded, so it is made again when the host is connected again. A native view lies above the page, so every surface is hidden while a shell
 dialog is open; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
 (a frame's `event.origin`, the native view's current URL); `navigate` goes out addressed to it
 (`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
