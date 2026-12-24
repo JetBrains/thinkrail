@@ -87,6 +87,15 @@ test("people show their host, an admin tag and revoked models; the admin person 
 	expect(dana).toContain("gateway-person-remove");
 });
 
+test("a container backend that cannot run names its engine, not systemd", () => {
+	const markup = render({
+		...STATE,
+		spawner: { kind: "container", engine: "docker", image: "thinkrail-host:1" },
+	});
+	expect(markup).toContain("Host status unknown · Docker is not reachable on this server");
+	expect(markup).not.toContain("systemd");
+});
+
 test("a waiting join shows its code; usage shows each person's counts; a shared key is never shown", () => {
 	const markup = render(STATE);
 	expect(markup).toMatch(/data-testid="gateway-join-code"[^>]*>123456</);
