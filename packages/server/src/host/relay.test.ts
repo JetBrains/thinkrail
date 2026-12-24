@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -428,6 +428,36 @@ test("the relay refuses a host it was not paired with, and a used token", async 
 	});
 	cleanup.push(() => pinned.close());
 	expect(await settledRelayLink(pinned)).toEqual({ kind: "stopped", reason: "identity_mismatch" });
+});
+
+test("the owner unpairs the host: the relay forgets its key and port, the link is gone, and coming back needs a new token", async () => {
+	const paired = () => relay.hosts().filter((host) => host.browserUrl === browserUrl);
+	expect(paired()).toHaveLength(1);
+	const reply = await ownerRequest("access.relayUnpair", {});
+	expect(reply.ok).toBe(true);
+	expect(server.relayLink()).toBeNull();
+	expect(((await ownerRequest("access.state", {})).result as AccessState).relay).toBeUndefined();
+	expect(paired()).toEqual([]);
+	const stored = JSON.parse(readFileSync(join(root, "relay", "hosts.json"), "utf8")) as {
+		hosts: { port: number }[];
+	};
+	expect(stored.hosts.map((host) => host.port)).not.toContain(relayPort());
+	const page = await fetch(`${browserUrl}/`, insecure).then(
+		() => "answered",
+		() => "refused",
+	);
+	expect(page).toBe("refused");
+
+	const unlinked = await ownerRequest("access.relayUnpair", {});
+	expect(unlinked.ok).toBe(false);
+	expect(unlinked.errorCode).toBe("RELAY_UNPAIR_FAILED");
+	await ownerRequest("access.relayLink", { url: relay.url });
+	expect((await settledLink()).status).toBe("refused");
+	const { token } = relay.mintPairingToken();
+	await ownerRequest("access.relayLink", { url: relay.url, token });
+	link = await settledLink();
+	expect(link.status).toBe("connected");
+	browserUrl = link.browserUrl ?? "";
 });
 
 test("the relay bounds a host's streams, its bytes per minute and handshakes per address", async () => {

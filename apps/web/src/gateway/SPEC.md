@@ -24,10 +24,17 @@ web build it ships, and it never shares asset URLs with a person's host, which o
 a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes straight on to
 their own host (`GatewayOpenHost`, with words if that fails); the admin gets the surface.
 
-**Opening a host** (`openMyHost`): each person's host runs in its own origin, a port of the gateway
+**Opening a host** (`openHost`): each person's host runs in its own origin, a port of the gateway
 ([[submodule-server-gateway]] § Origins), and this origin's cookies never count there. The page asks
 `POST /gateway/handoff` for that origin and a one-time token, then submits a hidden form posting the token
 to `<origin>/gateway/sign-in`, which signs that origin in and lands on its `/`.
+
+**A destination** (`hostDestination`): a host origin that sent a browser here without a session names its
+port and path (`?port=…&next=…`), and a Share link's fragment rides along. Any signed-in person, the admin
+too, then goes there instead (`GatewayOpenHost`): the handoff names the port and the link token's
+`inviteId` (`tokenIdOf`), the form posts `next` and carries the fragment in its action, so the host page
+opens the Join page with the link ([[submodule-server-gateway]] § Guests). A refused handoff says the host
+is not shared with them and offers their own workspace.
 
 ## Surface
 
@@ -44,6 +51,9 @@ to `<origin>/gateway/sign-in`, which signs that origin in and lands on its `/`.
 - **Shared providers:** name, API kind, base URL, models (or every built-in model) and "Key saved"; Add / Edit
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
   nothing ever fills it back. The base URL follows the kind until the admin edits it.
+- **Spawner** (only while `GatewayState.spawner` is present): what new hosts start under — OS users, or
+  containers of an engine, image and optional network — and Save once it changed; a person's row says
+  "Restart to use the new spawner" while their host still runs under another (`GatewayHost.spawner`).
 - **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
 - "Open my workspace" opens the admin's own host the same way (`openWorkspace`).
 

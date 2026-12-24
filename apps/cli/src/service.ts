@@ -1,8 +1,36 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { type BuildKind, dataDir } from "@thinkrail/server";
 
-export const SERVICE_NAME = "thinkrail.service";
-export const LAUNCHD_LABEL = "ai.thinkrail.serve";
+/** Which command a user service runs: a host (`thinkrail serve`) or a relay (`thinkrail relay`). */
+export type ServiceRole = "serve" | "relay";
+
+const ROLES: {
+	readonly [R in ServiceRole]: {
+		readonly unit: string;
+		readonly label: string;
+		readonly log: string;
+		readonly description: string;
+	};
+} = {
+	serve: {
+		unit: "thinkrail.service",
+		label: "ai.thinkrail.serve",
+		log: "thinkrail-serve.log",
+		description: "ThinkRail host (thinkrail serve)",
+	},
+	relay: {
+		unit: "thinkrail-relay.service",
+		label: "ai.thinkrail.relay",
+		log: "thinkrail-relay.log",
+		description: "ThinkRail relay (thinkrail relay)",
+	},
+};
+
+export const SERVICE_NAME = ROLES.serve.unit;
+export const LAUNCHD_LABEL = ROLES.serve.label;
+export const RELAY_SERVICE_NAME = ROLES.relay.unit;
+export const RELAY_LAUNCHD_LABEL = ROLES.relay.label;
 const PRIVILEGED_PORT_LIMIT = 1024;
 /** Passed through to the service, which otherwise starts with the service manager's environment. */
 export const SERVICE_ENV_KEYS = [
@@ -12,12 +40,14 @@ export const SERVICE_ENV_KEYS = [
 ] as const;
 
 export interface ServiceInput {
+	/** `serve` unless given; each role is a service of its own, so a host and a relay can both run. */
+	role?: ServiceRole;
 	platform: NodeJS.Platform;
 	home: string;
 	xdgConfigHome: string | undefined;
 	uid: number;
 	user: string;
-	/** The program and its arguments: `<thinkrail> serve …`. */
+	/** The program and its arguments: `<thinkrail> serve …` or `<thinkrail> relay …`. */
 	command: readonly string[];
 	env: Readonly<Record<string, string>>;
 	/** The lowest port the host binds; below 1024 Linux needs the bind capability. */
@@ -31,6 +61,7 @@ export interface ServiceStep {
 }
 
 export interface ServiceDefinition {
+	role: ServiceRole;
 	path: string;
 	content: string;
 	steps: ServiceStep[];
@@ -46,7 +77,8 @@ function systemdWord(word: string): string {
 const xml = (text: string): string =>
 	text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-function systemdUnit(input: ServiceInput): ServiceDefinition {
+function systemdUnit(input: ServiceInput, role: ServiceRole): ServiceDefinition {
+	const { unit, description } = ROLES[role];
 	const configHome = input.xdgConfigHome?.trim()
 		? input.xdgConfigHome
 		: join(input.home, ".config");
@@ -55,7 +87,7 @@ function systemdUnit(input: ServiceInput): ServiceDefinition {
 	);
 	const content = [
 		"[Unit]",
-		"Description=ThinkRail host (thinkrail serve)",
+		`Description=${description}`,
 		"",
 		"[Service]",
 		`ExecStart=${input.command.map(systemdWord).join(" ")}`,
@@ -69,35 +101,37 @@ function systemdUnit(input: ServiceInput): ServiceDefinition {
 	].join("\n");
 	const program = input.command[0] ?? "thinkrail";
 	return {
-		path: join(configHome, "systemd", "user", SERVICE_NAME),
+		role,
+		path: join(configHome, "systemd", "user", unit),
 		content,
 		steps: [
 			{ argv: ["systemctl", "--user", "daemon-reload"] },
-			{ argv: ["systemctl", "--user", "enable", "--now", SERVICE_NAME] },
+			{ argv: ["systemctl", "--user", "enable", "--now", unit] },
 		],
 		notes: [
 			`Keep it running while you are logged out: sudo loginctl enable-linger ${input.user}`,
 			...(input.lowestPort < PRIVILEGED_PORT_LIMIT
 				? [
 						`Let it bind port ${input.lowestPort}: sudo setcap cap_net_bind_service=+ep ${program}`,
-						"(again after `thinkrail update` replaces the binary), then: systemctl --user restart thinkrail",
+						`(again after \`thinkrail update\` replaces the binary), then: systemctl --user restart ${unit}`,
 					]
 				: []),
-			`Logs: journalctl --user -u ${SERVICE_NAME} -f`,
+			`Logs: journalctl --user -u ${unit} -f`,
 		],
 	};
 }
 
-function launchdAgent(input: ServiceInput): ServiceDefinition {
-	const path = join(input.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
-	const log = join(input.home, "Library", "Logs", "thinkrail-serve.log");
+function launchdAgent(input: ServiceInput, role: ServiceRole): ServiceDefinition {
+	const { label } = ROLES[role];
+	const path = join(input.home, "Library", "LaunchAgents", `${label}.plist`);
+	const log = join(input.home, "Library", "Logs", ROLES[role].log);
 	const env = Object.entries(input.env);
 	const content = [
 		'<?xml version="1.0" encoding="UTF-8"?>',
 		'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
 		'<plist version="1.0">',
 		"<dict>",
-		`\t<key>Label</key><string>${LAUNCHD_LABEL}</string>`,
+		`\t<key>Label</key><string>${label}</string>`,
 		"\t<key>ProgramArguments</key>",
 		"\t<array>",
 		...input.command.map((word) => `\t\t<string>${xml(word)}</string>`),
@@ -119,10 +153,11 @@ function launchdAgent(input: ServiceInput): ServiceDefinition {
 		"",
 	].join("\n");
 	return {
+		role,
 		path,
 		content,
 		steps: [
-			{ argv: ["launchctl", "bootout", `gui/${input.uid}/${LAUNCHD_LABEL}`], optional: true },
+			{ argv: ["launchctl", "bootout", `gui/${input.uid}/${label}`], optional: true },
 			{ argv: ["launchctl", "bootstrap", `gui/${input.uid}`, path] },
 		],
 		notes: [`Logs: ${log}`],
@@ -131,8 +166,9 @@ function launchdAgent(input: ServiceInput): ServiceDefinition {
 
 /** The user service that runs `command` at login and keeps it up; null where none is supported. */
 export function serviceDefinition(input: ServiceInput): ServiceDefinition | null {
-	if (input.platform === "linux") return systemdUnit(input);
-	if (input.platform === "darwin") return launchdAgent(input);
+	const role = input.role ?? "serve";
+	if (input.platform === "linux") return systemdUnit(input, role);
+	if (input.platform === "darwin") return launchdAgent(input, role);
 	return null;
 }
 
@@ -149,7 +185,38 @@ export function installService(definition: ServiceDefinition): number {
 			return 1;
 		}
 	}
-	console.log("The service is running `thinkrail serve`.");
+	console.log(`The service is running \`thinkrail ${definition.role}\`.`);
 	for (const note of definition.notes) console.log(note);
 	return 0;
+}
+
+/** `--install`: the user service that runs this binary with `args` (`serve …`, `relay …`), its environment passed through. */
+export function installUserService(
+	role: ServiceRole,
+	build: BuildKind,
+	args: readonly string[],
+	lowestPort: number,
+): number {
+	const program = build === "binary" ? [process.execPath] : [process.execPath, Bun.main];
+	const env: Record<string, string> = {};
+	for (const key of SERVICE_ENV_KEYS) {
+		const value = process.env[key];
+		if (value?.trim()) env[key] = key === "THINKRAIL_DATA_DIR" ? dataDir() : value;
+	}
+	const definition = serviceDefinition({
+		role,
+		platform: process.platform,
+		home: process.env.HOME ?? "",
+		xdgConfigHome: process.env.XDG_CONFIG_HOME,
+		uid: process.getuid?.() ?? 0,
+		user: process.env.USER ?? "$USER",
+		command: [...program, ...args],
+		env,
+		lowestPort,
+	});
+	if (!definition) {
+		console.error("--install supports Linux (systemd) and macOS (launchd).");
+		return 1;
+	}
+	return installService(definition);
 }

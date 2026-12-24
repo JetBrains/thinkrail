@@ -100,6 +100,22 @@ export class RelayHosts {
 		return this.#hosts.find((host) => host.hostId === hostId);
 	}
 
+	/** Forgets a paired host: its key is refused from now on and its port goes back to the range. */
+	unpair(hostId: string): RelayedHost | undefined {
+		const host = this.byId(hostId);
+		if (!host) return undefined;
+		this.#hosts = this.#hosts.filter((candidate) => candidate.hostId !== hostId);
+		this.#save();
+		return host;
+	}
+
+	#save(): void {
+		writeSecretFile(
+			this.#path,
+			`${JSON.stringify({ version: VERSION, hosts: this.#hosts }, null, "\t")}\n`,
+		);
+	}
+
 	/** Remembers `publicKey` with the lowest free port of the range. */
 	pair(publicKey: string, name: string): RelayedHost {
 		const taken = new Set(this.#hosts.map((host) => host.port));
@@ -114,10 +130,7 @@ export class RelayHosts {
 			pairedAt: this.#now(),
 		};
 		this.#hosts = [...this.#hosts, host];
-		writeSecretFile(
-			this.#path,
-			`${JSON.stringify({ version: VERSION, hosts: this.#hosts }, null, "\t")}\n`,
-		);
+		this.#save();
 		return host;
 	}
 }

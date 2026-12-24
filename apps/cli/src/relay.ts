@@ -1,8 +1,23 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bootRelay, dataDir, detectPublicIp, mintPairingToken } from "@thinkrail/server";
+import {
+	type BuildKind,
+	bootRelay,
+	dataDir,
+	detectPublicIp,
+	mintPairingToken,
+} from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
-import { parseRelayArgs, RELAY_TOKEN_USAGE, RELAY_USAGE, type RelayOptions } from "./args";
+import {
+	parseRelayArgs,
+	RELAY_TOKEN_USAGE,
+	RELAY_USAGE,
+	type RelayOptions,
+	relayArgv,
+} from "./args";
+import { installUserService } from "./service";
+
+const CHALLENGE_PORT = 80;
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
 
@@ -62,7 +77,10 @@ function identifiersOf(options: RelayOptions): RelayOptions["identifiers"] {
 }
 
 /** `thinkrail relay`: returns an exit code, or null while the relay keeps running. */
-export async function runRelay(argv: readonly string[]): Promise<number | null> {
+export async function runRelay(
+	argv: readonly string[],
+	context: { readonly build: BuildKind },
+): Promise<number | null> {
 	let options: RelayOptions;
 	let identifiers: RelayOptions["identifiers"];
 	try {
@@ -70,6 +88,10 @@ export async function runRelay(argv: readonly string[]): Promise<number | null> 
 		if (options.help) {
 			console.log(RELAY_USAGE);
 			return 0;
+		}
+		if (options.install) {
+			const lowestPort = Math.min(options.port, CHALLENGE_PORT, options.hostPorts.first);
+			return installUserService("relay", context.build, relayArgv(options), lowestPort);
 		}
 		identifiers = identifiersOf(options);
 	} catch (err) {

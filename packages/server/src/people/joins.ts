@@ -35,10 +35,20 @@ export interface TailnetJoinRecord extends JoinBase {
 	readonly login: string;
 }
 
-export type JoinRecord = DeviceJoinRecord | TailnetJoinRecord;
+/** A gateway-signed person who opened an invite needing approval; the grant goes to their `gateway:` key. */
+export interface GatewayJoinRecord extends JoinBase {
+	readonly kind: "gateway";
+	readonly key: string;
+	readonly code: string;
+}
+
+export type JoinRecord = DeviceJoinRecord | TailnetJoinRecord | GatewayJoinRecord;
 
 type Decided = "id" | "createdAt" | "expiresAt" | "status" | "decidedAt";
-export type JoinInput = Omit<DeviceJoinRecord, Decided> | Omit<TailnetJoinRecord, Decided>;
+export type JoinInput =
+	| Omit<DeviceJoinRecord, Decided>
+	| Omit<TailnetJoinRecord, Decided>
+	| Omit<GatewayJoinRecord, Decided>;
 
 /** Joins waiting for an owner's approval, in memory. */
 export class Joins {
@@ -130,7 +140,9 @@ export class Joins {
 				...(join.scope ? { scope: join.scope } : {}),
 				...(join.kind === "device"
 					? { code: join.code, ...(join.forPersonId ? { forPersonId: join.forPersonId } : {}) }
-					: { tailnetLogin: join.login }),
+					: join.kind === "gateway"
+						? { code: join.code }
+						: { tailnetLogin: join.login }),
 				createdAt: join.createdAt,
 				expiresAt: join.expiresAt,
 			});

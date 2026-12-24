@@ -38,6 +38,7 @@ export interface AccessRelayControl {
 	status(): AccessRelayLink | null;
 	link(url: string, token?: string): void;
 	unlink(): void;
+	unpair(): Promise<void>;
 }
 
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
@@ -180,6 +181,11 @@ export const accessWire = {
 	},
 	relayUnlink: (): Ack => {
 		host?.relay.unlink();
+		return OK;
+	},
+	relayUnpair: async (): Promise<Ack> => {
+		if (!host) throw new Error("The host is stopping.");
+		await host.relay.unpair();
 		return OK;
 	},
 	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */

@@ -43,6 +43,19 @@ test("paired hosts get the lowest free port outside the relay's own and survive 
 	expect(reloaded.byId(first.hostId)).toEqual(first);
 });
 
+test("an unpaired host is forgotten for good, across a restart, and its port goes back to the range", () => {
+	const dir = tempDir();
+	const hosts = new RelayHosts(dir, { first: 8443, last: 8444 }, [], () => 1);
+	const mac = hosts.pair(key(), "Mac");
+	hosts.pair(key(), "Studio");
+	expect(hosts.unpair(mac.hostId)).toEqual(mac);
+	expect(hosts.unpair(mac.hostId)).toBeUndefined();
+	expect(hosts.byKey(mac.publicKey)).toBeUndefined();
+	const reloaded = new RelayHosts(dir, { first: 8443, last: 8444 }, [], () => 2);
+	expect(reloaded.all().map((host) => host.name)).toEqual(["Studio"]);
+	expect(reloaded.pair(key(), "Laptop").port).toBe(mac.port);
+});
+
 test("a corrupt hosts file is set aside and the relay starts with none", () => {
 	const dir = tempDir();
 	writeFileSync(join(dir, "hosts.json"), "{");

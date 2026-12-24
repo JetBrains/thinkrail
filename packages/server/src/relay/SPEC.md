@@ -50,7 +50,11 @@ token (`pairing-token.json`), all 0600.
   key, the same id the host advertises. Each gets the lowest free port of `hostPorts` (never the relay's
   own port) and keeps it, so a host's browser origin and its cookies survive restarts. The relay process
   is the file's only writer; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
-  Nothing unpairs a host yet: delete it from the file and restart.
+- **Unpairing** is the host's own request over its link (below): the relay drops it from the file, stops
+  its browser port and closes the link, after which its key is refused like any unpaired one and its port
+  goes back to the range (the owner's relay serves only the owner's hosts, so the next host on that port
+  inherits nothing it could use: device keys are filed by `hostId`, sessions are random). Pairing again needs
+  a fresh token.
 
 ## The host link
 
@@ -59,11 +63,17 @@ A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the 
 `{ name, token? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
 key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
 assignment `{ hostId, browserUrl, clientUrl }`. A new link for a host replaces its old one (closed
-4409 `replaced`). The relay opens streams; a stream the host opens is reset.
+4409 `replaced`). The relay opens streams; the one stream a host may open is `unpair`
+(`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
+(`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so
+nobody but the host can unpair it, and no relay-side command or file edit is needed.
 
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
 full-jitter backoff from `reconnectDelay`, and the terminal `stopped` for `refused` (not paired, a bad
-token), `identity_mismatch` (not the relay the URL pins) or `closed`. The token is sent until the relay
+token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
+`RelayLink.unpair()` opens the `unpair` stream on the open link and answers true once the relay closed it
+4410, false when no link is open, the relay reset the stream (one that predates unpairing) or did not
+answer within 10 s. The token is sent until the relay
 admits the host once. The remembered link is `<dataDir>/relay/link.json` (`{ url, assignment? }`),
 written by [[submodule-server-host]] once the link opened.
 

@@ -9,6 +9,7 @@ import {
 	type AccessJoinResult,
 	type AccessWhoami,
 	claimTranscript,
+	GATEWAY_GUEST_ROUTE,
 	GATEWAY_HANDOFF_ROUTE,
 	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_MODELS_ROUTE,
@@ -16,6 +17,7 @@ import {
 	type GatewayHandoff,
 	type GatewayInviteResult,
 	type GatewayModelsPush,
+	type GatewaySpawnerSetting,
 	type GatewayState,
 	joinTranscript,
 	sessionTranscript,
@@ -23,8 +25,14 @@ import {
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
-import { type HostSpawner, osUserForPerson, type PersonHostSpec } from "../spawner";
+import {
+	type CommandRunner,
+	type HostSpawner,
+	osUserForPerson,
+	type PersonHostSpec,
+} from "../spawner";
 import { createGateway, type RunningGateway } from "./gateway";
+import { gatewaySpawner, readSpawnerSetting } from "./spawnerSetting";
 
 const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-gateway-")));
 const staticDir = join(root, "web");
@@ -43,13 +51,16 @@ interface Push {
 }
 
 /** A spawner whose "hosts" are in-process servers on temp unix sockets that check the gateway's signature like a real one. */
-function fakeSpawner() {
+function fakeSpawner(kind = "os-user") {
 	const hosts = new Map<string, { server: Server<{ as: string; host: string }>; path: string }>();
 	const specs: PersonHostSpec[] = [];
 	const pushes: Push[] = [];
+	const granted = new Set<string>();
+	const invited = new Set<string>();
+	const guestAsks: string[] = [];
 	let next = 0;
 	const spawner: HostSpawner = {
-		kind: "fake",
+		kind,
 		async ensure(spec) {
 			specs.push(spec);
 			const running = hosts.get(spec.personId);
@@ -68,6 +79,16 @@ function fakeSpawner() {
 					if (url.pathname === GATEWAY_MODELS_ROUTE) {
 						pushes.push({ owner: link.personId, body: (await req.json()) as GatewayModelsPush });
 						return new Response(null, { status: 204 });
+					}
+					if (url.pathname === GATEWAY_GUEST_ROUTE) {
+						if (as !== link.personId) return new Response("forbidden", { status: 403 });
+						const person = url.searchParams.get("person") ?? "";
+						const invite = url.searchParams.get("invite") ?? "";
+						guestAsks.push(`${link.personId}:${person}`);
+						return Response.json({
+							granted: granted.has(`${link.personId}:${person}`),
+							invited: invited.has(`${link.personId}:${invite}`),
+						});
 					}
 					if (srv.upgrade(req, { data: { as, host: link.personId } })) return undefined;
 					const answer: FakeHostAnswer = {
@@ -106,6 +127,17 @@ function fakeSpawner() {
 		spawner,
 		specs,
 		pushes,
+		guestAsks,
+		/** On `owner`'s host, a live grant for `guest`, or none. */
+		grant: (owner: string, guest: string, live: boolean) => {
+			if (live) granted.add(`${owner}:${guest}`);
+			else granted.delete(`${owner}:${guest}`);
+		},
+		/** On `owner`'s host, a live invite with this id, or none. */
+		invite: (owner: string, inviteId: string, live: boolean) => {
+			if (live) invited.add(`${owner}:${inviteId}`);
+			else invited.delete(`${owner}:${inviteId}`);
+		},
 		running: (personId: string) => hosts.has(personId),
 		stopAll: () => {
 			for (const { server } of hosts.values()) server.stop(true);
@@ -189,6 +221,14 @@ class Device {
 }
 
 const spawned = fakeSpawner();
+const contained = fakeSpawner("container");
+const unsupported: CommandRunner = async () => ({ exitCode: 1, stdout: "", stderr: "" });
+
+/** Builds the real backend first, so a setting it refuses is refused here, then runs the stand-in of that kind. */
+const build = (setting: GatewaySpawnerSetting) => {
+	const real = gatewaySpawner(setting, "/opt/thinkrail/bin/thinkrail", unsupported);
+	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
+};
 const provider = fakeProvider();
 let gateway: RunningGateway;
 let origin: string;
@@ -224,14 +264,14 @@ const state = async (): Promise<GatewayState> =>
 		await fetch(`${origin}/gateway/api/state`, { headers: { Cookie: admin.cookie } })
 	).json()) as GatewayState;
 
-async function handoff(device: Device): Promise<GatewayHandoff> {
-	const answer = await accessPost(GATEWAY_HANDOFF_ROUTE, {}, device.cookie);
+async function handoff(device: Device, body: unknown = {}): Promise<GatewayHandoff> {
+	const answer = await accessPost(GATEWAY_HANDOFF_ROUTE, body, device.cookie);
 	expect(answer.status).toBe(200);
 	return (await answer.json()) as GatewayHandoff;
 }
 
 /** The form post the gateway page makes on the person's host origin, from the gateway origin. */
-const signInAt = (hostOrigin: string, token: string, from = origin, cookie = "") =>
+const signInAt = (hostOrigin: string, token: string, from = origin, cookie = "", next?: string) =>
 	fetch(`${hostOrigin}${GATEWAY_HOST_SIGN_IN_PATH}`, {
 		method: "POST",
 		redirect: "manual",
@@ -240,7 +280,7 @@ const signInAt = (hostOrigin: string, token: string, from = origin, cookie = "")
 			Origin: from,
 			...(cookie ? { Cookie: cookie } : {}),
 		},
-		body: new URLSearchParams({ token }).toString(),
+		body: new URLSearchParams({ token, ...(next === undefined ? {} : { next }) }).toString(),
 	});
 
 /** Signing in on the gateway origin, then on the person's own host origin through a handoff. */
@@ -286,6 +326,7 @@ beforeAll(async () => {
 		llmPort: 0,
 		hostPorts: { first, last: first + 7 },
 		staticDir,
+		spawnerChoice: { setting: { kind: "os-user" }, build },
 	});
 	origin = `http://127.0.0.1:${gateway.port}`;
 	llm = `http://127.0.0.1:${gateway.llmPort}`;
@@ -312,6 +353,7 @@ beforeAll(async () => {
 afterAll(() => {
 	gateway.stop();
 	spawned.stopAll();
+	contained.stopAll();
 	provider.stop();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -431,7 +473,7 @@ describe("each person's host origin", () => {
 			headers: { Accept: "text/html", Cookie: `${dana.hostCookie}; ${dana.cookie}` },
 		});
 		expect(navigation.status).toBe(302);
-		expect(navigation.headers.get("location")).toBe(`${origin}/gateway/`);
+		expect(navigation.headers.get("location")).toBe(`${origin}/gateway/?port=${adaPort}&next=%2F`);
 		const socket = new ClientWebSocket(`ws://127.0.0.1:${adaPort}/ws`, {
 			headers: { Cookie: `tr_gateway_host_${adaPort}=${danaValue}` },
 		});
@@ -667,6 +709,105 @@ describe("the model proxy", () => {
 	});
 });
 
+describe("another gateway person on a shared host", () => {
+	const inviteId = tokenIdOf("a-share-link-token");
+	let guestCookie = "";
+	const asGuest = (path: string, init: RequestInit = {}) =>
+		fetch(`${admin.hostOrigin}${path}`, {
+			redirect: "manual",
+			...init,
+			headers: { Cookie: guestCookie, ...(init.headers as Record<string, string> | undefined) },
+		});
+	const opensSocket = (cookie: string) =>
+		new Promise<string | null>((resolve) => {
+			const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(admin.hostOrigin)}/ws`, {
+				headers: { Cookie: cookie },
+			});
+			socket.onmessage = (event) => {
+				resolve(String(event.data));
+				socket.close();
+			};
+			socket.onerror = () => resolve(null);
+		});
+
+	test("without a grant or a live invite there, the handoff to another person's port is refused", async () => {
+		const adaPort = portOf(admin.hostOrigin);
+		const refused = await accessPost(GATEWAY_HANDOFF_ROUTE, { port: adaPort }, dana.cookie);
+		expect(refused.status).toBe(403);
+		expect(((await refused.json()) as { error: string }).error).toBe("forbidden");
+		const stale = await accessPost(GATEWAY_HANDOFF_ROUTE, { port: adaPort, inviteId }, dana.cookie);
+		expect(stale.status).toBe(403);
+		expect(
+			(await accessPost(GATEWAY_HANDOFF_ROUTE, { port: adaPort, inviteId: "x" }, dana.cookie))
+				.status,
+		).toBe(400);
+		expect(
+			(await accessPost(GATEWAY_HANDOFF_ROUTE, { port: gateway.port }, dana.cookie)).status,
+		).toBe(404);
+		expect(spawned.guestAsks).toContain(`${adminId}:${danaId}`);
+	});
+
+	test("a live invite hands the guest to the owner's port for the join flow and reads only, as themself", async () => {
+		spawned.invite(adminId, inviteId, true);
+		const { origin: hostOrigin, token } = await handoff(dana, {
+			port: portOf(admin.hostOrigin),
+			inviteId,
+		});
+		expect(hostOrigin).toBe(admin.hostOrigin);
+		const signedIn = await signInAt(hostOrigin, token, origin, "", "/join?x=1");
+		expect(signedIn.status).toBe(303);
+		expect(signedIn.headers.get("location")).toBe("/join?x=1");
+		guestCookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+		expect(guestCookie).toStartWith(`tr_gateway_host_${portOf(hostOrigin)}=`);
+		const page = (await (await asGuest("/join")).json()) as FakeHostAnswer;
+		expect(page).toMatchObject({ host: adminId, as: danaId });
+		const joining = await asGuest("/access/gateway-join", { method: "POST", body: "{}" });
+		expect(((await joining.json()) as FakeHostAnswer).as).toBe(danaId);
+		expect((await asGuest("/attachments/upload", { method: "POST", body: "x" })).status).toBe(403);
+		expect(await opensSocket(guestCookie)).toBeNull();
+		const scheme = await signInAt(
+			hostOrigin,
+			(await handoff(dana, { port: portOf(hostOrigin), inviteId })).token,
+			origin,
+			"",
+			"//evil.example",
+		);
+		expect(scheme.headers.get("location")).toBe("/");
+		guestCookie = (scheme.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+	});
+
+	test("with a grant on the owner's host the guest's session reaches it with the guest's principal, never the owner's", async () => {
+		spawned.invite(adminId, inviteId, false);
+		spawned.grant(adminId, danaId, true);
+		const read = (await (await asGuest("/files/x")).json()) as FakeHostAnswer;
+		expect(read).toMatchObject({ host: adminId, as: danaId });
+		const write = await asGuest("/attachments/upload", { method: "POST", body: "x" });
+		expect(((await write.json()) as FakeHostAnswer).as).toBe(danaId);
+		expect(JSON.parse((await opensSocket(guestCookie)) ?? "{}")).toEqual({
+			host: adminId,
+			as: danaId,
+		});
+		expect(((await (await asPerson(admin, "/x")).json()) as FakeHostAnswer).as).toBe(adminId);
+		const again = await handoff(dana, { port: portOf(admin.hostOrigin) });
+		expect(again.origin).toBe(admin.hostOrigin);
+	});
+
+	test("a revocation on the owner's host cuts the guest off at once", async () => {
+		spawned.grant(adminId, danaId, false);
+		expect((await asGuest("/files/x")).status).toBe(403);
+		expect(await opensSocket(guestCookie)).toBeNull();
+		const navigation = await asGuest("/", { headers: { Accept: "text/html" } });
+		expect(navigation.status).toBe(302);
+		expect(navigation.headers.get("location")).toBe(
+			`${origin}/gateway/?port=${portOf(admin.hostOrigin)}&next=%2F`,
+		);
+		expect(
+			(await accessPost(GATEWAY_HANDOFF_ROUTE, { port: portOf(admin.hostOrigin) }, dana.cookie))
+				.status,
+		).toBe(403);
+	});
+});
+
 describe("removing a person", () => {
 	test("ends their relayed sockets, stops their host and refuses their session and token", async () => {
 		const token =
@@ -694,5 +835,55 @@ describe("removing a person", () => {
 				})
 			).status,
 		).toBe(401);
+	});
+});
+
+describe("the Spawner setting", () => {
+	const containers: GatewaySpawnerSetting = {
+		kind: "container",
+		engine: "docker",
+		image: "ghcr.io/jetbrains/thinkrail-host:1.2.3",
+	};
+
+	test("the admin switches it for newly started hosts; running hosts keep theirs until restarted", async () => {
+		expect((await state()).spawner).toEqual({ kind: "os-user" });
+		expect((await state()).hosts.find((host) => host.personId === adminId)).toMatchObject({
+			status: "running",
+			spawner: "os-user",
+		});
+		const switched = await adminApi("spawner", containers);
+		expect(switched.status).toBe(200);
+		expect(switched.body.spawner).toEqual(containers);
+		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
+		expect(switched.body.hosts.find((host) => host.personId === adminId)?.spawner).toBe("os-user");
+		expect(spawned.running(adminId)).toBe(true);
+
+		const restarted = await adminApi("host", { personId: adminId, action: "restart" });
+		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toMatchObject({
+			status: "running",
+			spawner: "container",
+		});
+		expect(spawned.running(adminId)).toBe(false);
+		expect(contained.running(adminId)).toBe(true);
+		expect(contained.specs.at(-1)).toMatchObject({
+			socketPath: `/run/thinkrail-containers/${osUserForPerson(adminId)}/host.sock`,
+			dataDir: "/home/thinkrail/.thinkrail",
+		});
+		expect(((await (await asPerson(admin, "/x")).json()) as FakeHostAnswer).as).toBe(adminId);
+	});
+
+	test("a setting its backend refuses changes nothing, and only the admin may change it", async () => {
+		const refused = await adminApi("spawner", { ...containers, image: "--privileged" });
+		expect(refused.status).toBe(400);
+		expect(((await adminApi("spawner", { kind: "vm" })).body as { error?: string }).error).toBe(
+			"invalid-request",
+		);
+		expect((await adminApi("spawner", { kind: "os-user" }, "")).status).toBe(403);
+		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
+		expect((await state()).spawner).toEqual(containers);
+		const back = await adminApi("spawner", { kind: "os-user" });
+		expect(back.body.spawner).toEqual({ kind: "os-user" });
+		await adminApi("host", { personId: adminId, action: "stop" });
+		expect(contained.running(adminId)).toBe(false);
 	});
 });

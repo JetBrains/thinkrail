@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { GatewayRequestError } from "./api";
+import { GatewayRequestError, hostDestination } from "./api";
 import { GatewayAdminView, parseModels } from "./GatewayAdmin";
 import { gatewayErrorKey } from "./GatewayApp";
 
@@ -115,4 +115,40 @@ test("model ids are split on commas and spaces; refused actions get their own wo
 	expect(gatewayErrorKey(new GatewayRequestError("host-failed"))).toBe("gateway.error.hostFailed");
 	expect(gatewayErrorKey(new GatewayRequestError("unreachable"))).toBe("gateway.error.unreachable");
 	expect(gatewayErrorKey(new Error("x"))).toBe("gateway.error.failed");
+});
+
+test("a host origin's redirect names the port and path to open again; the link's fragment rides along", () => {
+	expect(hostDestination({ search: "?port=8444&next=%2Fjoin", hash: "#k=token&fp=print" })).toEqual(
+		{ port: 8444, next: "/join", fragment: "#k=token&fp=print" },
+	);
+	expect(hostDestination({ search: "?port=8444&next=%2F%2Fevil.example", hash: "" })).toEqual({
+		port: 8444,
+		fragment: "",
+	});
+	expect(hostDestination({ search: "?port=x", hash: "" })).toBeNull();
+	expect(hostDestination({ search: "", hash: "#k=token" })).toBeNull();
+});
+
+test("the Spawner setting shows what new hosts start under, and a host still on the old one says to restart it", () => {
+	expect(render(STATE)).not.toContain('data-testid="gateway-spawner"');
+	const markup = render({
+		...STATE,
+		spawner: { kind: "container", engine: "podman", image: "ghcr.io/x/thinkrail-host:1.2.3" },
+		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+	});
+	expect(markup).toContain('data-testid="gateway-spawner"');
+	expect(markup).toContain(
+		"Each person&#x27;s host runs in a Podman container of their own, from ghcr.io/x/thinkrail-host:1.2.3.",
+	);
+	expect(markup).toContain('data-testid="gateway-spawner-image"');
+	const [ada = ""] = markup.split('data-testid="gateway-person"').slice(1);
+	expect(ada).toContain("Restart to use the new spawner");
+	const users = render({
+		...STATE,
+		spawner: { kind: "os-user" },
+		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+	});
+	expect(users).toContain("Each person&#x27;s host runs under a Linux user of their own.");
+	expect(users).not.toContain("Restart to use the new spawner");
+	expect(users).not.toContain('data-testid="gateway-spawner-image"');
 });
