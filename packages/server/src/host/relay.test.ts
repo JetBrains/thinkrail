@@ -51,6 +51,7 @@ import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
 const HOUR = 60 * 60_000;
+const ANONYMOUS_BYTES = 50_000;
 const RELEASE: ChannelRelease = { version: "9.9.9-relay", protocolVersion: PROTOCOL_VERSION };
 const MARKER = `plaintext-marker-${crypto.randomUUID()}`;
 const insecure = { tls: { rejectUnauthorized: false } };
@@ -161,6 +162,7 @@ beforeAll(async () => {
 		hostPorts: await hostPorts(4),
 		secure: true,
 		listen: relayListen(selfSigned()),
+		limits: { bytesPerMinutePerAddress: ANONYMOUS_BYTES },
 	});
 	cleanup.push(() => relay.stop());
 	server = await createServer({
@@ -302,6 +304,9 @@ test("the owner link signs a browser in through the relay with a Secure cookie n
 	sendTextFrame(tab.socket, JSON.stringify({ id: "p1", method: "project.list", params: {} }));
 	await until(() => frames().some((frame) => frame.id === "p1"), "a reply through the relay");
 	expect(frames().find((frame) => frame.id === "p1")?.ok).toBe(true);
+	const pad = "x".repeat(ANONYMOUS_BYTES);
+	sendTextFrame(tab.socket, JSON.stringify({ id: "p2", method: "project.list", params: {}, pad }));
+	await until(() => frames().some((frame) => frame.id === "p2"), "a reply past a stranger's share");
 });
 
 test("an installed client's channel crosses the relay end to end; the relay forwards only ciphertext", async () => {
@@ -383,6 +388,15 @@ test("an installed client's channel crosses the relay end to end; the relay forw
 		return false;
 	};
 	expect(relayed.some(contains)).toBe(false);
+	const pad = "x".repeat(ANONYMOUS_BYTES);
+	await writeStreamMessage(
+		wire,
+		JSON.stringify({ id: "large", method: "project.list", params: {}, pad }),
+	);
+	await until(
+		() => frames.some((frame) => frame.id === "large"),
+		"a reply past a stranger's share",
+	);
 });
 
 test("the relay refuses a host it was not paired with, and a used token", async () => {
@@ -471,8 +485,8 @@ test("the relay bounds a host's streams, its bytes per minute and handshakes per
 		listen: relayListen(null),
 		now: () => clock,
 		limits: {
-			streamsPerHost: 1,
-			bytesPerMinutePerHost: 100_000,
+			streamsPerAddress: 1,
+			bytesPerMinutePerAddress: 100_000,
 			handshakesPerMinute: 4,
 			pendingHandshakes: 2,
 		},

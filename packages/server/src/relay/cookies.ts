@@ -5,12 +5,13 @@ const CREDENTIAL_PREFIX = "tr_";
 /** A nameless cookie (`=a=b`) reaches the next request as `a=b`, so its value is what names it. */
 const cookieName = (cookie: string): string => /^[\s=]*([^=;\s]*)/.exec(cookie)?.[1] ?? "";
 
+const isCredential = (cookie: string): boolean =>
+	cookieName(cookie).toLowerCase().startsWith(CREDENTIAL_PREFIX);
+
 /** Whether the host on `port` may read and set this cookie: any that is not another host's credential. */
 export function belongsToHost(cookie: string, port: number): boolean {
-	const name = cookieName(cookie);
 	return (
-		!name.toLowerCase().startsWith(CREDENTIAL_PREFIX) ||
-		Object.values(accessCookieNames(port)).includes(name)
+		!isCredential(cookie) || Object.values(accessCookieNames(port)).includes(cookieName(cookie))
 	);
 }
 
@@ -22,3 +23,7 @@ export function cookiesForHost(header: string, port: number): string {
 		.filter((part) => part !== "" && belongsToHost(part, port))
 		.join("; ");
 }
+
+/** The credentials in a header `cookiesForHost` made; empty when it holds none. */
+export const credentialsOf = (cookies: string): string =>
+	cookies.split("; ").filter(isCredential).join("; ");

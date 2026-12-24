@@ -302,20 +302,23 @@ async function serveHttp(
 		log.warn("a request over a channel failed", error);
 		response = new Response("internal error", { status: 500 });
 	}
-	if (!(await sendResponse(stream, response, head.method, false))) aborted.abort();
+	if (!(await sendResponse(stream, response, head.method, null))) aborted.abort();
 	body?.fail();
 }
 
-/** Writes `response` as the stream's answer; false when the stream failed meanwhile. A channel never passes a cookie on. */
+/**
+ * Writes `response` as the stream's answer; false when the stream failed meanwhile. A relay gets these
+ * headers with it; null is a paired device, which never gets a cookie.
+ */
 export async function sendResponse(
 	stream: ChannelStream,
 	response: Response,
 	method: string,
-	cookies: boolean,
+	relay: HttpHeaders | null,
 ): Promise<boolean> {
-	const headers: HttpHeaders = [];
+	const headers: HttpHeaders = [...(relay ?? [])];
 	response.headers.forEach((value, name) => {
-		if (cookies || name !== "set-cookie") headers.push([name, value]);
+		if (relay || name !== "set-cookie") headers.push([name, value]);
 	});
 	try {
 		await stream.write(encodeHttpResponseHead({ status: response.status, headers }));
@@ -378,6 +381,7 @@ function serveUpdateOnly(
 export async function serveChannel(
 	transport: ChannelTransport,
 	serving: ChannelServing,
+	onAdmitted?: () => void,
 ): Promise<void> {
 	const state = peopleState();
 	let keys: ChannelKeys;
@@ -429,6 +433,7 @@ export async function serveChannel(
 		close: () => channel.close(CHANNEL_REFUSED_CODE, CHANNEL_REVOKED),
 	};
 	serving.connections.add(served);
+	onAdmitted?.();
 	channel.onClose(() => serving.connections.delete(served));
 	if (admitted.mismatch) {
 		serveUpdateOnly(channel, principal, serving);

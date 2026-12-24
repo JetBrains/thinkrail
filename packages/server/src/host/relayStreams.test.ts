@@ -12,6 +12,7 @@ import {
 	type SecureChannel,
 } from "@thinkrail/channel";
 import { base64UrlToBytes, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { SIGNED_IN_HEADER } from "../relay";
 import { type RelayedServing, serveRelayStream } from "./relayStreams";
 
 const open: SecureChannel[] = [];
@@ -29,7 +30,7 @@ async function keys() {
 }
 
 /** A relay's end of the link to a host that serves its streams with `route`. */
-async function relayEnd(route: RelayedServing["route"]): Promise<SecureChannel> {
+async function relayEnd(route: RelayedServing["route"], signedIn = false): Promise<SecureChannel> {
 	const [relay, host] = memoryTransportPair();
 	const [hostKeys, relayKeys] = await Promise.all([keys(), keys()]);
 	const [linked, served] = await Promise.all([
@@ -56,6 +57,7 @@ async function relayEnd(route: RelayedServing["route"]): Promise<SecureChannel> 
 		},
 		guard: () => () => null,
 		admitChannel: () => true,
+		signedIn: () => signedIn,
 		route,
 	};
 	const assignment = {
@@ -85,4 +87,13 @@ test("an upload a route refuses unread is dropped, not kept", async () => {
 	expect((await answerOf(stream))?.head.status).toBe(404);
 	expect(await Promise.race([sent, Bun.sleep(2000).then(() => "kept waiting")])).toBe("taken");
 	stream.end();
+});
+
+test("an answer tells the relay whether the request was signed in", async () => {
+	for (const signedIn of [true, false]) {
+		const stream = request(await relayEnd(async () => new Response("ok"), signedIn), "GET");
+		stream.end();
+		const headers = (await answerOf(stream))?.head.headers.map(([name]) => name);
+		expect(headers?.includes(SIGNED_IN_HEADER)).toBe(signedIn);
+	}
 });

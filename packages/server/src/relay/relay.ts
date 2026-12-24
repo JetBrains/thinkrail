@@ -27,7 +27,7 @@ import {
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
 import { fingerprintOf, HostChannelKey, loadIdentity } from "../people";
-import { belongsToHost, cookiesForHost } from "./cookies";
+import { belongsToHost, cookiesForHost, credentialsOf } from "./cookies";
 import {
 	DEFAULT_RELAY_LIMITS,
 	type Exchange,
@@ -36,14 +36,17 @@ import {
 	type RelayLimits,
 } from "./limits";
 import {
+	CLIENT_ADMITTED,
 	CLIENT_STREAM_KIND,
 	decodeHello,
 	encodeAssignment,
 	RELAYED_FOR_HEADER,
 	type RelayAssignment,
+	SIGNED_IN_HEADER,
 	UNPAIR_STREAM_KIND,
 	UNPAIRED_CLOSE_CODE,
 } from "./protocol";
+import { KnownSessions } from "./sessions";
 import {
 	mintPairingToken,
 	type PortRange,
@@ -198,7 +201,7 @@ function responseHeaders(head: HttpResponseHead, port: number): Headers {
 	const out = new Headers();
 	for (const [name, value] of head.headers) {
 		const lower = name.toLowerCase();
-		if (HOP_BY_HOP.has(lower)) continue;
+		if (HOP_BY_HOP.has(lower) || lower === SIGNED_IN_HEADER) continue;
 		if (lower === "set-cookie" && !belongsToHost(value, port)) continue;
 		out.append(name, value);
 	}
@@ -327,6 +330,10 @@ function pipe(
 	return {
 		async read(message) {
 			if (closed) return;
+			if (mode === "client" && message === CLIENT_ADMITTED) {
+				exchange.signIn();
+				return;
+			}
 			if (mode === "client" && typeof message === "string") {
 				closeSocket(streamCloseCode(message) ?? NORMAL);
 				stream.end();
@@ -402,6 +409,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 	const hosts = new RelayHosts(options.dir, options.hostPorts, [options.port], now);
 	const gate = new HandshakeGate(limits, now);
 	const meters = new HostMeters(limits, now);
+	const sessions = new KnownSessions();
 	const links = new Map<string, Linked>();
 	const hostListeners = new Map<string, RelayListener>();
 	const host = urlHost(options.publicHost);
@@ -432,7 +440,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		release();
 		if (!hosts.byId(hostId)) return text("No such host on this relay.", 404);
 		if (!links.has(hostId)) return offline();
-		const exchange = meters.open(hostId);
+		const exchange = meters.open(hostId, address, false);
 		if (!exchange) return busy();
 		if (srv.upgrade(req, { data: { kind: "client", hostId, address, exchange } })) {
 			return undefined;
@@ -455,7 +463,12 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		const linked = links.get(relayed.hostId);
 		if (!linked) return offline();
 		const cookies = cookiesForHost(req.headers.get("cookie") ?? "", relayed.port);
-		const exchange = meters.open(relayed.hostId);
+		const credentials = credentialsOf(cookies);
+		const exchange = meters.open(
+			relayed.hostId,
+			address,
+			sessions.has(relayed.hostId, credentials),
+		);
 		if (!exchange) return busy();
 		let stream: ChannelStream;
 		try {
@@ -485,6 +498,9 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			return offline();
 		}
 		const { head, rest, handOver } = answer;
+		const signedIn = head.headers.some(([name]) => name === SIGNED_IN_HEADER);
+		sessions.answered(relayed.hostId, credentials, signedIn);
+		if (signedIn) exchange.signIn();
 		if (upgrade && head.status === 101) {
 			const data: RelaySocket = { kind: "socket", stream, exchange, first: rest, handOver };
 			stream.onEnd(() => {

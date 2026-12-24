@@ -3,9 +3,13 @@ import {
 	type ChannelStream,
 	decodeHttpRequestHead,
 	encodeHttpResponseHead,
+	HTTP_STREAM_KIND,
 	type HttpHeaders,
+	readStreamMessages,
+	writeStreamMessage,
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
+import { CLIENT_ADMITTED, SIGNED_IN_HEADER } from "./protocol";
 import { testRelay } from "./testRelay";
 
 const cleanup: (() => void)[] = [];
@@ -76,4 +80,96 @@ test("two hosts share the relay's address, yet neither sees nor sets the other's
 		{ cookie: `${own}; theme=dark`, upgrade: "websocket" },
 	]);
 	expect(page.headers.getSetCookie()).toEqual(["theme=light; Path=/"]);
+});
+
+function socket(url: string, headers: Record<string, string> = {}) {
+	const ws = new WebSocket(url.replace(/^http/, "ws"), { headers } as never);
+	const waiting: ((message: string) => void)[] = [];
+	let closed: number | undefined;
+	ws.binaryType = "arraybuffer";
+	ws.onmessage = ({ data }) =>
+		waiting.shift()?.(typeof data === "string" ? data : new TextDecoder().decode(data));
+	ws.onclose = ({ code }) => {
+		closed = code;
+	};
+	cleanup.push(() => ws.close());
+	return {
+		opened: new Promise<boolean>((resolve) => {
+			ws.onopen = () => resolve(true);
+			ws.onerror = () => resolve(false);
+		}),
+		closed: () => closed,
+		echo: (text: string) =>
+			new Promise<string>((resolve) => {
+				waiting.push(resolve);
+				ws.send(text);
+			}),
+	};
+}
+
+test("a stranger who uses up the public pages' limits neither cuts nor keeps out signed-in people", async () => {
+	const relay = await relayWith({
+		limits: {
+			anonymousStreams: 4,
+			streamsPerAddress: 3,
+			anonymousBytesPerMinute: 200_000,
+			bytesPerMinutePerAddress: 100_000,
+		},
+	});
+	const held: ChannelStream[] = [];
+	const { browserUrl, clientUrl } = await relay.host((stream) => {
+		const echo = () => readStreamMessages(stream, 1 << 20, (m) => writeStreamMessage(stream, m));
+		if (stream.kind !== HTTP_STREAM_KIND) {
+			void writeStreamMessage(stream, CLIENT_ADMITTED);
+			echo();
+			return;
+		}
+		const signedIn: HttpHeaders = headerOf(stream, "cookie").includes("=live")
+			? [[SIGNED_IN_HEADER, "1"]]
+			: [];
+		if (headerOf(stream, "upgrade") !== "") {
+			respond(stream, 101, signedIn);
+			echo();
+			return;
+		}
+		stream.onData(() => {});
+		const { path } = decodeHttpRequestHead(stream.header);
+		respond(stream, 200, signedIn);
+		if (path === "/slow") {
+			void stream.write("first bytes").catch(() => {});
+			held.push(stream);
+			return;
+		}
+		if (path === "/big") void stream.write(new Uint8Array(150_000)).catch(() => {});
+		stream.end();
+	});
+	const name = accessCookieNames(Number(new URL(browserUrl).port)).owner;
+	const owner = { Cookie: `${name}=live` };
+
+	const page = await fetch(browserUrl, { headers: owner });
+	expect(page.headers.has(SIGNED_IN_HEADER)).toBe(false);
+	const tab = socket(`${browserUrl}/ws`, owner);
+	expect(await tab.opened).toBe(true);
+	const app = socket(clientUrl);
+	expect(await app.opened).toBe(true);
+	expect(await app.echo("one")).toBe("one");
+
+	const slow = await Promise.all([1, 2, 3].map(() => fetch(`${browserUrl}/slow`)));
+	expect(slow.map(({ status }) => status)).toEqual([200, 200, 200]);
+	const claims = { Cookie: `${name}=guess`, [SIGNED_IN_HEADER]: "1" };
+	expect((await fetch(browserUrl, { headers: claims })).status).toBe(503);
+	expect((await fetch(browserUrl, { headers: owner })).status).toBe(200);
+	for (const stream of held) stream.end();
+	await Promise.all(slow.map((answer) => answer.arrayBuffer()));
+
+	const cut = await (await fetch(`${browserUrl}/big`)).arrayBuffer().then(
+		() => "read",
+		() => "cut",
+	);
+	expect(cut).toBe("cut");
+	expect((await fetch(browserUrl)).status).toBe(503);
+	expect((await fetch(`${browserUrl}/big`, { headers: owner })).status).toBe(200);
+	expect(await tab.echo("still here")).toBe("still here");
+	expect(await app.echo("still here")).toBe("still here");
+	expect([tab.closed(), app.closed()]).toEqual([undefined, undefined]);
 });

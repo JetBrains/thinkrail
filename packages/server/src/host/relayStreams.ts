@@ -3,14 +3,23 @@ import {
 	decodeHttpRequestHead,
 	encodeHttpResponseHead,
 	HTTP_STREAM_KIND,
+	type HttpHeaders,
 	type HttpRequestHead,
 	type StreamBody,
 	streamBody,
 	streamTransport,
+	writeStreamMessage,
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
 import { logger } from "../log";
-import { CLIENT_STREAM_KIND, RELAYED_FOR_HEADER, type RelayAssignment } from "../relay";
+import {
+	CLIENT_ADMITTED,
+	CLIENT_STREAM_KIND,
+	RELAYED_FOR_HEADER,
+	type RelayAssignment,
+	SIGNED_IN_HEADER,
+} from "../relay";
+import type { AccessCookieNames } from "./accessAuth";
 import {
 	type ChannelServing,
 	openSpeechStream,
@@ -24,6 +33,7 @@ import type { RequestGuard } from "./requestGuard";
 const log = logger("host");
 const PROTOCOL_ERROR = 1002;
 const TRY_AGAIN = 1013;
+const SIGNED_IN: HttpHeaders = [[SIGNED_IN_HEADER, "1"]];
 const HOP_BY_HOP: ReadonlySet<string> = new Set([
 	"connection",
 	"keep-alive",
@@ -40,6 +50,8 @@ export interface RelayedServing {
 	guard(assignment: RelayAssignment): RequestGuard;
 	/** Counts one channel handshake from `address`; false past the host's limit. */
 	admitChannel(address: string): boolean;
+	/** Whether the request proves a live sign-in, which the relay counts it by. */
+	signedIn(req: Request, url: URL, cookies: AccessCookieNames): boolean;
 	route(incoming: Incoming): Promise<Response | undefined>;
 }
 
@@ -49,7 +61,8 @@ function relayedFor(head: HttpRequestHead): string {
 }
 
 function attachUpgrade(stream: ChannelStream, data: SocketData, serving: ChannelServing): void {
-	stream.write(encodeHttpResponseHead({ status: 101, headers: [] })).catch(() => {});
+	const headers = data.route === "channel" ? [] : SIGNED_IN;
+	stream.write(encodeHttpResponseHead({ status: 101, headers })).catch(() => {});
 	if (data.route === "wire") openWireStream(stream, data.client, serving);
 	else if (data.route === "speech") openSpeechStream(stream, data.principal, serving);
 	else void serveChannel(streamTransport(stream), serving);
@@ -98,6 +111,9 @@ async function serveRequest(
 		stream.reset(PROTOCOL_ERROR, "malformed request head");
 		return;
 	}
+	const cookies = accessCookieNames(
+		Number(browser.port) || (browser.protocol === "https:" ? 443 : 80),
+	);
 	let response: Response | undefined;
 	try {
 		response = await serving.route({
@@ -107,9 +123,7 @@ async function serveRequest(
 			headers,
 			guard: serving.guard(assignment),
 			peer: null,
-			cookies: accessCookieNames(
-				Number(browser.port) || (browser.protocol === "https:" ? 443 : 80),
-			),
+			cookies,
 			upgrade: (data) => {
 				if (!upgrade) return false;
 				attachUpgrade(stream, data, serving.channel);
@@ -121,7 +135,8 @@ async function serveRequest(
 		response = new Response("internal error", { status: 500 });
 	}
 	if (response === undefined) return;
-	if (!(await sendResponse(stream, response, head.method, true))) aborted.abort();
+	const vouched = serving.signedIn(req, url, cookies) ? SIGNED_IN : [];
+	if (!(await sendResponse(stream, response, head.method, vouched))) aborted.abort();
 	body?.fail();
 }
 
@@ -140,7 +155,9 @@ export function serveRelayStream(
 			stream.reset(TRY_AGAIN, "too many handshakes");
 			return;
 		}
-		void serveChannel(streamTransport(stream), serving.channel);
+		void serveChannel(streamTransport(stream), serving.channel, () => {
+			writeStreamMessage(stream, CLIENT_ADMITTED).catch(() => {});
+		});
 		return;
 	}
 	if (stream.kind === HTTP_STREAM_KIND) {
