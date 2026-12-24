@@ -2114,16 +2114,18 @@ a project picker, the prompt hero, and the reused
   `access.state.behindProxy`), each saved through `access.setTailscale`; **Security**
   with *Rotate* owner token. A person with tailnet logins lists them after the device count, and a tailnet
   login waiting for approval shows its login and a Tailscale tag where a device shows its code. Remove, revoke and rotate
-  confirm first and close the affected connections at once on the host; a rotation then reloads this page
+  confirm first (so does making somebody an owner: a role change to Owner, an Owner invite, and the approval of a waiting Owner who is not a device of an existing person) and close the affected connections at once on the host; a rotation then reloads this page
   through `/?owner=<new token>` so it stays signed in. `InviteDialog` asks for a name (optional; it starts
   the name the invitee types), a role from `ROLE_COPY` (Viewer / Prompter / Full access / Owner, each with
   one line saying plainly what it allows — Prompter and Full name the agent's and the shell's reach), *Ask
-  me to approve* (on by default) and an expiry (10 minutes to 7 days); for a device of an existing person
+  me to approve* (on by default) and an expiry (10 minutes to 7 days, 1 day first picked); a line says the
+  invite covers the whole host, all its projects and chats; for a device of an existing person
   only approval and expiry. Its answer is the link (`access.inviteLink`) with Copy and a QR code
   (`qrcode` 1.5.4, the version OLavrik's #1090 used) — `LinkView`, which Remote control and Share reuse.
   When the link opens a loopback address, no other device can use it: `LinkView` then shows no QR code but
   one line saying so, with a button that closes the dialog and opens Settings → People & devices on
-  *Make reachable through my relay* (Tailscale is just below). Every
+  *Make reachable through my relay* (Tailscale is just below). A link on a plain http address that is not
+  loopback gets the same notice and button instead of the QR code, because a browser opens no sign-in page there. Every
   change goes through the wire; the push redraws the section, and a failure is a toast.
   **`RemoteControlDialog`** ([[remote-access]] Decision 2, mockup `share-a-my-devices`): `useRemoteControl`
   returns the row `shell` puts in a saved chat's header menu for a host admin, and the dialog it opens. It mints an invite for the owner
