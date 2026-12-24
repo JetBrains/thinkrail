@@ -7,6 +7,7 @@ import {
 } from "@thinkrail/contracts";
 import { initLogging } from "../log";
 import { dataDir } from "../persistence";
+import { requireSharedBinary } from "./binary";
 import { createGateway, type GatewayOptions, type RunningGateway } from "./gateway";
 import { gatewaySpawner, readSpawnerSetting, writeSpawnerSetting } from "./spawnerSetting";
 
@@ -35,7 +36,10 @@ export async function bootGateway(options: BootGatewayOptions): Promise<RunningG
 	} = options;
 	const dir = options.dir ?? join(dataDir(), "gateway");
 	const setting = spawnerSetting ?? readSpawnerSetting(dir);
-	const build = (chosen: GatewaySpawnerSetting) => gatewaySpawner(chosen, thinkrailBinary);
+	const build = (chosen: GatewaySpawnerSetting) => {
+		if (chosen.kind === "os-user") requireSharedBinary(thinkrailBinary);
+		return gatewaySpawner(chosen, thinkrailBinary);
+	};
 	const backend = build(setting);
 	if (spawnerSetting) writeSpawnerSetting(dir, spawnerSetting);
 	const gateway = await createGateway({ ...rest, ...backend, spawnerChoice: { setting, build } });
