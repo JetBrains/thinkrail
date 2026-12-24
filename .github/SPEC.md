@@ -109,6 +109,10 @@ the Electrobun core and its Bun toolchain, all GitHub release assets) through
 `electrobun build` and the typecheck's own `prepare` then find it in `~/.hutch`. Before that step, a dropped
 release download (`ReleaseDownloadFailed`, a timed-out Hutch index) failed whole desktop jobs, 6 in two weeks.
 
+The server and web unit suites run with `bun test --parallel`: one worker process per CPU, each test file in
+its own global object. The server suite is the unit job's long pole (408 s of a 410 s run when serial). A test
+must therefore not lean on another file's leftovers or on two writes landing in different clock ticks by luck.
+
 Native artifact smokes run only in shard 1: repeating an identical probe per shard adds no coverage and
 multiplies exposure to runner-environment faults.
 
