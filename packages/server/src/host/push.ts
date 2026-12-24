@@ -5,6 +5,8 @@ import {
 	type PushOpenChatParams,
 	type PushPayload,
 	type PushSent,
+	type PushTestParams,
+	type PushUnsubscribeParams,
 	type PushVapidKey,
 	type SessionCompletion,
 	type SessionStateRecord,
@@ -18,6 +20,7 @@ import type { PersonDevices } from "../people";
 import {
 	createPushSubscriptionStore,
 	createPushTriggers,
+	type DeviceWebPushSubscription,
 	isKnownPushService,
 	loadVapidKeys,
 	type PushSubscriptionStore,
@@ -53,8 +56,8 @@ export interface PushHostOptions {
 export interface PushHost {
 	vapidKey(): PushVapidKey;
 	subscribe(principal: Principal | undefined, params: unknown): Ack;
-	unsubscribe(principal: Principal | undefined): Ack;
-	test(principal: Principal | undefined): Promise<PushSent>;
+	unsubscribe(principal: Principal | undefined, params: PushUnsubscribeParams): Ack;
+	test(principal: Principal | undefined, params: PushTestParams): Promise<PushSent>;
 	openChat(principal: Principal | undefined, params: PushOpenChatParams): Promise<PushSent>;
 	observe(record: SessionStateRecord): void;
 	forget(sessionId: string): void;
@@ -134,13 +137,11 @@ export function createPushHost(options: PushHostOptions): PushHost {
 	};
 
 	const deliver = async (
-		deviceIds: ReadonlySet<string>,
+		wanted: (held: DeviceWebPushSubscription) => boolean,
 		payload: PushPayload,
 		send: { urgency: WebPushUrgency; topic?: string },
 	): Promise<PushSent> => {
-		const targets = subscriptions()
-			.all()
-			.filter(({ deviceId }) => deviceIds.has(deviceId));
+		const targets = subscriptions().all().filter(wanted);
 		if (targets.length === 0) return { sent: 0 };
 		const body = new TextEncoder().encode(JSON.stringify(payload));
 		const results = await Promise.all(
@@ -173,7 +174,7 @@ export function createPushHost(options: PushHostOptions): PushHost {
 				person.owner || (!ownersOnly && options.canRead(person.principal, trigger.sessionId)),
 		);
 		await deliver(
-			readers,
+			({ deviceId }) => readers.has(deviceId),
 			{
 				title: chatTitle(triggers.titleOf(trigger.sessionId)),
 				body:
@@ -217,21 +218,23 @@ export function createPushHost(options: PushHostOptions): PushHost {
 			subscriptions().upsert(deviceId, subscription);
 			return { ok: true };
 		},
-		unsubscribe(principal) {
-			if (principal?.deviceId) subscriptions().remove(principal.deviceId);
+		unsubscribe(principal, { endpoint }) {
+			if (principal?.deviceId) subscriptions().remove(principal.deviceId, endpoint);
 			return { ok: true };
 		},
-		async test(principal) {
+		async test(principal, { endpoint }) {
 			const deviceId = principal?.deviceId;
 			if (!deviceId) throw noDevice();
-			if (!subscriptions().forDevice(deviceId)) {
+			const asking = (held: DeviceWebPushSubscription) =>
+				held.deviceId === deviceId && held.subscription.endpoint === endpoint;
+			if (!subscriptions().all().some(asking)) {
 				throw new CodedError(
 					"WEB_PUSH_NOT_SUBSCRIBED",
 					"This device has not turned on push notifications.",
 				);
 			}
 			return deliver(
-				new Set([deviceId]),
+				asking,
 				{ title: APP_NAME, body: text("push.test.body"), route: "/" },
 				{ urgency: "normal" },
 			);
@@ -240,9 +243,9 @@ export function createPushHost(options: PushHostOptions): PushHost {
 			if (!principal) throw noDevice();
 			const projectId = options.projectOf(params.workspaceId);
 			const devices = ownDevices(principal);
-			if (principal.deviceId) devices.delete(principal.deviceId);
 			return deliver(
-				devices,
+				({ deviceId, subscription }) =>
+					devices.has(deviceId) && subscription.endpoint !== params.endpoint,
 				{
 					title: chatTitle(triggers.titleOf(params.sessionId)),
 					body: text("push.openChat.body"),
@@ -294,10 +297,10 @@ export const pushWire = {
 	vapidKey: (): PushVapidKey => running().vapidKey(),
 	subscribe: (params: WsParams<"push.subscribe">, ctx: Context): Ack =>
 		running().subscribe(ctx.principal, params),
-	unsubscribe: (_params: WsParams<"push.unsubscribe">, ctx: Context): Ack =>
-		running().unsubscribe(ctx.principal),
-	test: (_params: WsParams<"push.test">, ctx: Context): Promise<PushSent> =>
-		running().test(ctx.principal),
+	unsubscribe: (params: WsParams<"push.unsubscribe">, ctx: Context): Ack =>
+		running().unsubscribe(ctx.principal, params),
+	test: (params: WsParams<"push.test">, ctx: Context): Promise<PushSent> =>
+		running().test(ctx.principal, params),
 	openChat: (params: WsParams<"push.openChat">, ctx: Context): Promise<PushSent> =>
 		running().openChat(ctx.principal, params),
 };

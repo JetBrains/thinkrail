@@ -88,7 +88,8 @@ test("the owner invites a prompter, approves her device by its code, and revokin
 	await expect(invite.getByTestId("invite-approval")).toHaveAttribute("aria-checked", "true");
 	await shot(page, "invite-dialog");
 	await invite.getByTestId("invite-create").click();
-	await expect(invite.getByTestId("invite-qr")).toBeVisible();
+	await expect(invite.getByTestId("invite-local-only")).toBeVisible();
+	await expect(invite.getByTestId("invite-qr")).toHaveCount(0);
 	await shot(page, "invite-link");
 	await invite.getByTestId("invite-copy").click();
 	const link = await page.evaluate(() => navigator.clipboard.readText());

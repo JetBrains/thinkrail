@@ -1,4 +1,3 @@
-import { RiCircleFill, RiCircleLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { useState } from "react";
 import { useContinuations } from "../../chat/continuations";
@@ -18,7 +17,6 @@ import { Toaster } from "../../panels/Toaster";
 import { WelcomePanel } from "../../panels/WelcomePanel";
 import { useCreationChatHandoff, WorkspaceCreationView } from "../../panels/WorkspaceCreation";
 import { selectAnalyticsConsentPromptOpen, selectOnboardingActive, useAppStore } from "../../store";
-import { CONNECTION_STATUS_DOT, CONNECTION_STATUS_LABEL } from "../connectionStatus";
 import { useChatActions } from "../extensionEntryPoints";
 import { KeyboardSettings } from "../KeyboardSettings";
 import { LayoutSettings } from "../LayoutSettings";
@@ -40,37 +38,12 @@ import { runMobileBack } from "./transitions";
 
 const NO_KEYS: readonly string[] = [];
 
-function MobileConnectionStatus() {
-	const t = useT();
-	const status = useAppStore((s) => s.status);
-	const Dot = status === "connected" ? RiCircleFill : RiCircleLine;
-	return (
-		<span
-			data-testid="connection-status"
-			data-status={status}
-			role="status"
-			aria-label={t(CONNECTION_STATUS_LABEL[status])}
-			className="inline-flex shrink-0 items-center gap-8 px-8 tr-text-metadata text-text-muted"
-		>
-			<Dot
-				aria-hidden="true"
-				className={`size-8 shrink-0 fill-current ${CONNECTION_STATUS_DOT[status]}`}
-			/>
-			<span aria-hidden="true">{t(CONNECTION_STATUS_LABEL[status])}</span>
-		</span>
-	);
-}
-
 function MobileProjectsScreen() {
 	const t = useT();
 	const onboardingActive = useAppStore(selectOnboardingActive);
 	const chatActions = useChatActions();
 	return (
-		<MobileScreenFrame
-			screen="projects"
-			title={t("shell.mobile.projects.title")}
-			trailing={<MobileConnectionStatus />}
-		>
+		<MobileScreenFrame screen="projects" title={t("shell.mobile.projects.title")}>
 			{onboardingActive ? (
 				<WelcomePanel />
 			) : (
@@ -153,11 +126,7 @@ export function MobileShell() {
 							onBack={() => runMobileBack(mobileBack(rootStack), closeTool)}
 						/>
 					) : root?.kind === "inbox" ? (
-						<MobileScreenFrame
-							screen="inbox"
-							title={t("shell.mobile.inbox.title")}
-							trailing={<MobileConnectionStatus />}
-						>
+						<MobileScreenFrame screen="inbox" title={t("shell.mobile.inbox.title")}>
 							<MobileInboxList items={inbox} />
 						</MobileScreenFrame>
 					) : (

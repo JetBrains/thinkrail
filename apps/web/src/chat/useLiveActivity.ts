@@ -21,7 +21,7 @@ export function useLiveActivity(sessionId: string): LiveActivityState | null {
 	const snapshot = useAppStore(
 		useShallow((state) => {
 			const runtime = state.sessions[sessionId];
-			if (!runtime?.isStreaming) return null;
+			if (!runtime?.isStreaming || state.status !== "connected") return null;
 			const { phase, toolName, retry } = streamStatus(
 				runtime.turns,
 				runtime.currentAssistantId,

@@ -347,7 +347,7 @@ function ShareDialog({ target, onClose }: { target: ChatTarget; onClose: () => v
 				</DialogHeader>
 				{created ? (
 					<div className="flex flex-col gap-8">
-						<LinkView created={created} descriptionKey="share.linkDescription" />
+						<LinkView created={created} descriptionKey="share.linkDescription" onLeave={onClose} />
 						<Button
 							variant="outline"
 							tabIndex={0}
