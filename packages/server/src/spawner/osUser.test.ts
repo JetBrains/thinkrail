@@ -51,6 +51,9 @@ interface WorldOptions {
 	hostOpensSocket?: (uid: number) => SpawnerFileStat | null;
 	useraddFails?: string;
 	uids?: Record<string, number>;
+	/** How many rounds of KILL the person's processes take. */
+	kills?: number;
+	usermodFails?: boolean;
 	/** Runs `install` for real, below a directory of the test's own. */
 	install?: (args: string[]) => Promise<CommandResult>;
 }
@@ -62,6 +65,7 @@ function world(options: WorldOptions = {}) {
 	const calls: string[][] = [];
 	let clock = 0;
 	let nextUid = 1001;
+	let kills = options.kills ?? 1;
 	const opens = options.hostOpensSocket ?? ((uid) => ({ uid, mode: 0o600, isSocket: true }));
 
 	const flag = (argv: readonly string[], name: string) =>
@@ -91,6 +95,14 @@ function world(options: WorldOptions = {}) {
 			return ok();
 		}
 		if (command === "install") return options.install?.(args) ?? ok();
+		if (command === "usermod" && options.usermodFails) {
+			return { exitCode: 10, stdout: "", stderr: "usermod: cannot lock /etc/shadow" };
+		}
+		if (command === "pkill") {
+			kills -= 1;
+			return { exitCode: kills >= 0 ? 0 : 1, stdout: "", stderr: "" };
+		}
+		if (["usermod", "loginctl", "crontab", "setpriv"].includes(command ?? "")) return ok();
 		if (command === "systemctl") {
 			const unit = args[1] ?? "";
 			if (args[0] === "show") return ok(`ActiveState=${units.get(unit) ?? "inactive"}\n`);
@@ -160,6 +172,7 @@ const startArgv = (env: string[] = []) => [
 	`--unit=${UNIT}`,
 	"--collect",
 	"--property=Restart=on-failure",
+	"--setenv=SHELL=/bin/bash",
 	...env,
 	`--setenv=THINKRAIL_DATA_DIR=/home/${USER}/.thinkrail`,
 	"--",
@@ -210,7 +223,7 @@ describe("createOsUserSpawner", () => {
 		expect(calls).toEqual([
 			["systemd-run", "--version"],
 			["getent", "passwd", USER],
-			["useradd", "--create-home", "--shell", "/bin/bash", "--user-group", USER],
+			["useradd", "--create-home", "--shell", "/usr/sbin/nologin", "--user-group", USER],
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
@@ -366,6 +379,69 @@ describe("createOsUserSpawner", () => {
 		calls.length = 0;
 		await spawner.stop(PERSON);
 		expect(calls).toEqual([["systemctl", "show", UNIT, "--property=ActiveState"]]);
+	});
+
+	const closing = [
+		["loginctl", "disable-linger", USER],
+		["loginctl", "terminate-user", USER],
+		["pkill", "--signal", "KILL", "--uid", USER],
+		["pkill", "--signal", "KILL", "--uid", USER],
+		["crontab", "-u", USER, "-l"],
+		["crontab", "-u", USER, "-r"],
+		[
+			"setpriv",
+			`--reuid=${USER}`,
+			`--regid=${USER}`,
+			"--clear-groups",
+			"rm",
+			"-f",
+			"--",
+			`/home/${USER}/.ssh/authorized_keys`,
+			`/home/${USER}/.ssh/authorized_keys2`,
+		],
+	];
+
+	test("a removed person's account is closed: expired, no processes, timed jobs or SSH keys left", async () => {
+		const { spawner, calls } = world();
+		await spawner.ensure(spec());
+		calls.length = 0;
+
+		await spawner.retire?.(PERSON);
+		expect(calls).toEqual([
+			["getent", "passwd", USER],
+			["usermod", "--expiredate", "1", USER],
+			["systemctl", "show", UNIT, "--property=ActiveState"],
+			["systemctl", "stop", UNIT],
+			...closing,
+		]);
+	});
+
+	test("closing an account goes on past a step that fails, and reports it", async () => {
+		const { spawner, calls } = world({ usermodFails: true });
+		await spawner.ensure(spec());
+
+		expect(await codeOf(spawner.retire?.(PERSON) ?? Promise.resolve())).toBe(
+			"SPAWNER_COMMAND_FAILED",
+		);
+		expect(calls.slice(-closing.length)).toEqual(closing);
+
+		const stubborn = world({ kills: 1_000 });
+		await stubborn.spawner.ensure(spec());
+		expect(await codeOf(stubborn.spawner.retire?.(PERSON) ?? Promise.resolve())).toBe(
+			"SPAWNER_COMMAND_FAILED",
+		);
+	});
+
+	test("closing an account never touches root, nor a person who has no account", async () => {
+		const root = world({ uids: { [USER]: 0 } });
+		expect(await codeOf(root.spawner.retire?.(PERSON) ?? Promise.resolve())).toBe(
+			"SPAWNER_INVALID_SPEC",
+		);
+		const none = world();
+		await none.spawner.retire?.(PERSON);
+		for (const { calls } of [root, none]) {
+			expect(calls.map(([command]) => command)).toEqual(["systemd-run", "getent"]);
+		}
 	});
 
 	test("refuses a relative thinkrail binary", () => {

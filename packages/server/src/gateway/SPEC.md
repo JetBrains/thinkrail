@@ -191,10 +191,11 @@ on the gateway would drift.
 - The admin API (the gateway origin only, `hasHostAccess(admin)`, `POST` with the access request header,
   answers the whole `GatewayState`): `invite`, `cancel-invite`, `approve`, `deny`, `revoke-device` (people's
   revocation, then that device's relayed sockets close; the admin person's last device is refused, since
-  nobody else could let them back in), `remove-person` (people's removal, then the
-  person's relayed sockets close at once, their token is forgotten and their host stopped; their host
-  sessions end with their gateway sessions, their port stays retired, and the OS account and files stay for
-  the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
+  nobody else could let them back in), `remove-person` (their devices, sessions and invites end and
+  their relayed sockets close at once, their token is forgotten, their host and OS account are closed for good,
+  [[submodule-server-spawner]] § Removing a person, and only then they leave the list; a step that fails, or a
+  gateway that stops midway, leaves them listed without access, so the admin can remove them again; their host sessions end with their gateway sessions, their port stays
+  retired, and the files stay for the admin), `host` (`start` / `stop` / `restart` through the spawner), `provider`,
   `remove-provider`, `model-access`, `spawner` (§ State; `invalid-request` on a gateway whose backend is
   fixed). `GET state` asks `spawner.status` for every person; a spawner
   failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.

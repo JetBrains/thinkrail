@@ -22,6 +22,7 @@ import {
 	joinTranscript,
 	sessionTranscript,
 } from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
 import { GatewayVerifier, readGatewayLink, tokenIdOf, tokenMac } from "../people";
@@ -59,6 +60,7 @@ function fakeSpawner(kind = "os-user") {
 	const invited = new Set<string>();
 	const guestAsks: string[] = [];
 	let next = 0;
+	let closing = true;
 	const spawner: HostSpawner = {
 		kind,
 		async ensure(spec) {
@@ -116,6 +118,7 @@ function fakeSpawner(kind = "os-user") {
 			return { socketPath: path };
 		},
 		async stop(personId) {
+			if (!closing) throw new CodedError("SPAWNER_COMMAND_FAILED", "the account is locked");
 			hosts.get(personId)?.server.stop(true);
 			hosts.delete(personId);
 		},
@@ -139,6 +142,10 @@ function fakeSpawner(kind = "os-user") {
 			else invited.delete(`${owner}:${inviteId}`);
 		},
 		running: (personId: string) => hosts.has(personId),
+		/** Whether a host can be closed; false makes every close fail. */
+		allowClosing: (allowed: boolean) => {
+			closing = allowed;
+		},
 		stopAll: () => {
 			for (const { server } of hosts.values()) server.stop(true);
 		},
@@ -879,7 +886,7 @@ describe("a person's devices", () => {
 });
 
 describe("removing a person", () => {
-	test("ends their relayed sockets, stops their host and refuses their session and token", async () => {
+	test("ends their access at once, can be tried again when a step fails, stops their host and refuses their session and token", async () => {
 		const token =
 			spawned.pushes.filter((push) => push.owner === danaId).at(-1)?.body.providers[0]?.apiKey ??
 			"";
@@ -892,9 +899,17 @@ describe("removing a person", () => {
 		const closed = new Promise<number>((resolve) => {
 			socket.onclose = (event) => resolve(event.code);
 		});
+		spawned.allowClosing(false);
+		expect((await adminApi("remove-person", { personId: danaId })).status).toBe(502);
+		expect(await closed).toBe(1001);
+		expect((await asPerson(dana, "/x")).status).toBe(401);
+		expect((await state()).access.people.find((person) => person.id === danaId)?.devices).toEqual(
+			[],
+		);
+
+		spawned.allowClosing(true);
 		const removed = await adminApi("remove-person", { personId: danaId });
 		expect(removed.body.access.people.map((person) => person.name)).toEqual(["Ada"]);
-		expect(await closed).toBe(1001);
 		expect(spawned.running(danaId)).toBe(false);
 		expect((await asPerson(dana, "/x")).status).toBe(401);
 		expect(

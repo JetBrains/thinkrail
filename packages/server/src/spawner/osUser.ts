@@ -40,12 +40,22 @@ export interface OsUserSpawnerOptions {
 	sleep?: (ms: number) => Promise<void>;
 }
 
+interface OsAccount {
+	readonly user: string;
+	readonly uid: number;
+	readonly home: string;
+}
+
 export const OS_USER_PATTERN = /^tr-[a-z0-9_-]{1,29}$/;
 const RUNTIME_ROOT = "/run/thinkrail";
 export const GATEWAY_SECRET_NAME = "gateway-secret";
 export const SOCKET_TIMEOUT_MS = 15_000;
 
 const SOCKET_POLL_MS = 100;
+const KILL_ATTEMPTS = 50;
+const NO_PROCESS_MATCHED = 1;
+const NO_LOGIN_SHELL = "/usr/sbin/nologin";
+const HOST_SHELL = "/bin/bash";
 const SYSTEMD_BOOTED = "/run/systemd/system";
 const DATA_DIR_ENV = "THINKRAIL_DATA_DIR";
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -235,17 +245,24 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		return result;
 	}
 
-	async function lookupUid(user: string): Promise<number | null> {
+	async function lookupAccount(user: string): Promise<OsAccount | null> {
 		const argv = ["getent", "passwd", user];
 		const result = await run(argv);
 		if (result.exitCode === GETENT_NOT_FOUND) return null;
 		if (result.exitCode !== 0) refuse("SPAWNER_COMMAND_FAILED", describeFailure(argv, result));
 		const fields = result.stdout.trim().split(":");
 		const uid = Number(fields[2]);
-		if (fields[0] !== user || fields[2] === "" || !Number.isSafeInteger(uid)) {
+		const home = fields[5] ?? "";
+		if (
+			fields[0] !== user ||
+			fields[2] === "" ||
+			!Number.isSafeInteger(uid) ||
+			!isCanonicalAbsolute(home)
+		) {
 			refuse("SPAWNER_COMMAND_FAILED", "getent passwd answered an unexpected entry");
 		}
-		return uid;
+		if (uid === 0) refuse("SPAWNER_INVALID_SPEC", "the person's OS user resolves to uid 0");
+		return { user, uid, home };
 	}
 
 	async function unitState(user: string): Promise<"running" | "stopped"> {
@@ -255,13 +272,13 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 	}
 
 	async function ensureUser(user: string): Promise<number> {
-		const existing = await lookupUid(user);
-		if (existing !== null) return existing;
-		await must(["useradd", "--create-home", "--shell", "/bin/bash", "--user-group", user]);
-		return (
-			(await lookupUid(user)) ??
-			refuse("SPAWNER_COMMAND_FAILED", "useradd succeeded but the user does not resolve")
-		);
+		const existing = await lookupAccount(user);
+		if (existing) return existing.uid;
+		await must(["useradd", "--create-home", "--shell", NO_LOGIN_SHELL, "--user-group", user]);
+		const created =
+			(await lookupAccount(user)) ??
+			refuse("SPAWNER_COMMAND_FAILED", "useradd succeeded but the user does not resolve");
+		return created.uid;
 	}
 
 	async function socketHeld(path: string, held: string, uid: number): Promise<boolean> {
@@ -286,6 +303,7 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			`--unit=${unitFor(spec.osUser)}`,
 			"--collect",
 			"--property=Restart=on-failure",
+			`--setenv=SHELL=${HOST_SHELL}`,
 			...envEntries(spec).map((entry) => `--setenv=${entry}`),
 			"--",
 			thinkrailBinary,
@@ -304,7 +322,6 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		await requireSupport();
 		const user = spec.osUser;
 		const uid = await ensureUser(user);
-		if (uid === 0) refuse("SPAWNER_INVALID_SPEC", "the person's OS user resolves to uid 0");
 		await must(["install", "-d", "-m", "0755", RUNTIME_ROOT]);
 		await must(["install", "-d", "-m", "0700", "-o", user, "-g", user, runtimeDirFor(user)]);
 		for (const argv of installGatewaySecret(spec.gatewaySecretFile, runtimeDirFor(user), user)) {
@@ -319,19 +336,75 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		return { socketPath: held };
 	}
 
+	async function stop(user: string): Promise<void> {
+		if ((await unitState(user)) === "running") await must(["systemctl", "stop", unitFor(user)]);
+	}
+
+	async function killAll(user: string): Promise<void> {
+		const argv = ["pkill", "--signal", "KILL", "--uid", user];
+		for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt += 1) {
+			const result = await run(argv);
+			if (result.exitCode === NO_PROCESS_MATCHED) return;
+			if (result.exitCode !== 0) refuse("SPAWNER_COMMAND_FAILED", describeFailure(argv, result));
+			await sleep(SOCKET_POLL_MS);
+		}
+		refuse("SPAWNER_COMMAND_FAILED", "a removed person's processes keep running");
+	}
+
+	async function removeCrontab(user: string): Promise<void> {
+		if ((await run(["crontab", "-u", user, "-l"])).exitCode === 0) {
+			await must(["crontab", "-u", user, "-r"]);
+		}
+	}
+
+	/** Runs as the person, so a link in their home leads root nowhere. */
+	const removeSshKeys = ({ user, home }: OsAccount): Promise<CommandResult> =>
+		must([
+			"setpriv",
+			`--reuid=${user}`,
+			`--regid=${user}`,
+			"--clear-groups",
+			"rm",
+			"-f",
+			"--",
+			`${home}/.ssh/authorized_keys`,
+			`${home}/.ssh/authorized_keys2`,
+		]);
+
+	async function retire(user: string): Promise<void> {
+		const account = await lookupAccount(user);
+		if (!account) return;
+		const steps: (() => Promise<unknown>)[] = [
+			() => must(["usermod", "--expiredate", "1", user]),
+			() => stop(user),
+			() => run(["loginctl", "disable-linger", user]),
+			() => run(["loginctl", "terminate-user", user]),
+			() => killAll(user),
+			() => removeCrontab(user),
+			() => removeSshKeys(account),
+		];
+		const failures: unknown[] = [];
+		for (const step of steps) await step().catch((error: unknown) => failures.push(error));
+		if (failures.length > 0) throw failures[0];
+	}
+
 	return {
 		kind: "os-user",
 		ensure: (spec) => serial(spec.personId, () => ensure(spec)),
 		stop: (personId) =>
 			serial(personId, async () => {
 				await requireSupport();
-				const user = osUserForPerson(personId);
-				if ((await unitState(user)) === "running") await must(["systemctl", "stop", unitFor(user)]);
+				await stop(osUserForPerson(personId));
+			}),
+		retire: (personId) =>
+			serial(personId, async () => {
+				await requireSupport();
+				await retire(osUserForPerson(personId));
 			}),
 		async status(personId) {
 			await requireSupport();
 			const user = osUserForPerson(personId);
-			if ((await lookupUid(user)) === null) return "missing";
+			if ((await lookupAccount(user)) === null) return "missing";
 			return unitState(user);
 		},
 	};

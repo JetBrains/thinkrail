@@ -21,6 +21,7 @@ import {
 	type Revoked,
 	removePerson,
 	revokeDevice,
+	signOutPerson,
 } from "../people";
 import type { PersonHosts } from "./hosts";
 import { parseSpawnerSetting } from "./spawnerSetting";
@@ -200,9 +201,11 @@ export function createAdminApi(options: AdminApiOptions) {
 			return state();
 		},
 		"remove-person": async ({ personId }) => {
-			onRevoked(removePerson(people(), personId));
+			onRevoked(signOutPerson(people(), personId));
 			store.forgetPerson(personId);
 			await hosts.retire(personId);
+			removePerson(people(), personId);
+			store.forgetPerson(personId);
 			return state();
 		},
 		"revoke-device": async ({ deviceId }) => {

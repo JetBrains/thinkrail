@@ -825,7 +825,7 @@
 	"gateway.openWorkspace": "Open my workspace",
 	"gateway.people.admin": "Admin",
 	"gateway.people.remove": "Remove",
-	"gateway.people.removeDescription": "They lose access at once and their host stops. Their OS account and files stay on the server.",
+	"gateway.people.removeDescription": "They lose access at once, their host stops and their account on the server is closed. Their files stay on the server.",
 	"gateway.people.removeTitle": "Remove {{name}}?",
 	"gateway.people.title": "People",
 	"gateway.providers.add": "Add provider",
