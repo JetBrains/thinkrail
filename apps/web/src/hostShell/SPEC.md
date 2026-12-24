@@ -26,7 +26,9 @@ beside the active host's surface. Each host section shows its status (`connectin
 with their attention markers, and the active project's workspaces. Selecting a host shows its surface; a
 project or workspace also sends the surface `navigate` with that route. A host that cannot serve its
 surface shows a status card; `needs update` carries the update action (the host's `host.update`, or the
-desktop's own update check when the desktop is the older side). Removing a host asks first.
+desktop's own update check when the desktop is the older side). Removing a host asks first. For assistive technology the selected host, project and workspace carry
+`aria-current`, the open project `aria-expanded`, and Add server's progress and pairing code sit in a
+`role="status"` region.
 
 ## Surfaces
 

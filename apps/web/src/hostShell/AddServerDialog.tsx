@@ -111,10 +111,10 @@ function Field({
 	);
 }
 
-function Progress({ adding }: { adding: ShellAdding }) {
+export function Progress({ adding }: { adding: ShellAdding }) {
 	const t = useT();
 	return (
-		<div data-testid="add-server-progress" className="flex flex-col gap-8">
+		<div data-testid="add-server-progress" role="status" className="flex flex-col gap-8">
 			<p className="tr-text-ui text-text-muted">{t(STEP_KEY[adding.step])}</p>
 			{adding.code ? (
 				<div className="flex flex-col items-center gap-8 rounded-md border border-border-muted bg-container-content-bg px-12 py-16">
