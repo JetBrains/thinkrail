@@ -136,9 +136,3 @@ export async function gatewayJoinRequest(
 		code: joinCode(new Uint8Array(digest)),
 	};
 }
-
-/** Whether a link token is plausible before any request is made. */
-export function isLinkToken(token: string): boolean {
-	const bytes = base64UrlToBytes(token);
-	return bytes !== null && bytes.length >= 16;
-}
