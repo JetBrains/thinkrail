@@ -42,11 +42,25 @@ function useWaitingJoins(): PendingJoin[] {
 	return useAppStore(useShallow((s) => selectWaitingJoins(s, now)));
 }
 
-export function useAccessRequestNotice(): void {
-	const waiting = useWaitingJoins();
-	const onScreen = useAppStore(
-		(s) => s.settingsOpen && s.settingsSection === SettingsSection.People,
+/** On the phone's sheet a section shows only after one is opened from the list. */
+export function peopleOnScreen(
+	state: {
+		settingsOpen: boolean;
+		settingsSection: SettingsSection;
+		settingsSectionOpen: boolean;
+	},
+	sheet: boolean,
+): boolean {
+	return (
+		state.settingsOpen &&
+		state.settingsSection === SettingsSection.People &&
+		(!sheet || state.settingsSectionOpen)
 	);
+}
+
+export function useAccessRequestNotice(sheet = false): void {
+	const waiting = useWaitingJoins();
+	const onScreen = useAppStore((s) => peopleOnScreen(s, sheet));
 	useEffect(() => announceAccessRequests(waiting, onScreen), [waiting, onScreen]);
 }
 

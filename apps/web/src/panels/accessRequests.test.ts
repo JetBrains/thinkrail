@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { AccessState, PendingJoin } from "@thinkrail/contracts";
 import { SettingsSection, selectWaitingJoins, useAppStore } from "../store";
-import { announceAccessRequests } from "./accessRequests";
+import { announceAccessRequests, peopleOnScreen } from "./accessRequests";
 
 const join = (id: string, personName: string, expiresAt = 2_000): PendingJoin => ({
 	id,
@@ -55,4 +55,22 @@ test("only unexpired requests wait, and a connection without access state has no
 	const accessState = { pending: [join("now", "Now"), join("late", "Late", 900)] } as AccessState;
 	expect(selectWaitingJoins({ accessState }, 1_000).map((waiting) => waiting.id)).toEqual(["now"]);
 	expect(selectWaitingJoins({ accessState: null }, 1_000)).toEqual([]);
+});
+
+test("Review opens the People section even when the phone's Settings list is already open", () => {
+	useAppStore.setState({ settingsOpen: true, settingsSectionOpen: false });
+	const [toast] = toastsAfter([join("lee", "Lee")]);
+	toast?.action?.onClick();
+	expect(useAppStore.getState().settingsSectionOpen).toBe(true);
+});
+
+test("on the phone's sheet the People section counts as on screen only once it is open", () => {
+	const state = {
+		settingsOpen: true,
+		settingsSection: SettingsSection.People,
+		settingsSectionOpen: false,
+	};
+	expect(peopleOnScreen(state, true)).toBe(false);
+	expect(peopleOnScreen({ ...state, settingsSectionOpen: true }, true)).toBe(true);
+	expect(peopleOnScreen(state, false)).toBe(true);
 });

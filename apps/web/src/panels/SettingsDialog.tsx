@@ -1,7 +1,8 @@
-import { RiCloseLine } from "@remixicon/react";
+import { RiArrowLeftSLine, RiCloseLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+import { Drawer, DrawerClose, DrawerContent, DrawerTitle } from "@thinkrail/ui/drawer";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import {
@@ -71,6 +72,8 @@ export interface SettingsDialogProps {
 	readonly keyboardSettings: ReactNode;
 	readonly updateSettings?: ReactNode;
 	readonly searchEntries?: readonly SettingsSearchEntry[];
+	/** A phone opens Settings as a bottom sheet over a list of sections. */
+	readonly presentation?: "dialog" | "sheet";
 }
 
 interface SectionContent {
@@ -144,7 +147,8 @@ interface JumpOrigin {
 	readonly section: SettingsSection;
 }
 
-interface SettingsFrameProps extends SettingsDialogProps {
+interface SettingsFrameProps extends Omit<SettingsDialogProps, "presentation"> {
+	readonly sheet: boolean;
 	readonly container: HTMLElement | null;
 	readonly lastFocused: RefObject<Map<SettingsSection, string>>;
 }
@@ -154,12 +158,16 @@ function SettingsFrame({
 	keyboardSettings,
 	updateSettings,
 	searchEntries,
+	sheet,
 	container,
 	lastFocused,
 }: SettingsFrameProps) {
 	const t = useT();
 	const section = useAppStore((s) => s.settingsSection);
 	const target = useAppStore((s) => s.settingsTarget);
+	const sectionOpen = useAppStore((s) => s.settingsSectionOpen);
+	const setSectionOpen = useAppStore((s) => s.setSettingsSectionOpen);
+	const showSection = !sheet || sectionOpen;
 	const catalogContext = useSettingsCatalogContext();
 	const { protocolVersion } = catalogContext;
 	const extensionCatalog = useAppStore((s) => s.extensionCatalog);
@@ -249,6 +257,7 @@ function SettingsFrame({
 		if (id === null) return;
 		if (settled.current) focusTab();
 		clearSearch();
+		setSectionOpen(true);
 		startJump(id);
 	});
 	useEffect(() => {
@@ -261,6 +270,7 @@ function SettingsFrame({
 	const selectSection = (next: SettingsSection) => {
 		stopJump();
 		clearSearch();
+		setSectionOpen(true);
 		useAppStore.getState().setSettingsSection(next);
 	};
 
@@ -291,6 +301,7 @@ function SettingsFrame({
 			?.querySelector<HTMLElement>(`#${settingsTabId(result.entry.section)}`)
 			?.focus({ preventScroll: true });
 		setShowResults(false);
+		setSectionOpen(true);
 		setJumpFrom({ index, section: result.entry.section });
 		setActive(index);
 		useAppStore.getState().setSettingsSection(result.entry.section);
@@ -357,10 +368,22 @@ function SettingsFrame({
 		}
 	};
 
+	const onSectionClosed = useEffectEvent(() => {
+		stopJump();
+		if (jumpFrom !== null && query.trim() !== "") {
+			setShowResults(true);
+			setActive(jumpFrom.index);
+			setJumpFrom(null);
+		}
+	});
+	useLayoutEffect(() => {
+		if (sheet && !sectionOpen) onSectionClosed();
+	}, [sheet, sectionOpen]);
+
 	const returnsToResults =
 		jumpFrom !== null && query.trim() !== "" && jumpFrom.section === selected;
 	const keyboard = useSettingsKeyboard({
-		toNav: focusTab,
+		toNav: sheet && sectionOpen ? () => setSectionOpen(false) : focusTab,
 		toResults: returnsToResults ? backToResults : undefined,
 		onRowFocus: (rowId) => lastFocused.current.set(selected, rowId),
 	});
@@ -369,35 +392,117 @@ function SettingsFrame({
 		cursor.set(lastFocused.current.get(selected) ?? null);
 	}, [cursor, lastFocused, selected]);
 
+	const searchField = (
+		<SettingsSearchField
+			ref={fieldRef}
+			query={query}
+			onQuery={onQuery}
+			onKeyDown={onFieldKeyDown}
+			onFocus={() => {
+				if (query.trim() === "" || showResults) return;
+				stopJump();
+				setShowResults(true);
+				setJumpFrom(null);
+				resetScroll();
+			}}
+		/>
+	);
+	const tabs = (
+		<SettingsTabs
+			ref={navRef}
+			groups={groups}
+			selected={selected}
+			searching={showResults}
+			peopleBadge={accessRequests}
+			list={sheet}
+			onSelect={selectSection}
+			onEnter={enterContent}
+			onSearch={focusSearch}
+		/>
+	);
+	const resultList = showResults ? (
+		<SettingsSearchResults
+			ref={resultsRef}
+			query={query}
+			results={results}
+			active={active}
+			icons={icons}
+			onActive={setActive}
+			onJump={jumpToResult}
+			onKeyDown={onResultKeyDown}
+		/>
+	) : null;
+	const panel = (
+		<div
+			ref={panelRef}
+			role="tabpanel"
+			id={SETTINGS_PANEL_ID}
+			aria-labelledby={settingsTabId(selected)}
+			hidden={showResults}
+			data-settings-content=""
+			data-key-scope="settings"
+			onKeyDown={keyboard.onKeyDown}
+			onFocus={keyboard.onFocus}
+		>
+			<SettingsDialogContainer value={container}>
+				<SettingsRowCursorContext value={cursor}>
+					<SettingsJumpContext value={jump}>
+						{sectionContent(selected, { layoutSettings, keyboardSettings, updateSettings })}
+					</SettingsJumpContext>
+				</SettingsRowCursorContext>
+			</SettingsDialogContainer>
+		</div>
+	);
+
+	if (sheet) {
+		return (
+			<>
+				<div className="flex shrink-0 items-center gap-4 px-8 pb-8">
+					{showSection ? (
+						<IconButton
+							icon={RiArrowLeftSLine}
+							label={t("common.back")}
+							data-testid="settings-sheet-back"
+							onClick={() => setSectionOpen(false)}
+						/>
+					) : null}
+					<DrawerTitle className="min-w-0 flex-1 truncate px-8 tr-title-dialog">
+						{showSection ? sectionLabels.get(selected) : t("settings.dialog.title")}
+					</DrawerTitle>
+					<DrawerClose asChild>
+						<IconButton icon={RiCloseLine} label={t("common.close")} />
+					</DrawerClose>
+				</div>
+				{showSection ? null : searchField}
+				<div
+					key={showSection ? selected : "sections"}
+					ref={scrollRef}
+					data-testid="settings-scroller"
+					className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+				>
+					{showSection ? (
+						<div className="flex w-full flex-col p-16">
+							{resultList}
+							{panel}
+						</div>
+					) : showResults ? (
+						<div className="flex w-full flex-col p-16">{resultList}</div>
+					) : (
+						tabs
+					)}
+				</div>
+			</>
+		);
+	}
+
 	return (
 		<>
 			<div className="flex shrink-0 flex-col border-border-default border-b md:min-h-0 md:w-220 md:border-r md:border-b-0">
 				<div className="flex h-38 shrink-0 items-center px-16 pt-12 pb-8">
 					<DialogTitle>{t("settings.dialog.title")}</DialogTitle>
 				</div>
-				<SettingsSearchField
-					ref={fieldRef}
-					query={query}
-					onQuery={onQuery}
-					onKeyDown={onFieldKeyDown}
-					onFocus={() => {
-						if (query.trim() === "" || showResults) return;
-						stopJump();
-						setShowResults(true);
-						setJumpFrom(null);
-						resetScroll();
-					}}
-				/>
-				<SettingsTabs
-					ref={navRef}
-					groups={groups}
-					selected={selected}
-					searching={showResults}
-					peopleBadge={accessRequests}
-					onSelect={selectSection}
-					onEnter={enterContent}
-					onSearch={focusSearch}
-				/>
+				{searchField}
+				{tabs}
 			</div>
 			<div
 				key={selected}
@@ -406,44 +511,15 @@ function SettingsFrame({
 				className="min-h-0 min-w-0 flex-1 overflow-y-auto"
 			>
 				<div className="mx-auto flex w-full max-w-760 flex-col p-24">
-					{showResults ? (
-						<SettingsSearchResults
-							ref={resultsRef}
-							query={query}
-							results={results}
-							active={active}
-							icons={icons}
-							onActive={setActive}
-							onJump={jumpToResult}
-							onKeyDown={onResultKeyDown}
-						/>
-					) : null}
-					<div
-						ref={panelRef}
-						role="tabpanel"
-						id={SETTINGS_PANEL_ID}
-						aria-labelledby={settingsTabId(selected)}
-						hidden={showResults}
-						data-settings-content=""
-						data-key-scope="settings"
-						onKeyDown={keyboard.onKeyDown}
-						onFocus={keyboard.onFocus}
-					>
-						<SettingsDialogContainer value={container}>
-							<SettingsRowCursorContext value={cursor}>
-								<SettingsJumpContext value={jump}>
-									{sectionContent(selected, { layoutSettings, keyboardSettings, updateSettings })}
-								</SettingsJumpContext>
-							</SettingsRowCursorContext>
-						</SettingsDialogContainer>
-					</div>
+					{resultList}
+					{panel}
 				</div>
 			</div>
 		</>
 	);
 }
 
-export function SettingsDialog(props: SettingsDialogProps) {
+export function SettingsDialog({ presentation = "dialog", ...props }: SettingsDialogProps) {
 	const t = useT();
 	const open = useAppStore((s) => s.settingsOpen);
 	const lastFocused = useRef(new Map<SettingsSection, string>());
@@ -453,13 +529,39 @@ export function SettingsDialog(props: SettingsDialogProps) {
 		if (open) void loadInAppSurvey();
 	}, [open]);
 
+	const onOpenChange = (next: boolean) => {
+		if (!next) useAppStore.getState().closeSettings();
+	};
+
+	if (presentation === "sheet") {
+		return (
+			<Drawer open={open} onOpenChange={onOpenChange} handleOnly>
+				<DrawerContent
+					ref={setDialogEl}
+					data-testid="settings-dialog"
+					data-settings-dialog=""
+					data-presentation="sheet"
+					aria-describedby={undefined}
+					onOpenAutoFocus={(event) => {
+						event.preventDefault();
+						if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+					}}
+					onEscapeKeyDown={(event) => {
+						holdSettingsEscape(event);
+						if (event.defaultPrevented || !useAppStore.getState().settingsSectionOpen) return;
+						event.preventDefault();
+						useAppStore.getState().setSettingsSectionOpen(false);
+					}}
+					className="h-[92dvh] overflow-hidden"
+				>
+					<SettingsFrame {...props} sheet container={dialogEl} lastFocused={lastFocused} />
+				</DrawerContent>
+			</Drawer>
+		);
+	}
+
 	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) useAppStore.getState().closeSettings();
-			}}
-		>
+		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
 				ref={setDialogEl}
 				data-testid="settings-dialog"
@@ -475,7 +577,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 				size="settings"
 				className="gap-0 overflow-hidden p-0 md:flex-row"
 			>
-				<SettingsFrame {...props} container={dialogEl} lastFocused={lastFocused} />
+				<SettingsFrame {...props} sheet={false} container={dialogEl} lastFocused={lastFocused} />
 				<DialogClose asChild>
 					<IconButton
 						icon={RiCloseLine}

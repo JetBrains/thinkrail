@@ -77,7 +77,7 @@ change wins once its faces load, a change to none of the listed fields is skippe
 that publishes them.
 
 Workspace imports may reach `contracts` and `@thinkrail/locales/react` (the shared i18next instance, for
-primitive-owned strings such as the dialog's screen-reader Close and the toast's Dismiss label) only. External dependencies are React, Radix, cmdk,
+primitive-owned strings such as the dialog's screen-reader Close and the toast's Dismiss label) only. External dependencies are React, Radix, vaul (the drawer), cmdk,
 react-resizable-panels, Remix Icon, class-variance-authority, clsx and tailwind-merge. Host internals,
 pi, app stores, transport and theme runtime are forbidden. Tokens remain global CSS variables generated
 under `apps/web/src/styles`; utilities follow [[web-color]], [[web-spacing]] and [[web-typography]].
@@ -258,7 +258,7 @@ or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-edi
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`drawer` (the shadcn Drawer over vaul: a bottom sheet with a drag handle that closes with a swipe down; it takes `Dialog`'s toast, Escape and `data-modal-layer` rules, and a caller sets `handleOnly` on `Drawer` so scrolling its body never drags the sheet), `popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
 (the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
@@ -266,7 +266,7 @@ on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is
 waiting" line; `announced` hides the visible line from assistive tech once the always-mounted polite
 region carries the announcement, `announcement` replaces its default text, `live={false}` drops the region), and `keycaps` (`Keycaps`, a row of
-`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included), alongside `toolbar`, `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
+`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included; hidden on touch screens, where nobody presses keys), alongside `toolbar`, `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
 `menu-styles` is shared by the menu primitives and custom app menu rows. `toggle-segment` and `skeleton`
 moved here from the app when the resource renderers became a package, because both the app and
 [[module-resource-renderers]] use them; `attention-line` moved for the same reason when the
@@ -337,6 +337,7 @@ outside one an item is natively tabbable and unmarked, as in an extension's tree
   is explicit because macOS WebKit synthesizes no `contextmenu` event from Shift+F10. Dropdowns are vertically bounded by
   the smaller of 60vh and Radix's available height, scrollable with horizontal overflow hidden so long rows
   truncate rather than scroll.
+- The toast viewport sits at the top of a phone-width or phone-height screen (below the safe area; narrower than 640px or shorter than 500px, so a phone turned sideways too), so it never covers the tab bar, the message box or a dialog's buttons; from 640px wide and 500px high up it stays bottom-right.
 - Toast exposes `ToastProvider`/`Toast`/`ToastViewport`/`ToastTitle`/`ToastDescription`/`ToastAction`/
   `ToastClose` and `toastVariants` (`error`/`success`/`warning`/`info`). Severity is a uniform semantic
   border (`border-feedback-*-muted`) on a neutral `bg-container-elevated-bg` background. `ToastAction` is

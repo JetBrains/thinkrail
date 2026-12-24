@@ -79,7 +79,11 @@ re-reads its transcript. The chat screen's header has **New chat** (`MobileNewCh
 from who may not create one), and it carries the chip row: Chats, Changes (`openChangesTab` at the
 workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
 chat without a project, as Chats and New chat are: that workspace is one chat), Files, Terminal, Plan, Resources. A file tapped in Files or a file link in the chat
-becomes the center resource the same way, so it stands over the tool it came from.
+becomes the center resource the same way, so it stands over the tool it came from. The turn divider's
+files-changed chip, its file rows and Review turn do the same through `ChatView`'s `onOpenChanges`
+(the chip and rows at the workspace's diff scope, Review turn at that turn's scope), since no Changes rail
+is there to reveal; the workspace screen loads the host's turn receipts (`useLoadWorkspaceTurns`) so Review
+turn is offered on a phone too.
 
 **Chats** lists what the desktop's tab strip and chat history hold together (`mobileWorkspaceChats`): the
 placed chats in tab order, then the closed ones, newest first with when each was last open, so a read chat
@@ -107,8 +111,8 @@ for its Project Home location (`goToProjectHome`, which keeps the project expand
 returns to the project. Every step is a store navigation, so the browser's history and the route record
 it like any other. **A tab press** (`mobileTabPress`) on Projects or Inbox shows that root and leaves
 whatever is open; the phone keeps one stack, as the route keeps one location. Settings opens the
-existing `SettingsDialog`, the same sections as the desktop, and the tab reads selected while it is
-open.
+existing `SettingsDialog` as a bottom sheet (`presentation="sheet"`): the same sections as the desktop,
+listed first, one tapped section at a time, and the tab reads selected while it is open.
 
 ## Inbox
 
@@ -127,7 +131,7 @@ The frame is token-only: `h-`/`w-safe-area-*` spacers (sizing roles in `index.cs
 the top, both sides and under the tab bar, so nothing hides under the notch or the home indicator; the
 gate keeps padding on the canonical steps, which is why insets are spacers, as the topbar's window-chrome
 insets are. The viewport also asks for `interactive-widget=resizes-content`, so Android shrinks the
-layout for the keyboard and the composer stays above it. Tab bar icons use the 20px size Button L gives
+layout for the keyboard and the composer stays above it. While a text field has focus and the viewport is under 600px high (the keyboard is up), the chip row and the tab bar hide (`KEYBOARD_UP_HIDDEN`, a `group-has` rule on the shell root), so a docked question keeps room for a whole answer and its Submit. Tab bar icons use the 20px size Button L gives
 its icon, the touch tier; the chips are text-only outline Buttons in a `Toolbar`, as the mockup draws
 them.
 

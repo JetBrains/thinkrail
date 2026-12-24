@@ -219,7 +219,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   (duplicated the CSS, drifted at its breakpoint), a full-pane-width row with an inner text measure
   (touches every row type and the virtualized list's measurement), per-tool-name width lists.
 - **Message copy** — plain user bubbles and the **round's concluding assistant answer** carry a
-  hover-revealed (`group`/`opacity-0 group-hover:opacity-100`) **`CopyButton`** (`chat/CopyButton.tsx`,
+  **`CopyButton`**, revealed on hover where the device hovers and always visible on touch screens, (`chat/CopyButton.tsx`,
   `data-testid="chat-copy"`) that copies the full message **source** — `userText(message.content)` for a
   user bubble, the markdown `text` for an assistant row — never the collapsed preview or any UI chrome.
   Only the **final** `markdown` row of a round is copyable, not the intermediate narration the agent emits
@@ -409,7 +409,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   one round (a steer, a retry) merge into one receipt spanning the first run's base tree to the last run's
   head tree under its own scope id (`first..last`), so it never shares a review tab with the last run alone. A **Review turn** chip appears beside the files chip and calls `onReviewTurn(scope)`, which
   `ChatTranscript` routes to `requestChangesView(workspaceId, null, scope)`: the Changes panel adopts the turn
-  scope and opens the review tab for it; the chip's `+a −r` is summed over the files it counts (specs
+  scope and opens the review tab for it (a host with no Changes panel, the phone, passes `onOpenChanges` to `ChatView`, which then takes that call, the files chip's reveal and its file rows instead; there a spec row opens the file and the specs and artifacts chips reveal no panel, since the phone has none); the chip's `+a −r` is summed over the files it counts (specs
   are their own chip), and a multi-run round's per-file stats are the last run's for that path — the
   review tab shows the true first-base → last-head diff. Without a receipt (older host, zero-change run) the divider
   behaves exactly as before; a receipt whose snapshot has since been pruned still renders (the client cannot

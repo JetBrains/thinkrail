@@ -1,8 +1,10 @@
 import { RiChatNewLine, RiTerminalBoxLine } from "@remixicon/react";
+import type { GitDiffScope } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
+import { cn } from "@thinkrail/ui/utils";
 import { Suspense, useCallback, useState } from "react";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
 import { useShownChat } from "../../chat/sharedChatWire";
@@ -12,6 +14,7 @@ import { FilesPanel } from "../../panels/FilesPanel";
 import { startChatInTab } from "../../panels/openChat";
 import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/openTabs";
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
+import { useLoadWorkspaceTurns } from "../../panels/useWorkspaceTurns";
 import {
 	isChatWorkspace,
 	selectAllows,
@@ -49,6 +52,7 @@ import {
 	mobileStack,
 } from "./screens";
 import { runMobileBack } from "./transitions";
+import { KEYBOARD_UP_HIDDEN } from "./viewport";
 
 const NO_SHORTCUTS: readonly SuggestionShortcut[] = [];
 const NO_KEYS: readonly string[] = [];
@@ -87,6 +91,7 @@ export function MobileWorkspace({
 	onTool: (tool: MobileToolState | null) => void;
 }) {
 	const { terminals } = useWorkspaceResources(workspaceId, IGNORE_FOCUS);
+	useLoadWorkspaceTurns(workspaceId);
 	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
 	const centerTab = useAppStore((state) => selectAttentionCenterTab(state, workspaceId));
 	const preferredSessionId = useAppStore(
@@ -158,7 +163,10 @@ function MobileChips({
 		<Toolbar
 			aria-label={t("shell.mobile.chips")}
 			data-testid="mobile-chips"
-			className="flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8"
+			className={cn(
+				"flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8",
+				KEYBOARD_UP_HIDDEN,
+			)}
 		>
 			{repository ? (
 				<>
@@ -227,6 +235,16 @@ function MobileChatScreen({
 		},
 		[workspaceId],
 	);
+	const openChanges = useCallback(
+		(scope: GitDiffScope | null, path: string | null) =>
+			void openChangesTab(
+				workspaceId,
+				scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
+				{ revealPath: path },
+				"keep",
+			),
+		[workspaceId],
+	);
 	return (
 		<MobileScreenFrame
 			screen="chat"
@@ -246,6 +264,7 @@ function MobileChatScreen({
 					composerKeys={NO_KEYS}
 					chatActions={chatActions}
 					onOpenResources={() => onTool("resources")}
+					onOpenChanges={openChanges}
 				/>
 			) : (
 				<MobileEmpty text={t("shell.mobile.noChat")}>

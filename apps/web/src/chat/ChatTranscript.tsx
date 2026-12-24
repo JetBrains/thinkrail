@@ -41,7 +41,12 @@ import { locateChatRow, locateToolItem } from "./chatLocation";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { refreshContinuation, requestContinuation } from "./continuations";
 import { PendingExtUiContext, PendingExtUiPrompt } from "./ExtUiPrompt";
-import { type OpenChatFile, workspaceFileTarget } from "./fileTargets";
+import {
+	type OpenChanges,
+	type OpenChatFile,
+	revealRoute,
+	workspaceFileTarget,
+} from "./fileTargets";
 import { expandFolds, FoldGeometryProvider } from "./foldState";
 import {
 	awaitingToolCallIdOf,
@@ -227,6 +232,7 @@ const ChatTranscript = forwardRef<
 		disableServerFallback?: ChatActions["disableServerFallback"];
 		findModel?: ChatActions["findModel"];
 		dockTarget?: HTMLElement | null;
+		onOpenChanges?: OpenChanges | undefined;
 	}
 >(function ChatTranscript(
 	{
@@ -250,6 +256,7 @@ const ChatTranscript = forwardRef<
 		disableServerFallback,
 		findModel,
 		dockTarget,
+		onOpenChanges,
 	},
 	ref,
 ) {
@@ -633,29 +640,35 @@ const ChatTranscript = forwardRef<
 
 	const onOpenChange = useCallback(
 		(path: string) => {
-			useAppStore.getState().requestChangesView(workspaceId, path);
+			if (onOpenChanges) onOpenChanges(null, path);
+			else useAppStore.getState().requestChangesView(workspaceId, path);
 		},
-		[workspaceId],
+		[onOpenChanges, workspaceId],
 	);
 	const onOpenSpec = useCallback(
 		(path: string) => {
-			useAppStore.getState().requestSpecView(workspaceId, path);
+			if (onOpenChanges && onOpenFile) onOpenFile(path);
+			else useAppStore.getState().requestSpecView(workspaceId, path);
 		},
-		[workspaceId],
+		[onOpenChanges, onOpenFile, workspaceId],
 	);
 	const onReveal = useCallback(
 		(tool: DividerReveal) => {
 			const store = useAppStore.getState();
-			if (tool === "changes") store.revealChanges(workspaceId, { focus: false });
-			else store.requestToolView(workspaceId, tool, { focus: false });
+			const route = revealRoute(tool, onOpenChanges !== undefined);
+			if (route === "changes-screen") onOpenChanges?.(null, null);
+			else if (route === "changes-panel") store.revealChanges(workspaceId, { focus: false });
+			else if (route === "tool-panel" && tool !== "changes")
+				store.requestToolView(workspaceId, tool, { focus: false });
 		},
-		[workspaceId],
+		[onOpenChanges, workspaceId],
 	);
 	const onReviewTurn = useCallback(
 		(scope: GitDiffScope) => {
-			useAppStore.getState().requestChangesView(workspaceId, null, scope);
+			if (onOpenChanges) onOpenChanges(scope, null);
+			else useAppStore.getState().requestChangesView(workspaceId, null, scope);
 		},
-		[workspaceId],
+		[onOpenChanges, workspaceId],
 	);
 
 	const pendingExtUiRequest = useAppStore((s) => {
