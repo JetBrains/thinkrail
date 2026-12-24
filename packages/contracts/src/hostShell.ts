@@ -48,6 +48,7 @@ export type ShellAddError =
 	| "denied"
 	| "expired"
 	| "already-added"
+	| "busy"
 	| "refused"
 	| "ssh-failed"
 	| "install-failed"

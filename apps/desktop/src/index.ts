@@ -62,7 +62,7 @@ import {
 	type StartupSplash,
 	splashMessage,
 } from "./splash";
-import { injectSurfaceSeed, SHELL_ORIGIN } from "./surfaceSeed";
+import { injectSurfaceSeed, SHELL_ORIGIN, surfaceBridges } from "./surfaceSeed";
 import { createSurfaces, type SurfaceView } from "./surfaces";
 import {
 	createElectrobunQuitCoordinator,
@@ -445,12 +445,14 @@ async function start(): Promise<void> {
 						Utils.showNotification(nativeNotificationOptions(input));
 					},
 					readClipboard: () =>
-						activeOnly(() =>
-							readNativeClipboard({
-								availableFormats: () => Utils.clipboardAvailableFormats(),
-								readImage: () => Utils.clipboardReadImage(),
-								readText: () => Utils.clipboardReadText(),
-							}),
+						localOnly(() =>
+							activeOnly(() =>
+								readNativeClipboard({
+									availableFormats: () => Utils.clipboardAvailableFormats(),
+									readImage: () => Utils.clipboardReadImage(),
+									readText: () => Utils.clipboardReadText(),
+								}),
+							),
 						),
 				},
 				messages: {
@@ -545,7 +547,7 @@ async function start(): Promise<void> {
 					...surfaceChromeGeometry(windowChrome.geometry),
 				},
 			),
-			{ shellOrigin: SHELL_ORIGIN, updates: hostId === LOCAL_HOST_ID },
+			{ shellOrigin: SHELL_ORIGIN, ...surfaceBridges(hostId === LOCAL_HOST_ID) },
 		);
 	};
 	const text = (value: unknown): value is string => typeof value === "string";

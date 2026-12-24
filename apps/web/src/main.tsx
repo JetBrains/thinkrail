@@ -20,6 +20,7 @@ import { initNavigation } from "./navigation";
 import { initFilesTreePersistence } from "./panels/filesTreeState";
 import { initPanelSectionCollapsePersistence } from "./panels/panelSectionCollapse";
 import { initProjectExpansionPersistence } from "./panels/projectExpansion";
+import { loadProjectWorkspaces } from "./panels/workspaceActions";
 import { initSearchPreferences } from "./search";
 import { registerServiceWorker } from "./serviceWorker";
 import { AppResourceHost } from "./shell/AppResourceHost";
@@ -107,7 +108,7 @@ function startApp(): void {
 	registerServiceWorker();
 	if (isHostSurface()) {
 		hideLayoutTools(["projects"]);
-		startHostSurface();
+		startHostSurface(loadProjectWorkspaces);
 	}
 	installExtensionHost();
 	registerWebExtensions();

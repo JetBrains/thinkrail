@@ -8,6 +8,7 @@ import {
 	fileAttachmentRefusal,
 	formatFileSize,
 	getNativeClipboardBridge,
+	pasteLosesFiles,
 	pasteMayHideFiles,
 	withoutSentDraft,
 	withRestoredDraft,
@@ -125,4 +126,17 @@ test("the native clipboard bridge is shape-guarded", () => {
 
 test("base64ToBytes decodes clipboard image data", () => {
 	expect([...base64ToBytes("AQID")]).toEqual([1, 2, 3]);
+});
+
+describe("pasteLosesFiles", () => {
+	test("is true for a paste with no text where copied files would be hidden", () => {
+		expect(pasteLosesFiles(["Files"], "")).toBe(true);
+		expect(pasteLosesFiles([], "")).toBe(true);
+	});
+
+	test("is false for text, rich text, and a paste that names no files", () => {
+		expect(pasteLosesFiles(["text/plain"], "hello")).toBe(false);
+		expect(pasteLosesFiles(["text/html"], "")).toBe(false);
+		expect(pasteLosesFiles(["text/plain"], "/home/me/a.png")).toBe(false);
+	});
 });

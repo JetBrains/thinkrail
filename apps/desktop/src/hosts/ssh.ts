@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, parse, sep } from "node:path";
 import type { ChannelRelease } from "@thinkrail/contracts";
 import { olderRelease } from "./release";
 
@@ -9,6 +9,8 @@ export const INSTALL_SCRIPT_URL = "https://install.thinkrail.ai";
 const REMOTE_HOST_PORT = 24242;
 /** Where install.sh puts the binary, relative to the SSH user's home (the remote command's working directory). */
 const REMOTE_BINARY = ".local/bin/thinkrail";
+/** What install.sh records about its last install, wherever that put the binary. */
+const INSTALL_RECORD = `"$HOME/.config/thinkrail/install.json"`;
 
 const ALIAS = /^[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}$/;
 const RELEASE_VERSION = /^\d+\.\d+\.\d+(-nightly\.\d+)?$/;
@@ -27,7 +29,7 @@ export interface SshProcess {
 
 /** Runs the system `ssh`: every call is an argv array, never a local shell string. */
 export interface SshRunner {
-	run(argv: readonly string[], timeoutMs: number): Promise<SshResult>;
+	run(argv: readonly string[], timeoutMs: number, signal?: AbortSignal): Promise<SshResult>;
 	spawn(argv: readonly string[]): SshProcess;
 }
 
@@ -48,19 +50,28 @@ export function isSshAlias(alias: string): boolean {
 	return ALIAS.test(alias);
 }
 
+/** The words of a config line's arguments: quotes removed, and everything from a `#` that starts a word dropped. */
+function configWords(text: string): string[] {
+	const words: string[] = [];
+	for (const [, double, single, bare] of text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+		if (bare?.startsWith("#")) break;
+		words.push(double ?? single ?? bare ?? "");
+	}
+	return words;
+}
+
 function hostAliases(line: string): string[] | null {
 	const match = /^\s*host(?:\s*=\s*|\s+)(.+)$/i.exec(line);
 	if (!match?.[1]) return null;
-	return match[1]
-		.split(/\s+/)
-		.map((word) => word.replace(/^"|"$/g, ""))
-		.filter((word) => word !== "" && !/[*?!]/.test(word) && isSshAlias(word));
+	return configWords(match[1]).filter(
+		(word) => word !== "" && !/[*?!]/.test(word) && isSshAlias(word),
+	);
 }
 
 function includePatterns(line: string): string[] | null {
 	const match = /^\s*include(?:\s*=\s*|\s+)(.+)$/i.exec(line);
 	if (!match?.[1]) return null;
-	return match[1].split(/\s+/).filter((word) => word !== "");
+	return configWords(match[1]).filter((word) => word !== "");
 }
 
 /** The concrete `Host` aliases of `~/.ssh/config` and the files it includes, in order, without patterns. */
@@ -106,9 +117,13 @@ function readConfig(path: string): string | null {
 
 function expandInclude(pattern: string): string[] {
 	if (!/[*?[]/.test(pattern)) return [pattern];
-	const slash = pattern.lastIndexOf("/", pattern.search(/[*?[]/));
-	const root = pattern.slice(0, slash) || "/";
-	return [...new Bun.Glob(pattern.slice(slash + 1)).scanSync({ cwd: root, absolute: true })].sort();
+	const { root } = parse(pattern);
+	const relative = pattern.slice(root.length).split(sep).join("/");
+	try {
+		return [...new Bun.Glob(relative).scanSync({ cwd: root, absolute: true })].sort();
+	} catch {
+		return [];
+	}
 }
 
 function checkedAlias(alias: string): string {
@@ -180,14 +195,16 @@ const FIND_SERVICE = [
 	`unit="\${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/thinkrail.service"`,
 	`agent="$HOME/Library/LaunchAgents/ai.thinkrail.serve.plist"`,
 ].join("; ");
+const HAS_SERVICE = `{ [ -e "$unit" ] || [ -e "$agent" ]; }`;
 
-/** Reads, and changes nothing: the installed version, the service, and a running host with its owner token. */
+/** Reads, and changes nothing: whether the server is bare, the installed version, the service, and a running host with its owner token. */
 export const lookCommand = (): string[] =>
 	shScript(
 		[
 			`[ -x ${REMOTE_BINARY} ] && echo "version=$(${REMOTE_BINARY} --version)"`,
 			FIND_SERVICE,
-			`{ [ -e "$unit" ] || [ -e "$agent" ]; } && echo service=yes`,
+			`${HAS_SERVICE} && echo service=yes`,
+			`${HAS_SERVICE} || [ -e ${REMOTE_BINARY} ] || [ -L ${REMOTE_BINARY} ] || [ -e ${INSTALL_RECORD} ] || command -v thinkrail >/dev/null || echo bare=yes`,
 			`data=$(sed -nE "s/.*THINKRAIL_DATA_DIR(=|<.key><string>)([^\\"<]*).*/\\2/p" "$unit" "$agent" 2>/dev/null | head -n 1)`,
 			`data="\${data:-\${THINKRAIL_DATA_DIR:-$HOME/.thinkrail}}"`,
 			`pid=$(sed -nE "s/.*pid.:([0-9]+).*/\\1/p" "$data/serve.json" 2>/dev/null)`,
@@ -223,6 +240,26 @@ export const lingerCommand = (): string[] =>
 		].join("; "),
 	);
 
+/**
+ * Removes what one attempt put on a bare server, and nothing else. An attempt that never reached
+ * `serve --install` made no service: one found there is someone else's, and everything stays.
+ */
+export const undoCommand = (served: boolean): string[] =>
+	shScript(
+		[
+			FIND_SERVICE,
+			...(served
+				? [
+						"systemctl --user disable --now thinkrail >/dev/null 2>&1",
+						`launchctl bootout "gui/$(id -u)/ai.thinkrail.serve" >/dev/null 2>&1`,
+						`rm -f "$unit" "$agent"`,
+						"systemctl --user daemon-reload >/dev/null 2>&1",
+					]
+				: []),
+			`${HAS_SERVICE} || rm -f ${REMOTE_BINARY} ${INSTALL_RECORD}`,
+		].join("; "),
+	);
+
 /** A host running on the server, as its `serve.json` names it. */
 export interface RemoteHost {
 	readonly protocol: "http:" | "https:";
@@ -235,9 +272,13 @@ export interface RemoteHost {
 export interface BootstrappedHost extends RemoteHost {
 	/** What an administrator must run there, or the host stops when its user logs out. */
 	readonly keepRunning?: string;
+	/** Set when this attempt installed ThinkRail on a bare server: removes that again. */
+	readonly undo?: () => Promise<void>;
 }
 
 interface RemoteState {
+	/** The server said it has no trace of ThinkRail; only then may a cancel remove anything. */
+	readonly bare: boolean;
 	readonly version: string | null;
 	readonly service: boolean;
 	readonly host: RemoteHost | null;
@@ -269,6 +310,7 @@ export function readLook(output: string): RemoteState {
 			?.slice(name.length + 1)
 			.trim();
 	return {
+		bare: line("bare") === "yes",
 		version: line("version") || null,
 		service: line("service") === "yes",
 		host: remoteHost(line("host"), line("token")),
@@ -285,6 +327,8 @@ export interface SshBootstrapOptions {
 	readonly onStep?: (step: "connecting" | "installing" | "starting") => void;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly startAttempts?: number;
+	/** Cancels the attempt and removes what it installed on a bare server (hosts SPEC § Add server). */
+	readonly signal?: AbortSignal;
 }
 
 const CONNECT_TIMEOUT_MS = 30_000;
@@ -297,43 +341,91 @@ function failure(code: SshFailure, what: string, result: SshResult): SshBootstra
 
 /** The server's running host, started or installed only when there is none (hosts SPEC § Add server). */
 export async function bootstrapOverSsh(options: SshBootstrapOptions): Promise<BootstrappedHost> {
-	const { runner, alias } = options;
+	const { runner, alias, signal } = options;
+	const made: MadeOnBareServer = { install: false, service: false };
+	const undo = async () => {
+		const command = undoCommand(made.service);
+		await runner.run(remoteArgv(alias, command), CONNECT_TIMEOUT_MS).catch(() => {});
+	};
+	try {
+		const host = await bootstrap(options, made);
+		return made.install ? { ...host, undo } : host;
+	} catch (error) {
+		if (signal?.aborted && made.install) await undo();
+		throw error;
+	}
+}
+
+interface MadeOnBareServer {
+	install: boolean;
+	service: boolean;
+}
+
+async function runRemote(
+	{ runner, alias, signal }: SshBootstrapOptions,
+	command: readonly string[],
+	timeoutMs: number,
+): Promise<SshResult> {
+	signal?.throwIfAborted();
+	const result = await runner.run(remoteArgv(alias, command), timeoutMs, signal);
+	signal?.throwIfAborted();
+	return result;
+}
+
+/** Runs to its end even when cancelled: an undo beside it could miss the service it still writes. */
+async function installService(options: SshBootstrapOptions): Promise<SshResult> {
+	const { runner, alias, signal } = options;
+	signal?.throwIfAborted();
+	const argv = remoteArgv(alias, serveCommand(REMOTE_HOST_PORT));
+	const result = await runner.run(argv, CONNECT_TIMEOUT_MS);
+	signal?.throwIfAborted();
+	return result;
+}
+
+async function bootstrap(
+	options: SshBootstrapOptions,
+	made: MadeOnBareServer,
+): Promise<BootstrappedHost> {
+	const { alias } = options;
 	const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms));
 	const look = async (): Promise<RemoteState> => {
-		const looked = await runner.run(remoteArgv(alias, lookCommand()), CONNECT_TIMEOUT_MS);
+		const looked = await runRemote(options, lookCommand(), CONNECT_TIMEOUT_MS);
 		if (looked.code !== 0) throw failure("ssh-failed", `ssh ${alias} failed`, looked);
 		return readLook(looked.stdout);
 	};
 	options.onStep?.("connecting");
 	const found = await look();
 	if (found.host) return found.host;
+	made.install = found.bare;
 	if (!found.service) await installRelease(options, found.version);
 	options.onStep?.("starting");
-	const started = await runner.run(
-		remoteArgv(alias, found.service ? startCommand() : serveCommand(REMOTE_HOST_PORT)),
-		CONNECT_TIMEOUT_MS,
-	);
+	made.service = found.bare;
+	const started = found.service
+		? await runRemote(options, startCommand(), CONNECT_TIMEOUT_MS)
+		: await installService(options);
 	if (started.code !== 0) throw failure("install-failed", "the service did not start", started);
 	const keepRunning = found.service ? undefined : await linger(options);
 	const attempts = options.startAttempts ?? 30;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
 		const { host } = await look();
 		if (host) return keepRunning ? { ...host, keepRunning } : host;
+		options.signal?.throwIfAborted();
 		await sleep(500);
 	}
 	throw new SshBootstrapError("install-failed", "the host never started");
 }
 
-async function linger({ runner, alias }: SshBootstrapOptions): Promise<string | undefined> {
-	const { stdout } = await runner.run(remoteArgv(alias, lingerCommand()), CONNECT_TIMEOUT_MS);
+async function linger(options: SshBootstrapOptions): Promise<string | undefined> {
+	const { stdout } = await runRemote(options, lingerCommand(), CONNECT_TIMEOUT_MS);
 	return /^sudo loginctl enable-linger \S+$/m.exec(stdout)?.[0];
 }
 
 /** Installs the desktop's release where there is none, or over an older one the person agreed to replace. */
 async function installRelease(
-	{ runner, alias, release, update, onStep }: SshBootstrapOptions,
+	options: SshBootstrapOptions,
 	installed: string | null,
 ): Promise<void> {
+	const { release, update, onStep } = options;
 	const { version } = release;
 	if (installed !== null) {
 		if (!olderRelease({ ...release, version: installed }, release)) return;
@@ -346,7 +438,7 @@ async function installRelease(
 		);
 	}
 	onStep?.("installing");
-	const result = await runner.run(remoteArgv(alias, installCommand(version)), INSTALL_TIMEOUT_MS);
+	const result = await runRemote(options, installCommand(version), INSTALL_TIMEOUT_MS);
 	if (result.code !== 0) throw failure("install-failed", "install.sh failed", result);
 }
 
@@ -356,8 +448,14 @@ async function text(stream: ReadableStream<Uint8Array> | null | undefined): Prom
 
 /** The system `ssh`, spawned with argv arrays and killed at its timeout. */
 export const systemSshRunner: SshRunner = {
-	async run(argv, timeoutMs) {
-		const child = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+	async run(argv, timeoutMs, signal) {
+		signal?.throwIfAborted();
+		const child = Bun.spawn([...argv], {
+			stdin: "ignore",
+			stdout: "pipe",
+			stderr: "pipe",
+			...(signal ? { signal, killSignal: "SIGKILL" } : {}),
+		});
 		const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
 		try {
 			const [stdout, stderr, code] = await Promise.all([

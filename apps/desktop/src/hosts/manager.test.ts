@@ -15,7 +15,14 @@ import {
 } from "@thinkrail/contracts";
 import { HostManager, type HostManagerOptions, LOCAL_HOST_ID } from "./manager";
 import { olderRelease } from "./release";
-import type { SshProcess, SshRunner } from "./ssh";
+import {
+	installCommand,
+	lookCommand,
+	type SshProcess,
+	type SshRunner,
+	serveCommand,
+	undoCommand,
+} from "./ssh";
 
 const RELEASE: ChannelRelease = { version: "0.5.0", protocolVersion: 152 };
 const LOCAL = {
@@ -47,9 +54,11 @@ async function fakeHost(hostName: string, { joinWaits = false, publicUrls = [] a
 		requests: [] as string[],
 		ownerTokens: [] as string[],
 		joined: [] as string[],
+		proxied: [] as string[],
 	};
-	const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+	const fetchImpl = (async (input: string | URL | Request, init?: BunFetchRequestInit) => {
 		const url = new URL(String(input));
+		if (init?.proxy !== false) host.proxied.push(url.pathname);
 		host.requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
 		const json = (body: unknown, status = 200) => Response.json(body, { status });
 		switch (url.pathname) {
@@ -210,6 +219,20 @@ describe("adding by link", () => {
 			ok: false,
 			error: "already-added",
 		});
+	});
+
+	test("a cancel as the host lets this device in lists no host", async () => {
+		const { host, fetch } = await fakeHost("box");
+		const { hosts } = manager({
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const response = await fetch(String(input), { ...init, signal: null });
+				if (new URL(String(input)).pathname === "/access/join") hosts.cancelAdd();
+				return response;
+			}) as typeof globalThis.fetch,
+		});
+		const link = `https://box.example/join#k=t&fp=${host.linkFingerprint}`;
+		expect(await hosts.addByLink({ link, deviceName: "Mac" })).toMatchObject({ ok: false });
+		expect(hosts.state().hosts).toHaveLength(1);
 	});
 
 	test("a join that waits for approval shows its six digits", async () => {
@@ -406,6 +429,7 @@ describe("adding by SSH", () => {
 		expect(host.ownerTokens).toEqual(["Bearer owner-token-0123456789abcdef"]);
 		expect(host.requests).toContain("POST /access/join");
 		expect(host.joined).toEqual(["Dana's Mac"]);
+		expect(host.proxied).toEqual([]);
 		expect(links.opened[0]?.options.route).toBe("http://127.0.0.1:51000");
 		const shown = hosts.state().hosts[1];
 		expect(shown).toMatchObject({ kind: "ssh", address: "ssh gpu-box", name: "gpu-box" });
@@ -446,5 +470,95 @@ describe("adding by SSH", () => {
 		expect(links.opened[0]?.options.route).toBe("https://team.example");
 		expect(hosts.state().hosts[1]).toMatchObject({ kind: "link", address: "https://team.example" });
 		expect(killed).toHaveLength(1);
+	});
+
+	test("a cancel reaches the running ssh, and another add meanwhile is told one is still going", async () => {
+		const signals: (AbortSignal | undefined)[] = [];
+		const runner: SshRunner = {
+			run: (_argv, _timeoutMs, signal) => {
+				signals.push(signal);
+				return new Promise((_, reject) => {
+					signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+				});
+			},
+			spawn: () => ({ exited: new Promise(() => {}), kill: () => {} }),
+		};
+		const { hosts, dir } = manager({ ssh: runner });
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host box\n");
+		const first = hosts.addBySsh("box");
+		await Bun.sleep(0);
+		expect(await hosts.addBySsh("box")).toEqual({ ok: false, error: "busy" });
+		hosts.cancelAdd();
+		expect(await first).toMatchObject({ ok: false });
+		expect(signals).toHaveLength(1);
+		expect(signals[0]?.aborted).toBe(true);
+		expect(hosts.state().adding).toBeUndefined();
+	});
+
+	/** A server that `look` describes until it serves, then a running host; records the commands it got. */
+	function installableServer(look: string) {
+		const commands: string[] = [];
+		const text = (command: readonly string[]) => command.join(" ");
+		const killed: string[] = [];
+		const ssh: SshRunner = {
+			async run(argv) {
+				const command = text(argv.slice(argv.indexOf("--") + 2));
+				commands.push(command);
+				const served = commands.includes(text(serveCommand(24242)));
+				const looked = served
+					? 'service=yes\nhost={"pid":7,"url":"http://127.0.0.1:24242"}\ntoken=owner-token-0123456789abcdef\n'
+					: look;
+				return { code: 0, stdout: command === text(lookCommand()) ? looked : "", stderr: "" };
+			},
+			spawn: (argv) => ({
+				exited: new Promise(() => {}),
+				kill: () => killed.push(text(argv)),
+			}),
+		};
+		return { ssh, commands, killed, undone: () => commands.includes(text(undoCommand(true))) };
+	}
+
+	/** Adds `box` and cancels as the request to `path` is answered; `fetch` itself ignores the signal. */
+	async function cancelDuring(path: string, look: string) {
+		const server = installableServer(look);
+		const { fetch } = await fakeHost("box");
+		const { hosts, dir } = manager({
+			ssh: server.ssh,
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const response = await fetch(String(input), { ...init, signal: null });
+				if (new URL(String(input)).pathname === path) hosts.cancelAdd();
+				return response;
+			}) as typeof globalThis.fetch,
+		});
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host box\n");
+		return { server, hosts, result: await hosts.addBySsh("box") };
+	}
+
+	test("a cancel while pairing lists no host and undoes the install on a bare server", async () => {
+		for (const path of ["/access/whoami", "/access/owner-link", "/access/join"]) {
+			const { server, hosts, result } = await cancelDuring(path, "bare=yes\n");
+			expect(server.commands).toContain(installCommand(RELEASE.version).join(" "));
+			expect(result).toMatchObject({ ok: false });
+			expect(hosts.state().hosts).toHaveLength(1);
+			expect(hosts.state().adding).toBeUndefined();
+			expect(server.killed).toHaveLength(1);
+			expect(server.undone()).toBe(true);
+		}
+	});
+
+	test("a cancel while pairing leaves a server that had ThinkRail as it is", async () => {
+		const { server, hosts, result } = await cancelDuring("/access/join", "version=0.5.0\n");
+		expect(result).toMatchObject({ ok: false });
+		expect(hosts.state().hosts).toHaveLength(1);
+		expect(server.undone()).toBe(false);
+	});
+
+	test("a finished add undoes nothing", async () => {
+		const { server, hosts, result } = await cancelDuring("/never", "bare=yes\n");
+		expect(result).toMatchObject({ ok: true });
+		expect(hosts.state().hosts).toHaveLength(2);
+		expect(server.undone()).toBe(false);
 	});
 });

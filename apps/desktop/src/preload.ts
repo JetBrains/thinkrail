@@ -217,7 +217,7 @@ if (readWindowChromeFlag(initialWindowChrome, "windowControls") === true) {
 		enumerable: false,
 	});
 }
-if (needsNativeClipboard(navigator.platform)) {
+if (surfaceSeed.clipboard && needsNativeClipboard(navigator.platform)) {
 	Object.defineProperty(globals, NATIVE_CLIPBOARD_GLOBAL, {
 		value: createClipboardBridge(() => rpc.request.readClipboard()),
 		writable: false,

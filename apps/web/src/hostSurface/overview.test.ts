@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Project, SessionStateRecord, Workspace } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
-import { surfaceOverview } from "./overview";
+import { surfaceOverview, unlistedSelectedProject } from "./overview";
 
 const project = (id: string, name: string, kind?: "chats"): Project => ({
 	id,
@@ -88,4 +88,27 @@ test("the overview lists repository projects and their known workspaces with the
 		activeProjectId: "p1",
 		activeWorkspaceId: "w1",
 	});
+});
+
+test("the selected repository project is unlisted until its workspaces are loaded", () => {
+	const base = {
+		status: "connected" as const,
+		projects: [project("chats", "Chats", "chats"), project("p1", "backend")],
+		workspaces: {},
+		sessionStateByWorkspace: {},
+		activeWorkspaceId: null,
+	};
+	expect(unlistedSelectedProject({ ...base, selectedProjectId: "p1" })).toBe("p1");
+	expect(
+		unlistedSelectedProject({
+			...base,
+			selectedProjectId: "p1",
+			workspaces: { p1: [workspace("w1", "p1", "fix-login")] },
+		}),
+	).toBeUndefined();
+	expect(unlistedSelectedProject({ ...base, selectedProjectId: "chats" })).toBeUndefined();
+	expect(unlistedSelectedProject({ ...base, selectedProjectId: null })).toBeUndefined();
+	expect(
+		unlistedSelectedProject({ ...base, selectedProjectId: "p1", status: "connecting" }),
+	).toBeUndefined();
 });
