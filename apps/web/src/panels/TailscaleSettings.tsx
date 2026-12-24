@@ -171,11 +171,19 @@ export interface TailscalePanelProps {
 	readonly status: AccessTailscaleStatus | null;
 	readonly settings: AccessTailscaleSettings;
 	readonly ownerLogins: readonly string[];
+	/** The host runs behind another proxy, where it refuses to trust serve. */
+	readonly behindProxy: boolean;
 	readonly onChange: (params: AccessTailscaleParams) => void;
 }
 
 /** People & devices → Tailscale: what the host detects, the mode, and who new tailnet logins become. */
-export function TailscalePanel({ status, settings, ownerLogins, onChange }: TailscalePanelProps) {
+export function TailscalePanel({
+	status,
+	settings,
+	ownerLogins,
+	behindProxy,
+	onChange,
+}: TailscalePanelProps) {
 	const t = useT();
 	return (
 		<SettingsGroup
@@ -226,6 +234,7 @@ export function TailscalePanel({ status, settings, ownerLogins, onChange }: Tail
 			/>
 			<SettingsRow
 				{...settingProps(t, SETTING.tailscaleServe)}
+				{...(behindProxy ? { description: t("settings.people.tailscale.serve.behindProxy") } : {})}
 				nested
 				control={
 					<Switch
@@ -233,7 +242,7 @@ export function TailscalePanel({ status, settings, ownerLogins, onChange }: Tail
 						label={t("settings.people.tailscale.serve.label")}
 						testId="access-tailscale-serve"
 						tabIndex={0}
-						disabled={!settings.enabled}
+						disabled={!settings.enabled || behindProxy}
 						onCheckedChange={(serve) => onChange({ serve })}
 					/>
 				}
@@ -276,16 +285,15 @@ function useTailscaleStatus(): AccessTailscaleStatus | null {
 export function TailscaleSettings({
 	settings,
 	ownerLogins,
-}: {
-	settings: AccessTailscaleSettings;
-	ownerLogins: readonly string[];
-}) {
+	behindProxy,
+}: Pick<TailscalePanelProps, "settings" | "ownerLogins" | "behindProxy">) {
 	const status = useTailscaleStatus();
 	return (
 		<TailscalePanel
 			status={status}
 			settings={settings}
 			ownerLogins={ownerLogins}
+			behindProxy={behindProxy}
 			onChange={saveTailscale}
 		/>
 	);

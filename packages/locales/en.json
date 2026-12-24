@@ -4940,6 +4940,7 @@
 	"settings.people.tailscale.ownerLogins.placeholder": "you@example.com",
 	"settings.people.tailscale.running": "This host is {{name}} on the tailnet {{tailnet}}.",
 	"settings.people.tailscale.runningUnnamed": "Tailscale is running on this host.",
+	"settings.people.tailscale.serve.behindProxy": "Off: this host runs behind another proxy, so a stranger could send a login that is not theirs.",
 	"settings.people.tailscale.serve.description": "Trust the login tailscale serve passes on. Turn this on only when tailscale serve is the one proxy in front of this host and everyone with an account on this machine is trusted.",
 	"settings.people.tailscale.serve.label": "Behind tailscale serve",
 	"settings.people.tailscale.tag": "Tailscale",

@@ -151,6 +151,7 @@ export interface AccessState {
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
 	tailscale: AccessTailscaleSettings;
+	behindProxy?: true;
 	/** The relay this host keeps a link to, from `RELAY_PROTOCOL_VERSION`. */
 	relay?: AccessRelayLink;
 }

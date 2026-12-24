@@ -100,7 +100,9 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
   any OS user's program here can connect from that address. With serve trust on, a loopback peer's `tailscale serve`
   headers name the login instead. Serve trust is a separate admin switch, because loopback is no
   credential ([[remote-access]] Decision 3): any local process, or another reverse proxy in front of the
-  host, can send those headers to it. The login goes through [[submodule-server-people]]'s
+  host, can send those headers to it. So a host running `behindProxy` never trusts them, whatever was stored:
+  `requestAccess` ignores the setting, `access.setTailscale` refuses to turn it on, and `access.state` says
+  `behindProxy` and shows it off. The login goes through [[submodule-server-people]]'s
   `attributeTailnet`; a person or join it added publishes `access.changed`, and an anonymous login's
   `waiting` reaches `whoami` as `tailnet`. A host with the mode off never asks LocalAPI; `createServer`'s
   `tailscale` option replaces the LocalAPI client (tests).
@@ -1533,7 +1535,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `HostTls`, `createRequestGuard`,
+  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
   `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);

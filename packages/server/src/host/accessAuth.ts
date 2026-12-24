@@ -85,6 +85,7 @@ export interface RequestAccess {
 
 export interface TailnetAttributionOptions {
 	readonly identifier: TailnetIdentifier;
+	readonly behindProxy: boolean;
 	/** Called when a tailnet login became a person or a waiting join. */
 	readonly onChanged: () => void;
 }
@@ -101,7 +102,8 @@ export async function requestAccess(
 	if (principal.kind !== "anonymous") return { principal };
 	const settings = peopleState().store.tailscale();
 	if (!settings.enabled) return { principal };
-	const identity = await tailnet.identifier.identify(req.headers, peer, settings.serve);
+	const trustServe = settings.serve && !tailnet.behindProxy;
+	const identity = await tailnet.identifier.identify(req.headers, peer, trustServe);
 	if (!identity) return { principal };
 	const attributed = attributeTailnet(peopleState(), identity);
 	if (attributed.changed) tailnet.onChanged();
