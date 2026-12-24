@@ -61,10 +61,10 @@ token (`pairing-token.json`), all 0600.
 
 A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the relay key from the URL
 (no static key to pin; the binding proves the X25519 key). Its handshake payload is the hello
-`{ name, token? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
+`{ name, token?, standby? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
 key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
 assignment `{ hostId, browserUrl, clientUrl }`. A new link for a host replaces its old one (closed
-4409 `replaced`). The relay opens streams; the one stream a host may open is `unpair`
+4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused while the host's link is up. The relay opens streams; the one stream a host may open is `unpair`
 (`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
 (`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so
 nobody but the host can unpair it, and no relay-side command or file edit is needed.
@@ -72,6 +72,9 @@ nobody but the host can unpair it, and no relay-side command or file edit is nee
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
 full-jitter backoff from `reconnectDelay`, and the terminal `stopped` for `refused` (not paired, a bad
 token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
+After a 4409 close it is `replaced`: another process with this host's key holds the link, and dialing as
+usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
+other process is gone.
 `RelayLink.unpair()` opens the `unpair` stream on the open link and answers true once the relay closed it
 4410, false when no link is open, the relay reset the stream (one that predates unpairing) or did not
 answer within 10 s. The token is sent until the relay

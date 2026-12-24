@@ -2099,8 +2099,9 @@ a project picker, the prompt hero, and the reused
   the props-driven `RelayPanel`, [[submodule-server-host]] § Relay): *Make reachable through my relay* — the
   relay URL (checked by contracts' `parseRelayUrl`, Connect stays disabled until it parses) and the
   one-time token, sent with `access.relayLink` — then the link's status from `access.state.relay`
-  (connecting, reachable at its browser URL with the installed apps' URL, retrying, refused, or not the relay
-  the URL names), the form keeping the link's URL (a fresh token re-pairs, another URL switches relays), and
+  (connecting, reachable at its browser URL with the installed apps' URL, retrying, refused, not the relay
+  the URL names, or taken over by another ThinkRail with the same data folder, with *Use the relay here* to take
+  it back), the form keeping the link's URL (a fresh token re-pairs, another URL switches relays), and
   *Stop using this relay* (`access.relayUnlink`, disabled without a link; both rows stay shown so search
   reaches them), and, from `RELAY_UNPAIR_PROTOCOL_VERSION`, *Unpair from relay* (`access.relayUnpair`,
   enabled only while the link is connected: the relay forgets the host and its port, so nobody edits its

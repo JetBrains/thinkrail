@@ -330,8 +330,13 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   `RELAY_UNPAIR_FAILED` and nothing changes here. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
-  (`connecting`, `connected`, `retrying`, `refused`, `mismatch`), and `RunningServer.relayLink()` /
+  (`connecting`, `connected`, `retrying`, `refused`, `mismatch`, `replaced`), and `RunningServer.relayLink()` /
   `onRelayLink` give `serve` the same.
+- **Two processes, one data folder** (`serve` and the desktop app) share the host's key and `link.json`, and
+  the relay keeps one link per key. The newer process gets it; the older waits at `replaced` and
+  takes the link again once the newer is gone, or at once by `access.relayLink` or a restart, which
+  replaces the other. *Why no lock:*
+  the relay already decides who holds the link, also for a copied data folder on another machine.
 - **Public URLs.** While a link is remembered, its `browserUrl` joins `publicUrls` for `whoami`,
   `access.state` and the invite links.
 - **`client` streams** are installed clients' channels: after the `/channel` rate limit (by the

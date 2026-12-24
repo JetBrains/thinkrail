@@ -41,6 +41,7 @@ import {
 	decodeHello,
 	encodeAssignment,
 	RELAYED_FOR_HEADER,
+	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
 	SIGNED_IN_HEADER,
 	UNPAIR_STREAM_KIND,
@@ -65,7 +66,6 @@ const NORMAL = 1000;
 const PROTOCOL_ERROR = 1002;
 const TRY_AGAIN = 1013;
 const CANCELLED = 1011;
-const REPLACED = 4409;
 const MAX_CLOSE_REASON = 120;
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
@@ -543,9 +543,12 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				...(options.handshakeTimeoutMs ? { timeoutMs: options.handshakeTimeoutMs } : {}),
 				admit: async (peer) => {
 					const publicKey = bytesToBase64Url(peer.signingPublicKey);
+					const hello = decodeHello(peer.payload);
 					let relayed = hosts.byKey(publicKey);
+					if (relayed && hello?.standby && links.has(relayed.hostId)) {
+						return { ok: false, reason: "in-use" };
+					}
 					if (!relayed) {
-						const hello = decodeHello(peer.payload);
 						if (!hello?.token || !redeemPairingToken(options.dir, hello.token, now)) {
 							return { ok: false, reason: "unpaired" };
 						}
@@ -577,7 +580,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		const linked: Linked = { channel, host: admitted };
 		const previous = links.get(admitted.hostId);
 		links.set(admitted.hostId, linked);
-		previous?.channel.close(REPLACED, "replaced");
+		previous?.channel.close(REPLACED_CLOSE_CODE, "replaced");
 		channel.onStream((stream) => {
 			if (stream.kind !== UNPAIR_STREAM_KIND) {
 				stream.reset(PROTOCOL_ERROR, "unexpected stream");

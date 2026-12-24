@@ -55,6 +55,14 @@ test("a refused link says why and keeps its URL in the form for a fresh token", 
 	expect(disabled(markup, "access-relay-unpair")).toBe(true);
 });
 
+test("a link another ThinkRail took over says so and offers to take it back", () => {
+	const markup = panel({ url: URL, status: "replaced" });
+	expect(markup).toContain("Another ThinkRail with the same data folder is using the relay now");
+	expect(markup).toContain('data-testid="access-relay-take-back"');
+	expect(panel({ url: URL, status: "connected" })).not.toContain("access-relay-take-back");
+	expect(panel({ url: URL, status: "retrying" })).not.toContain("access-relay-take-back");
+});
+
 test("a host that cannot ask its relay to forget it offers no Unpair", () => {
 	const markup = panel({ url: URL, status: "connected" }, false);
 	expect(rowIds(markup)).toEqual(["relay-status", "relay-link", "relay-unlink"]);
