@@ -343,6 +343,11 @@ function announceDisplaced(id: string, caller: string): void {
 	pushToClient(caller, WS_CHANNELS.terminalDetached, push);
 }
 
+/** The workspace a live terminal belongs to, by terminal id. */
+export function terminalWorkspaceId(id: string): string | undefined {
+	return terminals.get(id)?.workspaceId;
+}
+
 export function writeTerminal(
 	id: string,
 	data: string,
