@@ -151,6 +151,8 @@ export interface AccessState {
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
 	tailscale: AccessTailscaleSettings;
+	/** The host runs behind a reverse proxy, which could pass on anybody's `tailscale serve` headers: serve trust stays off. */
+	behindProxy?: true;
 	/** The relay this host keeps a link to, from `RELAY_PROTOCOL_VERSION`. */
 	relay?: AccessRelayLink;
 }

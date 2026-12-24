@@ -380,7 +380,8 @@ or a path that is not in that method's params fails to compile.
   person's logins, and a tailnet `PendingJoin` carries `tailnetLogin` instead of `code`.
   `access.setTailscale` (`AccessTailscaleParams { enabled?, newPeople?, serve?, ownerLogins? }`) → `Ack`
   and `access.tailscaleStatus` → `AccessTailscaleStatus { available, selfDnsName?, tailnet? }`, both host
-  `admin`. `AccessWhoami.tailnet?` (`AccessTailnetWait { loginName, status: "pending" | "denied" }`) tells
+  `admin`. `AccessState.behindProxy?` says another proxy stands in front of the host, where `serve` reads false
+  and turning it on is refused. `AccessWhoami.tailnet?` (`AccessTailnetWait { loginName, status: "pending" | "denied" }`) tells
   an anonymous tailnet page that its login waits for an owner. `normalizeTailnetLogin` (trimmed,
   lowercased, no spaces or control characters, at most `TAILNET_LOGIN_MAX_LENGTH`) is the login as the
   host keys it, shared with the UI.

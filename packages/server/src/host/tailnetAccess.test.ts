@@ -6,6 +6,7 @@ import { accessCookieNames } from "@thinkrail/contracts";
 import { OWNER_TOKEN_ENV, peopleState, resetPeopleState, setTailscale } from "../people";
 import { createLocalApi } from "../tailscale";
 import { requestAccess } from "./accessAuth";
+import { accessWire, setAccessWireHost } from "./accessWire";
 import { createTailnetIdentifier, type RequestPeer } from "./tailnetIdentity";
 
 const posix = describe.skipIf(process.platform === "win32");
@@ -26,6 +27,7 @@ let root: string;
 let asked: string[];
 let changes: number;
 let ownAddresses: string[];
+let behindProxy: boolean;
 let server: { stop(force?: boolean): unknown };
 let resolve: (
 	peer: RequestPeer | null,
@@ -40,6 +42,7 @@ beforeEach(() => {
 	asked = [];
 	changes = 0;
 	ownAddresses = [];
+	behindProxy = false;
 	const socketPath = join(root, "tailscaled.sock");
 	server = Bun.serve({
 		unix: socketPath,
@@ -62,6 +65,7 @@ beforeEach(() => {
 			peer,
 			{
 				identifier,
+				behindProxy,
 				onChanged: () => {
 					changes += 1;
 				},
@@ -165,6 +169,35 @@ posix("principal resolution in Tailscale mode", () => {
 		const forged = await resolve(tailnetPeer, SERVED);
 		expect(forged.principal.personId).not.toBe(ownerId);
 		expect(forged.principal.deviceId).toBe("tailscale:olya@example.com");
+	});
+
+	test("behind another proxy serve headers never count, even when serve trust was on before", async () => {
+		setTailscale(peopleState(), {
+			enabled: true,
+			serve: true,
+			newPeople: "viewer",
+			ownerLogins: ["owner@example.com"],
+		});
+		behindProxy = true;
+		expect((await resolve(loopbackPeer, SERVED)).principal.kind).toBe("anonymous");
+		setAccessWireHost({
+			behindProxy: true,
+			publicUrls: [],
+			relay: { status: () => null, link: () => {}, unlink: () => {}, unpair: async () => {} },
+			publish: () => {},
+			close: () => {},
+			tailscaleStatus: async () => ({ available: true }),
+		});
+		try {
+			expect(accessWire.state()).toMatchObject({
+				behindProxy: true,
+				tailscale: { enabled: true, serve: false },
+			});
+			expect(() => accessWire.setTailscale({ serve: true })).toThrow("behind another proxy");
+			expect(accessWire.setTailscale({ serve: false })).toEqual({ ok: true });
+		} finally {
+			setAccessWireHost(null);
+		}
 	});
 
 	test("an unknown login waits as a pending join when new people are asked about", async () => {

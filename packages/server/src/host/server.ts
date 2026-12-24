@@ -638,7 +638,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		publicUrls: currentPublicUrls,
 	});
 	const tailnetIdentifier = createTailnetIdentifier(options.tailscale ?? createLocalApi());
-	const tailnetAttribution = { identifier: tailnetIdentifier, onChanged: publishAccessChanged };
+	const tailnetAttribution = {
+		identifier: tailnetIdentifier,
+		behindProxy,
+		onChanged: publishAccessChanged,
+	};
 	const sideConnections = new Set<SideConnection>();
 	const gatewayAccess = options.gateway ? createGatewayAccess(options.gateway) : null;
 	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
@@ -1308,6 +1312,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setPushHost(pushHost);
 
 	setAccessWireHost({
+		behindProxy,
 		tailscaleStatus: tailnetIdentifier.status,
 		get publicUrls() {
 			return currentPublicUrls();

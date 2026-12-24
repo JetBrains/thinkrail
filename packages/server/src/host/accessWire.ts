@@ -44,6 +44,7 @@ export interface AccessRelayControl {
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
 export interface AccessWireHost {
 	readonly publicUrls: readonly string[];
+	readonly behindProxy: boolean;
 	readonly relay: AccessRelayControl;
 	publish(): void;
 	close(matches: (principal: Principal) => boolean): void;
@@ -116,7 +117,13 @@ function assertScopeExists(scope: unknown): void {
 export function currentAccessState(): AccessState {
 	const state = accessState(peopleState(), host?.publicUrls ?? []);
 	const relay = host?.relay.status();
-	return relay ? { ...state, relay } : state;
+	return {
+		...state,
+		...(host?.behindProxy
+			? { behindProxy: true, tailscale: { ...state.tailscale, serve: false } }
+			: {}),
+		...(relay ? { relay } : {}),
+	};
 }
 
 /** Closes every connection the change ended; each reconnects with what its person still holds. */
@@ -180,6 +187,11 @@ export const accessWire = {
 	tailscaleStatus: (): Promise<AccessTailscaleStatus> =>
 		host ? host.tailscaleStatus() : Promise.resolve({ available: false }),
 	setTailscale: (params: WsParams<"access.setTailscale">): Ack => {
+		if (params.serve === true && host?.behindProxy) {
+			throw new Error(
+				"This host runs behind another proxy, so logins from tailscale serve cannot be trusted.",
+			);
+		}
 		const revoked = setTailscale(peopleState(), params);
 		publishAccessChanged();
 		if (revoked) endAccessAfterReply(revoked);
