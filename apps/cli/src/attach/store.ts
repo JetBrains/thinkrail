@@ -122,9 +122,14 @@ function slug(name: string): string {
 	);
 }
 
-/** Records a paired host (replacing an earlier pairing with it) under a name no other host has. */
+/** Records a paired host (replacing an earlier pairing with the same key) under a name no other host has. */
 export function saveHost(dir: string, paired: PairedHost, now: number): PairedHostRecord {
-	const others = readHosts(dir).filter((host) => host.hostId !== paired.hostId);
+	const hosts = readHosts(dir);
+	const known = hosts.find((host) => host.hostId === paired.hostId);
+	if (known && known.pins.signingPublicKey !== paired.pins.signingPublicKey) {
+		throw new Error(`The saved host "${known.name}" has another key, so it was not replaced.`);
+	}
+	const others = hosts.filter((host) => host !== known);
 	const taken = new Set(others.map((host) => host.name));
 	const base = slug(paired.hostName);
 	let name = base;

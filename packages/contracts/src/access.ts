@@ -470,3 +470,30 @@ export function joinCode(digest: Uint8Array): string {
 		1_000_000;
 	return value.toString().padStart(6, "0");
 }
+
+const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+const HOST_ID_LENGTH = 16;
+
+/** A host's id: the first 16 lowercase base32 characters of its raw public key's SHA-256. */
+export function hostIdOfDigest(digest: Uint8Array): string {
+	let bits = 0;
+	let value = 0;
+	let out = "";
+	for (const byte of digest) {
+		value = ((value << 8) | byte) & 0xffff;
+		bits += 8;
+		while (bits >= 5 && out.length < HOST_ID_LENGTH) {
+			out += BASE32[(value >>> (bits - 5)) & 31];
+			bits -= 5;
+		}
+	}
+	if (out.length < HOST_ID_LENGTH) throw new Error("host key digest too short");
+	return out;
+}
+
+/** What a person compares by eye: the first 8 bytes of the raw public key's SHA-256 as four hex groups. */
+export function hostFingerprintOfDigest(digest: Uint8Array): string {
+	if (digest.length < 8) throw new Error("host key digest too short");
+	const hex = Array.from(digest.subarray(0, 8), (byte) => byte.toString(16).padStart(2, "0"));
+	return (hex.join("").toUpperCase().match(/.{4}/g) ?? []).join(" ");
+}

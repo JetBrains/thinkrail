@@ -35,12 +35,13 @@ channel to it up, and serve the unchanged web app against it from loopback. The 
 `pairDevice({ claimUrl | joinUrl, deviceKey, names })` performs the claim or join a browser's Claim and
 Join pages perform ([[submodule-server-people]] § Flows), with the same proof bytes from contracts. A link
 without its token or its host fingerprint (`#k=…&fp=…`) is `invalid-link`. It reads `whoami`, refuses a
-host whose key's SHA-256 (base64url) is not the link's `fp` and a channel key whose binding does not verify
-under that key (both `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
+host whose key's SHA-256 (base64url) is not the link's `fp`, a `hostId` or `fingerprint` that is not that
+key's own (a host cannot name itself as another), and a channel key whose binding does not verify under
+that key (all `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
 that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
 does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
 the host's own refusals keep their `AccessErrorCode`). It keeps no cookie: the device's key is its
-credential on the channel. The result is the host's names, fingerprint and the **pins**
+credential on the channel. The result is the host's name, the id and fingerprint computed from its key, and the **pins**
 `{ signingPublicKey, channelPublicKey }`, pinned from the link rather than on first use: a node that
 answers `whoami` on a plain-HTTP route in the host's place cannot match the fingerprint the host put in
 its own link, so nothing is posted to it.
@@ -98,6 +99,8 @@ as the stream head), so the unchanged web app runs against the remote host:
 `entryPoint.test.ts` sends credentialed requests of every method and both sockets to an entry point over
 an in-memory host: its own page and callers without an `Origin` are served; another loopback port, an
 opaque or foreign origin and a rebound `Host` get 403 and open no stream.
+`pair.test.ts` claims a host that answers with its own id and fingerprint, and refuses one that answers
+with another host's.
 `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,

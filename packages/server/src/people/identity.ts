@@ -8,12 +8,16 @@ import {
 	verify,
 } from "node:crypto";
 import { join } from "node:path";
-import { base64UrlToBytes, isAccessKey } from "@thinkrail/contracts";
+import {
+	base64UrlToBytes,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
+	isAccessKey,
+} from "@thinkrail/contracts";
 import { readSecretFile, writeSecretFile } from "./secretFile";
 
 const IDENTITY_FILE = "identity.json";
 const IDENTITY_VERSION = 1;
-const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
 interface StoredIdentity {
 	version: number;
@@ -46,24 +50,8 @@ function digestOf(publicKey: string): Buffer {
 	return createHash("sha256").update(bytes).digest();
 }
 
-function base32(bytes: Uint8Array): string {
-	let bits = 0;
-	let value = 0;
-	let out = "";
-	for (const byte of bytes) {
-		value = (value << 8) | byte;
-		bits += 8;
-		while (bits >= 5) {
-			out += BASE32[(value >>> (bits - 5)) & 31];
-			bits -= 5;
-		}
-	}
-	if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
-	return out;
-}
-
 export function hostIdOf(publicKey: string): string {
-	return base32(digestOf(publicKey)).slice(0, 16);
+	return hostIdOfDigest(digestOf(publicKey));
 }
 
 export function linkFingerprintOf(publicKey: string): string {
@@ -71,8 +59,7 @@ export function linkFingerprintOf(publicKey: string): string {
 }
 
 export function fingerprintOf(publicKey: string): string {
-	const hex = digestOf(publicKey).toString("hex").slice(0, 16).toUpperCase();
-	return (hex.match(/.{4}/g) ?? []).join(" ");
+	return hostFingerprintOfDigest(digestOf(publicKey));
 }
 
 /** Whether `signature` is `publicKey`'s Ed25519 signature over `data`; a malformed key or signature is false. */

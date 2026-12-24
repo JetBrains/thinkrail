@@ -398,7 +398,8 @@ or a path that is not in that method's params fails to compile.
   `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
   the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the
   HMAC-SHA256 input keyed by the link token), `joinCodeInput` + `joinCode` (six digits from the first four
-  bytes of its SHA-256), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
+  bytes of its SHA-256), `hostIdOfDigest` and `hostFingerprintOfDigest` (a host's id and display
+  fingerprint from its key's SHA-256, so a client computes both instead of believing `whoami`), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
   of exactly `ACCESS_KEY_BYTES`).
 
 ## Web Push (v152)

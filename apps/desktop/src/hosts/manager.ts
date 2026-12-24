@@ -17,8 +17,10 @@ import {
 	ACCESS_ROUTE,
 	type AccessOwnerLink,
 	type AccessWhoami,
+	base64UrlToBytes,
 	type ChannelRelease,
 	CLAIM_PATH,
+	hostIdOfDigest,
 	JOIN_PATH,
 	type ShellAddError,
 	type ShellAdding,
@@ -141,10 +143,19 @@ function freeLoopbackPort(): number {
 	return port;
 }
 
-function linkKind(link: string): "claimUrl" | "joinUrl" | null {
+interface HostLinkTarget {
+	readonly kind: "claimUrl" | "joinUrl";
+	/** The id of the host whose key the link names. */
+	readonly hostId: string;
+}
+
+function linkTarget(link: string): HostLinkTarget | null {
 	try {
-		const { pathname } = new URL(link);
-		return pathname === CLAIM_PATH ? "claimUrl" : pathname === JOIN_PATH ? "joinUrl" : null;
+		const { pathname, hash } = new URL(link);
+		const kind = pathname === CLAIM_PATH ? "claimUrl" : pathname === JOIN_PATH ? "joinUrl" : null;
+		const fingerprint = new URLSearchParams(hash.slice(1)).get(ACCESS_LINK_FINGERPRINT_KEY);
+		const digest = fingerprint ? base64UrlToBytes(fingerprint) : null;
+		return kind && digest ? { kind, hostId: hostIdOfDigest(digest) } : null;
 	} catch {
 		return null;
 	}
@@ -429,20 +440,16 @@ export class HostManager {
 
 	/** Pairs with a host by a claim or join link the person pasted; the link names the host key it pins. */
 	async addByLink(input: ShellLinkInput): Promise<ShellAddResult> {
-		const kind = linkKind(input.link.trim());
-		if (!kind) return { ok: false, error: "invalid-link" };
-		const adding = this.#begin("link", "connecting");
+		const link = input.link.trim();
+		const target = linkTarget(link);
+		if (!target) return { ok: false, error: "invalid-link" };
+		if (this.#known(target.hostId)) return { ok: false, error: "already-added" };
+		const adding = this.#begin("link", "pairing");
 		if (!adding) return { ok: false, error: "failed" };
 		try {
-			const link = input.link.trim();
-			const who = await this.#whoami(new URL(link).origin, adding.abort.signal).catch(() => {
-				throw new PairingError("unreachable");
-			});
-			if (this.#known(who.hostId)) return { ok: false, error: "already-added" };
-			this.#step(adding, "pairing");
 			const identity = await newDeviceIdentity();
 			const paired = await pairDevice({
-				...(kind === "claimUrl" ? { claimUrl: link } : { joinUrl: link }),
+				...(target.kind === "claimUrl" ? { claimUrl: link } : { joinUrl: link }),
 				deviceKey: identity.deviceKey,
 				names: {
 					deviceName: input.deviceName,

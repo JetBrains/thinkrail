@@ -53,7 +53,8 @@ keeps no domain state of its own.
 - `<dataDir>/attach/device.json` (0600 in a 0700 directory, written atomically) holds the device's
   Ed25519 key (PKCS#8) and the X25519 secret its channel key is rebuilt from (`channelKeysFrom`), made on
   first use. `hosts.json` (0600) holds each paired host's origin, id, name, fingerprint, pins and a local
-  name (the host name's slug, numbered on a clash; re-pairing a host replaces its entry).
+  name (the host name's slug, numbered on a clash; re-pairing a host replaces its entry, but an entry pinned
+  to another key is never replaced).
 - `--pair <link>` takes a claim or invite link and pairs through `pairDevice`. Every claim and invite link
   carries the host key's fingerprint in its fragment (`fp`, base64url SHA-256 of the raw key,
   [[module-contracts]] § Access), and `pairDevice` checks it against the `hostPublicKey` of the very
@@ -98,4 +99,4 @@ drives the whole subcommand through a scripted terminal: the lists with their st
 prompt recorded in the session and its streamed reply, an `ask_user_question` answered by option and by
 Other (the model receives the answer), steering a working chat; a pairing link without `fp`, or whose
 `fp` is wrong, refused with the host still unclaimed; pairing through a claim link and attaching over the channel, then
-again by the saved name, until revoking the device ends both clients. `args`, `model`, `render`, `wire` and `pair` tests cover the pure parts.
+again by the saved name, until revoking the device ends both clients. `args`, `model`, `render`, `store`, `wire` and `pair` tests cover the pure parts.

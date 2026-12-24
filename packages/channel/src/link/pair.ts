@@ -14,6 +14,8 @@ import {
 	bytesToBase64Url,
 	CLAIM_PATH,
 	claimTranscript,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	isAccessErrorCode,
 	JOIN_PATH,
 	joinCode,
@@ -183,8 +185,14 @@ export async function pairDevice(options: PairOptions): Promise<PairedHost> {
 	const { kind, url, token, fingerprint } = linkOf(options);
 	const api = new AccessApi(url.origin, options.fetch ?? fetch, options.signal);
 	const who = await api.get<AccessWhoami>("whoami");
-	if (bytesToBase64Url(sha256(key(who.hostPublicKey))) !== fingerprint) {
+	const digest = sha256(key(who.hostPublicKey));
+	if (bytesToBase64Url(digest) !== fingerprint) {
 		throw new PairingError("identity_mismatch", "the host is not the one the link was made for");
+	}
+	const hostId = hostIdOfDigest(digest);
+	const displayFingerprint = hostFingerprintOfDigest(digest);
+	if (who.hostId !== hostId || who.fingerprint !== displayFingerprint) {
+		throw new PairingError("identity_mismatch", "the host named itself as another host");
 	}
 	if (
 		typeof who.channelPublicKey !== "string" ||
@@ -195,9 +203,9 @@ export async function pairDevice(options: PairOptions): Promise<PairedHost> {
 	}
 	const paired: PairedHost = {
 		origin: url.origin,
-		hostId: who.hostId,
+		hostId,
 		hostName: who.hostName,
-		fingerprint: who.fingerprint,
+		fingerprint: displayFingerprint,
 		pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
 	};
 	const { deviceKey, names } = options;

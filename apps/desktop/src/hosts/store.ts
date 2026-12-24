@@ -197,12 +197,17 @@ export class HostStore {
 	/** Saves the key first, so a host entry never names a missing key. */
 	save(host: SavedHost, key: StoredDeviceKey): void {
 		if (!savedHost(host)) throw new Error("refusing to save an invalid host entry");
+		const hosts = this.#read();
+		const known = hosts.find((one) => one.hostId === host.hostId);
+		if (known && known.pins.signingPublicKey !== host.pins.signingPublicKey) {
+			throw new Error("a saved host with this id has another key");
+		}
 		writeAtomic(
 			this.#keyPath(host.hostId),
 			`${JSON.stringify({ version: STORE_VERSION, ...key }, null, "\t")}\n`,
 			SECRET_MODE,
 		);
-		this.#write([...this.#read().filter((known) => known.hostId !== host.hostId), host]);
+		this.#write([...hosts.filter((one) => one !== known), host]);
 	}
 
 	remove(hostId: string): void {

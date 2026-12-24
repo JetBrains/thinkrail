@@ -14,6 +14,8 @@ export {
 	CLAIM_PATH,
 	claimTranscript,
 	gatewayJoinTranscript,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	INVITE_TTL_MINUTES,
 	isAccessErrorCode,
 	isAccessKey,
