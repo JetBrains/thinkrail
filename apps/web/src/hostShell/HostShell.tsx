@@ -144,30 +144,27 @@ function RemoveDialog({
 	);
 }
 
-/** The surface preloads the desktop hands each host's nested webview; a frame needs none. */
+/** Each surface URL's preload, read once: a later one would make the open page anew. A frame needs none. */
 function useSurfacePreloads(
 	bridge: NativeHostShellBridge,
-	hostIds: readonly string[],
+	hosts: readonly MountedHost[],
 ): ReadonlyMap<string, string | null> {
 	const [native] = useState(hasNativeWebviews);
 	const [preloads, setPreloads] = useState<ReadonlyMap<string, string | null>>(new Map());
-	const key = hostIds.join("\n");
+	const requestedRef = useRef(new Set<string>());
 	useEffect(() => {
 		if (!native) return;
-		let current = true;
-		for (const hostId of key.split("\n").filter(Boolean)) {
+		const requested = requestedRef.current;
+		for (const { hostId, surfaceUrl } of hosts) {
+			if (requested.has(surfaceUrl)) continue;
+			requested.add(surfaceUrl);
 			bridge
 				.surfacePreload(hostId)
-				.then((preload) => {
-					if (current) setPreloads((known) => new Map(known).set(hostId, preload));
-				})
-				.catch(() => {});
+				.then((preload) => setPreloads((known) => new Map(known).set(surfaceUrl, preload)))
+				.catch(() => requested.delete(surfaceUrl));
 		}
-		return () => {
-			current = false;
-		};
-	}, [bridge, key, native]);
-	return native ? preloads : new Map(hostIds.map((hostId) => [hostId, null]));
+	}, [bridge, hosts, native]);
+	return native ? preloads : new Map(hosts.map(({ surfaceUrl }) => [surfaceUrl, null]));
 }
 
 /** The desktop's trusted shell: every host in one tree and one surface per host (see the SPEC). */
@@ -180,10 +177,7 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const handlesRef = useRef(new Map<string, SurfaceHandle>());
 	const hosts = state?.hosts ?? [];
 	const mountable = hosts.filter(isMountable);
-	const preloads = useSurfacePreloads(
-		bridge,
-		mountable.map((host) => host.hostId),
-	);
+	const preloads = useSurfacePreloads(bridge, mountable);
 	const onHandle = useCallback((hostId: string, handle: SurfaceHandle | null) => {
 		if (handle) handlesRef.current.set(hostId, handle);
 		else handlesRef.current.delete(hostId);
@@ -246,7 +240,7 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 			</aside>
 			<main data-testid="host-surfaces" className="relative min-w-0 flex-1">
 				{mountable.map((host) => {
-					const preload = preloads.get(host.hostId);
+					const preload = preloads.get(host.surfaceUrl);
 					if (preload === undefined) return null;
 					return (
 						<SurfaceFrame

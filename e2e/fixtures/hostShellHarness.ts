@@ -1,6 +1,6 @@
 /** The desktop's real host registry beside the lane host, for host-shell.spec.ts (e2e SPEC § Desktop host shell). */
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { acceptChannel, type ChannelTransport, createChannelKeys } from "@thinkrail/channel";
@@ -21,9 +21,8 @@ import { HostStore } from "../../apps/desktop/src/hosts/store";
 import { frameableEntry } from "./frameableEntry";
 
 const rootDir = resolve(import.meta.dir, "../..");
-const [laneOrigin = "", ownerToken = "", staticDir = ""] = process.argv.slice(2);
+const [laneOrigin = "", ownerToken = "", staticDir = "", secondRepo = ""] = process.argv.slice(2);
 const dir = mkdtempSync(join(tmpdir(), "tr-host-shell-"));
-const children: ReturnType<typeof Bun.spawn>[] = [];
 
 function freePort(): number {
 	const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
@@ -32,10 +31,13 @@ function freePort(): number {
 	return port;
 }
 
-/** A second ThinkRail host, as `thinkrail serve` on this machine: its claim link comes from its output. */
-async function startSecondHost(): Promise<string> {
-	const home = join(dir, "second");
-	mkdirSync(home, { recursive: true });
+const home = join(dir, "second");
+mkdirSync(home, { recursive: true });
+const secondPort = freePort();
+let second: ReturnType<typeof Bun.spawn> | undefined;
+
+/** A second ThinkRail host, as `thinkrail serve` on this machine; answers its output once it names `ready`. */
+async function startSecondHost(ready: RegExp): Promise<string> {
 	const env: Record<string, string> = {
 		PATH: process.env.PATH ?? "",
 		HOME: home,
@@ -51,20 +53,41 @@ async function startSecondHost(): Promise<string> {
 			join(rootDir, "apps/cli/src/index.ts"),
 			"serve",
 			"--port",
-			String(freePort()),
+			String(secondPort),
 			"--no-analytics",
 		],
 		{ env, stdout: "pipe", stderr: "ignore" },
 	);
-	children.push(child);
+	second = child;
 	const decoder = new TextDecoder();
 	let text = "";
 	for await (const chunk of child.stdout) {
 		text += decoder.decode(chunk, { stream: true });
-		const match = /^claim → (\S+)$/m.exec(text);
+		const match = ready.exec(text);
 		if (match?.[1]) return match[1];
 	}
-	throw new Error(`the second host printed no claim link:\n${text}`);
+	throw new Error(`the second host did not start:\n${text}`);
+}
+
+/** Opens the fixture repository on the second host, as its owner. */
+async function openSecondProject(): Promise<void> {
+	const token = readFileSync(join(home, "data/access/owner-token"), "utf8").trim();
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${secondPort}/ws?${OWNER_TOKEN_PARAM}=${encodeURIComponent(token)}`,
+	);
+	await new Promise<void>((resolve, reject) => {
+		socket.onopen = () =>
+			socket.send(
+				JSON.stringify({ id: "open", method: "project.open", params: { path: secondRepo } }),
+			);
+		socket.onmessage = ({ data }) => {
+			const answer = JSON.parse(String(data)) as { id?: string; ok?: boolean };
+			if (answer.id !== "open") return;
+			if (answer.ok) resolve();
+			else reject(new Error(`project.open failed on the second host: ${data}`));
+		};
+		socket.onclose = () => reject(new Error("the second host closed the socket"));
+	}).finally(() => socket.close());
 }
 
 /** A host that admits any device but names an older release, so a real link stops with `version_mismatch`. */
@@ -144,6 +167,7 @@ new HostStore(join(dir, "hosts")).save(
 	},
 	staleDevice.stored,
 );
+const routes = new Map<string, string>();
 const hosts = new HostManager({
 	dir: join(dir, "hosts"),
 	release: { version, protocolVersion: PROTOCOL_VERSION },
@@ -155,10 +179,12 @@ const hosts = new HostManager({
 	},
 	homeDir: dir,
 	deviceName: "E2E desktop",
+	routeFor: (hostId) => routes.get(hostId) ?? "#/v1",
 	serveEntry: (link) => frameableEntry(serveEntryPoint(link)),
 });
 await hosts.start();
-const claimLink = await startSecondHost();
+const claimLink = await startSecondHost(/^claim → (\S+)$/m);
+await openSecondProject();
 const added = await hosts.addByLink({
 	link: claimLink,
 	personName: "Dana",
@@ -186,6 +212,19 @@ const api = Bun.serve({
 			case "remove":
 				hosts.remove(id);
 				return Response.json(null);
+			case "routeChanged": {
+				const { origin, route } = arg as { origin: string; route: string };
+				const hostId = hosts.hostForOrigin(origin);
+				if (hostId) routes.set(hostId, route);
+				return Response.json(null);
+			}
+			case "stopSecond":
+				second?.kill();
+				await second?.exited;
+				return Response.json(null);
+			case "startSecond":
+				await startSecondHost(/^thinkrail serve → (\S+)$/m);
+				return Response.json(null);
 			case "sshHosts":
 				return Response.json([]);
 			default:
@@ -196,7 +235,7 @@ const api = Bun.serve({
 
 const stop = () => {
 	hosts.stop();
-	for (const child of children) child.kill();
+	second?.kill();
 	rmSync(dir, { recursive: true, force: true });
 	process.exit(0);
 };

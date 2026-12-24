@@ -38,6 +38,12 @@ Each remote host's status follows its link: `connecting` (until the first failur
 by version with a prerelease before its release, then by protocol). The shell mounts a surface only while
 its host can serve one.
 
+## Surface URL
+
+A host's `surfaceUrl` is its entry point's URL plus the route its surface last showed (`routeFor`). The
+route is read once per entry point: the shell makes a surface anew when its URL changes, so a URL that
+followed the saved route would reload the surface on the next state push after every navigation.
+
 ## Update action
 
 For `update: "host"` the desktop calls `requestHostUpdate` ([[submodule-channel-link]] § Host update): the

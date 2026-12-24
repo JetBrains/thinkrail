@@ -68,7 +68,7 @@ export interface HostManagerOptions {
 	readonly local: LocalHost;
 	readonly homeDir: string;
 	readonly deviceName: string;
-	/** The route the host's surface last showed, appended to its entry point URL. */
+	/** The route the host's surface last showed, read once per entry point for its surface URL. */
 	readonly routeFor?: (hostId: string) => string;
 	/** The desktop is the older side of a mismatch: its own update check. */
 	readonly updateClient?: () => void;
@@ -94,6 +94,7 @@ interface RunningHost {
 	route: string;
 	link?: HostLink;
 	entry?: EntryPoint;
+	surfaceUrl?: string;
 	tunnel?: Tunnel;
 	status: ShellHostStatus;
 	mismatch?: ShellHostMismatch;
@@ -251,15 +252,14 @@ export class HostManager {
 	}
 
 	#shellHost(running: RunningHost): ShellHost {
-		const { saved, entry } = running;
-		const route = this.#options.routeFor?.(saved.hostId) ?? "";
+		const { saved, entry, surfaceUrl } = running;
 		return {
 			hostId: saved.hostId,
 			name: saved.name,
 			kind: saved.kind,
 			status: running.status,
 			address: saved.ssh ? `ssh ${saved.ssh.alias}` : saved.route,
-			...(entry ? { surfaceUrl: `${entry.url}${route}`, surfaceOrigin: entry.origin } : {}),
+			...(entry && surfaceUrl ? { surfaceUrl, surfaceOrigin: entry.origin } : {}),
 			...(running.mismatch ? { mismatch: running.mismatch } : {}),
 			...(running.updating ? { updating: true } : {}),
 			...(running.updateFailed ? { updateFailed: true } : {}),
@@ -351,6 +351,7 @@ export class HostManager {
 		});
 		running.link = link;
 		running.entry = (this.#options.serveEntry ?? serveEntryPoint)(link);
+		running.surfaceUrl = `${running.entry.url}${this.#options.routeFor?.(running.saved.hostId) ?? ""}`;
 		link.onState((state) => {
 			if (running.link === link) this.#onLinkState(running, state);
 		});
@@ -362,6 +363,7 @@ export class HostManager {
 		running.entry?.stop();
 		delete running.link;
 		delete running.entry;
+		delete running.surfaceUrl;
 	}
 
 	#onLinkState(running: RunningHost, state: HostLinkState): void {
