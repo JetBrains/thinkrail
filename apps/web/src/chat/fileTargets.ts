@@ -1,4 +1,4 @@
-import { confirmedEditPath } from "@thinkrail/contracts";
+import { confirmedEditPath, type GitDiffScope } from "@thinkrail/contracts";
 import { strArg, type ToolStatus } from "@thinkrail/extension-api/web";
 import { isAbsolutePath, normalizePath, projectRelativePath } from "@/lib";
 
@@ -6,6 +6,17 @@ const URI_SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const WINDOWS_ABSOLUTE_PATH = /^[A-Za-z]:[\\/]/;
 
 export type OpenChatFile = (path: string, line?: number) => void;
+export type OpenChanges = (scope: GitDiffScope | null, path: string | null) => void;
+
+export type RevealRoute = "changes-screen" | "changes-panel" | "tool-panel" | "none";
+
+export function revealRoute(
+	tool: "specs" | "changes" | "artifacts",
+	hasChangesScreen: boolean,
+): RevealRoute {
+	if (tool === "changes") return hasChangesScreen ? "changes-screen" : "changes-panel";
+	return hasChangesScreen ? "none" : "tool-panel";
+}
 
 export function hasUriScheme(value: string): boolean {
 	return URI_SCHEME.test(value);

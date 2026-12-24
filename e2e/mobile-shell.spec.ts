@@ -4,9 +4,10 @@ import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import { defaultWorkspaceRow, openAppFresh, openChatMenu } from "./fixtures/app";
-import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { toolCallReplay } from "./fixtures/streamReplay";
+import { E2eWire } from "./fixtures/wire";
 
 test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
 
@@ -111,6 +112,75 @@ test("a phone walks the projects tree into a chat, opens its changes and back, a
 		await expect(screen).toHaveAttribute("data-screen", "inbox");
 	} finally {
 		writeFileSync(notes, committed);
+		rmSync(session.path, { force: true });
+	}
+});
+
+async function seedTurnReceipt(page: Page): Promise<{ path: string }> {
+	const promptAt = 1_700_000_000_000;
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [
+			{ role: "user", text: "add the feature flag", timestamp: promptAt },
+			{ role: "assistant", text: "Added feature.ts with the flag.", timestamp: promptAt + 4_000 },
+		],
+	});
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		const [project] = await wire.request("project.list", {});
+		if (!project) throw new Error("missing fixture project");
+		const workspaces = await wire.request("workspace.list", { projectId: project.id });
+		const workspace = workspaces.find((candidate) => candidate.kind === "default");
+		if (!workspace) throw new Error("missing default workspace");
+		writeFileSync(
+			join(E2E_DATA_DIR, "turns.json"),
+			JSON.stringify({
+				version: 1,
+				byWorkspace: {
+					[workspace.id]: [
+						{
+							id: `${session.id}:${promptAt + 500}`,
+							workspaceId: workspace.id,
+							sessionId: session.id,
+							startedAt: promptAt + 500,
+							settledAt: promptAt + 3_500,
+							baseTree: "a".repeat(40),
+							headTree: "b".repeat(40),
+							changes: [{ path: "feature.ts", status: "added", added: 1, removed: 0 }],
+						},
+					],
+				},
+			}),
+		);
+	} finally {
+		wire.close();
+	}
+	return session;
+}
+
+test("on a phone, the files-changed chip and Review turn open the changes screen", async ({
+	page,
+}) => {
+	await openFixtureProjectOnPhone(page);
+	const session = await seedTurnReceipt(page);
+	try {
+		await page.reload();
+		await defaultWorkspaceRow(page).locator("[data-focus-row-primary]").tap();
+		const screen = page.getByTestId("mobile-screen");
+		const divider = page.getByTestId("turn-divider").first();
+		await expect(divider.getByTestId("turn-divider-files")).toContainText("1 file changed");
+
+		await divider.getByTestId("turn-divider-review").tap();
+		await expect(screen).toHaveAttribute("data-screen", "resource");
+		await expect(page.getByTestId("changes-review-scope")).toContainText("Last turn");
+
+		await page.getByTestId("mobile-back").tap();
+		await expect(screen).toHaveAttribute("data-screen", "chat");
+		await divider.getByTestId("turn-divider-files").tap();
+		await expect(screen).toHaveAttribute("data-screen", "resource");
+		await expect(page.getByTestId("changes-review")).toBeVisible();
+	} finally {
+		rmSync(join(E2E_DATA_DIR, "turns.json"), { force: true });
 		rmSync(session.path, { force: true });
 	}
 });

@@ -3,6 +3,7 @@ import { t, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import type { OpenChanges } from "../chat/fileTargets";
 import type { SuggestionShortcut } from "../chat/SuggestionChips";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { preloadedLazy } from "../components/preloadedLazy";
@@ -171,6 +172,7 @@ export function ChatResourceBody({
 	composerKeys,
 	chatActions,
 	onOpenResources,
+	onOpenChanges,
 }: {
 	workspaceId: string;
 	tab: Extract<LayoutCenterTab, { kind: "chat" }>;
@@ -180,6 +182,7 @@ export function ChatResourceBody({
 	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
 	onOpenResources?: () => void;
+	onOpenChanges?: OpenChanges;
 }) {
 	const t = useT();
 	const badgedActions = useBadgedChatActions(workspaceId, chatActions);
@@ -212,6 +215,7 @@ export function ChatResourceBody({
 						chatActions={badgedActions}
 						headerActions={headerActions}
 						onOpenResources={onOpenResources}
+						onOpenChanges={onOpenChanges}
 					/>
 				</Suspense>
 				{share.dialog}
