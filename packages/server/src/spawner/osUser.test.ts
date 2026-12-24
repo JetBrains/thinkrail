@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
@@ -27,6 +37,11 @@ const SOCKET = `${runtimeDirFor(USER)}/host.sock`;
 const HELD = `/run/thinkrail/${USER}.sock`;
 const LINK = `/var/lib/thinkrail-gateway/links/${USER}.json`;
 
+const installed = async (args: string[]): Promise<CommandResult> => {
+	const done = Bun.spawnSync(["install", ...args]);
+	return { exitCode: done.exitCode, stdout: "", stderr: done.stderr.toString() };
+};
+
 const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
 
 interface WorldOptions {
@@ -36,6 +51,8 @@ interface WorldOptions {
 	hostOpensSocket?: (uid: number) => SpawnerFileStat | null;
 	useraddFails?: string;
 	uids?: Record<string, number>;
+	/** Runs `install` for real, below a directory of the test's own. */
+	install?: (args: string[]) => Promise<CommandResult>;
 }
 
 function world(options: WorldOptions = {}) {
@@ -73,7 +90,7 @@ function world(options: WorldOptions = {}) {
 			users.set(args.at(-1) ?? "", nextUid++);
 			return ok();
 		}
-		if (command === "install") return ok();
+		if (command === "install") return options.install?.(args) ?? ok();
 		if (command === "systemctl") {
 			const unit = args[1] ?? "";
 			if (args[0] === "show") return ok(`ActiveState=${units.get(unit) ?? "inactive"}\n`);
@@ -153,19 +170,22 @@ const startArgv = (env: string[] = []) => [
 	"--socket",
 	SOCKET,
 	"--gateway-secret-file",
-	`/run/thinkrail/${USER}/gateway-secret`,
+	`/run/thinkrail/${USER}.gateway/gateway-secret`,
 ];
 
 const installLink = [
-	"install",
-	"-m",
-	"0600",
-	"-o",
-	USER,
-	"-g",
-	USER,
-	LINK,
-	`/run/thinkrail/${USER}/gateway-secret`,
+	["install", "-d", "-m", "0755", `/run/thinkrail/${USER}.gateway`],
+	[
+		"install",
+		"-m",
+		"0600",
+		"-o",
+		USER,
+		"-g",
+		USER,
+		LINK,
+		`/run/thinkrail/${USER}.gateway/gateway-secret`,
+	],
 ];
 
 describe("osUserForPerson", () => {
@@ -194,7 +214,7 @@ describe("createOsUserSpawner", () => {
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
-			installLink,
+			...installLink,
 			["systemctl", "show", UNIT, "--property=ActiveState"],
 			startArgv(),
 		]);
@@ -211,7 +231,7 @@ describe("createOsUserSpawner", () => {
 			["getent", "passwd", USER],
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
-			installLink,
+			...installLink,
 			["systemctl", "show", UNIT, "--property=ActiveState"],
 		]);
 	});
@@ -356,6 +376,39 @@ describe("createOsUserSpawner", () => {
 				platform: "linux",
 			}),
 		).toThrow();
+	});
+});
+
+describe.skipIf(process.platform !== "linux")("the gateway link", () => {
+	test("a link the person leaves in their own directory never redirects root's write", async () => {
+		const root = mkdtempSync(join(tmpdir(), "trsp-"));
+		try {
+			const source = join(root, "link.json");
+			writeFileSync(source, "secret");
+			const person = join(root, runtimeDirFor(USER));
+			const rootOnly = join(root, "root-only");
+			for (const dir of [person, rootOnly]) mkdirSync(dir, { recursive: true });
+			symlinkSync(rootOnly, join(person, "gateway-secret"));
+
+			const written: string[] = [];
+			const { spawner } = world({
+				install: async (args) => {
+					const plain = args.filter(
+						(arg, i) => !/^-[og]$/.test(arg) && !/^-[og]$/.test(args[i - 1] ?? ""),
+					);
+					const target = join(root, plain.pop() ?? "");
+					written.push(target);
+					return installed([...plain, target]);
+				},
+			});
+			await spawner.ensure(spec({ gatewaySecretFile: source }));
+
+			expect(readdirSync(rootOnly)).toEqual([]);
+			expect(written.filter((path) => path.startsWith(`${person}/`))).toEqual([]);
+			expect(readFileSync(written.at(-1) ?? "", "utf8")).toBe("secret");
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 

@@ -4,7 +4,7 @@ export interface PersonHostSpec {
 	/** Where the person's host binds its socket, in a directory they control; never connected to by this name. */
 	socketPath: string;
 	dataDir: string;
-	/** The gateway's own copy of the person's gateway link, installed beside the socket for the host to read. */
+	/** The gateway's own copy of the person's gateway link, installed in a root-owned directory for the host to read. */
 	gatewaySecretFile: string;
 	env: Record<string, string>;
 }

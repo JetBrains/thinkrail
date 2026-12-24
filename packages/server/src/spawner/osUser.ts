@@ -42,7 +42,7 @@ export interface OsUserSpawnerOptions {
 
 export const OS_USER_PATTERN = /^tr-[a-z0-9_-]{1,29}$/;
 const RUNTIME_ROOT = "/run/thinkrail";
-const GATEWAY_SECRET_NAME = "gateway-secret";
+export const GATEWAY_SECRET_NAME = "gateway-secret";
 export const SOCKET_TIMEOUT_MS = 15_000;
 
 const SOCKET_POLL_MS = 100;
@@ -92,9 +92,19 @@ export function runtimeDirFor(osUser: string): string {
 	return `${RUNTIME_ROOT}/${osUser}`;
 }
 
-/** Where the person's host reads its gateway link: their own 0600 copy in their runtime directory. */
-function gatewaySecretPathFor(osUser: string): string {
-	return `${runtimeDirFor(osUser)}/${GATEWAY_SECRET_NAME}`;
+/** Where a person's host reads its gateway link: beside their directory, where only root can write. */
+export function gatewaySecretDirFor(personDir: string): string {
+	return `${personDir}.gateway`;
+}
+
+/** Commands that put the person's own 0600 copy of their gateway link in a root-owned directory. */
+export function installGatewaySecret(source: string, personDir: string, owner: string): string[][] {
+	const dir = gatewaySecretDirFor(personDir);
+	const target = `${dir}/${GATEWAY_SECRET_NAME}`;
+	return [
+		["install", "-d", "-m", "0755", dir],
+		["install", "-m", "0600", "-o", owner, "-g", owner, source, target],
+	];
 }
 
 /** The gateway's own name for a person's socket: beside their directory, where only root can write. */
@@ -285,7 +295,7 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 			"--socket",
 			spec.socketPath,
 			"--gateway-secret-file",
-			gatewaySecretPathFor(spec.osUser),
+			`${gatewaySecretDirFor(runtimeDirFor(spec.osUser))}/${GATEWAY_SECRET_NAME}`,
 		]);
 	}
 
@@ -297,17 +307,9 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		if (uid === 0) refuse("SPAWNER_INVALID_SPEC", "the person's OS user resolves to uid 0");
 		await must(["install", "-d", "-m", "0755", RUNTIME_ROOT]);
 		await must(["install", "-d", "-m", "0700", "-o", user, "-g", user, runtimeDirFor(user)]);
-		await must([
-			"install",
-			"-m",
-			"0600",
-			"-o",
-			user,
-			"-g",
-			user,
-			spec.gatewaySecretFile,
-			gatewaySecretPathFor(user),
-		]);
+		for (const argv of installGatewaySecret(spec.gatewaySecretFile, runtimeDirFor(user), user)) {
+			await must(argv);
+		}
 		if ((await unitState(user)) === "stopped") await start(spec);
 		const held = heldSocketFor(runtimeDirFor(user));
 		if (!(await socketHeld(spec.socketPath, held, uid))) {

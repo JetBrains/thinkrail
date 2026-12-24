@@ -43,7 +43,7 @@ const pushes: GatewayModelsPush[] = [];
 const hosts: Server<undefined>[] = [];
 let networkInspects = 0;
 
-/** The engine as the container backend drives it: installs are copies, `run` starts a stand-in host on the mounted socket directory. */
+/** The engine as the container backend drives it: installs are copies, `run` starts a stand-in host on the mounted directories. */
 const run: CommandRunner = async (argv) => {
 	const [command, ...args] = argv;
 	if (command === "install") {
@@ -62,9 +62,10 @@ const run: CommandRunner = async (argv) => {
 	}
 	if (verb === "volume" || verb === "rm") return ok();
 	if (verb === "run") {
-		const socketMount = args.filter((_, index) => args[index - 1] === "--volume").at(-1) ?? "";
-		const dir = socketMount.split(":")[0] ?? "";
-		const link = readGatewayLink(join(dir, "gateway-secret"));
+		const mountedAt = (target: string) =>
+			args.find((arg) => arg.split(":")[1] === target)?.split(":")[0] ?? "";
+		const dir = mountedAt("/run/thinkrail");
+		const link = readGatewayLink(join(mountedAt("/run/thinkrail-gateway"), "gateway-secret"));
 		const verifier = new GatewayVerifier(link.secret);
 		hosts.push(
 			Bun.serve({
