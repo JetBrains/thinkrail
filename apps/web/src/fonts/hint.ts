@@ -1,6 +1,7 @@
 import {
 	isUserFontFile,
 	normalizeFontSettings,
+	normalizeLegacyFontSettings,
 	type UserFontFile,
 	type UserFontFileOk,
 } from "@thinkrail/contracts";
@@ -10,7 +11,7 @@ import { DEFAULT_FONT_PREFERENCE, type FontPreference } from "./runtime";
 import { namedFamilies } from "./stack";
 
 const HINT_KEY = `${STORAGE_PREFIX}fonts`;
-const HINT_VERSION = 1;
+const HINT_VERSION = 2;
 
 function isCachedFace(value: unknown): value is UserFontFileOk {
 	return isUserFontFile(value) && value.ok;
@@ -26,16 +27,18 @@ export function readFontsHint(): FontsHint {
 		const raw = firstPaintPreferenceStorage()?.getItem(HINT_KEY);
 		if (typeof raw !== "string") return { preference: DEFAULT_FONT_PREFERENCE, files: [] };
 		const parsed = JSON.parse(raw) as unknown;
-		if (
-			typeof parsed !== "object" ||
-			parsed === null ||
-			Reflect.get(parsed, "version") !== HINT_VERSION
-		) {
+		if (typeof parsed !== "object" || parsed === null)
 			return { preference: DEFAULT_FONT_PREFERENCE, files: [] };
-		}
+		const version = Reflect.get(parsed, "version");
+		if (version !== 1 && version !== HINT_VERSION)
+			return { preference: DEFAULT_FONT_PREFERENCE, files: [] };
 		const files = Reflect.get(parsed, "files");
+		const preference = Reflect.get(parsed, "preference");
+		const legacy = version === 1 && preference?.contentFontSize === undefined;
 		return {
-			preference: normalizeFontSettings(Reflect.get(parsed, "preference")),
+			preference: legacy
+				? normalizeLegacyFontSettings(preference)
+				: normalizeFontSettings(preference),
 			files: Array.isArray(files) ? files.filter(isCachedFace) : [],
 		};
 	} catch {

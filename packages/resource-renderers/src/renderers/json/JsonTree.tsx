@@ -5,7 +5,7 @@ import {
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ReviewThread } from "../../registry";
 import {
 	type JsonDiffMark,
@@ -42,7 +42,8 @@ function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 function valueLabel(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.length}]`;
 	if (value !== null && typeof value === "object") return `{${Object.keys(value).length}}`;
-	return jsonPrimitiveLabel(value);
+	const label = jsonPrimitiveLabel(value);
+	return label.length > 96 ? `${label.slice(0, 96)}…` : label;
 }
 
 function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: number }) {
@@ -51,17 +52,19 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 	const replacement =
 		mark.kind === "changed" && mark.oldValue !== undefined && mark.newValue !== undefined;
 	return (
-		<div className="truncate">
-			<span className="tr-code-text text-primary">{jsonPathLabel(change.path.slice(depth))}</span>
+		<div className="whitespace-pre-wrap wrap-anywhere">
+			<span className="tr-code-document text-primary">
+				{jsonPathLabel(change.path.slice(depth))}
+			</span>
 			{replacement ? null : <span className="px-4 text-text-muted">{ownChangeLabel(t, mark)}</span>}
 			{mark.kind === "added" ? (
-				<span className="tr-code-text text-feedback-success">{valueLabel(mark.newValue)}</span>
+				<span className="tr-code-document text-feedback-success">{valueLabel(mark.newValue)}</span>
 			) : null}
 			{mark.kind === "removed" ? (
-				<span className="tr-code-text text-feedback-error">{valueLabel(mark.oldValue)}</span>
+				<span className="tr-code-document text-feedback-error">{valueLabel(mark.oldValue)}</span>
 			) : null}
 			{replacement ? (
-				<span className="pl-4 tr-code-text">
+				<span className="pl-4 tr-code-document">
 					<span className="text-feedback-error">{valueLabel(mark.oldValue)}</span>
 					<span className="px-4 text-text-subtle">→</span>
 					<span className="text-feedback-success">{valueLabel(mark.newValue)}</span>
@@ -84,6 +87,54 @@ function subtreeHasThread(
 	return (
 		threadsFor(node).length > 0 ||
 		node.children.some((child) => subtreeHasThread(child, threadsFor))
+	);
+}
+
+function JsonRowText({
+	children,
+	disabled,
+	onSelect,
+}: {
+	children: ReactNode;
+	disabled: boolean;
+	onSelect: () => void;
+}) {
+	const t = useT();
+	const text = useRef<HTMLButtonElement>(null);
+	const [long, setLong] = useState(false);
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		const element = text.current;
+		if (!element?.firstElementChild || open) return;
+		const observer = new ResizeObserver(() => {
+			setLong(element.scrollHeight > element.clientHeight + 1);
+		});
+		observer.observe(element);
+		observer.observe(element.firstElementChild);
+		return () => observer.disconnect();
+	}, [open]);
+	return (
+		<div className="min-w-0 flex-1">
+			{long ? (
+				<button
+					type="button"
+					aria-expanded={open}
+					className="block tr-text-metadata text-primary focus-visible:focus-ring-inset"
+					onClick={() => setOpen(!open)}
+				>
+					{open ? t("chat.turn.showLess") : t("chat.turn.showMore")}
+				</button>
+			) : null}
+			<button
+				type="button"
+				disabled={disabled}
+				onClick={onSelect}
+				ref={text}
+				className={`block w-full whitespace-pre-wrap wrap-anywhere text-left tr-code-document text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none ${open ? "" : "max-h-[4lh] overflow-hidden"}`}
+			>
+				<span className="block">{children}</span>
+			</button>
+		</div>
 	);
 }
 
@@ -139,17 +190,12 @@ export function JsonTree({
 			{nested ? (
 				<span aria-hidden className="size-6 shrink-0 self-center rounded-full bg-feedback-info" />
 			) : null}
-			<button
-				type="button"
-				disabled={node.pointer.length === 0}
-				className="min-w-0 flex-1 truncate text-left tr-code-text text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
-				onClick={() => onSelect(node)}
-			>
+			<JsonRowText disabled={node.pointer.length === 0} onSelect={() => onSelect(node)}>
 				{node.key !== undefined ? (
 					<span className="text-primary">{JSON.stringify(node.key)}: </span>
 				) : null}
 				{renderValue ? renderValue(node, mark) : summary(node)}
-			</button>
+			</JsonRowText>
 			{threads.length > 0 ? (
 				<span className="flex shrink-0 gap-2">
 					{threads.map((entry) => (
@@ -172,8 +218,13 @@ export function JsonTree({
 			{ownLabel || nested ? (
 				<Tooltip>
 					<TooltipTrigger asChild>{row}</TooltipTrigger>
-					<TooltipContent side="bottom" align="start" className="max-w-md">
-						{ownLabel ? <div>{ownLabel}</div> : null}
+					<TooltipContent
+						data-testid="json-change-tooltip"
+						side="bottom"
+						align="start"
+						className="max-h-[var(--radix-tooltip-content-available-height)] max-w-[min(var(--container-md),var(--radix-tooltip-content-available-width))] overflow-auto wrap-anywhere"
+					>
+						{ownLabel ? <div className="whitespace-pre-wrap wrap-anywhere">{ownLabel}</div> : null}
 						{nested?.first.map((change) => (
 							<NestedChangeLine
 								key={change.order}

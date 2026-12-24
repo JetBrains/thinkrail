@@ -398,9 +398,8 @@ export default function ChatView({
 	});
 
 	const [chatRoot, setChatRoot] = useState<HTMLDivElement | null>(null);
-	const chatViewRef = useCallback(
+	const measureRef = useCallback(
 		(element: HTMLDivElement | null) => {
-			setChatRoot(element);
 			if (element) {
 				element.style.setProperty(
 					"--chat-transcript-width",
@@ -1068,15 +1067,25 @@ export default function ChatView({
 		/>
 	);
 
-	return (
+	const stackClass =
+		"flex min-h-0 flex-col has-[[data-collapsed=true]]:shrink-0 has-[[data-collapsed=false]]:min-h-[calc(var(--composer-min-height,0px)+var(--composer-strip-height,0px)+2*var(--chat-gutter)+var(--stack-header,0px)+1px)]";
+	const panel = (
 		<div
-			ref={chatViewRef}
+			ref={setChatRoot}
 			data-testid="chat-view"
 			data-line-width-bounded={chatLineWidthBounded}
 			data-message-order={chatMessageOrder}
-			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg [container-type:size]"
+			className="flex h-full min-h-0 min-w-0 flex-col bg-container-workspace-bg tr-text-ui [container-type:size]"
 		>
-			<div className="relative shrink-0">
+			<div
+				data-composer-stack={composerAtTop ? "header" : undefined}
+				className={cn(
+					"relative",
+					composerAtTop
+						? cn(stackClass, "[--stack-header:var(--panel-header-row-height)]")
+						: "shrink-0",
+				)}
+			>
 				{cardAtHeader ? floatingResourcesCard : null}
 				<ChatHeader
 					items={headerItems}
@@ -1126,7 +1135,14 @@ export default function ChatView({
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
-			<div className={cn("relative shrink-0", composerAtTop && !cardAtHeader && "pb-8")}>
+			<div
+				data-composer-stack={composerAtTop ? undefined : "bottom"}
+				className={cn(
+					"relative",
+					composerAtTop ? "shrink-0" : stackClass,
+					composerAtTop && !cardAtHeader && "pb-8",
+				)}
+			>
 				{cardAtHeader ? null : floatingResourcesCard}
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
@@ -1154,6 +1170,11 @@ export default function ChatView({
 					onOpenChange={setSkillsOpen}
 				/>
 			) : null}
+		</div>
+	);
+	return (
+		<div ref={measureRef} className="contents tr-text-chat">
+			{panel}
 		</div>
 	);
 }

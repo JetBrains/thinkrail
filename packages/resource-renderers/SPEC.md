@@ -516,6 +516,14 @@ them. Its diff uses the same four visual modes and two anchor spaces as raster i
 overlays project through its own object-contain rectangle, and only measured aspect bounds plus
 swipe/divider/opacity overlay geometry use inline values.
 
+CSV/TSV headers and cells and JSON tree keys and values are file content, not interface labels. They follow
+**Code size** (`tr-code-document`) in both previews and rendered diffs, without the source editor's size
+reduction. Fixed CSV/TSV header cells scroll within 40% of the table viewport so large headings cannot
+hide the first data row. JSON rows wrap even unbroken strings, with a separate disclosure beyond four lines so a single
+value cannot bury its siblings. Nested-change tooltips abbreviate values but wrap full paths and move sources so distinct indices
+remain identifiable. They scroll within the available space; the tree retains the full data. Row numbers, disclosure controls and
+review markers stay compact.
+
 `thinkrail/csv` parses CSV/TSV locally with an RFC-4180 state machine, including escaped quotes, CRLF, and
 quoted fields spanning source lines. The delimiter is **inferred from the shape of the first twenty
 non-empty records** (`sniffDelimiter`, BOM ignored): a candidate among `,` `;` `\t` `|` qualifies only
@@ -562,7 +570,9 @@ source renders no tree, leaving Source as the alternate candidate.
 
 `thinkrail/notebook` accepts nbformat-4 JSON and reuses the tolerant positional JSON scanner to bind every
 rendered cell to its raw cell-object line range. Nbformat 4.5 ids are the `ipynb-cell` structural ref;
-older notebooks use `index:<zero-based>`. Markdown cells use the shared Markdown parser without raw HTML.
+older notebooks use `index:<zero-based>`. Markdown cells use the shared Markdown parser without raw HTML
+and the same Document size as Markdown previews. Code cells, raw source and textual outputs (including errors
+and JSON) use Code size, not the document or terminal size. Execution counts remain compact UI labels.
 Its notebook component map (`notebookMarkdownComponents(resource)`, built per notebook because image
 resolution is relative to the notebook's own path, as in Jupyter) permits base64 PNG/JPEG/GIF/WebP/AVIF
 images in the app document, routes SVG data images through the empty-sandbox `NotebookFrame`, loads

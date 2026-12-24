@@ -843,7 +843,7 @@ export function NewWorkspaceDialog({
 								aria-hidden
 								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm border border-transparent bg-control-bg"
 							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-writing">
 									{promptTint.map((segment) => (
 										<span
 											key={segment.start}
@@ -876,7 +876,7 @@ export function NewWorkspaceDialog({
 							placeholder={t("panels.newWorkspace.promptPlaceholder")}
 							spellCheck={false}
 							rows={6}
-							className={cn("relative min-h-[160px]", promptTint && "bg-transparent")}
+							className={cn("relative max-h-[40dvh] min-h-[160px]", promptTint && "bg-transparent")}
 							onKeyDown={(e) => {
 								if (isImeComposing(e.nativeEvent)) return;
 								if (slotSession && !slashCompletion.open) {

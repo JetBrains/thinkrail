@@ -199,6 +199,10 @@ function ShellLayout() {
 	]);
 	const interfaceFont = useAppStore((s) => s.interfaceFont);
 	const codeFont = useAppStore((s) => s.codeFont);
+	const contentFontSize = useAppStore((s) => s.contentFontSize);
+	const chatFontSize = useAppStore((s) => s.chatFontSize);
+	const writingFontSize = useAppStore((s) => s.writingFontSize);
+	const documentFontSize = useAppStore((s) => s.documentFontSize);
 	const codeFontSize = useAppStore((s) => s.codeFontSize);
 	const terminalFontSize = useAppStore((s) => s.terminalFontSize);
 	const codeLigatures = useAppStore((s) => s.codeLigatures);
@@ -216,6 +220,10 @@ function ShellLayout() {
 		const preference = {
 			interfaceFont,
 			codeFont,
+			contentFontSize,
+			chatFontSize,
+			writingFontSize,
+			documentFontSize,
 			codeFontSize,
 			terminalFontSize,
 			codeLigatures,
@@ -229,6 +237,10 @@ function ShellLayout() {
 		fontsSupported,
 		interfaceFont,
 		codeFont,
+		contentFontSize,
+		chatFontSize,
+		writingFontSize,
+		documentFontSize,
 		codeFontSize,
 		terminalFontSize,
 		codeLigatures,

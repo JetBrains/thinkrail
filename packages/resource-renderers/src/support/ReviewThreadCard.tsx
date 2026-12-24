@@ -1,6 +1,7 @@
 import { RiSendPlaneLine as Send, RiDeleteBin6Line as Trash2 } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
+import { onFontsChange } from "@thinkrail/ui/fonts";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useEffect, useRef, useState } from "react";
 import type { ReviewThread, ReviewThreadActions } from "../registry";
@@ -65,6 +66,11 @@ export function ReviewThreadCard({
 		const el = editRef.current;
 		if (el && el.value === draftText) grow(el);
 	}, [draftText]);
+	useEffect(() => {
+		const el = editRef.current;
+		if (!el) return;
+		return onFontsChange(() => grow(el));
+	}, [thread.status]);
 	const returnFocus = () => {
 		const card = cardRef.current;
 		if (!card) return;
@@ -157,7 +163,7 @@ export function ReviewThreadCard({
 					ref={editRef}
 					data-testid="review-thread-edit"
 					data-focus-row-primary
-					className="review-thread-edit review-thread-body tr-text-ui"
+					className="review-thread-edit review-thread-body tr-text-writing"
 					rows={1}
 					wrap="soft"
 					value={draftText}

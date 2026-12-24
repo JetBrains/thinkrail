@@ -646,7 +646,7 @@ function PlanComposer({
 					}
 				}}
 				placeholder={placeholder}
-				className="field-sizing-content max-h-[10rem] min-w-0 flex-1 resize-none overflow-x-hidden overflow-y-auto bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted"
+				className="field-sizing-content max-h-[10rem] min-w-0 flex-1 resize-none overflow-x-hidden overflow-y-auto bg-transparent tr-text-writing text-text-default outline-none placeholder:text-text-muted"
 			/>
 		</div>
 	);

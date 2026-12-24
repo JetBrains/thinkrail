@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CODE_FONT_SIZE, DEFAULT_CONFIG } from "@thinkrail/contracts";
+import { CONTENT_FONT_SIZE, DEFAULT_CONFIG } from "@thinkrail/contracts";
 import { normalizeEol } from "../../scripts/generatedFiles";
 import type { Style, StyleRef, Typography } from "../../scripts/typography";
 import {
@@ -55,11 +55,11 @@ describe("typography source", () => {
 		}
 	});
 
-	it("holds 24 canonical definitions and 30 aliases (54 styles)", () => {
+	it("holds 27 canonical definitions and 29 aliases (56 styles)", () => {
 		const styles = allStyles(typography);
-		expect(styles).toHaveLength(54);
-		expect(styles.filter((s) => !s.ref)).toHaveLength(24);
-		expect(styles.filter((s) => s.ref)).toHaveLength(30);
+		expect(styles).toHaveLength(56);
+		expect(styles.filter((s) => !s.ref)).toHaveLength(27);
+		expect(styles.filter((s) => s.ref)).toHaveLength(29);
 		expect(styles.filter((s) => s.prose)).toHaveLength(28);
 	});
 
@@ -94,8 +94,8 @@ describe("typography source", () => {
 			button: 470,
 		});
 		expect(typography.fontWeightOffset).toEqual({ exclude: ["brand"] });
-		expect(typography.codeSize).toEqual({ fontSize: "s13" });
-		expect(typography.codeRow).toEqual({ fontSize: "s11", lineHeight: "default" });
+		expect(typography.contentSize).toEqual({ fontSize: "s14" });
+		expect(typography.codeRow).toEqual({ fontSize: "s12", lineHeight: "default" });
 		for (const id of ["interface", "code", "brand"]) {
 			const family = resolveFamily(typography, id);
 			expect(family.selfHosted ?? [], `${id} self-hosted`).not.toEqual([]);
@@ -212,7 +212,7 @@ describe("prose systems", () => {
 		expect(px("chat.h1")).toBe(18);
 		expect(px("chat.h2")).toBe(14);
 		expect(px("chat.h3")).toBe(12);
-		expect(px("chat.codeBlock")).toBe(13);
+		expect(px("chat.codeBlock")).toBe(14);
 	});
 
 	it("gives the document scale headings larger than its body text", () => {
@@ -229,7 +229,7 @@ describe("prose systems", () => {
 			fontWeight: "semibold",
 			textTransform: "uppercase",
 		});
-		expect(px("doc.codeBlock")).toBe(13);
+		expect(px("doc.codeBlock")).toBe(14);
 		expect(px("doc.codeBlock")).toBeGreaterThanOrEqual(px("chat.codeBlock") as number);
 	});
 
@@ -237,8 +237,16 @@ describe("prose systems", () => {
 		expect(resolveStyle(typography, "chat.h1")).toEqual(resolveStyle(typography, "doc.h3"));
 		expect(rawStyle(typography, "chat.h1")).toEqual({ $ref: "heading.md" });
 		expect(rawStyle(typography, "doc.h3")).toEqual({ $ref: "heading.md" });
-		for (const id of ["chat.body", "doc.body", "chat.blockquote", "doc.list", "title.entity"])
-			expect(resolveStyle(typography, id), id).toEqual(resolveStyle(typography, "body.reading"));
+		for (const id of ["chat.body", "chat.blockquote", "chat.list"])
+			expect(resolveStyle(typography, id), id).toEqual(resolveStyle(typography, "body.chat"));
+		for (const id of ["doc.body", "doc.list", "doc.blockquote", "doc.tableBody"])
+			expect(resolveStyle(typography, id), id).toEqual({
+				...resolveStyle(typography, "body.reading"),
+				fontSize: "document",
+			});
+		expect(resolveStyle(typography, "title.entity")).toEqual(
+			resolveStyle(typography, "body.reading"),
+		);
 	});
 });
 
@@ -461,13 +469,16 @@ describe("generated CSS", () => {
 
 	it("exposes the code tokens Monaco, xterm and Pierre read, the editors through the generated code styles", () => {
 		expect(rootDeclaration("--tr-font-family-code")).toBe("var(--tr-font-family-code-default)");
-		expect(rootDeclaration("--tr-font-size-code")).toBe("var(--tr-font-size-s13)");
+		expect(rootDeclaration("--tr-font-size-content")).toBe("var(--tr-font-size-s14)");
+		for (const role of ["chat", "writing", "document", "code"]) {
+			expect(rootDeclaration(`--tr-font-size-${role}`)).toBe("var(--tr-font-size-content)");
+		}
 		expect(rootDeclaration("--tr-font-size-code-dense")).toBe(
 			"calc(var(--tr-font-size-code) - 2px)",
 		);
 		expect(rootDeclaration("--tr-font-size-terminal")).toBe("var(--tr-font-size-code)");
 		expect(rootDeclaration("--tr-line-height-default")).toBe("1.3");
-		expect(rootDeclaration("--tr-code-row-height")).toBe("14px");
+		expect(rootDeclaration("--tr-code-row-height")).toBe("16px");
 		const monaco = read(
 			join(SRC, "../../../packages/resource-renderers/src/support/monacoSetup.ts"),
 		);
@@ -515,15 +526,15 @@ describe("user-adjustable tokens", () => {
 	it("sizes code blocks from the code size and the editor sample from the dense size", () => {
 		const size = (id: string) => resolveStyle(typography, id).fontSize;
 		expect(codeDenseDelta(typography)).toBe(2);
-		expect(codeRowHeight(typography)).toBe(14);
+		expect(codeRowHeight(typography)).toBe(16);
 		for (const id of ["code.block", "code.document", "chat.codeBlock", "doc.codeBlock"]) {
 			expect(size(id), id).toBe("code");
-			expect(px(id), id).toBe(13);
+			expect(px(id), id).toBe(14);
 		}
 		expect(size("code.editor")).toBe("codeDense");
-		expect(px("code.editor")).toBe(11);
+		expect(px("code.editor")).toBe(12);
 		expect(size("code.terminal")).toBe("terminal");
-		expect(px("code.terminal")).toBe(13);
+		expect(px("code.terminal")).toBe(14);
 		expect(resolveStyle(typography, "code.terminal")).toEqual({
 			...resolveStyle(typography, "code.block"),
 			fontSize: "terminal",
@@ -557,16 +568,17 @@ describe("user-adjustable tokens", () => {
 	});
 
 	it("starts the host's font settings where the JSON defaults are", () => {
-		expect(DEFAULT_CONFIG.codeFontSize).toBe(fontSizePx(typography, "code") as number);
-		expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
-		expect(fontSizePx(typography, "terminal")).toBe(DEFAULT_CONFIG.codeFontSize);
+		for (const role of ["chat", "writing", "document", "code", "terminal"] as const) {
+			expect(DEFAULT_CONFIG[`${role}FontSize`]).toBeNull();
+			expect(fontSizePx(typography, role)).toBe(DEFAULT_CONFIG.contentFontSize);
+		}
 		expect(DEFAULT_CONFIG.codeLigatures).toBe(
 			resolveFamily(typography, "code").ligatures === "normal",
 		);
 		expect(DEFAULT_CONFIG.fontWeightOffset).toBe(
 			Number(rootDeclaration("--tr-font-weight-offset")),
 		);
-		expect<number>(CODE_FONT_SIZE.editorDelta).toBe(
+		expect<number>(CONTENT_FONT_SIZE.editorDelta).toBe(
 			(fontSizePx(typography, "code") as number) - (fontSizePx(typography, "codeDense") as number),
 		);
 	});
@@ -579,10 +591,10 @@ describe("user-adjustable token validation", () => {
 
 	it("rejects a primitive id that collides with a generated adjustable token", () => {
 		expect(withSource({ fontSizes: { ...typography.fontSizes, codeDense: 11 } })).toContain(
-			"fontSizes.codeDense: reserved for the code size tokens",
+			"fontSizes.codeDense: reserved for adjustable sizes",
 		);
 		expect(withSource({ fontSizes: { ...typography.fontSizes, terminal: 13 } })).toContain(
-			"fontSizes.terminal: reserved for the code size tokens",
+			"fontSizes.terminal: reserved for adjustable sizes",
 		);
 		expect(withSource({ fontWeights: { ...typography.fontWeights, offset: 400 } })).toContain(
 			"fontWeights.offset: reserved for the weight offset token",
@@ -615,18 +627,18 @@ describe("user-adjustable token validation", () => {
 	});
 
 	it("keeps the code size blocks closed, known, and the dense row below the code size", () => {
-		expect(withSource({ codeSize: { fontSize: "s99" } })).toContain(
-			"codeSize.fontSize: unknown font size 's99'",
+		expect(withSource({ contentSize: { fontSize: "s99" } })).toContain(
+			"contentSize.fontSize: unknown font size 's99'",
 		);
-		expect(withSource({ codeSize: { fontSize: "s13", lineHeight: "code" } })).toContain(
-			"codeSize: unexpected property 'lineHeight'",
+		expect(withSource({ contentSize: { fontSize: "s14", lineHeight: "code" } })).toContain(
+			"contentSize: unexpected property 'lineHeight'",
 		);
 		expect(withSource({ codeRow: { fontSize: "s14", lineHeight: "default" } })).toContain(
-			"codeRow.fontSize: the dense code row must be smaller than codeSize.fontSize (14px vs 13px)",
+			"codeRow.fontSize: the dense code row must be smaller than contentSize.fontSize (14px vs 14px)",
 		);
 	});
 
-	it("lets a style name the three code sizes, and no other id outside fontSizes", () => {
+	it("lets a style name the adjustable sizes, and no other id outside fontSizes", () => {
 		const block = { ...(typography.textStyles.code?.block as Style), fontSize: "codeLarge" };
 		expect(
 			withSource({

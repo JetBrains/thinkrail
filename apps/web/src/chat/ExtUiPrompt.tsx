@@ -172,7 +172,7 @@ export function ExtUiPrompt({
 							value={text}
 							rows={6}
 							onChange={(e) => setText(e.target.value)}
-							className={textareaClass("max-h-[40cqh] min-h-[6lh] resize-y tr-code-text")}
+							className={textareaClass("max-h-[40cqh] min-h-[2lh] resize-y tr-text-writing")}
 						/>
 					) : null}
 

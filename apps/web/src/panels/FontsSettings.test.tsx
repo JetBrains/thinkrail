@@ -1,6 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import {
 	type AppConfigUpdate,
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	DEFAULT_CONFIG,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -10,7 +11,7 @@ import type { SettingsNumberField, SettingsRow } from "@/settingsKit";
 import { useAppStore } from "@/store";
 import * as transport from "@/transport";
 import { findProps, headlessReact } from "../settingsKit/settingsFakeDom.test";
-import { FontPreview, TerminalSizeRow } from "./FontsSettings";
+import { FontPreview, FontSizeRow } from "./FontsSettings";
 
 type RowProps = ComponentProps<typeof SettingsRow>;
 type FieldProps = ComponentProps<typeof SettingsNumberField>;
@@ -34,14 +35,17 @@ function tag(html: string, testId: string): string {
 
 function renderRow(patch: Partial<typeof serverState>): string {
 	Object.assign(serverState, patch);
-	return renderToStaticMarkup(<TerminalSizeRow />);
+	return renderToStaticMarkup(<FontSizeRow field="terminalFontSize" />);
 }
 
-async function mountRow(patch: Partial<typeof serverState>) {
+async function mountRow(
+	patch: Partial<typeof serverState>,
+	field: ComponentProps<typeof FontSizeRow>["field"] = "terminalFontSize",
+) {
 	await act(async () => useAppStore.setState(patch));
 	let rendered: ReactNode = null;
 	function Probe() {
-		rendered = TerminalSizeRow();
+		rendered = FontSizeRow({ field });
 		return null;
 	}
 	await react.mount()(<Probe />);
@@ -61,6 +65,25 @@ function captureSaves(): AppConfigUpdate[] {
 	restoreTransport = () => spy.mockRestore();
 	return sent;
 }
+
+test("old hosts get a numeric Code reset and no new size controls", async () => {
+	const sent = captureSaves();
+	const protocolVersion = CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1;
+	Object.assign(serverState, { protocolVersion });
+	for (const field of [
+		"contentFontSize",
+		"chatFontSize",
+		"writingFontSize",
+		"documentFontSize",
+	] as const) {
+		expect(renderToStaticMarkup(<FontSizeRow field={field} />)).toBe("");
+	}
+	const code = await mountRow({ protocolVersion, codeFontSize: 19 }, "codeFontSize");
+	expect(code.field.max).toBe(24);
+	expect(code.field.onClear).toBeUndefined();
+	code.reset.onReset();
+	expect(sent).toEqual([{ codeFontSize: 13 }]);
+});
 
 test("the terminal size row is hidden from a host that does not store it", () => {
 	expect(renderRow({ protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 })).toBe("");

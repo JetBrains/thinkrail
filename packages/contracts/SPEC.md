@@ -135,11 +135,11 @@ the palette ranks with — kept here so host-side search can rank with the same 
   theme schema is owned by [[submodule-web-themes]]),
   the font settings — `FONT_ROLES`, `FontFamilyRef` (a bundled face named by its role, or a family name),
   `FontChoice` (family or `null` for the role's default, plus ≤ `FONT_FALLBACKS_MAX` distinct fallbacks),
-  `CODE_FONT_SIZE` (with the editor's `editorDelta`), `TERMINAL_FONT_SIZE`, `FONT_WEIGHT_OFFSET`, and the
+  `CONTENT_FONT_SIZE` (with the editor's `editorDelta`), `FONT_WEIGHT_OFFSET`, and the
   guards `isFontFamilyName`
   (no CSS delimiters or control characters, ≤ `FONT_FAMILY_NAME_MAX_LENGTH`), `isFontFamilyRef`, `isFontRole`,
-  `isFontChoice`, `isCodeFontSize`, `isTerminalFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
-  `normalizeFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
+  `isFontChoice`, `isContentFontSize`, `effectiveCodeFontSize`, `isFontWeightOffset`, `fontFamilyRefKey`, `FontSettings` +
+  `normalizeFontSettings` / `normalizeLegacyFontSettings`, and `hasControlCharacter` (shared with the host's font file-name rule) — and user font files as
   `UserFontsSnapshot` / `UserFontFile` (closed error codes, guarded by `isUserFontFile`) plus
   `InstalledFontsResult`, served by `fonts.list` /
   `fonts.installed` from `FONTS_PROTOCOL_VERSION`, v102, with `USER_FONTS_ROUTE`, `USER_FONT_UPLOAD_HEADER` and
@@ -704,7 +704,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   pair inside the opaque id would turn a simple id into an unvalidated mini-protocol. A later web client
   hides the controls against an older host using that feature-introduction constant;
   **`ComposerGrowthLimit`** (`"compact" | "roomy" | "half-chat"`) is the closed, server-synced composer
-  height preference: 6 visual lines, 10 visual lines, or 50% of the mounted chat panel respectively;
+  height preference: up to 6 or 10 visual lines within available space, or 50% of the mounted chat
+  panel respectively, preserving at least one full line and the footer;
   `"half-chat"` is the default, and the web owns translating these semantic ids into geometry;
   **`LINE_WIDTH_COLUMNS`** owns the shared 40–240 integer contract for the independently bounded
   chat/file visual wrap columns, with a per-**`LineWidthKind`** (`"chat" | "file"`) default of 80 / 120 —
@@ -726,16 +727,18 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, worktreeDirectory?, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   jbcentralQuotaEnabled, jbcentralQuotaRefreshSeconds, disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
+  onboardingDismissed, interfaceFont, codeFont, contentFontSize, chatFontSize, writingFontSize, documentFontSize, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset,
   keybindings, pullRequestFilters }` — an extensible
-  bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime). `codeFontSize` keeps its v102 meaning (code blocks and the terminal; the editor and diffs
-  render `editorDelta` smaller). **`terminalFontSize`** (**`TERMINAL_FONT_SIZE_PROTOCOL_VERSION`** = v143) is `null`
-  by default — the terminal follows the code size — or a whole number in `TERMINAL_FONT_SIZE` (10–24,
-  `isTerminalFontSize`); `normalizeFontSettings` reads anything else, or its absence, as `null`. It is purely
-  additive, so nothing migrates: an older client never sends it and its saves leave a stored value alone, an older
-  host keeps it as an unknown config key, and a client of an older host hides the row, since that host rejects the
-  unknown key. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  bag; font preferences normalize together through `normalizeFontSettings` (host load, web store, fonts runtime).
+  From v149 (`CONTENT_FONT_SIZE_PROTOCOL_VERSION`), `contentFontSize` is the shared default (14 px).
+  All sizes use `CONTENT_FONT_SIZE` (whole 10–48 px, `isContentFontSize`). `chatFontSize`, `writingFontSize`,
+  `documentFontSize` and `codeFontSize` default to `null`, following content. `terminalFontSize` defaults
+  to `null`, following effective code. A number pins an override even when equal to the inherited value.
+  Missing or malformed values normalize independently. Only pre-inheritance persisted preferences (host config
+  and browser first-paint hints) use `normalizeLegacyFontSettings` to translate the old Code default to inheritance
+  and enforce the original Code and Terminal limits. The editor and source diffs subtract `editorDelta`.
+  Earlier hosts have numeric Code (v102) and nullable Terminal (v143); clients must not send the four
+  new fields, Code clears or Code/Terminal sizes above 24 to them. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides

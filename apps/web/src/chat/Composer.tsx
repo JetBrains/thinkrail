@@ -109,8 +109,7 @@ export interface ComposerUpload {
 const COMPOSER_EDITOR_LIMIT_CLASS = {
 	compact: "max-h-[calc(6lh+var(--space-8)+var(--space-8))]",
 	roomy: "max-h-[calc(10lh+var(--space-8)+var(--space-8))]",
-	"half-chat":
-		"max-h-[calc(50cqh-var(--space-16)-var(--space-16)-var(--space-4)-var(--space-4)-var(--space-4)-var(--space-4))]",
+	"half-chat": "",
 } satisfies Record<ComposerGrowthLimit, string>;
 
 const WIDE_ONLY = "@max-md:hidden";
@@ -477,6 +476,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const editorSizerRef = useRef<HTMLDivElement | null>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const footerBubblesRef = useRef<HTMLDivElement>(null);
+	const stripRef = useRef<HTMLDivElement>(null);
 	const islandRowRef = useRef<HTMLDivElement>(null);
 	const modelBubbleRef = useRef<HTMLSpanElement>(null);
 	const islandBubblesRef = useRef<HTMLDivElement>(null);
@@ -505,6 +505,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			Number.parseFloat(styles.lineHeight) +
 			Number.parseFloat(styles.paddingTop) +
 			Number.parseFloat(styles.paddingBottom);
+		const shell = shellRef.current;
+		const editor = sizer.parentElement;
+		if (shell && editor) {
+			const chrome = shell.getBoundingClientRect().height - editor.getBoundingClientRect().height;
+			const stack = shell.closest<HTMLElement>("[data-composer-stack]");
+			stack?.style.setProperty("--composer-min-height", `${chrome + oneLineHeight}px`);
+			stack?.style.setProperty(
+				"--composer-strip-height",
+				`${stripRef.current?.getBoundingClientRect().height ?? 0}px`,
+			);
+		}
 		setDraftNeedsExpansion(value.includes("\n") || sizer.scrollHeight > oneLineHeight + 1);
 	}, [value]);
 
@@ -514,6 +525,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		measureDraftExpansion();
 		const observer = new ResizeObserver(measureDraftExpansion);
 		observer.observe(sizer);
+		if (sizer.parentElement) observer.observe(sizer.parentElement);
+		if (shellRef.current) observer.observe(shellRef.current);
+		if (stripRef.current) observer.observe(stripRef.current);
 		return () => observer.disconnect();
 	}, [measureDraftExpansion]);
 
@@ -998,7 +1012,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				}
 			}}
 			className={cn(
-				"relative m-0 flex min-w-0 shrink-0 flex-col border-0 bg-container-workspace-bg p-0",
+				"relative m-0 flex min-h-0 min-w-0 flex-col border-0 bg-container-workspace-bg p-0",
 				top
 					? collapsed
 						? "col-start-1 row-start-1 self-center bg-transparent"
@@ -1079,23 +1093,25 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 				/>
 			) : null}
 
-			<PromptImageChips
-				controller={attachedImages}
-				handleRef={chipsRef}
-				onField={refocusField}
-				onTabOut={(backward) => (backward ? pickerRef.current?.focus() : refocusField())}
-				leading={
-					submitError ? (
-						<FileChip
-							data-testid="composer-command-error"
-							tone="error"
-							icon={false}
-							title={submitError}
-							label={submitError}
-						/>
-					) : null
-				}
-			/>
+			<div ref={stripRef} className="max-h-[25cqh] shrink-0 overflow-y-auto">
+				<PromptImageChips
+					controller={attachedImages}
+					handleRef={chipsRef}
+					onField={refocusField}
+					onTabOut={(backward) => (backward ? pickerRef.current?.focus() : refocusField())}
+					leading={
+						submitError ? (
+							<FileChip
+								data-testid="composer-command-error"
+								tone="error"
+								icon={false}
+								title={submitError}
+								label={submitError}
+							/>
+						) : null
+					}
+				/>
+			</div>
 
 			<div
 				ref={islandRowRef}
@@ -1106,7 +1122,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								"mx-auto flex w-full max-w-[var(--chat-transcript-width)] flex-wrap items-center justify-center gap-4",
 								top ? "px-8" : "p-chat-gutter",
 							)
-						: "p-chat-gutter",
+						: "flex min-h-0 flex-col p-chat-gutter",
 				)}
 			>
 				{collapsed ? (
@@ -1134,10 +1150,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 						collapsed
 							? cn("flex min-w-0 flex-1 items-center gap-4 rounded-md pr-4", island.shell)
 							: cn(
-									"grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-end gap-y-4 rounded-md p-4",
-									bubbleRow
-										? "grid-rows-[minmax(0,1fr)_auto_auto]"
-										: "grid-rows-[minmax(0,1fr)_auto]",
+									"grid min-h-[var(--composer-min-height,0px)] grid-cols-[auto_minmax(0,1fr)_auto_auto] grid-rows-[minmax(0,1fr)] items-end gap-y-4 rounded-md p-4",
 								),
 						!collapsed && expanded && growthLimit === "half-chat" && "max-h-[50cqh]",
 					)}
@@ -1194,11 +1207,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					) : null}
 					<div
 						className={cn(
-							"relative overflow-hidden rounded-sm tr-text-ui",
+							"relative overflow-hidden rounded-sm tr-text-writing",
 							collapsed
 								? cn(island.editor, islandStatus ? "w-24 flex-none" : "min-w-0 flex-1")
 								: cn(
-										"col-span-4 col-start-1 row-start-1 min-h-0",
+										"col-span-4 col-start-1 row-start-1 min-h-0 self-stretch",
 										COMPOSER_EDITOR_LIMIT_CLASS[growthLimit],
 									),
 						)}
@@ -1208,7 +1221,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							data-testid="chat-input-sizer"
 							aria-hidden
 							className={cn(
-								"invisible w-full tr-text-ui",
+								"invisible w-full tr-text-writing",
 								collapsed
 									? cn("whitespace-nowrap px-4", island.editorInset)
 									: "whitespace-pre-wrap break-words px-12 py-8",
@@ -1223,7 +1236,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-hidden
 								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
 							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-writing">
 									{promptTint.map((segment) => (
 										<span
 											key={segment.start}
@@ -1243,7 +1256,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 								aria-hidden
 								className="pointer-events-none absolute inset-0 overflow-hidden rounded-sm"
 							>
-								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-ui">
+								<div className="w-full whitespace-pre-wrap break-words px-12 py-8 tr-text-writing">
 									{withOffsets(highlightSegments(value, slots, slotIdx)).map((seg) => (
 										<span
 											key={seg.start}
@@ -1297,7 +1310,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 												: t("chat.composer.placeholder")
 							}
 							className={cn(
-								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted",
+								"absolute inset-0 size-full resize-none overflow-x-hidden rounded-sm bg-transparent tr-text-writing text-text-default outline-none placeholder:text-text-muted",
 								collapsed
 									? cn("overflow-y-hidden whitespace-nowrap px-4", island.editorInset)
 									: cn(

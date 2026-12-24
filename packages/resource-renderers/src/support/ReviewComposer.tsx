@@ -1,5 +1,6 @@
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { onFontsChange } from "@thinkrail/ui/fonts";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useRef, useState } from "react";
@@ -53,6 +54,14 @@ export function ReviewComposer({
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const rootRef = useRef<HTMLDivElement>(null);
 
+	useEffect(
+		() =>
+			onFontsChange(() => {
+				if (inputRef.current) grow(inputRef.current);
+			}),
+		[],
+	);
+
 	useEffect(() => {
 		const element = inputRef.current;
 		if (!element) return;
@@ -95,7 +104,7 @@ export function ReviewComposer({
 			<textarea
 				ref={inputRef}
 				data-testid="review-composer-input"
-				className="review-composer-input tr-text-ui"
+				className="review-composer-input tr-text-writing"
 				placeholder={t("review.composer.placeholder")}
 				value={text}
 				disabled={busy}

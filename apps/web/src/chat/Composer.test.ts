@@ -49,15 +49,15 @@ test("the compact picker fills the footer line and is as wide as the fit reserve
 	expect(FOOTER_LINE).toBe(`h-${PICKER_BUBBLE_WIDTH}`);
 });
 
-test("each island's model bubble matches the island's height and Send squares its editor line", () => {
+test("each island keeps its controls at the minimum shell and editor heights as text grows", () => {
 	const px = (classes: string, prefix: string) =>
 		classes
 			.split(" ")
 			.find((name) => name.startsWith(prefix))
 			?.slice(prefix.length);
 	for (const island of Object.values(ISLAND)) {
-		expect(px(island.model, "size-")).toBe(px(island.shell, "h-"));
+		expect(px(island.model, "size-")).toBe(px(island.shell, "min-h-"));
 		expect(px(island.model, "size-")).toBe(String(island.modelSize));
-		expect(px(island.send, "w-")).toBe(px(island.editor, "h-"));
+		expect(px(island.send, "w-")).toBe(px(island.editor, "min-h-"));
 	}
 });

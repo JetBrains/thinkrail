@@ -111,7 +111,7 @@ function WideTable({ children }: { children?: ReactNode }) {
 }
 
 function WidePre({ children }: { children?: ReactNode }) {
-	return <pre className={CONTENT_WIDTH_BREAKOUT}>{children}</pre>;
+	return <pre className={cn("overflow-x-auto", CONTENT_WIDTH_BREAKOUT)}>{children}</pre>;
 }
 
 function navigableHref(href: string | undefined): href is string {

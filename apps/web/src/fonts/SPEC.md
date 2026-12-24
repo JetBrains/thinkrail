@@ -11,7 +11,7 @@ tags: [ui, typography]
 
 ## Responsibility
 
-Turns the host's font settings (`interfaceFont`, `codeFont`, `codeFontSize`, `terminalFontSize`,
+Turns the host's font settings (`interfaceFont`, `codeFont`, `contentFontSize`, `chatFontSize`, `writingFontSize`, `documentFontSize`, `codeFontSize`, `terminalFontSize`,
 `codeLigatures`, `fontWeightOffset` — [[module-contracts]]) and the host's custom font files into the
 user-adjustable typography tokens on `:root`, and tells code surfaces when the result changed. It is the
 only writer of those tokens; the defaults themselves stay in `typography.json` ([[web-typography]]).
@@ -19,7 +19,7 @@ only writer of those tokens; the defaults themselves stay in `typography.json` (
 ## Boundary
 
 - **Owns:** composing a role's stack from its choice; writing exactly the user tokens
-  (`--tr-font-family-{interface,code}`, `--tr-font-size-code`, `--tr-font-size-terminal`,
+  (`--tr-font-family-{interface,code}`, `--tr-font-size-{content,chat,writing,document,code,terminal}`,
   `--tr-code-row-height`, `--tr-font-weight-offset`, `--tr-font-ligatures-code`) on
   `document.documentElement`; the custom `FontFace` registry; per-device probes (renders here?
   monospaced?); the versioned first-paint hint; the weight preview used while the Settings slider drags.
@@ -39,8 +39,9 @@ only writer of those tokens; the defaults themselves stay in `typography.json` (
 
 A default value is **removed**, never restated: a role at its bundled default with no fallbacks clears
 its family token so the generated `var(--tr-font-family-<role>-default)` applies, and the same holds for
-size, weight and ligatures. A `null` terminal size likewise removes `--tr-font-size-terminal`, whose
-generated `var(--tr-font-size-code)` then makes the terminal follow the code size; a number writes it in px.
+content size, weight and ligatures. A `null` size override removes its token, exposing the generated
+inheritance chain (Terminal → Code → Content, Chat/Writing/Document → Content). An explicit number
+always writes a token, even when equal to its parent, so subsequent changes cannot move it.
 A chosen stack is the chosen family, then the fallbacks, then the role's bundled stack; a fallback on the
 default face keeps the bundled face first, because the bundled stack ends in a generic family that would
 swallow anything after it. A bundled face chosen for the other role is
@@ -82,8 +83,10 @@ descriptor, both specified there. `sharesHostFonts()` is true in the
 desktop shell and on a loopback origin, where an installed family that does not render Latin is a symbol
 font rather than a missing one.
 
-The first-paint hint (`thinkrail-fonts`, version 1) holds the preference and only the custom files it
-names, in the stable preference adapter (localStorage in a browser); `initializeFonts` applies it before
+The first-paint hint (`thinkrail-fonts`, version 2) holds the preference and only the custom files it
+names, in the stable preference adapter (localStorage in a browser). Version 1 hints without a content
+size use the same legacy normalization as host persistence, avoiding a size jump on startup. Hints already
+carrying a content size preserve explicit pins even at the old defaults. `initializeFonts` applies it before
 React, like the theme hint, and the shell rewrites it once the host's settings and custom-font snapshot
 are known. Below `FONTS_PROTOCOL_VERSION` the shell clears custom faces and applies the defaults.
 

@@ -210,7 +210,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   parent (an activity step) keeps its inset out of the cap, so no block crosses a pane gutter. Wider
   content scrolls inside the block. The bounded scroller is the inline-size container, so `cqw` excludes
   its scrollbar; `--chat-transcript-width` is a registered `<length-percentage>` (`tokens.css`), so its
-  `ch` resolves once at `ChatView` and a block in a code font reads the rows' width. A content-width card's
+  `ch` resolves once against Chat typography at `ChatView` before the panel restores interface type.
+  A block in a code font therefore reads the rows' width. A content-width card's
   header is inline-size-contained, so a long summary never sizes the card. Fit to pane off keeps every
   block at column width. Content without intrinsic width (Monaco, iframe and diff file previews) stays
   column width; growing it would take JS measurement. *Rejected:* #732's ResizeObserver-driven gutter
@@ -786,7 +787,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   region and the widgets / notices / composer (mirrored above the transcript in newest-first, *Idle island*). Inside `ChatView`'s size container its
   `max-h` is the *Question panel height* setting in `cqh` (`--question-panel-height`, set beside
   `--chat-transcript-width`), and as a shrinkable `min-h-0` item it lets the transcript shrink to nothing at
-  100%. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
+  100%. Both placements reserve the collapsed island's intrinsic height or the expanded one-line shell plus
+  its measured attachment/error strip, gutters and any header. The strip scrolls beyond a quarter of the
+  panel; the question body and draft scroll rather than pushing Send out of view. The transcript's scroller ResizeObserver keeps the latest edge pinned while following and the
   reading position while detached, so opening, collapsing and closing the dock need no scroll code.
   *Rejected:* a self-subscribing dock component in `ChatView` sharing the plan page's
   `PlanInteractionCard` — a second runtime subscription, a second provider stack and a second focus scope
@@ -1610,9 +1613,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   conditional twins — the transition cannot lose focus, caret/selection, recall, draft, or a template-slot
   session. Streaming deliberately uses the expanded message row even with an empty draft, because Stop +
   send options join the footer. `ChatView` passes the server-synced
-  `ComposerGrowthLimit` prop: `compact` caps at 6 visual lines, `roomy` at 10, and the default `half-chat`
-  caps the **editor shell** (textarea + footer) at 50% of the mounted chat panel, never the browser viewport;
-  overflow then scrolls inside the textarea. Attachment chips, completion menus and slot hints keep their
+  `ComposerGrowthLimit` prop: `compact` and `roomy` grow to 6 and 10 visual lines respectively within
+  the space left by chat chrome. Only the default `half-chat` caps the shell at 50% of the mounted chat
+  panel. One padded line plus the measured footer takes precedence over the cap, so large writing sizes
+  scroll inside the textarea rather than displacing controls. Attachment chips, completion menus and slot hints keep their
   separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
 - **Idle island** (`Composer` + `LiveActivity` + `IslandBubbles`, user-settled 2026-12 from browser mockups
@@ -1738,7 +1742,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     order the composer sits at the latest edge too: `ChatView` passes it (with `HistoryOverlay`) to
     `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
     row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
-    between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
+    between them, so collapsing and expanding keep the one element. Both islands use minimum heights: the writing line can grow without scaling the adjacent controls. The header island starts at 24px to fit
     the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
     stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
     header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
@@ -2071,7 +2075,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   (`Composer`'s own `slotIdx`), else `"unfilled"`/`"filled"` per its own `filled` flag; everything else is
   `"plain"` — pure offsets/slices, no empty segment for zero-gap-adjacent slots, and the tests pin
   `segments.map(s => s.text).join("") === value` in every case. The backdrop's inner mirror div matches the
-  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-ui` typography class, a
+  textarea's box model **exactly** (`px-12 py-8`, the same `tr-text-writing` typography class, a
   `border border-transparent` of the same width so the content box lines up,
   `whitespace-pre-wrap break-words` — spelled out explicitly since a `<div>`, unlike a `<textarea>`,
   doesn't soft-wrap this way by default) so each `SlotSegment`'s tint span

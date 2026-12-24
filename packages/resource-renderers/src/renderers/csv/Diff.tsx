@@ -205,7 +205,7 @@ export default function CsvDiff({
 										return (
 											<Cell
 												key={col}
-												className={`relative min-w-96 max-w-[360px] border border-border-muted px-8 py-4 text-left align-top tr-code-text text-text-default ${
+												className={`relative min-w-96 max-w-[360px] border border-border-muted px-8 py-4 text-left align-top tr-code-document text-text-default ${
 													changed ? "bg-feedback-info-subtle" : ""
 												} ${
 													selected(selection, side, sourceRow.index, col)
@@ -215,7 +215,7 @@ export default function CsvDiff({
 											>
 												<button
 													type="button"
-													className="block min-h-16 w-full whitespace-pre-wrap text-left"
+													className="block min-h-16 w-full whitespace-pre-wrap break-words text-left"
 													onClick={(event) =>
 														choose(side, sourceRows, { row: sourceRow.index, col }, event.shiftKey)
 													}

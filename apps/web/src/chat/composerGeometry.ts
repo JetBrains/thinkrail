@@ -24,8 +24,8 @@ export const ISLAND = {
 	bottom: {
 		model: "size-36 p-4",
 		modelSize: 36,
-		shell: "h-36 py-2 pl-12",
-		editor: "h-28",
+		shell: "min-h-36 py-2 pl-12",
+		editor: "min-h-28",
 		editorInset: "py-4",
 		control: "m",
 		stop: "w-28 rounded-sm px-0",
@@ -35,8 +35,8 @@ export const ISLAND = {
 	header: {
 		model: "size-24 p-2",
 		modelSize: 24,
-		shell: "h-24 py-0 pl-8",
-		editor: "h-20",
+		shell: "min-h-24 py-0 pl-8",
+		editor: "min-h-20",
 		editorInset: "py-0",
 		control: "s",
 		stop: "h-20 w-20 rounded-sm px-0",

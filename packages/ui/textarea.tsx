@@ -5,7 +5,11 @@ import { cn } from "./utils";
 export function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
 	return (
 		<textarea
-			className={cn(fieldChrome, "w-full resize-none px-12 py-8 transition-colors", className)}
+			className={cn(
+				fieldChrome,
+				"w-full resize-none px-12 py-8 tr-text-writing transition-colors",
+				className,
+			)}
 			{...props}
 		/>
 	);

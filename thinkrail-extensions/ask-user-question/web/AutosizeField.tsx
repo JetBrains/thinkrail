@@ -1,3 +1,4 @@
+import { onFontsChange } from "@thinkrail/extension-sdk/ui/fonts";
 import { Textarea } from "@thinkrail/extension-sdk/ui/textarea";
 import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type ComponentProps, type RefObject, useLayoutEffect, useRef } from "react";
@@ -32,7 +33,9 @@ function useAutosize(ref: RefObject<HTMLTextAreaElement | null>, value: string):
 			});
 		});
 		observer.observe(field);
+		const unsubscribe = onFontsChange(() => measure(field));
 		return () => {
+			unsubscribe();
 			observer.disconnect();
 			if (frame != null) cancelAnimationFrame(frame);
 		};

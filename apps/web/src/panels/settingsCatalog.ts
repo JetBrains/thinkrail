@@ -1,6 +1,7 @@
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
@@ -394,6 +395,38 @@ export const SETTING = {
 		keywords: ["font", "typeface"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
+	contentFontSize: {
+		id: "content-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.contentSize.label",
+		description: "settings.catalog.contentSize.description",
+		keywords: ["default", "font size", "pixels", "reading"],
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	},
+	chatFontSize: {
+		id: "chat-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.chatSize.label",
+		description: "settings.catalog.chatSize.description",
+		keywords: ["font size", "pixels", "reading"],
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	},
+	writingFontSize: {
+		id: "writing-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.writingSize.label",
+		description: "settings.catalog.writingSize.description",
+		keywords: ["font size", "pixels", "composer", "prompt"],
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	},
+	documentFontSize: {
+		id: "document-font-size",
+		section: SettingsSection.Text,
+		label: "settings.catalog.documentSize.label",
+		description: "settings.catalog.documentSize.description",
+		keywords: ["font size", "pixels", "reading", "md", "ipynb"],
+		requiresProtocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION,
+	},
 	textWeight: {
 		id: "font-weight",
 		section: SettingsSection.Text,
@@ -418,14 +451,14 @@ export const SETTING = {
 		keywords: ["font", "fallback", "characters"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
-	codeSize: {
+	codeFontSize: {
 		id: "code-size",
 		section: SettingsSection.Text,
 		label: "settings.catalog.codeSize.label",
 		keywords: ["font size", "pixels"],
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 	},
-	terminalSize: {
+	terminalFontSize: {
 		id: "terminal-font-size",
 		section: SettingsSection.Text,
 		label: "settings.catalog.terminalSize.label",

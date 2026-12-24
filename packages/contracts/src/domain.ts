@@ -1466,9 +1466,7 @@ export interface FontChoice {
 
 export const FONT_FAMILY_NAME_MAX_LENGTH = 128;
 export const FONT_FALLBACKS_MAX = 8;
-/** `editorDelta`: the editor and diffs render this many px below the code size. */
-export const CODE_FONT_SIZE = { min: 10, max: 24, default: 13, editorDelta: 2 } as const;
-export const TERMINAL_FONT_SIZE = { min: 10, max: 24 } as const;
+export const CONTENT_FONT_SIZE = { min: 10, max: 48, default: 14, editorDelta: 2 } as const;
 export const FONT_WEIGHT_OFFSET = { min: -70, max: 130, step: 10, default: 0 } as const;
 
 const FONT_NAME_DELIMITERS = /["\\;{}]/;
@@ -1520,21 +1518,12 @@ export function isFontChoice(value: unknown): value is FontChoice {
 	);
 }
 
-export function isCodeFontSize(value: unknown): value is number {
+export function isContentFontSize(value: unknown): value is number {
 	return (
 		typeof value === "number" &&
 		Number.isInteger(value) &&
-		value >= CODE_FONT_SIZE.min &&
-		value <= CODE_FONT_SIZE.max
-	);
-}
-
-export function isTerminalFontSize(value: unknown): value is number {
-	return (
-		typeof value === "number" &&
-		Number.isInteger(value) &&
-		value >= TERMINAL_FONT_SIZE.min &&
-		value <= TERMINAL_FONT_SIZE.max
+		value >= CONTENT_FONT_SIZE.min &&
+		value <= CONTENT_FONT_SIZE.max
 	);
 }
 
@@ -1719,11 +1708,16 @@ export interface AppConfig extends ThemePreference {
 	onboardingDismissed: boolean;
 	/** All UI, chat and documents; the brand face is not user-changeable. */
 	interfaceFont: FontChoice;
+	/** v149: shared size in px. Null Chat, Writing, Document and Code overrides follow this value. */
+	contentFontSize: number;
+	chatFontSize: number | null;
+	writingFontSize: number | null;
+	documentFontSize: number | null;
 	/** The editor, diffs, code blocks and the terminal. */
 	codeFont: FontChoice;
-	/** Code blocks, and the terminal unless it has its own size, in px; the editor and diffs render 2 px smaller. */
-	codeFontSize: number;
-	/** v143: the terminal's own size in px; `null` follows `codeFontSize`. */
+	/** Code and structured data in px; `null` follows Content. Editors and source diffs render 2 px smaller. */
+	codeFontSize: number | null;
+	/** v143: the terminal's own size in px; `null` follows the effective Code size. */
 	terminalFontSize: number | null;
 	/** Ligatures in the editor, diffs and code in chat and documents; the terminal never draws them. */
 	codeLigatures: boolean;
@@ -2248,7 +2242,11 @@ export const DEFAULT_CONFIG: AppConfig = {
 	onboardingDismissed: false,
 	interfaceFont: { family: null, fallbacks: [] },
 	codeFont: { family: null, fallbacks: [] },
-	codeFontSize: CODE_FONT_SIZE.default,
+	contentFontSize: CONTENT_FONT_SIZE.default,
+	chatFontSize: null,
+	writingFontSize: null,
+	documentFontSize: null,
+	codeFontSize: null,
 	terminalFontSize: null,
 	codeLigatures: false,
 	fontWeightOffset: FONT_WEIGHT_OFFSET.default,
@@ -2260,34 +2258,55 @@ export type FontSettings = Pick<
 	AppConfig,
 	| "interfaceFont"
 	| "codeFont"
+	| "contentFontSize"
+	| "chatFontSize"
+	| "writingFontSize"
+	| "documentFontSize"
 	| "codeFontSize"
 	| "terminalFontSize"
 	| "codeLigatures"
 	| "fontWeightOffset"
 >;
 
+export function effectiveCodeFontSize(
+	settings: Pick<FontSettings, "codeFontSize" | "contentFontSize">,
+): number {
+	return settings.codeFontSize ?? settings.contentFontSize;
+}
+
 /** Each font field independently: a malformed one falls back to its own default. */
 export function normalizeFontSettings(value: unknown): FontSettings {
 	const record = typeof value === "object" && value !== null ? value : {};
 	const interfaceFont = Reflect.get(record, "interfaceFont");
 	const codeFont = Reflect.get(record, "codeFont");
-	const codeFontSize = Reflect.get(record, "codeFontSize");
-	const terminalFontSize = Reflect.get(record, "terminalFontSize");
+	const size = (key: keyof FontSettings) => {
+		const px = Reflect.get(record, key);
+		return isContentFontSize(px) ? px : null;
+	};
 	const codeLigatures = Reflect.get(record, "codeLigatures");
 	const fontWeightOffset = Reflect.get(record, "fontWeightOffset");
 	return {
 		interfaceFont: isFontChoice(interfaceFont) ? interfaceFont : DEFAULT_CONFIG.interfaceFont,
 		codeFont: isFontChoice(codeFont) ? codeFont : DEFAULT_CONFIG.codeFont,
-		codeFontSize: isCodeFontSize(codeFontSize) ? codeFontSize : DEFAULT_CONFIG.codeFontSize,
-		terminalFontSize: isTerminalFontSize(terminalFontSize)
-			? terminalFontSize
-			: DEFAULT_CONFIG.terminalFontSize,
+		contentFontSize: size("contentFontSize") ?? DEFAULT_CONFIG.contentFontSize,
+		chatFontSize: size("chatFontSize"),
+		writingFontSize: size("writingFontSize"),
+		documentFontSize: size("documentFontSize"),
+		codeFontSize: size("codeFontSize"),
+		terminalFontSize: size("terminalFontSize"),
 		codeLigatures:
 			typeof codeLigatures === "boolean" ? codeLigatures : DEFAULT_CONFIG.codeLigatures,
 		fontWeightOffset: isFontWeightOffset(fontWeightOffset)
 			? fontWeightOffset
 			: DEFAULT_CONFIG.fontWeightOffset,
 	};
+}
+
+export function normalizeLegacyFontSettings(value: unknown): FontSettings {
+	const fonts = normalizeFontSettings(value);
+	if (fonts.codeFontSize === 13 || (fonts.codeFontSize ?? 0) > 24) fonts.codeFontSize = null;
+	if ((fonts.terminalFontSize ?? 0) > 24) fonts.terminalFontSize = null;
+	return fonts;
 }
 
 export function normalizeThemePreference(value: unknown): ThemePreference {

@@ -467,7 +467,6 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	border: 1px solid var(--control-border-default);
 	background: var(--control-bg);
 	color: var(--text);
-	/* Typography comes from the generated `tr-text-ui` class on the node. */
 	transition: border-color 0.15s;
 }
 .review-composer-input::placeholder {
