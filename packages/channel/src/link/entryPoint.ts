@@ -31,6 +31,7 @@ const OUTBOUND_LIMIT_BYTES = 256 * 1024 * 1024;
 const MAX_HOST_MESSAGE_BYTES = 1024 * 1024 * 1024;
 const CLOSED_BY_CLIENT = 1000;
 const CANCELLED = 1011;
+const CUT_CLOSE_SECONDS = 1;
 const NULL_BODY_STATUS: ReadonlySet<number> = new Set([204, 205, 304]);
 const MAX_CLOSE_REASON = 120;
 
@@ -149,7 +150,8 @@ function sendBody(stream: ChannelStream, body: ReadableStream<Uint8Array> | null
 	})().catch(() => stream.reset(CANCELLED, "request body failed"));
 }
 
-function receive(stream: ChannelStream, method: string): Promise<Response> {
+/** The host's answer; `cut` runs when its body breaks off. */
+function receive(stream: ChannelStream, method: string, cut: () => void): Promise<Response> {
 	return new Promise((resolve) => {
 		let received: Uint8Array = new Uint8Array(0);
 		let body: StreamBody | undefined;
@@ -188,13 +190,14 @@ function receive(stream: ChannelStream, method: string): Promise<Response> {
 		});
 		stream.onEnd(() => answer(unavailable()));
 		stream.onReset(() => {
+			if (body) cut();
 			body?.fail();
 			answer(unavailable());
 		});
 	});
 }
 
-async function forward(link: HostLink, req: Request, url: URL): Promise<Response> {
+async function forward(link: HostLink, req: Request, url: URL, cut: () => void): Promise<Response> {
 	let stream: ChannelStream;
 	try {
 		const channel = await link.channel();
@@ -213,7 +216,7 @@ async function forward(link: HostLink, req: Request, url: URL): Promise<Response
 		once: true,
 	});
 	sendBody(stream, req.body);
-	return receive(stream, req.method);
+	return receive(stream, req.method, cut);
 }
 
 async function attach(link: HostLink, ws: ServerWebSocket<SocketData>): Promise<void> {
@@ -289,7 +292,7 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 					},
 				});
 			}
-			return forward(link, req, url);
+			return forward(link, req, url, () => srv.timeout(req, CUT_CLOSE_SECONDS));
 		},
 		websocket: {
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
