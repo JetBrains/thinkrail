@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ChannelKeys, createChannelKeys } from "@thinkrail/channel";
+import { type ChannelKeys, createChannelKeys, wsTransport } from "@thinkrail/channel";
 import {
 	type DeviceKey,
 	type EntryPoint,
@@ -12,6 +12,7 @@ import {
 	openHostLink,
 	type PairedHost,
 	pairDevice,
+	requestHostUpdate,
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
@@ -47,6 +48,7 @@ const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-channel-link-"
 const cleanup: (() => void)[] = [];
 let server: RunningServer;
 let origin: string;
+let updateRuns = 0;
 
 beforeAll(async () => {
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
@@ -61,6 +63,17 @@ beforeAll(async () => {
 		host: "127.0.0.1",
 		appVersion: RELEASE.version,
 		analytics: { mute: true },
+		hostUpdate: {
+			intervalMs: 60 * 60_000,
+			check: async () => ({
+				currentVersion: RELEASE.version,
+				availableVersion: "10.0.0",
+				channel: "stable",
+			}),
+			run: async () => {
+				updateRuns += 1;
+			},
+		},
 	});
 	origin = `http://127.0.0.1:${server.port}`;
 });
@@ -101,6 +114,17 @@ async function device(): Promise<Device> {
 			sign: signer,
 		}),
 	};
+}
+
+/** `fetch`, keeping every cookie an answer sets. */
+function cookieJar() {
+	const cookies: string[] = [];
+	const jarred = async (input: string | URL | Request, init?: RequestInit) => {
+		const response = await fetch(input, init);
+		cookies.push(...response.headers.getSetCookie());
+		return response;
+	};
+	return { cookies, fetch: Object.assign(jarred, { preconnect: fetch.preconnect }) };
 }
 
 function hostLink(paired: PairedHost, keys: ChannelKeys, release = RELEASE): HostLink {
@@ -190,15 +214,18 @@ test("a link pins only the host it names: another fingerprint or none pairs noth
 	expect(peopleState().store.hasOwner()).toBe(false);
 });
 
-test("a claimed device runs the web app's wire and byte routes through its entry point", async () => {
+test("a claimed device gets no cookie and runs the web app's wire and byte routes through its entry point", async () => {
 	const claim = mintClaimToken(peopleState());
 	if (!claim) throw new Error("the fresh host has an owner");
 	const owner = await device();
+	const claiming = cookieJar();
 	const paired = await pairDevice({
 		claimUrl: `${origin}/claim#k=${claim.token}&fp=${server.linkFingerprint}`,
 		deviceKey: owner.deviceKey,
 		names: { personName: "Olya", deviceName: "Olya's CLI" },
+		fetch: claiming.fetch,
 	});
+	expect(claiming.cookies).toEqual([]);
 	const who = await (await fetch(`${origin}/access/whoami`)).json();
 	expect(paired.pins).toEqual({
 		signingPublicKey: who.hostPublicKey,
@@ -295,6 +322,7 @@ test("the owner token's owner link adds a device to the owner person without app
 	const link = (await minted.json()) as AccessOwnerLink;
 	expect(link).toMatchObject({ kind: "join", linkFingerprint: server.linkFingerprint });
 	const laptop = await device();
+	const joining = cookieJar();
 	const paired = await pairDevice({
 		joinUrl: `${origin}/join#k=${link.token}&fp=${link.linkFingerprint}`,
 		deviceKey: laptop.deviceKey,
@@ -302,7 +330,9 @@ test("the owner token's owner link adds a device to the owner person without app
 		onPending: () => {
 			throw new Error("an owner link never waits for approval");
 		},
+		fetch: joining.fetch,
 	});
+	expect(joining.cookies).toEqual([]);
 	expect((await settled(hostLink(paired, laptop.channelKeys))).kind).toBe("open");
 	const ownerPerson = peopleState().store.ownerPerson();
 	expect(ownerPerson.devices.map((one) => one.name)).toContain("Desktop over SSH");
@@ -332,4 +362,32 @@ test("a link of another release stops with both versions; an unknown device is r
 		kind: "stopped",
 		stop: { code: "refused" },
 	});
+});
+
+test("a client of another release asks the host to update over the channel alone", async () => {
+	const state = peopleState();
+	const who = await (await fetch(`${origin}/access/whoami`)).json();
+	const dialed: string[] = [];
+	const ask = async (role: "owner" | "viewer", release: ChannelRelease) => {
+		const { deviceKey, channelKeys } = await device();
+		const person = state.store.addPerson({ name: role, role });
+		state.store.addDevice(person.id, { name: "Desktop", publicKey: deviceKey.publicKey });
+		await requestHostUpdate({
+			route: origin,
+			pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
+			deviceKeys: channelKeys,
+			release,
+			connect: (url) => {
+				dialed.push(url);
+				return wsTransport(new WebSocket(url));
+			},
+		});
+	};
+	const newer: ChannelRelease = { version: "10.0.0", protocolVersion: PROTOCOL_VERSION };
+	await expect(ask("viewer", newer)).rejects.toThrow();
+	await ask("owner", RELEASE);
+	expect(updateRuns).toBe(0);
+	await ask("owner", newer);
+	expect(updateRuns).toBe(1);
+	expect(new Set(dialed)).toEqual(new Set([`ws://127.0.0.1:${server.port}/channel`]));
 });

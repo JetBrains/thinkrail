@@ -215,7 +215,7 @@ describe("anonymous requests", () => {
 });
 
 describe("device sessions", () => {
-	test("a claim signs the first device in; its session cookie opens the socket as that person", async () => {
+	test("a claim sets no cookie; the device then signs in with its key and its session opens the socket", async () => {
 		const pair = generateKeyPairSync("ed25519");
 		const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 		const signWith = (data: Uint8Array) => sign(null, data, pair.privateKey).toString("base64url");
@@ -246,16 +246,11 @@ describe("device sessions", () => {
 			name: "Dana",
 			role: "owner",
 		});
-		const session = cookiePair(claimed);
-		expect(session).toStartWith(`${cookieNames.session}=`);
+		expect(claimed.headers.getSetCookie()).toEqual([]);
 		expect(server.claimToken).toBeNull();
 		const again = await post("/access/claim-link", {}, owner);
 		expect(again.status).toBe(409);
 		expect(await again.json()).toEqual({ error: "already-claimed" });
-		expect((await whoami({ Cookie: session })).principal).toMatchObject({
-			kind: "person",
-			name: "Dana",
-		});
 
 		const signInChallenge = await challenge();
 		const signedIn = await post("/access/session", {
@@ -264,8 +259,14 @@ describe("device sessions", () => {
 			signature: signWith(sessionTranscript(hostPublicKey, signInChallenge)),
 		});
 		expect(signedIn.status).toBe(200);
+		const session = cookiePair(signedIn);
+		expect(session).toStartWith(`${cookieNames.session}=`);
+		expect((await whoami({ Cookie: session })).principal).toMatchObject({
+			kind: "person",
+			name: "Dana",
+		});
 		const welcome = await welcomeOf(`/ws?client=person&protocol=${PROTOCOL_VERSION}`, {
-			Cookie: cookiePair(signedIn),
+			Cookie: session,
 		});
 		expect(welcome.access?.principal).toMatchObject({ kind: "person", name: "Dana" });
 

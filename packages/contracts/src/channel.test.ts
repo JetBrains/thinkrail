@@ -3,8 +3,10 @@ import {
 	CHANNEL_VERSION_MISMATCH,
 	decodeChannelAdmission,
 	decodeChannelRelease,
+	decodeHostUpdateAnswer,
 	encodeChannelAdmission,
 	encodeChannelRelease,
+	encodeHostUpdateAnswer,
 	sameRelease,
 } from "./channel";
 
@@ -23,6 +25,15 @@ test("a missing or malformed payload is no release", () => {
 	expect(decodeChannelRelease(new Uint8Array([0xff, 0xfe]))).toBeNull();
 	expect(decodeChannelRelease(new TextEncoder().encode('{"version":1}'))).toBeNull();
 	expect(decodeChannelAdmission(new TextEncoder().encode("[]"))).toBeNull();
+});
+
+test("an update answer survives its message, and anything else is no answer", () => {
+	const failed = { ok: false, error: "Host update is unavailable." } as const;
+	expect(decodeHostUpdateAnswer(encodeHostUpdateAnswer({ ok: true }))).toEqual({ ok: true });
+	expect(decodeHostUpdateAnswer(encodeHostUpdateAnswer(failed))).toEqual(failed);
+	for (const text of ["", "[]", "{}", '{"ok":false}']) {
+		expect(decodeHostUpdateAnswer(text)).toBeNull();
+	}
 });
 
 test("releases match only exactly", () => {

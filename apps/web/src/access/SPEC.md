@@ -55,7 +55,8 @@ code from SHA-256 of `joinCodeInput`, computed here rather than told by the host
 Full-window, one centered card, owned UI primitives, every string from `en.json` (`access.*`):
 
 - **Claim** — the host fingerprint to compare with the terminal, "Your name", "This device" (a guess from
-  the user agent), Claim. Success opens the app at `/`, or at the link's route (below).
+  the user agent), Claim. Neither a claim nor a join answers with a session, so the page then signs in with
+  its key (`signInAfterJoin`). Success opens the app at `/`, or at the link's route (below).
 - **Join** — the same fields, without "Your name" when the link adds a device to an existing person
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
   When whoami says `gatewayGuest` — a team gateway's person on another person's host, signed by the

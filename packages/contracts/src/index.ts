@@ -14,6 +14,8 @@ export {
 	CLAIM_PATH,
 	claimTranscript,
 	gatewayJoinTranscript,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	INVITE_TTL_MINUTES,
 	isAccessErrorCode,
 	isAccessKey,
@@ -54,10 +56,13 @@ export {
 	CHANNEL_VERSION_MISMATCH,
 	decodeChannelAdmission,
 	decodeChannelRelease,
+	decodeHostUpdateAnswer,
 	encodeChannelAdmission,
 	encodeChannelRelease,
+	encodeHostUpdateAnswer,
 	SPEECH_STREAM_KIND,
 	sameRelease,
+	UPDATE_STREAM_KIND,
 	WIRE_STREAM_KIND,
 } from "./channel";
 export type * from "./domain";

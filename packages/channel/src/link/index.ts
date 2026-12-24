@@ -1,3 +1,4 @@
+export type { HostDialOptions } from "./dial";
 export {
 	type EntryPoint,
 	type EntryPointOptions,
@@ -13,6 +14,7 @@ export {
 	openHostLink,
 	reconnectDelay,
 } from "./hostLink";
+export { requestHostUpdate } from "./hostUpdate";
 export {
 	type DeviceKey,
 	type HostPins,

@@ -12,14 +12,14 @@ tags: [remote, security, public-surface-checked]
 
 The client half of [[remote-access]] Decision 6 for installed clients (desktop, CLI, another host),
 exported as the **Bun-only** subpath `@thinkrail/channel/link`: pair a device with a host, keep one
-channel to it up, and serve the unchanged web app against it from loopback. The channel itself
+channel to it up, ask a host of another release to update, and serve the unchanged web app against it from loopback. The channel itself
 ([[module-channel]]) stays pure and browser-safe; everything with I/O (`fetch`, `WebSocket`,
 `Bun.serve`) lives here.
 
 ## Boundary
 
 - **Public surface:** `pairDevice`, `PairingError`, `openHostLink`, `HostLinkStoppedError`,
-  `reconnectDelay`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
+  `reconnectDelay`, `requestHostUpdate`, `type HostDialOptions`, `serveEntryPoint`, `type DeviceKey`, `type HostPins`,
   `type PairedHost`, `type PairingErrorCode`, `type PairNames`, `type PairOptions`, `type HostLink`,
   `type HostLinkBackoff`, `type HostLinkOptions`, `type HostLinkState`, `type HostLinkStop`,
   `type EntryPoint`, `type EntryPointOptions`.
@@ -35,12 +35,14 @@ channel to it up, and serve the unchanged web app against it from loopback. The 
 `pairDevice({ claimUrl | joinUrl, deviceKey, names })` performs the claim or join a browser's Claim and
 Join pages perform ([[submodule-server-people]] § Flows), with the same proof bytes from contracts. A link
 without its token or its host fingerprint (`#k=…&fp=…`) is `invalid-link`. It reads `whoami`, refuses a
-host whose key's SHA-256 (base64url) is not the link's `fp` and a channel key whose binding does not verify
-under that key (both `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
+host whose key's SHA-256 (base64url) is not the link's `fp`, a `hostId` or `fingerprint` that is not that
+key's own (a host cannot name itself as another), and a channel key whose binding does not verify under
+that key (all `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
 that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
 does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
-the host's own refusals keep their `AccessErrorCode`). It keeps no cookie: the device's key is its
-credential on the channel. The result is the host's names, fingerprint and the **pins**
+the host's own refusals keep their `AccessErrorCode`). No answer carries a session: the device's key is
+its only credential, used on the channel. A relay on the way still reads the names, the device's public key
+and the invite's id, none of which signs anyone in. The result is the host's name, the id and fingerprint computed from its key, and the **pins**
 `{ signingPublicKey, channelPublicKey }`, pinned from the link rather than on first use: a node that
 answers `whoami` on a plain-HTTP route in the host's place cannot match the fingerprint the host put in
 its own link, so nothing is posted to it.
@@ -58,6 +60,14 @@ the host's admission names another release or refuses it (`version_mismatch`, wi
 the caller can say which side to update), or on `close()`. A revoked device's channel closes, the link
 reconnects, and the refusal stops it; a role change reconnects with the new grants. `channel()` answers
 the open channel or waits for the next one, and rejects with `HostLinkStoppedError` once stopped.
+
+## Host update
+
+`requestHostUpdate({ route, pins, deviceKeys, release })` dials the same pinned channel once (`dial.ts`,
+shared with the link), and when the host's admission refuses this release opens one `update` stream on it
+([[submodule-server-host]] § Channel). It resolves when the host started its update, rejects with the
+host's reason or after 20 s without an answer, and closes the channel. A host that already runs this
+release is left alone. Nothing travels outside the channel, so no session exists to leak.
 
 ## Entry point
 
@@ -98,9 +108,11 @@ as the stream head), so the unchanged web app runs against the remote host:
 `entryPoint.test.ts` sends credentialed requests of every method and both sockets to an entry point over
 an in-memory host: its own page and callers without an `Origin` are served; another loopback port, an
 opaque or foreign origin and a rebound `Host` get 403 and open no stream.
+`pair.test.ts` claims a host that answers with its own id and fingerprint, and refuses one that answers
+with another host's.
 `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
 the web app's socket (with the page's cookie), byte routes and an upload through `serveEntryPoint`,
-the local owner cookie ignored, the speech relay, revocation stopping the link, another release, and an
-unknown device.
+the local owner cookie ignored, the speech relay, revocation stopping the link, another release (and its
+update request, over `/channel` alone), and an unknown device.

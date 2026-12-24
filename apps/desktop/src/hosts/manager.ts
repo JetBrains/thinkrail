@@ -1,6 +1,7 @@
 import { userInfo } from "node:os";
 import {
 	type EntryPoint,
+	type HostDialOptions,
 	type HostLink,
 	type HostLinkOptions,
 	type HostLinkState,
@@ -8,6 +9,7 @@ import {
 	type PairedHost,
 	PairingError,
 	pairDevice,
+	requestHostUpdate,
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
@@ -17,8 +19,10 @@ import {
 	ACCESS_ROUTE,
 	type AccessOwnerLink,
 	type AccessWhoami,
+	base64UrlToBytes,
 	type ChannelRelease,
 	CLAIM_PATH,
+	hostIdOfDigest,
 	JOIN_PATH,
 	type ShellAddError,
 	type ShellAdding,
@@ -30,7 +34,6 @@ import {
 	type ShellState,
 } from "@thinkrail/contracts";
 import { type DeviceIdentity, loadDeviceIdentity, newDeviceIdentity } from "./deviceKeys";
-import { type HostUpdateRequest, requestHostUpdate } from "./hostUpdate";
 import {
 	bootstrapOverSsh,
 	REMOTE_HOST_PORT,
@@ -74,7 +77,7 @@ export interface HostManagerOptions {
 	readonly fetch?: typeof fetch;
 	readonly openLink?: (options: HostLinkOptions) => HostLink;
 	readonly serveEntry?: (link: HostLink) => EntryPoint;
-	readonly requestUpdate?: (request: HostUpdateRequest) => Promise<void>;
+	readonly requestUpdate?: (options: HostDialOptions) => Promise<void>;
 	readonly freePort?: () => number;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly now?: () => number;
@@ -141,10 +144,19 @@ function freeLoopbackPort(): number {
 	return port;
 }
 
-function linkKind(link: string): "claimUrl" | "joinUrl" | null {
+interface HostLinkTarget {
+	readonly kind: "claimUrl" | "joinUrl";
+	/** The id of the host whose key the link names. */
+	readonly hostId: string;
+}
+
+function linkTarget(link: string): HostLinkTarget | null {
 	try {
-		const { pathname } = new URL(link);
-		return pathname === CLAIM_PATH ? "claimUrl" : pathname === JOIN_PATH ? "joinUrl" : null;
+		const { pathname, hash } = new URL(link);
+		const kind = pathname === CLAIM_PATH ? "claimUrl" : pathname === JOIN_PATH ? "joinUrl" : null;
+		const fingerprint = new URLSearchParams(hash.slice(1)).get(ACCESS_LINK_FINGERPRINT_KEY);
+		const digest = fingerprint ? base64UrlToBytes(fingerprint) : null;
+		return kind && digest ? { kind, hostId: hostIdOfDigest(digest) } : null;
 	} catch {
 		return null;
 	}
@@ -429,20 +441,16 @@ export class HostManager {
 
 	/** Pairs with a host by a claim or join link the person pasted; the link names the host key it pins. */
 	async addByLink(input: ShellLinkInput): Promise<ShellAddResult> {
-		const kind = linkKind(input.link.trim());
-		if (!kind) return { ok: false, error: "invalid-link" };
-		const adding = this.#begin("link", "connecting");
+		const link = input.link.trim();
+		const target = linkTarget(link);
+		if (!target) return { ok: false, error: "invalid-link" };
+		if (this.#known(target.hostId)) return { ok: false, error: "already-added" };
+		const adding = this.#begin("link", "pairing");
 		if (!adding) return { ok: false, error: "failed" };
 		try {
-			const link = input.link.trim();
-			const who = await this.#whoami(new URL(link).origin, adding.abort.signal).catch(() => {
-				throw new PairingError("unreachable");
-			});
-			if (this.#known(who.hostId)) return { ok: false, error: "already-added" };
-			this.#step(adding, "pairing");
 			const identity = await newDeviceIdentity();
 			const paired = await pairDevice({
-				...(kind === "claimUrl" ? { claimUrl: link } : { joinUrl: link }),
+				...(target.kind === "claimUrl" ? { claimUrl: link } : { joinUrl: link }),
 				deviceKey: identity.deviceKey,
 				names: {
 					deviceName: input.deviceName,
@@ -567,10 +575,10 @@ export class HostManager {
 		this.#emit();
 		try {
 			await (this.#options.requestUpdate ?? requestHostUpdate)({
-				origin: running.route,
-				hostPublicKey: running.saved.pins.signingPublicKey,
-				deviceKey: running.identity.deviceKey,
-				fetch: this.#fetch,
+				route: running.route,
+				pins: running.saved.pins,
+				deviceKeys: running.identity.channelKeys,
+				release: this.#options.release,
 			});
 			for (let attempt = 0; attempt < UPDATE_RECHECKS && !running.closed; attempt += 1) {
 				await this.#sleep(UPDATE_RECHECK_MS);
