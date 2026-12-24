@@ -232,7 +232,7 @@ export const METHOD_POLICIES: {
 	"session.getStats": on("read", SESSION_ID),
 	"session.getContextBreakdown": on("read", SESSION_ID),
 	"session.getCommands": on("read", SESSION_ID),
-	"session.reloadResources": on("write", SESSION_ID),
+	"session.reloadResources": on("execute", SESSION_ID),
 	"session.extUiReply": on("write", ["dialog", "response.id"]),
 	"session.respondToTool": on("write", SESSION_ID),
 	"session.answerQuestion": on("write", SESSION_ID),
@@ -332,7 +332,7 @@ export const METHOD_POLICIES: {
 	"mcp.login": host("admin"),
 	"mcp.logout": host("admin"),
 	"mcp.testConnection": host("admin"),
-	"mcp.reconnect": on("write", WORKSPACE_ID, SESSION_ID),
+	"mcp.reconnect": on("execute", WORKSPACE_ID, SESSION_ID),
 	"mcp.readOutput": on("read", WORKSPACE_ID, SESSION_ID),
 	"mcp.readLog": on("read", WORKSPACE_ID),
 

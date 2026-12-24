@@ -1,5 +1,6 @@
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
+export { isHostLoadedPath } from "./artifactsGuard";
 export {
 	AUTHOR_ENTRY,
 	carriedSender,

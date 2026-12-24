@@ -21,7 +21,7 @@ import { Switch } from "@thinkrail/ui/switch";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useState } from "react";
-import { toast, useAppStore } from "@/store";
+import { selectAllows, toast, useAppStore } from "@/store";
 import { errorText, getTransport, reloadSessionResourcesWithSkillBaseline } from "@/transport";
 import {
 	deriveProjectTrustNotice,
@@ -100,6 +100,9 @@ export function SkillsDialog({
 	const [entries, setEntries] = useState<SkillCatalogEntry[] | null>(null);
 	const [busy, setBusy] = useState(false);
 	const workspaceId = workspace?.workspaceId;
+	const mayReload = useAppStore(
+		(s) => workspace !== undefined && selectAllows(s, "session.reloadResources", workspace),
+	);
 	const trustSummary = useProjectTrustSummary(projectId, open);
 
 	const refresh = useCallback(async () => {
@@ -260,7 +263,7 @@ export function SkillsDialog({
 					<DialogTitle className="tr-text-ui text-text-default">
 						{t("chat.skills.title")}
 					</DialogTitle>
-					{workspace ? (
+					{workspace && mayReload ? (
 						<IconTooltip
 							label={
 								workspace.streaming ? t("chat.skills.reloadBusy") : t("chat.skills.reloadHint")

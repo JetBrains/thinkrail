@@ -365,16 +365,16 @@ export function McpDetailHeader({
 	authoritative: boolean;
 	actions: ResourceActions;
 	onSetEnabled: (name: string, enabled: boolean) => void;
-	onReconnect: (name: string) => void;
+	onReconnect?: ((name: string) => void) | undefined;
 	onOpenSettings: () => void;
 }) {
 	const t = useT();
 	const hintId = useId();
 	const action = actions[mcpResourceId(server.name)];
-	const offered = mcpRowActions(server);
+	const offered = mcpRowActions(server).filter(({ id }) => id !== "reconnect" || onReconnect);
 	const onAction = (id: McpRowActionId) => {
 		if (id === "settings") onOpenSettings();
-		else if (id === "reconnect") onReconnect(server.name);
+		else if (id === "reconnect") onReconnect?.(server.name);
 		else onSetEnabled(server.name, id === "enable");
 	};
 	return (
