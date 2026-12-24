@@ -23,6 +23,8 @@ web build it ships, and it never shares asset URLs with a person's host, which o
 ([[submodule-web-access]]): the Claim, Join and Locked pages and the device-key sign-in are the host's, with
 a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes straight on to
 their own host (`GatewayOpenHost`, with words if that fails); the admin gets the surface.
+While a host starts, both waiting pages (`GatewayOpenHost` and the first state load) show one line of text over
+loading rows in a box of fixed width, so the rows have a width inside the centred page.
 
 **Opening a host** (`openHost`): each person's host runs in its own origin, a port of the gateway
 ([[submodule-server-gateway]] § Origins), and this origin's cookies never count there. The page asks
