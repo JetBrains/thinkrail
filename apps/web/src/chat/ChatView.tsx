@@ -59,7 +59,7 @@ import {
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
 import type { ResultTarget } from "./ChatActions";
-import { ChatHeader } from "./ChatHeader";
+import { ChatHeader, type ChatHeaderItem } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
 	type ChatResourcesCardData,
@@ -119,6 +119,7 @@ const FOCUS_CLAIM = "[data-focus-claim]";
 
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
 const NO_KEYS: readonly string[] = [];
+const NO_HEADER_ACTIONS: readonly ChatHeaderItem[] = [];
 
 function finishedAt({
 	finishedCommands,
@@ -136,10 +137,12 @@ export default function ChatView({
 	sessionId,
 	workspaceId,
 	onOpenFile,
+	onOpenResources,
 	landingChord,
 	suggestionShortcuts,
 	composerKeys = NO_KEYS,
 	chatActions = NO_CHAT_ACTIONS,
+	headerActions = NO_HEADER_ACTIONS,
 }: {
 	sessionId: string;
 	workspaceId: string;
@@ -148,6 +151,8 @@ export default function ChatView({
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	composerKeys?: readonly string[];
 	chatActions?: readonly ChatAction[];
+	headerActions?: readonly ChatHeaderItem[];
+	onOpenResources?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -293,16 +298,17 @@ export default function ChatView({
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
 	const resources = useChatResources(workspaceId, sessionId);
+	const openResources = useCallback(() => {
+		if (onOpenResources) onOpenResources();
+		else useAppStore.getState().requestToolView(workspaceId, "resources");
+	}, [onOpenResources, workspaceId]);
 	const resourcesCard = useResourcesCard({
 		workspaceId,
 		sessionId,
 		available: resources.visible,
 		attention: resources.groups.activeCount > 0 || resources.groups.mcpAttentionCount > 0,
+		revealTool: openResources,
 	});
-	const openResources = useCallback(
-		() => useAppStore.getState().requestToolView(workspaceId, "resources"),
-		[workspaceId],
-	);
 	const now = useNow();
 	const openMcpSettings = useCallback(
 		() => useAppStore.getState().openSettings(SettingsSection.Mcp),
@@ -394,6 +400,7 @@ export default function ChatView({
 					onOpenMcpSettings: openMcpSettings,
 				}
 			: null,
+		actions: persisted ? headerActions : NO_HEADER_ACTIONS,
 		skills: projectId ? { stale: skillsStale, onOpen: () => setSkillsOpen(true) } : null,
 	});
 

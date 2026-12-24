@@ -10,4 +10,4 @@ export {
 } from "./RecentSwitcher";
 export { type RecentWorkspaces, recentWorkspaces } from "./recentWorkspaces";
 export { type PaletteHost, SearchPalette, type SearchPaletteProps } from "./SearchPalette";
-export { buildWorkItems, waitingItems } from "./workItems";
+export { attentionLabel, buildWorkItems, waitingItems } from "./workItems";

@@ -9,7 +9,7 @@ import {
 	normalizeTailnetLogin,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { hostRoleOf } from "../access";
+import { hostRoleOf, type Principal } from "../access";
 import { AccessFlowError, approveJoin, denyJoin, type PeopleState } from "./flows";
 import { type StoredPerson, UnknownPersonError } from "./store";
 import { isTailnetKey, TAILNET_KEY_PREFIX, tailnetKey } from "./tailnet";
@@ -89,6 +89,27 @@ export function accessState(state: PeopleState, publicUrls: readonly string[]): 
 		invites: state.invites.list(),
 		tailscale: state.store.tailscale(),
 	};
+}
+
+/** One person as the host reaches their devices on its own, e.g. with a push. */
+export interface PersonDevices {
+	/** The person's grants as a principal, for the same authorization check a request passes. */
+	readonly principal: Principal;
+	readonly owner: boolean;
+	/** The ids a connection of theirs carries as `deviceId`: their devices and tailnet keys. */
+	readonly deviceIds: readonly string[];
+}
+
+export function peopleDevices(state: PeopleState): PersonDevices[] {
+	const ownerId = state.store.ownerPersonId();
+	return state.store.people().map((person) => ({
+		principal: { id: person.id, kind: "person", grants: person.grants, personId: person.id },
+		owner: person.id === ownerId,
+		deviceIds: [
+			...person.devices.map((device) => device.id),
+			...(person.identities ?? []).filter(isTailnetKey),
+		],
+	}));
 }
 
 export function createInvite(state: PeopleState, params: unknown): AccessInviteCreated {

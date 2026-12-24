@@ -90,8 +90,8 @@ symbols, so `⌘K`, `·`, and counts pass; the bare brand `ThinkRail` is the one
 heuristic floor, not a proof: review still owns strings returned from plain functions. The literal scan unwraps
 parentheses, type assertions (`as` and `<T>`), `satisfies`, and non-null assertions. It also checks
 `packages/locales/en.json`: keys sorted, values non-empty, and every key (plural base for `_one`/`_other`)
-referenced as a string literal by some UI, desktop, or locales source, so removed UI leaves no orphaned
-translations. Finally, on the same TypeScript API process, it builds the web TypeScript 7 program and fails on any **render-time read of the global
+referenced as a string literal by some UI, desktop, locales or host (`packages/server/src/host`, which words
+Web Push notifications) source, so removed UI leaves no orphaned translations. Finally, on the same TypeScript API process, it builds the web TypeScript 7 program and fails on any **render-time read of the global
 translator** ([[module-locales]] § Render reads the translator as a value): a reference to `t`, `i18n`,
 `currentLocale` or `currentTranslator` from `@thinkrail/locales/react` evaluated in a render root — a
 component or hook body, a class `render()`, and what they run synchronously: `useMemo`/`useState`
