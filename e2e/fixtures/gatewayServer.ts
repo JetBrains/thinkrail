@@ -141,7 +141,19 @@ console.log(
 		claimUrl: claim ? gatewayClaimUrl(origin, claim.token, gateway.linkFingerprint) : null,
 	}),
 );
+function stopChild(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+	return new Promise((resolve) => {
+		const forced = setTimeout(() => child.kill("SIGKILL"), 5_000);
+		child.once("exit", () => {
+			clearTimeout(forced);
+			resolve();
+		});
+		child.kill("SIGTERM");
+	});
+}
+
 process.on("SIGTERM", () => {
 	gateway.stop();
-	process.exit(0);
+	void Promise.all([...children].map(stopChild)).then(() => process.exit(0));
 });
