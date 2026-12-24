@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
@@ -103,6 +103,17 @@ async function addDevice(browser: Browser, admin: Page, name: string): Promise<P
 	return device;
 }
 
+/** Waits for the gateway and the hosts it started to exit, so nothing still writes when the folder goes. */
+async function stopGateway(running: RunningGateway | undefined): Promise<void> {
+	if (!running) return;
+	if (running.child.exitCode === null && running.child.signalCode === null) {
+		const exited = new Promise<void>((resolve) => running.child.once("exit", () => resolve()));
+		running.child.kill("SIGTERM");
+		await exited;
+	}
+	rmSync(running.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
 let gateway: RunningGateway;
 
 test.beforeAll(async ({ browserName }) => {
@@ -110,10 +121,7 @@ test.beforeAll(async ({ browserName }) => {
 	gateway = await startGateway();
 });
 
-test.afterAll(() => {
-	gateway?.child.kill("SIGTERM");
-	if (gateway) rmSync(gateway.dir, { recursive: true, force: true });
-});
+test.afterAll(() => stopGateway(gateway));
 
 test("the claimer administers the gateway: approves a joiner by code, who lands on their host's own origin; shares a write-only key; removes the person", async ({
 	browser,
@@ -246,12 +254,21 @@ const SHARED = "Release plan";
 const PRIVATE = "Ada's private notes";
 
 /** A projectless chat on Ada's host with one persisted exchange, seeded into her host's own agent dir. */
-async function seedChat(page: Page, title: string, text: string): Promise<ChatCreateResult> {
+async function seedChat(
+	team: RunningGateway,
+	page: Page,
+	title: string,
+	text: string,
+): Promise<ChatCreateResult> {
 	const chat = await pageRequest<ChatCreateResult>(page, "chat.create", {});
 	if (!chat) throw new Error("chat.create failed on the person's host");
 	await pageRequest(page, "session.dispose", { sessionId: chat.sessionId });
 	const { worktreePath } = chat.workspace;
-	const home = worktreePath.slice(0, worktreePath.indexOf("/data/"));
+	const people = realpathSync(join(team.dir, "people"));
+	const person = relative(people, worktreePath).split(sep)[0] ?? "";
+	if (!person || person === "..")
+		throw new Error("the chat is not under the gateway's people folder");
+	const home = join(people, person);
 	seedWorkspaceSession(
 		worktreePath,
 		{
@@ -275,10 +292,7 @@ test.describe("sharing across the gateway", () => {
 		team = await startGateway("hosts");
 	});
 
-	test.afterAll(() => {
-		team?.child.kill("SIGTERM");
-		if (team) rmSync(team.dir, { recursive: true, force: true });
-	});
+	test.afterAll(() => stopGateway(team));
 
 	test("a gateway person opens another's Share link, joins as themself by code, sees only that chat, and revoking cuts them off", async ({
 		browser,
@@ -302,8 +316,8 @@ test.describe("sharing across the gateway", () => {
 		});
 		const adaOrigin = new URL(ada.url()).origin;
 		expect([team.origin, danaOrigin]).not.toContain(adaOrigin);
-		const shared = await seedChat(ada, SHARED, "Ship on Thursday after the smoke run.");
-		await seedChat(ada, PRIVATE, "Only Ada reads this.");
+		const shared = await seedChat(team, ada, SHARED, "Ship on Thursday after the smoke run.");
+		await seedChat(team, ada, PRIVATE, "Only Ada reads this.");
 		await pageRequest(ada, "settings.update", { config: E2E_BASE_CONFIG });
 		await ada.reload();
 		await ada.getByTestId("chat-item").filter({ hasText: SHARED }).click();

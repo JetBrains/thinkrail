@@ -188,7 +188,7 @@ agent dir of its own under the temp directory, onboarding dismissed over the wir
 seeded chats on her host, Dana — another gateway person, signed in only on the gateway — opens the link,
 is carried through the gateway page to Ada's port, joins with no device key by the code Ada approves, sees
 only that chat as herself, and Ada's revocation sends her to "not shared" with the way back to her own
-host. Its shots under `e2e/screenshots/gateway/` are review evidence only. Routing, the handoff, port-bound
+host. Both tests stop their gateway by waiting for it and its hosts to exit before the temp directory goes (`stopGateway`), and the chat is seeded under the people folder found by its path, not by searching for `/data/`. Its shots under `e2e/screenshots/gateway/` are review evidence only. Routing, the handoff, port-bound
 sessions, the guest check, the admin API's origin check, signatures, the model proxy and usage are
 unit-covered in `packages/server`.
 
