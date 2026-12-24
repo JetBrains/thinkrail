@@ -59,7 +59,8 @@ update controller to check.
   already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
   join that waits for approval shows its six digits.
-- **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
+- **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out), read as OpenSSH reads them: quoted names work, a `#`
+  starts a comment, and an `Include` of a missing file or folder is ignored. The system
   `ssh` runs with argv arrays only and never prompts (`BatchMode`). It looks first (`lookCommand`, which
   changes nothing): the installed version, the `serve --install` service, and a running host from its
   `serve.json` with its owner token, in the data directory the service names. The server may serve other

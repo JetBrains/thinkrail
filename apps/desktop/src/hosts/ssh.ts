@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, parse, sep } from "node:path";
 import type { ChannelRelease } from "@thinkrail/contracts";
 import { olderRelease } from "./release";
 
@@ -48,19 +48,28 @@ export function isSshAlias(alias: string): boolean {
 	return ALIAS.test(alias);
 }
 
+/** The words of a config line's arguments: quotes removed, and everything from a `#` that starts a word dropped. */
+function configWords(text: string): string[] {
+	const words: string[] = [];
+	for (const [, double, single, bare] of text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
+		if (bare?.startsWith("#")) break;
+		words.push(double ?? single ?? bare ?? "");
+	}
+	return words;
+}
+
 function hostAliases(line: string): string[] | null {
 	const match = /^\s*host(?:\s*=\s*|\s+)(.+)$/i.exec(line);
 	if (!match?.[1]) return null;
-	return match[1]
-		.split(/\s+/)
-		.map((word) => word.replace(/^"|"$/g, ""))
-		.filter((word) => word !== "" && !/[*?!]/.test(word) && isSshAlias(word));
+	return configWords(match[1]).filter(
+		(word) => word !== "" && !/[*?!]/.test(word) && isSshAlias(word),
+	);
 }
 
 function includePatterns(line: string): string[] | null {
 	const match = /^\s*include(?:\s*=\s*|\s+)(.+)$/i.exec(line);
 	if (!match?.[1]) return null;
-	return match[1].split(/\s+/).filter((word) => word !== "");
+	return configWords(match[1]).filter((word) => word !== "");
 }
 
 /** The concrete `Host` aliases of `~/.ssh/config` and the files it includes, in order, without patterns. */
@@ -106,9 +115,13 @@ function readConfig(path: string): string | null {
 
 function expandInclude(pattern: string): string[] {
 	if (!/[*?[]/.test(pattern)) return [pattern];
-	const slash = pattern.lastIndexOf("/", pattern.search(/[*?[]/));
-	const root = pattern.slice(0, slash) || "/";
-	return [...new Bun.Glob(pattern.slice(slash + 1)).scanSync({ cwd: root, absolute: true })].sort();
+	const { root } = parse(pattern);
+	const relative = pattern.slice(root.length).split(sep).join("/");
+	try {
+		return [...new Bun.Glob(relative).scanSync({ cwd: root, absolute: true })].sort();
+	} catch {
+		return [];
+	}
 }
 
 function checkedAlias(alias: string): string {
