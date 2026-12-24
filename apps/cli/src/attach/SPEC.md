@@ -73,14 +73,14 @@ unit-tested without a terminal.
 - **Lists.** Projects (the welcome's open ones, `compareProjectRank`), a project's workspaces
   (`workspace.list`), a workspace's chats (`session.list`, newest first, plus *New chat*). Each row shows
   its most urgent chat state from `session.stateList` and `session.state` pushes: *needs input* (any
-  `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion), else *done* (with
-  *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
+  `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion),
+  *interrupted* (a run the host or its crash cut off), else *done* (with *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
 - **Transcript.** `session.getMessages` hydrates the chat (and re-opens a disk-only one); until it
   answers the chat's `pi.event`s are dropped and the composer is off. Then `message_end` appends each
   transcript message and the streamed reply renders from each `message_update` snapshot, never from
   deltas ([[module-contracts]] § `SessionEventPayload`). Shown: user prompts (control messages hidden),
   assistant text, one dim line per tool call, failed tool results, displayed custom messages, a
-  compaction marker. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
+  compaction marker, and one line after the last message while the chat is *interrupted*. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
   reaches the terminal.
 - **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
