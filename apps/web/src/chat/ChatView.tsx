@@ -681,7 +681,7 @@ export default function ChatView({
 						sessionId,
 						removing ? translate("chat.view.workspaceRemoving") : errorText(err),
 					);
-				const unsent = removing || code === "FRAME_TOO_LARGE";
+				const unsent = removing || code === "FRAME_TOO_LARGE" || code === "SEND_ALREADY_RECEIVED";
 				if (queued || unsent) restoreTextToDraft(text);
 				if (unsent || (queued && method === "session.prompt"))
 					composerRef.current?.restoreAttachments(attachments);
