@@ -519,6 +519,6 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `createChatRecord`, `chatWorkspaces`, `getChatWorkspace`, `markChatDeletionPending`,
   `recordChatContinuation`, `dropChatRecord`, `setChatPublishers`, `assertNotChatsContainer`,
   `assertNotChatWorkspace`.
-- **Allowed deps:** `projects` (repo lookup), `git` (the runner), `persistence`, `log`; `contracts`;
+- **Allowed deps:** `projects` (repo lookup), `git` (the runner), `hostState`, `persistence`, `log`; `contracts`;
   `@thinkrail/shared/artifactsDir` (the scratch-dir seeding), `@thinkrail/shared/codedError`; Node.
 - **Forbidden:** `host`; reaching into another feature's internals (use its barrel).

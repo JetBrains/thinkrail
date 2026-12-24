@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, module-contracts, submodule-server-host]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access]
 tags: [architecture, remote]
 ---
 
@@ -18,9 +18,14 @@ trust (Let's Encrypt, the browser's Web Push service, optionally Tailscale).
 
 This spec records the decided architecture. **Built today:** the authorization seam: every wire method,
 byte route and side socket passes one check ([[submodule-server-access]], [[module-contracts]] § Method
-access), and the host keeps every client in one transport-free registry ([[submodule-server-host]]). Every
-connection is still the local owner. Everything else below is decided but not built, and moves into the
-owning module specs as it lands.
+access), and the host keeps every client in one transport-free registry ([[submodule-server-host]]).
+**People, devices, the owner token, claim and invites** ([[submodule-server-people]],
+[[submodule-server-host]] § Access, [[submodule-web-access]]): the host has an Ed25519 identity; the
+local owner is the holder of its owner token; a person holds a host-wide role and browser devices
+(non-extractable WebCrypto keys) that sign in with a challenge; a fresh host is claimed once, people join
+by a one-time link the owner approves by a code, and revoking a device or a person ends its connections at
+once. Scoped grants, other device kinds and every route but same-origin HTTP are decided but not built;
+everything else below moves into the owning module specs as it lands.
 
 ## Decisions
 
@@ -35,7 +40,11 @@ owning module specs as it lands.
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback. The local owner is the holder of an owner token its own launcher hands to
-   its own client, or a peer-checked 0600 Unix socket (gateway-spawned hosts, local recovery).
+   its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and exchanged for an
+   in-memory owner session in an HttpOnly cookie named by the host's port), or a peer-checked 0600 Unix
+   socket (gateway-spawned hosts, local recovery; not built). A browser shares a hostname's cookies across
+   its ports, so another local service the user browses on `127.0.0.1` sees that session until the host
+   restarts; see [[submodule-server-host]] § Access.
 4. **One authorization point.** Wire methods are classified by access level and the resources their params
    name; byte routes and side sockets are classified the same way; a request is checked before anything
    runs. Unknown methods need host `admin`.

@@ -17,6 +17,7 @@ import {
 	isChatsContainer,
 	selectChatsContainer,
 	selectChatWorkspaces,
+	selectMayAddProjects,
 	selectRepoProjects,
 	supportsProjectlessChats,
 	toast,
@@ -31,6 +32,7 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 	const chatsContainer = useAppStore((s) =>
 		supportsProjectlessChats(s.protocolVersion) ? selectChatsContainer(s) : null,
 	);
+	const mayAddProjects = useAppStore(selectMayAddProjects);
 	const isChats = isChatsContainer(project);
 	const name = isChats ? t("shell.locationBar.chats") : project.name;
 	const { pickAndOpen, dialogs } = useOpenProject((opened) => goToProjectHome(opened.id));
@@ -100,7 +102,7 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 							<span className="truncate">{candidate.name}</span>
 						</DropdownMenuItem>
 					))}
-					<DropdownMenuSeparator />
+					{isChats && !mayAddProjects ? null : <DropdownMenuSeparator />}
 					{isChats ? null : (
 						<DropdownMenuItem
 							data-testid="scope-project-home"
@@ -111,10 +113,12 @@ export function ProjectSegment({ project, atHome }: { project: Project; atHome: 
 							{t("shell.location.project.home")}
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuItem data-testid="scope-project-add" onSelect={() => void pickAndOpen()}>
-						<Plus />
-						{t("shell.location.project.add")}
-					</DropdownMenuItem>
+					{mayAddProjects ? (
+						<DropdownMenuItem data-testid="scope-project-add" onSelect={() => void pickAndOpen()}>
+							<Plus />
+							{t("shell.location.project.add")}
+						</DropdownMenuItem>
+					) : null}
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{dialogs}

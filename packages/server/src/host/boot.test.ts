@@ -93,9 +93,12 @@ function createCheckHarness<T>(): CheckHarness<T> {
 	};
 }
 
-async function collectSocket(port: number, client: string): Promise<SocketCollector> {
+async function collectSocket(
+	host: Pick<BootedHost, "port" | "ownerToken">,
+	client: string,
+): Promise<SocketCollector> {
 	const socket = new WebSocket(
-		`ws://localhost:${port}/ws?client=${client}&protocol=${PROTOCOL_VERSION}`,
+		`ws://localhost:${host.port}/ws?client=${client}&protocol=${PROTOCOL_VERSION}&owner=${host.ownerToken}`,
 	);
 	const frames: SocketFrame[] = [];
 	const waiters = new Set<{
@@ -374,7 +377,7 @@ test("failed wire requests and logged host errors become sanitized exception rep
 		}) as typeof fetch,
 	});
 	const missing = join(process.env.THINKRAIL_DATA_DIR ?? tmpdir(), "private-client-project");
-	const collector = await collectSocket(b.port, "error-reports");
+	const collector = await collectSocket(b, "error-reports");
 	try {
 		collector.socket.send(
 			JSON.stringify({ id: "fail", method: "project.open", params: { path: missing } }),
@@ -565,7 +568,7 @@ test("welcome omits closed projects whose folders are gone", async () => {
 		]),
 	);
 	const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-	const collector = await collectSocket(b.port, "recents");
+	const collector = await collectSocket(b, "recents");
 	const frame = await collector.waitForFrame(
 		(candidate) => candidate.channel === WS_CHANNELS.serverWelcome,
 	);
@@ -605,7 +608,7 @@ test.if(process.platform === "linux")(
 			]),
 		);
 		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-		const collector = await collectSocket(b.port, "skills");
+		const collector = await collectSocket(b, "skills");
 		collector.socket.send(
 			JSON.stringify({
 				id: "ready",
@@ -657,7 +660,7 @@ test.if(process.platform === "linux")(
 			]),
 		);
 		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-		const collector = await collectSocket(b.port, "scratch");
+		const collector = await collectSocket(b, "scratch");
 		collector.socket.send(
 			JSON.stringify({
 				id: "ready",
@@ -682,7 +685,7 @@ test.each([
 	["one byte over the frame cap closes the socket", WS_MAX_FRAME_BYTES + 1, "closed"],
 ])("a request frame %s", async (_name, bytes, expected) => {
 	const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-	const collector = await collectSocket(b.port, "frame-cap");
+	const collector = await collectSocket(b, "frame-cap");
 	const closed = new Promise<string>((resolve) =>
 		collector.socket.addEventListener("close", () => resolve("closed")),
 	);
@@ -718,7 +721,7 @@ test("publishes only changed host update notices after welcome and on fixed repe
 		hostUpdate: { intervalMs: 5, check: checks.check, run: async () => {} },
 	});
 	const firstCheck = await checks.waitForCheck(0);
-	const collector = await collectSocket(b.port, "updates-first");
+	const collector = await collectSocket(b, "updates-first");
 	const welcomeFrame = await collector.waitForFrame(
 		(frame) => frame.channel === WS_CHANNELS.serverWelcome,
 	);
@@ -739,7 +742,7 @@ test("publishes only changed host update notices after welcome and on fixed repe
 	);
 	expect(firstPush.data).toEqual(availableFirstNotice);
 
-	const retained = await collectSocket(b.port, "updates-retained");
+	const retained = await collectSocket(b, "updates-retained");
 	const retainedWelcome = await retained.waitForFrame(
 		(frame) => frame.channel === WS_CHANNELS.serverWelcome,
 	);
@@ -780,7 +783,7 @@ test("publishes only changed host update notices after welcome and on fixed repe
 	expect(
 		collector.frames.filter((frame) => frame.channel === WS_CHANNELS.hostUpdateAvailable),
 	).toHaveLength(2);
-	const afterSilentChecks = await collectSocket(b.port, "updates-after-silent-checks");
+	const afterSilentChecks = await collectSocket(b, "updates-after-silent-checks");
 	const latestWelcome = await afterSilentChecks.waitForFrame(
 		(frame) => frame.channel === WS_CHANNELS.serverWelcome,
 	);
@@ -802,8 +805,8 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 		hostUpdate: { intervalMs: 50, check: checks.check, run: runs.check },
 	});
 	const firstCheck = await checks.waitForCheck(0);
-	const firstClient = await collectSocket(b.port, "updates-run-first");
-	const secondClient = await collectSocket(b.port, "updates-run-second");
+	const firstClient = await collectSocket(b, "updates-run-first");
+	const secondClient = await collectSocket(b, "updates-run-second");
 	await Promise.all([
 		firstClient.waitForFrame((frame) => frame.channel === WS_CHANNELS.serverWelcome),
 		secondClient.waitForFrame((frame) => frame.channel === WS_CHANNELS.serverWelcome),
@@ -864,7 +867,7 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 		channel: "stable",
 	});
 	await sameReleaseCheck.promise;
-	const afterSameRelease = await collectSocket(b.port, "updates-run-failed-snapshot");
+	const afterSameRelease = await collectSocket(b, "updates-run-failed-snapshot");
 	const failedWelcome = await afterSameRelease.waitForFrame(
 		(frame) => frame.channel === WS_CHANNELS.serverWelcome,
 	);
@@ -928,7 +931,7 @@ test("shutdown makes a late host update run result inert", async () => {
 		portMode: "exact",
 		hostUpdate: { intervalMs: 1_000, check: checks.check, run: runs.check },
 	});
-	const collector = await collectSocket(b.port, "updates-run-shutdown");
+	const collector = await collectSocket(b, "updates-run-shutdown");
 	await collector.waitForFrame((frame) => frame.channel === WS_CHANNELS.serverWelcome);
 	const firstCheck = await checks.waitForCheck(0);
 	firstCheck.resolve({
@@ -973,7 +976,7 @@ test("shutdown clears periodic checks and makes a late result inert", async () =
 		portMode: "exact",
 		hostUpdate: { intervalMs: 5, check: checks.check, run: async () => {} },
 	});
-	const collector = await collectSocket(b.port, "updates-shutdown");
+	const collector = await collectSocket(b, "updates-shutdown");
 	await collector.waitForFrame((frame) => frame.channel === WS_CHANNELS.serverWelcome);
 	const firstCheck = await checks.waitForCheck(0);
 

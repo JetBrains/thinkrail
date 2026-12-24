@@ -47,6 +47,7 @@ import { TaskObservation, taskObservation } from "./taskAnalytics";
 
 const TEST_KEY = "phc_test";
 
+let tempRoot: string;
 let dataDir: string;
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -57,9 +58,11 @@ interface SentEvent {
 let sent: SentEvent[];
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-host-observation-"));
+	tempRoot = mkdtempSync(join(tmpdir(), "thinkrail-host-observation-"));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
-	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
+	process.env.PI_CODING_AGENT_DIR = join(tempRoot, "pi");
 	resetConfigCache();
 	setupObservation.clear();
 	taskObservation.clear();
@@ -81,7 +84,7 @@ afterEach(async () => {
 	resetConfigCache();
 	setupObservation.clear();
 	taskObservation.clear();
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 	if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -372,7 +375,7 @@ test("observational sink and projection failures cannot change a successful feat
 
 test("project opening names its typed failures; the folder picker reports selection, cancellation and failure without paths", async () => {
 	const ctx = { clientKey: "private-client" };
-	const plain = join(dataDir, "plain-folder");
+	const plain = join(tempRoot, "plain-folder");
 	mkdirSync(plain);
 	await expect(handleRequest("project.open", { path: plain }, ctx)).rejects.toMatchObject({
 		code: "NOT_GIT",
@@ -384,7 +387,7 @@ test("project opening names its typed failures; the folder picker reports select
 		expect(await handleRequest("dialog.selectDirectory", {}, ctx)).toEqual({
 			path: "/private/picked",
 		});
-		const directive = join(dataDir, "picker-directive");
+		const directive = join(tempRoot, "picker-directive");
 		writeFileSync(directive, "error: private picker failure");
 		process.env.THINKRAIL_PICK_DIR = directive;
 		await expect(handleRequest("dialog.selectDirectory", {}, ctx)).rejects.toThrow(
@@ -418,7 +421,7 @@ function git(root: string, ...args: string[]): void {
 }
 
 async function taskFixture() {
-	const root = join(dataDir, "repo");
+	const root = join(tempRoot, "repo");
 	mkdirSync(root);
 	git(root, "init", "-b", "main");
 	git(root, "config", "user.name", "test");

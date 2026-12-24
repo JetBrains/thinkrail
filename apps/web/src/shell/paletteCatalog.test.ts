@@ -93,6 +93,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		findInFilesAvailable: false,
 		changesAvailable: true,
 		centerGroupCount: 1,
+		mayAddProjects: true,
 		canCreateProject: true,
 		nativeShortcuts: false,
 		keybindings: resolveKeybindings({ platform: "" }),
@@ -159,6 +160,8 @@ describe("palette project and Settings commands", () => {
 	test("Start a new project appears only on a host that serves project.create; a host path is always offered", () => {
 		expect(row("project.create", deps())?.title).toBe("Start a new project…");
 		expect(row("project.create", deps({ canCreateProject: false }))).toBeUndefined();
+		for (const id of ["project.open", "project.openPath", "project.create"])
+			expect(row(id, deps({ mayAddProjects: false }))).toBeUndefined();
 		expect(row("project.openPath", deps())?.title).toBe("Open project by path…");
 	});
 

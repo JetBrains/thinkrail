@@ -28,6 +28,7 @@ import {
 	resolveCommitOid,
 	resolveDiffRange,
 } from "../git";
+import { isHostState } from "../hostState";
 import { logger } from "../log";
 import { dataDir } from "../persistence";
 import { getWorkspace, workspaceDiffKey } from "../workspaces";
@@ -179,6 +180,7 @@ function anchorPath(workspaceId: string, path: string): string {
 
 function readWorktreeFile(worktreePath: string, path: string): string | null {
 	const abs = worktreeFilePath(worktreePath, path);
+	if (isHostState(abs)) return null;
 	try {
 		return readFileSync(abs, "utf8");
 	} catch {
@@ -194,7 +196,7 @@ function readWorktreeBytes(
 	try {
 		if (scope) return readWorktreeEntryBytes(workspaceId, path);
 		const abs = worktreeFilePath(getWorkspace(workspaceId).worktreePath, path);
-		return readFileSync(abs);
+		return isHostState(abs) ? null : readFileSync(abs);
 	} catch {
 		return null;
 	}

@@ -13,6 +13,7 @@ import {
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { canonicalPath, git, gitAsync, INDEX_WRITE_TIMEOUT_MS, throwOnTimeout } from "../git";
+import { assertOutsideHostState } from "../hostState";
 import {
 	isChatsContainer,
 	landsInChatsRoot,
@@ -112,7 +113,7 @@ export function getProjects(): Project[] {
 	return projects;
 }
 
-/** The one reserved-root door check, before any filesystem or git side effect; the path keeps its spelling. */
+/** The Chats root's door check, before any filesystem or git side effect; the path keeps its spelling. */
 export function assertOutsideChatsRoot(path: string, use = "opened as a project"): void {
 	if (landsInChatsRoot(path)) {
 		throw new CodedError(
@@ -120,6 +121,12 @@ export function assertOutsideChatsRoot(path: string, use = "opened as a project"
 			`Chats without a project live here; this folder cannot be ${use}.`,
 		);
 	}
+}
+
+/** Every door that adopts a folder someone named: outside the Chats root and the host's own state. */
+export function assertFolderAdoptable(path: string, use?: string): void {
+	assertOutsideChatsRoot(path, use);
+	assertOutsideHostState(path, use);
 }
 
 const bootstraps = new Map<string, Promise<void>>();
@@ -155,7 +162,7 @@ export function openProject(inputPath: string, displayName?: string): Project {
 
 function openResolvedProject(path: string, displayName?: string, ownBootstrap?: string): Project {
 	assertProjectPathAllowed(path);
-	assertOutsideChatsRoot(path);
+	assertFolderAdoptable(path);
 	refuseWhileBootstrapping(path, ownBootstrap);
 	const root = gitToplevel(path);
 	if (!root)
@@ -163,6 +170,7 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 			reason: "not-repository",
 			params: { path },
 		});
+	assertOutsideHostState(root);
 	refuseWhileBootstrapping(root, ownBootstrap);
 
 	const projects = getProjects();
@@ -491,14 +499,14 @@ function inspectResolvedProjectPath(path: string): ProjectPathStatus {
 
 export function inspectProjectPath(inputPath: string): ProjectPathStatus {
 	const path = resolveProjectPath(inputPath);
-	assertOutsideChatsRoot(path);
+	assertFolderAdoptable(path);
 	return inspectResolvedProjectPath(path);
 }
 
 export async function initProject(inputPath: string): Promise<Project> {
 	const path = resolveProjectPath(inputPath);
 	assertProjectPathAllowed(path);
-	assertOutsideChatsRoot(path);
+	assertFolderAdoptable(path);
 	const pending = pendingBootstrap(path);
 	if (pending) {
 		await pending;
@@ -526,7 +534,7 @@ export async function createProject(
 	const parent = resolveProjectPath(parentPath);
 	const path = join(parent, name);
 	assertProjectPathAllowed(path);
-	assertOutsideChatsRoot(path);
+	assertFolderAdoptable(path);
 	mkdirSync(parent, { recursive: true });
 	const pending = pendingBootstrap(path);
 	if (pending) {

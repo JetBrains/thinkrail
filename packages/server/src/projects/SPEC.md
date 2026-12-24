@@ -136,6 +136,14 @@ path and of the root each resolved through `realpath`, so an alias spelling (`/t
 a symlink, a folder that does not exist yet) cannot slip past. The check only answers; the path the door
 records keeps its resolved spelling (architecture Decision 22).
 
+## Host state
+
+The same doors refuse the ThinkRail data dir, the pi agent dir, anything inside them and any folder that
+holds one of them, with `HOST_STATE` ([[submodule-server-host-state]]); `openProject` asks again for the
+repository root git answers, so a folder of a home-wide repository cannot adopt the home folder.
+`assertFolderAdoptable` is both refusals together; `workspaces` uses it to attach a worktree, and keeps
+`assertOutsideChatsRoot` alone for the managed folders it makes itself.
+
 ## Repository cloning
 
 `inspectCloneDestination` returns the validated absolute destination for the UI preview without reserving
@@ -164,14 +172,14 @@ beside the unchanged English message, as does `openProject`'s `NOT_GIT`, so the 
 language ([[module-contracts]]); Git's own clone failure and the cleanup failure carry none.
 
 - **Public surface (barrel):** `cloneProject`, `validateCloneUrl`, `inspectCloneDestination`, `startProjectClone`, `cancelProjectClone`, `openProject`, `listProjects`, `listRecentProjects`,
-  `assertOutsideChatsRoot`,
+  `assertFolderAdoptable`, `assertOutsideChatsRoot`,
   `refreshRecentProjectFolders`, `closeProject`, `renameProject`, `moveProject`,
   `getProjects`, `setProjectPublisher`, `setProjectPathGuard`, `resolveProjectPath`, `inspectProjectPath`, `initProject`, `createProject`, `setProjectTrust`,
   `setProjectSkillEnabled`, `setProjectGroupEnabled`, `acknowledgeProjectSkills`,
   `approveProjectMcpServer`, `setProjectMcpOverride`, `grantProjectMcpTool`, `revokeProjectMcpTool`,
   `setPiTrustSeed`.
-- **Allowed deps:** `persistence`; the `git` sub-module (shared `git()` runner, which now owns the
+- **Allowed deps:** `persistence`; `hostState`; the `git` sub-module (shared `git()` runner, which now owns the
   environment its children spawn under — this module passes none); `contracts` (`Project`, `ProjectPathStatus`);
   `shared/codedError` (the named open and bootstrap failures); Node/Bun.
-- **Forbidden:** `host`; sibling features other than `git` (`workspaces` depends on `projects`, never the
+- **Forbidden:** `host`; sibling features other than `git` and `hostState` (`workspaces` depends on `projects`, never the
   reverse).

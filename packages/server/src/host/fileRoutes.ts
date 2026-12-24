@@ -1,6 +1,6 @@
 import { statSync } from "node:fs";
 import { extname } from "node:path";
-import { WORKSPACE_VIEW_ROUTE } from "@thinkrail/contracts";
+import { VIEW_TOKEN_PREFIX, WORKSPACE_VIEW_ROUTE } from "@thinkrail/contracts";
 import { CONTENT_SNIFF_BYTES, classifyBytes, mimeFromPath, resolveWorktreeFile } from "../fs";
 import { readBlobSizeAtAsync, readBlobStreamAtAsync } from "../git";
 import { isChatWorkspace, loadWorkspaces } from "../persistence";
@@ -129,6 +129,26 @@ export function viewPolicy(base: string): string {
 	].join("; ");
 }
 
+/** A `/view/~<token>/<workspace>/<path>` URL's token and the `/view/<workspace>/<path>` it stands for. */
+export function viewTokenOf(pathname: string): { token: string; pathname: string } | null {
+	const start = `${WORKSPACE_VIEW_ROUTE}${VIEW_TOKEN_PREFIX}`;
+	if (!pathname.startsWith(start)) return null;
+	const rest = pathname.slice(start.length);
+	const slash = rest.indexOf("/");
+	if (slash <= 0) return null;
+	return {
+		token: rest.slice(0, slash),
+		pathname: `${WORKSPACE_VIEW_ROUTE}${rest.slice(slash + 1)}`,
+	};
+}
+
+/** The workspace and decoded file a plain `/view/<workspace>/<path>` pathname names, or null. */
+export function viewTargetOf(pathname: string): { workspaceId: string; path: string } | null {
+	const parsed = head(pathname.slice(WORKSPACE_VIEW_ROUTE.length));
+	const path = parsed === null ? null : decoded(parsed.remainder);
+	return parsed === null || path === null ? null : { workspaceId: parsed.segment, path };
+}
+
 export async function serveWorktreeView(method: string, url: URL): Promise<Response> {
 	if (method !== "GET" && method !== "HEAD") {
 		return new Response("method not allowed", {
@@ -136,7 +156,11 @@ export async function serveWorktreeView(method: string, url: URL): Promise<Respo
 			headers: { ...NO_STORE, Allow: "GET, HEAD" },
 		});
 	}
-	const parsed = head(url.pathname.slice(WORKSPACE_VIEW_ROUTE.length));
+	const viewToken = viewTokenOf(url.pathname);
+	const route = viewToken
+		? `${WORKSPACE_VIEW_ROUTE}${VIEW_TOKEN_PREFIX}${viewToken.token}/`
+		: WORKSPACE_VIEW_ROUTE;
+	const parsed = head((viewToken?.pathname ?? url.pathname).slice(WORKSPACE_VIEW_ROUTE.length));
 	const relPath = parsed === null ? null : decoded(parsed.remainder);
 	if (parsed === null || relPath === null) return notFound(NO_STORE);
 	try {
@@ -152,7 +176,7 @@ export async function serveWorktreeView(method: string, url: URL): Promise<Respo
 			mimeFromPath(relPath) ??
 			"application/octet-stream";
 		const text = mime.startsWith("text/") || TEXT_TYPES.has(mime);
-		const base = `${url.origin}${WORKSPACE_VIEW_ROUTE}${encodeURIComponent(parsed.segment)}/`;
+		const base = `${url.origin}${route}${encodeURIComponent(parsed.segment)}/`;
 		return new Response(file, {
 			headers: {
 				"Content-Type": text ? `${mime}; charset=utf-8` : mime,

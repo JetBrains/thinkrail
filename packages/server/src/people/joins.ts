@@ -1,0 +1,106 @@
+import { randomBytes } from "node:crypto";
+import type { AccessJoinStatus, AccessRole, PendingJoin } from "@thinkrail/contracts";
+
+export const JOIN_TTL_MS = 10 * 60_000;
+/** How long a decided join still answers its status, so the waiting device learns the outcome. */
+const DECIDED_RETENTION_MS = 10 * 60_000;
+
+export interface JoinRecord {
+	readonly id: string;
+	readonly personName: string;
+	readonly deviceName: string;
+	readonly devicePublicKey: string;
+	readonly forPersonId?: string;
+	readonly role: AccessRole;
+	readonly code: string;
+	readonly createdAt: number;
+	readonly expiresAt: number;
+	status: "pending" | "approved" | "denied";
+	decidedAt?: number;
+}
+
+export type JoinInput = Omit<JoinRecord, "id" | "createdAt" | "expiresAt" | "status" | "decidedAt">;
+
+/** Joins waiting for an owner's approval, in memory. */
+export class Joins {
+	readonly #now: () => number;
+	readonly #byId = new Map<string, JoinRecord>();
+
+	constructor(now: () => number = Date.now) {
+		this.#now = now;
+	}
+
+	#prune(now: number): void {
+		for (const [id, join] of this.#byId) {
+			const end =
+				join.decidedAt !== undefined
+					? join.decidedAt + DECIDED_RETENTION_MS
+					: join.expiresAt + DECIDED_RETENTION_MS;
+			if (end <= now) this.#byId.delete(id);
+		}
+	}
+
+	add(input: JoinInput): JoinRecord {
+		const now = this.#now();
+		this.#prune(now);
+		const join: JoinRecord = {
+			...input,
+			id: randomBytes(16).toString("base64url"),
+			createdAt: now,
+			expiresAt: now + JOIN_TTL_MS,
+			status: "pending",
+		};
+		this.#byId.set(join.id, join);
+		return join;
+	}
+
+	/** A join still waiting for a decision, or undefined. */
+	pendingJoin(id: string): JoinRecord | undefined {
+		const join = this.#byId.get(id);
+		return join?.status === "pending" && join.expiresAt > this.#now() ? join : undefined;
+	}
+
+	status(id: string): AccessJoinStatus | undefined {
+		const now = this.#now();
+		this.#prune(now);
+		const join = this.#byId.get(id);
+		if (!join) return undefined;
+		if (join.status === "pending" && join.expiresAt <= now) return "expired";
+		return join.status;
+	}
+
+	decide(id: string, status: "approved" | "denied"): void {
+		const join = this.#byId.get(id);
+		if (!join) return;
+		join.status = status;
+		join.decidedAt = this.#now();
+	}
+
+	/** Denies every waiting join of a person who was removed. */
+	forgetPerson(personId: string): void {
+		for (const join of this.#byId.values()) {
+			if (join.status === "pending" && join.forPersonId === personId) {
+				this.decide(join.id, "denied");
+			}
+		}
+	}
+
+	pending(): PendingJoin[] {
+		const now = this.#now();
+		const waiting: PendingJoin[] = [];
+		for (const join of this.#byId.values()) {
+			if (join.status !== "pending" || join.expiresAt <= now) continue;
+			waiting.push({
+				id: join.id,
+				personName: join.personName,
+				deviceName: join.deviceName,
+				...(join.forPersonId ? { forPersonId: join.forPersonId } : {}),
+				role: join.role,
+				code: join.code,
+				createdAt: join.createdAt,
+				expiresAt: join.expiresAt,
+			});
+		}
+		return waiting;
+	}
+}

@@ -77,6 +77,7 @@ import {
 	selectActiveWorkspace,
 	selectActiveWorkspaceProjectId,
 	selectAutoSettledCounts,
+	selectMayAddProjects,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
 	selectRepoProjects,
@@ -185,6 +186,7 @@ export function ProjectTree({
 	const projectsCollapsed = useAppStore((s) => s.collapsedPanelSections.projects === true);
 	const activeWorkspaceLiveLatch = useAppStore((s) => s.activeWorkspaceLiveLatch);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const mayAddProjects = useAppStore(selectMayAddProjects);
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
 	const supportsSettleAttention = useAppStore((s) => s.workspaceSettleAttentionSupported);
@@ -427,24 +429,26 @@ export function ProjectTree({
 				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
 				testId="projects-section"
 			>
-				<AddProjectMenu
-					recentProjects={recentProjects}
-					onOpen={() => void pickAndOpen()}
-					onEnterHostPath={enterHostPath}
-					onClone={cloneRepository}
-					onOpenRecent={(p) => void openProject(p)}
-					{...(supportsCreate ? { onStartNew: startNewProject } : {})}
-				>
-					<IconButton
-						ref={addProjectButtonRef}
-						icon={Plus}
-						label={t("panels.projectTree.addProject")}
-						variant="ghost"
-						size="s"
-						data-testid="add-project-menu"
-						data-focus-fallback="projects"
-					/>
-				</AddProjectMenu>
+				{mayAddProjects ? (
+					<AddProjectMenu
+						recentProjects={recentProjects}
+						onOpen={() => void pickAndOpen()}
+						onEnterHostPath={enterHostPath}
+						onClone={cloneRepository}
+						onOpenRecent={(p) => void openProject(p)}
+						{...(supportsCreate ? { onStartNew: startNewProject } : {})}
+					>
+						<IconButton
+							ref={addProjectButtonRef}
+							icon={Plus}
+							label={t("panels.projectTree.addProject")}
+							variant="ghost"
+							size="s"
+							data-testid="add-project-menu"
+							data-focus-fallback="projects"
+						/>
+					</AddProjectMenu>
+				) : null}
 			</SectionHeader>
 
 			{projectsCollapsed ? null : (

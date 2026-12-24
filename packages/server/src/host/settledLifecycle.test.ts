@@ -28,6 +28,7 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 
+let tempRoot: string;
 let dataDir: string;
 let repo: string;
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
@@ -52,11 +53,13 @@ function row(overrides: Partial<Workspace>): Workspace {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync(mkdtempSync(join(tmpdir(), "trpi-settled-")));
+	tempRoot = realpathSync(mkdtempSync(join(tmpdir(), "trpi-settled-")));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
-	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
+	process.env.PI_CODING_AGENT_DIR = join(tempRoot, "pi");
 	resetConfigCache();
-	repo = join(dataDir, "repo");
+	repo = join(tempRoot, "repo");
 	mkdirSync(repo);
 	git(repo, "init", "-b", "main");
 	git(repo, "config", "user.email", "t@thinkrail.test");
@@ -72,7 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	resetConfigCache();
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
@@ -147,7 +150,7 @@ test("review refresh covers live and Default feature rows, paces idle rows, and 
 });
 
 test("the lifecycle pass backfills an external worktree from its gitfile, not from now", async () => {
-	const path = join(dataDir, "outside");
+	const path = join(tempRoot, "outside");
 	git(repo, "worktree", "add", "-b", "outside", path);
 	const attached = await openExistingWorktree("p1", path);
 	const all = JSON.parse(readFileSync(join(dataDir, "workspaces.json"), "utf8")) as Workspace[];

@@ -18,13 +18,18 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { git, gitText } from "./fixtures/git";
-import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
+import {
+	E2E_DATA_DIR,
+	E2E_FIXTURE_REPO,
+	E2E_LANE_DIR,
+	E2E_PICK_DIR_POINTER,
+} from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
 test("opens and safely forgets an existing user-owned worktree", async ({ page }) => {
 	await openAppFresh(page);
-	const external = join(E2E_DATA_DIR, "existing-worktree-fixture");
-	const detached = join(E2E_DATA_DIR, "detached-worktree-fixture");
+	const external = join(E2E_LANE_DIR, "existing-worktree-fixture");
+	const detached = join(E2E_LANE_DIR, "detached-worktree-fixture");
 	rmSync(external, { recursive: true, force: true });
 	rmSync(detached, { recursive: true, force: true });
 	git(E2E_FIXTURE_REPO, "worktree", "add", external, "-b", "feature/existing", "main");
@@ -134,7 +139,7 @@ test("opens and safely forgets an existing user-owned worktree", async ({ page }
 
 test("an attached worktree cannot also be opened as a project", async ({ page }) => {
 	await openFixtureProject(page);
-	const external = join(E2E_DATA_DIR, "claimed-worktree-fixture");
+	const external = join(E2E_LANE_DIR, "claimed-worktree-fixture");
 	rmSync(external, { recursive: true, force: true });
 	git(E2E_FIXTURE_REPO, "worktree", "add", external, "-b", "feature/claimed", "main");
 
@@ -208,7 +213,7 @@ test("a worktree directory set in Settings takes new worktrees as <root>/<slug>/
 }) => {
 	if (!baseURL) throw new Error("The worktree directory reset needs the isolated host URL");
 	const port = Number(new URL(baseURL).port);
-	const root = realpathSync(mkdtempSync(join(E2E_DATA_DIR, "worktree-root-")));
+	const root = realpathSync(mkdtempSync(join(E2E_LANE_DIR, "worktree-root-")));
 	try {
 		await openFixtureProject(page);
 		const items = worktreeRows(page);
