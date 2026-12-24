@@ -128,7 +128,7 @@
 		"@thinkrail/pi-ask-user-question": "workspace:*",
 		"@thinkrail/server": "workspace:*",
 		"@thinkrail/shared": "workspace:*",
-		"@playwright/test": "1.61.0",
+		"@playwright/test": "npm:flashwright-test@1.64.1-flashwright.19",
 		"@types/bun": "catalog:",
 		"husky": "9.1.7",
 		"mdast-util-from-markdown": "2.1.0",
