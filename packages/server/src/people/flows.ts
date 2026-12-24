@@ -22,7 +22,15 @@ import {
 	normalizeAccessName,
 	sessionTranscript,
 } from "@thinkrail/contracts";
-import { ANONYMOUS, type Grant, hostRoleOf, LOCAL_OWNER, type Principal } from "../access";
+import {
+	ANONYMOUS,
+	type Grant,
+	hasLapsed,
+	hostRoleOf,
+	LOCAL_OWNER,
+	liveGrants,
+	type Principal,
+} from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
 import { type GatewayLink, gatewayKey, gatewayKeyPrincipal, isGatewayKey } from "./gateway";
@@ -119,7 +127,7 @@ function personPrincipal(state: PeopleState, person: StoredPerson, deviceId: str
 	return {
 		id: person.id,
 		kind: "person",
-		grants: person.grants,
+		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
 		deviceId,
 		generation: state.store.generation(person.id),
@@ -131,9 +139,10 @@ const ownerPrincipal = (state: PeopleState): Principal => ({
 	generation: state.ownerToken.generation,
 });
 
-/** Whether nothing revoked, removed, re-roled or rotated the principal's credentials since it was resolved. */
+/** Whether nothing revoked, removed, re-roled, rotated or outlived the principal's access since it was resolved. */
 export function isCurrentPrincipal(state: PeopleState, principal: Principal): boolean {
 	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
+	if (hasLapsed(principal, state.now())) return false;
 	if (principal.personId === undefined) return true;
 	return principal.generation === state.store.generation(principal.personId);
 }
@@ -219,8 +228,8 @@ export function deviceSeen(state: PeopleState, deviceId: string): void {
 /** The live grants on one project, workspace or chat, as the wire shows them. */
 export function scopedGrantsOf(grants: readonly Grant[], now: number): AccessScopedGrant[] {
 	const scoped: AccessScopedGrant[] = [];
-	for (const grant of grants) {
-		if (grant.on === "host" || (grant.expiresAt !== undefined && grant.expiresAt <= now)) continue;
+	for (const grant of liveGrants(grants, now)) {
+		if (grant.on === "host") continue;
 		const { kind, id } = grant.on;
 		if (kind !== "project" && kind !== "workspace" && kind !== "session") continue;
 		scoped.push({
@@ -596,9 +605,7 @@ export function gatewayGuestOf(
 	inviteId: string | null,
 ): GatewayGuest {
 	const person = state.store.findByIdentity(gatewayKey(personId));
-	const now = state.now();
-	const granted =
-		person?.grants.some((grant) => grant.expiresAt === undefined || grant.expiresAt > now) ?? false;
+	const granted = liveGrants(person?.grants ?? [], state.now()).length > 0;
 	const invite = inviteId ? state.invites.find(inviteId) : "unknown";
 	const invited =
 		typeof invite === "object" && invite.forPersonId === undefined && invite.role !== "owner";

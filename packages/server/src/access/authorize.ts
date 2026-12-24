@@ -34,9 +34,18 @@ export class AccessDeniedError extends CodedError<"ACCESS_DENIED"> {
 const policyOf = (method: string): MethodPolicy | undefined =>
 	Object.hasOwn(METHOD_POLICIES, method) ? METHOD_POLICIES[method as WsMethodName] : undefined;
 
+const isLive = (grant: Grant, now: number): boolean =>
+	grant.expiresAt === undefined || grant.expiresAt > now;
+
+export const liveGrants = (grants: readonly Grant[], now: number = Date.now()): readonly Grant[] =>
+	grants.filter((grant) => isLive(grant, now));
+
+/** Whether a grant ran out since the principal was resolved, which never carries one that already had. */
+export const hasLapsed = (principal: Principal, now: number = Date.now()): boolean =>
+	principal.grants.some((grant) => !isLive(grant, now));
+
 const allows = (grant: Grant, access: MethodAccess, now: number): boolean =>
-	(grant.expiresAt === undefined || grant.expiresAt > now) &&
-	accessIncludes(ROLE_ACCESS[grant.role], access);
+	isLive(grant, now) && accessIncludes(ROLE_ACCESS[grant.role], access);
 
 function valueAt(params: unknown, path: string): unknown {
 	let value = params;
@@ -89,7 +98,7 @@ function ancestorsOf(
 export function hostRoleOf(principal: Principal, now: number = Date.now()): Role | null {
 	let best: Role | null = null;
 	for (const grant of principal.grants) {
-		if (grant.on !== "host" || (grant.expiresAt !== undefined && grant.expiresAt <= now)) continue;
+		if (grant.on !== "host" || !isLive(grant, now)) continue;
 		if (best === null || ROLES.indexOf(grant.role) > ROLES.indexOf(best)) best = grant.role;
 	}
 	return best;

@@ -3,6 +3,7 @@ import { WS_CHANNELS } from "@thinkrail/contracts";
 import type { TerminalDeliveryResult } from "./outputBatcher";
 
 export interface TerminalCompletion {
+	readonly workspaceId: string;
 	data?: TerminalDataPush;
 	exit: TerminalExitPush;
 }
@@ -12,6 +13,7 @@ type PushToClient = (clientKey: string, channel: string, data: unknown) => Termi
 export interface TerminalCompletionQueue {
 	enqueue(clientKey: string, completion: TerminalCompletion): void;
 	resume(clientKey: string): void;
+	discard(clientKey: string, keeps: (workspaceId: string) => boolean): void;
 	clearClient(clientKey: string): void;
 	clear(): void;
 }
@@ -50,6 +52,14 @@ export function createTerminalCompletionQueue(push: PushToClient): TerminalCompl
 			flush(clientKey);
 		},
 		resume: flush,
+		discard(clientKey, keeps) {
+			const completions = pending.get(clientKey);
+			if (!completions) return;
+			pending.set(
+				clientKey,
+				completions.filter((completion) => keeps(completion.workspaceId)),
+			);
+		},
 		clearClient(clientKey) {
 			pending.delete(clientKey);
 		},

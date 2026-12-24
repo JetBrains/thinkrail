@@ -124,7 +124,8 @@ outcome, never reported to Error Tracking.
   `setRole`, `revokeDevice` (for the device's person) and `removePerson`; the owner token keeps one moved
   on by `rotate`. A resolved principal carries its counter (`generation`), and `isCurrentPrincipal` tells
   whether it still matches: a principal resolved before such a change is stale even when its session
-  survived it (a role change keeps sessions). The counters need no persistence: a restart drops every
+  survived it (a role change keeps sessions), and so is one holding a grant that has run out since (a
+  principal is built with its live grants only). The counters need no persistence: a restart drops every
   principal with them. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 - **Channel devices:** `devicePrincipal(devicePublicKey)` is the person principal of the device holding

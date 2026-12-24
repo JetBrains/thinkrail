@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { normalizeAccessName } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { ANONYMOUS, type Principal } from "../access";
+import { ANONYMOUS, liveGrants, type Principal } from "../access";
 import type { PeopleState } from "./flows";
 import { readSecretFile } from "./secretFile";
 import type { StoredPerson } from "./store";
@@ -135,7 +135,7 @@ function gatewayPrincipal(state: PeopleState, person: StoredPerson, key: string)
 	return {
 		id: person.id,
 		kind: "person",
-		grants: person.grants,
+		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
 		deviceId: key,
 		generation: state.store.generation(person.id),
