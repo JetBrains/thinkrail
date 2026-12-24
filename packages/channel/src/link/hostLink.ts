@@ -1,16 +1,11 @@
 import { type ChannelRelease, decodeChannelAdmission, sameRelease } from "@thinkrail/contracts";
 import type { SecureChannel } from "../channel";
-import { ChannelError } from "../errors";
+import type { ChannelError } from "../errors";
 import { type HostDialOptions, hostDialer } from "./dial";
-
-export interface HostLinkBackoff {
-	/** The first retry waits up to this long; each failed attempt doubles it. */
-	readonly initialMs?: number;
-	readonly maxMs?: number;
-}
+import { type KeptState, keepChannel, type LinkBackoff } from "./keepChannel";
 
 export interface HostLinkOptions extends HostDialOptions {
-	readonly backoff?: HostLinkBackoff;
+	readonly backoff?: LinkBackoff;
 	/** A uniform number in [0, 1), for the jitter. */
 	readonly random?: () => number;
 }
@@ -57,27 +52,25 @@ export class HostLinkStoppedError extends Error {
 	}
 }
 
-const DEFAULT_BACKOFF = { initialMs: 500, maxMs: 30_000 };
-
-/** Full jitter: a uniform wait up to the attempt's exponential ceiling. */
-export function reconnectDelay(
-	attempt: number,
-	backoff: HostLinkBackoff,
-	random: () => number,
-): number {
-	const initial = backoff.initialMs ?? DEFAULT_BACKOFF.initialMs;
-	const max = backoff.maxMs ?? DEFAULT_BACKOFF.maxMs;
-	return Math.floor(random() * Math.min(max, initial * 2 ** attempt));
+function hostLinkState(state: KeptState<null, HostLinkStop>): HostLinkState {
+	switch (state.kind) {
+		case "open":
+			return { kind: "open", channel: state.channel };
+		case "stopped":
+			return {
+				kind: "stopped",
+				stop: typeof state.stop === "string" ? { code: state.stop } : state.stop,
+			};
+		default:
+			return state;
+	}
 }
 
 /** Keeps a channel to one paired host up, reconnecting with jittered backoff until it is refused or closed. */
 export function openHostLink(options: HostLinkOptions): HostLink {
-	const dial = hostDialer(options);
-	const random = options.random ?? Math.random;
 	const listeners = new Set<(state: HostLinkState) => void>();
 	let waiters: { resolve(channel: SecureChannel): void; reject(error: Error): void }[] = [];
 	let state: HostLinkState = { kind: "connecting", attempt: 0 };
-	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const set = (next: HostLinkState): void => {
 		state = next;
@@ -92,63 +85,26 @@ export function openHostLink(options: HostLinkOptions): HostLink {
 		for (const listener of listeners) listener(next);
 	};
 
-	const stopped = (): boolean => state.kind === "stopped";
-
-	const retry = (attempt: number, error: ChannelError): void => {
-		const delayMs = reconnectDelay(attempt, options.backoff ?? {}, random);
-		set({ kind: "waiting", attempt, delayMs, error });
-		timer = setTimeout(() => {
-			timer = undefined;
-			void attemptChannel(attempt + 1);
-		}, delayMs);
-	};
-
-	const attemptChannel = async (attempt: number): Promise<void> => {
-		if (stopped()) return;
-		set({ kind: "connecting", attempt });
-		let channel: SecureChannel;
-		try {
-			channel = await dial();
-		} catch (error) {
-			if (stopped()) return;
-			const failure =
-				error instanceof ChannelError ? error : new ChannelError("closed", String(error));
-			if (failure.code === "refused" || failure.code === "identity_mismatch") {
-				set({ kind: "stopped", stop: { code: failure.code } });
-				return;
-			}
-			retry(attempt, failure);
-			return;
-		}
-		if (stopped()) {
-			channel.close();
-			return;
-		}
-		const admission = decodeChannelAdmission(channel.peer.payload);
-		if (
-			admission === null ||
-			admission.refused !== undefined ||
-			!sameRelease(admission.release, options.release)
-		) {
-			channel.close();
-			set({
-				kind: "stopped",
-				stop: {
-					code: "version_mismatch",
-					host: admission?.release ?? null,
-					client: options.release,
-				},
-			});
-			return;
-		}
-		set({ kind: "open", channel });
-		channel.onClose((event) => {
-			if (state.kind !== "open" || state.channel !== channel) return;
-			retry(0, event.error ?? new ChannelError("closed", event.reason || `closed (${event.code})`));
-		});
-	};
-
-	void attemptChannel(0);
+	const kept = keepChannel<null, HostLinkStop>({
+		dial: hostDialer(options),
+		answer(channel) {
+			const admission = decodeChannelAdmission(channel.peer.payload);
+			return admission !== null &&
+				admission.refused === undefined &&
+				sameRelease(admission.release, options.release)
+				? { open: null }
+				: {
+						stop: {
+							code: "version_mismatch",
+							host: admission?.release ?? null,
+							client: options.release,
+						},
+					};
+		},
+		onState: (next) => set(hostLinkState(next)),
+		...(options.backoff ? { backoff: options.backoff } : {}),
+		...(options.random ? { random: options.random } : {}),
+	});
 
 	return {
 		get state() {
@@ -165,12 +121,6 @@ export function openHostLink(options: HostLinkOptions): HostLink {
 				waiters.push({ resolve, reject });
 			});
 		},
-		close() {
-			if (stopped()) return;
-			if (timer !== undefined) clearTimeout(timer);
-			const open = state.kind === "open" ? state.channel : undefined;
-			set({ kind: "stopped", stop: { code: "closed" } });
-			open?.close();
-		},
+		close: kept.close,
 	};
 }

@@ -8,7 +8,7 @@ import {
 	type SecureChannel,
 	wsTransport,
 } from "@thinkrail/channel";
-import { type HostLinkBackoff, reconnectDelay } from "@thinkrail/channel/link";
+import { type KeptState, keepChannel, type LinkBackoff } from "@thinkrail/channel/link";
 import { base64UrlToBytes, type RelayAddress } from "@thinkrail/contracts";
 import {
 	decodeAssignment,
@@ -20,7 +20,6 @@ import {
 } from "./protocol";
 
 const UNPAIR_TIMEOUT_MS = 10_000;
-const STANDBY_MS = 60_000;
 
 export interface RelayLinkOptions {
 	readonly relay: RelayAddress;
@@ -32,7 +31,7 @@ export interface RelayLinkOptions {
 	/** Every stream the relay opens over the link: `client` channels and browser `http` requests. */
 	readonly onStream: (stream: ChannelStream, assignment: RelayAssignment) => void;
 	readonly connect?: (url: string) => ChannelTransport;
-	readonly backoff?: HostLinkBackoff;
+	readonly backoff?: LinkBackoff;
 	/** How often a replaced link asks whether the relay is free again. */
 	readonly standbyMs?: number;
 	readonly random?: () => number;
@@ -66,46 +65,36 @@ export interface RelayLink {
 	close(): void;
 }
 
+function relayLinkState(state: KeptState<RelayAssignment, "unpaired">): RelayLinkState {
+	switch (state.kind) {
+		case "open":
+			return { kind: "open", assignment: state.value };
+		case "waiting":
+			return { ...state, error: state.error.code };
+		case "stopped":
+			return { kind: "stopped", reason: state.stop };
+		default:
+			return state;
+	}
+}
+
 /** Keeps the host's link to its relay up, reconnecting with jittered backoff until refused or closed. */
 export function openRelayLink(options: RelayLinkOptions): RelayLink {
-	const random = options.random ?? Math.random;
 	const connect = options.connect ?? ((url: string) => wsTransport(new WebSocket(url)));
 	const relayKey = base64UrlToBytes(options.relay.key) ?? new Uint8Array(32);
 	const listeners = new Set<(state: RelayLinkState) => void>();
 	let token = options.token;
 	let state: RelayLinkState = { kind: "connecting", attempt: 0 };
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	let current: SecureChannel | undefined;
 
 	const set = (next: RelayLinkState): void => {
 		state = next;
 		for (const listener of listeners) listener(next);
 	};
-	const stopped = (): boolean => state.kind === "stopped";
 
-	const retry = (attempt: number, error: ChannelErrorCode): void => {
-		const delayMs = reconnectDelay(attempt, options.backoff ?? {}, random);
-		set({ kind: "waiting", attempt, delayMs, error });
-		timer = setTimeout(() => {
-			timer = undefined;
-			void attemptLink(attempt + 1);
-		}, delayMs);
-	};
-
-	const standBy = (): void => {
-		if (state.kind !== "replaced") set({ kind: "replaced" });
-		timer = setTimeout(() => {
-			timer = undefined;
-			void attemptLink(0, true);
-		}, options.standbyMs ?? STANDBY_MS);
-	};
-
-	const attemptLink = async (attempt: number, standby = false): Promise<void> => {
-		if (stopped()) return;
-		if (!standby) set({ kind: "connecting", attempt });
-		let channel: SecureChannel;
-		try {
-			channel = await connectChannel({
+	const kept = keepChannel<RelayAssignment, "unpaired">({
+		dial: async (standby) =>
+			connectChannel({
 				transport: connect(options.relay.linkUrl),
 				keys: await options.keys(),
 				expect: { signingPublicKey: relayKey },
@@ -117,45 +106,34 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
 				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
 				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
-			});
-		} catch (error) {
-			if (stopped()) return;
-			const code = error instanceof ChannelError ? error.code : "closed";
-			if (standby) {
-				standBy();
-				return;
+			}),
+		answer(channel) {
+			const assignment = decodeAssignment(channel.peer.payload);
+			if (!assignment) {
+				return { retry: new ChannelError("protocol", "the relay sent no assignment") };
 			}
-			if (code === "refused" || code === "identity_mismatch") {
-				set({ kind: "stopped", reason: code });
-				return;
-			}
-			retry(attempt, code);
-			return;
-		}
-		if (stopped()) {
-			channel.close();
-			return;
-		}
-		const assignment = decodeAssignment(channel.peer.payload);
-		if (!assignment) {
-			channel.close();
-			retry(attempt, "protocol");
-			return;
-		}
-		token = undefined;
-		current = channel;
-		set({ kind: "open", assignment });
-		channel.onStream((stream) => options.onStream(stream, assignment));
-		channel.onClose((event) => {
-			if (current !== channel) return;
+			token = undefined;
+			return { open: assignment };
+		},
+		ended(event) {
+			if (event.code === UNPAIRED_CLOSE_CODE) return { stop: "unpaired" };
+			return event.code === REPLACED_CLOSE_CODE ? "standby" : undefined;
+		},
+		onStandby() {
 			current = undefined;
-			if (event.code === UNPAIRED_CLOSE_CODE) set({ kind: "stopped", reason: "unpaired" });
-			else if (event.code === REPLACED_CLOSE_CODE) standBy();
-			else if (!stopped()) retry(0, event.error?.code ?? "closed");
-		});
-	};
-
-	void attemptLink(0);
+			set({ kind: "replaced" });
+		},
+		onState(next) {
+			current = next.kind === "open" ? next.channel : undefined;
+			set(relayLinkState(next));
+			if (next.kind === "open") {
+				next.channel.onStream((stream) => options.onStream(stream, next.value));
+			}
+		},
+		...(options.backoff ? { backoff: options.backoff } : {}),
+		...(options.random ? { random: options.random } : {}),
+		...(options.standbyMs === undefined ? {} : { standbyMs: options.standbyMs }),
+	});
 
 	return {
 		get state() {
@@ -167,7 +145,7 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 		},
 		unpair(timeoutMs = UNPAIR_TIMEOUT_MS) {
 			const channel = current;
-			if (!channel || state.kind !== "open") return Promise.resolve(false);
+			if (!channel) return Promise.resolve(false);
 			return new Promise<boolean>((resolve) => {
 				const timer = setTimeout(() => resolve(false), timeoutMs);
 				const settle = (unpaired: boolean): void => {
@@ -186,13 +164,6 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 				}
 			});
 		},
-		close() {
-			if (stopped()) return;
-			if (timer !== undefined) clearTimeout(timer);
-			set({ kind: "stopped", reason: "closed" });
-			const open = current;
-			current = undefined;
-			open?.close();
-		},
+		close: kept.close,
 	};
 }
