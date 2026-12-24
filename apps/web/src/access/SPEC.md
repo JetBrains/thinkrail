@@ -54,6 +54,10 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   Pending shows the code and polls `POST /access/join-status` every 2 s; approved signs in and opens the
   app; denied, expired (or a host that forgot the join) say so.
 - **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
+  When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
+  mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
+  known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back
+  to Locked.
 
 A refused step shows the error for its closed code. `inviteLink(origin, token, …)` builds the link the
 owner shares: the token travels only in the fragment.

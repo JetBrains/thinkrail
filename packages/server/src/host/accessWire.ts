@@ -1,4 +1,4 @@
-import type { Ack, WsParams, WsResult } from "@thinkrail/contracts";
+import type { AccessTailscaleStatus, Ack, WsParams, WsResult } from "@thinkrail/contracts";
 import type { Principal } from "../access";
 import {
 	accessState,
@@ -6,6 +6,7 @@ import {
 	cancelInvite,
 	createInvite,
 	denyPendingJoin,
+	isTailnetKey,
 	mintViewToken,
 	peopleState,
 	type Revoked,
@@ -15,12 +16,14 @@ import {
 	revokeDevice,
 	rotateOwnerToken,
 	setRole,
+	setTailscale,
 } from "../people";
 
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
 export interface AccessWireHost {
 	publish(): void;
 	close(matches: (principal: Principal) => boolean): void;
+	tailscaleStatus(): Promise<AccessTailscaleStatus>;
 }
 
 let host: AccessWireHost | null = null;
@@ -37,6 +40,7 @@ export function publishAccessChanged(): void {
 function revokes(revoked: Revoked): (principal: Principal) => boolean {
 	if ("deviceId" in revoked) return (principal) => principal.deviceId === revoked.deviceId;
 	if ("personId" in revoked) return (principal) => principal.personId === revoked.personId;
+	if ("tailnet" in revoked) return (principal) => isTailnetKey(principal.deviceId);
 	return (principal) => principal.kind === "owner";
 }
 
@@ -87,6 +91,15 @@ export const accessWire = {
 	): WsResult<"access.viewToken"> => {
 		if (!ctx.principal) throw new Error("A browser view needs a signed-in connection.");
 		return mintViewToken(peopleState(), ctx.principal, params.workspaceId, params.path);
+	},
+	tailscaleStatus: (): Promise<AccessTailscaleStatus> =>
+		host ? host.tailscaleStatus() : Promise.resolve({ available: false }),
+	/** Tailnet connections close after the reply, which may be travelling over one of them. */
+	setTailscale: (params: WsParams<"access.setTailscale">): Ack => {
+		const revoked = setTailscale(peopleState(), params);
+		publishAccessChanged();
+		if (revoked) setTimeout(() => host?.close(revokes(revoked)), 0);
+		return OK;
 	},
 	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */
 	rotateOwnerToken: (): WsResult<"access.rotateOwnerToken"> => {

@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner]
 tags: [architecture, remote]
 ---
 
@@ -24,8 +24,13 @@ access), and the host keeps every client in one transport-free registry ([[submo
 local owner is the holder of its owner token; a person holds a host-wide role and browser devices
 (non-extractable WebCrypto keys) that sign in with a challenge; a fresh host is claimed once, people join
 by a one-time link the owner approves by a code, and revoking a device or a person ends its connections at
-once. Scoped grants, other device kinds and every route but same-origin HTTP are decided but not built;
-everything else below moves into the owning module specs as it lands.
+once. **Tailscale mode** ([[submodule-server-tailscale]], [[submodule-server-people]] § Tailscale mode):
+when the owner turns it on, a request from a tailnet address is attributed through LocalAPI WhoIs — and,
+behind `tailscale serve` with serve trust on, by the headers serve sets, from loopback only — to the person
+its login belongs to; the owner's own logins are the owner, and an unknown login becomes a person with
+the chosen role or a join the owner approves. Scoped grants, the other device kinds and every route but
+same-origin HTTP are decided but not built; the spawner module ([[submodule-server-spawner]]) exists for
+the gateway but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
 
 ## Decisions
 
