@@ -36,12 +36,13 @@ Each remote host's status follows its link: `connecting` (until the first failur
 (`refused`: the device was revoked or its person removed), `identity-changed` (`identity_mismatch`) and
 `needs-update` (`version_mismatch`, with both releases and `update: "host" | "client"` — the older side,
 by version with a prerelease before its release, then by protocol). The shell mounts a surface only while
-its host can serve one.
+its host can serve one, so a host has none before its link first opens: a page loaded while the host is
+off would stay an error page.
 
 ## Surface URL
 
 A host's `surfaceUrl` is its entry point's URL plus the route its surface last showed (`routeFor`). The
-route is read once per entry point: the shell makes a surface anew when its URL changes, so a URL that
+route is read once per entry point, when its link first opens: the shell makes a surface anew when its URL changes, so a URL that
 followed the saved route would reload the surface on the next state push after every navigation.
 
 ## Update action
