@@ -18,7 +18,7 @@ are [[submodule-server-people]]'s.
 
 `main.tsx` awaits `bootAccess()` before `initTransport()`:
 
-1. A `/claim#k=<token>` or `/join#k=<token>` link is read and its fragment removed at once
+1. A `/claim#k=<token>&fp=<fingerprint>` or `/join#k=…&fp=…` link is read and its fragment removed at once
    (`takeAccessLink`), so the token is kept neither in the address nor in history. A `?owner=<token>`
    (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
    request, where the host exchanges it for an owner-session cookie, and removed from the address too.
@@ -27,7 +27,9 @@ are [[submodule-server-people]]'s.
 3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
    `sessionTranscript` signature, `POST /access/session`) and asks again.
 4. A known page opens the app (a link it carried is dropped: a signed-in browser has nothing to claim or
-   join); an anonymous page with a link shows **Claim** or **Join**; otherwise **Locked**.
+   join); an anonymous page with a link shows **Claim** or **Join** when the link's `fp` is the SHA-256 of
+   the host key whoami answered (`keyFingerprintOf`, base64url — the host builds the same value), and
+   **Wrong host** when it is not or the link names none; otherwise **Locked**.
 
 `watchAccess()` (after `initTransport`) asks again each time the connection drops: a host restart forgot
 the session, so the page signs in again with its key before the next reconnect; a revoked device or a
@@ -53,14 +55,18 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
   Pending shows the code and polls `POST /access/join-status` every 2 s; approved signs in and opens the
   app — at the link's route when it carries one; denied, expired (or a host that forgot the join) say so.
+- **Wrong host** — "This link is for another host", the fingerprint of the host that answered; nothing was
+  sent to it. A browser already trusts the origin that serves its code, so this guards a link opened on
+  the wrong origin (a mistyped address, a stale port, a node that is not the host) rather than the code.
 - **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
   known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back
   to Locked.
 
-A refused step shows the error for its closed code. `inviteLink(origin, token, …)` builds the link the
-owner shares: the token travels only in the fragment. Its `route` option (Remote control,
+A refused step shows the error for its closed code. `inviteLink(origin, token, linkFingerprint, …)` builds
+the link the owner shares (`AccessState.linkFingerprint`): the token and the fingerprint travel only in the
+fragment. Its `route` option (Remote control,
 [[submodule-web-panels]]) adds `&to=<route>`, the app route to open once the device is signed in — after
 a join or a claim, and at once when a page already signed in opens the link (`bootAccess` replaces the
 address with it instead of `/`). Only a route contracts' `isAppRoute` accepts (`/` or `/#/v1…`) is written

@@ -2118,8 +2118,8 @@ a project picker, the prompt hero, and the reused
   **`RemoteControlDialog`** ([[remote-access]] Decision 2, mockup `share-a-my-devices`): `useRemoteControl`
   returns the row `shell` puts in a saved chat's header menu for a host admin, and the dialog it opens. It mints an invite for the owner
   person's own devices (`access.invite { role: "owner", forPersonId, requireApproval: true }`) and shows its
-  link — carrying `chatRoute` in the fragment (`inviteLink`'s `route`, [[submodule-web-access]]), so the
-  joining device opens this chat once signed in — with Copy and its QR code; the owner's joins waiting for
+  link — carrying the host's `linkFingerprint` and `chatRoute` in the fragment (`inviteLink`'s `route`,
+  [[submodule-web-access]]), so the joining device checks the host and opens this chat once signed in — with Copy and its QR code; the owner's joins waiting for
   approval, with their codes, Approve and Deny; the owner person's devices with when each was added and last
   seen; and, from `PUSH_PROTOCOL_VERSION`, **Open on my devices** (`push.openChat`), which says how many
   devices took the push or that none has push on. Closing it cancels the invite if nobody used it, so the

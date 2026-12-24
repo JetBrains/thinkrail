@@ -58,7 +58,7 @@ function cliEnv(): Record<string, string> {
 }
 
 const entry = join(import.meta.dir, "index.ts");
-const CLAIM_LINE = /^claim → (http:\/\/127\.0\.0\.1:\d+\/claim#k=([\w-]{43}))$/m;
+const CLAIM_LINE = /^claim → (http:\/\/127\.0\.0\.1:\d+\/claim#k=([\w-]{43})&fp=([\w-]{43}))$/m;
 
 async function readUntil(
 	stream: ReadableStream<Uint8Array>,
@@ -91,6 +91,7 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 		const minted = CLAIM_LINE.exec(claimLink.stdout.toString());
 		expect(minted?.[1]).toStartWith(`http://127.0.0.1:${port}/claim#k=`);
 		expect(minted?.[2]).not.toBe(printed[2]);
+		expect(minted?.[3]).toBe(printed[3]);
 	} finally {
 		serve.kill("SIGTERM");
 		await serve.exited;

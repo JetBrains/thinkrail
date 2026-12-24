@@ -193,6 +193,30 @@ stays the list of what it re-checks.
   caller does not own, on WebKit (macOS, Linux) and WebView2. Verify `nativeBridges.test.ts` and a scripted
   subframe probe against the packaged app.
 
+- **Sandboxed remote host surfaces.** Owner [[module-desktop]] (§ Hosts and surfaces), `surfaces.ts`,
+  `surfaceSeed.ts`, preload. For the same reason as the static mockups above — the
+  internal dispatcher runs `webviewTagExecuteJavascript` in any view id its caller names — a remote
+  host's `<electrobun-webview>` surface is `sandbox`ed, so no frame of it reaches native code or another
+  view. Its RPC therefore rides its view's `host-message` events one way and `executeJavascript` the other,
+  and it has no drag regions (its header neither moves nor zooms the window). Verified on macOS 2026-12-09 with a probe
+  app on Electrobun 2.0.5, not yet re-run on 2.0.8: a sandboxed nested view has neither bridge in any frame, still runs the custom
+  preload, and its host messages reach Bun and the host page attributed to it. **Removal gate:** the
+  internal dispatcher rejects target views its caller does not own and native handlers answer only the main
+  frame, on WebKit (macOS, Linux) and WebView2 — then remote surfaces may be full views with Electrobun's
+  RPC and drag regions, and the host-message transport goes. Verify a scripted subframe and a remote
+  surface calling `webviewTagExecuteJavascript` on the shell's view against the packaged app.
+- **Animation frames in a hidden window.** Owner [[module-desktop]], `hiddenWindow.ts`. The artifact smoke
+  and the desktop e2e run the app with `THINKRAIL_DESKTOP_HIDDEN=1`. `<electrobun-webview>` creates its
+  native view from `requestAnimationFrame`, which a hidden window never runs, so the host surface was never
+  made and the app never became ready. In that mode only, the shell preload runs frames on a timer.
+  **Removal gate:** `<electrobun-webview>` creates its view without an animation frame. Verify the desktop
+  smoke with the helper removed.
+- **The shell page's `viewsRoot`.** Owner [[module-desktop]], `index.ts`. Electrobun 2.0.5 resolves
+  `views://` against the process cwd, which startup leaves for the user's home (§ Leaving the bundle
+  directory), so the shell window passes `viewsRoot: PATHS.VIEWS_FOLDER`; without it `views://web/shell.html`
+  never loads (verified with the same probe app on 2.0.5). **Removal gate:** `views://` resolves against the app
+  bundle whatever the cwd. Verify a packaged shell window with the option removed.
+
 ## Windows identity
 
 - **Executable icon groups and VERSIONINFO.** Owner [[module-desktop]], `postBuild.ts`,
@@ -307,7 +331,8 @@ stays the list of what it re-checks.
 - **Explicit navigation rules** (`webview.setNavigationRules` after window creation). The `navigationRules`
   constructor option reaches native code in 2.0.8, before the first load
   ([`createWebview`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/sdks/main/proc/native.ts#L2016-L2055)). `externalNavigation.test.ts`
-  and the artifact navigation smoke stay as the contract.
+  and the artifact navigation smoke stay as the contract. Survivor: `surfaces.ts` still calls it for each
+  host surface when it binds the view, because the `<electrobun-webview>` tag creates that view.
 - **Preload link-click routing** (the click and auxclick half of `installExternalLinkRouting`). Electrobun
   2.0.8 reports and cancels `_blank` link navigations on WebKitGTK
   ([`NEW_WINDOW_ACTION`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3644-L3654)) and new-window

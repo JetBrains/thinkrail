@@ -122,6 +122,8 @@ export function normalizeTailnetLogin(value: unknown): string | null {
 export interface AccessState {
 	hostId: string;
 	fingerprint: string;
+	/** What claim and invite links carry as `ACCESS_LINK_FINGERPRINT_KEY`: base64url SHA-256 of the raw host key. */
+	linkFingerprint: string;
 	hostName: string;
 	/** The origins people reach this host at (`https://…`), first preferred; empty when only the page's own origin is known. */
 	publicUrls: string[];
@@ -199,6 +201,8 @@ export const CLAIM_PATH = "/claim";
 export const JOIN_PATH = "/join";
 /** The fragment key a claim or invite link carries its token in; a fragment never reaches the host. */
 export const ACCESS_LINK_TOKEN_KEY = "k";
+/** The fragment key a link carries the host's key fingerprint in; a client checks it before it trusts the host. */
+export const ACCESS_LINK_FINGERPRINT_KEY = "fp";
 
 export const ACCESS_ERROR_CODES = [
 	"invalid-request",
@@ -242,6 +246,16 @@ export interface AccessWhoami {
 export interface AccessClaimLink {
 	token: string;
 	expiresAt: number;
+	linkFingerprint: string;
+}
+
+/** `POST /access/owner-link`, host admin only: a link that pairs one more device as the owner person. */
+export interface AccessOwnerLink {
+	/** A claim while the host has no owner person, else an invite for the owner person without approval. */
+	kind: "claim" | "join";
+	token: string;
+	expiresAt: number;
+	linkFingerprint: string;
 }
 
 /** `GET /access/challenge`: single use, short-lived. */

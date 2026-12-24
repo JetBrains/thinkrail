@@ -11,7 +11,7 @@ const LINKS = "link[data-thinkrail-extension]";
 function appUtilities(page: Page): Promise<string[]> {
 	return page.evaluate(() => {
 		const link = document.querySelector<HTMLLinkElement>(
-			'link[rel="stylesheet"][href*="/assets/index-"]',
+			'link[rel="stylesheet"][href*="/assets/"]',
 		);
 		const layer = [...(link?.sheet?.cssRules ?? [])].find(
 			(rule): rule is CSSLayerBlockRule =>

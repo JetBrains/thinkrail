@@ -148,14 +148,16 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 		getTransport()
 			.request("access.invite", { role: "owner", forPersonId: ownerId, requireApproval: true })
 			.then((invite) => {
-				if (cancelled) return;
-				const urls = useAppStore.getState().accessState?.publicUrls ?? [];
+				const state = useAppStore.getState().accessState;
+				if (cancelled || !state) return;
 				setCreated({
 					inviteId: invite.inviteId,
-					link: inviteLink(linkOrigin(location.origin, urls), invite.token, {
-						forPerson: true,
-						route: chatRoute(projectId, workspaceId, sessionId),
-					}),
+					link: inviteLink(
+						linkOrigin(location.origin, state.publicUrls),
+						invite.token,
+						state.linkFingerprint,
+						{ forPerson: true, route: chatRoute(projectId, workspaceId, sessionId) },
+					),
 					expiresAt: invite.expiresAt,
 					name: null,
 				});

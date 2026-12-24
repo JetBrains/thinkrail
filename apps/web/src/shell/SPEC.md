@@ -118,6 +118,17 @@ preference adapter, so reopening a client restores its reading choice independen
 blocks key on, so the first paint already has the chosen geometry and no component reads the preference to
 size itself.
 
+## In a desktop host surface
+
+When the page is one host's surface in the desktop's shell (`hostSurface`'s `isHostSurface()`, the bridge
+the desktop's preload installs; [[submodule-web-host-surface]]), the shell's tree across hosts is the
+project navigation, so this page hides its own: `main.tsx` hides the Projects tool
+(`shell/layout`'s `hideLayoutTools(["projects"])` — no rail offers it, and `WorkspaceWorkbench` renders the
+document with it closed through `withoutHiddenTools`, so a later commit drops it from that client's
+layout), and `ProjectHome` shows Welcome without its rail and projects pane. Opening a project stays on
+Welcome's cards; creating a workspace stays in the location bar and the palette. A plain browser tab has
+no bridge and keeps all of it.
+
 ## Workbench behavior
 
 Chat tabs show the shared `AttentionDot` when their own normalized session state needs input or has an

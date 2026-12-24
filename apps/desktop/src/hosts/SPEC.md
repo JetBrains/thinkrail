@@ -1,0 +1,81 @@
+---
+id: submodule-desktop-hosts
+type: submodule-design
+status: draft
+title: Desktop hosts — saved hosts, their links and entry points, Add server
+parent: module-desktop
+references: [remote-access, submodule-channel-link, submodule-server-people, submodule-web-host-shell]
+tags: [desktop, remote, security]
+---
+
+## Responsibility
+
+The desktop's side of [[remote-access]] Decision 6 and 7: which hosts this window shows and how it
+reaches each. `HostManager` keeps the saved hosts, opens one `openHostLink` and one `serveEntryPoint` per
+remote host ([[submodule-channel-link]]), so every remote host's surface runs in a loopback origin of its
+own, reports each host's status, pairs new hosts (Add server), and runs a mismatched host's update
+action. The embedded local host is listed first as `LOCAL_HOST_ID` (`local`), always connected; its
+surface is the local host's own origin. Nothing here imports Electrobun: the launcher wires the manager
+to the shell window ([[module-desktop]] § Hosts and surfaces), and the browser suite runs it unchanged.
+
+## Store
+
+`HostStore` under `<userData>/hosts/`: `hosts.json` (version 1) lists `SavedHost { hostId, name,
+fingerprint, kind: "link" | "ssh", route, ssh?: { alias, remotePort }, pins, addedAt }`, and each device
+key lives in `keys/<hostId>.json` — the Ed25519 key (PKCS#8 PEM), its public key and the X25519 channel
+secret. Both files are written 0600 through a temporary file and a rename; the key is written before the
+entry that names it. An entry or key that does not validate (a route that is not an http(s) origin, an
+alias that could be an option, a key file whose halves do not match) is left out, never repaired. The
+pins are the host keys the pairing link named (below); a changed host key stops the link.
+
+## Status
+
+Each remote host's status follows its link: `connecting` (until the first failure), `connected` (open),
+`unreachable` (waiting to retry, and while it retries), and the link's terminal stops: `revoked`
+(`refused`: the device was revoked or its person removed), `identity-changed` (`identity_mismatch`) and
+`needs-update` (`version_mismatch`, with both releases and `update: "host" | "client"` — the older side,
+by version with a prerelease before its release, then by protocol). The shell mounts a surface only while
+its host can serve one.
+
+## Update action
+
+For `update: "host"` the device signs in over the host's plain HTTP route (challenge, `sessionTranscript`,
+`POST /access/session`) and sends one `host.update` on a wire socket with that session: the channel
+refuses another release before anything runs, so the update cannot travel over it. The link is then
+reopened every 5 s, at most 24 times, until the host answers with this release or stops differently; a
+host still on the old release marks the attempt failed. For `update: "client"` it asks the desktop's own
+update controller to check.
+
+## Add server
+
+- **Link.** A pasted claim or join link. The host's `whoami` names its `hostId` first, so a host that is
+  already listed is refused before anything pairs; then `pairDevice` with a fresh device identity, which
+  checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
+  join that waits for approval shows its six digits.
+- **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
+  `ssh` runs with argv arrays only and never prompts (`BatchMode`): `thinkrail --version`; when it is not
+  this desktop's release, `install.sh` pinned to it (`--channel`, `--version`, `--no-modify-path`; a
+  development build has no release to install and stops here); `thinkrail serve --install` on the
+  server's loopback (port 24242) plus a user-service restart, so a replaced binary runs; and the host's
+  owner token read from `~/.thinkrail/access/owner-token`. Each remote command is `sh -c` over a constant
+  script whose only values are that validated version, its channel and the port, never user input; the
+  alias is one argv element after `--`. An `ssh -N -L 127.0.0.1:<free>:127.0.0.1:24242` tunnel becomes
+  the host's route, kept up while the host is saved (respawned on the same port when it exits). Over the
+  tunnel the owner token mints an owner link (`POST /access/owner-link`, [[submodule-server-people]]):
+  the SSH user is the host's OS user, so this device joins the owner person. The token is never stored.
+
+## Boundary
+
+- **Public surface:** the `index.ts` barrel — `HostManager`, `HostManagerOptions`, `LOCAL_HOST_ID`,
+  `LocalHost`, `SshRunner`, `systemSshRunner`.
+- **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, entry
+  points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
+- **Forbidden:** Electrobun, the server, the web app; storing an owner token; building a shell string
+  from user input.
+
+## Verification
+
+`store.test.ts` (0600 files, reload, invalid entries), `ssh.test.ts` (config aliases through `Include`,
+every argv with a fake runner, the bootstrap order and its failures) and `manager.test.ts` (a link pairs
+with the host it names and no other, statuses from the link, the update action, the SSH flow against a
+fake runner and a fake host). `e2e/host-shell.spec.ts` runs the manager against a second real host.

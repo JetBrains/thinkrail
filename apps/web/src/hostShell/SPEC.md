@@ -1,0 +1,56 @@
+---
+id: submodule-web-host-shell
+type: submodule-design
+status: draft
+title: hostShell — the desktop's trusted shell over several hosts
+parent: module-web
+depends-on: [module-contracts, module-locales, module-ui]
+references: [remote-access, module-desktop, submodule-desktop-hosts, submodule-web-host-surface]
+tags: [ui, remote, security]
+---
+
+## Responsibility
+
+The trusted shell of [[remote-access]] Decision 7: a second page of the web build (`shell.html`) that the
+desktop opens in its window as packaged code (`views://web/shell.html`, never a host's origin). It shows
+every host in one tree with attention across hosts, switches the window between hosts, and holds Add
+server. It never runs a host's code: each host's workbench is a **surface**, a separate view in that
+host's own origin and store, and the shell only places, shows and hides it and exchanges the small
+protocol of [[module-contracts]] § Host shell with it.
+
+## Layout
+
+A left column — a drag header (the macOS traffic lights sit in its inset), the host tree, Add server —
+beside the active host's surface. Each host section shows its status (`connecting`, `connected`,
+`unreachable`, `needs update`, `access revoked`, `identity changed`), the projects its surface reported
+with their attention markers, and the active project's workspaces. Selecting a host shows its surface; a
+project or workspace also sends the surface `navigate` with that route. A host that cannot serve its
+surface shows a status card; `needs update` carries the update action (the host's `host.update`, or the
+desktop's own update check when the desktop is the older side). Removing a host asks first.
+
+## Surfaces
+
+`SurfaceFrame` mounts one surface per host that can serve one and keeps it while hidden, so its tabs and
+layout survive a switch. In the desktop it is Electrobun's nested native webview (`<electrobun-webview>`):
+a remote host's is `sandbox`ed, so it reaches no native bridge, and the local host's is not (it is this
+machine's own host); its preload comes from the bridge (`surfacePreload`). Without that element (the
+browser suite) it is a frame. A native view lies above the page, so every surface is hidden while a shell
+dialog is open; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
+(a frame's `event.origin`, the native view's current URL); `navigate` goes out addressed to it
+(`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
+entry point changed after a host update — opens on the route it last reported.
+
+## Browsers
+
+A plain browser tab stays one host ([[remote-access]] Decision 6): the bridge exists only in the desktop's
+shell window, and without it `shell.html` says the page belongs to the desktop app. Cross-site frames lose
+their cookies (third-party cookie rules), so a browser opens each host at its own address instead.
+
+## Boundary
+
+- **Public surface:** the `index.ts` barrel — `HostShell`, `hostShellBridge`; `main.tsx` is the page's
+  entry.
+- **Allowed deps:** `contracts` (host-shell types and envelope checks), `ui`, `@thinkrail/locales/react`,
+  `themes` (the first-paint theme), `components` (attention markers, quiet scroll), React, Remix Icon.
+- **Forbidden:** `store`, `transport`, `shell`, `panels`, `extensions`, `hostSurface` — the shell has no
+  host connection and loads no host code.

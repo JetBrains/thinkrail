@@ -13,6 +13,7 @@ import {
 	join,
 	joinStatus,
 	mintClaimToken,
+	mintOwnerLink,
 	pendingJoinPolled,
 	peopleState,
 	type SignedIn,
@@ -169,7 +170,14 @@ export function createAccessRoutes({
 				return reply({
 					token: minted.token,
 					expiresAt: minted.expiresAt,
+					linkFingerprint: state.identity.linkFingerprint,
 				} satisfies AccessClaimLink);
+			}
+			case "owner-link": {
+				if (!hasHostAccess(principal, "admin")) return new Response("forbidden", { status: 403 });
+				const link = mintOwnerLink(state);
+				onChanged();
+				return reply(link);
 			}
 			case "sign-out":
 				if (!cookies) return reply({ principal: { kind: "anonymous", role: null } });

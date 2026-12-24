@@ -76,8 +76,11 @@ Every incoming route advances one monotonic restore generation; every asynchrono
 
 ## Platform adapters
 
-Electrobun persists a bounded fragment outside webview storage per `{ backendProfileId, windowId }`, then
-appends it to the actual origin after starting the dynamic-port local host. Its preload observes the
+Electrobun persists a bounded fragment outside webview storage per `{ backendProfileId, windowId }` — the
+profile is `local` or a paired host's id, one per host surface ([[module-desktop]] § Hosts and surfaces) —
+then appends it to the surface's actual origin (the dynamic-port local host, or a host's entry point). The
+desktop's shell moves a surface by setting its fragment (`navigate`, [[submodule-web-host-surface]]), an
+incoming route like any other. Its preload observes the
 browser driver's `history.replaceState`/`pushState` plus initial/hash/pop changes before app code; the web
 codec remains authoritative and invalid restored intent canonicalizes through the ordinary restore path.
 The native bridge never exposes host/domain capabilities. Shared backend selection remains deferred.

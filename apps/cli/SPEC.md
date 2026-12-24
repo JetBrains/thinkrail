@@ -152,7 +152,9 @@ dir's owner token as a bearer (`storedOwnerToken`) and the access request header
 smoke's frames, so `contracts` stays out). The host comes from `--url`, else `serve.json` while its pid
 lives; an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
 1:1 NAT need not reach its own public address. The link's origin is the host's first public URL from
-`whoami`, else the origin asked; it prints the same block as `serve`. An owned host answers
+`whoami`, else the origin asked; the link carries the token and the answer's `linkFingerprint` in its
+fragment (`claimUrl`), so a client checks the host key before it pins it; it prints the same block as
+`serve`. An owned host answers
 `already-claimed`, and the command says to invite people from Settings instead.
 
 ## Self-update (`thinkrail update`)
