@@ -298,6 +298,7 @@ export function selectMayAddProjects(state: {
 
 /** What an access check names: a chat in its workspace, a workspace, or (neither) the whole host. */
 export interface AccessTarget {
+	readonly projectId?: string;
 	readonly workspaceId?: string;
 	readonly sessionId?: string;
 }
@@ -320,7 +321,7 @@ function coveringScopes(
 ): { kind: AccessScopeLevel; id: string }[] {
 	const projectId =
 		target.workspaceId === undefined
-			? undefined
+			? target.projectId
 			: Object.values(state.workspaces)
 					.flat()
 					.find((workspace) => workspace.id === target.workspaceId)?.projectId;
@@ -842,6 +843,7 @@ export function selectSettledRemovalCandidates(
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
 		sessionStateSnapshotInstalled: boolean;
+		accessPrincipal: AccessPrincipalSummary | null;
 	},
 	now: number,
 ): SettledRow[] {
@@ -856,6 +858,8 @@ export function selectSettledRemovalCandidates(
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
 			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
+			if (!selectAllows(state, "workspace.removeSettled", { workspaceId: row.workspace.id }))
+				continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
 		}

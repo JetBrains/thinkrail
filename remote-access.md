@@ -54,7 +54,8 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
    host or on one project, workspace, session, terminal or dialog, optionally until an expiry. A
    share gives `viewer` or `prompter` only (*Known limit*, below). Pushing, deleting a remote branch and
    opening or merging a PR use the owner's own login, so they need `execute`: `full` already runs `git push`
-   in a terminal, and a `prompter` asks the agent, whose command waits. Pairing a
+   in a terminal, and a `prompter` asks the agent, whose command waits. Closing a project and removing a workspace take
+   it away from everybody, so they need `execute` too. Pairing a
    device, per-chat Remote control and Share are all grants. There are no cloud accounts.
 3. **Owner authority is a credential, never "it came from loopback".** On a multi-user machine any OS
    user can reach TCP loopback, and connect from the machine's own tailnet address, so that address names
