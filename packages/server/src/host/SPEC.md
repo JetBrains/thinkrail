@@ -175,7 +175,11 @@ Then:
   or joined without approval: it may replace a higher role or a later end) closes every live client,
   `/speech` socket, channel and channel speech relay (the `SideConnection`s) whose `principal.deviceId` /
   `personId` matches, after the people state dropped their sessions; a role change's connections reconnect
-  on their session cookie, or their device key, with the new grants. A
+  on their session cookie, or their device key, with the new grants. Access that ends by time does the same: a
+  principal is resolved with its live grants only, and once a second every connection holding one that has
+  since run out (`hasLapsed`) is closed. **Terminals follow:** `open()` takes from the client key every terminal
+  whose workspace the new principal does not reach at `execute` (`detachClientTerminals`), so neither a lowered
+  role nor another person under a reused client key keeps receiving output. A
   rotated owner token closes every owner-token connection on the next tick, after the reply carrying the
   new token has gone out, so the rotating client can sign itself in again with `?owner=`.
   `access.setTailscale` turning the mode or serve trust on or off, or changing the owner's logins, closes

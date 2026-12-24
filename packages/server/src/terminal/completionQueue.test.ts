@@ -18,7 +18,8 @@ function harness() {
 	return { attempts, outcomes, queue };
 }
 
-const completion = () => ({
+const completion = (workspaceId = "w1") => ({
+	workspaceId,
 	data: { id: "pty-1", data: "final output", truncated: false },
 	exit: { id: "pty-1", exitCode: 7 },
 });
@@ -60,6 +61,20 @@ describe("terminal completion queue", () => {
 		expect(attempts.map((attempt) => attempt.channel)).toEqual([
 			WS_CHANNELS.terminalData,
 			WS_CHANNELS.terminalExit,
+			WS_CHANNELS.terminalExit,
+		]);
+	});
+
+	test("discarding a workspace drops what the client was still owed from it", () => {
+		const { attempts, outcomes, queue } = harness();
+		outcomes.push("unavailable", "unavailable");
+		queue.enqueue("page", completion("lost"));
+		queue.enqueue("page", completion("kept"));
+		attempts.length = 0;
+		queue.discard("page", (workspaceId) => workspaceId === "kept");
+		queue.resume("page");
+		expect(attempts.map((attempt) => attempt.channel)).toEqual([
+			WS_CHANNELS.terminalData,
 			WS_CHANNELS.terminalExit,
 		]);
 	});

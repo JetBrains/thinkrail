@@ -29,7 +29,7 @@ credentials through [[submodule-server-people]]; this module never sees a creden
 
 - **Owns:** `Principal` (with optional `personId` / `deviceId` / `generation`), `Grant`, `Role` (`ROLES` is contracts'
   `ACCESS_ROLES`: `viewer` → `read`, `prompter` → `write`, `full` → `execute`, `owner` → `admin`;
-  `ROLE_ACCESS`, contracts' `ROLE_METHOD_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `hostRoleOf` (the highest
+  `ROLE_ACCESS`, contracts' `ROLE_METHOD_ACCESS`), `LOCAL_OWNER`, `ANONYMOUS`, `authorize`, `authorizeAccess`, `liveGrants`, `hasLapsed`, `hostRoleOf` (the highest
   live host role, or null) and `hasHostAccess` (a host grant reaching a level — e.g. who receives an
   admin-only push), the catalog checks `holdsGrant` (any live grant reaching a level), `canReach` (a grant
   on the resource or on something it lives in) and `canSee` (that, or a grant on something inside it),
@@ -61,4 +61,5 @@ credentials through [[submodule-server-people]]; this module never sees a creden
   holding one — so a person given one chat lists the project and workspace around it. The catalog's
   handler then answers only what the grants reach; that filtering, and the same `canReach` / `canSee` test
   for every push, are `host`'s ([[submodule-server-host]] § Share).
-- Expired grants count as absent. Refusals are expected outcomes: they are not reported to Error Tracking.
+- Expired grants count as absent. `liveGrants` drops them where a principal is built, so `hasLapsed` — a grant
+  ran out since — tells `host` which open connections to close. Refusals are expected outcomes: they are not reported to Error Tracking.

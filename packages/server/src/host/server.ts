@@ -53,7 +53,9 @@ import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import {
 	type AccessResource,
 	authorize,
+	canReach,
 	hasHostAccess,
+	hasLapsed,
 	holdsGrant,
 	type Principal,
 } from "../access";
@@ -209,6 +211,7 @@ import { createLocalApi, type LocalApi } from "../tailscale";
 import {
 	clearTerminalClient,
 	closeAllTerminals,
+	detachClientTerminals,
 	persistTerminalSessions,
 	resumeClientTerminals,
 	reviveTerminalSessions,
@@ -456,6 +459,7 @@ export interface RunningServer {
 const CLIENT_REPLAY_RETENTION_MS = 60_000;
 const CHANNEL_HANDSHAKES_PER_MINUTE = 30;
 const MINUTE_MS = 60_000;
+const LAPSE_CHECK_MS = 1_000;
 const WS_OUTBOUND_BUFFER_LIMIT_BYTES = 256 * 1024 * 1024;
 const RECENT_FOLDER_CHECK_BUDGET_MS = 250;
 
@@ -797,6 +801,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (welcomeDelivery === "backpressured") {
 				terminalBackpressured.add(client.data.clientKey);
 			}
+			detachClientTerminals(client.data.clientKey, (id) =>
+				canReach(principal, "execute", { kind: "workspace", id }, resourceLocator),
+			);
 			resumeClientTerminals(client.data.clientKey);
 			redeliverInvitation(client.data.clientKey);
 		},
@@ -1119,6 +1126,16 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	}
 
+	const closeConnections = (matches: (principal: Principal) => boolean): void => {
+		for (const client of [...clients.all()]) {
+			if (matches(client.data.principal)) client.close();
+		}
+		for (const connection of [...sideConnections]) {
+			if (matches(connection.principal)) connection.close();
+		}
+	};
+	const lapseTimer = setInterval(() => closeConnections((p) => hasLapsed(p)), LAPSE_CHECK_MS);
+
 	const backpressureReconciler = setInterval(() => {
 		for (const client of clients.all()) {
 			if (settleSlowConsumer(client) === "healthy") client.data.held?.drain();
@@ -1318,14 +1335,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				access: "admin",
 			});
 		},
-		close: (matches: (principal: Principal) => boolean) => {
-			for (const client of [...clients.all()]) {
-				if (matches(client.data.principal)) client.close();
-			}
-			for (const connection of [...sideConnections]) {
-				if (matches(connection.principal)) connection.close();
-			}
-		},
+		close: closeConnections,
 	});
 
 	setTerminalPublisher((clientKey, channel, data) => {
@@ -1868,6 +1878,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		reapTimers.clear();
 		clients.clear();
 		presence.clear();
+		clearInterval(lapseTimer);
 		clearInterval(backpressureReconciler);
 		terminalBackpressured.clear();
 		requestReplays.clear();
