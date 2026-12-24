@@ -77,6 +77,11 @@ export function pasteMayHideFiles(types: readonly string[], text: string): boole
 	return text.trim() === "" || copiedFilePaths(text) !== null;
 }
 
+/** A paste with no text and no rich text: where nothing reads the system clipboard, copied files are lost. */
+export function pasteLosesFiles(types: readonly string[], text: string): boolean {
+	return text.trim() === "" && !types.includes("text/html") && pasteMayHideFiles(types, text);
+}
+
 export function dragMayCarryFiles(types: readonly string[]): boolean {
 	return types.includes("Files") || types.includes("text/uri-list");
 }

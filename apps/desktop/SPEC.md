@@ -199,8 +199,11 @@ Electrobun bridge.
 **Native bridges in the active surface.** The surface preload is the old main-window preload, seeded per
 host (`__THINKRAIL_INITIAL_SURFACE__`, the host's preference map, the surface's share of the window chrome
 — no left inset, the Windows caption buttons' right inset). Menu commands, the quit hint and the Linux
-Ctrl+Q go to the active surface; window controls, clipboard reads and zoom requests
-are answered only from it. Zoom stays one remembered value per installation, applied to every surface.
+Ctrl+Q go to the active surface; window controls and zoom requests
+are answered only from it. The Linux clipboard reader is the local host's alone: a remote page could read the
+clipboard at will, and the main process sees no paste action in a sandboxed view that would tell a real
+paste from the page's own call, so a remote surface gets no bridge (`surfaceBridges`) and its request is
+refused. Pasting there stays the page's own paste event, and WebKitGTK hides copied files from it, so the chat says so and points to the paperclip (`pasteLosesFiles`). Zoom stays one remembered value per installation, applied to every surface.
 Notifications come from any surface, so a background host still raises attention. The desktop's own
 updater bridge and the native menu labels belong to the local surface only. Routes and preferences persist
 per host (`backendProfileId` is `local` or the host's id). Deep links open in the local surface and select

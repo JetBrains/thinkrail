@@ -51,6 +51,7 @@ import {
 	dropHidesFiles,
 	fileAttachmentRefusal,
 	formatFileSize,
+	pasteLosesFiles,
 	pasteMayHideFiles,
 	readNativeClipboardBridge,
 } from "./attachments";
@@ -127,7 +128,12 @@ export function attachmentPasteDropHandlers(
 			}
 			const bridge = readNativeClipboardBridge();
 			const text = e.clipboardData.getData("text/plain");
-			if (!bridge || !pasteMayHideFiles([...e.clipboardData.types], text)) return;
+			const types = [...e.clipboardData.types];
+			if (!bridge) {
+				if (pasteLosesFiles(types, text)) notify(translate("chat.attachments.pasteUnavailable"));
+				return;
+			}
+			if (!pasteMayHideFiles(types, text)) return;
 			e.preventDefault();
 			const work = controller.reserve();
 			if (!work) return;

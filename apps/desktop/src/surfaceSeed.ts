@@ -9,10 +9,19 @@ export const SURFACE_RPC_RECEIVER = "__thinkrailRpcReceive";
 /** The global the shell's messages arrive through (the shell calls it with `executeJavascript`). */
 export const SURFACE_SHELL_RECEIVER = "__thinkrailShellReceive";
 
-/** Which native bridges one host's surface gets: the desktop's own update controls only on the local host. */
+/**
+ * Which native bridges one host's surface gets: the desktop's own update controls and the clipboard reader
+ * only on the local host. A remote host's page could read the clipboard at will, and the main process sees
+ * no paste action in a sandboxed view that would tell a real paste from the page's own call.
+ */
 export interface SurfaceSeed {
 	readonly shellOrigin: string;
 	readonly updates: boolean;
+	readonly clipboard: boolean;
+}
+
+export function surfaceBridges(local: boolean): Pick<SurfaceSeed, "updates" | "clipboard"> {
+	return { updates: local, clipboard: local };
 }
 
 export function injectSurfaceSeed(preloadSource: string, seed: SurfaceSeed): string {
@@ -24,9 +33,12 @@ export function readSurfaceSeed(value: unknown): SurfaceSeed {
 		typeof value === "object" && value !== null ? Reflect.get(value, "shellOrigin") : null;
 	const updates =
 		typeof value === "object" && value !== null ? Reflect.get(value, "updates") : null;
+	const clipboard =
+		typeof value === "object" && value !== null ? Reflect.get(value, "clipboard") : null;
 	return {
 		shellOrigin: typeof shellOrigin === "string" ? shellOrigin : SHELL_ORIGIN,
 		updates: updates === true,
+		clipboard: clipboard === true,
 	};
 }
 
