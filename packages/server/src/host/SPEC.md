@@ -345,6 +345,10 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   writing a `101` head and running the socket's handler on the stream's messages: `/ws` a wire client
   (`openWireStream`), `/speech` the voice relay (`openSpeechStream`), `/channel` a nested channel.
   Responses keep `Set-Cookie`; hop-by-hop headers are dropped both ways.
+- **Signed in, to the relay.** The relay limits strangers apart from signed-in people
+  ([[submodule-server-relay]] § Limits) and only the host can tell them apart: an answer carries
+  `SIGNED_IN_HEADER` when the request itself proved a live sign-in (`isSignedIn`), as does the `101` of
+  `/ws` and `/speech`, and a `client` stream gets `CLIENT_ADMITTED` once its device was admitted.
 - **The relay role.** `createServer({ relay: { publicHost, port, hostPorts, limits? } })` (`serve
   --public --relay`) starts `startRelay` on `certifiedServer`s with the host's own certificate manager, so
   one ACME order and one port 80 serve both; `RunningServer.relay` is the running relay. `bootRelay`

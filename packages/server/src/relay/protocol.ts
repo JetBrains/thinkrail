@@ -7,6 +7,8 @@ export const UNPAIR_STREAM_KIND = "unpair";
 export const UNPAIRED_CLOSE_CODE = 4410;
 /** The header a relayed request or client stream names its peer address in; the relay sets it alone. */
 export const RELAYED_FOR_HEADER = "x-forwarded-for";
+export const SIGNED_IN_HEADER = "x-thinkrail-signed-in";
+export const CLIENT_ADMITTED = "admitted";
 
 /** The host's handshake payload: its name, and the relay's one-time token while it is not paired yet. */
 export interface RelayHello {

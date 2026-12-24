@@ -20,7 +20,8 @@ the remembered link). It never decrypts an installed client's traffic and keeps 
 ## Boundary
 
 - **Public surface (barrel):** `startRelay`, `openRelayLink`, `mintPairingToken`, `relayDir`,
-  `readLinkRecord`, `writeLinkRecord`, `CLIENT_STREAM_KIND`, `RELAYED_FOR_HEADER`, `type RunningRelay`,
+  `readLinkRecord`, `writeLinkRecord`, `CLIENT_STREAM_KIND`, `CLIENT_ADMITTED`, `RELAYED_FOR_HEADER`,
+  `SIGNED_IN_HEADER`, `type RunningRelay`,
   `type RelayListen`, `type RelayLimits`, `type PortRange`, `type RelayLink`, `type RelayLinkState`,
   `type RelayLinkRecord`, `type RelayAssignment`.
 - **Allowed deps:** `@thinkrail/channel` (the channel, `ServerSocketTransport`, the HTTP and message
@@ -84,11 +85,13 @@ written by [[submodule-server-host]] once the link opened.
   browser port. Its head is a request head naming the client's address (`RELAYED_FOR_HEADER`, set by
   the relay alone). The stream carries the socket's binary messages as stream messages and its close
   code as a final text message ([[module-channel]] § Transports, `streamTransport`), so the relay passes
-  the client's Noise messages through untouched and never holds a key that opens them.
+  the client's Noise messages through untouched and never holds a key that opens them. Once the host
+  admitted the device it writes the text message `CLIENT_ADMITTED`, which the relay keeps (§ Limits).
 - **`http`**: a browser's request on the host's port, which the relay serves over TLS from the same
   certificate (an IP certificate covers every port). The relay forwards the request head with the
   browser's own headers — `Host`, `Origin`, cookies — minus hop-by-hop and forwarding headers, adds
-  `RELAYED_FOR_HEADER`, streams the body, and answers with the host's head (cookies included) and body.
+  `RELAYED_FOR_HEADER`, streams the body, and answers with the host's head (cookies included; its
+  `SIGNED_IN_HEADER` stays here, § Limits) and body.
   Browsers send a cookie to every port of an address, so of ThinkRail's own cookies (`tr_*`) a host gets,
   on a request or an upgrade, and may set only those named by its port (`cookies.ts`): one paired host
   never sees or replaces the session a browser holds on another.
@@ -103,23 +106,33 @@ written by [[submodule-server-host]] once the link opened.
 
 `DEFAULT_RELAY_LIMITS`, overridable per relay:
 
-- **Streams per host** (256): client channels, requests and browser sockets open at once; past it a
-  request or upgrade gets 503.
-- **Bytes per minute per host** (1 GiB, both ways, fixed one-minute windows): new streams get 503 while
-  the minute is spent, and the stream whose bytes cross it ends — a response body errors, a socket
-  closes 1013, a request body resets. *Why cut, not throttle:* the bound protects the owner's server
-  from abuse, not fairness between a host's streams, and Bun's server sockets cannot be paused.
+- **Signed-in traffic per host**: 256 streams (client channels, requests, browser sockets) open at once and
+  1 GiB per minute (both ways, fixed one-minute windows).
+- **All other traffic per host**: 128 streams and 256 MiB per minute, of which one address may use 32 and
+  64 MiB. The two budgets are apart, so strangers who spend theirs neither keep a signed-in person out nor
+  cut their socket. An address is an IPv4 address or an IPv6 /64 (`addressShare`), since one machine may
+  use all of a /64.
+- **Who is signed in is the host's word alone**, given on its own channel: `SIGNED_IN_HEADER` on the answer
+  of a request whose cookies or token it accepted, a socket's `101` included, and `CLIENT_ADMITTED` on a
+  `client` stream. The stream then moves to the signed-in budget. A later request starts there when it
+  brings credential cookies the host last answered so (`KnownSessions`: digests, in memory), so a claim, a
+  guessed cookie or a revoked one gains nothing. A first request, and an installed client until its
+  handshake is done, draws on its address's share; many addresses together can still use those up.
+- Past a limit a request or upgrade gets 503, and the stream whose bytes cross it ends — a response body
+  errors, a socket closes 1013, a request body resets. *Why cut, not throttle:* the bound protects the
+  owner's server from abuse, not fairness between a host's streams, and Bun's server sockets cannot be
+  paused.
 - **Unauthenticated handshakes per address**: host-link handshakes and client connections share 30 a
-  minute per address (429 past it), and at most 8 host-link handshakes may be unfinished at once. A
+  minute per address (counted as above; 429 past it), and at most 8 host-link handshakes may be unfinished at once. A
   client's own handshake runs on the host, which has its own `/channel` limit.
 - Buffers: a socket's messages to the browser wait while it buffers more than 1 MiB (holding the
   stream's credit back); a stream that holds more than 16 MiB unsent from a socket closes it 1013.
 
 ## Verification
 
-`store.test.ts`, `limits.test.ts`, `protocol.test.ts` and `cookies.test.ts` cover pairing, ports, the
-token, the link record, the meters, the payload codecs and which cookies are a host's. `relay.test.ts`
-runs the relay with stand-in hosts. [[submodule-server-host]]'s `relay.test.ts` runs a TLS
+`store.test.ts`, `limits.test.ts`, `protocol.test.ts`, `cookies.test.ts` and `sessions.test.ts` cover
+pairing, ports, the token, the link record, the meters, the payload codecs, which cookies are a host's
+and the known sessions. `relay.test.ts` runs the relay with stand-in hosts. [[submodule-server-host]]'s `relay.test.ts` runs a TLS
 relay, a real host and an installed client in one process: the owner links through `access.relayLink`,
 a browser gets the app and an anonymous `whoami` at the relay port (the Locked page) and signs in with a
 `Secure` cookie named by that port, an installed client's channel crosses `/c/<hostId>` end to end with
