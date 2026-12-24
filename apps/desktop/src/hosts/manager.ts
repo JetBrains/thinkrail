@@ -408,7 +408,7 @@ export class HostManager {
 	}
 
 	#step(adding: Adding, step: ShellAdding["step"], code?: string): void {
-		if (this.#adding !== adding) return;
+		if (this.#adding?.abort !== adding.abort) return;
 		this.#adding = { kind: adding.kind, step, abort: adding.abort, ...(code ? { code } : {}) };
 		this.#emit();
 	}

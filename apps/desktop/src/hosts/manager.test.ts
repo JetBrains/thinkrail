@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 /** A host's access API as `fetch`: whoami, challenge, claim/join and the owner link, with a real identity. */
-async function fakeHost(hostName: string) {
+async function fakeHost(hostName: string, { joinWaits = false } = {}) {
 	const pair = generateKeyPairSync("ed25519");
 	const hostPublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 	const raw = base64UrlToBytes(hostPublicKey) ?? new Uint8Array();
@@ -78,10 +78,14 @@ async function fakeHost(hostName: string) {
 			case "/access/join": {
 				const body = JSON.parse(String(init?.body)) as { deviceName: string };
 				host.joined.push(body.deviceName);
+				if (joinWaits)
+					return json({ status: "pending", joinId: "j", expiresAt: Date.now() + 60_000 });
 				return url.pathname === "/access/join"
 					? json({ status: "joined", principal: { kind: "person", role: "owner" } })
 					: json({ principal: { kind: "person", role: "owner" } });
 			}
+			case "/access/join-status":
+				return json({ status: "approved" });
 			default:
 				return json({ error: "invalid-request" }, 400);
 		}
@@ -207,6 +211,20 @@ describe("adding by link", () => {
 			ok: false,
 			error: "already-added",
 		});
+	});
+
+	test("a join that waits for approval shows its six digits", async () => {
+		const { host, fetch } = await fakeHost("devbox", { joinWaits: true });
+		const { hosts } = manager({ fetch });
+		const shown: ShellState["adding"][] = [];
+		hosts.subscribe((state) => shown.push(state.adding));
+		const result = await hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		expect(result.ok).toBe(true);
+		expect(shown.map((adding) => adding?.step)).toEqual(["pairing", "pending", undefined]);
+		expect(shown[1]?.code).toMatch(/^\d{6}$/);
 	});
 
 	test("saved hosts reopen after a restart, and removing one forgets it", async () => {
@@ -352,7 +370,11 @@ describe("adding by SSH", () => {
 		writeFileSync(join(dir, ".ssh", "config"), "Host gpu-box\n  HostName 203.0.113.9\n");
 		expect(hosts.sshHosts()).toEqual(["gpu-box"]);
 		expect(await hosts.addBySsh("not-in-config")).toEqual({ ok: false, error: "ssh-failed" });
+		const steps: (string | undefined)[] = [];
+		const unsubscribe = hosts.subscribe((state) => steps.push(state.adding?.step));
 		const result = await hosts.addBySsh("gpu-box");
+		unsubscribe();
+		expect(steps).toEqual(["connecting", "connecting", "starting", "pairing", undefined]);
 		expect(result).toEqual({ ok: true, hostId: host.hostId });
 		expect(calls.find((argv) => argv.includes("-L"))).toContain("127.0.0.1:51000:127.0.0.1:24242");
 		expect(host.ownerTokens).toEqual(["Bearer owner-token-0123456789abcdef"]);
