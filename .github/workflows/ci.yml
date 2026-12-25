@@ -113,6 +113,7 @@ jobs:
         shard: [1, 2, 3]
     env:
       THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/3
+      THINKRAIL_E2E_SHARDS: "4"
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -171,8 +172,10 @@ jobs:
         timeout-minutes: 8
         run: .github/scripts/install-playwright.sh wait webkit
       - run: bun run e2e:unbundled
+        env:
+          THINKRAIL_E2E_SHARDS: "4"
       - name: Upload Playwright report
-        if: ${{ failure() || hashFiles('playwright-report/FLAKY.txt') != '' }}
+        if: ${{ failure() || hashFiles('playwright-report/**/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-unbundled
@@ -212,8 +215,9 @@ jobs:
       - run: bun run e2e:binary
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
+          THINKRAIL_E2E_SHARDS: "4"
       - name: Upload Playwright report
-        if: ${{ failure() || hashFiles('playwright-report-binary/FLAKY.txt') != '' }}
+        if: ${{ failure() || hashFiles('playwright-report-binary/**/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-binary-${{ matrix.shard }}
@@ -317,8 +321,9 @@ jobs:
         run: env LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 bun run e2e:desktop
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
+          THINKRAIL_E2E_SHARDS: "4"
       - name: Upload Playwright report
-        if: ${{ failure() || hashFiles('playwright-report-desktop/FLAKY.txt') != '' }}
+        if: ${{ failure() || hashFiles('playwright-report-desktop/**/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-desktop-${{ matrix.shard }}

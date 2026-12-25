@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { artifactRun, laneFolder } from "./artifactLanes";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_IDLE_SLEEP_OWNER_ENV, holdE2eIdleSleep } from "./idleSleep";
 import { E2E_ROOT_DIR } from "./processRunner";
@@ -325,4 +326,24 @@ test("a serial-mode spec is dealt whole to one lane, in its own order", () => {
 		tests.map((test) => [test.file, ...test.titles].join(" \u203A ")).toSorted(),
 	);
 	expect(SERIAL_SPEC_SOURCE.test('test.describe.configure({ mode: "serial" });')).toBe(true);
+});
+
+test("an artifact run fans out only when asked, and each lane deals its own slice", () => {
+	expect(artifactRun([], {})).toMatchObject({ lanes: 1, insideLane: false, shard: undefined });
+	expect(artifactRun([], { THINKRAIL_E2E_SHARDS: "4" }).lanes).toBe(4);
+	expect(artifactRun(["--list"], { THINKRAIL_E2E_SHARDS: "4" }).lanes).toBe(1);
+	const lane = {
+		THINKRAIL_E2E_JOB_SHARD: "2/3",
+		THINKRAIL_E2E_SHARDS: "4",
+		THINKRAIL_E2E_LANE: "1",
+		THINKRAIL_E2E_LANE_COUNT: "4",
+	};
+	expect(artifactRun(["--grep", "chat"], lane)).toEqual({
+		playwrightArgs: ["--grep", "chat"],
+		lanes: 1,
+		insideLane: true,
+		shard: { job: { index: 2, total: 3 }, lane: 2, laneCount: 4 },
+	});
+	expect(laneFolder("../report", lane)).toBe("../report/lane-2");
+	expect(laneFolder("../report", {})).toBe("../report");
 });
