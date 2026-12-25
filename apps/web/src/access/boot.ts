@@ -133,10 +133,13 @@ async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoo
 	}
 }
 
+const triesStoredKey = ({ principal, fromTailnet }: AccessWhoami): boolean =>
+	principal.kind === "anonymous" || fromTailnet === true;
+
 async function identify(ownerToken: string | undefined): Promise<AccessWhoami | null> {
 	try {
 		const who = await fetchWhoami(ownerToken);
-		const returned = who.principal.kind === "anonymous" && (await signInWithStoredKey(who));
+		const returned = triesStoredKey(who) && (await signInWithStoredKey(who));
 		return returned ? await fetchWhoami() : who;
 	} catch {
 		return null;
@@ -177,10 +180,10 @@ export type AccessRecheck =
 export async function recheckAccess(): Promise<AccessRecheck> {
 	try {
 		const who = await fetchWhoami();
-		if (who.principal.kind !== "anonymous" || (await signInWithStoredKey(who))) {
-			return { kind: "known" };
-		}
-		return { kind: "locked", who };
+		const returned = triesStoredKey(who) && (await signInWithStoredKey(who));
+		return returned || who.principal.kind !== "anonymous"
+			? { kind: "known" }
+			: { kind: "locked", who };
 	} catch {
 		return { kind: "unanswered" };
 	}

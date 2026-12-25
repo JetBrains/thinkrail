@@ -34,7 +34,8 @@ are [[submodule-server-people]]'s.
 4. A known page opens the app, at its link's route when it carries one. A **share link** (a join link with a
    route, not for a device) that a signed-in person other than an owner opens is asked for first, as them
    (`openShare`: the same proof, no names), so the chat is added to the person they are: a share that needs
-   approval shows the waiting page, one that does not opens the chat. One that is
+   approval shows the waiting page, one that does not opens the chat. The host adds no device for it, so a browser
+   that holds no key signs the proof with one it does not keep, and an approval opens the app without a sign-in. One that is
    spent (`unknown-token`, `expired`) opens the chat when they already reach it, so an old link still leads
    there; any other refusal, or no answer, says why, since the link may have given them more. Every such
    page has a button back to the app. Any other link is dropped: a host invite gives a signed-in person
@@ -49,13 +50,18 @@ the host's own. A known page's boot answer carries its `who`.
 
 `watchAccess()` (after `initTransport`) asks again each time the connection drops: a host restart forgot
 the session, so the page signs in again with its key before the next reconnect; a revoked device or a
-rotated owner token gets no principal, and the page reloads into Locked.
+rotated owner token gets no principal, and the page reloads into Locked. An answer that a newer welcome
+overtook is ignored. A welcome as another person than before (a restarted host in Tailscale mode takes a paired
+device for its login) reloads the page, which then boots as who it is.
 
 **The owner's page after a restart** holds no key, only an owner session that ended with the process. When the
 host did not answer for a while and then does not know the page, the page is not reloaded: `KeptLock` covers it
 with an opaque modal `<dialog>` (which also makes everything below inert; `watchAccess` listens for keys before the app renders and stops them while the page is covered, so no shortcut or Escape reaches it) and the transport keeps
 reconnecting. Opening the new owner link in another tab of the browser sets the cookie, so the next reconnect
-gets a welcome and the cover goes, with what was typed still there. A welcome as anybody but the
+gets a welcome and the cover goes, with what was typed still there, once whoami names the owner and the `hostId` the page
+booted from: another host may have taken the port, and its owner gets a reload instead. Only an answer that comes
+while that connection is still open counts; one that names nobody is asked for again, and a page that never learned
+its host reloads rather than waiting under the cover. A welcome as anybody but the
 owner reloads the page, so nobody else sees what was on it. *Why not a session that survives the restart:* an
 open page sends its cookie to whatever program answers on that port while the host is down, and today that
 cookie is worthless once the host is back; a stored session would make it a working owner credential. *Why
