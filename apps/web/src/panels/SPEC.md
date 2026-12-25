@@ -2100,11 +2100,13 @@ a project picker, the prompt hero, and the reused
   ([[submodule-web-access]], [[submodule-server-people]]) from the store's `accessState` (fetched at
   welcome for an admin and kept by `access.changed`; the section asks once more on mount when it is
   missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, for the signed-in
-  person, `selectOwnPerson`, each opening `InviteDialog`); **Waiting for approval** (each pending join with what it asks for, "1 chat: Prompter" or "Whole host: Prompter",
+  person, `selectOwnPerson`, each opening `InviteDialog`); **Waiting for approval** (each pending join with all the access its approval gives (`joinAccessText`), "1 chat: Prompter" or "Whole host: Prompter", and for a new
+  device of an existing person everything they hold,
   its six-digit code, Approve and Deny; an owner elsewhere in the app learns of it through `accessRequests`: `useAccessRequestBadge` puts the
   count of `selectWaitingJoins` on both shells' Settings control and on this section's tab, and
   `useAccessRequestNotice`, mounted by both shells, raises one info toast per new request with **Review** —
-  one slot, so a second request replaces it; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person; single shares are listed by kind and role, and
+  one slot, so a second request replaces it and a decided one updates its number; Review targets the waiting list, which also
+  leaves a Settings search; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person; single shares are listed by kind and role, and
   a person with no role on the host has none ticked, so a pick asks first because it opens the whole host);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
   revoke; **Open invites** with Cancel; **Remote access** (from `RELAY_PROTOCOL_VERSION`, `RelaySettings` over
@@ -2154,7 +2156,7 @@ a project picker, the prompt hero, and the reused
   for the owner), when the access ends (1 hour, 1 day, 7 days, never) and *Approve each
   person* (on by default) mint a share (`access.invite { scope: { kind: "session" }, grantTtlMinutes }`,
   link lifetime the access's, at most 7 days) whose link opens this chat (`inviteLink`'s `route`). Below:
-  the share joins waiting for this chat with their codes, Approve and Deny, and **People with access** —
+  the share joins waiting for this chat with the access they get (`joinAccessText`), their codes, Approve and Deny, and **People with access** —
   host-role people as "Owner · everything on this host" and every live share holding this chat, its
   workspace or project, with its expiry and **Revoke** (`access.revokeGrant`). The link outlives the dialog:
   it is meant to be sent.

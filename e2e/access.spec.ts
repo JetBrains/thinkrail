@@ -208,7 +208,13 @@ test("an owner learns of a request for access from a toast and the Settings badg
 			await expect(owner.getByTestId("access-requests-badge")).toHaveText("1");
 			const toast = owner.getByTestId("toast").filter({ hasText: "Sam asks for access" });
 			await expect(toast).toHaveCount(1);
+			if (owner === page) {
+				await page.getByTestId("open-settings").click();
+				await page.getByTestId("settings-search").fill("theme");
+				await expect(page.getByTestId("settings-search-result").first()).toBeVisible();
+			}
 			await toast.getByTestId("toast-action").click();
+			await shot(owner, `review-${owner === phone ? "phone" : "after-search"}`);
 			await expect(owner.getByTestId("access-pending")).toContainText("Sam");
 			if (owner === phone) await phone.getByTestId("settings-sheet-back").tap();
 			await expect(owner.getByTestId("settings-people-badge")).toHaveText("1");

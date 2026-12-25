@@ -379,6 +379,18 @@ test("a guest opens a second share in the same browser: the owner approves it in
 		]);
 		await closeSettings(page);
 
+		await page.clock.setSystemTime(Date.now() + 25 * 60 * 60_000);
+		await (await openChatMenu(page)).getByTestId("share-chat").click();
+		await expect(dialog.getByTestId("share-person")).toHaveCount(1);
+		await shot(page, "ended-share-dialog");
+		await dialog.getByTestId("share-done").click();
+		await openSettingsSection(page, "people");
+		await expect(person).toHaveCount(1);
+		await expect(person.getByTestId("access-person-shares")).toHaveCount(0);
+		await shot(page, "ended-share-people");
+		await closeSettings(page);
+		await page.clock.setSystemTime(Date.now());
+
 		await open(second);
 		await expect(guest.getByText("Notes for two.")).toBeVisible();
 		const unused = await shareLink(PRIVATE);

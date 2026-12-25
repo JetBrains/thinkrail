@@ -29,8 +29,16 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { inviteLink, linkOrigin } from "@/access";
 import type { ChatHeaderItem } from "@/chat/ChatHeader";
 import { useNow } from "@/components/useNow";
-import { selectHostAdmin, selectWorkspaceById, toast, useAppStore } from "@/store";
+import {
+	selectHostAdmin,
+	selectLiveGrants,
+	selectWaitingJoins,
+	selectWorkspaceById,
+	toast,
+	useAppStore,
+} from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { joinAccessText } from "./accessText";
 import { type CreatedLink, expiryText, LinkView, ROLE_COPY, RoleChoice } from "./InviteDialog";
 
 interface ChatTarget {
@@ -78,11 +86,11 @@ interface Access {
 	readonly expiresAt?: number;
 }
 
-/** Everyone who can open this chat: people with a host role, and the shares that hold it. */
-function accessTo(people: readonly AccessPerson[], target: ChatTarget): Access[] {
+/** Everyone who can open this chat now: people with a host role, and the live shares that hold it. */
+function accessTo(people: readonly AccessPerson[], target: ChatTarget, now: number): Access[] {
 	return people.flatMap((person) => [
 		...(person.role ? [{ key: `${person.id}:host`, person, role: person.role, scope: null }] : []),
-		...(person.grants ?? [])
+		...selectLiveGrants(person, now)
 			.filter((grant) => coversChat(grant.scope, target))
 			.map((grant) => ({
 				key: `${person.id}:${grant.scope.kind}:${grant.scope.id}`,
@@ -112,7 +120,15 @@ function failed(err: unknown, key: MessageKey) {
 	toast.error(errorText(err, message), message);
 }
 
-function PendingShare({ join }: { join: PendingJoin }) {
+function PendingShare({
+	join,
+	people,
+	now,
+}: {
+	join: PendingJoin;
+	people: readonly AccessPerson[];
+	now: number;
+}) {
 	const t = useT();
 	const decide = (method: "access.approveJoin" | "access.denyJoin") =>
 		getTransport()
@@ -124,8 +140,11 @@ function PendingShare({ join }: { join: PendingJoin }) {
 			data-code={join.code}
 			className="flex items-center gap-8 rounded-sm border border-border-muted px-12 py-8"
 		>
-			<span className="min-w-0 flex-1 wrap-anywhere tr-text-ui text-text-default">
-				{join.personName}
+			<span className="min-w-0 flex-1 wrap-anywhere">
+				<span className="block tr-text-ui text-text-default">{join.personName}</span>
+				<span className="block tr-text-metadata text-text-muted">
+					{joinAccessText(t, join, people, now)}
+				</span>
 			</span>
 			<span className="tr-code-text text-text-default">{join.code}</span>
 			<Button
@@ -150,9 +169,8 @@ function PendingShare({ join }: { join: PendingJoin }) {
 	);
 }
 
-function AccessRow({ access }: { access: Access }) {
+function AccessRow({ access, now }: { access: Access; now: number }) {
 	const t = useT();
-	const now = useNow();
 	const [revoking, setRevoking] = useState(false);
 	const role = t(ROLE_COPY[access.role].label);
 	const scope = t(SCOPE_LABEL[access.scope?.kind ?? "host"]);
@@ -328,8 +346,9 @@ function ShareDialog({ target, onClose }: { target: ChatTarget; onClose: () => v
 	const t = useT();
 	const accessState = useAccessState();
 	const [created, setCreated] = useState<(CreatedLink & { inviteId: string }) | null>(null);
-	const people = accessState ? accessTo(accessState.people, target) : [];
-	const waiting = (accessState?.pending ?? []).filter(
+	const now = useNow();
+	const people = accessState ? accessTo(accessState.people, target, now) : [];
+	const waiting = selectWaitingJoins({ accessState }, now).filter(
 		(join) => join.scope !== undefined && coversChat(join.scope, target),
 	);
 
@@ -366,7 +385,12 @@ function ShareDialog({ target, onClose }: { target: ChatTarget; onClose: () => v
 						<h3 className="tr-title-compact text-text-default">{t("share.pending")}</h3>
 						<ul className="flex flex-col gap-4">
 							{waiting.map((join) => (
-								<PendingShare key={join.id} join={join} />
+								<PendingShare
+									key={join.id}
+									join={join}
+									people={accessState?.people ?? []}
+									now={now}
+								/>
 							))}
 						</ul>
 					</section>
@@ -376,7 +400,7 @@ function ShareDialog({ target, onClose }: { target: ChatTarget; onClose: () => v
 						<h3 className="tr-title-compact text-text-default">{t("share.people")}</h3>
 						<ul data-testid="share-people" className="flex flex-col gap-2">
 							{people.map((access) => (
-								<AccessRow key={access.key} access={access} />
+								<AccessRow key={access.key} access={access} now={now} />
 							))}
 						</ul>
 					</section>
