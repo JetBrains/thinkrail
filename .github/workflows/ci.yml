@@ -71,16 +71,20 @@ jobs:
       - run: bun run typecheck
 
   test:
-    name: Unit Tests
+    name: Unit Tests (${{ matrix.suite }})
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [server, rest]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bun run test
+      - run: bun run test:${{ matrix.suite }}
 
   pi-packages:
     name: Published packages (vanilla pi and the extension SDK outside the repo)

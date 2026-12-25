@@ -9,7 +9,7 @@
 		"build:profile": "vite build --mode profile",
 		"build:unbundled": "vite build --mode unbundled",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-		"test": "bun test --parallel",
+		"test": "bun test",
 		"preview": "vite preview",
 		"typography:generate": "bun scripts/generate-typography.ts",
 		"typography:validate": "bun scripts/validate-typography.ts",
