@@ -313,7 +313,8 @@ stages the seven real extensions as packages outside the repository
 (`scripts/check-extension-packages.ts --stage`), builds the app with none of them in its code or its
 Tailwind scan (`build:unbundled`), boots the ordinary host with its composition lists and reserved names
 emptied (`fixtures/unbundledHost.mjs`), installs the packages through `extensions.json`, and runs the
-extensions' own specs unchanged. `resetState` restores that set between tests.
+extensions' own specs unchanged. `resetState` restores that set between tests. It takes the same
+`THINKRAIL_E2E_JOB_SHARD=k/N` as the other suites; a test's Chromium and WebKit runs stay in one slice.
 
 - **Looks.** Every `shot()` in these specs also compares the computed styles of every element on the page,
   and its `::before` / `::after`, with the same DOM under the ordinary build's stylesheet
