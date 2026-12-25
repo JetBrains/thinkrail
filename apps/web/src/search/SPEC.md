@@ -187,8 +187,8 @@ work, so a late Sections reply never moves a selected Ask row. `↵` on it, or `
 hint share), closes the palette and calls the injected `PaletteAsk.ask(text)`: shell starts a **new**
 chat in the context workspace — the active one, on Project Home the project's Default — with the text
 as typed and the visible note «Find the answer in this project's specs and cite the sections.», so the
-agent searches with its own model's words and the current chat is not interrupted. The row is always
-there rather than only when results look weak: a fixed place keeps muscle memory, where a "weak results"
+agent searches with its own model's words and the current chat is not interrupted. For
+whoever may start a chat in that workspace the row is always there, rather than only when results look weak: a fixed place keeps muscle memory, where a "weak results"
 heuristic misfires both ways. While the host is unreachable the row is disabled with the host rows'
 offline reason and `Alt+↵` does nothing (the chat start could only wait out the reconnect and drop the
 question), and like Start work it is never remembered by the learning store.
