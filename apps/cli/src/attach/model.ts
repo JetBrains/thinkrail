@@ -312,6 +312,8 @@ export interface AttachState {
 	readonly connection: "connecting" | "open" | "closed";
 	/** Why the connection is down, or the last request that failed. */
 	readonly notice: string | null;
+	/** Per chat, why the last text sent there was given back. */
+	readonly sendNotices: ReadonlyMap<string, string>;
 	readonly projects: readonly Project[];
 	readonly workspaces: readonly Workspace[];
 	readonly chats: readonly SessionSummary[];
@@ -328,6 +330,7 @@ export function initialState(host: string): AttachState {
 		host,
 		connection: "connecting",
 		notice: null,
+		sendNotices: new Map(),
 		projects: [],
 		workspaces: [],
 		chats: [],
@@ -365,6 +368,18 @@ export function withRecord(state: AttachState, record: SessionStateRecord): Atta
 	const states = new Map(state.states);
 	states.set(record.sessionId, record);
 	return syncFlow({ ...state, states });
+}
+
+export function withSendNotice(
+	state: AttachState,
+	sessionId: string,
+	notice: string | null,
+): AttachState {
+	if ((state.sendNotices.get(sessionId) ?? null) === notice) return state;
+	const sendNotices = new Map(state.sendNotices);
+	if (notice === null) sendNotices.delete(sessionId);
+	else sendNotices.set(sessionId, notice);
+	return { ...state, sendNotices };
 }
 
 export function withoutRecords(

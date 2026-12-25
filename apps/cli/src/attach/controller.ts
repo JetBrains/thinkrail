@@ -26,6 +26,7 @@ import {
 	withoutChat,
 	withoutWorkspace,
 	withRecord,
+	withSendNotice,
 } from "./model";
 import { type WireClient, WireRequestError, WireTimeoutError } from "./wire";
 
@@ -129,17 +130,15 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 
 	function hydrate(summary: SessionSummary, messages: AttachState["transcript"]["messages"]) {
 		const screen = state.screen;
-		const next: AttachState = {
-			...state,
-			transcript: { messages, streaming: null },
-			hydrated: true,
-			notice: state.notice === STILL_READING ? null : state.notice,
-		};
+		const { sessionId } = summary;
+		const loaded = { ...state, transcript: { messages, streaming: null }, hydrated: true };
+		const waited = state.sendNotices.get(sessionId) === STILL_READING;
+		const next = waited ? withSendNotice(loaded, sessionId, null) : loaded;
 		if (!summary.state || screen.kind !== "chat") return syncFlow(next);
-		const known = state.states.get(summary.sessionId);
+		const known = state.states.get(sessionId);
 		return withRecord(next, {
 			...known,
-			sessionId: summary.sessionId,
+			sessionId,
 			workspaceId: screen.workspace.id,
 			projectId: screen.project.id,
 			state: summary.state,
@@ -251,6 +250,9 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		}
 	});
 
+	const setSendNotice = (sessionId: string, notice: string | null): void =>
+		set(withSendNotice(state, sessionId, notice));
+
 	const setFlow = (flow: QuestionFlow | null): void => set({ ...state, flow });
 
 	async function openChat(sessionId: string, workspace?: Workspace): Promise<void> {
@@ -299,14 +301,12 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 				toolCallId: flow.pending.toolCallId,
 				response: result,
 			});
+			setSendNotice(sessionId, null);
 			return true;
 		} catch (error) {
 			const asking = state.flow?.pending.toolCallId === flow.pending.toolCallId;
-			set({
-				...state,
-				...(asking ? { flow: startFlow(flow.pending) } : {}),
-				notice: sendFailure(error),
-			});
+			if (asking) setFlow(startFlow(flow.pending));
+			setSendNotice(sessionId, sendFailure(error));
 			return false;
 		}
 	}
@@ -358,17 +358,18 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			const message = text.trim();
 			if (!sessionId || !message) return false;
 			if (!state.hydrated) {
-				set({ ...state, notice: STILL_READING });
+				setSendNotice(sessionId, STILL_READING);
 				return false;
 			}
 			if (state.flow?.typing) return answer({ kind: "other", text: message });
 			const method = attachedVerb(state) === "steer" ? "session.steer" : "session.prompt";
 			try {
 				await wire.request(method, { sessionId, text: message });
-				set({ ...state, notice: null });
+				setSendNotice(sessionId, null);
+				if (attachedSessionId(state) === sessionId) set({ ...state, notice: null });
 				return true;
 			} catch (error) {
-				set({ ...state, notice: sendFailure(error) });
+				setSendNotice(sessionId, sendFailure(error));
 				return false;
 			}
 		},

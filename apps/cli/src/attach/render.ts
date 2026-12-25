@@ -9,6 +9,7 @@ import { cleanLine, cleanLines } from "./clean";
 import {
 	ASK_USER_QUESTION_TOOL,
 	type AttachState,
+	attachedSessionId,
 	attachedState,
 	attachedVerb,
 	type ChatStatus,
@@ -87,7 +88,12 @@ export function chatItems(state: AttachState): SelectItem[] {
 		...chatEntries(state.chats, state.states).map((chat) => ({
 			value: chat.sessionId,
 			label: cleanLine(chat.title),
-			description: statusBadge(chat.status, chat.unread),
+			description: [
+				statusBadge(chat.status, chat.unread),
+				state.sendNotices.has(chat.sessionId) ? style.red("message failed") : "",
+			]
+				.filter(Boolean)
+				.join("  "),
 		})),
 	];
 }
@@ -249,8 +255,12 @@ export function footerLines(state: AttachState, width: number): string[] {
 				? "Enter: open · Ctrl+C: detach"
 				: "Enter: open · Esc: back · Ctrl+C: detach";
 	const inChat = state.screen.kind === "chat";
+	const sessionId = attachedSessionId(state);
+	const notices = [sessionId && state.sendNotices.get(sessionId), state.notice].flatMap(
+		(notice) => notice || [],
+	);
 	return [
-		...(inChat && state.notice ? wrap(cleanLines(state.notice), width).map(style.red) : []),
+		...(inChat ? notices.flatMap((text) => wrap(cleanLines(text), width).map(style.red)) : []),
 		...(inChat && state.connection !== "open"
 			? [truncateToWidth(style.yellow("Not connected: what you send waits for the host."), width)]
 			: []),

@@ -8,7 +8,7 @@ import {
 	type WsMethodName,
 } from "@thinkrail/contracts";
 import { type AttachController, createAttachController } from "./controller";
-import { projectItems } from "./render";
+import { chatItems, footerLines, projectItems } from "./render";
 import { CTRL_C, ENTER, ESC, ScriptedTerminal } from "./scriptedTerminal.fixture";
 import { type AttachTui, startAttachTui } from "./tui";
 import { createWireClient, type WireEvents } from "./wire";
@@ -106,6 +106,10 @@ function scriptedHost() {
 			holding = null;
 			for (const request of held.splice(0)) answer(request);
 		},
+		failHeld: (error: string) => {
+			holding = null;
+			for (const request of held.splice(0)) reply(request, { ok: false, error });
+		},
 	};
 }
 
@@ -113,6 +117,14 @@ let host: ReturnType<typeof scriptedHost>;
 let terminal: ScriptedTerminal;
 let controller: AttachController;
 let tui: AttachTui;
+
+const refuse = (index: number, error: string): void => {
+	const request = host.sends[index];
+	if (!request) throw new Error(`send ${index} never went out`);
+	host.reply(request, { ok: false, error });
+};
+const footer = (): string =>
+	footerLines(controller.state, 200).map(stripTerminalSequences).join("\n");
 
 const drawn = async (mark = 0): Promise<string> => {
 	await Bun.sleep(60);
@@ -145,6 +157,11 @@ const openChat = async (sessionId: string): Promise<void> => {
 	await Bun.sleep(20);
 };
 
+const openChatFromChat = async (sessionId: string): Promise<void> => {
+	controller.back();
+	await openChat(sessionId);
+};
+
 test("text typed in one chat stays there and never goes to another", async () => {
 	await openChat("a");
 	terminal.press(..."for chat a");
@@ -172,7 +189,7 @@ test("text sent while the chat loads stays in the composer until the chat is the
 	expect(host.sends).toEqual([]);
 	host.release();
 	await Bun.sleep(20);
-	expect(controller.state.notice).toBeNull();
+	expect(controller.state.sendNotices.size).toBe(0);
 	terminal.press(ENTER);
 	await drawn();
 	expect(host.sends.map(({ params }) => params.text)).toEqual(["important text"]);
@@ -190,14 +207,14 @@ test("a refused send returns its text, before what was typed since, and says why
 	host.drop();
 	await Bun.sleep(40);
 	expect(controller.state.connection).toBe("open");
-	expect(controller.state.notice).toBe("Unknown session: a");
+	expect(controller.state.sendNotices.get("a")).toBe("Unknown session: a");
 	terminal.press(ENTER);
 	await drawn();
 	expect(host.sends.at(-1)?.params.text).toBe("first try\nnext");
 	const again = host.sends.at(-1);
 	if (again) host.reply(again, { ok: true, result: { ok: true } });
 	await Bun.sleep(10);
-	expect(controller.state.notice).toBeNull();
+	expect(controller.state.sendNotices.size).toBe(0);
 });
 
 test("a message without an answer comes back with the warning that it may still run", async () => {
@@ -246,4 +263,41 @@ test("a removed workspace does the same from inside it", async () => {
 	expect(controller.state.screen.kind).toBe("workspaces");
 	expect(controller.state.states.size).toBe(0);
 	expect(await drawn()).toContain("This workspace was removed.");
+});
+
+test("an accepted send clears the warning of a read that failed in its chat", async () => {
+	await openChat("a");
+	host.hold("session.stateList");
+	host.drop();
+	await Bun.sleep(30);
+	host.failHeld("states unavailable");
+	await Bun.sleep(20);
+	expect(footer()).toContain("states unavailable");
+	terminal.type("go on");
+	const sent = host.sends.at(-1);
+	if (sent) host.reply(sent, { ok: true, result: { ok: true } });
+	await Bun.sleep(10);
+	expect(footer()).not.toContain("states unavailable");
+});
+
+test("a failed send warns in its own chat and on its row, never in another chat", async () => {
+	await openChat("a");
+	terminal.type("to a");
+	await openChatFromChat("b");
+	terminal.type("to b");
+	refuse(1, "b was refused");
+	refuse(0, "a was refused");
+	await Bun.sleep(10);
+	expect(footer()).toContain("b was refused");
+	expect(footer()).not.toContain("a was refused");
+	terminal.type("again to b");
+	const again = host.sends.at(-1);
+	if (again) host.reply(again, { ok: true, result: { ok: true } });
+	await Bun.sleep(10);
+	expect(footer()).not.toContain("refused");
+	terminal.press(ESC);
+	const rows = chatItems(controller.state).map((item) => item.description?.includes("failed"));
+	expect(rows).toEqual([undefined, true, false]);
+	await openChat("a");
+	expect(footer()).toContain("a was refused");
 });
