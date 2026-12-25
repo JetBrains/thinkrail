@@ -213,6 +213,18 @@ describe("questions", () => {
 		});
 	});
 
+	test("Other on a multi-select question keeps the ticked options", () => {
+		const pending = pendingQuestion(asking(), {
+			messages: [askCall(QUESTIONS.slice(1))],
+			streaming: null,
+		});
+		if (!pending) throw new Error("no card");
+		const flow = setTyping(toggleTick(startFlow(pending), 0), true);
+		expect(flowResult(answerQuestion(flow, { kind: "other", text: "XL" }))?.answers).toEqual([
+			{ questionIndex: 0, question: "Which sizes?", kind: "multi", answer: "XL", selected: ["S"] },
+		]);
+	});
+
 	test("Other takes typed text; a blank one or a missing option changes nothing", () => {
 		const pending = pendingQuestion(asking(), {
 			messages: [askCall(QUESTIONS.slice(0, 1))],
