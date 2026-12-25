@@ -21,7 +21,9 @@ host) is the holder of the owner token. A **person** (`kind: "person"`) is a sig
 the person's grants plus its `personId` and `deviceId` (a stored device's id, or the `tailscale:<login>` key
 a tailnet request was attributed by), by which revocation finds its connections.
 A resolved owner or person principal also carries the `generation` it was resolved at, which
-[[submodule-server-people]] moves on when it revokes, removes, re-roles or rotates. **`ANONYMOUS`**
+[[submodule-server-people]] moves on when it signs a person out everywhere, removes or re-roles them, changes
+their grants or rotates the owner token. A revoked device does not move it: `isCurrentPrincipal` finds the
+principal's own device gone, and the person's other devices stay current. **`ANONYMOUS`**
 proved nothing and holds no grant. Which one a request is, `host` decides from its
 credentials through [[submodule-server-people]]; this module never sees a credential.
 
