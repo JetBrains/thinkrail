@@ -123,7 +123,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
   origin; a refusal, a relay that is not the pinned one, or another ThinkRail with this data folder that took
   the link over is said on stderr. So is a relay that cannot be reached: once, after the link was down for
-  5 s, not on each retry; when it opens again `serve` says so in one line (`src/relayReport.ts`). The addresses
+  5 s, not on each retry; when it opens again `serve` says so in one line (`src/relayReport.ts`), or prints the
+  addresses again when either changed. The addresses
   come from the relay, so their control characters are taken out before the terminal shows them.
 - **`--gateway-secret-file <path>`** (needs `--socket`) makes it a team gateway's person host
   ([[submodule-server-host]] § Gateway): the file's person is its owner from boot and the gateway's signed
