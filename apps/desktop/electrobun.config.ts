@@ -54,7 +54,6 @@ export default {
 		win: {
 			bundleCEF: false,
 			icon: "../../packages/shared/assets/icon.ico",
-			autoGrantPermissions: ["microphone"],
 			...(signWindows && {
 				codesign: true,
 				signing: {

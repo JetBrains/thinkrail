@@ -12,15 +12,32 @@ export type LaunchTarget =
 	| { readonly kind: "local"; readonly backendProfileId: typeof LOCAL_BACKEND_PROFILE_ID }
 	| { readonly kind: "remote"; readonly origin: string; readonly backendProfileId: string };
 
+export interface ProfileStatePaths {
+	readonly routes: string;
+	readonly preferences: string;
+	readonly pageZoom: string;
+}
+
 export function remoteBackendProfileId(origin: string): string {
 	const hash = createHash("sha256").update(origin).digest("hex").slice(0, PROFILE_HASH_LENGTH);
 	return `remote:${hash}`;
 }
 
-export function pageZoomStorePath(userData: string, backendProfileId: string): string {
-	if (backendProfileId === LOCAL_BACKEND_PROFILE_ID) return join(userData, "page-zoom.json");
+export function profileStatePaths(userData: string, backendProfileId: string): ProfileStatePaths {
+	if (backendProfileId === LOCAL_BACKEND_PROFILE_ID) {
+		return {
+			routes: join(userData, "routes.json"),
+			preferences: join(userData, "preferences.json"),
+			pageZoom: join(userData, "page-zoom.json"),
+		};
+	}
 	const slug = backendProfileId.replace(/[^a-zA-Z0-9._-]/g, "_");
-	return join(userData, "page-zoom", `${slug}.json`);
+	const directory = join(userData, "profiles", slug);
+	return {
+		routes: join(directory, "routes.json"),
+		preferences: join(directory, "preferences.json"),
+		pageZoom: join(directory, "page-zoom.json"),
+	};
 }
 
 interface OptionValue {
@@ -40,14 +57,18 @@ function readOptionValue(argv: readonly string[], index: number, flag: string): 
 }
 
 function parsePort(value: string): number {
-	if (!/^\d+$/.test(value)) throw new Error(`Invalid --port: ${value}`);
+	if (!/^\d+$/.test(value)) {
+		throw new Error("Invalid --port: expected a whole number from 1 to 65535");
+	}
 	const port = Number(value);
-	if (port < 1 || port > 65535) throw new Error(`Invalid --port: ${value}`);
+	if (port < 1 || port > 65535) {
+		throw new Error("Invalid --port: expected a whole number from 1 to 65535");
+	}
 	return port;
 }
 
 function parseHost(value: string): string {
-	if (value.trim() === "") throw new Error("Invalid --host: value is empty");
+	if (value.trim() === "") throw new Error("Invalid --host: expected a hostname or address");
 	if (
 		value !== value.trim() ||
 		value.length > MAX_HOST_LENGTH ||
@@ -55,7 +76,7 @@ function parseHost(value: string): string {
 		/[\s/?#@\\]/.test(value) ||
 		hasControlCharacter(value)
 	) {
-		throw new Error(`Invalid --host: ${value}`);
+		throw new Error("Invalid --host: expected a hostname or address");
 	}
 	return value;
 }
@@ -74,7 +95,7 @@ function hostOrigin(host: string, port: number): string {
 	try {
 		url = new URL(`http://${authority}:${port}`);
 	} catch {
-		throw new Error(`Invalid --host: ${host}`);
+		throw new Error("Invalid --host: expected a hostname or address");
 	}
 	if (
 		url.hostname === "" ||
@@ -84,7 +105,7 @@ function hostOrigin(host: string, port: number): string {
 		url.username !== "" ||
 		url.password !== ""
 	) {
-		throw new Error(`Invalid --host: ${host}`);
+		throw new Error("Invalid --host: expected a hostname or address");
 	}
 	return url.origin;
 }
@@ -94,7 +115,9 @@ function urlOrigin(value: string): string {
 	try {
 		url = new URL(value);
 	} catch {
-		throw new Error(`Invalid --url: ${value}`);
+		throw new Error(
+			"Invalid --url: expected an http(s) origin without credentials, path, query or fragment",
+		);
 	}
 	if (
 		(url.protocol !== "http:" && url.protocol !== "https:") ||
@@ -105,7 +128,9 @@ function urlOrigin(value: string): string {
 		url.hash !== "" ||
 		(url.pathname !== "" && url.pathname !== "/")
 	) {
-		throw new Error(`Invalid --url: ${value}`);
+		throw new Error(
+			"Invalid --url: expected an http(s) origin without credentials, path, query or fragment",
+		);
 	}
 	return url.origin;
 }

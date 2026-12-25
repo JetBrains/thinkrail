@@ -3,6 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { channel, version } from "@thinkrail/shared/version";
 import { windowsFileIdentity, windowsIconPath } from "@thinkrail/shared/windowsIdentity";
+import { launcherMainJsPath, patchElectrobunLauncherArgv } from "./src/launcherArgvPatch";
 import { brandWindowsExecutable } from "./src/windowsExecutableIdentity";
 
 const desktopDir = import.meta.dir;
@@ -55,6 +56,13 @@ if (process.env.ELECTROBUN_OS === "win") {
 		}
 	}
 	console.log(`branded Windows executables as ${identity.productName} ${identity.fileVersion}`);
+}
+
+const mainJs = launcherMainJsPath(bundlePath(), process.env.ELECTROBUN_OS ?? "");
+try {
+	writeFileSync(mainJs, patchElectrobunLauncherArgv(readFileSync(mainJs, "utf8")));
+} catch (error) {
+	throw new Error(`could not patch Electrobun launcher arguments in ${mainJs}`, { cause: error });
 }
 
 rmSync(join(desktopDir, ".stage"), { recursive: true, force: true });

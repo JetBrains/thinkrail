@@ -4,8 +4,8 @@ import {
 	DEFAULT_REMOTE_HOST,
 	DEFAULT_REMOTE_PORT,
 	LOCAL_BACKEND_PROFILE_ID,
-	pageZoomStorePath,
 	parseLaunchTarget,
+	profileStatePaths,
 	remoteBackendProfileId,
 } from "./launchTarget";
 
@@ -112,15 +112,36 @@ test("rejects malformed host, port and URL values", () => {
 	}
 });
 
-test("page zoom state is scoped to the backend profile and keeps the local file path", () => {
-	expect(pageZoomStorePath("/data", LOCAL_BACKEND_PROFILE_ID)).toBe(
-		join("/data", "page-zoom.json"),
-	);
+test("profile state files stay local for the local profile and separate for a remote one", () => {
+	expect(profileStatePaths("/data", LOCAL_BACKEND_PROFILE_ID)).toEqual({
+		routes: join("/data", "routes.json"),
+		preferences: join("/data", "preferences.json"),
+		pageZoom: join("/data", "page-zoom.json"),
+	});
 	const remote = parseLaunchTarget(["--host", "box"]);
 	if (remote.kind !== "remote") throw new Error("expected a remote target");
-	const path = pageZoomStorePath("/data", remote.backendProfileId);
-	expect(path).toBe(
-		join("/data", "page-zoom", `${remote.backendProfileId.replace(":", "_")}.json`),
-	);
-	expect(path).not.toBe(pageZoomStorePath("/data", LOCAL_BACKEND_PROFILE_ID));
+	const directory = join("/data", "profiles", remote.backendProfileId.replace(":", "_"));
+	expect(profileStatePaths("/data", remote.backendProfileId)).toEqual({
+		routes: join(directory, "routes.json"),
+		preferences: join(directory, "preferences.json"),
+		pageZoom: join(directory, "page-zoom.json"),
+	});
+});
+
+test("validation errors name the flag without reflecting the rejected value", () => {
+	const secret = "super-secret-token-7f3a";
+	for (const [argv, expected] of [
+		[["--port", secret], "--port"],
+		[["--host", `http://${secret}`], "--host"],
+		[["--url", `https://user:${secret}@box/`], "--url"],
+	] as const) {
+		let message = "";
+		try {
+			parseLaunchTarget(argv);
+		} catch (error) {
+			message = error instanceof Error ? error.message : String(error);
+		}
+		expect(message).toContain(expected);
+		expect(message).not.toContain(secret);
+	}
 });

@@ -29,7 +29,7 @@ import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
-import { pageZoomStorePath, parseLaunchTarget } from "./launchTarget";
+import { parseLaunchTarget, profileStatePaths } from "./launchTarget";
 import { readNativeClipboard } from "./nativeClipboard";
 import {
 	type DesktopDialogLabels,
@@ -255,6 +255,7 @@ async function start(): Promise<void> {
 		platform: process.platform,
 		arch: process.arch,
 		userData,
+		allowUpdates: launchTarget.kind === "local",
 		restartToUpdate: () => quitCoordinator.restartToUpdate(),
 	});
 	// Electrobun resolves and caches ../Resources from cwd; leave the bundle only after those reads.
@@ -325,9 +326,10 @@ async function start(): Promise<void> {
 	Electrobun.events.on("before-quit", (event: BeforeQuitEvent) => {
 		quitCoordinator.handleBeforeQuit(event);
 	});
-	const routes = new RouteStore(join(userData, "routes.json"));
-	const preferences = new PreferenceStore(join(userData, "preferences.json"));
-	const pageZoom = new PageZoomStore(pageZoomStorePath(userData, backendProfileId), (error) =>
+	const statePaths = profileStatePaths(userData, backendProfileId);
+	const routes = new RouteStore(statePaths.routes);
+	const preferences = new PreferenceStore(statePaths.preferences);
+	const pageZoom = new PageZoomStore(statePaths.pageZoom, (error) =>
 		desktopError("page_zoom", "could not save the page zoom", error),
 	);
 	const initialRoute = routes.read(backendProfileId, WINDOW_ID);

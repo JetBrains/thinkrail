@@ -11,11 +11,12 @@ references: [submodule-web-navigation, module-artifact-tests, module-ci-release,
 
 ## Responsibility
 
-The native Electrobun launcher/client over the existing web UI and wire. The local-host profile embeds
-the server in the Electrobun Bun process, serves the packaged web artifact on one loopback origin, and
-opens that origin in a native system webview. `apps/cli` remains the sibling browser launcher and release
-rollback. A later shared-client profile may dial an existing host without introducing another UI, wire, or
-engine architecture.
+The native Electrobun launcher/client over the existing web UI and wire. The default local-host profile
+embeds the server in the Electrobun Bun process, serves the packaged web artifact on one loopback origin,
+and opens that origin in a native system webview; the explicit remote-target profile dials an existing
+ThinkRail host instead. `apps/cli` remains the sibling browser launcher and release rollback. A later
+shared-client profile may dial an existing host without introducing another UI, wire, or engine
+architecture.
 
 ## Boundary
 
@@ -49,13 +50,17 @@ A remote-target profile opens the same native shell on an existing ThinkRail hos
 embedded server. `--host <address>` and `--port <port>` (matching the CLI flag names; defaults `localhost`
 and `24242`) or `--url <http(s)://host:port>` select it; `--url` cannot be combined with the host/port
 form and accepts an origin (root path or trailing slash only). The origin is normalized and its hash
-forms the backend profile id, so routes, local preferences and remembered page zoom never share a remote
-host's state with the local profile or another endpoint. The launcher owns no remote host lifecycle: it
-never starts, shuts down or updates it, and its quit path has no shutdown to perform. Reachability and
-protocol drift stay the host's: the launcher probes the origin before opening the main window, shows a
-clear retry/quit state when it cannot be reached, and leaves `server.welcome` to report version drift.
-The target is an explicit trusted-network entry point, not an authentication bypass; the host's existing
-access model applies.
+forms the backend profile id. The local profile keeps `<userData>/routes.json`,
+`<userData>/preferences.json` and `<userData>/page-zoom.json`; a remote profile keeps its own
+`<userData>/profiles/<profile>/{routes.json,preferences.json,page-zoom.json}` so concurrent local and
+remote clients never replace each other's documents. The launcher owns no remote host lifecycle: it
+never starts, shuts down or updates it, and its quit path has no shutdown to perform; native updates are
+disabled for the launch because Electrobun's relaunch cannot carry the target arguments. Reachability
+stays the launcher's: before opening the main window it probes the HTTP origin without leaving the
+selected origin on redirects and requires a bounded `server.welcome` frame, then shows a clear
+retry/quit state when the host cannot be reached or does not identify as ThinkRail. Protocol drift
+beyond that stays visible through `server.welcome`. The target is an explicit trusted-network entry
+point, not an authentication bypass; the host's existing access model applies.
 
 Desktop, CLI, and source hosts do not exclude one another by data directory. Every launcher binds an
 independent serving port and initializes its own in-process services. If multiple hosts use the same mutable
@@ -69,7 +74,8 @@ another.
    does not embed `bun-pty`'s library.
 2. Parse the launcher arguments into either the local target or the remote target described above. Only
    local targets continue through the shell-env probe and server boot in steps 4 and 5; remote targets
-   probe their origin with the retry dialog and open the window directly on it.
+   probe the origin (same-origin redirects only, then a bounded `server.welcome` frame), run the retry
+   dialog until that succeeds, and open the window only on the selected origin.
 3. Read Electrobun's bundle metadata, then leave the bundle. Electrobun's launcher starts the main
    process with cwd inside the replaceable bundle (`app/bin`, `Contents/MacOS`), and Electrobun 2.0.8
    resolves `../Resources/*.json` against cwd and caches the result: `PATHS` and `BuildConfig` at import,
@@ -135,7 +141,7 @@ another.
    `reportDesktopError` as `DesktopHost.reportError`.
 6. Restore the valid route fragment, bounded client-preference map and remembered page zoom for
    `{ backendProfileId, windowId: "main" }` — `"local"` for the embedded host, the origin-derived id for
-   a remote target. The route is appended to the fresh origin; the
+   a remote target, each from its own profile files. The route is appended to the selected origin; the
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview
@@ -305,9 +311,8 @@ yields gestures claimed by page content and forwards validated scales; the main 
 at gesture start and applies each absolute scale against that baseline, bounded to 50%–200%, so updates never
 compound or introduce a second zoom owner. The web app owns no duplicate shortcut, gesture, or zoom state.
 
-**Remembered zoom.** The main process is the only zoom owner and remembers its value per backend profile:
-the local profile keeps `<userData>/page-zoom.json` and a remote profile keeps
-`<userData>/page-zoom/<profile>.json`, each a versioned `{ version: 1, zoom }` document
+**Remembered zoom.** The main process is the only zoom owner and remembers its value per backend profile
+in that profile's `page-zoom.json` (`profileStatePaths`), a versioned `{ version: 1, zoom }` document
 (`pageZoomStore.ts`), written to a `.partial` file and renamed over the old one, as the update journal
 does. Reads are bounded like
 `routes.json`'s: a missing, oversized, unreadable, wrong-version or non-finite value reads as 100%, and every
@@ -551,9 +556,10 @@ injects the literal URL as code on Linux.
 
 ## Microphone
 
-Voice input ([[submodule-web-speech]]) records in the page through `getUserMedia`. The page is the
-host's loopback origin, a secure context, and navigation rules keep every other origin out of the native
-webview, so granting the microphone to the webview grants it only to ThinkRail's own UI.
+Voice input ([[submodule-web-speech]]) records in the page through `getUserMedia`. The local profile's
+page is its loopback origin, a secure context, and navigation rules keep every other origin out of the
+native webview. A remote target loads the selected host's origin instead, so microphone access is
+granted per origin through the platform prompt rather than auto-granted to the webview.
 
 - **macOS.** `build.mac.entitlements` sets `com.apple.security.device.audio-input` to boolean `true`,
   which the hardened runtime needs before TCC can prompt. Hutch 0.31.0 would also sign a custom usage
@@ -571,8 +577,8 @@ webview, so granting the microphone to the webview grants it only to ThinkRail's
 - WebKit also hides `navigator.mediaDevices` entirely in an app whose own `Info.plist` lacks the
   usage string (checked with a minimal WKWebView probe), so the page reports an unsupported browser
   there.
-- **Windows.** `build.win.autoGrantPermissions: ["microphone"]` answers WebView2's permission request
-  without a dialog. Auto-grant applies to every origin the webview loads, which here is only ours.
+- **Windows.** No WebView2 auto-grant list is configured: the browser prompt owns microphone consent,
+  so a remote target cannot inherit the local profile's grant.
 - **Linux.** Unconfigured. Whether WebKitGTK prompts or grants by default is unverified.
 - **Release signing.** Verify the boolean on both the sealed app and `Contents/MacOS/bun` with
   `codesign -d --entitlements - --xml`, and the usage string in the app's `Contents/Info.plist`.
@@ -600,7 +606,10 @@ navigation, a plain link, a `_blank` link, `window.open`, and an in-place `srcdo
 expected label, and the launcher records every window-control request it handles plus the last published
 `NativeWindowState`. With a page-zoom probe file (`THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE`) the launcher
 writes `{ zoom }` read back from `getPageZoom()` after each `dom-ready` restore. These hooks need the live window; their standalone
-drivers and assertions live in the test package, which product code never imports.
+drivers and assertions live in the test package, which product code never imports. The desktop smoke
+also starts the packaged launcher against the live host's origin with `--url` and checks that its ready
+document reports that remote origin, covering argument forwarding, the probe, and the remote profile in
+one packaged launch.
 
 ## Build and release
 
@@ -631,10 +640,11 @@ default since 0.28.2, but still switches to Cottontail when the environment sele
 (`HUTCH_RUNTIME=cottontail` and three legacy variables), so the child Bun processes stay
 ([[electrobun-compatibility]]). Its transient factory entry is removed
 even on failure. Staged resources include the workflow SPEC consumed by the bundled skills. A documented
-`postBuild` hook removes staging after the framework has copied it; a failed build's staging is replaced
-at the next pre-build. On Windows that hook also brands the bundled executables (below) after Hutch's
-icon embed and before release compression, wrapping, and signing. Builds in one worktree remain
-sequential.
+`postBuild` hook removes staging after the framework has copied it and patches the copied
+`Resources/main.js` launcher to forward its arguments into Electrobun's Worker
+([[electrobun-compatibility]]); a failed build's staging is replaced at the next pre-build. On Windows
+that hook also brands the bundled executables (below) after Hutch's icon embed and before release
+compression, wrapping, and signing. Builds in one worktree remain sequential.
 
 Electrobun's platform icon configuration points at the native icon set in `packages/shared/assets`:
 the macOS iconset, the Windows multi-resolution ICO, and the Linux PNG. [[module-shared]] owns their
@@ -784,7 +794,8 @@ creates its GBM buffers and paints the UI with the variable unset ([[electrobun-
 
 Desktop updates check after window readiness and on a jittered six-hour schedule, but stop at an available
 release. Downloading and installation each require an explicit user action; closing Settings or quitting
-normally installs nothing. Same-version and downgrade manifests are ineligible.
+normally installs nothing. Same-version and downgrade manifests are ineligible. A remote-target launch
+renders the controller disabled because its endpoint is not carried through an update relaunch.
 
 Production checks are enabled only in packaged supported stable/canary applications whose stamped release
 metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority, and its address

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pageZoomStorePath, remoteBackendProfileId } from "./launchTarget";
+import { profileStatePaths, remoteBackendProfileId } from "./launchTarget";
 
 const desktopDir = resolve(import.meta.dir, "..");
 
@@ -20,20 +20,21 @@ test("a --host/--port launch dials the remote origin without booting a local hos
 
 		const origin = "http://10.0.0.7:24242";
 		const profileId = remoteBackendProfileId(origin);
+		const remoteState = profileStatePaths(userData, profileId);
+		mkdirSync(join(remoteState.routes, ".."), { recursive: true });
 		writeFileSync(
-			join(userData, "routes.json"),
+			remoteState.routes,
 			JSON.stringify({
 				version: 1,
-				routes: {
-					[`${profileId}:main`]: "#/v1/remote-route",
-					"local:main": "#/v1/local-route",
-				},
+				routes: { [`${profileId}:main`]: "#/v1/remote-route" },
 			}),
 		);
+		writeFileSync(remoteState.pageZoom, JSON.stringify({ version: 1, zoom: 1.5 }));
+		writeFileSync(
+			join(userData, "routes.json"),
+			JSON.stringify({ version: 1, routes: { "local:main": "#/v1/local-route" } }),
+		);
 		writeFileSync(join(userData, "page-zoom.json"), JSON.stringify({ version: 1, zoom: 0.75 }));
-		const zoomPath = pageZoomStorePath(userData, profileId);
-		mkdirSync(join(zoomPath, ".."), { recursive: true });
-		writeFileSync(zoomPath, JSON.stringify({ version: 1, zoom: 1.5 }));
 
 		const script = `
 import { mock } from "bun:test";
@@ -47,6 +48,19 @@ process.argv = ["bun", "entry.ts", "--host", "10.0.0.7", "--port", "24242"];
 globalThis.fetch = async (input) => {
   calls.push("fetch:" + String(input));
   return new Response("ok", { status: 200 });
+};
+globalThis.WebSocket = class {
+  constructor(url) {
+    calls.push("ws");
+    this.url = url;
+    this.onmessage = null;
+    this.onerror = null;
+    this.onclose = null;
+    queueMicrotask(() => {
+      this.onmessage?.({ data: JSON.stringify({ channel: "server.welcome", data: { protocolVersion: 148 } }) });
+    });
+  }
+  close() {}
 };
 mock.module("@thinkrail/shared/shellEnv", () => ({
   resolveShellEnv: async () => {
@@ -160,16 +174,16 @@ console.log(JSON.stringify({ calls, windows, zoomWrites }));
 			windows: Array<{ url: string; navigationRules: string | null }>;
 			zoomWrites: number[];
 		};
-		expect(run.calls).toEqual(["splash", `fetch:${origin}/`, "main-window"]);
+		expect(run.calls).toEqual(["splash", `fetch:${origin}/`, "ws", "main-window"]);
 		const main = run.windows.find((window) => !window.url.startsWith("data:"));
 		expect(main?.url).toBe(`${origin}/#/v1/remote-route`);
 		expect(main?.navigationRules).toContain(`${origin}/*`);
 		expect(main?.navigationRules).not.toContain("127.0.0.1");
 		expect(run.zoomWrites).toContain(1.5);
 		expect(run.zoomWrites).not.toContain(0.75);
-		expect(
-			JSON.parse(readFileSync(join(userData, "routes.json"), "utf8")).routes[`${profileId}:main`],
-		).toBe("#/v1/remote-route");
+		expect(JSON.parse(readFileSync(remoteState.routes, "utf8")).routes[`${profileId}:main`]).toBe(
+			"#/v1/remote-route",
+		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -76,11 +76,13 @@ Every incoming route advances one monotonic restore generation; every asynchrono
 
 ## Platform adapters
 
-Electrobun persists a bounded fragment outside webview storage per `{ backendProfileId, windowId }`, then
-appends it to the actual origin after starting the dynamic-port local host. Its preload observes the
-browser driver's `history.replaceState`/`pushState` plus initial/hash/pop changes before app code; the web
-codec remains authoritative and invalid restored intent canonicalizes through the ordinary restore path.
-The native bridge never exposes host/domain capabilities. Shared backend selection remains deferred.
+Electrobun persists a bounded fragment outside webview storage per `{ backendProfileId, windowId }` in
+that profile's own state files, then appends it to the actual origin — the dynamic-port loopback origin
+for the local-host profile or the selected target origin for an explicit `--host`/`--port`/`--url`
+launch. Its preload observes the browser driver's `history.replaceState`/`pushState` plus
+initial/hash/pop changes before app code; the web codec remains authoritative and invalid restored
+intent canonicalizes through the ordinary restore path. The native bridge never exposes host/domain
+capabilities. Saved backend selection remains deferred.
 
 Mobile later persists the same route per backend profile/device and maps universal/custom links onto it.
 Those platform adapters do not move the route into backend-owned state.
