@@ -26,8 +26,6 @@ export const UI_MODULES = [
 	"tooltip",
 ] as const;
 
-export type UiModule = (typeof UI_MODULES)[number];
-
 export const SHARED_SPECIFIERS = [
 	"react",
 	"react/jsx-runtime",

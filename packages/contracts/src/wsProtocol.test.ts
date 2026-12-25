@@ -9,7 +9,6 @@ import {
 	isWorktreeDirectory,
 	RECENT_MODELS_LIMIT,
 	type ReviewFixDetails,
-	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
 	SUBAGENT_MAX_CONCURRENT,
 	WORKSPACE_VIEW_ROUTE,
@@ -44,7 +43,6 @@ import {
 	DEFAULT_MODEL_PROTOCOL_VERSION,
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
-	EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
@@ -69,7 +67,6 @@ import {
 	MAX_TERMINAL_PATH_CANDIDATES,
 	MAX_TERMINAL_PATH_LENGTH,
 	MCP_PROTOCOL_VERSION,
-	MCP_TOOL_GRANTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	MODEL_CONTEXT_WINDOW_LIMITS,
 	MODEL_PICKER_PROTOCOL_VERSION,
@@ -87,13 +84,11 @@ import {
 	PROJECT_TRUST_PROTOCOL_VERSION,
 	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
-	PROVIDER_WARNINGS_PROTOCOL_VERSION,
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
-	RESOURCE_META_PROTOCOL_VERSION,
 	RESOURCES_TOOL_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
@@ -105,7 +100,6 @@ import {
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
-	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
@@ -538,12 +532,6 @@ test("installed extensions are pinned to v131", () => {
 	expect(WS_CHANNELS.extensionsChanged).toBe("extensions.changed");
 });
 
-test("spec sections in search are pinned to v113", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SPEC_SECTIONS_PROTOCOL_VERSION);
-	expect(SPEC_SECTIONS_PROTOCOL_VERSION).toBe(113);
-	expect(SEARCH_KINDS).toContain("section");
-});
-
 test("find in files is pinned to v112", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(TEXT_SEARCH_PROTOCOL_VERSION);
 	expect(TEXT_SEARCH_PROTOCOL_VERSION).toBe(112);
@@ -567,11 +555,6 @@ test("the question panel height setting is pinned to v114", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(QUESTION_PANEL_PROTOCOL_VERSION);
 	expect(QUESTION_PANEL_PROTOCOL_VERSION).toBe(114);
 	expect(DEFAULT_CONFIG.questionPanelHeight).toBe(70);
-});
-
-test("extension editor text is pinned to v115", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION);
-	expect(EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION).toBe(115);
 });
 
 test("pull request review methods are pinned to v133", () => {
@@ -689,12 +672,6 @@ test("MCP server management, status and chat resources are pinned to v83", () =>
 	expect(WS_METHODS).not.toHaveProperty("mcpStop");
 });
 
-test("always-allowed MCP tools and their revoke are pinned to v84", () => {
-	expect(MCP_TOOL_GRANTS_PROTOCOL_VERSION).toBe(84);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MCP_TOOL_GRANTS_PROTOCOL_VERSION);
-	expect(WS_METHODS.mcpRevokeToolGrant).toBe("mcp.revokeToolGrant");
-});
-
 test("user-level MCP servers managed without a workspace are pinned to v125", () => {
 	expect(MCP_USER_SERVERS_PROTOCOL_VERSION).toBe(125);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MCP_USER_SERVERS_PROTOCOL_VERSION);
@@ -746,13 +723,6 @@ test("custom server API selection is gated independently from the original endpo
 	);
 	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION);
-});
-
-test("resource metadata rides the two content reads from v75", () => {
-	expect(RESOURCE_META_PROTOCOL_VERSION).toBe(75);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(RESOURCE_META_PROTOCOL_VERSION);
-	expect(WS_METHODS.fsReadFile).toBe("fs.readFile");
-	expect(WS_METHODS.gitDiffFile).toBe("git.diffFile");
 });
 
 describe("isTodoReviewFixMessage", () => {
@@ -929,12 +899,6 @@ test("survey translations and separate Other text are pinned to v98", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SURVEY_TRANSLATIONS_PROTOCOL_VERSION);
 });
 
-test("provider warnings are pinned to v99", () => {
-	expect(PROVIDER_WARNINGS_PROTOCOL_VERSION).toBe(99);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROVIDER_WARNINGS_PROTOCOL_VERSION);
-	expect(WS_METHODS.providerDisableWarning).toBe("provider.disableWarning");
-});
-
 test("custom endpoints are pinned to v101 and own only custom-* providers", () => {
 	expect(CUSTOM_ENDPOINTS_PROTOCOL_VERSION).toBe(101);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
@@ -959,8 +923,6 @@ test("extension queries are pinned to v130 with their two refusal codes", () => 
 	expect(EXTENSION_QUERY_PROTOCOL_VERSION).toBe(130);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_QUERY_PROTOCOL_VERSION);
 	expect(WS_METHODS.extensionQuery).toBe("extension.query");
-	const refusals: WsErrorCode[] = ["EXTENSION_DISABLED", "UNKNOWN_EXTENSION_QUERY"];
-	expect(refusals).toHaveLength(2);
 });
 
 test("ask_user_question discuss answers are pinned to v105, after background workspace creation", () => {

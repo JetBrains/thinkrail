@@ -20,7 +20,6 @@ export interface ThinkrailManifest {
 }
 
 export interface ExtensionPackage {
-	root: string;
 	name: string;
 	manifest: ThinkrailManifest;
 	warnings: string[];
@@ -160,7 +159,7 @@ export function readExtensionPackage(root: string): ExtensionPackage {
 			`add "${EXTENSION_KEYWORD}" to "keywords" so the ThinkRail extension catalog lists the package once it is on npm.`,
 		);
 	}
-	return { root, name: pkg.name, manifest: manifest as ThinkrailManifest, warnings };
+	return { name: pkg.name, manifest: manifest as ThinkrailManifest, warnings };
 }
 
 export function displayPath(root: string, path: string): string {

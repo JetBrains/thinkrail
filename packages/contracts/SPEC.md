@@ -317,7 +317,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     Every message an event carries (`message_*`, `turn_end` with its `toolResults`, `agent_end.messages`) is
     typed as **`WireAgentMessage`** — `TranscriptMessage` plus the `WireBranchSummary` / `WireBashExecution`
     mirrors — never pi-agent-core's `AgentMessage`.
-    **Image blocks travel as `WireImage`** (#1180, `IMAGE_REFS_PROTOCOL_VERSION` v120). `WireImage` is a union:
+    **Image blocks travel as `WireImage`** (#1180, v120). `WireImage` is a union:
     - `RefImage` (`{type:"image", mimeType, ref, width?, height?}`) is what the host sends in every host→page
       payload. Its `ref` is a host-relative path under **`IMAGES_ROUTE`** (`/images/`), fetched over HTTP
       ([[submodule-server-images]]).
@@ -444,8 +444,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   - the **extension-UI frames** **`ExtUiRequest`** / **`ExtUiResponse`** — our wire shape for pi's in-process
     `uiContext` calls (`select`/`confirm`/`input`/`editor` round-trip; `notify`/`setStatus`/`setWidget`/
     `setTitle`/`setEditorText`/`pasteToEditor`/`dismiss` are fire-and-forget), carried on the
-    `pi.extensionUi` channel. `setEditorText` and `pasteToEditor` (`EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION`,
-    v115) carry `text` for the addressed session's composer: the first replaces the draft (an empty string
+    `pi.extensionUi` channel. `setEditorText` and `pasteToEditor` (v115) carry `text` for the addressed session's composer: the first replaces the draft (an empty string
     clears it), the second inserts like a paste. Older clients ignore the unknown kinds. One member is
     host-authored, not pi's: `notice` (v99) carries a closed `ProviderWarning` code for a session, such
     as the Anthropic extra-usage warning. It has no text, so the client localizes it, and older clients
@@ -620,7 +619,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   copy to the OS trash), and the pathless **`workspace.artifactsChanged`** nudge
   (**`WorkspaceArtifactsChangedPayload`**: `{ workspaceId }`) — clients re-list,
   **`ResourceMeta`** (what a resource's bytes *are*, host-decided and pinned by
-  `RESOURCE_META_PROTOCOL_VERSION` = v75: sha-256 `hash` + `byteLength`, both `null` when the resource is
+  v75: sha-256 `hash` + `byteLength`, both `null` when the resource is
   absent; `text` = valid UTF-8, BOM-aware, and not claimed by a recognized binary magic number (an ASCII
   PDF is a byte-only document; an SVG is text); optional `mime`, sniffed from magic bytes first and the
   filename second. It rides `fs.readFile` and both sides of `git.diffFile`, whose `content` is `""`
@@ -885,7 +884,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`HistorySearchResult`** (the prompts + full-text messages sections, with totals and indexing status);
   the **search palette DTOs** (`SEARCH_PROTOCOL_VERSION`, v106): **`SearchKind`** (`transcript` / `file` /
   `spec` / `section` / `plan` — chats and workspaces are the palette's own rows; `section` from
-  `SPEC_SECTIONS_PROTOCOL_VERSION`, v113, a ranked spec section that replaced a spec's line-level body hit), **`SearchContext`** (the active workspace + context project the
+  v113, a ranked spec section that replaced a spec's line-level body hit), **`SearchContext`** (the active workspace + context project the
   host turns into its one file/spec root), **`SearchHit`** (a union per kind over **`SearchHitBase`** — a stable
   `kind:id[:locator]` id, title / subtitle, the shared matcher's `MatchTier` + `score` and highlight `ranges`
   so the browser merges host hits with its local ones by the same rule, and the `projectId` / `workspaceId`
@@ -1102,8 +1101,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (**`loginStart`** — mints a `loginId` and runs pi's login flow **detached** (`type` `"oauth"` |
   `"api_key"`, issue #97 — both auth routes ride one channel; a flow can take minutes and must
   not sit on the request nor block the WS pump) / **`loginReply`** — answers a live `select`/`prompt`,
-  correlated by `loginId` / **`loginCancel`** / **`logout`** / **`disableWarning`** (v99,
-  **`PROVIDER_WARNINGS_PROTOCOL_VERSION`**: `{ warning: ProviderWarning }` turns off pi's global
+  correlated by `loginId` / **`loginCancel`** / **`logout`** / **`disableWarning`** (v99: `{ warning: ProviderWarning }` turns off pi's global
   `warnings.<warning>`, the chat notice's "Don't warn again"; no client-side way to turn it back on) /
   the **JetBrains AI** set **`jbcentralConnect`** / **`jbcentralDisconnect`** /
   **`jbcentralStartProxy`** / **`jbcentralUpdate`** / **`jbcentralLogin`** (native global Central actions
@@ -1540,7 +1538,7 @@ contracts only.
   `/mcp` (started while it was off, not yet reloaded) `by` is the bare `"pi settings"` — also stable:
   Settings recognises it as a transient state and re-reads until that chat reloads or goes away, when the
   list turns writable without `handledElsewhere`.
-- `MCP_TOOL_GRANTS_PROTOCOL_VERSION` (84) adds the optional `McpServerSummary.alwaysAllowed`
+- v84 adds the optional `McpServerSummary.alwaysAllowed`
   (`{ tool, label }`: grants still valid for the effective entry, listed on that row only) and
   `mcp.revokeToolGrant { workspaceId, name, tool }`, a record-only mutation like `setProjectOverride`.
   An older host never lists grants, so a client needs no gate to hide the revoke.
@@ -1826,8 +1824,7 @@ so an already-loaded old client clears retired markers after reconnect. No activ
 - `Model` is generic — expose as `Model<any>`.
 - `AssistantMessageEvent` (the streaming deltas) is nested under `message_update.assistantMessageEvent`,
   never a top-level event `type`.
-- Internal relative imports are **extensionless** (`./domain`), not `./domain.ts` — `composite` emits
-  declarations, which is incompatible with `allowImportingTsExtensions`.
+- Internal relative imports are **extensionless** (`./domain`), not `./domain.ts`.
 - **Bundle gate:** `bun build` the web app and confirm **no** `@anthropic-ai/sdk` /
   `openai` / `node:fs` appears.
 
