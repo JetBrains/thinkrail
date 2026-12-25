@@ -37,7 +37,7 @@ function watchSocket(socket: Bun.WebSocket, liveness: typeof LIVENESS, dead: () 
 		clearTimeout(deadline);
 		deadline = undefined;
 	};
-	for (const event of ["open", "message", "pong"]) socket.addEventListener(event, alive);
+	for (const event of ["open", "pong"]) socket.addEventListener(event, alive);
 	socket.addEventListener("close", () => {
 		clearInterval(pings);
 		alive();
