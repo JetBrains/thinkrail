@@ -147,6 +147,24 @@ test("the chat menu shows how full the context is without a row that leads nowhe
 	await expect(menu.getByTestId("chat-header-context")).toHaveCount(0);
 });
 
+test("a new chat opened from a chat scrolled up starts at its end, without a Latest button", async ({
+	page,
+}) => {
+	seedChat("Long chat", 1, "One more line.\n\n".repeat(120));
+	await openWorkspace(page);
+	const latest = page.getByTestId("scroll-to-bottom");
+	const scroll = page.getByTestId("chat-scroll");
+	await expect(scroll.getByText("One more line.").first()).toBeAttached();
+	await expect(async () => {
+		await scroll.hover();
+		await page.mouse.wheel(0, -1_500);
+		await expect(latest).toBeVisible({ timeout: 1_000 });
+	}).toPass();
+	await page.getByTestId("mobile-new-chat").tap();
+	await expect(title(page)).toHaveText("Chat");
+	await expect(latest).toHaveCount(0);
+});
+
 test("in a chat without a project the files-changed chip lists the files and a file opens itself", async ({
 	page,
 }) => {
