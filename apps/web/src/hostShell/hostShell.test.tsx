@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ShellHost, SurfaceOverview } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
+import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Progress } from "./AddServerDialog";
 import { StatusCard } from "./HostShell";
@@ -98,7 +99,7 @@ test("an installed release that needs a person names the command and offers to c
 	expect(manual).toContain("Check again");
 	const port = card({ ...outdated, updateOutcome: "restart-port" });
 	expect(port).toContain("sudo setcap");
-	expect(port).toContain("started ThinkRail there by hand, stop it and start it again");
+	expect(port).toContain("Check again");
 	const checking = card({
 		...outdated,
 		status: "connecting",
@@ -110,4 +111,18 @@ test("an installed release that needs a person names the command and offers to c
 	const failed = card({ ...outdated, updateOutcome: "failed" });
 	expect(failed).not.toContain("<code");
 	expect(failed).toContain("Update host");
+});
+
+test("the port repair leaves the program and the restart to the person: by hand and as a service differ", () => {
+	const { document } = parseHTML(card({ ...outdated, updateOutcome: "restart-port" }));
+	const text = (testId: string) =>
+		document.querySelector(`[data-testid="${testId}"]`)?.textContent ?? "";
+	expect(text("host-restart-command")).toBe(
+		'sudo setcap cap_net_bind_service=+ep "/path/to/thinkrail"',
+	);
+	expect(text("host-restart-by-hand")).toContain("command -v thinkrail");
+	expect(text("host-restart-by-hand")).not.toContain("systemctl");
+	expect(text("host-restart-service")).toContain("systemctl --user cat thinkrail");
+	expect(text("host-restart-service")).toContain("systemctl --user restart thinkrail");
+	expect(card({ ...outdated, updateOutcome: "restart" })).not.toContain("host-restart-service");
 });

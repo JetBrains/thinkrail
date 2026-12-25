@@ -34,7 +34,11 @@ project or workspace also sends the surface `navigate` with that route. A host t
 surface shows a status card; `needs update` carries the update action (the host's own update, or the
 desktop's own update check when the desktop is the older side). The card is the only place to start it, because it
 says first that the host restarts and its agents stop. While the update runs the card says so; afterwards it says
-what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). Removing a host asks first. For assistive technology the selected host, project and workspace carry
+what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). A port below 1024 needs
+`setcap` on the program that runs the host, and the host cannot say which one that is or how it was started: the card
+gives that command with a path to fill in, and separate steps to find the path and restart for a host started by hand
+and for the user service. It never picks a program or a service itself. Check again keeps
+that command in view while it reconnects. Removing a host asks first. For assistive technology the selected host, project and workspace carry
 `aria-current`, the open project `aria-expanded`, and Add server's progress and pairing code sit in a
 `role="status"` region.
 
