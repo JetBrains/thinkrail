@@ -263,10 +263,10 @@ export class QuestionnaireComponent implements Component, Focusable {
 		}
 		const rows = this.rows();
 		const count = rows.length;
-		if (matchesKey(data, Key.up)) this.moveTo((this.cursor - 1 + count) % count);
-		else if (matchesKey(data, Key.down)) this.moveTo((this.cursor + 1) % count);
-		else if (matchesKey(data, Key.home)) this.moveTo(0);
-		else if (matchesKey(data, Key.end)) this.moveTo(count - 1);
+		if (matchesKey(data, Key.up)) this.cursor = (this.cursor - 1 + count) % count;
+		else if (matchesKey(data, Key.down)) this.cursor = (this.cursor + 1) % count;
+		else if (matchesKey(data, Key.home)) this.cursor = 0;
+		else if (matchesKey(data, Key.end)) this.cursor = count - 1;
 		else this.act(rows[this.cursor], data);
 	}
 
@@ -278,10 +278,6 @@ export class QuestionnaireComponent implements Component, Focusable {
 			else this.activate(row);
 		} else if (row.kind === "option" && data === "d") this.openDiscuss();
 		else if (row.kind === "other" && isPrintable(data)) this.openOther(data);
-	}
-
-	private moveTo(cursor: number): void {
-		this.cursor = cursor;
 	}
 
 	private goToPage(page: number): void {

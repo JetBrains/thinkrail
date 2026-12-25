@@ -1,7 +1,6 @@
 export const HINT_ALPHABET = "asdfjklghqwertyuiop";
 
 export function hintLabels(count: number, alphabet: string = HINT_ALPHABET): string[] {
-	if (count <= 0) return [];
 	const labels = [""];
 	let expanded = 0;
 	while (labels.length - expanded < count || labels.length === 1) {

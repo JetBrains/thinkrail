@@ -109,7 +109,6 @@ function PageStack({ toolCallId, children }: { toolCallId: string; children: Rea
 		};
 		const rect = grid.getBoundingClientRect();
 		keep(rect.width, rect.height);
-		if (typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) keep(entry.contentRect.width, entry.contentRect.height);
 		});
