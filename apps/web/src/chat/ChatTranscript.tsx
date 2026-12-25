@@ -565,13 +565,9 @@ const ChatTranscript = forwardRef<
 			locationTurnsRef.current,
 			locationTurnMapRef.current,
 		);
-		if (index === -1) {
-			toast.error(translate("chat.transcript.locateFailed"));
-			useAppStore.getState().clearChatLocation();
-			return;
-		}
 		const row = currentRows[index];
 		if (!row) {
+			toast.error(translate("chat.transcript.locateFailed"));
 			useAppStore.getState().clearChatLocation();
 			return;
 		}

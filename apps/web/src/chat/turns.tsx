@@ -191,8 +191,6 @@ function ChatTurnViewImpl({
 					stillRunning={stillRunning}
 				/>
 			);
-		default:
-			return null;
 	}
 }
 

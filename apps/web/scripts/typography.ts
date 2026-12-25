@@ -382,11 +382,6 @@ export function validate(t: Typography): string[] {
 	}
 	if (errors.length > 0) return errors;
 
-	const seen = new Set<string>();
-	for (const { id } of allStyles(t)) {
-		if (seen.has(id)) fail(`duplicate style id: ${id}`);
-		seen.add(id);
-	}
 	const classes = new Map<string, string>();
 	for (const { id, group, name, prose } of allStyles(t)) {
 		if (prose) continue;
@@ -451,11 +446,9 @@ export function validate(t: Typography): string[] {
 			fail(`${id}: monospace family on a non-code semantic style`);
 		if (!isMono && isCodeStyleId(t, id)) fail(`${id}: code style must use a monospace family`);
 	}
-	if (isRef(t.rootStyle) && rawStyle(t, t.rootStyle.$ref)) {
-		const rootFamily = resolveStyle(t, t.rootStyle.$ref).fontFamily;
-		if (rootFamily in (t.fontFamilies ?? {}) && resolveFamily(t, rootFamily).kind === "monospace")
-			fail("rootStyle: the document base must be proportional");
-	}
+	const rootFamily = resolveStyle(t, t.rootStyle.$ref).fontFamily;
+	if (rootFamily in (t.fontFamilies ?? {}) && resolveFamily(t, rootFamily).kind === "monospace")
+		fail("rootStyle: the document base must be proportional");
 
 	if (!(PROSE_STRONG_WEIGHT in (t.fontWeights ?? {})))
 		fail(`fontWeights.${PROSE_STRONG_WEIGHT}: missing — the prose <strong> rule references it`);

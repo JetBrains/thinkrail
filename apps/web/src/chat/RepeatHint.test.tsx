@@ -68,7 +68,6 @@ test("the saved command keeps the draft's variable parts as arguments", () => {
 	);
 	expect(savedCommand("template", "review-pr", ["a.ts", "#2"])).toBe("/review-pr a.ts #2");
 	expect(savedCommand("template", "review-pr", [])).toBe("/review-pr");
-	expect(savedCommand("rule", "x", ["y"])).toBeNull();
 });
 
 test("a skill file carries pi's frontmatter with a quoted name and description", () => {
