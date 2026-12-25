@@ -451,6 +451,10 @@ function InvitesSection({
 	);
 }
 
+/** A saved key goes only to the origin it was given for; anywhere else the provider needs its key again. */
+export const sameOrigin = (saved: string, typed: string): boolean =>
+	URL.canParse(typed) && URL.canParse(saved) && new URL(typed).origin === new URL(saved).origin;
+
 type ProviderEdit = { readonly kind: "new" } | { readonly kind: "edit"; provider: GatewayProvider };
 
 function ProviderForm({
@@ -474,7 +478,8 @@ function ProviderForm({
 		if (baseUrl === DEFAULT_BASE_URLS[kind]) setBaseUrl(DEFAULT_BASE_URLS[next]);
 		setKind(next);
 	};
-	const ready = name.trim() !== "" && baseUrl.trim() !== "" && (previous !== null || apiKey !== "");
+	const keepsKey = previous !== null && sameOrigin(previous.baseUrl, baseUrl);
+	const ready = name.trim() !== "" && baseUrl.trim() !== "" && (keepsKey || apiKey !== "");
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (!ready) return;
@@ -547,7 +552,7 @@ function ProviderForm({
 					autoComplete="new-password"
 					spellCheck={false}
 					value={apiKey}
-					placeholder={previous ? t("gateway.providers.field.apiKeyKeep") : ""}
+					placeholder={keepsKey ? t("gateway.providers.field.apiKeyKeep") : ""}
 					onChange={(event) => setApiKey(event.target.value)}
 					className={inputClass("l", "w-full min-w-0")}
 				/>

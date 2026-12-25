@@ -7,6 +7,7 @@ import {
 	type GatewayAdminViewProps,
 	parseModels,
 	sameBackend,
+	sameOrigin,
 } from "./GatewayAdmin";
 import { GatewayOpenHost, gatewayErrorKey } from "./GatewayApp";
 
@@ -241,4 +242,12 @@ test("a waiting row says when approving makes the person an admin, and not for a
 	expect(render(withJoin({ role: "owner", forPersonId: "p_dana" }))).not.toContain(
 		"Will be an admin",
 	);
+});
+
+test("a saved key is kept only while the provider stays at the same origin", () => {
+	const saved = "https://api.anthropic.com";
+	expect(sameOrigin(saved, " https://api.anthropic.com/proxy ")).toBe(true);
+	expect(sameOrigin(saved, "https://api.openai.com/v1")).toBe(false);
+	expect(sameOrigin(saved, "http://api.anthropic.com")).toBe(false);
+	expect(sameOrigin(saved, "api.anth")).toBe(false);
 });
