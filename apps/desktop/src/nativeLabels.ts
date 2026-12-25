@@ -30,8 +30,6 @@ export function readDialogLabels(raw: unknown): DesktopDialogLabels {
 	return readLabels(DESKTOP_DIALOG_KEYS, MAX_DIALOG_LABEL_LENGTH, raw);
 }
 
-export const DEFAULT_DIALOG_LABELS: DesktopDialogLabels = readDialogLabels({});
-
 export function readNativeLabels(path: string): unknown {
 	try {
 		return JSON.parse(readFileSync(path, "utf8"));

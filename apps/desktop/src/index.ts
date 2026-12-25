@@ -596,7 +596,6 @@ async function start(): Promise<void> {
 			Utils.quit();
 		}, 50);
 	}
-	void mainWindow;
 }
 
 try {
