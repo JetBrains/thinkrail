@@ -110,8 +110,9 @@ unit-tested without a terminal.
 - **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`. Each chat has its
   own editor, so text typed in one never goes to another. Text the client could not send (the chat is still
   loading, the host refused it, it timed out) comes back to that chat's editor, before anything typed
-  since. Why stays in the footer until the next accepted send or another screen: the header scrolls away
-  in a long chat, so in a chat the footer carries the notice and the lost connection.
+  since. Why stays with that chat until its next accepted send: in its footer, and as *message failed* on its
+  row in the list; another chat never shows it. The header scrolls away in a long chat, so in a chat the
+  footer carries the notices and the lost connection.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
   `ask_user_question`, the card shows each question in turn: its options, *Other…* (type an answer; Esc
   goes back to the options) and, for a multi-select question, ticks and *Done*; there *Other…* adds its
