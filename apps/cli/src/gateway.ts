@@ -68,7 +68,8 @@ export async function runGateway(
 				: {}),
 		});
 	} catch (err) {
-		if (errorCodeOf(err) !== "SPAWNER_INVALID_SPEC") throw err;
+		const code = errorCodeOf(err);
+		if (code !== "SPAWNER_INVALID_SPEC" && code !== "GATEWAY_STATE_UNREADABLE") throw err;
 		console.error(err instanceof Error ? err.message : String(err));
 		return 1;
 	}

@@ -216,6 +216,11 @@ async function startGateway(
 	const publicOrigins = publicUrls.map((url) => new URL(url).origin);
 	const passedHosts = [...allowedHostsFromEnv(), ...publicNames];
 	let llmPort = options.llmPort;
+	const ports = new HostPorts(dir, options.hostPorts, () => [
+		port,
+		llmPort,
+		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
+	]);
 	const hosts = new PersonHosts({
 		backend: {
 			spawner,
@@ -291,11 +296,6 @@ async function startGateway(
 		}
 		return `http://${family === 6 ? `[${address}]` : address}:${llmPort}`;
 	};
-	const ports = new HostPorts(dir, options.hostPorts, [
-		port,
-		llmPort,
-		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
-	]);
 	let gatewayPort = port;
 
 	const gatewayOrigin = (url: URL): string =>
@@ -496,6 +496,7 @@ async function startGateway(
 	onFailure(stopPages);
 	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 	gatewayPort = listeners.port ?? port;
+	ports.commitRetired();
 	for (const held of ports.all()) {
 		try {
 			servePort(held);

@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1117,3 +1125,28 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("a gateway start that cannot listen retires nobody's port; one that serves does", async () => {
+	const free = (from: number) => findFreePort(from, "127.0.0.1");
+	const was = await free(41_000 + Math.floor(Math.random() * 5_000));
+	const next = await free(was + 1);
+	const dir = join(root, "moved-gateway");
+	const file = join(dir, "host-ports.json");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(file, JSON.stringify({ version: 1, people: { p_ada: was }, retired: [] }));
+	const kept = readFileSync(file, "utf8");
+	const start = (port: number) =>
+		createGateway({
+			port,
+			hostname: "127.0.0.1",
+			spawner: spawned.spawner,
+			dir,
+			llmPort: 0,
+			hostPorts: { first: next, last: next },
+		});
+	await expect(start(otherProgram.port ?? 0)).rejects.toThrow();
+	expect(readFileSync(file, "utf8")).toBe(kept);
+
+	(await start(0)).stop();
+	expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ people: {}, retired: [was] });
+});
