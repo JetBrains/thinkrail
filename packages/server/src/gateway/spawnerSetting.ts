@@ -67,7 +67,7 @@ export function readSpawnerSetting(dir: string): GatewaySpawnerSetting {
 		text = readFileSync(join(dir, SETTING_FILE), "utf8");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "os-user" };
-		throw error;
+		return invalid("cannot be read");
 	}
 	let value: unknown;
 	try {

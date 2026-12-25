@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
@@ -65,6 +65,9 @@ describe("the gateway's Spawner setting", () => {
 		]) {
 			expect(await codeOf(() => readSpawnerSetting(dirWith(text)))).toBe("SPAWNER_INVALID_SPEC");
 		}
+		const unreadable = dirWith(null);
+		mkdirSync(join(unreadable, "spawner.json"));
+		expect(await codeOf(() => readSpawnerSetting(unreadable))).toBe("SPAWNER_INVALID_SPEC");
 		expect(
 			await codeOf(() => gatewaySpawner({ ...CONTAINER, image: "--privileged" }, "/opt/tr")),
 		).toBe("SPAWNER_INVALID_SPEC");
