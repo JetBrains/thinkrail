@@ -367,6 +367,28 @@ export function withRecord(state: AttachState, record: SessionStateRecord): Atta
 	return syncFlow({ ...state, states });
 }
 
+export function withoutRecords(
+	state: AttachState,
+	gone: (record: SessionStateRecord) => boolean,
+): AttachState {
+	const kept = [...state.states].filter(([, record]) => !gone(record));
+	return kept.length === state.states.size ? state : syncFlow({ ...state, states: new Map(kept) });
+}
+
+export function withoutChat(state: AttachState, sessionId: string): AttachState {
+	const chats = state.chats.filter((chat) => chat.sessionId !== sessionId);
+	return withoutRecords({ ...state, chats }, (record) => record.sessionId === sessionId);
+}
+
+export function withoutWorkspace(state: AttachState, workspaceId: string): AttachState {
+	const workspaces = state.workspaces.filter((workspace) => workspace.id !== workspaceId);
+	const chats = state.chats.filter((chat) => chat.workspaceId !== workspaceId);
+	return withoutRecords(
+		{ ...state, workspaces, chats },
+		(record) => record.workspaceId === workspaceId,
+	);
+}
+
 export function withEvent(state: AttachState, sessionId: string, event: PiEvent): AttachState {
 	if (attachedSessionId(state) !== sessionId || !state.hydrated) return state;
 	return syncFlow({ ...state, transcript: applyPiEvent(state.transcript, event) });

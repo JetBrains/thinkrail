@@ -1,5 +1,6 @@
 import type {
 	Project,
+	SessionDeletedPayload,
 	SessionEventPayload,
 	SessionStateRecord,
 	SessionSummary,
@@ -22,6 +23,8 @@ import {
 	syncFlow,
 	toggleTick,
 	withEvent,
+	withoutChat,
+	withoutWorkspace,
 	withRecord,
 } from "./model";
 import { type WireClient, WireRequestError, WireTimeoutError } from "./wire";
@@ -59,11 +62,18 @@ const sendFailure = (error: unknown): string => {
 		: "Not sent: the host could not be reached.";
 };
 
+const CHAT_DELETED = "This chat was deleted.";
 const STILL_READING = "Not sent: the chat is still loading. Press Enter again when it is there.";
 
 const isRecord = (value: unknown): value is SessionStateRecord =>
 	typeof (value as SessionStateRecord | null)?.sessionId === "string" &&
 	typeof (value as SessionStateRecord).state === "object";
+
+const isDeletedSession = (value: unknown): value is SessionDeletedPayload =>
+	typeof (value as SessionDeletedPayload | null)?.sessionId === "string";
+
+const isRemovedWorkspace = (value: unknown): value is { projectId: string; id: string } =>
+	typeof (value as { id?: unknown } | null)?.id === "string";
 
 const isProject = (value: unknown): value is Project =>
 	typeof (value as Project | null)?.id === "string" && typeof (value as Project).name === "string";
@@ -71,6 +81,8 @@ const isProject = (value: unknown): value is Project =>
 export function createAttachController(wire: WireClient, host: string): AttachController {
 	let state = initialState(host);
 	let generation = 0;
+	let listing = 0;
+	let creating: number | null = null;
 	const listeners = new Set<(state: AttachState) => void>();
 
 	const set = (next: AttachState): void => {
@@ -96,14 +108,21 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		set({ ...state, screen, notice: null, ...extra });
 	};
 
+	/** Shows a list, unless a newer one was asked for meanwhile: that one knows of what was deleted since. */
+	function loadList<T>(work: Promise<T>, apply: (value: T) => AttachState): Promise<void> {
+		listing += 1;
+		const asked = listing;
+		return guarded(work, (value) => (asked === listing ? apply(value) : state));
+	}
+
 	const loadWorkspaces = (project: Project) =>
-		guarded(wire.request("workspace.list", { projectId: project.id }), (workspaces) => ({
+		loadList(wire.request("workspace.list", { projectId: project.id }), (workspaces) => ({
 			...state,
 			workspaces,
 		}));
 
 	const loadChats = (workspace: Workspace) =>
-		guarded(wire.request("session.list", { workspaceId: workspace.id }), (chats) => ({
+		loadList(wire.request("session.list", { workspaceId: workspace.id }), (chats) => ({
 			...state,
 			chats,
 		}));
@@ -161,6 +180,47 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		} else set({ ...state, connection: "connecting" });
 	});
 
+	function leaveChat(notice: string | null = null): void {
+		const { screen } = state;
+		if (screen.kind !== "chat") return;
+		go(
+			{ kind: "chats", project: screen.project, workspace: screen.workspace },
+			{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null, notice },
+		);
+		void loadChats(screen.workspace);
+	}
+
+	function leaveWorkspace(notice: string | null = null): void {
+		const { screen } = state;
+		if (screen.kind !== "chats" && screen.kind !== "chat") return;
+		go(
+			{ kind: "workspaces", project: screen.project },
+			{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null, notice },
+		);
+		void loadWorkspaces(screen.project);
+	}
+
+	function sessionDeleted({ sessionId, workspaceId }: SessionDeletedPayload): void {
+		const { screen } = state;
+		set(withoutChat(state, sessionId));
+		if (screen.kind === "chat" && screen.sessionId === sessionId) leaveChat(CHAT_DELETED);
+		else if (screen.kind === "chats" && screen.workspace.id === workspaceId) {
+			void loadChats(screen.workspace);
+		}
+	}
+
+	function workspaceRemoved({ projectId, id }: { projectId: string; id: string }): void {
+		const { screen } = state;
+		set(withoutWorkspace(state, id));
+		if ((screen.kind === "chats" || screen.kind === "chat") && screen.workspace.id === id) {
+			leaveWorkspace(
+				screen.workspace.kind === "chat" ? CHAT_DELETED : "This workspace was removed.",
+			);
+		} else if (screen.kind === "workspaces" && screen.project.id === projectId) {
+			void loadWorkspaces(screen.project);
+		}
+	}
+
 	wire.onPush((channel, data) => {
 		const { screen } = state;
 		if (channel === WS_CHANNELS.sessionState && isRecord(data)) set(withRecord(state, data));
@@ -172,16 +232,18 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			if (typeof payload?.sessionId === "string" && payload.event) {
 				set(withEvent(state, payload.sessionId, payload.event));
 			}
+		} else if (channel === WS_CHANNELS.sessionDeleted && isDeletedSession(data)) {
+			sessionDeleted(data);
+		} else if (channel === WS_CHANNELS.workspaceRemoved && isRemovedWorkspace(data)) {
+			workspaceRemoved(data);
 		} else if (
-			(channel === WS_CHANNELS.sessionCreated || channel === WS_CHANNELS.sessionDeleted) &&
+			channel === WS_CHANNELS.sessionCreated &&
 			screen.kind === "chats" &&
 			(data as { workspaceId?: unknown } | null)?.workspaceId === screen.workspace.id
 		) {
 			void loadChats(screen.workspace);
 		} else if (
-			(channel === WS_CHANNELS.workspaceCreated ||
-				channel === WS_CHANNELS.workspaceUpdated ||
-				channel === WS_CHANNELS.workspaceRemoved) &&
+			(channel === WS_CHANNELS.workspaceCreated || channel === WS_CHANNELS.workspaceUpdated) &&
 			screen.kind === "workspaces" &&
 			(data as { projectId?: unknown } | null)?.projectId === screen.project.id
 		) {
@@ -273,27 +335,23 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		openChat: (sessionId) => openChat(sessionId),
 		async newChat() {
 			const { screen } = state;
-			if (screen.kind !== "chats") return;
+			if (screen.kind !== "chats" || creating === generation) return;
 			const asked = generation;
+			creating = asked;
 			try {
 				const { sessionId, workspace } = await createChat(screen.workspace);
 				if (asked === generation) await openChat(sessionId, workspace);
 			} catch (error) {
 				if (asked === generation) fail(error);
+			} finally {
+				if (creating === asked) creating = null;
 			}
 		},
 		back() {
 			const { screen } = state;
-			if (screen.kind === "chat") {
-				go(
-					{ kind: "chats", project: screen.project, workspace: screen.workspace },
-					{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null },
-				);
-				void loadChats(screen.workspace);
-			} else if (screen.kind === "chats") {
-				go({ kind: "workspaces", project: screen.project });
-				void loadWorkspaces(screen.project);
-			} else if (screen.kind === "workspaces") go({ kind: "projects" });
+			if (screen.kind === "chat") leaveChat();
+			else if (screen.kind === "chats") leaveWorkspace();
+			else if (screen.kind === "workspaces") go({ kind: "projects" });
 		},
 		async send(text) {
 			const sessionId = attachedSessionId(state);

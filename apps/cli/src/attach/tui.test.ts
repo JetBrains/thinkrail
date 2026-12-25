@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { PROTOCOL_VERSION, type SessionSummary, type WsMethodName } from "@thinkrail/contracts";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import {
+	PROTOCOL_VERSION,
+	type SessionState,
+	type SessionStateRecord,
+	type SessionSummary,
+	type WsMethodName,
+} from "@thinkrail/contracts";
 import { type AttachController, createAttachController } from "./controller";
+import { projectItems } from "./render";
 import { CTRL_C, ENTER, ESC, ScriptedTerminal } from "./scriptedTerminal.fixture";
 import { type AttachTui, startAttachTui } from "./tui";
 import { createWireClient, type WireEvents } from "./wire";
@@ -19,6 +27,23 @@ const summary = (sessionId: string, updatedAt: number): SessionSummary => ({
 	live: true,
 });
 const chats = [summary("a", 2), summary("b", 1)];
+
+const idle: SessionState = {
+	execution: "idle",
+	runId: null,
+	needsInput: null,
+	completion: null,
+	completionUnread: false,
+	queuedCount: 0,
+	backgroundWork: false,
+};
+const record = (sessionId: string, state: Partial<SessionState>): SessionStateRecord => ({
+	sessionId,
+	workspaceId: "w",
+	projectId: "p",
+	state: { ...idle, ...state },
+});
+const failed = { completion: { completionId: "c", outcome: "failed", failure: "error" } } as const;
 
 interface Request {
 	id: string;
@@ -72,6 +97,7 @@ function scriptedHost() {
 				close() {},
 			};
 		},
+		push: (channel: string, data: unknown) => events?.message(JSON.stringify({ channel, data })),
 		drop: () => events?.close("network"),
 		hold: (method: WsMethodName) => {
 			holding = method;
@@ -195,4 +221,29 @@ test("going back from a chat just made stays back when a late reply arrives", as
 	host.release();
 	await Bun.sleep(20);
 	expect(controller.state.screen.kind).toBe("workspaces");
+});
+
+test("a deleted chat takes its state with it, and a person in it goes back to the list", async () => {
+	host.push("session.state", record("a", failed));
+	expect(stripTerminalSequences(projectItems(controller.state)[0]?.description ?? "")).toBe(
+		"● failed",
+	);
+	await openChat("a");
+	host.push("session.deleted", { workspaceId: "w", sessionId: "b" });
+	expect(controller.state.screen.kind).toBe("chat");
+	host.push("session.deleted", { workspaceId: "w", sessionId: "a" });
+	expect(controller.state.screen.kind).toBe("chats");
+	expect(projectItems(controller.state)[0]?.description).toBe("");
+	expect(await drawn()).toContain("This chat was deleted.");
+});
+
+test("a removed workspace does the same from inside it", async () => {
+	await openChat("a");
+	host.push("session.state", record("a", failed));
+	host.push("workspace.removed", { projectId: "p", id: "other" });
+	expect(controller.state.screen.kind).toBe("chat");
+	host.push("workspace.removed", { projectId: "p", id: "w" });
+	expect(controller.state.screen.kind).toBe("workspaces");
+	expect(controller.state.states.size).toBe(0);
+	expect(await drawn()).toContain("This workspace was removed.");
 });
