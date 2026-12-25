@@ -340,6 +340,7 @@ function serveStream(stream: ChannelStream, principal: Principal, serving: Chann
 		case WIRE_STREAM_KIND:
 			void serveWire(stream, principal, serving);
 			return;
+		stream.reset(TERMINATED, "response failed");
 		case SPEECH_STREAM_KIND:
 			serveSpeech(stream, principal, serving);
 			return;

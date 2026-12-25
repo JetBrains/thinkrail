@@ -103,6 +103,25 @@ test("a route that gives up on a partly read upload still delivers its answer", 
 	stream.end();
 });
 
+test("a response whose body fails halfway resets the stream", async () => {
+	let reads = 0;
+	const channel = await relayEnd(
+		async () =>
+			new Response(
+				new ReadableStream({
+					pull(controller) {
+						if (reads++ === 0) controller.enqueue(new Uint8Array(10));
+						else controller.error(new Error("the file is gone"));
+					},
+				}),
+			),
+	);
+	const stream = request(channel, "GET");
+	const reset = new Promise((resolve) => stream.onReset((code) => resolve(code)));
+	stream.onData(() => {});
+	expect(await Promise.race([reset, Bun.sleep(2000).then(() => "no end")])).toBe(1011);
+});
+
 test("an answer tells the relay whether the request was signed in", async () => {
 	for (const signedIn of [true, false]) {
 		const stream = request(await relayEnd(async () => new Response("ok"), signedIn), "GET");
