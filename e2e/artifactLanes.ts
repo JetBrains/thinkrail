@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { runE2eProcess } from "./processRunner";
 import {
 	type LaneShard,
@@ -44,6 +45,22 @@ export function artifactRun(
 	};
 }
 
+/** Playwright writes its transform cache in place, so lanes sharing a cold one read half-written modules. */
+export function laneEnvironment(
+	lane: number,
+	lanes: number,
+	env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+	return {
+		...env,
+		[LANE_ENV]: String(lane),
+		[LANE_COUNT_ENV]: String(lanes),
+		PWTEST_CACHE_DIR: fileURLToPath(
+			new URL(`../node_modules/.cache/playwright-lane-${lane + 1}`, import.meta.url),
+		),
+	};
+}
+
 /** Runs one copy of `script` per lane, each with its own host, ports and state. */
 export async function runArtifactLanes(
 	script: string,
@@ -54,7 +71,7 @@ export async function runArtifactLanes(
 	const codes = await Promise.all(
 		Array.from({ length: lanes }, async (_, lane) => {
 			const { exitCode } = await runE2eProcess([process.execPath, script, ...playwrightArgs], {
-				env: { ...env, [LANE_ENV]: String(lane), [LANE_COUNT_ENV]: String(lanes) },
+				env: laneEnvironment(lane, lanes, env),
 			});
 			const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
 			console.log(`E2E: lane ${lane + 1}/${lanes} exited ${exitCode} after ${seconds}s`);

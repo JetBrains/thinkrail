@@ -127,7 +127,8 @@ discover a real `air`, `pi`, or editor executable. The compiled-binary and
 packaged-desktop suites remain distinct artifact gates. They use one lane by
 default, so any artifact run and `e2e:serial` still run sequentially in the same worktree. With
 `THINKRAIL_E2E_SHARDS=L` or `--shards L` the runner starts itself `L` times (`artifactLanes.ts`); every copy
-boots its own artifact host on its lane's ports and state and writes its report to `lane-<n>/`. Artifact
+boots its own artifact host on its lane's ports and state, writes its report to `lane-<n>/`, and keeps its own
+Playwright transform cache, which Playwright writes in place and concurrent cold runs would read half-written. Artifact
 runners take the same `THINKRAIL_E2E_JOB_SHARD=k/N` and deal their slice the same way across CI machines;
 the desktop runner lists while its host starts. A passed-through
 Playwright `--shard` still works for local use. A future launcher or

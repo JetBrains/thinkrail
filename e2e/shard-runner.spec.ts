@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { artifactRun, laneFolder } from "./artifactLanes";
+import { artifactRun, laneEnvironment, laneFolder } from "./artifactLanes";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_IDLE_SLEEP_OWNER_ENV, holdE2eIdleSleep } from "./idleSleep";
 import { E2E_ROOT_DIR } from "./processRunner";
@@ -346,4 +346,7 @@ test("an artifact run fans out only when asked, and each lane deals its own slic
 	});
 	expect(laneFolder("../report", lane)).toBe("../report/lane-2");
 	expect(laneFolder("../report", {})).toBe("../report");
+	expect(laneEnvironment(0, 4, {}).PWTEST_CACHE_DIR).not.toBe(
+		laneEnvironment(1, 4, {}).PWTEST_CACHE_DIR,
+	);
 });
