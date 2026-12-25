@@ -209,6 +209,9 @@ start began under; a close that failed is tried again there, also after the Spaw
 `/gateway/`, whose handoff is `forbidden`. *Why:* the person stays listed until their account is closed, and a
 guest's page asks again the moment its connection drops.
 
+A person being removed gets no handoff and no new device link either, so nothing of theirs opens until the
+removal is done.
+
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
   another admin) with approval required, and approves the code each joiner tells them.
