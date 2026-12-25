@@ -44,6 +44,8 @@ export interface AdminApiOptions {
 	readonly publicUrls: readonly string[];
 	/** A person was removed or a device revoked: the proxied connections it carried end now. */
 	readonly onRevoked: (revoked: Revoked) => void;
+	/** A person's host is closed for good: whoever is connected to it, their guests too, is disconnected now. */
+	readonly onHostClosed: (personId: string) => void;
 	/** The Spawner setting new hosts start under, and switching it; null when the backend is fixed. */
 	readonly spawner: {
 		setting(): GatewaySpawnerSetting | undefined;
@@ -156,7 +158,7 @@ function codeOf(error: unknown): GatewayErrorCode | null {
 
 /** `/gateway/api/*`: the admin surface's state and actions, from the gateway origin, for a principal holding the gateway's admin. */
 export function createAdminApi(options: AdminApiOptions) {
-	const { people, store, hosts, publicUrls, onRevoked, spawner } = options;
+	const { people, store, hosts, publicUrls, onRevoked, onHostClosed, spawner } = options;
 
 	const state = async (): Promise<GatewayState> => {
 		const access = accessState(people(), publicUrls);
@@ -202,10 +204,11 @@ export function createAdminApi(options: AdminApiOptions) {
 		},
 		"remove-person": async ({ personId }) => {
 			onRevoked(signOutPerson(people(), personId));
-			store.forgetPerson(personId);
+			store.beginRemoval(personId);
+			onHostClosed(personId);
 			await hosts.retire(personId);
 			removePerson(people(), personId);
-			store.forgetPerson(personId);
+			store.endRemoval(personId);
 			return state();
 		},
 		"revoke-device": async ({ deviceId }) => {

@@ -50,13 +50,18 @@ const hostErrorOf = (error: unknown): GatewayHostError => {
 	return code && HOST_ERRORS.has(code) ? (code as GatewayHostError) : "GATEWAY_HOST_UNREACHABLE";
 };
 
+const personGone = () => new CodedError("GATEWAY_HOST_UNREACHABLE", "That person is gone.");
+
 /** One host per person through the spawner: started on first need, reached over its socket, told the shared models. */
 export class PersonHosts {
 	readonly #options: PersonHostsOptions;
 	#backend: GatewaySpawner;
 	readonly #startedBy = new Map<string, GatewaySpawner>();
 	readonly #ready = new Map<string, ReachedHost>();
-	readonly #starting = new Map<string, Promise<ReachedHost>>();
+	readonly #starting = new Map<
+		string,
+		{ readonly backend: GatewaySpawner; readonly host: Promise<ReachedHost> }
+	>();
 	readonly #errors = new Map<string, GatewayHostError>();
 
 	constructor(options: PersonHostsOptions) {
@@ -70,7 +75,7 @@ export class PersonHosts {
 	}
 
 	#backendOf(personId: string): GatewaySpawner {
-		return this.#startedBy.get(personId) ?? this.#backend;
+		return this.#starting.get(personId)?.backend ?? this.#startedBy.get(personId) ?? this.#backend;
 	}
 
 	async #stop(personId: string): Promise<void> {
@@ -79,17 +84,22 @@ export class PersonHosts {
 		this.#startedBy.delete(personId);
 	}
 
+	/** Whether the person may have a host: known, and no removal of theirs has begun. */
+	allowed(personId: string): boolean {
+		const { people, store } = this.#options;
+		return people().store.person(personId) !== undefined && !store.isBeingRemoved(personId);
+	}
+
 	#link(personId: string): { readonly link: GatewayLink; readonly path: string } {
 		const person = this.#options.people().store.person(personId);
-		if (!person) throw new CodedError("GATEWAY_HOST_UNREACHABLE", "That person is gone.");
+		if (!person || !this.allowed(personId)) throw personGone();
 		return this.#options.store.linkFor(personId, person.name);
 	}
 
-	async #start(personId: string): Promise<ReachedHost> {
-		const { link, path } = this.#link(personId);
+	async #start(personId: string, backend: GatewaySpawner): Promise<ReachedHost> {
 		const osUser = osUserForPerson(personId);
-		const backend = this.#backendOf(personId);
 		try {
+			const { link, path } = this.#link(personId);
 			const { socketPath } = await backend.spawner.ensure({
 				personId,
 				osUser,
@@ -106,9 +116,10 @@ export class PersonHosts {
 					return null;
 				});
 			const reached = { socketPath, link, modelOrigin };
-			this.#ready.set(personId, reached);
-			this.#errors.delete(personId);
+			if (this.allowed(personId)) this.#ready.set(personId, reached);
 			await this.pushModels(personId);
+			if (!this.allowed(personId)) throw personGone();
+			this.#errors.delete(personId);
 			return reached;
 		} catch (error) {
 			this.#errors.set(personId, hostErrorOf(error));
@@ -122,10 +133,11 @@ export class PersonHosts {
 		const ready = this.#ready.get(personId);
 		if (ready) return Promise.resolve(ready);
 		const pending = this.#starting.get(personId);
-		if (pending) return pending;
-		const started = this.#start(personId).finally(() => this.#starting.delete(personId));
-		this.#starting.set(personId, started);
-		return started;
+		if (pending) return pending.host;
+		const backend = this.#backendOf(personId);
+		const host = this.#start(personId, backend).finally(() => this.#starting.delete(personId));
+		this.#starting.set(personId, { backend, host });
+		return host;
 	}
 
 	/** The host stopped answering on its socket; the next request ensures it again. */
@@ -167,9 +179,9 @@ export class PersonHosts {
 		const { spawner } = this.#backendOf(personId);
 		this.#errors.delete(personId);
 		this.#ready.delete(personId);
-		this.#startedBy.delete(personId);
 		try {
 			await (spawner.retire?.(personId) ?? spawner.stop(personId));
+			this.#startedBy.delete(personId);
 		} catch (error) {
 			log.error("a removed person's host or account could not be closed", error);
 			throw error;
