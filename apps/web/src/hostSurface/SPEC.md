@@ -18,7 +18,8 @@ and running markers, the active project and workspace) and `route` as they chang
 only when they differ, the first one throttled too, since `startApp` runs at module load where
 `check:i18n` refuses a read of the global translator — and follows the shell's `navigate` by setting the fragment, which the
 navigation module validates like any incoming route. The surface may show no project tree to load workspace lists, so it loads the selected project's list itself
-through the loader `startHostSurface` is given (`main.tsx` passes the one the tree uses), once per project.
+through the loader `startHostSurface` is given (`main.tsx` passes the one the tree uses): once each time a project is selected, and
+again after a reconnect, so a list that fails is not asked for on every store change.
 The shell's `hosts` becomes the store's `desktopHosts`: whether its Hosts column stands beside this page
 ([[submodule-web-shell]] closes Projects by default then), and, where the shell allows it, the action that asks
 it to open Add server.
