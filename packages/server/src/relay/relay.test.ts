@@ -287,3 +287,36 @@ test("an upload cut at the limit while the answer is on its way ends the answer 
 	);
 	expect(await Promise.race([outcome, Bun.sleep(3_000).then(() => "hangs")])).toBe("cut");
 });
+
+test("a socket the host ends is ended back, so neither side keeps its stream", async () => {
+	const relay = await relayWith();
+	const ended = Promise.withResolvers<string>();
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onEnd(() => ended.resolve("ended"));
+		readStreamMessages(stream, 1 << 20, () => stream.end());
+		respond(stream, 101);
+	});
+	const tab = socket(`${browserUrl}/ws`);
+	expect(await tab.opened).toBe(true);
+	void tab.echo("replaced");
+	expect(await Promise.race([ended.promise, Bun.sleep(2_000).then(() => "left open")])).toBe(
+		"ended",
+	);
+});
+
+test("text counts against the limit by its bytes, both ways", async () => {
+	const text = "\u4e2d".repeat(4);
+	for (const from of ["host", "browser"]) {
+		const relay = await relayWith({ limits: { bytesPerMinutePerAddress: 8 } });
+		const { browserUrl } = await relay.host((stream) => {
+			readStreamMessages(stream, 1 << 20, () => {});
+			respond(stream, 101);
+			if (from === "host") void writeStreamMessage(stream, text).catch(() => {});
+		});
+		const tab = socket(`${browserUrl}/ws`);
+		await tab.opened;
+		if (from === "browser") void tab.echo(text);
+		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
+		expect(tab.closed()).toBe(1013);
+	}
+});
