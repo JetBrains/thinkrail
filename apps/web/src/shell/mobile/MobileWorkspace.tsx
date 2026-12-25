@@ -266,6 +266,7 @@ function MobileChatScreen({
 		>
 			{chat ? (
 				<ChatResourceBody
+					key={chat.sessionId}
 					workspaceId={workspaceId}
 					tab={chat}
 					onOpenFile={openFile}
