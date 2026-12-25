@@ -91,6 +91,7 @@ const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiPara
 		admin: body.admin === true,
 		...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
 		...(body.forPersonId === undefined ? {} : { forPersonId: id(body.forPersonId) }),
+		...(typeof body.ttlMinutes === "number" ? { ttlMinutes: body.ttlMinutes } : {}),
 	}),
 	"cancel-invite": (body) => ({ inviteId: id(body.inviteId) }),
 	approve: (body) => ({ joinId: id(body.joinId) }),
@@ -181,12 +182,13 @@ export function createAdminApi(options: AdminApiOptions) {
 	const handlers: {
 		readonly [R in GatewayApiRoute]: (params: GatewayApiParams[R]) => Promise<GatewayApiResult<R>>;
 	} = {
-		invite: async ({ admin, name, forPersonId }) => {
+		invite: async ({ admin, name, forPersonId, ttlMinutes }) => {
 			const invite = createInvite(people(), {
 				role: admin ? "owner" : "full",
 				requireApproval: true,
 				...(name ? { name } : {}),
 				...(forPersonId ? { forPersonId } : {}),
+				...(ttlMinutes ? { ttlMinutes } : {}),
 			});
 			return { state: await state(), invite };
 		},

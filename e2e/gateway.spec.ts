@@ -78,6 +78,7 @@ async function invite(browser: Browser, admin: Page, name: string): Promise<Page
 	await joiner.getByTestId("access-submit").click();
 	const code = (await joiner.getByTestId("access-join-code").textContent())?.trim() ?? "";
 	expect(code).toMatch(/^\d{6}$/);
+	await expect(admin.getByTestId("gateway-invite-link")).toHaveCount(0, { timeout: 15_000 });
 	const pending = admin.getByTestId("gateway-join").filter({ hasText: name });
 	await expect(pending.getByTestId("gateway-join-code")).toHaveText(code, { timeout: 15_000 });
 	await pending.getByTestId("gateway-join-approve").click();
