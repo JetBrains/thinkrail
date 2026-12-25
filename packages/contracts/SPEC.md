@@ -394,7 +394,8 @@ or a path that is not in that method's params fails to compile.
   `access.relayLink` (`AccessRelayLinkParams { url, token? }`) → `Ack` replaces any link and
   `access.relayUnlink` → `Ack` forgets it, both host `admin`; from **`RELAY_UNPAIR_PROTOCOL_VERSION`** (154)
   `access.relayUnpair` → `Ack` (host `admin`) has the relay forget the host first, refused as
-  **`RELAY_UNPAIR_FAILED`** while the link is not open or the relay does not confirm.
+  **`RELAY_UNPAIR_FAILED`** while the link is not open or the relay does not confirm. Any of the three is
+  **`RELAY_NOT_SAVED`** when the data folder cannot record the choice.
   **`RELAY_URL_INVALID`** is the `WsErrorCode` of a URL that is not a relay's. `parseRelayUrl` reads `wss://<relay>[:port]#<relay key>` (also
   `https://`, and `ws(s)://` / `http://` for a relay without TLS; no path, query or credentials; the
   fragment exactly one base64url Ed25519 key) into `RelayAddress { url, linkUrl, key }`, shared by host

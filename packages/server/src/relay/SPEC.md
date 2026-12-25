@@ -78,12 +78,18 @@ full-jitter backoff, the loop being `keepChannel` ([[submodule-channel-link]]), 
 token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
 After a 4409 close it is `replaced`: another process with this host's key holds the link, and dialing as
 usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
-other process is gone.
+other process is gone; a refusal for any reason but `in-use`, or another relay key, stops it. `onStandbyDial`
+runs before each such dial, so the caller can close a link nobody wants any more. `close()` also ends a
+handshake under way. **A pairing is made when the relay admits the host**, before the host has read the answer: a
+link closed until then leaves nothing at the relay and the token usable; closed after, the relay keeps the
+host, offline, with its port. *Why not once the host confirms:* an answer lost on the way would leave the host
+with a used token and no pairing; so it returns without one, and unpairs over its link.
 `RelayLink.unpair()` opens the `unpair` stream on the open link and answers true once the relay closed it
 4410, false when no link is open, the relay reset the stream (it could not, or predates unpairing) or did not
 answer within 10 s. The token is sent until the relay
-admits the host once. The remembered link is `<dataDir>/relay/link.json` (`{ url, assignment? }`),
-written by [[submodule-server-host]] once the link opened.
+admits the host once. The data folder's choice of relay is `<dataDir>/relay/link.json` (`{ url, assignment? }`, no
+file for none; deleting it works on a full disk); [[submodule-server-host]] § Relay says who writes it when.
+`readLinkRecord` throws when the file cannot be read, so that is never taken for a relay that was left.
 
 ## Streams
 

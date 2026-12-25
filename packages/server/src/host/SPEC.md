@@ -350,14 +350,13 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
 
 - **The link.** `createServer({ relayLink: { url, token? } })` (`serve --relay-url`) or `access.relayLink`
   (Settings) pairs with the relay at `url` and replaces any other link; the token travels in the
-  handshake and only until the relay admits the host once. Once the link opened, `<dataDir>/relay/link.json`
-  remembers the URL and the assignment, and the next start returns to it without a token, unless it is given
-  a `relayLink` of its own, which it then dials alone. A link that cannot be written there stays up and is logged;
-  `access.relayUnlink` forgets it (the relay keeps the host paired), and `access.relayUnpair` first asks the
+  handshake and only until the relay admits the host once. A start returns to the relay `link.json` names (below)
+  without a token, unless it is given a `relayLink` of its own, which it then dials alone.
+  `access.relayUnlink` leaves the relay (which keeps the host paired), and `access.relayUnpair` first asks the
   relay over the open link to forget the host ([[submodule-server-relay]] § Identity and pairing), then
-  forgets the link the same way; without an open link, or when the relay does not confirm, it is
-  `RELAY_UNPAIR_FAILED` and nothing changes here. A link that is left or replaced is dropped at once and closed
-  after the reply, which may travel over it. The host's identity and channel key
+  leaves it the same way; without an open link, or when the relay does not confirm, it is
+  `RELAY_UNPAIR_FAILED` and nothing changes here. A link that is left or replaced is dropped at once; an open one is closed
+  after the reply, which may travel over it, and one still pairing is closed right away, so the relay does not admit it. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
   (`connecting`, `connected`, `retrying`, `refused`, `mismatch`, `replaced`), and `RunningServer.relayLink()` /
@@ -367,6 +366,20 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   takes the link again once the newer is gone, or at once by `access.relayLink` or a restart, which
   replaces the other. *Why no lock:*
   the relay already decides who holds the link, also for a copied data folder on another machine.
+- **`link.json` is the folder's choice of relay**: a URL or none, and the assignment beside it. A process writes it in
+  two cases only:
+  1. *The owner chose in it.* A link writes the URL before the old link is let go; leaving or unpairing deletes the
+     file, unless it names another relay by then.
+  2. *It holds the open link* and the file still names what it did when this process chose: it adds the assignment,
+     or a choice that could not be saved before.
+
+  Every process follows the file: before a waiting one asks, when a link opens and once a minute, one whose relay the
+  file no longer names ends its link and leaves the file alone. It does not take up the new choice; the process that made
+  it, or the next start, does. A file that cannot be read changes nothing.
+- **When the choice cannot be saved** (a full disk, a read-only folder): switching away from a relay the file
+  names is refused `RELAY_NOT_SAVED` and changes nothing, since another process would take the old one back. A first
+  link, and a start's own `relayLink`, go ahead and are saved later. Leaving always ends the link, then answers
+  `RELAY_NOT_SAVED` when the file still names the relay.
 - **Public URLs.** While a link is remembered, its `browserUrl` joins `publicUrls` for `whoami`,
   `access.state` and the invite links.
 - **`client` streams** are installed clients' channels: after the `/channel` rate limit (by the

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { renameSync } from "node:fs";
+import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isAccessKey } from "@thinkrail/contracts";
 import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
@@ -173,15 +173,25 @@ export function redeemPairingToken(dir: string, token: string, now: () => number
 	return true;
 }
 
-/** A host's link to its relay (`<dir>/link.json`): the relay URL and, once admitted, its assignment. */
+/** The relay a data folder chose (`<dir>/link.json`) and, once it admitted the host, its assignment. */
 export interface RelayLinkRecord {
 	readonly url: string;
 	readonly assignment?: RelayAssignment;
 }
 
-export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null {
+function readLinkFile(dir: string): string | null {
 	try {
-		const stored = JSON.parse(readSecretFile(join(dir, LINK_FILE)) ?? "null") as {
+		return readSecretFile(join(dir, LINK_FILE));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+		throw error;
+	}
+}
+
+export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null {
+	const text = readLinkFile(dir);
+	try {
+		const stored = JSON.parse(text ?? "null") as {
 			version?: unknown;
 			url?: unknown;
 			assignment?: unknown;
@@ -195,8 +205,10 @@ export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null
 }
 
 export function writeLinkRecord(record: RelayLinkRecord | null, dir: string = relayDir()): void {
-	writeSecretFile(
-		join(dir, LINK_FILE),
-		`${JSON.stringify(record ? { version: VERSION, ...record } : { version: VERSION }, null, "\t")}\n`,
-	);
+	const path = join(dir, LINK_FILE);
+	if (!record) {
+		rmSync(path, { force: true });
+		return;
+	}
+	writeSecretFile(path, `${JSON.stringify({ version: VERSION, ...record }, null, "\t")}\n`);
 }

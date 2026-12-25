@@ -34,6 +34,7 @@ export interface RelayLinkOptions {
 	readonly connect?: (url: string) => ChannelTransport;
 	readonly backoff?: LinkBackoff;
 	readonly standbyMs?: number;
+	readonly onStandbyDial?: () => void;
 	readonly random?: () => number;
 	readonly timeoutMs?: number;
 	readonly keepaliveMs?: number;
@@ -95,6 +96,7 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 
 	const kept = keepChannel<RelayAssignment, "unpaired">({
 		async dial(standby) {
+			if (standby) options.onStandbyDial?.();
 			const keys = await options.keys();
 			if (state.kind === "stopped") throw new ChannelError("closed", "the link was closed");
 			pending = connect(options.relay.linkUrl);
