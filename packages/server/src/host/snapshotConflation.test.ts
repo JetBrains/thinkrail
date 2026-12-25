@@ -113,7 +113,8 @@ test("a backpressured socket gets only the newest stream snapshot, even when not
 	const stalled = await stalledClient(server.port, "stalled");
 	let updates = 0;
 	const backlog = async () => {
-		for (let round = 0; round < 128; round += 1) {
+		const stalledBytes = () => sockets.get("stalled")?.getBufferedAmount() ?? 0;
+		for (let round = 0; round < 128 || (round < 1024 && stalledBytes() === 0); round += 1) {
 			const id = `update-${updates}`;
 			healthy.send(
 				JSON.stringify({
@@ -125,10 +126,7 @@ test("a backpressured socket gets only the newest stream snapshot, even when not
 			updates += 1;
 			await until(() => replies.has(id), `the reply to ${id}`);
 		}
-		await until(
-			() => (sockets.get("stalled")?.getBufferedAmount() ?? 0) > 0,
-			"a userspace backlog on the stalled socket",
-		);
+		await until(() => stalledBytes() > 0, "a userspace backlog on the stalled socket");
 	};
 
 	await backlog();

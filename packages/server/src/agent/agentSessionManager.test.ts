@@ -180,6 +180,9 @@ function tmpCwd(prefix: string): string {
 	return dir;
 }
 
+// The kernel stamps ctime from a clock that ticks every 1-10 ms, so two writes inside one tick look like one.
+const nextCtimeTick = () => Bun.sleep(20);
+
 function installAskToolGate(
 	name: string,
 	hook: "tool_call" | "agent_settled" | "before_agent_start" = "tool_call",
@@ -6184,6 +6187,7 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 			await initializeSessionStates([workspace]);
 			expect((await listSessionStates([workspace]))[0]?.title).toBe("First");
 			const before = statSync(path, { bigint: true });
+			await nextCtimeTick();
 			writeFileSync(
 				path,
 				readFileSync(path, "utf8").replace('"First"', '"Other"').replace('"hi"', '"yo"'),
@@ -6222,6 +6226,7 @@ test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts"
 			writeFileSync(join(dir, "extension-sidecar.jsonl"), '{"type":"extension-log"}\n');
 			expect(await listSessionStates([workspace])).toHaveLength(1);
 			expect(open).toHaveBeenCalledTimes(1);
+			await nextCtimeTick();
 			writeFileSync(path, "");
 			await expect(listSessionStates([workspace])).rejects.toThrow("unreadable or malformed");
 			writeFileSync(path, original);

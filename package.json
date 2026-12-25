@@ -78,6 +78,8 @@
 		"typecheck": "turbo run typecheck typecheck:root",
 		"typecheck:root": "tsc -p tsconfig.json && tsc -p e2e/tsconfig.json",
 		"test": "bun test ./scripts/ && turbo run test --continue",
+		"test:server": "turbo run test --filter=@thinkrail/server",
+		"test:rest": "bun test ./scripts/ && turbo run test --continue --filter=!@thinkrail/server",
 		"lint": "biome check --error-on-warnings .",
 		"format": "biome check --write .",
 		"prepare": "husky",
