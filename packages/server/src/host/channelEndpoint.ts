@@ -282,7 +282,10 @@ async function serveHttp(
 		return;
 	}
 	const aborted = new AbortController();
-	const body = head.method === "GET" || head.method === "HEAD" ? null : streamBody(stream);
+	const body =
+		head.method === "GET" || head.method === "HEAD"
+			? null
+			: streamBody(stream, undefined, "discard");
 	if (!body) stream.onData(() => {});
 	stream.onReset(() => {
 		aborted.abort();

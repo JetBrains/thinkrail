@@ -115,6 +115,21 @@ test("a stream body reads what follows the head as it arrives, and cancelling it
 	expect(await reset).toBe(1011);
 });
 
+test("cancelling a body that discards drops the rest and keeps the stream for the answer", async () => {
+	const [client, server] = await channels();
+	const incoming = new Promise<ChannelStream>((resolve) => server.onStream(resolve));
+	const stream = client.openStream("body");
+	const sent = stream.write(new Uint8Array(700_000)).then(() => stream.end());
+	const served = await incoming;
+	const reader = streamBody(served, undefined, "discard").body.getReader();
+	await reader.read();
+	await reader.cancel();
+	await sent;
+	const answer = new Promise<Uint8Array>((resolve) => stream.onData(resolve));
+	await served.write("refused");
+	expect(new TextDecoder().decode(await answer)).toBe("refused");
+});
+
 test("an HTTP exchange rides one stream", async () => {
 	const host = await testIdentity();
 	const device = await testIdentity();

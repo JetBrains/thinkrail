@@ -16,6 +16,7 @@ import {
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
+	ACCESS_REQUEST_HEADER,
 	type AccessInviteCreated,
 	type AccessOwnerLink,
 	type AccessState,
@@ -261,6 +262,13 @@ test("a claimed device gets no cookie and runs the web app's wire and byte route
 		role: "owner",
 	});
 	expect(await (await fetch(`${entry.origin}/health`, { headers })).text()).toBe("ok");
+
+	const tooLarge = await fetch(`${entry.origin}/access/claim`, {
+		method: "POST",
+		headers: { ...headers, [ACCESS_REQUEST_HEADER.name]: ACCESS_REQUEST_HEADER.value },
+		body: "x".repeat(20_000),
+	});
+	expect([tooLarge.status, await tooLarge.json()]).toEqual([413, { error: "too-large" }]);
 
 	const tab = await socket(entry.port, `/ws?client=tab-1&protocol=${PROTOCOL_VERSION}`, headers);
 	await until(() => tab.frames().length > 0, "the welcome");

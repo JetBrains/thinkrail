@@ -145,7 +145,8 @@ then the body, then `END`. `decodeHttpResponseHead` takes the bytes received so 
 `undefined` until the head is complete; a head over 1 MiB or a malformed head is `protocol`.
 `streamBody(stream, first?)` takes over a stream's DATA and END as a `ReadableStream` body (after
 `first`, the bytes read past a head): it credits the peer only as the body is read, cancelling it resets
-the stream, and `fail()` errors it for a reset whose `onReset` the caller keeps (the host aborts its
+the stream (a third argument `"discard"` only drops the rest and credits it: a host refuses an upload
+halfway and still answers on the same stream), and `fail()` errors it for a reset whose `onReset` the caller keeps (the host aborts its
 request there too). Ranges,
 content types and caching are ordinary headers.
 

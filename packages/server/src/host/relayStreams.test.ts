@@ -89,6 +89,20 @@ test("an upload a route refuses unread is dropped, not kept", async () => {
 	stream.end();
 });
 
+test("a route that gives up on a partly read upload still delivers its answer", async () => {
+	const channel = await relayEnd(async ({ req }) => {
+		const reader = req.body?.getReader();
+		await reader?.read();
+		await reader?.cancel();
+		return new Response("too-large", { status: 413 });
+	});
+	const stream = request(channel, "POST");
+	const sent = stream.write(new Uint8Array(2 * 1024 * 1024)).then(() => "taken");
+	expect((await answerOf(stream))?.head.status).toBe(413);
+	expect(await sent).toBe("taken");
+	stream.end();
+});
+
 test("an answer tells the relay whether the request was signed in", async () => {
 	for (const signedIn of [true, false]) {
 		const stream = request(await relayEnd(async () => new Response("ok"), signedIn), "GET");
