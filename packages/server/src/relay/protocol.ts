@@ -7,6 +7,8 @@ export const UNPAIR_STREAM_KIND = "unpair";
 export const UNPAIRED_CLOSE_CODE = 4410;
 /** The relay closes a link with it when the same host linked again, from another process. */
 export const REPLACED_CLOSE_CODE = 4409;
+/** Why the relay refuses a `standby` hello: the host's link is up. */
+export const IN_USE = "in-use";
 /** The header a relayed request or client stream names its peer address in; the relay sets it alone. */
 export const RELAYED_FOR_HEADER = "x-forwarded-for";
 /** On a host's answer to the relay: the request came from a signed-in person. The relay never passes it on. */

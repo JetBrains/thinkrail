@@ -13,6 +13,7 @@ import { base64UrlToBytes, type RelayAddress } from "@thinkrail/contracts";
 import {
 	decodeAssignment,
 	encodeHello,
+	IN_USE,
 	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
 	UNPAIR_STREAM_KIND,
@@ -107,6 +108,7 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
 				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
 			}),
+		inUse: IN_USE,
 		answer(channel) {
 			const assignment = decodeAssignment(channel.peer.payload);
 			if (!assignment) {

@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type ChannelStream,
+	type ChannelTransport,
 	decodeHttpRequestHead,
 	encodeHttpResponseHead,
 	HTTP_STREAM_KIND,
 	type HttpHeaders,
 	readStreamMessages,
 	writeStreamMessage,
+	wsTransport,
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
@@ -381,6 +383,43 @@ test("a paired host whose port another program took links again only once the po
 	expect(new Set(seen)).toEqual(new Set(["connecting", "waiting"]));
 	free();
 	expect((await openedLink(link)).browserUrl).toBe(browserUrl);
+});
+
+test("a waiting process never pushes out a link that opened while it was asking", async () => {
+	const relay = await relayWith();
+	const keys = await testHostKeys();
+	const own = { keys: async () => keys, standbyMs: 50 };
+	const lastMessage = Promise.withResolvers<() => void>();
+	let sent = 0;
+	let dials = 0;
+	const held = (url: string): ChannelTransport => {
+		const inner = wsTransport(new WebSocket(url));
+		dials += 1;
+		if (dials !== 2) return inner;
+		return {
+			...inner,
+			send(bytes) {
+				sent += 1;
+				if (sent === 3) lastMessage.resolve(() => inner.send(bytes));
+				else inner.send(bytes);
+			},
+		};
+	};
+	const waiting = await relay.open(ignored, {
+		...own,
+		connect: held,
+		token: relay.relay.mintPairingToken().token,
+	});
+	await openedLink(waiting);
+	const passing = await relay.open(ignored, own);
+	await openedLink(passing);
+	passing.close();
+	const release = await lastMessage.promise;
+	const active = await relay.open(ignored, own);
+	await openedLink(active);
+	release();
+	await Bun.sleep(300);
+	expect([active.state.kind, waiting.state.kind]).toEqual(["open", "replaced"]);
 });
 
 test("a host the relay cannot forget on disk stays paired and linked, and is told so", async () => {

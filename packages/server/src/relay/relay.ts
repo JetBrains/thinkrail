@@ -40,6 +40,7 @@ import {
 	CLIENT_STREAM_KIND,
 	decodeHello,
 	encodeAssignment,
+	IN_USE,
 	RELAYED_FOR_HEADER,
 	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
@@ -549,6 +550,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 
 	const accept = async (transport: ServerSocketTransport, release: () => void): Promise<void> => {
 		let admitted: RelayedHost | undefined;
+		let standby = false;
 		let channel: SecureChannel;
 		try {
 			channel = await acceptChannel({
@@ -558,9 +560,10 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				admit: async (peer) => {
 					const publicKey = bytesToBase64Url(peer.signingPublicKey);
 					const hello = decodeHello(peer.payload);
+					standby = hello?.standby === true;
 					let relayed = hosts.byKey(publicKey);
-					if (relayed && hello?.standby && links.has(relayed.hostId)) {
-						return { ok: false, reason: "in-use" };
+					if (relayed && standby && links.has(relayed.hostId)) {
+						return { ok: false, reason: IN_USE };
 					}
 					if (!relayed) {
 						if (!hello?.token || !redeemPairingToken(options.dir, hello.token, now)) {
@@ -589,6 +592,10 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		}
 		if (!admitted) {
 			channel.close();
+			return;
+		}
+		if (standby && links.has(admitted.hostId)) {
+			channel.close(REPLACED_CLOSE_CODE, "replaced");
 			return;
 		}
 		const linked: Linked = { channel, host: admitted };
