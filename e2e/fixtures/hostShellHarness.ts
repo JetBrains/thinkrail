@@ -1,23 +1,26 @@
 /** The desktop's real host registry beside the lane host, for host-shell.spec.ts (e2e SPEC § Desktop host shell). */
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { acceptChannel, type ChannelTransport, createChannelKeys } from "@thinkrail/channel";
 import { serveEntryPoint } from "@thinkrail/channel/link";
 import {
+	ACCESS_LINK_FINGERPRINT_KEY,
+	ACCESS_LINK_TOKEN_KEY,
 	type AccessWhoami,
 	base64UrlToBytes,
 	bytesToBase64Url,
 	CHANNEL_VERSION_MISMATCH,
+	CLAIM_PATH,
 	encodeChannelAdmission,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	OWNER_TOKEN_PARAM,
 	PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { version } from "@thinkrail/shared/version";
-import { newDeviceIdentity } from "../../apps/desktop/src/hosts/deviceKeys";
-import { HostManager } from "../../apps/desktop/src/hosts/manager";
-import { HostStore } from "../../apps/desktop/src/hosts/store";
+import { HostManager } from "../../apps/desktop/src/hosts";
 import { frameableEntry } from "./frameableEntry";
 
 const rootDir = resolve(import.meta.dir, "../..");
@@ -92,17 +95,28 @@ async function openSecondProject(): Promise<void> {
 	}).finally(() => socket.close());
 }
 
-/** A host that admits any device but names an older release, so a real link stops with `version_mismatch`. */
-async function startStaleHost(): Promise<{
-	origin: string;
-	pins: { signingPublicKey: string; channelPublicKey: string };
-}> {
+/** A host that pairs and admits any device but names an older release, so a real link stops with `version_mismatch`; its claim link. */
+async function startStaleHost(): Promise<string> {
 	const pair = generateKeyPairSync("ed25519");
 	const signingPublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
+	const signingKey = base64UrlToBytes(signingPublicKey) ?? new Uint8Array();
+	const digest = createHash("sha256").update(signingKey).digest();
 	const keys = await createChannelKeys({
-		signingPublicKey: base64UrlToBytes(signingPublicKey) ?? new Uint8Array(),
+		signingPublicKey: signingKey,
 		sign: async (message) => new Uint8Array(sign(null, message, pair.privateKey)),
 	});
+	const answers: Record<string, unknown> = {
+		"/access/whoami": {
+			hostId: hostIdOfDigest(digest),
+			fingerprint: hostFingerprintOfDigest(digest),
+			hostName: "Old server",
+			hostPublicKey: signingPublicKey,
+			channelPublicKey: bytesToBase64Url(keys.staticPublicKey),
+			channelBinding: bytesToBase64Url(keys.binding),
+		},
+		"/access/challenge": { challenge: bytesToBase64Url(new Uint8Array(32)) },
+		"/access/claim": {},
+	};
 	interface Socket {
 		onMessage?: (bytes: Uint8Array) => void;
 		onClose?: (code: number) => void;
@@ -111,8 +125,10 @@ async function startStaleHost(): Promise<{
 		hostname: "127.0.0.1",
 		port: 0,
 		fetch(req, srv) {
-			if (new URL(req.url).pathname === "/channel" && srv.upgrade(req, { data: {} })) return;
-			return new Response("not found", { status: 404 });
+			const { pathname } = new URL(req.url);
+			if (pathname === "/channel" && srv.upgrade(req, { data: {} })) return;
+			const answer = answers[pathname];
+			return answer ? Response.json(answer) : new Response("not found", { status: 404 });
 		},
 		websocket: {
 			open(ws) {
@@ -148,29 +164,14 @@ async function startStaleHost(): Promise<{
 			},
 		},
 	});
-	return {
-		origin: `http://127.0.0.1:${server.port}`,
-		pins: { signingPublicKey, channelPublicKey: bytesToBase64Url(keys.staticPublicKey) },
-	};
+	const fragment = new URLSearchParams({
+		[ACCESS_LINK_TOKEN_KEY]: "token",
+		[ACCESS_LINK_FINGERPRINT_KEY]: digest.toString("base64url"),
+	});
+	return `http://127.0.0.1:${server.port}${CLAIM_PATH}#${fragment}`;
 }
 
 const laneHost = (await (await fetch(`${laneOrigin}/access/whoami`)).json()) as AccessWhoami;
-const stale = await startStaleHost();
-const staleDevice = await newDeviceIdentity();
-const saveStaleHost = () =>
-	new HostStore(join(dir, "hosts")).save(
-		{
-			hostId: "staleserveraaaaa",
-			name: "Old server",
-			fingerprint: "0000 0000 0000 0000",
-			kind: "link",
-			route: stale.origin,
-			pins: stale.pins,
-			addedAt: 1,
-		},
-		staleDevice.stored,
-	);
-if (!alone) saveStaleHost();
 const routes = new Map<string, string>();
 const hosts = new HostManager({
 	dir: join(dir, "hosts"),
@@ -189,13 +190,13 @@ const hosts = new HostManager({
 await hosts.start();
 const claimLink = await startSecondHost(/^claim → (\S+)$/m);
 await openSecondProject();
-const addSecond = () =>
-	hosts.addByLink({ link: claimLink, personName: "Dana", deviceName: "E2E desktop" });
-const added = alone ? null : await addSecond();
-if (added && !added.ok) {
-	throw new Error(`pairing with the second host failed: ${JSON.stringify(added)}`);
-}
-const secondHostId = added?.hostId ?? "none";
+const add = async (link: string) => {
+	const added = await hosts.addByLink({ link, personName: "Dana", deviceName: "E2E desktop" });
+	if (!added.ok) throw new Error(`pairing failed: ${JSON.stringify(added)}`);
+	return added;
+};
+const staleHostId = alone ? "none" : (await add(await startStaleHost())).hostId;
+const secondHostId = alone ? "none" : (await add(claimLink)).hostId;
 hosts.select("local");
 
 type Call = { method: string; arg?: unknown };
@@ -231,7 +232,7 @@ const api = Bun.serve({
 				await startSecondHost(/^thinkrail serve → (\S+)$/m);
 				return Response.json(null);
 			case "addByLink":
-				return Response.json(alone ? await addSecond() : { ok: false, error: "failed" });
+				return Response.json(alone ? await add(claimLink) : { ok: false, error: "failed" });
 			case "sshHosts":
 				return Response.json(["old-box"]);
 			case "addBySsh":
@@ -254,4 +255,4 @@ const stop = () => {
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
-console.log(`ready ${api.port} ${secondHostId}`);
+console.log(`ready ${api.port} ${secondHostId} ${staleHostId}`);
