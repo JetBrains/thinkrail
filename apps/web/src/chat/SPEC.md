@@ -797,8 +797,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   a line saying it runs as the owner, the call's input, and **Allow once** · **Allow for Misha in this
   chat** · **Deny** (values `once` / `guest` / `deny`). Only an owner's client ever receives it; a guest's
   chat shows `AwaitingOtherLine` while `hostState.awaitingOther` holds.
-- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat screen it shows
-  (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
+- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat its top screen draws, live in
+  the chat, its Plan or a resource detail (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
   stale (`markTranscriptsStale`) and re-reads its transcript when shown again, also in mid-run. `useShownChat`
   is a layout effect so the subscribe leaves before the chat's own read: no event falls between the two.
   Every chat it starts to hear on a narrowed connection is marked stale too: the phone loads chats it never

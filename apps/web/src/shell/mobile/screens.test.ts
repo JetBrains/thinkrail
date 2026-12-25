@@ -4,8 +4,10 @@ import {
 	isEdgeSwipeBack,
 	type MobileChatTab,
 	type MobileStackInput,
+	type MobileTool,
 	mobileBack,
 	mobileChatTab,
+	mobileShownSession,
 	mobileStack,
 	mobileTabPress,
 	mobileWorkspaceChats,
@@ -104,8 +106,43 @@ describe("mobileStack", () => {
 
 	test("a tool opened in another workspace does not follow into this one", () => {
 		expect(
-			kinds({ ...base, workspaceId: "w", tool: { workspaceId: "other", tool: "terminal" } }),
+			kinds({
+				...base,
+				workspaceId: "w",
+				tool: { workspaceId: "other", tool: "terminal" },
+			}),
 		).toEqual(["projects", "chat"]);
+	});
+});
+
+describe("mobileShownSession", () => {
+	const shown = (input: Partial<MobileStackInput>) =>
+		mobileShownSession(
+			mobileStack({ ...base, workspaceId: "w", chat: chat("a"), ...input }),
+			chat("a"),
+		);
+	const tool = (name: MobileTool) => shown({ tool: { workspaceId: "w", tool: name } });
+
+	test("the chat, its Plan and its Resources hear the chat; the other tools hear none", () => {
+		expect(shown({})).toBe("a");
+		expect(tool("plan")).toBe("a");
+		expect(tool("resources")).toBe("a");
+		expect(tool("files")).toBeNull();
+		expect(tool("terminal")).toBeNull();
+		expect(tool("chats")).toBeNull();
+	});
+
+	test("a plan page and a resource page hear the chat they belong to", () => {
+		const plan: LayoutCenterTab = {
+			kind: "document",
+			id: "p",
+			name: "Plan",
+			documentKind: "todo-plan",
+			sourceId: "b",
+			docPath: "",
+		};
+		expect(shown({ centerTab: plan })).toBe("b");
+		expect(shown({ centerTab: changes })).toBeNull();
 	});
 });
 
@@ -119,7 +156,11 @@ describe("mobileBack", () => {
 
 	test("back closes a tool first", () => {
 		expect(
-			at({ workspaceId: "w", chat: chat("a"), tool: { workspaceId: "w", tool: "plan" } }),
+			at({
+				workspaceId: "w",
+				chat: chat("a"),
+				tool: { workspaceId: "w", tool: "plan" },
+			}),
 		).toEqual({ kind: "close-tool" });
 	});
 

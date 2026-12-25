@@ -71,8 +71,10 @@ import { ToolRendererBoundary } from "../chat/ToolRendererBoundary";
 import { useToolInteraction } from "../chat/toolInteraction";
 import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "../chat/toolRegistry";
 import { hydrateSessionRuntime, useChatTodos } from "../chat/useChatTodos";
+import { useTranscriptSync } from "../chat/useTranscriptSync";
 import { copyText } from "../lib";
 import {
+	EMPTY_RUNTIME,
 	isChatWorkspace,
 	selectAgentReviewCommentCount,
 	selectAllows,
@@ -758,6 +760,14 @@ function PlanSessionLiveBody({
 }) {
 	const t = useT();
 	const runtime = useAppStore((s) => s.sessions[sessionId]);
+	useTranscriptSync({
+		workspaceId,
+		sessionId,
+		runtime: runtime ?? EMPTY_RUNTIME,
+		status: useAppStore((s) => s.status),
+		connectionGeneration: useAppStore((s) => s.connectionGeneration),
+		enabled: runtime !== undefined,
+	});
 	const answers = useAppStore((s) =>
 		selectAllows(s, "session.respondToTool", { workspaceId, sessionId }),
 	);
