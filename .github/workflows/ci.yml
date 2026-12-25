@@ -174,7 +174,9 @@ jobs:
       - name: Install Playwright Chromium and WebKit
         timeout-minutes: 8
         run: .github/scripts/install-playwright.sh wait webkit
-      - run: bun run e2e:unbundled --fully-parallel --shard=${{ matrix.shard }}/4
+      - run: bun run e2e:unbundled
+        env:
+          THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
       - name: Upload Playwright report
         if: ${{ failure() || hashFiles('playwright-report/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
