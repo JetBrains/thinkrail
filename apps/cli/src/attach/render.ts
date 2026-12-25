@@ -149,7 +149,7 @@ function messageLines(message: TranscriptMessage, width: number): string[] {
 				? wrap(cleanLines(textOf(message.content)), width).map((line) => style.dim(line))
 				: [];
 		case "compactionSummary":
-			return [style.dim("— earlier messages were compacted —")];
+			return [truncateToWidth(style.dim("— earlier messages were compacted —"), width)];
 		default:
 			return [];
 	}
@@ -178,7 +178,7 @@ export function interruptedLines(state: AttachState, width: number): string[] {
 
 export function questionLines(flow: QuestionFlow, width: number): string[] {
 	const question = currentQuestion(flow);
-	if (flow.sent || !question) return [style.dim("Answer sent.")];
+	if (flow.sent || !question) return [truncateToWidth(style.dim("Answer sent."), width)];
 	const total = flow.pending.questions.length;
 	const counter = total > 1 ? ` ${flow.index + 1}/${total}` : "";
 	const header = question.header ? ` · ${cleanLine(question.header)}` : "";
