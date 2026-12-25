@@ -435,7 +435,7 @@ treatment.
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). The token reads
   only the page's folder for 15 minutes (`access.viewToken`, from v149): while a control offering it is
   mounted, `useViewToken` holds one for that folder in `store.viewTokens` and asks again a minute before
-  it expires, so a click opens at once — `window.open` after a wire round trip would lose the user
+  it expires, but never within a minute of the last (a browser clock ahead of the host's shows a fresh one as expired), so a click opens at once — `window.open` after a wire round trip would lose the user
   gesture Safari needs; a click with none held asks first, and opens the plain `/view/` URL if that
   fails. A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at

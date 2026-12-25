@@ -4,6 +4,8 @@ import {
 	type AccessViewToken,
 	type AccessViewTokenParams,
 } from "@thinkrail/contracts";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 
 const asked: AccessViewTokenParams[] = [];
 let minted = 0;
@@ -23,13 +25,17 @@ mock.module("../transport", () => ({
 }));
 
 const { useAppStore } = await import("../store");
-const { openInBrowser } = await import("./resourcePane");
+const { openInBrowser, useViewToken } = await import("./resourcePane");
 
 const opened: string[] = [];
 const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 Object.defineProperty(globalThis, "window", {
 	configurable: true,
-	value: { open: (url: string) => opened.push(url) },
+	value: {
+		open: (url: string) => opened.push(url),
+		HTMLIFrameElement: class {},
+		document: { activeElement: null },
+	},
 });
 afterAll(() => {
 	if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow);
@@ -74,6 +80,36 @@ test("a token about to expire is asked for again", async () => {
 	await settle();
 	expect(asked).toHaveLength(2);
 	expect(opened[0]).not.toBe(opened[1]);
+});
+
+test("an open preview asks once for a token that a fast browser clock already shows as expired", async () => {
+	lifetimeMs = 0;
+	const noop = () => {};
+	const listens = { addEventListener: noop, removeEventListener: noop };
+	const root = createRoot({
+		nodeType: 1,
+		nodeName: "DIV",
+		tagName: "DIV",
+		namespaceURI: "http://www.w3.org/1999/xhtml",
+		textContent: "",
+		...listens,
+		ownerDocument: { nodeType: 9, ...listens },
+	} as unknown as Element);
+	const Preview = () => {
+		useViewToken("w1", "skewed/index.html", true);
+		return null;
+	};
+	const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
+	const saved = globals.IS_REACT_ACT_ENVIRONMENT;
+	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	try {
+		await act(async () => root.render(createElement(Preview)));
+		for (let turn = 0; turn < 10; turn += 1) await act(settle);
+		expect(asked).toHaveLength(1);
+	} finally {
+		await act(async () => root.unmount());
+		globals.IS_REACT_ACT_ENVIRONMENT = saved;
+	}
 });
 
 test("a host before v149 opens the plain view URL without asking", () => {
