@@ -103,6 +103,25 @@ describe("gateway links", () => {
 });
 
 describe("attribution on a gateway-spawned host", () => {
+	test("a guest whose last share has ended is nobody, and the same person again with a new one", () => {
+		let now = 1_000;
+		const state = createPeopleState(tempDir(), { env: {}, now: () => now });
+		bindGatewayOwner(state, link);
+		const chat = (id: string) => ({ kind: "session", id }) as const;
+		const dana = state.store.addPerson({
+			name: "Dana",
+			on: chat("s1"),
+			role: "viewer",
+			expiresAt: 2_000,
+			identities: [gatewayKey("p_dana")],
+		});
+		expect(attributeGateway(state, link, "p_dana")).toMatchObject({ personId: dana.id });
+		now = 2_001;
+		expect(attributeGateway(state, link, "p_dana")).toBe(ANONYMOUS);
+		state.store.addGrant(dana.id, { on: chat("s2"), role: "viewer" });
+		expect(attributeGateway(state, link, "p_dana")).toMatchObject({ personId: dana.id });
+	});
+
 	test("the person it runs for is the owner; another holds their own identity, or is nobody", () => {
 		const state = createPeopleState(tempDir(), { env: {} });
 		bindGatewayOwner(state, link);
