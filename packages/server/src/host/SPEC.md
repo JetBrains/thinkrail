@@ -228,7 +228,9 @@ pair, so all listeners serve the same handlers.
 - **Unreadable requests:** every listener (these, the relay's and the gateway's model proxy) serves through
   `plainFailures`: a request whose URL does not parse, because its `Host` is malformed, is a plain 400 before any
   handler sees it, and a handler's fault is logged and answered with a plain 500. Without it Bun answers with its
-  development page, which names this machine's folders and source files.
+  development page, which names this machine's folders and source files. Turning that page off
+  (`development: false`) also makes Bun share the port with any process of the same user, so `plainFailures`
+  sets `reusePort: false`: a taken port refuses the start with `PortInUseError`, which names it.
 - **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
   current certificate on one port and rebinds it on every renewal; the gateway serves each person's port
   with it on its own manager ([[submodule-server-gateway]] § Origins).

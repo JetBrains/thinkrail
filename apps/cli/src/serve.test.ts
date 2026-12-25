@@ -102,6 +102,53 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 	}
 }, 60_000);
 
+test("serve refuses a port another program holds, on loopback and on every address", async () => {
+	for (const hostname of ["127.0.0.1", "0.0.0.0"]) {
+		const taken = Bun.serve({
+			port: 0,
+			hostname,
+			development: false,
+			fetch: () => new Response("other program"),
+		});
+		try {
+			const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(taken.port)], {
+				env: cliEnv(),
+				stdout: "pipe",
+				stderr: "pipe",
+				timeout: 15_000,
+			});
+			const stderr = await new Response(serve.stderr).text();
+			expect(await serve.exited).toBe(1);
+			expect(stderr).toContain(`Port ${taken.port} is already in use.`);
+			expect(await (await fetch(`http://127.0.0.1:${taken.port}/`)).text()).toBe("other program");
+		} finally {
+			await taken.stop(true);
+		}
+	}
+}, 60_000);
+
+test("a second serve cannot join the first one's port", async () => {
+	const port = await findFreePort(45_400, "127.0.0.1");
+	const start = (data: string) =>
+		Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
+			env: { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, data) },
+			stdout: "pipe",
+			stderr: "pipe",
+			timeout: 20_000,
+		});
+	const first = start("first");
+	try {
+		await readUntil(first.stdout, CLAIM_LINE);
+		const second = start("second");
+		const stderr = await new Response(second.stderr).text();
+		expect(await second.exited).toBe(1);
+		expect(stderr).toContain(`Port ${port} is already in use.`);
+	} finally {
+		first.kill("SIGTERM");
+		await first.exited;
+	}
+}, 60_000);
+
 test("serve says when it cannot reach its relay", async () => {
 	const port = await findFreePort(45_300, "127.0.0.1");
 	const relayPort = await findFreePort(port + 1, "127.0.0.1");
