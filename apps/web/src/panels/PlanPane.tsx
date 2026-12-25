@@ -686,7 +686,7 @@ function PlanInteractionCard({
 	sessionId: string;
 	pending: PendingInteraction;
 }) {
-	const interaction = useToolInteraction(pending.toolCallId, pending.toolName);
+	const interactionProps = useToolInteraction(pending.toolCallId, pending.toolName);
 	const Renderer = useToolRenderer(pending.toolName);
 	const t = useT();
 	const scope = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
@@ -697,7 +697,7 @@ function PlanInteractionCard({
 		result: pending.result,
 		status: pending.status,
 		streaming: pending.streaming,
-		interaction,
+		...interactionProps,
 		onOpenFile: (path: string) => void openFileInTab(workspaceId, path, "preview"),
 	};
 	return (

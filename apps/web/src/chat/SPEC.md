@@ -785,7 +785,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   by hand. Without `session.prompt` the composer is `ViewOnlyNotice`, carrying the island's run status
   and bubbles; in newest first it stands under the header. Without `session.respondToTool`
   `ChatTranscript` sets the interaction context's `answers: false` (the plan page's live card too), so
-  `useToolInteraction` hands no `interaction` (every interactive card read-only, without Skip or Submit)
+  `useToolInteraction` hands `interactionState` without `interaction` (every interactive card read-only, without
+  Skip or Submit, but an answered or skipped one still shows its record)
   and nothing docks; a pending dialog the connection may not answer (`selectAnswersDialog`: as
   `session.extUiReply`, raised to its `answerAccess`, `admin` of the host) is never shown, though the
   host already withholds it. A scoped guest gets no Skills row (its catalog is host-wide).
@@ -964,7 +965,7 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   live or restored; a stopped/error/length result is
   terminal because Pi never executes tools from a length-truncated assistant response. "Answered /
   superseded / stopped / awaiting" is therefore derived once from all three transcript
-  projections and consumed by the card (as `interaction.state`) and plan glance, keeping both
+  projections and consumed by the card (as `interactionState`) and plan glance, keeping both
   props-driven everywhere else.
   The same seam supplies an opaque **per-mounted-ChatView focus scope**: an awaiting card claims attention
   once within that scope (so Virtuoso remounts cannot steal focus), while a fresh mount creates a new scope

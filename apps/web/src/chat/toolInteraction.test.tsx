@@ -22,14 +22,22 @@ const actions: ChatActions = {
 registerToolRenderer("probe_question", () => null, { interactive: true });
 
 function Probe() {
-	return <span data-interactive={useToolInteraction("call-1", "probe_question") ? "yes" : "no"} />;
+	const { interaction, interactionState } = useToolInteraction("call-1", "probe_question");
+	return (
+		<span data-interactive={interaction ? "yes" : "no"}>{String(interactionState?.response)}</span>
+	);
 }
 
 const render = (answers: boolean | undefined) =>
 	renderToStaticMarkup(
 		<ChatActionsContext.Provider value={actions}>
 			<InteractionStatesContext.Provider
-				value={{ states: {}, focusScope: {}, awaitingToolCallId: "call-1", answers }}
+				value={{
+					states: { "call-1": { response: "Keep it", superseded: false, terminal: false } },
+					focusScope: {},
+					awaitingToolCallId: "call-1",
+					answers,
+				}}
 			>
 				<Probe />
 			</InteractionStatesContext.Provider>
@@ -41,5 +49,10 @@ describe("an interactive call's answer controls", () => {
 		expect(render(undefined)).toContain('data-interactive="yes"');
 		expect(render(true)).toContain('data-interactive="yes"');
 		expect(render(false)).toContain('data-interactive="no"');
+	});
+
+	test("do not decide who sees the recorded answer", () => {
+		expect(render(true)).toContain("Keep it");
+		expect(render(false)).toContain("Keep it");
 	});
 });

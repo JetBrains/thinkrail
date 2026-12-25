@@ -1008,8 +1008,14 @@ function DockedTool({
 	onOpenFile: ((path: string) => void) | undefined;
 }) {
 	const Renderer = useToolRenderer(call.toolName);
-	const interaction = useToolInteraction(call.toolCallId, call.toolName, "dock");
-	const props: ToolRenderProps = { ...call, workspaceRoot, onOpenFile, interaction, t: useT() };
+	const interactionProps = useToolInteraction(call.toolCallId, call.toolName, "dock");
+	const props: ToolRenderProps = {
+		...call,
+		...interactionProps,
+		workspaceRoot,
+		onOpenFile,
+		t: useT(),
+	};
 	return (
 		<ToolRendererBoundary
 			renderer={Renderer}
