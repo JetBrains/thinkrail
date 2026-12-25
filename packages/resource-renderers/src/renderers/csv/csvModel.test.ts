@@ -114,6 +114,7 @@ test("CSV renderer matches both extensions and places table-cell and line anchor
 		match: { glob: ["*.csv", "*.tsv"] },
 		capabilities: {
 			anchors: { view: ["line", "structural:table-cell"], diff: ["line", "structural:table-cell"] },
+			mobile: true,
 		},
 	});
 });

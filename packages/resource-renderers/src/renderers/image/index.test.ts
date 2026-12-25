@@ -13,6 +13,13 @@ import {
 	nextWheelZoom,
 } from "./imageState";
 
+test("image renderer matches image MIME types, works on phones and places region anchors", () => {
+	expect(imageRenderer).toMatchObject({
+		match: { mime: ["image/*"] },
+		capabilities: { anchors: { view: ["region"], diff: ["region"] }, mobile: true },
+	});
+});
+
 test("image extensions match when MIME metadata is absent", () => {
 	const fallback: ResourceRenderer = {
 		id: "thinkrail/binary",

@@ -147,6 +147,11 @@ describe("isPlanReviewResult", () => {
 });
 
 describe("config defaults", () => {
+	test("custom layout presets start empty and file lines stay inside the pane", () => {
+		expect(DEFAULT_CONFIG.customLayoutPresets).toEqual([]);
+		expect(DEFAULT_CONFIG.fileLineWidthBounded).toBe(true);
+	});
+
 	test("the JetBrains quota refresh accepts whole seconds from 1 to 3600", () => {
 		for (const valid of [1, 30, 3600]) expect(isJbcentralQuotaRefreshSeconds(valid)).toBe(true);
 		for (const invalid of [0, 3601, 1.5, "30", null]) {
@@ -203,6 +208,7 @@ describe("image payload ceiling", () => {
 
 	test("a message's image budget leaves room for its text under the 16MB WebSocket frame cap", () => {
 		expect(WS_MAX_FRAME_BYTES).toBe(16 * 1024 * 1024);
+		expect(REQUEST_IMAGE_BASE64_BUDGET).toBe(12 * 1024 * 1024);
 		expect(REQUEST_IMAGE_BASE64_BUDGET).toBeLessThan(WS_MAX_FRAME_BYTES);
 		expect(REQUEST_IMAGE_BASE64_BUDGET).toBeGreaterThan(IMAGE_MAX_BASE64_BYTES * 2);
 	});

@@ -92,6 +92,7 @@ test("JSON renderer matches both extensions and places pointer and line anchors"
 				view: ["line", "structural:json-pointer"],
 				diff: ["line", "structural:json-pointer"],
 			},
+			mobile: true,
 		},
 	});
 });

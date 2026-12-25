@@ -45,6 +45,10 @@ function harness(hintVisible = true) {
 	};
 }
 
+test("timings match the documented values", () => {
+	expect(QUIT_CONFIRMATION).toEqual({ holdMs: 1200, doublePressMs: 500, pollMs: 40 });
+});
+
 test("a hold shorter than the threshold does not quit", () => {
 	const h = harness();
 	h.confirmation.press(true);

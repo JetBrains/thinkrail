@@ -66,12 +66,12 @@ test("session titles normalize to one bounded non-blank line", () => {
 	expect(normalizeSessionTitle("x".repeat(81))).toBeNull();
 });
 
-test("host-owned new-chat defaults are pinned to v72", () => {
+test("the host owns new-chat defaults", () => {
 	expect(WS_METHODS.modelDefault).toBe("model.default");
 	expect(WS_METHODS).not.toHaveProperty("modelSetDefault");
 });
 
-test("the subagent concurrency limit is pinned to v79", () => {
+test("the subagent concurrency limit is a whole number from 1 to 16", () => {
 	expect(WS_METHODS.workspaceSetSubagentMaxConcurrent).toBe("workspace.setSubagentMaxConcurrent");
 	expect(DEFAULT_CONFIG.subagentMaxConcurrent).toBe(SUBAGENT_MAX_CONCURRENT.default);
 	expect(SUBAGENT_MAX_CONCURRENT).toEqual({ min: 1, max: 16, default: 4 });
@@ -83,7 +83,7 @@ test("the subagent concurrency limit is pinned to v79", () => {
 	expect(isSubagentMaxConcurrent("4")).toBe(false);
 });
 
-test("the settled workspace shelf is pinned to v78", () => {
+test("the settled workspace shelf names its methods and bounds its idle days", () => {
 	expect(WS_METHODS.workspaceSettle).toBe("workspace.settle");
 	expect(WS_METHODS.workspaceUnsettle).toBe("workspace.unsettle");
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(SETTLE_IDLE_DAYS.default);
@@ -94,18 +94,18 @@ test("the settled workspace shelf is pinned to v78", () => {
 	expect(isSettleIdleDays("3")).toBe(false);
 });
 
-test("picker metadata and host-kept favorites/recents are pinned to v77", () => {
+test("host-kept favorite and recent models start empty", () => {
 	expect(DEFAULT_CONFIG.favoriteModels).toEqual([]);
 	expect(DEFAULT_CONFIG.recentModels).toEqual([]);
 	expect(RECENT_MODELS_LIMIT).toBe(5);
 });
 
-test("the extension catalog and its on/off setting are pinned to v82", () => {
+test("the extension catalog names its read and starts with nothing disabled", () => {
 	expect(WS_METHODS.extensionList).toBe("extension.list");
 	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
 });
 
-test("the cache-warming setting names its two methods at v111", () => {
+test("the cache-warming setting names its two methods and modes", () => {
 	expect(WS_METHODS.cacheWarmingGet).toBe("cacheWarming.get");
 	expect(WS_METHODS.cacheWarmingSet).toBe("cacheWarming.set");
 	expect(CACHE_WARMING_MODES).toEqual(["off", "streaming", "idle"]);
@@ -114,21 +114,21 @@ test("the cache-warming setting names its two methods at v111", () => {
 	expect(DEFAULT_CACHE_WARMING_MODE).toBe("streaming");
 });
 
-test("terminal path links are pinned to v142", () => {
+test("terminal path links are bounded", () => {
 	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
 	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
 	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
 });
 
-test("the browser view route is pinned to v122", () => {
+test("the browser view route never changes", () => {
 	expect(WORKSPACE_VIEW_ROUTE).toBe("/view/");
 });
 
-test("the terminal's own font size is pinned to v143", () => {
+test("the terminal's own font size is unset by default", () => {
 	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
-test("the projects folder and open_project are pinned to v136", () => {
+test("the projects folder accepts only rooted paths", () => {
 	expect(DEFAULT_CONFIG.projectsFolder).toBe(DEFAULT_PROJECTS_FOLDER);
 	expect(DEFAULT_CONFIG.projectsFolderNoticeShown).toBe(false);
 	for (const rooted of [
@@ -151,7 +151,7 @@ test("the projects folder and open_project are pinned to v136", () => {
 	expect(isProjectsFolder(42)).toBe(false);
 });
 
-test("settled workspace removal is pinned to v144", () => {
+test("settled workspace removal is off by default", () => {
 	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
 	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
@@ -162,7 +162,7 @@ test("settled workspace removal is pinned to v144", () => {
 	expect(isSettledRemovalDays(1.5)).toBe(false);
 });
 
-test("the worktree directory setting is pinned to v145", () => {
+test("the worktree directory setting accepts only absolute paths", () => {
 	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
 	for (const absolute of [
 		"/srv/worktrees",
@@ -185,7 +185,7 @@ test("spec sections in search are pinned to v113", () => {
 	expect(SEARCH_KINDS).toContain("section");
 });
 
-test("the question panel height setting is pinned to v114", () => {
+test("the question panel height defaults to 70 percent", () => {
 	expect(DEFAULT_CONFIG.questionPanelHeight).toBe(70);
 });
 
@@ -194,7 +194,7 @@ test("extension editor text is pinned to v115", () => {
 	expect(EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION).toBe(115);
 });
 
-test("pi package management and the package switch are pinned to v100", () => {
+test("pi package management names its methods and starts with nothing disabled", () => {
 	expect(WS_METHODS.packagesList).toBe("packages.list");
 	expect(WS_METHODS.packagesInstall).toBe("packages.install");
 	expect(WS_METHODS.packagesRemove).toBe("packages.remove");
@@ -205,13 +205,13 @@ test("pi package management and the package switch are pinned to v100", () => {
 	expect(DEFAULT_CONFIG.disabledPackages).toEqual([]);
 });
 
-test("project create and the onboarding dismissal are pinned to v94", () => {
+test("project create names its methods and onboarding starts undismissed", () => {
 	expect(WS_METHODS.projectCreate).toBe("project.create");
 	expect(WS_METHODS.providerDetect).toBe("provider.detect");
 	expect(DEFAULT_CONFIG.onboardingDismissed).toBe(false);
 });
 
-test("the other agents' skills opt-in is pinned to v108", () => {
+test("the other agents' skills opt-in is off by default", () => {
 	expect(DEFAULT_CONFIG.otherAgentSkills).toBe(false);
 });
 
@@ -221,7 +221,7 @@ test("repository cloning and cancellation are registered", () => {
 	expect(WS_METHODS.projectCloneDestination).toBe("project.cloneDestination");
 });
 
-test("MCP server management, status and chat resources are pinned to v83", () => {
+test("MCP server management, status and chat resources name their methods", () => {
 	expect(WS_METHODS.mcpList).toBe("mcp.list");
 	expect(WS_METHODS.mcpSetSessionOverride).toBe("mcp.setSessionOverride");
 	expect(WS_METHODS.mcpLogin).toBe("mcp.login");
@@ -236,7 +236,7 @@ test("always-allowed MCP tools and their revoke are pinned to v84", () => {
 	expect(WS_METHODS.mcpRevokeToolGrant).toBe("mcp.revokeToolGrant");
 });
 
-test("custom server models take a targeted context window from v116, outside the GPT preset", () => {
+test("custom server models take a targeted context window, outside the GPT preset", () => {
 	const custom = `${CUSTOM_ENDPOINT_ID_PREFIX}gateway`;
 	expect(modelContextWindowLimits(custom)).toBe(CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS);
 	expect(modelContextWindowLimits("openai")).toBe(MODEL_CONTEXT_WINDOW_LIMITS);
@@ -423,7 +423,7 @@ test("provider warnings are pinned to v99", () => {
 	expect(WS_METHODS.providerDisableWarning).toBe("provider.disableWarning");
 });
 
-test("custom endpoints are pinned to v101 and own only custom-* providers", () => {
+test("custom endpoints own only custom-* providers", () => {
 	expect(WS_METHODS.customEndpointsProbe).toBe("customEndpoints.probe");
 	expect(isCustomEndpointId(`${CUSTOM_ENDPOINT_ID_PREFIX}gateway`)).toBe(true);
 	expect(isCustomEndpointId("ollama")).toBe(false);
@@ -433,15 +433,15 @@ test("keybinding overrides default to none", () => {
 	expect(DEFAULT_CONFIG.keybindings).toEqual({});
 });
 
-test("extension settings are pinned to v105", () => {
+test("extension settings start empty", () => {
 	expect(DEFAULT_CONFIG.extensionSettings).toEqual({});
 });
 
-test("extension queries are pinned to v130 with their two refusal codes", () => {
+test("extension queries name their method", () => {
 	expect(WS_METHODS.extensionQuery).toBe("extension.query");
 });
 
-test("subagent catalog and per-name preference start at protocol 127", () => {
+test("the subagent catalog names its methods and starts with nothing disabled", () => {
 	expect(WS_METHODS.subagentList).toBe("subagent.list");
 	expect(WS_METHODS.subagentSetEnabled).toBe("subagent.setEnabled");
 	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);

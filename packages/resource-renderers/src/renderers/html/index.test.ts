@@ -169,8 +169,11 @@ function hostileDocument(): FakeDocument {
 	return new FakeDocument(head, body);
 }
 
-test("HTML renderer places no review anchors", () => {
-	expect(htmlRenderer.capabilities.anchors).toEqual({ view: [], diff: [] });
+test("HTML renderer matches both extensions, works on phones and places no review anchors", () => {
+	expect(htmlRenderer).toMatchObject({
+		match: { glob: ["*.html", "*.htm"] },
+		capabilities: { anchors: { view: [], diff: [] }, mobile: true },
+	});
 });
 
 test("HTML preview sanitization neutralizes active elements, navigation, and hostile URLs", () => {
