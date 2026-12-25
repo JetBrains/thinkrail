@@ -112,7 +112,7 @@ unit-tested without a terminal.
   goes back to the options) and, for a multi-select question, ticks and *Done*; there *Other…* adds its
   text to the ticked options. The last answer sends
   `session.respondToTool` with `{ answers, cancelled: false }` in the tool's own shape (`option`,
-  `custom`, `multi`); a refusal reopens the card. The card closes when the host's state stops waiting.
+  `custom`, `multi`; an `option` also carries the preview fields of the option it names); a refusal reopens the card. The card closes when the host's state stops waiting.
   Other interactive tools and extension dialogs show as *needs input* only.
 - **Keys.** Enter opens or sends, Esc goes back a level, Ctrl+C (or SIGTERM/SIGHUP) detaches: the wire
   and the link close, the terminal is restored, and the host keeps running the chat.
