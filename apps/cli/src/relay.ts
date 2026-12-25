@@ -9,15 +9,15 @@ import {
 } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import {
+	CHALLENGE_PORT,
 	parseRelayArgs,
 	RELAY_TOKEN_USAGE,
 	RELAY_USAGE,
 	type RelayOptions,
 	relayArgv,
 } from "./args";
+import { publicBindAddress } from "./bindAddress";
 import { installUserService } from "./service";
-
-const CHALLENGE_PORT = 80;
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
 
@@ -105,7 +105,7 @@ export async function runRelay(
 	const relay = await bootRelay({
 		port: options.port,
 		hostPorts: options.hostPorts,
-		host: identifiers.some((identifier) => identifier.value.includes(":")) ? "::" : "0.0.0.0",
+		host: publicBindAddress(identifiers),
 		publicHost: first.value,
 		acme: {
 			identifiers,

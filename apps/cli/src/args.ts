@@ -11,6 +11,8 @@ import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 export const DEFAULT_PORT = 24242;
 export const DEFAULT_HOST = "127.0.0.1";
 export const HTTPS_PORT = 443;
+/** Answers the certificate check of a public host, relay or gateway, so nothing else can use it there. */
+export const CHALLENGE_PORT = 80;
 
 export interface CliOptions {
 	port: number;
@@ -344,6 +346,15 @@ function relayUrlOf(raw: string): string {
 	return raw;
 }
 
+/** Refuses the ports a public listener cannot be reached at under its advertised https URL. */
+function checkPublicPort(flag: string, port: number | undefined): void {
+	if (port === 0 || port === CHALLENGE_PORT) {
+		throw new Error(
+			`Invalid ${flag}: ${port}. A public port must be fixed, and ${CHALLENGE_PORT} answers the certificate check; choose another.`,
+		);
+	}
+}
+
 const DOMAIN =
 	/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
@@ -423,6 +434,10 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	}
 	if (!publicMode && !behindProxy && identifiers.length > 0) {
 		throw new Error("--domain needs --public or --behind-proxy");
+	}
+	if (publicMode) {
+		checkPublicPort("--port", port);
+		checkPublicPort("--relay-port", relayPort);
 	}
 	if (relay && !publicMode)
 		throw new Error("--relay needs --public: browsers reach the relay over https");
@@ -691,6 +706,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 			identifiers.push({ type: "dns", value: raw.toLowerCase() });
 		} else throw new Error(`Unknown option: ${arg}`);
 	}
+	checkPublicPort("--port", port);
 	return {
 		port: port ?? HTTPS_PORT,
 		hostPorts: hostPorts ?? RELAY_HOST_PORTS,
