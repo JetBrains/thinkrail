@@ -350,7 +350,8 @@ or a path that is not in that method's params fails to compile.
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
   `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessGatewayJoinRequest` (`POST gateway-join`,
   a team gateway's person joining without a device key, its MAC over `gatewayJoinTranscript`, which
-  `AccessWhoami.gatewayGuest` offers), `AccessSignedIn`, `AccessClaimLink { token,
+  `AccessWhoami.gatewayGuest` offers; `AccessWhoami.fromTailnet` says the principal is known by its tailnet
+  login alone, and `AccessJoinRequest.signedIn` that a signed-in page only opens a shared chat and adds no device), `AccessSignedIn`, `AccessClaimLink { token,
   expiresAt, linkFingerprint }` (`POST claim-link`, host admin only) and `AccessOwnerLink { kind: "claim" |
   "join", token, expiresAt, linkFingerprint }` (`POST owner-link`, host admin only: a link that pairs one
   more device as the owner person); every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
@@ -370,7 +371,8 @@ or a path that is not in that method's params fails to compile.
   AccessInviteSummary[] }`;
   `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
   ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
-  client building `<origin>/join#k=<token>&fp=<linkFingerprint>` on a public URL; `access.cancelInvite`, `access.approveJoin`,
+  client building `<origin>/join#k=<token>&fp=<linkFingerprint>` on a public URL; a `PendingJoin.forPersonId`
+  means approval adds the device to that person, with all they hold besides `role`; `access.cancelInvite`, `access.approveJoin`,
   `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
   `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
   channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the

@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { createHash, createHmac, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import {
 	type AccessErrorCode,
 	claimTranscript,
+	gatewayJoinTranscript,
 	joinCode,
 	joinCodeInput,
 	joinTranscript,
@@ -19,6 +20,8 @@ import {
 	claim,
 	createPeopleState,
 	denyJoin,
+	devicePrincipal,
+	gatewayJoin,
 	isCurrentPrincipal,
 	issueChallenge,
 	join,
@@ -31,7 +34,7 @@ import {
 	summaryOf,
 } from "./flows";
 import { JOIN_TTL_MS } from "./joins";
-import { signOutPerson } from "./manage";
+import { removePerson, revokeDevice, signOutPerson } from "./manage";
 import { CLAIM_TTL_MS, tokenIdOf, tokenMac } from "./tokens";
 
 interface Device {
@@ -382,7 +385,7 @@ test("a request that is already somebody's opens a share as them, on a new devic
 	expect(state.store.people().map(({ name }) => name)).toEqual(["Ivan", "Petra"]);
 });
 
-test("a share for no more than someone's role on the host adds nothing, waits for nobody and stays open", () => {
+test("a share for no more than someone's role on the host adds nothing, waits for nobody and stays open, unless it pairs a new device", () => {
 	const guest = newDevice();
 	const invite = state.invites.create({ role: "prompter", requireApproval: false });
 	join(state, joinBody(guest, invite.token, "Petra"));
@@ -395,8 +398,226 @@ test("a share for no more than someone's role on the host adds nothing, waits fo
 	expect(state.store.people()).toMatchObject([{ grants: [{ role: "prompter", on: "host" }] }]);
 	expect(join(state, joinBody(newDevice(), share.token, "Sam")).result.status).toBe("pending");
 
+	const ivan = state.store.addPerson({ name: "Ivan", role: "viewer" });
+	const grants = [{ role: "viewer", on: "host" }] as const;
+	const signedIn: Principal = { id: ivan.id, kind: "person", grants, personId: ivan.id };
+	const view = state.invites.create({ role: "viewer", scope });
+	const opened = { ...joinBody(newDevice(), view.token), signedIn: true };
+	expect(join(state, opened, signedIn).result.status).toBe("joined");
+	expect(state.store.person(ivan.id)?.devices).toEqual([]);
+	const pairing = newDevice();
+	const paired = join(state, joinBody(pairing, view.token), signedIn).result;
+	if (paired.status !== "pending") throw new Error("expected a pending join");
+	expect(devicePrincipal(state, pairing.publicKey)).toBeNull();
+	approveJoin(state, paired.joinId);
+	expect(devicePrincipal(state, pairing.publicKey)).toMatchObject({ personId: ivan.id });
+
 	const more = state.invites.create({ role: "full", scope });
 	expect(join(state, joinBody(guest, more.token)).result.status).toBe("pending");
+});
+
+test("a new device on somebody's request is paired with them only once an owner approved the access they hold", () => {
+	const chat = { kind: "session", id: "s1" } as const;
+	const olivia = state.store.addPerson({
+		name: "Olivia",
+		role: "owner",
+		identities: ["tailnet:o"],
+	});
+	const vera = state.store.addPerson({ name: "Vera", role: "viewer", identities: ["tailnet:v"] });
+	state.store.addGrant(vera.id, { role: "prompter", on: chat });
+	state.guestApprovals.allow(chat.id, vera.id);
+	for (const [person, role, requireApproval] of [
+		[olivia, "owner", true],
+		[vera, "viewer", false],
+	] as const) {
+		const { grants } = state.store.person(person.id) ?? person;
+		const generation = state.store.generation(person.id);
+		const share = state.invites.create({
+			role: "viewer",
+			scope: chat,
+			grantTtlMinutes: 60,
+			requireApproval,
+		});
+		const desktop = newDevice();
+		const principal: Principal = { id: person.id, kind: "person", grants, personId: person.id };
+		const { result } = join(state, joinBody(desktop, share.token), principal);
+		if (result.status !== "pending") throw new Error("expected a pending join");
+		const [asked, ...others] = state.joins.pending();
+		expect(others).toEqual([]);
+		expect(asked).toMatchObject({ personName: person.name, forPersonId: person.id, role });
+		expect([asked?.scope, asked?.grantExpiresAt]).toEqual([undefined, undefined]);
+		expect(devicePrincipal(state, desktop.publicKey)).toBeNull();
+
+		expect(approveJoin(state, result.joinId)).toBeUndefined();
+		expect(devicePrincipal(state, desktop.publicKey)?.grants).toEqual(grants);
+		expect(state.store.generation(person.id)).toBe(generation);
+	}
+	expect(state.guestApprovals.has(chat.id, vera.id)).toBe(true);
+});
+
+test("a signed-in page that opens a share gets its grant and no device, and only as somebody", () => {
+	const ivan = state.store.addPerson({ name: "Ivan", role: "viewer", identities: ["tailnet:i"] });
+	const principal: Principal = {
+		id: ivan.id,
+		kind: "person",
+		grants: ivan.grants,
+		personId: ivan.id,
+	};
+	const share = (id: string, requireApproval = true) =>
+		state.invites.create({
+			role: "prompter",
+			scope: { kind: "session", id },
+			requireApproval,
+			name: "Ivan",
+		});
+	const open = (token: string, as?: Principal) =>
+		join(state, { ...joinBody(newDevice(), token), signedIn: true }, as);
+
+	const first = share("s1", false);
+	expect(refusal(() => open(first.token))).toBe("invalid-request");
+	expect(open(first.token, principal)).toMatchObject({
+		result: { status: "joined", principal: { name: "Ivan" } },
+		revoked: { personId: ivan.id },
+	});
+
+	const asked = open(share("s2").token, principal).result;
+	if (asked.status !== "pending") throw new Error("expected a pending join");
+	const [waiting] = state.joins.pending();
+	expect(waiting).toMatchObject({ role: "prompter", scope: { kind: "session", id: "s2" } });
+	expect(waiting).not.toHaveProperty("forPersonId");
+	expect(approveJoin(state, asked.joinId)).toEqual({ personId: ivan.id });
+	expect(state.store.people()).toHaveLength(1);
+	expect(state.store.person(ivan.id)).toMatchObject({
+		devices: [],
+		grants: [
+			{ role: "viewer", on: "host" },
+			{ role: "prompter", on: { id: "s1" } },
+			{ role: "prompter", on: { id: "s2" } },
+		],
+	});
+});
+
+test("a known device's waiting share is denied once the device is revoked or its person removed", () => {
+	for (const end of [revokeDevice, removePerson]) {
+		const sam = state.store.addPerson({ name: "Sam", role: "viewer" });
+		const phone = newDevice();
+		const device = state.store.addDevice(sam.id, { name: "Phone", publicKey: phone.publicKey });
+		const share = state.invites.create({ role: "prompter", scope: { kind: "session", id: "s1" } });
+		const { result } = join(state, joinBody(phone, share.token));
+		if (result.status !== "pending") throw new Error("expected a pending join");
+		end(state, end === revokeDevice ? device.id : sam.id);
+		expect(joinStatus(state, { joinId: result.joinId })).toEqual({ status: "denied" });
+	}
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"a claim or join the disk refused changes nothing, and its link works again",
+	() => {
+		const claimToken = mintClaimToken(state);
+		if (!claimToken) throw new Error("no claim token");
+		const invite = state.invites.create({ role: "viewer", requireApproval: false });
+		const laptop = newDevice();
+		const phone = newDevice();
+		const attempts = [
+			() => claim(state, claimBody(laptop, claimToken.token)),
+			() => join(state, joinBody(phone, invite.token, "Ivan")),
+		];
+		state.store.people();
+		chmodSync(joinPath(dir), 0o500);
+		try {
+			for (const attempt of attempts) expect(attempt).toThrow(/EACCES/);
+		} finally {
+			chmodSync(joinPath(dir), 0o700);
+		}
+		expect(state.store.people()).toEqual([]);
+		for (const attempt of attempts) attempt();
+		expect(state.store.people()).toMatchObject([
+			{ name: "Dana", devices: [{ publicKey: laptop.publicKey }] },
+			{ name: "Ivan", devices: [{ publicKey: phone.publicKey }] },
+		]);
+	},
+);
+
+function withApprovalsUnwritable(run: () => void): void {
+	const file = joinPath(dir, "guest-approvals.json");
+	renameSync(file, `${file}.kept`);
+	mkdirSync(joinPath(file, "blocks"), { recursive: true });
+	try {
+		run();
+	} finally {
+		rmSync(file, { recursive: true });
+		renameSync(`${file}.kept`, file);
+	}
+}
+
+function withPeopleUnwritable(run: () => void): void {
+	const refuse = (): never => {
+		throw new Error("disk full");
+	};
+	const writes = [
+		spyOn(state.store, "addGrant").mockImplementation(refuse),
+		spyOn(state.store, "addDevice").mockImplementation(refuse),
+	];
+	try {
+		run();
+	} finally {
+		for (const write of writes) write.mockRestore();
+	}
+}
+
+describe.each([
+	["approvals", withApprovalsUnwritable],
+	["people", withPeopleUnwritable],
+] as const)("a share given anew while the %s cannot be saved", (_file, whileUnwritable) => {
+	test.each(["approved", "joined at once", "gateway"])(
+		"gives nothing, and works once they can: %s",
+		(way) => {
+			const chat = { kind: "session", id: "s1" } as const;
+			const vera = state.store.addPerson({
+				name: "Vera",
+				role: "viewer",
+				on: chat,
+				identities: ["gateway:gw_vera"],
+			});
+			state.guestApprovals.allow(chat.id, vera.id);
+			const requireApproval = way === "approved";
+			const share = state.invites.create({
+				role: "prompter",
+				scope: chat,
+				requireApproval,
+				...(way === "gateway" ? {} : { forPersonId: vera.id }),
+			});
+			const phone = newDevice();
+			const open = () => {
+				if (way !== "gateway") return join(state, joinBody(phone, share.token)).result;
+				const { challenge } = issueChallenge(state);
+				const mac = createHmac("sha256", share.token)
+					.update(gatewayJoinTranscript(state.identity.publicKey, challenge, share.id))
+					.digest("base64url");
+				return gatewayJoin(state, "gw_vera", { inviteId: share.id, challenge, mac }).result;
+			};
+			const asked = requireApproval ? open() : null;
+			const give = () => (asked?.status === "pending" ? approveJoin(state, asked.joinId) : open());
+
+			whileUnwritable(() => {
+				expect(give).toThrow();
+				expect(give).toThrow();
+			});
+			expect(state.store.person(vera.id)).toEqual(vera);
+			expect(state.joins.pending()).toHaveLength(requireApproval ? 1 : 0);
+			expect(state.invites.list()).toHaveLength(requireApproval ? 0 : 1);
+
+			give();
+			const restarted = createPeopleState(dir, { now: () => now, env: {}, hostName: "test-host" });
+			expect(restarted.store.person(vera.id)).toMatchObject({
+				grants: [{ role: "prompter", on: chat }],
+				devices: way === "gateway" ? [] : [{ publicKey: phone.publicKey }],
+			});
+			expect(restarted.guestApprovals.has(chat.id, vera.id)).toBe(false);
+			expect(state.joins.pending()).toEqual([]);
+			expect(state.invites.list()).toEqual([]);
+		},
+	);
 });
 
 describe("principalFor", () => {

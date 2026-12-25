@@ -176,6 +176,16 @@ export class DeviceRegisteredError extends Error {
 const sameTarget = (a: Grant["on"], b: Grant["on"]): boolean =>
 	a === "host" || b === "host" ? a === b : a.kind === b.kind && a.id === b.id;
 
+const withGrant = (grants: readonly Grant[], grant: Grant): readonly Grant[] => [
+	...grants.filter((held) => !sameTarget(held.on, grant.on)),
+	grant,
+];
+
+export interface DeviceInput {
+	readonly name: string;
+	readonly publicKey: string;
+}
+
 /** `people.json`: the host's people, their grants and their devices. Writes are atomic and 0600. */
 export class PeopleStore {
 	readonly #path: string;
@@ -277,7 +287,9 @@ export class PeopleStore {
 		expiresAt?: number;
 		owner?: boolean;
 		identities?: readonly string[];
+		device?: DeviceInput;
 	}): StoredPerson {
+		if (input.device) this.#refuseRegistered(input.device);
 		const grant: Grant = {
 			role: input.role,
 			on: input.on ?? "host",
@@ -288,7 +300,7 @@ export class PeopleStore {
 			name: input.name,
 			createdAt: this.#now(),
 			grants: [grant],
-			devices: [],
+			devices: input.device ? [this.#newDevice(input.device)] : [],
 			...(input.identities?.length ? { identities: input.identities } : {}),
 		};
 		this.#update((file) => ({
@@ -299,15 +311,24 @@ export class PeopleStore {
 		return person;
 	}
 
-	addDevice(personId: string, input: { name: string; publicKey: string }): StoredDevice {
-		if (this.findDeviceByKey(input.publicKey)) throw new DeviceRegisteredError();
-		const device: StoredDevice = {
-			id: newId("d_"),
-			name: input.name,
-			publicKey: input.publicKey,
-			createdAt: this.#now(),
-		};
-		this.#mapPerson(personId, (person) => ({ ...person, devices: [...person.devices, device] }));
+	#refuseRegistered({ publicKey }: DeviceInput): void {
+		if (this.findDeviceByKey(publicKey)) throw new DeviceRegisteredError();
+	}
+
+	#newDevice({ name, publicKey }: DeviceInput): StoredDevice {
+		return { id: newId("d_"), name, publicKey, createdAt: this.#now() };
+	}
+
+	/** Adds the device and, in the same write, `grant` as `addGrant` does. */
+	addDevice(personId: string, input: DeviceInput, grant?: Grant): StoredDevice {
+		this.#refuseRegistered(input);
+		const device = this.#newDevice(input);
+		this.#mapPerson(personId, (person) => ({
+			...person,
+			...(grant ? { grants: withGrant(person.grants, grant) } : {}),
+			devices: [...person.devices, device],
+		}));
+		if (grant) this.#revoked(personId);
 		return device;
 	}
 
@@ -340,7 +361,7 @@ export class PeopleStore {
 	addGrant(personId: string, grant: Grant): void {
 		this.#mapPerson(personId, (person) => ({
 			...person,
-			grants: [...person.grants.filter((held) => !sameTarget(held.on, grant.on)), grant],
+			grants: withGrant(person.grants, grant),
 		}));
 		this.#revoked(personId);
 	}

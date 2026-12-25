@@ -16,6 +16,8 @@ import { signInWithStoredKey } from "./signIn";
 export interface LinkNames {
 	readonly personName?: string;
 	readonly deviceName: string;
+	/** The page is signed in and opens a share, rather than adding this device. */
+	readonly signedIn?: true;
 }
 
 /** The words for a failed claim or join step. */
@@ -99,10 +101,12 @@ export async function requestGatewayJoin(
 }
 
 /** A signed-in person opened a share link: the host knows who they are, so only the proof is sent. */
-export function requestShare(who: AccessWhoami, link: AccessLink): Promise<JoinStart> {
-	return who.gatewayGuest
-		? requestGatewayJoin(who, link, undefined)
-		: requestJoin(who, link, { deviceName: plainDeviceName(navigator.userAgent) });
+export async function requestShare(who: AccessWhoami, link: AccessLink): Promise<JoinStart> {
+	if (who.gatewayGuest) return requestGatewayJoin(who, link, undefined);
+	const deviceName = plainDeviceName(navigator.userAgent);
+	const start = await requestJoin(who, link, { deviceName, signedIn: true });
+	if (start.status === "joined") await signInWithStoredKey(who).catch(() => false);
+	return start;
 }
 
 export async function joinStatus(joinId: string): Promise<AccessJoinStatus> {
