@@ -5,6 +5,7 @@ import {
 	type ExtUiRequest,
 	type HostUpdateNotice,
 	type PiEvent,
+	PROTOCOL_VERSION,
 	type Project,
 	type SessionEventPayload,
 	type SessionStateRecord,
@@ -1176,7 +1177,7 @@ test("a run's closer lands before a mid-run result that woke nobody, as hydratio
 				.turns.map((turn) => turn.kind)
 				.slice(-2),
 		).toEqual([closer, "backgroundCommandCompletion"]);
-		store.closeChatRuntime("a");
+		useAppStore.setState({ sessions: {} });
 	}
 });
 
@@ -1659,17 +1660,6 @@ test("an event for an unknown session is a no-op (no runtime is conjured)", () =
 	expect(after.extUiOrphans).toEqual([]);
 });
 
-test("closeChatRuntime drops only its own runtime", () => {
-	const store = useAppStore.getState();
-	store.openChatSession("ws1", "a", null, "medium");
-	store.openChatSession("ws1", "b", null, "medium");
-	store.handlePiEvent(agentStart, "b");
-
-	store.closeChatRuntime("a");
-	expect(useAppStore.getState().sessions.a).toBeUndefined();
-	expect(rt("b").isStreaming).toBe(true);
-});
-
 test("extension editor text waits for the addressed composer and a replacement can clear it", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "a", null, "medium");
@@ -1745,7 +1735,7 @@ test("closing a chat drops its image draft and reopening gets a new decode gener
 	store.openChatSession("ws1", "a", null, "medium");
 	store.updateChatPromptImages("a", (current) => ({ ...current, pending: 1 }));
 	const generation = rt("a").promptImages.generation;
-	store.closeChatRuntime("a");
+	useAppStore.setState({ sessions: {} });
 	store.updateChatPromptImages("a", () => {
 		throw new Error("a late decode must not resurrect its closed runtime");
 	});
@@ -2371,13 +2361,11 @@ test("a deletion that beats session.create prevents its late response from resto
 		false,
 	);
 	store.openDoc({
-		kind: "doc",
+		kind: "plan",
 		id: "late-todo",
 		workspaceId: "ws1",
 		name: "Late TODO",
-		content: "# Late",
-		docPath: "TODO.md",
-		sourceId: "late",
+		sessionId: "late",
 	});
 	store.requestChatLocation({
 		workspaceId: "ws1",
@@ -2817,7 +2805,7 @@ function project(over: Partial<Project> = {}): Project {
 	};
 }
 
-test("installProjectSnapshot sorts both projections and repairs navigation after an off-screen close", () => {
+test("installWelcomeSnapshot sorts both projections and repairs navigation after an off-screen close", () => {
 	const p1 = project();
 	const p2 = project({
 		id: "p2",
@@ -2840,7 +2828,7 @@ test("installProjectSnapshot sorts both projections and repairs navigation after
 		tabsByWorkspace: tabs,
 	});
 
-	useAppStore.getState().installProjectSnapshot([p1], [p1, p2]);
+	useAppStore.getState().installWelcomeSnapshot(PROTOCOL_VERSION, [p1], [p1, p2]);
 
 	const state = useAppStore.getState();
 	expect(state.projects.map((candidate) => candidate.id)).toEqual(["p1"]);
@@ -2992,7 +2980,7 @@ test("applyProjectUpdated reopens and reorders the same project without duplicat
 test("open projects follow the host's rank while Recents stay newest opened first", () => {
 	const p1 = project();
 	const p2 = project({ id: "p2", path: "/projects/two", slug: "project-two", lastOpened: 200 });
-	useAppStore.getState().installProjectSnapshot([p1, p2], [p1, p2]);
+	useAppStore.getState().installWelcomeSnapshot(PROTOCOL_VERSION, [p1, p2], [p1, p2]);
 	expect(useAppStore.getState().projects.map((candidate) => candidate.id)).toEqual(["p2", "p1"]);
 
 	useAppStore.getState().applyProjectUpdated({ ...p1, rank: 201 });
@@ -5200,17 +5188,6 @@ test("skills badge: a skill change mid-reload stays flagged (baseline is capture
 	expect(isStale("ws1", "a")).toBe(true);
 });
 
-test("skills badge: closing a chat runtime drops its sync baseline (no leak)", () => {
-	const s = () => useAppStore.getState();
-	s().openChatSession("ws1", "a", null, "medium");
-	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
-	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));
-	expect(s().skillsSyncedTickBySession.a).toBeDefined();
-
-	s().closeChatRuntime("a");
-	expect(s().skillsSyncedTickBySession.a).toBeUndefined();
-});
-
 test("skills badge: markSkillsSynced is monotonic and ignores a disposed session", () => {
 	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
@@ -5219,7 +5196,7 @@ test("skills badge: markSkillsSynced is monotonic and ignores a disposed session
 	s().markSkillsSynced("a", 2);
 	expect(s().skillsSyncedTickBySession.a).toBe(5);
 
-	s().closeChatRuntime("a");
+	useAppStore.setState({ sessions: {}, skillsSyncedTickBySession: {} });
 	s().markSkillsSynced("a", 9);
 	expect(s().skillsSyncedTickBySession.a).toBeUndefined();
 });
@@ -5354,21 +5331,12 @@ test("the slot is per workspace — clearWorkspaceTabs releases only its own", (
 	expect(s.previewTabByWorkspace.ws2).toBe("ws2:b.ts");
 });
 
-test("chat, document, and plan tabs never enter the preview slot", () => {
+test("chat and plan tabs never enter the preview slot", () => {
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	const store = useAppStore.getState();
 	store.openTab(fileTab("ws1", "a.ts"), "preview");
 
 	store.openChatSession("ws1", "s1", null, "medium");
-	store.openDoc({
-		kind: "doc",
-		id: "ws1:plan",
-		workspaceId: "ws1",
-		name: "Plan",
-		content: "# plan",
-		docPath: "plan.md",
-		sourceId: "s1",
-	});
 	store.openTab(
 		{
 			kind: "chat",
@@ -5389,7 +5357,7 @@ test("chat, document, and plan tabs never enter the preview slot", () => {
 
 	const s = useAppStore.getState();
 	expect(s.previewTabByWorkspace.ws1).toBe("ws1:a.ts");
-	expect(s.tabsByWorkspace.ws1).toHaveLength(5);
+	expect(s.tabsByWorkspace.ws1).toHaveLength(4);
 	expect(s.layoutIntents.at(-1)).toMatchObject({ kind: "open", intent: "keep" });
 });
 
@@ -5458,13 +5426,11 @@ test("every center navigation bumps the workspace's nav tick, and none of them b
 	bumps("setActiveTab", () => s().setActiveTab("ws1:a.ts"));
 	bumps("openDoc", () =>
 		s().openDoc({
-			kind: "doc",
+			kind: "plan",
 			id: "ws1:plan",
 			workspaceId: "ws1",
 			name: "Plan",
-			content: "# p",
-			docPath: "plan.md",
-			sourceId: "s1",
+			sessionId: "s1",
 		}),
 	);
 	bumps("openChatSession", () => s().openChatSession("ws1", "sess", null, "medium"));

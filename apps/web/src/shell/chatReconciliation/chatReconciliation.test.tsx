@@ -215,7 +215,7 @@ test("navigation during the first catalog wait still wins after reconnect", asyn
 });
 
 test("a candidate placed and closed while its transcript loads is not opened by the late read", async () => {
-	useAppStore.getState().closeChatRuntime("todo");
+	useAppStore.setState(({ sessions: { todo: _, ...sessions } }) => ({ sessions }));
 	await mount();
 	await reply([summary("kept"), summary("closed"), summary("todo")]);
 	expect(transcripts.map((read) => read.sessionId)).toEqual(["todo"]);
@@ -259,7 +259,7 @@ function withResourceTab(sessionIds: string[], sourceSessionId: string): Workspa
 }
 
 async function closeToKeptResource(): Promise<void> {
-	useAppStore.getState().closeChatRuntime("closed");
+	useAppStore.setState(({ sessions: { closed: _, ...sessions } }) => ({ sessions }));
 	await close("closed", ["kept"]);
 	commit(withResourceTab(["kept"], "closed"));
 }
@@ -314,7 +314,7 @@ test("a resource tab's late transcript is discarded once the tab closes or the c
 });
 
 function onlyKeptResourceOf(sessionId: string): void {
-	useAppStore.getState().closeChatRuntime(sessionId);
+	useAppStore.setState(({ sessions: { [sessionId]: _, ...sessions } }) => ({ sessions }));
 	useAppStore.setState((state) => ({
 		tabsByWorkspace: {
 			...state.tabsByWorkspace,
@@ -389,7 +389,7 @@ test("a chat route whose transcript loses to a kept resource's read still places
 });
 
 test("a kept resource's read that beats a passive auto-open's still lets the passive open place its chat", async () => {
-	useAppStore.getState().closeChatRuntime("todo");
+	useAppStore.setState(({ sessions: { todo: _, ...sessions } }) => ({ sessions }));
 	useAppStore.setState((state) => ({
 		tabsByWorkspace: {
 			...state.tabsByWorkspace,

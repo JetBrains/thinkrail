@@ -99,8 +99,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   pre-v107 host) + navigation repair and then advances that readiness
   edge in one Zustand write; route validation and capability reads never observe a partial welcome.
   `installSpeechStatus` replaces `speech` whole on each `speech.changed` push.
-  `installProjectSnapshot` remains the project-only primitive for focused
-  callers. **`projects`** is the open rail in the host's order (`compareProjectRank` over `Project.rank`, so
+  **`projects`** is the open rail in the host's order (`compareProjectRank` over `Project.rank`, so
   every repository listing and fallback follows the user's arrangement), while **`recentProjects`** is the
   last-opened-ordered set of every known open + closed project; the server omits closed records whose
   folder no longer exists.
@@ -371,8 +370,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   promise) + `extUiStatus` / `extUiWidget`), and **`notice`**: the host's closed `ProviderWarning` code
   (ExtUi `notice`, replayed like `notify`). `dismissSessionNotice(sessionId)` clears one chat;
   `silenceNotice(notice)` clears every chat once "Don't warn again" lands, and also drops
-  buffered orphan `notice` frames, so a chat opened later does not replay one. `openChatSession` creates a runtime; `closeChatRuntime` /
-  `clearWorkspaceState` drop it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
+  buffered orphan `notice` frames, so a chat opened later does not replay one. `openChatSession` creates a runtime;
+  `clearWorkspaceState` drops it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
   `setCurrentModel` / `setThinkingLevel` / `setChatDraft` / `consumeComposerEdit` / `setChatReadingAnchor` / `clearPendingExtUi`)
   take a `sessionId`.
   **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
@@ -562,7 +561,7 @@ roster's catalog reads ([[submodule-web-panels]]).
   test is **"no runtime"**, not "unknown session": every kind except `setTitle` is reduced by
   `withRuntime`, so a session that merely has a tab or a `closedChats` entry would pass a "do we know it"
   test and then be dropped by `withRuntime` — neither applied nor buffered. **No path builds that state
-  today** — `closeChatToHistory` keeps the runtime, `closeChatRuntime` has no production caller, and both
+  today** — `closeChatToHistory` keeps the runtime, and both
   `openTab` sites that place a chat tab are guarded by its runtime already existing — so this rule is a
   guard, not a live fix, and it is pinned by seeding the store directly rather than through an action
   sequence no user can perform. It starts earning its keep the moment anything places a chat tab before
@@ -737,8 +736,8 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   **`isDensity`**, default 0) is the client-local interface density: `shell/densityPreference` hydrates,
   persists and applies it, `setDensity` changes it without a host round trip (an unchanged value keeps the
   state), and `applyConfig` never touches it. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
-  preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`** /
-  **`toggleModelVisibility(model)`** actions; the store touches no storage — `chat/modelVisibility`
+  preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`**
+  actions; the store touches no storage — `chat/modelVisibility`
   hydrates and persists it, and `applyConfig` can never overwrite it. **`selectPickerModels(models,
   hidden, keep)`** is the one filter every model picker's caller applies: it keeps catalog order and returns
   the visible models plus any `keep` entry (the current selection), so hiding never makes a picker lose
@@ -812,7 +811,7 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   `openChatSession`, a disk-only `hydrateSession` attach, and **`markSkillsSynced(sessionId, syncedTick)`** on
   a successful reload (`markSkillsSynced` is **monotonic** — `Math.max`, so an out-of-order reload completion
   can't move the baseline backward — and a **no-op for a disposed session**, so a late completion can't
-  resurrect an entry dropped by `closeChatRuntime`/`clearWorkspaceState`). A **live** `hydrateSession` restore
+  resurrect an entry dropped by `clearWorkspaceState`). A **live** `hydrateSession` restore
   reuses the server session's already-loaded skills (`getMessages` returns only the transcript, no reload)
   which the client can't date, so it advances **nothing** — the chat stays *conservatively stale* if a skill
   change has been observed, never falsely clearing. That
@@ -847,7 +846,7 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   with the workspace in `applyWorkspaceRemoved`. `setWorkspaceSpecs` **keeps the previous array identity when
   the re-read found no change** — most fs ticks touch no spec, and a fresh identity would invalidate
   `ChatView`'s matcher memo and re-derive every open chat's whole transcript about once a second.
-  **`openDoc(tab)`** caches and places either a resolved **`DocTab`** or a **`PlanTab`** (`kind: "plan"`,
+  **`openDoc(tab)`** caches and places either a **`PlanTab`** (`kind: "plan"`,
   id `${workspaceId}:plan:${sessionId}` — one page per chat, re-open focuses) or an **`ExtensionTab`**
   (`kind: "extension"`, an extension panel with its `titleKey` and flat string `params`; always a keep,
   one per (extension, panel, params) by resource identity, so a re-open focuses it; no session, so
@@ -1026,7 +1025,7 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   and while a chat row's route target for that session is pending. A request left waiting for a chat that
   appears later through an unrelated path (another group taking focus, a closed tab) would steal focus from
   whatever the user was doing, so the shell drops a stale request as soon as the destination settles. The `EditorTab` (`FileTab`
-  | `ChatTab` | `DocTab` | `DiffTab` | `ChangesTab` | `PlanTab` | `ExtensionTab`) + `TerminalTab` + `ClosedChat` + `SessionRuntime` types.
+  | `ChatTab` | `DiffTab` | `ChangesTab` | `PlanTab` | `ExtensionTab`) + `TerminalTab` + `ClosedChat` + `SessionRuntime` types.
   (Chat *render* types + renderers live in the `chat` module.) The pure context
   selectors in `selectors.ts` resolve the active `Workspace`, its owning project id, and the shell's context
   project from those canonical ids and collections; derived active-project state is never stored separately.
@@ -1034,8 +1033,6 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   one lookup for "the workspace with this id" — `selectActiveWorkspace` is it applied to the active id, and
   `openFileInTab`/`ChatView` read the worktree root through it),
   `selectCanRenameChat` (the one protocol-capability derivation shared by ChatView and shell controls),
-  `selectWorkspaceTerminals` (the host-owned terminal catalog; the layout visibility gate derives mounted
-  identities from its supplied document + local attention, while host attachment remains exclusive per terminal),
   `selectActiveWorkspaceProjectId`, `selectHistoryTarget` + `HistoryTarget` (the shell's `Ctrl+R` routing
   target: the locally selected chat resource, or the workspace's newest chat otherwise),
   `selectContextProject`, **`selectContextRepoProject`** (the repository new work is created in — the
