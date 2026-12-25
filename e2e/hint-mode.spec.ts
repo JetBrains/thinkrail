@@ -445,7 +445,7 @@ test("a control locked by its fieldset gets no label, and a lock that starts whi
 	await expect(addVariable).toBeEnabled();
 });
 
-test("Settings → Extensions lists hint mode; off, F and Mod+; do nothing and its shortcuts leave the cheatsheet", async ({
+test("with hint mode off in Settings → Extensions, F and Mod+; do nothing and its shortcuts leave the cheatsheet", async ({
 	page,
 }) => {
 	await openFixtureProject(page);

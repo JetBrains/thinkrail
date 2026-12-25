@@ -498,7 +498,7 @@ test("paging and choosing never move the tabs, the question or the footer", asyn
 		await card.getByTestId("ask-tab").nth(1).click();
 		await expect(card.getByTestId("ask-question-text")).toHaveText(/long rollout/);
 		const reason = card.getByTestId("ask-recommended-reason").first();
-		await expect(reason).toContainText("The session already owns this state.");
+		await expect(reason).toContainText("Why: The session already owns this state.");
 		await expect(card.locator('[data-testid="ask-option"][data-selected="true"]')).toHaveCount(0);
 		expect(await geometry()).toEqual(first);
 		await card.getByTestId("ask-continue").click();
