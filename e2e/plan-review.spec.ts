@@ -195,6 +195,7 @@ test("reviewable steps show the reviewed counter, Check it, and the settled Chec
 	await expect(openItem).toHaveAttribute("data-reviewed", "false");
 	await openItem.getByTestId("plan-change-set-toggle").click();
 	await expect(openItem.getByTestId("plan-start-review")).toHaveCount(1);
+	await expect(openItem.getByTestId("plan-review-manually")).toHaveCount(0);
 
 	const reviewedItem = pane.getByTestId("plan-item").filter({ hasText: "Implement retry policy" });
 	await expect(reviewedItem).toHaveAttribute("data-reviewed", "true");
@@ -339,6 +340,7 @@ test("the plan page groups items into a Now block and Done, and adds a task inli
 	// The Now block holds both the active and the pending items (with an "Up next" divider between).
 	const now = pane.getByTestId("plan-now-executing");
 	await expect(now).toContainText("Now");
+	await expect(pane.getByTestId("plan-todo-section")).toHaveCount(0);
 	await expect(now.getByTestId("plan-item").filter({ hasText: "Wire the API" })).toBeVisible();
 	await expect(now.getByTestId("plan-item").filter({ hasText: "Empty states" })).toBeVisible();
 	await expect(
