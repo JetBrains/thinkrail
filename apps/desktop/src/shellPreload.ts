@@ -53,6 +53,7 @@ const bridge: NativeHostShellBridge = Object.freeze({
 	update: (hostId: string) => rpc.request.updateHost({ hostId }),
 	remove: (hostId: string) => rpc.request.removeHost({ hostId }),
 	surfacePreload: (hostId: string) => rpc.request.surfacePreload({ hostId }),
+	surfaceShown: (hostId: string | null) => rpc.send.surfaceShown({ hostId }),
 });
 define("__THINKRAIL_NATIVE_HOST_SHELL__", bridge);
 

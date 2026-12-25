@@ -17,7 +17,11 @@ const namesOf = (host: TestIdentity): HostNames => ({
 });
 
 /** Claims a host that proves its own key and answers whoami with `names`. */
-function pair(host: TestIdentity, names: HostNames) {
+function pair(
+	host: TestIdentity,
+	names: HostNames,
+	{ signal, onRequest }: { signal?: AbortSignal; onRequest?: (pathname: string) => void } = {},
+) {
 	const posted: string[] = [];
 	const answers: Record<string, unknown> = {
 		"/access/whoami": {
@@ -37,9 +41,12 @@ function pair(host: TestIdentity, names: HostNames) {
 			sign: async () => new Uint8Array(64),
 		},
 		names: { personName: "Olivia", deviceName: "Laptop" },
+		...(signal ? { signal } : {}),
 		fetch: Object.assign(
 			async (input: string | URL | Request, init?: RequestInit) => {
 				const { pathname } = new URL(String(input));
+				onRequest?.(pathname);
+				init?.signal?.throwIfAborted();
 				if (init?.method === "POST") posted.push(pathname);
 				return Response.json(answers[pathname]);
 			},
@@ -65,4 +72,21 @@ test("a host that answers with another host's id or fingerprint is refused befor
 		await expect(paired).rejects.toMatchObject({ code: "identity_mismatch" });
 		expect(posted).toEqual([]);
 	}
+});
+
+test("a cancel before the claim is sent claims nothing; after that the claim is kept", async () => {
+	const host = await testIdentity();
+	const cancelledAt = (at: string) => {
+		const controller = new AbortController();
+		return pair(host, namesOf(host), {
+			signal: controller.signal,
+			onRequest: (pathname) => {
+				if (pathname === at) controller.abort(new Error("cancelled"));
+			},
+		});
+	};
+	const early = cancelledAt("/access/challenge");
+	await expect(early.paired).rejects.toThrow("cancelled");
+	expect(early.posted).toEqual([]);
+	expect(await cancelledAt("/access/claim").paired).toMatchObject(namesOf(host));
 });

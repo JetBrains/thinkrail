@@ -359,7 +359,8 @@ or a path that is not in that method's params fails to compile.
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
   on `port`), `sameOriginPath(url)` (a redirect target no browser reads as another host), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`),
-  `ACCESS_LINK_DEVICE_KEY` (`device=1`: the link adds a device to an existing person) and
+  `ACCESS_LINK_DEVICE_KEY` (`device=1`: the link adds a device to an existing person), `ACCESS_LINK_NAME_KEY`
+  (`name`: the name it proposes for a new person) and
   `ACCESS_LINK_FINGERPRINT_KEY` (`fp`: base64url SHA-256 of the raw host key, which a client checks
   against the host it reaches before it signs or pins anything).
 - **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,
@@ -473,8 +474,12 @@ host sees it, so it needs no protocol version.
   `ShellHostStatus` (`connecting`, `connected`, `unreachable`, `needs-update`, `revoked`,
   `identity-changed`), `ShellHostMismatch { host, client, update: "host" | "client" }` and `ShellUpdateOutcome`
   (`failed`, `unavailable`, `restart`, `restart-port`: why an update did not end with a host of this release); Add server's
-  `ShellLinkInput`, `ShellAdding { kind, step, code? }` and `ShellAddResult` with its closed `ShellAddError`.
-  The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`).
+  `ShellLinkInput`, `ShellSshOptions { update? }` (the person agreed to replace the server's older ThinkRail: the
+  same add sent again after `update-needed`), `ShellAdding { kind, step, code? }` and `ShellAddResult` with its
+  closed `ShellAddError`, or on success an optional `keepRunning`: the command the server needs to keep the host
+  running after its user logs out, which the shell must show ([[submodule-desktop-hosts]], [[submodule-web-host-shell]]).
+  The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`), and tells the
+  Bun side through its `surfaceShown(hostId | null)` which surface the person sees.
 - **Surface ↔ shell** (`HOST_SHELL_PROTOCOL`): a surface sends `SurfaceEnvelope { protocol, from, message }`
   with `overview` (`SurfaceOverview`: connection, repository projects with their known workspaces, each
   with a `SurfaceAttention` of `none`, `running` or `attention`, and the active project and workspace,

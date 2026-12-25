@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -152,7 +160,7 @@ describe("argv", () => {
 		expect(installCommand("0.5.0-nightly.3")).toEqual([
 			"sh",
 			"-c",
-			`'curl -fsSL ${INSTALL_SCRIPT_URL} | bash -s -- --channel nightly --version 0.5.0-nightly.3 --no-modify-path'`,
+			`'script=$(curl -fsSL ${INSTALL_SCRIPT_URL}) && printf %s "$script" | bash -s -- --channel nightly --version 0.5.0-nightly.3 --no-modify-path'`,
 		]);
 		expect(installCommand("0.5.0")[2]).toContain("--channel stable --version 0.5.0 ");
 		expect(() => installCommand("0.0.0-dev")).toThrow();
@@ -163,6 +171,26 @@ describe("argv", () => {
 			"'.local/bin/thinkrail serve --install --port 24242'",
 		]);
 		expect(() => serveCommand(70000)).toThrow();
+	});
+
+	test("an installer that could not be downloaded is a failed install", () => {
+		const dir = mkdtempSync(join(tmpdir(), "tr-install-"));
+		const install = (curl: string) => {
+			writeFileSync(join(dir, "curl"), `#!/bin/sh\n${curl}\n`, { mode: 0o755 });
+			const result = Bun.spawnSync(["sh", "-c", installCommand("0.5.0").join(" ")], {
+				env: { PATH: `${dir}:/usr/bin:/bin` },
+			});
+			return { code: result.exitCode, stdout: result.stdout.toString() };
+		};
+		try {
+			expect(install("exit 6").code).not.toBe(0);
+			expect(install(`printf "%s\\n" "echo \\$*" "exit 0"`)).toEqual({
+				code: 0,
+				stdout: "--channel stable --version 0.5.0 --no-modify-path\n",
+			});
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 });
 
@@ -223,8 +251,8 @@ describe("bootstrap", () => {
 		expect(server.commands).toEqual([
 			lookCommand(),
 			installCommand("0.5.0"),
-			serveCommand(24242),
 			lingerCommand(),
+			serveCommand(24242),
 			lookCommand(),
 			lookCommand(),
 		]);
@@ -247,8 +275,8 @@ describe("bootstrap", () => {
 		await bootstrap(server);
 		expect(server.commands).toEqual([
 			lookCommand(),
-			serveCommand(24242),
 			lingerCommand(),
+			serveCommand(24242),
 			lookCommand(),
 		]);
 	});
@@ -320,6 +348,16 @@ describe("keeping a new service running after the last logout", () => {
 		expect(linger(null).printed).toBe("");
 	});
 
+	test("a check that did not run stops the add before a service exists, so the next add checks again", async () => {
+		const server = fakeServer([ok("version=0.5.0\n"), running(24242)], {
+			code: 255,
+			stdout: "",
+			stderr: "ssh: connection reset",
+		});
+		await expect(bootstrap(server)).rejects.toMatchObject({ code: "ssh-failed" });
+		expect(server.commands).toEqual([lookCommand(), lingerCommand()]);
+	});
+
 	test("names the exact command where the server refuses", async () => {
 		const refused = linger('case "$*" in *enable-linger*) exit 1 ;; *) echo Linger=no ;; esac');
 		expect(refused.printed).toBe("sudo loginctl enable-linger olivia");
@@ -335,12 +373,16 @@ describe("looking at a server", () => {
 	});
 
 	/** Runs the look as `ssh` does: its words joined, given to the login shell in the home directory. */
-	function look(files: Record<string, string>) {
+	function look(files: Record<string, string>, danglingLink?: string) {
 		const home = mkdtempSync(join(tmpdir(), "tr-look-"));
 		homes.push(home);
 		for (const [name, text] of Object.entries(files)) {
 			mkdirSync(dirname(join(home, name)), { recursive: true });
 			writeFileSync(join(home, name), text.replaceAll("$HOME", home), { mode: 0o755 });
+		}
+		if (danglingLink) {
+			mkdirSync(dirname(join(home, danglingLink)), { recursive: true });
+			symlinkSync(join(home, "gone"), join(home, danglingLink));
 		}
 		const result = Bun.spawnSync(["sh", "-c", lookCommand().join(" ")], {
 			cwd: home,
@@ -365,6 +407,7 @@ describe("looking at a server", () => {
 			"Library/LaunchAgents/ai.thinkrail.serve.plist",
 		]) {
 			expect(look({ [trace]: "" })).toMatchObject({ bare: false, version: null });
+			if (trace !== "on-path/thinkrail") expect(look({}, trace).bare).toBe(false);
 		}
 		expect(readLook("").bare).toBe(false);
 	});
@@ -409,6 +452,29 @@ describe("looking at a server", () => {
 		}
 	});
 
+	test("a data directory is read back from the escapes of its service file", () => {
+		for (const [path, text, dir] of [
+			[
+				".config/systemd/user/thinkrail.service",
+				"[Service]\nEnvironment=THINKRAIL_DATA_DIR=$HOME/100%%\n",
+				"100%",
+			],
+			[
+				"Library/LaunchAgents/ai.thinkrail.serve.plist",
+				"<key>THINKRAIL_DATA_DIR</key><string>$HOME/d&amp;d &lt;1&gt; &amp;lt;</string>\n",
+				"d&d <1> &lt;",
+			],
+		] as const) {
+			expect(
+				look({
+					[path]: text,
+					[`${dir}/serve.json`]: record(process.pid),
+					[`${dir}/access/owner-token`]: TOKEN,
+				}).host,
+			).toMatchObject({ port: 4777 });
+		}
+	});
+
 	test("a host with its own certificate is named by it", () => {
 		expect(
 			readLook(
@@ -441,6 +507,20 @@ describe("cancelling a bootstrap", () => {
 		const { controller, server } = cancelledAt([BARE], isInstall);
 		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
 		expect(server.commands).toEqual([lookCommand(), installCommand("0.5.0"), undoCommand(false)]);
+	});
+
+	test("a cancel that ends the install before it finished removes nothing: what is there may be another's", async () => {
+		const controller = new AbortController();
+		const server = fakeServer([BARE]);
+		const run = server.run.bind(server);
+		server.run = async (argv, timeoutMs, signal) => {
+			const result = await run(argv, timeoutMs, signal);
+			if (!isInstall(server.commands.at(-1) ?? [])) return result;
+			controller.abort(new Error("cancelled"));
+			return { code: 137, stdout: "", stderr: "" };
+		};
+		await expect(bootstrap(server, { signal: controller.signal })).rejects.toThrow("cancelled");
+		expect(server.commands).toEqual([lookCommand(), installCommand("0.5.0")]);
 	});
 
 	test("a cancel while the service is installed lets that finish before the undo", async () => {
@@ -506,10 +586,10 @@ describe("cancelling a bootstrap", () => {
 		});
 
 		/** Runs the undo over a home with `files`, beside stand-in service managers and a binary that records its calls. */
-		function undo(served: boolean, files: readonly string[]) {
+		function undo(served: boolean, files: readonly string[], stops = true) {
 			const home = mkdtempSync(join(tmpdir(), "tr-undo-"));
 			homes.push(home);
-			const recorder = `#!/bin/sh\necho "\${0##*/} $*" >> "${home}/calls"\n`;
+			const recorder = `#!/bin/sh\necho "\${0##*/} $*" >> "${home}/calls"\nexit ${stops ? 0 : 1}\n`;
 			for (const name of ["calls", "bin/systemctl", "bin/launchctl", ...files]) {
 				mkdirSync(dirname(join(home, name)), { recursive: true });
 				writeFileSync(join(home, name), name === "calls" ? "" : recorder, { mode: 0o755 });
@@ -531,6 +611,13 @@ describe("cancelling a bootstrap", () => {
 			expect(calls).toContain("systemctl --user disable --now thinkrail\n");
 			expect(calls).toContain("ai.thinkrail.serve\n");
 			expect(calls).not.toContain("uninstall");
+		});
+
+		test("a service that could not be stopped keeps its files, its binary and the record", () => {
+			for (const service of [UNIT, AGENT]) {
+				const files = [service, BINARY, RECORD, ...KEPT];
+				expect(undo(true, files, false).left).toEqual(files);
+			}
 		});
 
 		test("before a service was installed, removes the binary but keeps all when a service appeared", () => {

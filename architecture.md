@@ -12,8 +12,8 @@ tags: [architecture]
 
 The product is built around the `pi` agent, run **in-process** (`createAgentSession`). Two additive
 launchers share the same host library: the retained CLI boots the engine host and opens a browser,
-while Electrobun packages that host with a native system-webview shell. The desktop profile is local
-only; a later shared-client profile can dial an existing host. The UI ships independently of the host and
+while Electrobun packages that host with a native system-webview shell. The desktop runs its
+own local host and can show paired remote hosts beside it. The UI ships independently of the host and
 dials it over the network. Hosts, people and clients across machines follow [[remote-access]].
 
 ## Topology — three rings
@@ -33,7 +33,7 @@ dials it over the network. Hosts, people and clients across machines follow [[re
 ```
 apps/cli        browser host launcher: boot server + open browser; `attach` terminal client ── depends on ─▶ packages/server, packages/shared, packages/contracts, packages/channel
 apps/web        UI client (mobile-first)                           ── depends on ─▶ packages/contracts, packages/locales, packages/ui, packages/extension-api/web, packages/extension-api/installed (src/extensions only), packages/resource-renderers, thinkrail-extensions/*/web
-apps/desktop    Electrobun local-host launcher                     ── depends on ─▶ packages/server, packages/contracts, packages/shared, packages/locales
+apps/desktop    Electrobun local-host launcher and window over several hosts ── depends on ─▶ packages/server, packages/contracts, packages/shared, packages/locales, packages/channel
 apps/website    public landing + blog + docs + /extensions/ catalog + /vibecoding (Cloudflare Pages) ── depends on ─▶ packages/website-analytics
 packages/website-analytics  dependency-free browser analytics policy for the public website
 packages/server createServer(): Bun.serve(HTTP+WS) + AgentSessionManager (in-process pi) ── depends on ─▶ packages/contracts, packages/locales, packages/shared, packages/pi-background-commands, packages/pi-delegation, packages/pi-subagents, packages/extension-api/server, packages/extension-api/installed (src/extensions/installed only), thinkrail-extensions/*/server
@@ -90,10 +90,11 @@ dependency. This keeps test process drivers outside both launchers and the serve
    `thinkrail-extensions/*/web` only** — never on `server` or `shared`. All added edges are browser-safe
    presentation packages; the UI remains shippable without the host.
 2. **Launchers are thin; the host is a library.** `apps/cli` and `apps/desktop` both embed the shared
-   boot path in-process. CLI opens a browser; desktop opens a native system webview on a fresh one-origin
-   loopback host. Neither owns engine logic or spawns the other. The CLI remains a complete independent
-   artifact and rollback. A later desktop shared-client profile may omit the local host; every profile uses
-   the same wire and web artifact.
+   boot path in-process. CLI opens a browser; desktop opens a native window with a trusted shell page and one
+   surface per host, each in a loopback origin of its own ([[remote-access]] Decision 7); its own host always runs
+   beside them. Neither owns engine logic or spawns the other. The CLI remains a complete independent
+   artifact and rollback. Every launcher and surface
+   uses the same wire and web artifact.
 
    **One feature path across deployments.** An ordinary product feature changes its contract, the owning
    server feature module, the shared web client, and their tests — never each launcher. Launchers and future
@@ -116,10 +117,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    and one window over several hosts, is decided in [[remote-access]].
 5. **UI = panels + shell.** Layout-agnostic, store-driven panels (project→workspace nav, file tree,
    the code renderer, changes/diff, workspace-local review, terminal, chat, composer) never know their
-   arrangement. Each desktop frontend window owns one locally persisted, resource-free workbench frame: a
+   arrangement. Each frontend surface (a browser tab, or one host's surface in the desktop window) owns one locally persisted, resource-free workbench frame: a
    recursively split center plus auxiliary groups in vertical left/right stacks and a horizontally grouped
    bottom region. The frame's topology, singleton-tool placement, visibility, folds, geometry, and alignment
-   remain unchanged when that window switches workspace; workspace-scoped resources and attention project
+   remain unchanged when that surface switches workspace; workspace-scoped resources and attention project
    into it from separate local views. Terminals may occupy center or auxiliary groups, with new workspaces
    defaulting one terminal to bottom. Another window never rearranges this one. The mobile shell
    ([[submodule-web-shell-mobile]]) projects the same panels, store and transport as stacked screens;
@@ -218,7 +219,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
 9. **Domain state, frontend-local frame, and workspace-local views.** *Domain* state — projects,
    workspaces, **sessions + their transcripts**, terminal catalogs/PTYs, and git — is backend-owned, shared,
    and persistent; every client hydrates it from the host. Current workbench state is view state and never
-   crosses the wire. Each browser tab or native window owns exactly one resource-free `WorkbenchFrame` for
+   crosses the wire. Each browser tab, and each host's surface in a native window, owns exactly one resource-free `WorkbenchFrame` for
    center and left/right/bottom topology, singleton-tool placement, visibility, folds, normalized geometry,
    bottom alignment, and restore targets. It separately owns one `WorkspaceViewState` per workspace for open
    file/diff/chat/document/terminal placements, tab order, and previews, plus a per-workspace `LayoutAttention`

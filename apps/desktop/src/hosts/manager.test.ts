@@ -24,6 +24,7 @@ import {
 	serveCommand,
 	undoCommand,
 } from "./ssh";
+import { HostStore } from "./store";
 
 const RELEASE: ChannelRelease = { version: "0.5.0", protocolVersion: 152 };
 const LOCAL = {
@@ -236,6 +237,25 @@ describe("adding by link", () => {
 		expect(hosts.state().hosts).toHaveLength(1);
 	});
 
+	test("a cancel once the host accepted this device as its owner keeps the host and its key, not on screen", async () => {
+		const { host, fetch } = await fakeHost("box");
+		const { hosts, dir } = manager({
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const response = await fetch(String(input), init);
+				if (new URL(String(input)).pathname === "/access/claim") hosts.cancelAdd();
+				return response;
+			}) as typeof globalThis.fetch,
+		});
+		const link = `https://box.example/claim#k=t&fp=${host.linkFingerprint}`;
+		expect(await hosts.addByLink({ link, deviceName: "Mac", personName: "Dana" })).toEqual({
+			ok: true,
+			hostId: host.hostId,
+		});
+		expect(new HostStore(dir).key(host.hostId)).not.toBeNull();
+		expect(hosts.state().hosts.map((one) => one.hostId)).toEqual([LOCAL_HOST_ID, host.hostId]);
+		expect(hosts.activeHostId).toBe(LOCAL_HOST_ID);
+	});
+
 	test("a join that waits for approval shows its six digits", async () => {
 		const { host, fetch } = await fakeHost("devbox", { joinWaits: true });
 		const { hosts } = manager({ fetch });
@@ -338,10 +358,14 @@ describe("status", () => {
 	const older: ChannelRelease = { version: "0.4.9", protocolVersion: 151 };
 
 	/** A paired host of an older release, whose answer to the update request the test gives. */
-	async function outdated(answer: () => Promise<HostUpdateAnswer | null>) {
+	async function outdated(
+		answer: () => Promise<HostUpdateAnswer | null>,
+		overrides: Partial<HostManagerOptions> = {},
+	) {
 		const updates: string[] = [];
 		const { host, fetch } = await fakeHost("devbox");
 		const made = manager({
+			...overrides,
 			fetch,
 			requestUpdate: (request) => {
 				updates.push(request.route);
@@ -385,6 +409,70 @@ describe("status", () => {
 		expect(made.updates).toEqual(["https://devbox.example"]);
 		expect(made.shown()).toMatchObject({ status: "connected" });
 		expect(made.shown()?.mismatch).toBeUndefined();
+	});
+
+	test("a host that comes back between two checks keeps the page it opened", async () => {
+		const ticks: (() => void)[] = [];
+		const made = await outdated(async () => ({ ok: true, restart: "self" }), {
+			sleep: () => new Promise((resolve) => ticks.push(resolve)),
+		});
+		const tick = async () => {
+			await Bun.sleep(0);
+			ticks.shift()?.();
+			await Bun.sleep(0);
+		};
+		const updating = made.hosts.update(made.hostId);
+		await tick();
+		made.links.opened[1]?.set({ kind: "waiting", attempt: 1 } as never);
+		await Bun.sleep(0);
+		made.links.opened[1]?.set({ kind: "open", channel: {} as never });
+		const shown = made.shown();
+		await tick();
+		await updating;
+		expect(made.links.opened).toHaveLength(2);
+		expect(made.shown()).toMatchObject({
+			status: "connected",
+			surfaceUrl: shown?.surfaceUrl,
+			surfaceOrigin: shown?.surfaceOrigin,
+		});
+	});
+
+	test("checking again after an install only reconnects, and follows the release that answers", async () => {
+		const made = await outdated(async () => ({ ok: true, restart: "manual" }));
+		await made.hosts.update(made.hostId);
+		const still = made.hosts.update(made.hostId);
+		made.stop(1);
+		await still;
+		expect(made.shown()).toMatchObject({ status: "needs-update", updateOutcome: "restart" });
+		const down = made.hosts.update(made.hostId);
+		made.links.opened[2]?.set({ kind: "waiting", attempt: 1 } as never);
+		await down;
+		expect(made.shown()).toMatchObject({ status: "unreachable", updateOutcome: "restart" });
+		const again = made.hosts.update(made.hostId);
+		made.stop(3, { version: "0.6.0", protocolVersion: 153 });
+		await again;
+		expect(made.updates).toHaveLength(1);
+		expect(made.shown()).toMatchObject({
+			status: "needs-update",
+			mismatch: { host: { version: "0.6.0" }, update: "client" },
+		});
+		expect(made.shown()?.updateOutcome).toBeUndefined();
+		expect(made.shown()?.updating).toBeUndefined();
+	});
+
+	test("a host restarted on a release that is still too old can be asked to update again", async () => {
+		const made = await outdated(async () => ({ ok: true, restart: "manual" }));
+		await made.hosts.update(made.hostId);
+		const checking = made.hosts.update(made.hostId);
+		made.stop(1, { version: "0.4.10", protocolVersion: 151 });
+		await checking;
+		expect(made.shown()).toMatchObject({
+			status: "needs-update",
+			mismatch: { host: { version: "0.4.10" }, update: "host" },
+		});
+		expect(made.shown()?.updateOutcome).toBeUndefined();
+		await made.hosts.update(made.hostId);
+		expect(made.updates).toHaveLength(2);
 	});
 
 	test.each([
@@ -598,6 +686,33 @@ describe("adding by SSH", () => {
 		expect(result).toMatchObject({ ok: false });
 		expect(hosts.state().hosts).toHaveLength(1);
 		expect(server.undone()).toBe(false);
+	});
+
+	test("a cancel does not wait for the answer to a claim over SSH: the owner token gets another link", async () => {
+		const server = installableServer("bare=yes\n");
+		const { fetch } = await fakeHost("box");
+		const { hosts, dir } = manager({
+			ssh: server.ssh,
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const { pathname } = new URL(String(input));
+				if (pathname === "/access/claim") {
+					queueMicrotask(() => hosts.cancelAdd());
+					return new Promise<Response>((_, reject) => {
+						init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+					});
+				}
+				const response = await fetch(String(input), init);
+				if (pathname !== "/access/owner-link") return response;
+				return Response.json({ ...((await response.json()) as object), kind: "claim" });
+			}) as typeof globalThis.fetch,
+		});
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host box\n");
+		expect(await hosts.addBySsh("box")).toMatchObject({ ok: false });
+		expect(hosts.state().hosts).toHaveLength(1);
+		expect(hosts.state().adding).toBeUndefined();
+		expect(server.killed).toHaveLength(1);
+		expect(server.undone()).toBe(true);
 	});
 
 	test("a finished add undoes nothing", async () => {

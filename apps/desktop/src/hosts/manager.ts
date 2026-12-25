@@ -360,8 +360,13 @@ export class HostManager {
 				if (state.stop.code === "refused") running.status = "revoked";
 				else if (state.stop.code === "identity_mismatch") running.status = "identity-changed";
 				else if (state.stop.code === "version_mismatch") {
+					const old = running.mismatch?.host?.version;
 					running.status = "needs-update";
 					running.mismatch = mismatchOf(state.stop.host, state.stop.client);
+					if (running.mismatch.host?.version !== old) delete running.updateOutcome;
+				}
+				if (state.stop.code !== "closed" && !this.#needsHostUpdate(running)) {
+					delete running.updateOutcome;
 				}
 				break;
 		}
@@ -418,7 +423,7 @@ export class HostManager {
 		};
 		this.#store.save(saved, identity.stored);
 		this.#open(saved, identity, tunnel);
-		this.#active = saved.hostId;
+		if (!this.#adding?.abort.signal.aborted) this.#active = saved.hostId;
 	}
 
 	/** Pairs with a host by a claim or join link the person pasted; the link names the host key it pins. */
@@ -442,7 +447,7 @@ export class HostManager {
 				fetch: this.#fetch,
 				signal: adding.abort.signal,
 			});
-			adding.abort.signal.throwIfAborted();
+			if (target.kind === "joinUrl") adding.abort.signal.throwIfAborted();
 			this.#save(paired, identity, { kind: "link" });
 			return { ok: true, hostId: paired.hostId };
 		} catch (error) {
@@ -531,6 +536,7 @@ export class HostManager {
 				names: { personName: userInfo().username || alias, deviceName: this.#options.deviceName },
 				fetch: publicOrigin ? this.#fetch : this.#tunnelFetch,
 				signal: adding.abort.signal,
+				claimIsRepeatable: true,
 			});
 			adding.abort.signal.throwIfAborted();
 			saved = true;
@@ -574,16 +580,32 @@ export class HostManager {
 			this.#options.updateClient?.();
 			return;
 		}
+		const installed =
+			running.updateOutcome === "restart" || running.updateOutcome === "restart-port";
 		running.updating = true;
-		delete running.updateOutcome;
+		if (!installed) delete running.updateOutcome;
 		this.#emit();
 		try {
-			const outcome = await this.#updateHost(running);
-			if (outcome) running.updateOutcome = outcome;
+			if (installed) await this.#reconnect(running);
+			else {
+				const outcome = await this.#updateHost(running);
+				if (outcome) running.updateOutcome = outcome;
+			}
 		} finally {
 			running.updating = false;
 			this.#emit();
 		}
+	}
+
+	#needsHostUpdate(running: RunningHost): boolean {
+		return running.status === "needs-update" && running.mismatch?.update === "host";
+	}
+
+	/** Dials the host anew and waits for its answer, which sets the status and the mismatch. */
+	#reconnect(running: RunningHost): Promise<ShellHostStatus> {
+		this.#disconnect(running);
+		this.#connect(running);
+		return this.#settled(running);
 	}
 
 	/** Has the host install and restart; why that did not end with a host of this release, or nothing to say. */
@@ -601,19 +623,13 @@ export class HostManager {
 		} catch (error) {
 			this.#options.onError?.("host_update", error);
 		}
-		const needsHostUpdate = () =>
-			running.status === "needs-update" && running.mismatch?.update === "host";
 		for (let attempt = 0; attempt < UPDATE_RECHECKS; attempt += 1) {
 			await this.#sleep(UPDATE_RECHECK_MS);
 			if (running.closed) return undefined;
-			if (running.status !== "unreachable") {
-				this.#disconnect(running);
-				this.#connect(running);
-			}
-			await this.#settled(running);
-			if (running.status !== "unreachable" && !needsHostUpdate()) return undefined;
+			await (this.#needsHostUpdate(running) ? this.#reconnect(running) : this.#settled(running));
+			if (running.status !== "unreachable" && !this.#needsHostUpdate(running)) return undefined;
 		}
-		return needsHostUpdate() ? "failed" : undefined;
+		return this.#needsHostUpdate(running) ? "failed" : undefined;
 	}
 
 	#settled(running: RunningHost): Promise<ShellHostStatus> {

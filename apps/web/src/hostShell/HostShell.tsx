@@ -18,9 +18,9 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
-import { AddServerDialog } from "./AddServerDialog";
+import { AddServerDialog, KeepRunningDialog } from "./AddServerDialog";
 import { useShellState } from "./bridge";
 import { HostTree } from "./HostTree";
 import { hasNativeWebviews, SurfaceFrame, type SurfaceHandle } from "./SurfaceFrame";
@@ -74,14 +74,52 @@ const OUTCOME_KEY = {
 /** What a person runs on a host that installed the release but cannot start it by itself. */
 const RESTART_COMMAND: Partial<Record<ShellUpdateOutcome, string>> = {
 	restart: "thinkrail serve",
-	"restart-port":
-		'sudo setcap cap_net_bind_service=+ep "$(command -v thinkrail)" && systemctl --user restart thinkrail',
+	"restart-port": 'sudo setcap cap_net_bind_service=+ep "/path/to/thinkrail"',
 };
+
+const PORT_REPAIR = {
+	findStarted: 'readlink -f "$(command -v thinkrail)"',
+	findService: "systemctl --user cat thinkrail",
+	restartService: "systemctl --user restart thinkrail",
+} as const;
 
 type MountedHost = ShellHost & { surfaceUrl: string; surfaceOrigin: string };
 
 const isMountable = (host: ShellHost): host is MountedHost =>
 	host.surfaceUrl !== undefined && host.surfaceOrigin !== undefined && !STOPPED.has(host.status);
+
+function Command({ testId, children }: { testId?: string; children: string }) {
+	return (
+		<code
+			data-testid={testId}
+			className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text break-words text-text-default"
+		>
+			{children}
+		</code>
+	);
+}
+
+/** The host cannot say how it was started, so both ways are told apart by the person (see the SPEC). */
+function PortRestartSteps() {
+	const t = useT();
+	return (
+		<>
+			<div data-testid="host-restart-by-hand" className="flex flex-col gap-8">
+				<h2 className="tr-title-compact text-text-default">{t("hostShell.update.byHandTitle")}</h2>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.byHandProgram")}</p>
+				<Command>{PORT_REPAIR.findStarted}</Command>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.byHandRestart")}</p>
+			</div>
+			<div data-testid="host-restart-service" className="flex flex-col gap-8">
+				<h2 className="tr-title-compact text-text-default">{t("hostShell.update.serviceTitle")}</h2>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.serviceProgram")}</p>
+				<Command>{PORT_REPAIR.findService}</Command>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.serviceRestart")}</p>
+				<Command>{PORT_REPAIR.restartService}</Command>
+			</div>
+		</>
+	);
+}
 
 export function StatusCard({
 	host,
@@ -93,17 +131,17 @@ export function StatusCard({
 	const t = useT();
 	if (host.status === "connected") return null;
 	const updating = host.updating === true;
-	const copy = updating ? UPDATING_KEY : CARD_KEY[host.status];
 	const mismatch = host.mismatch;
 	const outcome = host.updateOutcome;
 	const command = outcome ? RESTART_COMMAND[outcome] : undefined;
+	const copy = updating && !command ? UPDATING_KEY : CARD_KEY[host.status];
 	return (
 		<div
 			data-testid="host-status-card"
 			data-status={host.status}
-			className="absolute inset-0 flex items-center justify-center bg-container-workspace-bg p-16"
+			className="absolute inset-0 flex overflow-y-auto bg-container-workspace-bg p-16"
 		>
-			<section className="flex w-full max-w-[28rem] flex-col gap-12 rounded-lg border border-border-muted bg-container-elevated-bg p-24">
+			<section className="m-auto flex w-full max-w-[28rem] flex-col gap-12 rounded-lg border border-border-muted bg-container-elevated-bg p-24">
 				<span className="text-feedback-warning">
 					<RiAlertLine className="size-24" />
 				</span>
@@ -129,14 +167,8 @@ export function StatusCard({
 						{t(OUTCOME_KEY[outcome], { version: mismatch?.client.version ?? "" })}
 					</p>
 				) : null}
-				{command ? (
-					<code
-						data-testid="host-restart-command"
-						className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text break-words text-text-default"
-					>
-						{command}
-					</code>
-				) : null}
+				{command ? <Command testId="host-restart-command">{command}</Command> : null}
+				{outcome === "restart-port" ? <PortRestartSteps /> : null}
 				{mismatch?.update === "host" && !updating && !command ? (
 					<p className="tr-text-ui text-text-muted">{t("hostShell.update.interrupts")}</p>
 				) : null}
@@ -196,28 +228,35 @@ function RemoveDialog({
 	);
 }
 
-/** Each surface URL's preload, read once: a later one would make the open page anew. A frame needs none. */
-function useSurfacePreloads(
-	bridge: NativeHostShellBridge,
-	hosts: readonly MountedHost[],
-): ReadonlyMap<string, string | null> {
-	const [native] = useState(hasNativeWebviews);
-	const [preloads, setPreloads] = useState<ReadonlyMap<string, string | null>>(new Map());
-	const requestedRef = useRef(new Set<string>());
+/** A surface with its preload, read once: a later one would make the open page anew. A frame needs none. */
+function HostSurface({
+	bridge,
+	host,
+	...frame
+}: {
+	bridge: NativeHostShellBridge;
+	host: MountedHost;
+} & Pick<ComponentProps<typeof SurfaceFrame>, "visible" | "onMessage" | "onHandle">) {
+	const [preload, setPreload] = useState<string | null | undefined>(() =>
+		hasNativeWebviews() ? undefined : null,
+	);
+	const askedRef = useRef(false);
 	useEffect(() => {
-		if (!native) return;
-		const requested = requestedRef.current;
-		for (const { hostId, surfaceUrl } of hosts) {
-			if (requested.has(surfaceUrl)) continue;
-			requested.add(surfaceUrl);
-			bridge
-				.surfacePreload(hostId)
-				.then((preload) => setPreloads((known) => new Map(known).set(surfaceUrl, preload)))
-				.catch(() => requested.delete(surfaceUrl));
-		}
-	}, [bridge, hosts, native]);
-	return native ? preloads : new Map(hosts.map(({ surfaceUrl }) => [surfaceUrl, null]));
+		if (preload !== undefined || askedRef.current) return;
+		askedRef.current = true;
+		bridge
+			.surfacePreload(host.hostId)
+			.then(setPreload)
+			.catch(() => {
+				askedRef.current = false;
+			});
+	}, [bridge, host, preload]);
+	return preload === undefined ? null : (
+		<SurfaceFrame host={host} url={host.surfaceUrl} preload={preload} {...frame} />
+	);
 }
+
+const NO_HOSTS: readonly ShellHost[] = [];
 
 /** The desktop's trusted shell: one surface per host, and every host in one tree once there is a second (see the SPEC). */
 export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
@@ -225,12 +264,11 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const state = useShellState(bridge);
 	const views = useHostViews();
 	const [adding, setAdding] = useState(false);
+	const [keepRunning, setKeepRunning] = useState<string | null>(null);
 	const [removing, setRemoving] = useState<ShellHost | null>(null);
 	const handlesRef = useRef(new Map<string, SurfaceHandle>());
-	const hosts = state?.hosts ?? [];
+	const hosts = state?.hosts ?? NO_HOSTS;
 	const column = hosts.length > 1;
-	const mountable = hosts.filter(isMountable);
-	const preloads = useSurfacePreloads(bridge, mountable);
 	const onHandle = useCallback((hostId: string, handle: SurfaceHandle | null) => {
 		if (handle) handlesRef.current.set(hostId, handle);
 		else handlesRef.current.delete(hostId);
@@ -272,9 +310,13 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 		(host: ShellHost) => void bridge.update(host.hostId).catch(() => {}),
 		[bridge],
 	);
+	const active = hosts.find((host) => host.hostId === state?.activeHostId) ?? hosts[0];
+	const covered = adding || keepRunning !== null || removing !== null;
+	const shownHostId = !covered && active?.status === "connected" ? active.hostId : null;
+	useEffect(() => {
+		bridge.surfaceShown(shownHostId);
+	}, [bridge, shownHostId]);
 	if (!state) return null;
-	const active = hosts.find((host) => host.hostId === state.activeHostId) ?? hosts[0];
-	const covered = adding || removing !== null;
 	return (
 		<div data-testid="host-shell" className="flex h-dvh w-full min-w-0 bg-container-workspace-bg">
 			{column ? (
@@ -312,25 +354,28 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 				</aside>
 			) : null}
 			<main data-testid="host-surfaces" className="relative min-w-0 flex-1">
-				{mountable.map((host) => {
-					const preload = preloads.get(host.surfaceUrl);
-					if (preload === undefined) return null;
-					return (
-						<SurfaceFrame
-							key={host.hostId}
-							host={host}
-							url={host.surfaceUrl}
-							preload={preload}
-							visible={!covered && host.hostId === active?.hostId && host.status === "connected"}
-							onMessage={onMessage}
-							onHandle={onHandle}
-						/>
-					);
-				})}
+				{hosts.filter(isMountable).map((host) => (
+					<HostSurface
+						key={host.surfaceUrl}
+						bridge={bridge}
+						host={host}
+						visible={host.hostId === shownHostId}
+						onMessage={onMessage}
+						onHandle={onHandle}
+					/>
+				))}
 				{active ? <StatusCard host={active} onUpdate={update} /> : null}
 			</main>
 			{adding ? (
-				<AddServerDialog bridge={bridge} adding={state.adding} onClose={() => setAdding(false)} />
+				<AddServerDialog
+					bridge={bridge}
+					adding={state.adding}
+					onKeepRunning={setKeepRunning}
+					onClose={() => setAdding(false)}
+				/>
+			) : null}
+			{keepRunning ? (
+				<KeepRunningDialog command={keepRunning} onClose={() => setKeepRunning(null)} />
 			) : null}
 			{removing ? (
 				<RemoveDialog

@@ -53,12 +53,12 @@ export function startHostSurface(
 			send({ type: "route", route });
 		}
 	};
-	const requested = new Set<string>();
+	let requested: string | undefined;
 	const loadSelected = () => {
 		const projectId = unlistedSelectedProject(useAppStore.getState());
-		if (projectId === undefined || requested.has(projectId)) return;
-		requested.add(projectId);
-		loadWorkspaces(projectId).catch(() => requested.delete(projectId));
+		if (projectId === requested) return;
+		requested = projectId;
+		if (projectId !== undefined) loadWorkspaces(projectId).catch(() => {});
 	};
 	const schedule = () => {
 		loadSelected();

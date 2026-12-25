@@ -534,6 +534,8 @@ async function start(): Promise<void> {
 		},
 	});
 	const activeSurface = () => surfaces.active();
+	let shownHostId: string | null = null;
+	const shownSurface = () => (shownHostId === null ? undefined : surfaces.get(shownHostId));
 
 	const surfacePreloadSource = neutral
 		? null
@@ -587,7 +589,11 @@ async function start(): Promise<void> {
 				},
 				surfacePreload: ({ hostId }) => (text(hostId) ? surfacePreload(hostId) : null),
 			},
-			messages: {},
+			messages: {
+				surfaceShown: ({ hostId }) => {
+					shownHostId = text(hostId) ? hostId : null;
+				},
+			},
 		},
 	});
 	const shellPreloadSource = neutral
@@ -702,9 +708,12 @@ async function start(): Promise<void> {
 		surfaces.get(LOCAL_HOST_ID)?.rpc.send.updateStateChanged(state),
 	);
 	menuTarget = {
-		hintVisible: () => !mainWindow.isMinimized() && activeSurface() !== undefined,
-		showHint: (hint) => activeSurface()?.rpc.send.quitHintChanged({ hint }),
-		command: (command) => activeSurface()?.rpc.send.nativeCommand({ command }),
+		hintVisible: () => !mainWindow.isMinimized() && shownSurface() !== undefined,
+		showHint: (hint) => {
+			const targets = hint === "hidden" ? surfaces.all() : [shownSurface()];
+			for (const surface of targets) surface?.rpc.send.quitHintChanged({ hint });
+		},
+		command: (command) => shownSurface()?.rpc.send.nativeCommand({ command }),
 	};
 
 	const revealDeepLink = (request: NativeOpenFileRequest) => {

@@ -1,5 +1,6 @@
 import type { ImperativePanelHandle } from "@thinkrail/ui/resizable";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { firstPaintPreferenceStorage } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 
 const FOCUSABLE_SELECTOR = [
@@ -21,9 +22,8 @@ function expandSizeStorageKey(storageId: string): string {
 }
 
 function readExpandSize(storageKey: string): number | null {
-	if (typeof localStorage === "undefined") return null;
 	try {
-		const size = Number(localStorage.getItem(storageKey));
+		const size = Number(firstPaintPreferenceStorage()?.getItem(storageKey));
 		return size > 0 && size <= 100 ? size : null;
 	} catch {
 		return null;
@@ -32,8 +32,9 @@ function readExpandSize(storageKey: string): number | null {
 
 function writeExpandSize(storageKey: string, size: number | null): void {
 	try {
-		if (size === null) localStorage.removeItem(storageKey);
-		else localStorage.setItem(storageKey, String(size));
+		const storage = firstPaintPreferenceStorage();
+		if (size === null) storage?.removeItem(storageKey);
+		else storage?.setItem(storageKey, String(size));
 	} catch {}
 }
 
