@@ -44,8 +44,10 @@ the draft's separate per-host stores, remote sessions and wire reads are deliber
 ## When it shows
 
 `Shell` renders `MobileShell` instead of its desktop layout while `MOBILE_SHELL_QUERY` matches: a coarse
-pointer with a viewport narrower than 768px, or shorter than 500px (a phone on its side), or in the
-standalone display mode (the installed app). A fine pointer never switches, however narrow the window:
+pointer with a viewport narrower than 768px, or a screen whose short side is under 500px (a phone on its
+side), or in the standalone display mode (the installed app). The page's height never decides: on Android the
+on-screen keyboard shrinks the page (`interactive-widget=resizes-content`), so a tablet on its side would swap
+shells, and lose the focused field, each time its keyboard opened. A fine pointer never switches, however narrow the window:
 a desktop window narrowed with a mouse keeps its workbench rather than remounting every panel into a
 different arrangement mid-resize, and the narrow desktop layouts the suite pins stay reachable. The
 query is read through `lib`'s `useMediaQuery`, so the first render already picks the right shell and a
