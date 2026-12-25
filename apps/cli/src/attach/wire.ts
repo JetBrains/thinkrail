@@ -2,6 +2,7 @@ import {
 	PROTOCOL_VERSION,
 	type ServerWelcome,
 	WS_CHANNELS,
+	WS_MAX_FRAME_BYTES,
 	type WsErrorCode,
 	type WsMethodName,
 	type WsParams,
@@ -88,6 +89,9 @@ interface Pending {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECONNECT = { initialMs: 500, maxMs: 10_000 };
+
+const exceedsFrameCap = (frame: string): boolean =>
+	frame.length * 3 > WS_MAX_FRAME_BYTES && Buffer.byteLength(frame) > WS_MAX_FRAME_BYTES;
 
 /** The wire as the web transport speaks it: id-correlated requests, acked replies, replay after a reconnect. */
 export function createWireClient(
@@ -227,6 +231,12 @@ export function createWireClient(
 			sequence += 1;
 			const id = `${clientId}:${sequence}`;
 			const frame = JSON.stringify({ id, method, params });
+			if (exceedsFrameCap(frame)) {
+				const limit = WS_MAX_FRAME_BYTES / (1024 * 1024);
+				return Promise.reject(
+					new WireRequestError(`Not sent: it is over the ${limit} MB limit.`, "FRAME_TOO_LARGE"),
+				);
+			}
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
 					const request = pending.get(id);
