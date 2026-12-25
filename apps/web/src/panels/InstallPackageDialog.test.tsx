@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { PiPackageSummary, PiPackagesCatalog } from "@thinkrail/contracts";
+import type { PiPackageScope, PiPackageSummary, PiPackagesCatalog } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -63,14 +63,18 @@ function render(
 	catalog: PiPackagesCatalog | null,
 	step: InstallStep = { kind: "form" },
 	source = "",
-	{ showcaseLink = false, projectName }: { showcaseLink?: boolean; projectName?: string } = {},
+	{
+		showcaseLink = false,
+		projectName,
+		scope = "user",
+	}: { showcaseLink?: boolean; projectName?: string; scope?: PiPackageScope } = {},
 ) {
 	return renderToStaticMarkup(
 		<TooltipProvider>
 			<InstallPackageBody
 				step={step}
 				source={source}
-				scope="user"
+				scope={scope}
 				catalog={catalog}
 				workspaceId={workspaceId}
 				projectName={projectName}
@@ -278,6 +282,18 @@ test("the echo and the display name read gallery links as npm", () => {
 	expect(sourceDisplayName("https://pi.dev/packages/@jals1212/pi-spaces")).toBe(
 		"@jals1212/pi-spaces",
 	);
+});
+
+test("the chosen repository scope is marked as selected", () => {
+	const markup = render(
+		"w1",
+		{ ...CATALOG, projectTrusted: true, projectSettingsPath: "/repo/.pi/settings.json" },
+		{ kind: "form" },
+		"",
+		{ scope: "project" },
+	);
+	expect(markup).toMatch(/data-active="true"[^>]*data-testid="install-package-scope-project"/);
+	expect(markup).toMatch(/data-active="false"[^>]*data-testid="install-package-scope-user"/);
 });
 
 const PALETTE_ENTRY = {

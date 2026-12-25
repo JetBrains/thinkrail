@@ -90,6 +90,10 @@ test("round-trip: --- mid-body (real frontmatter present) never confuses the bou
 	bodyRoundTrips("d", "", "before\n---\nlooks like a fence\n---\nafter");
 });
 
+test("round-trip: multi-line body with no leading/trailing whitespace of its own", () => {
+	bodyRoundTrips("d", "h", "line one\nline two");
+});
+
 test("a body's own leading blank lines survive with no frontmatter at all, but are trimmed away once any frontmatter block wraps it — matching pi's real .trim()-based boundary rule exactly, not a bug", () => {
 	const body = "\n\nBody with two leading blank lines";
 	expect(stripFrontmatter(assembleTemplate("", "", body))).toBe(body);

@@ -88,7 +88,7 @@ test("synchronizeTranscript compare-and-installs one canonical snapshot", async 
 	expect(installed).toEqual([[hostSummary, hydrated, 9, 6]]);
 });
 
-test("synchronizeTranscript defers a reconnect-only streaming snapshot without hydrating it", async () => {
+test.each(["reconnect", "compaction"] as const)("defers a streaming %s read", async (reason) => {
 	let hydrated = false;
 	let reconciled = false;
 	const outcome = await synchronizeTranscript(
@@ -97,7 +97,7 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 			sessionId: "session-1",
 			expectedEventRevision: 9,
 			connectionGeneration: 6,
-			reason: "reconnect",
+			reason,
 		},
 		{
 			read: async () => ({
