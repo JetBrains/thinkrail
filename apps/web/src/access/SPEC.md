@@ -100,7 +100,8 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   only opens another host on the next free port).
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
-  known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back
+  known principal boots the page again at the route it was opened with, another login still waiting shows as
+  itself, a refusal shows "Request declined", and no `tailnet` any more falls back
   to Locked.
 
 A refused step shows the error for its closed code. `inviteLink(origin, token, linkFingerprint, …)` builds
