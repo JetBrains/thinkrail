@@ -318,7 +318,8 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   keeps the branch; asynchronous rm + `prune` if git fails, so reclamation never blocks the host's event
   loop; **refuses both user-owned kinds and,
   defense-in-depth, any record whose `worktreePath` resolves to the project folder** — the rm-fallback must
-  never see the user's repo or an attached checkout, however a corrupt/hand-edited record got there), and **`checkWorkspaceRemoval(ids)`** (async, four rows at a time: uncommitted
+  never see the user's repo or an attached checkout, however a corrupt/hand-edited record got there),
+  and **`checkWorkspaceRemoval(ids)`** (async, four rows at a time: uncommitted
   files from `git status --porcelain`, untracked included (`null` when any index entry is assume-unchanged or
   skip-worktree, since those hide tracked edits from both status and `worktree remove`), and commits not on the push target — `null`
   unless HEAD is attached to the recorded branch (detached commits would be unreachable once the worktree
