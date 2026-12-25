@@ -902,7 +902,7 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   `e2e/fixtures/git.ts` is the one place specs shell out to `git` (`git`, `gitQuiet`, `gitText`, `gitAs`,
   `commitFile`); `gitAs`/`commitFile` pin a throwaway e2e identity so a seeded commit's authorship never
   depends on the developer machine's real git config. `e2e/fixtures/pierre.ts` is the one place specs
-  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineNumber`, `pierreLineLayout`, `selectPierreLine`,
+  touch `@pierre/diffs`' DOM and worker (`pierreLines`, `pierreLineLayout`, `selectPierreLine`,
   `pierreCollapsedContext`, `pierreDeletionsSide`, `holdPierreWorkers`): a Pierre release that renames
   `data-line`, `data-column-number`, `data-unmodified-lines` or `data-deletions` is a one-file repair, and no spec
   encodes how a line is selected. A probe that reveals a line inside a Pierre surface holds the worker script

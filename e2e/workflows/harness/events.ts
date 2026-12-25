@@ -78,25 +78,6 @@ export class EventLog {
 		return this.events.filter((e) => e.type === "turn_end").length;
 	}
 
-	waitFor(predicate: (log: EventLog) => boolean, timeoutMs: number): Promise<void> {
-		return new Promise((resolve, reject) => {
-			if (predicate(this)) return resolve();
-			const unsubscribe = this.onGrow(() => {
-				if (!predicate(this)) return;
-				cleanup();
-				resolve();
-			});
-			const timer = setTimeout(() => {
-				cleanup();
-				reject(new Error(`waitFor timed out after ${timeoutMs}ms.\nLog tail:\n${this.tail()}`));
-			}, timeoutMs);
-			const cleanup = (): void => {
-				clearTimeout(timer);
-				unsubscribe();
-			};
-		});
-	}
-
 	renderTranscript(maxResultChars = 400): string {
 		const lines: string[] = [];
 		for (const event of this.events) {
@@ -122,13 +103,6 @@ export class EventLog {
 			}
 		}
 		return lines.join("\n");
-	}
-
-	tail(count = 12): string {
-		return this.events
-			.slice(-count)
-			.map((e) => truncate(JSON.stringify(e), 200))
-			.join("\n");
 	}
 }
 

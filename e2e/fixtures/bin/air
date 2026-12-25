@@ -67,16 +67,11 @@ if [ "$1" = "status" ]; then
 fi
 
 if [ "$1" = "limit" ] && [ "${2:-}" = "--json" ]; then
-	if has slow-quota; then
-		sleep 1
-	fi
 	if has quota-error; then
 		printf 'E2E_CENTRAL_CHILD_SENTINEL_quota_error\n' >&2
 		exit 16
 	fi
-	if has quota-invalid; then
-		printf '{"diagnostic":"E2E_CENTRAL_CHILD_SENTINEL_quota_invalid"}\n'
-	elif has quota-alt; then
+	if has quota-alt; then
 		printf '{"email":"E2E_CENTRAL_CHILD_SENTINEL_account","tariff_quota":{"available":"18.50","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"E2E_CENTRAL_CHILD_SENTINEL_quota"}\n'
 	else
 		printf '{"email":"E2E_CENTRAL_CHILD_SENTINEL_account","tariff_quota":{"available":"19.92","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"E2E_CENTRAL_CHILD_SENTINEL_quota"}\n'
@@ -96,9 +91,6 @@ if [ "$1" = "agents" ] && [ "${2:-}" = "add" ] && [ "${3:-}" = "pi" ]; then
 	if has missing-artifact; then
 		rm -f "$artifact"
 		exit 0
-	fi
-	if has slow-add; then
-		sleep 1
 	fi
 	mkdir -p "$(dirname "$artifact")"
 	if has candidate-error; then
@@ -121,9 +113,6 @@ if [ "$1" = "agents" ] && [ "${2:-}" = "remove" ] && [ "${3:-}" = "pi" ]; then
 fi
 
 if [ "$1" = "gateway" ] && [ "${2:-}" = "start" ] && [ "${3:-}" = "--ensure-updated" ]; then
-	if has proxy-start-error; then
-		exit 14
-	fi
 	drop proxy-stopped
 	exit 0
 fi
