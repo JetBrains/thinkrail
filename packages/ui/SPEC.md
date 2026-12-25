@@ -258,7 +258,7 @@ or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-edi
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`drawer` (the shadcn Drawer over vaul: a bottom sheet with a drag handle that closes with a swipe down; it takes `Dialog`'s toast, Escape and `data-modal-layer` rules, and a caller sets `handleOnly` on `Drawer` so scrolling its body never drags the sheet), `popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`drawer` (the shadcn Drawer over vaul: a bottom sheet with a drag handle that closes with a swipe down; it takes `Dialog`'s toast, Escape and `data-modal-layer` rules, and a caller sets `handleOnly` on `Drawer` so scrolling its body never drags the sheet; vaul moves it above the on-screen keyboard only on Apple platforms, because elsewhere the page itself resizes (`interactive-widget=resizes-content`) and vaul's own height would outlive the keyboard), `popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
 (the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one

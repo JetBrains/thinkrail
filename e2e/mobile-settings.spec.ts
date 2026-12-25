@@ -50,6 +50,24 @@ test("a tap on a search field in the sheet works with the keyboard open and find
 	await expect(page.locator("[data-settings-content]")).toBeVisible();
 });
 
+test("the sheet returns to its full height when the keyboard closes", async ({ page }) => {
+	await openPhone(page);
+	await page.getByTestId("mobile-tab-settings").tap();
+	const box = async () => {
+		const found = await sheet(page).boundingBox();
+		if (!found) throw new Error("no sheet");
+		return { top: Math.round(found.y), bottom: Math.round(found.y + found.height) };
+	};
+	await expect.poll(async () => (await box()).bottom).toBe(852);
+	const open = await box();
+	await page.getByTestId("settings-search").tap();
+	for (const height of [700, 460]) await page.setViewportSize({ width: 393, height });
+	await expect.poll(async () => (await box()).bottom).toBe(460);
+	await expect(page.getByTestId("settings-search")).toBeInViewport();
+	await page.setViewportSize({ width: 393, height: 852 });
+	await expect.poll(box).toEqual(open);
+});
+
 test("the sheet closes with a swipe down on its handle, not while a section scrolls, and with Escape", async ({
 	page,
 }) => {
