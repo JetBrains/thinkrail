@@ -182,3 +182,26 @@ test("refusals warn once per code per interval, with a coded error and no reques
 	expect(warnings[0]?.error.name).toBe("RequestRefusedError");
 	expect(warnings[0]?.message).toBe(warnings[0]?.error.message);
 });
+
+test("a listed name matches however it is written: an underscore, a final dot with a port, other letters", () => {
+	const guard = createRequestGuard({
+		bindHost: "my_box",
+		allowedHosts: ["dev_box", "box.lan.:24242", "*.corp.test.:24242", "büro.example"],
+	});
+	for (const host of [
+		"my_box:3000",
+		"dev_box",
+		"box.lan:24242",
+		"box.lan.:24242",
+		"node.corp.test.:24242",
+		"xn--bro-hoa.example:24242",
+	]) {
+		expect(plain({ host }, guard)).toBeNull();
+		expect(upgrade({ host, origin: `http://${host}` }, guard)).toBeNull();
+	}
+	expect(guard(headers({ host: "other_box:3000" }), false)).toEqual({
+		code: "HOST_NAME_NOT_ALLOWED",
+		hostname: "other_box",
+	});
+	expect(plain({ host: "box.lan.evil.example" }, guard)).toBe("HOST_NAME_NOT_ALLOWED");
+});

@@ -1823,7 +1823,8 @@ enabled/confirmed choice before entering analytics attribution.
     it is a name, any `*.ts.net` name, the host names of `publicUrls` (§ Listeners), for a request the relay
     forwarded the relay's own name (§ Relay), and
     `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at `createServer`; a leading `.` or `*.`
-    also admits subdomains, a `:port` is ignored). Behind a trusted proxy the forwarded host is the one
+    also admits subdomains, a `:port` and a final dot are ignored, a name with other letters is compared in its
+    ASCII form). Behind a trusted proxy the forwarded host is the one
     checked, and `Origin` is compared with it. A missing `Host`
     passes (no browser omits one), a malformed one is refused, and the 403 names the refused host and the
     variable that admits it. A rebinding attacker controls only a DNS name, so an IP literal is never one.
