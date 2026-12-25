@@ -114,6 +114,8 @@ describe("pasteLosesFiles", () => {
 
 	test("is false for text, rich text, and a paste that names no files", () => {
 		expect(pasteLosesFiles(["text/plain"], "hello")).toBe(false);
+		expect(pasteLosesFiles(["text/plain"], "    ")).toBe(false);
+		expect(pasteLosesFiles(["text/plain"], "\n")).toBe(false);
 		expect(pasteLosesFiles(["text/html"], "")).toBe(false);
 		expect(pasteLosesFiles(["text/plain"], "/home/me/a.png")).toBe(false);
 	});
