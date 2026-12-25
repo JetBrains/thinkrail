@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DeviceRegisteredError, OwnerPersonError, PeopleStore, UnknownPersonError } from "./store";
@@ -78,6 +86,21 @@ describe("PeopleStore", () => {
 		store.touch(device.id);
 		expect(store.findDevice(device.id)?.device.lastSeenAt).toBe(61_000);
 	});
+
+	test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"a last seen that cannot be written fails nothing",
+		() => {
+			const olya = store.addPerson({ name: "Olya", role: "viewer" });
+			const device = store.addDevice(olya.id, { name: "Phone", publicKey: KEY_A });
+			chmodSync(dir, 0o500);
+			try {
+				store.touch(device.id);
+			} finally {
+				chmodSync(dir, 0o700);
+			}
+			expect(store.findDevice(device.id)?.device.lastSeenAt).toBeUndefined();
+		},
+	);
 
 	test("rereads a file changed underneath and sets a corrupt one aside", () => {
 		store.addPerson({ name: "Olya", role: "viewer" });

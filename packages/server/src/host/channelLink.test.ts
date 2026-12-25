@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ChannelKeys, createChannelKeys, wsTransport } from "@thinkrail/channel";
@@ -359,32 +359,37 @@ test("the owner token's owner link adds a device to the owner person without app
 	expect(ownerPerson.devices.map((one) => one.name)).toContain("Desktop over SSH");
 });
 
-test("a device is served when its last visit cannot be stored", async () => {
-	const { store } = peopleState();
-	const known = await device();
-	const person = store.addPerson({ name: "Zoe", role: "full" });
-	store.addDevice(person.id, { name: "Desktop", publicKey: known.deviceKey.publicKey });
-	const who = await (await fetch(`${origin}/access/whoami`)).json();
-	const touch = spyOn(store, "touch").mockImplementation(() => {
-		throw new Error("no space left on device");
-	});
-	try {
-		const opened = openHostLink({
-			route: origin,
-			pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
-			deviceKeys: known.channelKeys,
-			release: RELEASE,
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"a device is served when its last visit cannot be stored",
+	async () => {
+		const { store } = peopleState();
+		const dir = join(root, "data", "access");
+		const known = await device();
+		const person = store.addPerson({ name: "Zoe", role: "full" });
+		const added = store.addDevice(person.id, {
+			name: "Desktop",
+			publicKey: known.deviceKey.publicKey,
 		});
-		cleanup.push(() => opened.close());
-		const entry = serveEntryPoint(opened);
-		cleanup.push(() => entry.stop());
-		const headers = await browse(entry);
-		expect((await fetch(`${entry.origin}/health`, { headers })).status).toBe(200);
-		expect(touch).toHaveBeenCalled();
-	} finally {
-		touch.mockRestore();
-	}
-});
+		const who = await (await fetch(`${origin}/access/whoami`)).json();
+		chmodSync(dir, 0o500);
+		try {
+			const opened = openHostLink({
+				route: origin,
+				pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
+				deviceKeys: known.channelKeys,
+				release: RELEASE,
+			});
+			cleanup.push(() => opened.close());
+			const entry = serveEntryPoint(opened);
+			cleanup.push(() => entry.stop());
+			const headers = await browse(entry);
+			expect((await fetch(`${entry.origin}/health`, { headers })).status).toBe(200);
+			expect(store.findDevice(added.id)?.device.lastSeenAt).toBeUndefined();
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+	},
+);
 
 test("a link of another release stops with both versions; an unknown device is refused", async () => {
 	const claimed = peopleState().store.people()[0];

@@ -520,6 +520,28 @@ test("two hosts on one data folder do not fight over the relay: the newer keeps 
 	await until(() => last.status() === "connected", "the replaced host to come back");
 });
 
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"a host that cannot write its link record still keeps the link",
+	async () => {
+		const { keys } = await identity();
+		const dir = join(root, "unwritable");
+		mkdirSync(dir, { mode: 0o500 });
+		const hosting = createRelayHosting({
+			name: () => "Full disk",
+			keys: async () => keys,
+			onStream: (stream) => stream.reset(1002),
+			onChange: () => {},
+			dir,
+			connect: trustingTransport,
+		});
+		cleanup.push(() => hosting.stop());
+		hosting.link(relay.url, relay.mintPairingToken().token);
+		await until(() => hosting.status()?.status === "connected", "the link");
+		await Bun.sleep(50);
+		expect(hosting.status()?.status).toBe("connected");
+	},
+);
+
 test("the relay bounds a host's streams, its bytes per minute and handshakes per address", async () => {
 	let clock = Date.now();
 	const limited = await startRelay({

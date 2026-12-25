@@ -35,7 +35,13 @@ import {
 } from "@thinkrail/contracts";
 import type { Principal } from "../access";
 import { logger } from "../log";
-import { devicePrincipal, deviceSeen, isCurrentPrincipal, peopleState } from "../people";
+import {
+	devicePrincipal,
+	deviceSeen,
+	isCurrentPrincipal,
+	type PeopleState,
+	peopleState,
+} from "../people";
 import { createSpeechRelay } from "../speech";
 import { refusedRoute } from "./accessGate";
 import { publishAccessChanged } from "./accessWire";
@@ -334,6 +340,7 @@ export async function sendResponse(
 		stream.end();
 		return true;
 	} catch {
+		stream.reset(TERMINATED, "response failed");
 		return false;
 	}
 }
@@ -343,7 +350,6 @@ function serveStream(stream: ChannelStream, principal: Principal, serving: Chann
 		case WIRE_STREAM_KIND:
 			void serveWire(stream, principal, serving);
 			return;
-		stream.reset(TERMINATED, "response failed");
 		case SPEECH_STREAM_KIND:
 			serveSpeech(stream, principal, serving);
 			return;
@@ -383,15 +389,16 @@ function serveUpdateOnly(
 	});
 }
 
-/** Answers a `/channel` socket's handshake and serves its streams as the device it proves. */
+/** Answers a `/channel` socket's handshake and serves its streams as the device it proves; never rejects. */
 export async function serveChannel(
 	transport: ChannelTransport,
 	serving: ChannelServing,
 	onAdmitted?: () => void,
 ): Promise<void> {
-	const state = peopleState();
+	let state: PeopleState;
 	let keys: ChannelKeys;
 	try {
+		state = peopleState();
 		keys = await state.channelKey.keys();
 	} catch (error) {
 		log.warn("the host channel key is unavailable", error);
@@ -425,11 +432,27 @@ export async function serveChannel(
 		log.debug(`channel handshake failed (${error instanceof ChannelError ? error.code : "error"})`);
 		return;
 	}
-	const { principal } = admitted;
+	const { principal, mismatch = false } = admitted;
 	if (!principal) {
 		channel.close();
 		return;
 	}
+	try {
+		serveDevice(channel, principal, mismatch, state, serving, onAdmitted);
+	} catch (error) {
+		log.warn("serving a channel failed", error);
+		channel.close(TERMINATED, "internal error");
+	}
+}
+
+function serveDevice(
+	channel: SecureChannel,
+	principal: Principal,
+	mismatch: boolean,
+	state: PeopleState,
+	serving: ChannelServing,
+	onAdmitted?: () => void,
+): void {
 	if (!isCurrentPrincipal(state, principal)) {
 		channel.close(CHANNEL_REFUSED_CODE, CHANNEL_REVOKED);
 		return;
@@ -439,17 +462,13 @@ export async function serveChannel(
 		close: () => channel.close(CHANNEL_REFUSED_CODE, CHANNEL_REVOKED),
 	};
 	serving.connections.add(served);
-	onAdmitted?.();
 	channel.onClose(() => serving.connections.delete(served));
-	if (admitted.mismatch) {
+	onAdmitted?.();
+	if (mismatch) {
 		serveUpdateOnly(channel, principal, serving);
 		return;
 	}
-	try {
-		if (principal.deviceId) deviceSeen(state, principal.deviceId);
-	} catch (error) {
-		log.warn("could not store when a device was last seen", error);
-	}
+	if (principal.deviceId) deviceSeen(state, principal.deviceId);
 	publishAccessChanged();
 	channel.onStream((stream) => serveStream(stream, principal, serving));
 }

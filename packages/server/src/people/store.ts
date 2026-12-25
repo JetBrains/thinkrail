@@ -10,6 +10,9 @@ import {
 } from "@thinkrail/contracts";
 import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 import type { AccessResource, Grant, Role } from "../access";
+import { logger } from "../log";
+
+const log = logger("people");
 
 const PEOPLE_FILE = "people.json";
 const PEOPLE_VERSION = 1;
@@ -408,7 +411,7 @@ export class PeopleStore {
 		return undefined;
 	}
 
-	/** Records that the device was seen now, at most one write per device per minute. */
+	/** Records that the device was seen now, at most one write per device per minute; a failed write is only logged. */
 	touch(deviceId: string): void {
 		const now = this.#now();
 		const last = this.#touched.get(deviceId);
@@ -416,11 +419,15 @@ export class PeopleStore {
 		const found = this.findDevice(deviceId);
 		if (!found) return;
 		this.#touched.set(deviceId, now);
-		this.#mapPerson(found.person.id, (person) => ({
-			...person,
-			devices: person.devices.map((device) =>
-				device.id === deviceId ? { ...device, lastSeenAt: now } : device,
-			),
-		}));
+		try {
+			this.#mapPerson(found.person.id, (person) => ({
+				...person,
+				devices: person.devices.map((device) =>
+					device.id === deviceId ? { ...device, lastSeenAt: now } : device,
+				),
+			}));
+		} catch (error) {
+			log.warn("could not record when a device was last seen", error);
+		}
 	}
 }
