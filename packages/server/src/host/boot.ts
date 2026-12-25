@@ -1,7 +1,10 @@
 import {
+	ACCESS_LINK_DEVICE_KEY,
 	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
+	type AccessOwnerLink,
 	CLAIM_PATH,
+	JOIN_PATH,
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
@@ -160,6 +163,17 @@ export function claimUrl(origin: string, claimToken: string, linkFingerprint: st
 		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
 	});
 	return `${origin}${CLAIM_PATH}#${fragment}`;
+}
+
+/** The link that makes a device the owner's: it claims a host without an owner, else adds a device for them. */
+export function ownerLinkUrl(origin: string, link: AccessOwnerLink): string {
+	if (link.kind === "claim") return claimUrl(origin, link.token, link.linkFingerprint);
+	const fragment = new URLSearchParams({
+		[ACCESS_LINK_TOKEN_KEY]: link.token,
+		[ACCESS_LINK_FINGERPRINT_KEY]: link.linkFingerprint,
+		[ACCESS_LINK_DEVICE_KEY]: "1",
+	});
+	return `${origin}${JOIN_PATH}#${fragment}`;
 }
 
 export interface BootRelayOptions {

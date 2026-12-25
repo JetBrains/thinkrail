@@ -73,7 +73,8 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
 - **Wrong host** — "This link is for another host", the fingerprint of the host that answered; nothing was
   sent to it. A browser already trusts the origin that serves its code, so this guards a link opened on
   the wrong origin (a mistyped address, a stale port, a node that is not the host) rather than the code.
-- **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
+- **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent"
+  and, on a host (not the team gateway's page), what its own owner does: run `thinkrail claim-link` on it.
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
   known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back

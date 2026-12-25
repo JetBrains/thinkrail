@@ -182,16 +182,17 @@ only.
 
 ## Claim link (`thinkrail claim-link`)
 
-`src/claimLink.ts` asks the running host for a new claim token: `POST /access/claim-link` with the data
+`src/claimLink.ts` asks the running host for a link for its owner: `POST /access/owner-link` with the data
 dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
 smoke's frames). The host comes from `--url`, else `serve.json` while its pid
 lives. The token only ever goes to this machine: `localOriginOf` refuses a `--url` that is not loopback, for
 `attach` too, no redirect is followed and no `HTTP_PROXY` is used (`ownerRequest`); an https record is reached at loopback with TLS verified against `serverName`, so a host behind a
 1:1 NAT need not reach its own public address. The link's origin is the host's first public URL from
 `whoami`, else the origin asked; the link carries the token and the answer's `linkFingerprint` in its
-fragment (`claimUrl`), so a client checks the host key before it pins it; it prints the same block as
-`serve`. An owned host answers
-`already-claimed`, and the command says to invite people from Settings instead.
+fragment (`ownerLinkUrl`), so a client checks the host key before it pins it; it prints the same block as
+`serve`. While nobody owns the host the link claims it; after that it is a join link that adds a device for the
+owner without approval, so an owner who lost their last browser gets back in from the host itself. Whoever can
+run the command can read the owner token already, so the link gives nothing new.
 
 ## Self-update (`thinkrail update`)
 

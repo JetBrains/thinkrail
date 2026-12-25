@@ -177,7 +177,7 @@ export async function runServe(
 	console.log(
 		claim
 			? await claimLinkText(claimUrl(origin, claim.token, server.linkFingerprint), claim.expiresAt)
-			: "This host has an owner; invite people from Settings → People & devices.",
+			: "This host has an owner. Invite people from Settings → People & devices; `thinkrail claim-link` prints a link that adds one more device for the owner.",
 	);
 	if (server.relay) {
 		keepRelayRecord(server.relay.url);

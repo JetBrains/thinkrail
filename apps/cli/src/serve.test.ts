@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pairDevice } from "@thinkrail/channel/link";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 import { parseServeArgs } from "./args";
@@ -99,6 +101,47 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 	if (process.platform !== "win32") {
 		expect(existsSync(join(root, "data", "serve.json"))).toBe(false);
 		expect(Bun.spawnSync([process.execPath, entry, "claim-link"], { env }).exitCode).toBe(1);
+	}
+}, 60_000);
+
+test("on a host that has an owner, claim-link prints a link that adds a device for the owner", async () => {
+	const port = await findFreePort(45_250, "127.0.0.1");
+	const env = { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, "owned") };
+	const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
+		env,
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	const device = async () => {
+		const pair = generateKeyPairSync("ed25519");
+		const publicKey = pair.publicKey.export({ format: "jwk" }).x ?? "";
+		return {
+			publicKey,
+			sign: async (data: Uint8Array) => new Uint8Array(sign(null, data, pair.privateKey)),
+		};
+	};
+	const claimLink = () => Bun.spawnSync([process.execPath, entry, "claim-link"], { env });
+	try {
+		const [, claim = ""] = await readUntil(serve.stdout, CLAIM_LINE);
+		const names = { personName: "Olivia", deviceName: "Laptop" };
+		await pairDevice({ claimUrl: claim, deviceKey: await device(), names });
+		const printed = claimLink();
+		expect(printed.exitCode).toBe(0);
+		const joinUrl = /^join → (\S+)$/m.exec(printed.stdout.toString())?.[1] ?? "";
+		expect(joinUrl).toStartWith(`http://127.0.0.1:${port}/join#k=`);
+		expect(new URL(joinUrl).hash).toEndWith("&device=1");
+		await pairDevice({
+			joinUrl,
+			deviceKey: await device(),
+			names: { deviceName: "New browser" },
+		});
+		const stored = await Bun.file(join(root, "owned", "access", "people.json")).json();
+		expect(stored.people).toMatchObject([
+			{ name: "Olivia", devices: [{ name: "Laptop" }, { name: "New browser" }] },
+		]);
+	} finally {
+		serve.kill("SIGTERM");
+		await serve.exited;
 	}
 }, 60_000);
 
