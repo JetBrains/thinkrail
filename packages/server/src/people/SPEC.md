@@ -96,7 +96,7 @@ outcome, never reported to Error Tracking.
   so nobody becomes two people. A share for no more than the opener's role on the host adds nothing to them:
   it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just gets the chat.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
-- **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device (a tailnet login, or a
+- **Pending joins**: 10 minutes to decide, a share's never past its `grantExpiresAt`; `approveJoin` adds the person and device (a tailnet login, or a
   gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
   `denyJoin` refuses. A decided or expired join still answers
   `join-status` for 10 more minutes.

@@ -311,6 +311,25 @@ describe("share invites", () => {
 		]);
 	});
 
+	test("a share join waits no longer than the access it asks for", () => {
+		const invite = state.invites.create({
+			role: "viewer",
+			scope: { kind: "session", id: "s1" },
+			ttlMinutes: 60,
+			grantTtlMinutes: 60,
+		});
+		const grantExpiresAt = now + 60 * 60_000;
+		now += 59 * 60_000;
+		const joined = join(state, joinBody(newDevice(), invite.token, "Olya"));
+		if (joined.result.status !== "pending") throw new Error("expected a pending join");
+		expect(joined.result.expiresAt).toBe(grantExpiresAt);
+		expect(state.joins.pending()).toMatchObject([{ grantExpiresAt, expiresAt: grantExpiresAt }]);
+		const { joinId } = joined.result;
+		now += 2 * 60_000;
+		expect(refusal(() => approveJoin(state, joinId))).toBe("unknown-join");
+		expect(state.store.people()).toEqual([]);
+	});
+
 	test("a device already on the host that opens a share gets the grant on its own person", () => {
 		const person = state.store.addPerson({
 			name: "Ivan",

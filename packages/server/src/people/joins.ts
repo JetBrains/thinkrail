@@ -76,7 +76,7 @@ export class Joins {
 			...input,
 			id: randomBytes(16).toString("base64url"),
 			createdAt: now,
-			expiresAt: now + JOIN_TTL_MS,
+			expiresAt: Math.min(now + JOIN_TTL_MS, input.grantExpiresAt ?? Number.POSITIVE_INFINITY),
 			status: "pending",
 		};
 		this.#byId.set(join.id, join);
@@ -145,6 +145,7 @@ export class Joins {
 				deviceName: join.deviceName,
 				role: join.role,
 				...(join.scope ? { scope: join.scope } : {}),
+				...(join.grantExpiresAt !== undefined ? { grantExpiresAt: join.grantExpiresAt } : {}),
 				...(join.kind === "device"
 					? { code: join.code, ...(join.forPersonId ? { forPersonId: join.forPersonId } : {}) }
 					: join.kind === "gateway"
