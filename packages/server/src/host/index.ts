@@ -11,3 +11,4 @@ export {
 	refusalResponse,
 } from "./requestGuard";
 export * from "./server";
+export { cleanStart } from "./startup";

@@ -1,4 +1,5 @@
 import { chmodSync, lstatSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import type { Server, WebSocketHandler } from "bun";
 import { logger } from "../log";
 import type { CertificateManager, ServedCertificate } from "../tls";
@@ -106,18 +107,44 @@ export function challengeServer(
 	);
 }
 
-function removeStaleSocket(path: string): void {
-	try {
-		if (!lstatSync(path).isSocket()) throw new Error(`${path} exists and is not a socket.`);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-		throw error;
+/** Another process answers on the unix socket; `code` stays the system's. */
+export class SocketInUseError extends Error {
+	readonly code = "EADDRINUSE";
+
+	constructor(path: string) {
+		super(
+			`The socket ${path} is already in use. If another ThinkRail runs there, stop it first, or choose another path.`,
+		);
+		this.name = "SocketInUseError";
 	}
+}
+
+/** Only a refused connection proves that nobody listens; any other failure rejects. */
+function answers(path: string): Promise<boolean> {
+	return new Promise((resolve, reject) => {
+		const probe = connect(path, () => {
+			probe.destroy();
+			resolve(true);
+		});
+		probe.on("error", (error: NodeJS.ErrnoException) => {
+			if (error.code === "ECONNREFUSED") resolve(false);
+			else reject(error);
+		});
+	});
+}
+
+async function removeStaleSocket(path: string): Promise<void> {
+	const found = lstatSync(path, { throwIfNoEntry: false });
+	if (!found) return;
+	if (!found.isSocket()) throw new Error(`${path} exists and is not a socket.`);
+	if (await answers(path)) throw new SocketInUseError(path);
+	const left = lstatSync(path, { throwIfNoEntry: false });
+	if (!left) return;
+	if (left.ino !== found.ino || left.dev !== found.dev) throw new SocketInUseError(path);
 	rmSync(path);
 }
 
 function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
-	removeStaleSocket(path);
 	const { reusePort: _tcpOnly, ...handlers } = plainFailures((req, srv: Server<D>) =>
 		options.fetch(req, srv, "socket"),
 	);
@@ -196,54 +223,47 @@ export function certifiedServer<D>(options: CertifiedOptions<D>): Listeners {
 /** Serves on `port` (https once `tls` holds a certificate), the challenge port and the socket alike. */
 export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
 	const { hostname, tls, socket } = options;
+	const certificates = tls?.certificates ?? null;
 	let port = options.port;
-	const challenges =
-		tls?.httpPort === undefined
-			? null
-			: challengeServer(tls.certificates, {
+	let challenges: Server<undefined> | null = null;
+	let main: Listeners | null = null;
+	let local: Server<D> | null = null;
+	const stop = (closeActiveConnections = false): void => {
+		certificates?.stop();
+		challenges?.stop(closeActiveConnections);
+		local?.stop(closeActiveConnections);
+		main?.stop(closeActiveConnections);
+	};
+	try {
+		if (certificates) {
+			if (tls?.httpPort !== undefined) {
+				challenges = challengeServer(certificates, {
 					port: tls.httpPort,
 					hostname,
 					httpsPort: () => port,
 				});
-	if (tls) {
-		try {
-			if (!(await tls.certificates.start())) throw new Error("No certificate to serve.");
-		} catch (error) {
-			tls.certificates.stop();
-			challenges?.stop(true);
-			throw error;
+			}
+			if (!(await certificates.start())) throw new Error("No certificate to serve.");
 		}
+		if (socket) await removeStaleSocket(socket);
+		const bound = certifiedServer({
+			port,
+			hostname,
+			certificates,
+			fetch: options.fetch,
+			websocket: options.websocket,
+		});
+		main = bound;
+		port = bound.port ?? port;
+		if (socket) local = serveSocket(options, socket);
+		return {
+			get port() {
+				return bound.port;
+			},
+			stop,
+		};
+	} catch (error) {
+		stop(true);
+		throw error;
 	}
-	const main = certifiedServer({
-		port,
-		hostname,
-		certificates: tls?.certificates ?? null,
-		fetch: options.fetch,
-		websocket: options.websocket,
-	});
-	port = main.port ?? port;
-
-	let local: Server<D> | null = null;
-	if (socket) {
-		try {
-			local = serveSocket(options, socket);
-		} catch (error) {
-			tls?.certificates.stop();
-			challenges?.stop(true);
-			main.stop(true);
-			throw error;
-		}
-	}
-
-	return {
-		get port() {
-			return main.port;
-		},
-		stop(closeActiveConnections = false) {
-			tls?.certificates.stop();
-			challenges?.stop(closeActiveConnections);
-			local?.stop(closeActiveConnections);
-			main.stop(closeActiveConnections);
-		},
-	};
 }

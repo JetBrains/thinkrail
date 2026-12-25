@@ -228,7 +228,10 @@ pair, so all listeners serve the same handlers.
   ([[submodule-server-tls]]), the challenge port still up. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
-  drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+  drained old listeners are dropped at the next swap. `stop` stops the manager and every listener, and so does
+  any step of the start that fails, also after they are up: `createServer` runs in `cleanStart`, which undoes
+  the finished steps, last first (the relay role, the relay link, the listeners, the timers), and then rejects. An unowned host's claim token is minted once the listeners are up, so waiting
+  for a certificate takes nothing off its ten minutes.
 - **Unreadable requests:** every listener (these, the relay's and the gateway's model proxy) serves through
   `plainFailures`: a request whose URL does not parse, because its `Host` is malformed, is a plain 400 before any
   handler sees it, and a handler's fault is logged and answered with a plain 500. Without it Bun answers with its
@@ -252,7 +255,8 @@ pair, so all listeners serve the same handlers.
 - **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
   certificate and rebinds on renewal; the relay role's ports use it too (§ Relay).
 - **Unix socket:** `socket` adds a listener on that path for the same handlers, created under a 0177
-  umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
+  umask and chmod 0600 (a leftover socket file that refuses connections is replaced; one
+  that answers, or whose state cannot be told, refuses the start, as does any other file). Requests on it carry
   credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
   `fetch` learns which listener a request came on (`ListenerKind`, `tcp` | `socket`): only the socket may
   carry a gateway-signed principal (§ Gateway).
@@ -1546,7 +1550,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
+  `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `cleanStart`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
   `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);

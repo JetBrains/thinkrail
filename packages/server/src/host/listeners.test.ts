@@ -1,6 +1,14 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { generateKeyPairSync, X509Certificate } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { connect as connectPlain, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +23,15 @@ import { OWNER_TOKEN_ENV } from "../people";
 import { resetConfigCache } from "../settings";
 import type { CertificateManager, ServedCertificate } from "../tls";
 import { issueTestCertificate } from "../tls/testAcme";
-import { certifiedServer, httpsRedirect, PortInUseError, plainFailures } from "./listeners";
+import {
+	certifiedServer,
+	httpsRedirect,
+	type ListenOptions,
+	listen,
+	PortInUseError,
+	plainFailures,
+	SocketInUseError,
+} from "./listeners";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
@@ -290,3 +306,134 @@ test("a taken port refuses the listener, whichever side holds loopback only", ()
 		}
 	}
 });
+
+const listenWith = (options: Partial<ListenOptions<undefined>>) =>
+	listen<undefined>({
+		port: 0,
+		hostname: "127.0.0.1",
+		fetch: () => new Response("ok"),
+		websocket: { message: () => {} },
+		...options,
+	});
+
+test("a taken main port leaves no challenge port and no certificate timer behind", async () => {
+	const holder = await listenWith({});
+	const held = injectedCertificates(first);
+	const challengePort = await findFreePort(httpPort, "127.0.0.1");
+	try {
+		await expect(
+			listenWith({
+				port: holder.port ?? 0,
+				tls: { certificates: held.certificates, httpPort: challengePort },
+			}),
+		).rejects.toBeInstanceOf(PortInUseError);
+	} finally {
+		holder.stop(true);
+	}
+	expect(held.stopped()).toBe(true);
+	await expect(fetch(`http://127.0.0.1:${challengePort}/`)).rejects.toThrow();
+});
+
+describe.skipIf(process.platform === "win32")("a socket path that exists", () => {
+	const answer = async (path: string) =>
+		(await fetch("http://localhost/", { unix: path, keepalive: false })).text();
+
+	test("is refused while a host answers on it, and that host keeps it", async () => {
+		const socket = join(root, "live.sock");
+		const running = await listenWith({ socket, fetch: () => new Response("first") });
+		try {
+			await expect(listenWith({ socket })).rejects.toBeInstanceOf(SocketInUseError);
+			expect(await answer(socket)).toBe("first");
+		} finally {
+			running.stop(true);
+		}
+	});
+
+	test("is replaced when the process that made it was killed", async () => {
+		const socket = join(root, "stale.sock");
+		const script = `Bun.serve({ unix: ${JSON.stringify(socket)}, fetch: () => new Response("dead") }); console.log("up");`;
+		const killed = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe" });
+		await killed.stdout.getReader().read();
+		killed.kill("SIGKILL");
+		await killed.exited;
+		expect(existsSync(socket)).toBe(true);
+		const running = await listenWith({ socket });
+		try {
+			expect(await answer(socket)).toBe("ok");
+		} finally {
+			running.stop(true);
+		}
+	});
+
+	test("is refused and kept when it is not a socket", async () => {
+		const path = join(root, "notes.txt");
+		writeFileSync(path, "mine");
+		await expect(listenWith({ socket: path })).rejects.toThrow("is not a socket");
+		expect(existsSync(path)).toBe(true);
+	});
+});
+
+test("a claim link has its whole ten minutes left after a certificate that took longer", async () => {
+	const slow = injectedCertificates(first);
+	const started = Date.now();
+	const host = await createServer({
+		port: 0,
+		host: "127.0.0.1",
+		analytics: { mute: true },
+		tls: {
+			certificates: {
+				...slow.certificates,
+				start: async () => {
+					setSystemTime(started + 605_000);
+					return first;
+				},
+			},
+		},
+	});
+	try {
+		const remaining = (host.claimToken?.expiresAt ?? 0) - Date.now();
+		expect(remaining).toBeGreaterThan(9.5 * 60_000);
+	} finally {
+		setSystemTime();
+		await host.shutdown();
+	}
+});
+
+test.skipIf(process.platform === "win32")(
+	"a start that fails once it listens leaves no port, no certificate timer and no socket behind",
+	async () => {
+		const held = injectedCertificates(first);
+		const [port, challengePort] = [
+			await findFreePort(httpPort, "127.0.0.1"),
+			await findFreePort(httpPort + 1000, "127.0.0.1"),
+		];
+		const people = join(root, "data", "access", "people.json");
+		const socket = join(root, "failed.sock");
+		try {
+			await expect(
+				createServer({
+					port,
+					host: "127.0.0.1",
+					analytics: { mute: true },
+					socket,
+					tls: {
+						httpPort: challengePort,
+						certificates: {
+							...held.certificates,
+							start: async () => {
+								symlinkSync(people, people);
+								return first;
+							},
+						},
+					},
+				}),
+			).rejects.toThrow("ELOOP");
+		} finally {
+			rmSync(people, { force: true });
+		}
+		expect(held.stopped()).toBe(true);
+		await expect(fetch(`https://127.0.0.1:${port}/health`, insecure)).rejects.toThrow();
+		await expect(fetch(`http://127.0.0.1:${challengePort}/`)).rejects.toThrow();
+		await expect(fetch("http://localhost/health", { unix: socket })).rejects.toThrow();
+	},
+);
