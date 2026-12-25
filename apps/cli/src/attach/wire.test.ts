@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { PROTOCOL_VERSION, WS_MAX_FRAME_BYTES } from "@thinkrail/contracts";
 import { refuseOtherRelease } from "./connect";
 import { createWireClient, type WireEvents, WireRequestError } from "./wire";
 
@@ -178,5 +178,18 @@ test("a request a listener makes on the welcome goes out once", async () => {
 		{ resume: [] },
 		{ id: "cli:1", method: "session.stateList", params: {} },
 	]);
+	wire.close();
+});
+
+test("a request over the frame limit, counted in bytes, is refused and never queued", async () => {
+	const host = fakeHost();
+	const wire = createWireClient(host.connect, { clientId: "cli" });
+	const text = "é".repeat(WS_MAX_FRAME_BYTES / 2);
+	const error = await wire
+		.request("session.prompt", { sessionId: "s", text })
+		.catch((caught: unknown) => caught);
+	expect(error).toMatchObject({ code: "FRAME_TOO_LARGE" });
+	host.welcome();
+	expect(host.last().sent).toEqual([{ resume: [] }]);
 	wire.close();
 });
