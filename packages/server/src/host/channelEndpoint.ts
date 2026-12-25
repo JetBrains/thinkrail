@@ -237,7 +237,10 @@ export function openSpeechStream(
 	});
 	const connection: SideConnection = {
 		principal,
-		close: () => stream.reset(FORBIDDEN, CHANNEL_REVOKED),
+		close: () => {
+			stream.reset(FORBIDDEN, CHANNEL_REVOKED);
+			finish();
+		},
 	};
 	serving.connections.add(connection);
 	let finished = false;
