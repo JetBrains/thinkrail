@@ -257,6 +257,46 @@ test("a browser without credentials sees only the Locked page, and never opens t
 	}
 });
 
+test("an invite survives a host that does not answer: the page keeps the link, and signing in is tried again alone", async ({
+	browser,
+}) => {
+	mkdirSync(SHOTS, { recursive: true });
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("access.spec needs the project's host baseURL");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	const context = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE, baseURL });
+	try {
+		const invite = await wire.request("access.invite", { role: "viewer", requireApproval: false });
+		const { linkFingerprint } = await wire.request("access.state", {});
+		const vera = await context.newPage();
+		await vera.route("**/access/whoami", (route) => route.abort());
+		await vera.goto(`/join#${new URLSearchParams({ k: invite.token, fp: linkFingerprint })}`);
+		await expect(vera.getByTestId("access-unanswered")).toBeVisible();
+		await shot(vera, "link-unanswered");
+		await vera.unroute("**/access/whoami");
+		await expect(vera.getByTestId("access-person-name")).toBeVisible({ timeout: 15_000 });
+
+		await vera.route("**/access/session", (route) => route.abort());
+		await vera.getByTestId("access-person-name").fill("Vera");
+		await vera.getByTestId("access-device-name").fill("Vera's laptop");
+		await vera.getByTestId("access-submit").click();
+		await expect(vera.getByTestId("access-error")).toContainText("did not answer");
+		await shot(vera, "sign-in-retry");
+		await vera.unroute("**/access/session");
+		await vera.getByTestId("access-retry").click();
+		await expect(vera.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{
+				timeout: 15_000,
+			},
+		);
+	} finally {
+		await context.close();
+		wire.close();
+	}
+});
+
 test("behind tailscale serve, a new tailnet login waits for the owner, then opens the host until the mode is off", async ({
 	browser,
 	page,

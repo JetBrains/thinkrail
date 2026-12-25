@@ -7,7 +7,7 @@ import {
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { fetchWhoami } from "./api";
+import { AccessRequestError, fetchWhoami } from "./api";
 import { hasDeviceCrypto } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
 import { accessErrorKey, type PendingShare, requestShare } from "./linkFlows";
@@ -115,6 +115,10 @@ const linkMatches = async (link: AccessLink, who: AccessWhoami): Promise<boolean
 	!hasDeviceCrypto() ||
 	(link.fingerprint !== null && link.fingerprint === (await keyFingerprintOf(who.hostPublicKey)));
 
+const isSpent = (error: unknown): boolean =>
+	error instanceof AccessRequestError &&
+	(error.code === "unknown-token" || error.code === "expired");
+
 /** Asks for a share as the signed-in person; the page that waits or says why not, or null to open the app. */
 async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoot | null> {
 	const page = { kind: "link", link, who, matches: await linkMatches(link, who) } as const;
@@ -125,7 +129,7 @@ async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoo
 		const share = await requestShare(who, link);
 		return share.status === "pending" ? { ...page, share } : null;
 	} catch (error) {
-		if (reaches) return null;
+		if (reaches && isSpent(error)) return null;
 		return { ...page, share: { status: "refused", error: accessErrorKey(error) } };
 	}
 }
@@ -140,15 +144,18 @@ async function identify(ownerToken: string | undefined): Promise<AccessWhoami | 
 	}
 }
 
-/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. Without an answer it asks again after `retry`, or leaves the app to connect. */
-export async function bootAccess(retry?: () => Promise<void>): Promise<AccessBoot> {
+/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. Without an answer it asks again after `retry`, told whether the page holds a link, or leaves the app to connect when there is nothing to wait on. */
+export async function bootAccess(
+	retry?: (holdsLink: boolean) => Promise<void> | null,
+): Promise<AccessBoot> {
 	const link = takeAccessLink(location);
 	if (link) history.replaceState(history.state, "", location.pathname);
 	const ownerToken = takeOwnerToken();
 	let who = await identify(ownerToken);
 	while (!who) {
-		if (!retry) return { kind: "app" };
-		await retry();
+		const waiting = retry?.(link !== null);
+		if (!waiting) return { kind: "app" };
+		await waiting;
 		who = await identify(ownerToken);
 	}
 	if (who.principal.kind !== "anonymous") {

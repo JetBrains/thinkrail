@@ -15,7 +15,7 @@ import { AccessRequestError } from "./api";
 import { bootAccess, inviteLink, linkOrigin, takeAccessLink } from "./boot";
 import { type DeviceKey, indexedDbKeyStore, setDeviceKeyStore } from "./deviceKey";
 import { deviceNameGuess, plainDeviceName } from "./deviceName";
-import { accessErrorKey, claimHost, requestJoin } from "./linkFlows";
+import { accessErrorKey, claimHost, requestJoin, signInAfterJoin } from "./linkFlows";
 import {
 	gatewayJoinRequest,
 	joinRequest,
@@ -155,16 +155,18 @@ test("proofs sign the shared transcripts and MAC with the link token", async () 
 	expect(code).toMatch(/^\d{6}$/);
 });
 
-test("a claim and a join without approval both end with the browser signed in by its key", async () => {
+test("a claim or join is sent once; signing in with its key after it can be tried again alone", async () => {
 	const key = await newKey();
 	setDeviceKeyStore({ load: async () => key, keep: async () => key });
 	Object.defineProperty(globalThis, "indexedDB", { value: {}, configurable: true });
 	const realFetch = globalThis.fetch;
 	const posted: string[] = [];
+	let dropped = 0;
 	globalThis.fetch = Object.assign(
 		async (input: string | URL | Request, init?: RequestInit) => {
 			const route = String(input).replace(/^.*\/access\//, "");
 			if (init?.method === "POST") posted.push(route);
+			if (route === "session" && dropped++ === 0) throw new TypeError("connection lost");
 			return Response.json(route === "challenge" ? { challenge: key32(2) } : { status: "joined" });
 		},
 		{ preconnect: realFetch.preconnect },
@@ -185,7 +187,10 @@ test("a claim and a join without approval both end with the browser signed in by
 		const names = { personName: "Olivia", deviceName: "Phone" };
 		await claimHost(who, { ...link, kind: "claim" }, names);
 		expect(await requestJoin(who, { ...link, kind: "join" }, names)).toEqual({ status: "joined" });
-		expect(posted).toEqual(["claim", "session", "join", "session"]);
+		expect(posted).toEqual(["claim", "join"]);
+		await expect(signInAfterJoin(who)).rejects.toMatchObject({ code: "unreachable" });
+		await signInAfterJoin(who);
+		expect(posted).toEqual(["claim", "join", "session", "session"]);
 	} finally {
 		globalThis.fetch = realFetch;
 		Reflect.deleteProperty(globalThis, "indexedDB");
@@ -212,6 +217,7 @@ describe("a signed-in person opens a link", () => {
 		chat: string,
 		join: Response,
 		options: { forPerson?: boolean; route?: string } = { route: chatRoute("p", "w", chat) },
+		host: { fromTailnet?: true; knowsKey?: boolean } = {},
 	) {
 		const key = await newKey();
 		setDeviceKeyStore({ load: async () => key, keep: async () => key });
@@ -237,11 +243,23 @@ describe("a signed-in person opens a link", () => {
 			protocolVersion: 1,
 			publicUrls: [],
 			principal,
+			...(host.fromTailnet ? { fromTailnet: true } : {}),
 		};
+		let signedIn = false;
 		const answer = (route: string) => {
-			if (route === "whoami") return Response.json(who);
+			if (route === "whoami") {
+				if (!signedIn) return Response.json(who);
+				const { fromTailnet: _, ...device } = who;
+				return Response.json({ ...device, principal: { ...principal, name: "Device" } });
+			}
+			if (route === "session") {
+				signedIn = host.knowsKey !== false;
+				return signedIn
+					? Response.json({ principal })
+					: Response.json({ error: "unknown-device" }, { status: 401 });
+			}
 			if (route === "challenge") return Response.json({ challenge: key32(2) });
-			return route === "join" ? join : Response.json({ principal });
+			return join;
 		};
 		const define = (name: string, value: unknown) => {
 			const before = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -299,6 +317,18 @@ describe("a signed-in person opens a link", () => {
 		expect(opened).toBe(chatRoute("p", "w", "chat-1"));
 	});
 
+	test("a link that could not be asked for says so, even over a chat they already have", async () => {
+		for (const [answer, error] of [
+			[Response.error(), "access.error.unreachable"],
+			[Response.json({ error: "rate-limited" }, { status: 429 }), "access.error.rateLimited"],
+		] as const) {
+			expect((await open(olya, "chat-1", answer)).boot).toMatchObject({
+				kind: "link",
+				share: { status: "refused", error },
+			});
+		}
+	});
+
 	test("an owner, a host invite and a device link ask for nothing", async () => {
 		const joined = () => Response.json({ status: "joined" });
 		const owner = { kind: "person", name: "Olivia", role: "owner" } as const;
@@ -329,12 +359,17 @@ test("a page told to wait before signing in tries again, and keeps the link it w
 	});
 	try {
 		let waits = 0;
-		const boot = await bootAccess(async () => {
+		const boot = await bootAccess((holdsLink) => {
+			expect(holdsLink).toBe(true);
 			waits += 1;
 			page.hash = "";
+			return Promise.resolve();
 		});
 		expect(waits).toBe(1);
 		expect(boot).toMatchObject({ kind: "link", link: { token: "link-token" } });
+		expect(await bootAccess((holdsLink) => (holdsLink ? Promise.resolve() : null))).toEqual({
+			kind: "app",
+		});
 	} finally {
 		globalThis.fetch = realFetch;
 		Reflect.deleteProperty(globalThis, "location");
