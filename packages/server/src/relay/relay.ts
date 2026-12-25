@@ -246,18 +246,19 @@ function responseHead(
 	});
 }
 
-/** Streams a request body to the host; the returned call resets the stream if any of it is still unsent. */
+/** Streams a request body to the host, or calls `cancel` when it cannot; the returned call resets the stream if any of it is still unsent. */
 function sendBody(
 	stream: ChannelStream,
 	body: ReadableStream<Uint8Array> | null,
 	exchange: Exchange,
+	cancel: (code: number, reason: string) => void,
 ): () => void {
 	let sent = false;
 	void (async () => {
 		if (body) {
 			for await (const chunk of body) {
 				if (!exchange.count(chunk.length)) {
-					stream.reset(TRY_AGAIN, "relay limit");
+					cancel(TRY_AGAIN, "relay limit");
 					return;
 				}
 				await stream.write(chunk);
@@ -265,7 +266,7 @@ function sendBody(
 		}
 		sent = true;
 		stream.end();
-	})().catch(() => stream.reset(CANCELLED, "request body failed"));
+	})().catch(() => cancel(CANCELLED, "request body failed"));
 	return () => {
 		if (!sent) stream.reset(CANCELLED, "answered without the rest of the body");
 	};
@@ -488,18 +489,23 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			exchange.close();
 			return offline();
 		}
+		const cancelled = Promise.withResolvers<Response>();
+		const cancel = (code: number, reason: string): void => {
+			stream.reset(code, reason);
+			cancelled.resolve(code === TRY_AGAIN ? busy() : offline());
+		};
 		let stopBody = (): void => {};
 		if (!upgrade) {
-			req.signal.addEventListener("abort", () => stream.reset(CANCELLED, "request aborted"), {
+			req.signal.addEventListener("abort", () => cancel(CANCELLED, "request aborted"), {
 				once: true,
 			});
-			stopBody = sendBody(stream, req.body, exchange);
+			stopBody = sendBody(stream, req.body, exchange, cancel);
 		}
-		const answer = await responseHead(stream);
-		if (!answer) {
+		const answer = await Promise.race([cancelled.promise, responseHead(stream)]);
+		if (!answer || answer instanceof Response) {
 			stopBody();
 			exchange.close();
-			return offline();
+			return answer ?? offline();
 		}
 		const { head, rest, handOver } = answer;
 		const signedIn = head.headers.some(([name]) => name === SIGNED_IN_HEADER);
@@ -530,6 +536,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		}
 		const body = streamBody(stream, rest);
 		stream.onReset(() => body.fail());
+		void cancelled.promise.then(() => body.fail());
 		handOver();
 		const cut = (): void => srv.timeout(req, CUT_CLOSE_SECONDS);
 		return new Response(meteredBody(body.body, exchange, stopBody, cut), {

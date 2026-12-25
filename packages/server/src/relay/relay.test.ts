@@ -222,3 +222,68 @@ test("a download cut at the limit or by a lost host ends for the client, even wh
 	};
 	expect(await Promise.all([outcome("/lost"), outcome("/big")])).toEqual(["cut", "cut"]);
 }, 15_000);
+
+test("a request the browser gives up, or whose upload crosses the limit, frees its place", async () => {
+	let clock = Date.now();
+	const relay = await relayWith({
+		now: () => clock,
+		limits: { streamsPerAddress: 1, bytesPerMinutePerAddress: 100_000 },
+	});
+	const arrived = Promise.withResolvers<void>();
+	const reset = Promise.withResolvers<number>();
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onData(() => {});
+		const { method, path } = decodeHttpRequestHead(stream.header);
+		if (method === "PUT") return;
+		if (path === "/slow") {
+			stream.onReset(reset.resolve);
+			arrived.resolve();
+			return;
+		}
+		respond(stream, 200);
+		stream.end();
+	});
+	const status = async (path: string, init?: RequestInit): Promise<number> => {
+		const response = await fetch(`${browserUrl}${path}`, init);
+		await response.arrayBuffer();
+		return response.status;
+	};
+
+	const abort = new AbortController();
+	const given = status("/slow", { signal: abort.signal }).catch(() => "aborted");
+	await arrived.promise;
+	abort.abort();
+	expect(await given).toBe("aborted");
+	expect(await reset.promise).toBe(1011);
+	expect(await status("/")).toBe(200);
+
+	const upload = { method: "PUT", body: new Uint8Array(200_000) };
+	expect(await Promise.race([status("/", upload), Bun.sleep(3_000)])).toBe(503);
+	clock += 60_000;
+	expect(await status("/")).toBe(200);
+});
+
+test("an upload cut at the limit while the answer is on its way ends the answer too", async () => {
+	const relay = await relayWith({ limits: { bytesPerMinutePerAddress: 100_000 } });
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onData(() => {});
+		respond(stream, 200);
+	});
+	const chunks = [new Uint8Array(1_000), new Uint8Array(200_000)];
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const chunk = chunks.shift();
+			if (chunk?.length === 200_000) await Bun.sleep(100);
+			if (chunk) controller.enqueue(chunk);
+			else controller.close();
+		},
+	});
+	const download = async (): Promise<void> => {
+		await (await fetch(browserUrl, { method: "PUT", body })).arrayBuffer();
+	};
+	const outcome = download().then(
+		() => "whole",
+		() => "cut",
+	);
+	expect(await Promise.race([outcome, Bun.sleep(3_000).then(() => "hangs")])).toBe("cut");
+});
