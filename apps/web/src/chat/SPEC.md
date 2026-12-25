@@ -2291,7 +2291,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   host-drafted note in — re-armed if the plan re-opens or its summary clears, never overwriting an
   existing note) is the side-effect-only hook `useAutoPlanSummary(workspaceId, sessionId)`, mounted by
   `shell/WorkspaceWorkbench` through one `PlanSummaryAutoDraft` anchor per unique sessionId of any open
-  session-backed tab (chat, the live Plan page, the markdown plan `doc` export) via
+  session-backed tab (chat, the live Plan page) via
   `editorSessionId(tab)` — never a resource tab, whose session id only ties it to its chat for pruning, so
   inspecting a resource never triggers model work (review finding, 2026-12) — so it fires regardless of which tab is selected or which plan surface is
   open. Plan writes signal other mounted `useChatTodos` instances for the same chat to refetch.
