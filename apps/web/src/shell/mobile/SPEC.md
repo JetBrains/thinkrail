@@ -64,10 +64,12 @@ values:
 2. a selected worktree creation (`activeCreationId` with no active workspace) as
    `WorkspaceCreationView`, or the active workspace's **chat**: the attention center tab when it is a
    chat, else the placed tab of `selectWorkspaceChatTab`'s session, else the first placed chat
-   (`mobileChatTab`); with none, an empty screen whose New chat runs `startChatInTab`;
+   (`mobileChatTab`); with none, an empty screen whose New chat runs `startChatInTab`. A **requested chat**
+   (§ below) stands in for that chat and for the resource over it;
 3. an open **tool** — Chats (`MobileChats`: every chat of the workspace, § below), Files (`FilesPanel`), Terminal (`TerminalWorkbenchBody` for the active terminal,
    a picker when there are several, New terminal when there is none), Plan (`PlanPane` for the chat) or Resources
-   (`ResourcesRailPane` for the chat) — phone-local and tied to its workspace, so it never follows into another one.
+   (`ResourcesRailPane` for the chat) — phone-local and tied to its workspace and to the chat it stands over (`mobileToolOver`): it never follows into
+   another workspace, and it closes when another chat is requested or becomes the one shown.
    The chat's own ways to Resources (the `⋯` menu row, the Resources card's Open all, ✓N) open this screen
    through `ChatView`'s `onOpenResources`, since there is no side rail to reveal;
 4. the attention center tab when it is **not** a chat — a file, diff, Changes review, plan document,
@@ -94,14 +96,24 @@ screen loads the review comments (`useWorkspaceReview`) and the host's turn rece
 **Chats** lists what the desktop's tab strip and chat history hold together (`mobileWorkspaceChats`): the
 placed chats in tab order, then the closed ones, newest first with when each was last open, so a read chat
 that left the Inbox stays reachable. A row shows the chat's attention as the Inbox does (`MobileChatRow` is
-both lists' row), marks the chat on screen, and opens through `openChatInTab`; that and the list's own New
-chat close the tool, so the chat is on top.
+both lists' row), marks the chat on screen, and opens through `openChatInTab`. A pick, like the list's own New chat, closes the list.
+
+**One requested chat owns the screen** (`selectPendingChatRequest`, [[submodule-web-store]]): whatever asks for a chat
+(a route, a pick, a link, New chat) puts it on screen at once, loading, with its own title, Retry and Back, so
+nothing can be typed into the chat before it. It keeps the screen until it is the selected tab, a newer navigation
+replaces it, or the person leaves the workspace; a load that fails, or a chat that is gone, keeps it too and says so; one known to be deleted offers no Retry. An answer to a
+request that no longer owns the screen opens its chat behind the one there, and a tool stays open when the chat
+under it was only requested or is gone: opening a file from Files ends the request, and the chat before must not take
+the file's place while it loads.
+Until then no part of the chat shows (Plan and Resources read as loading), no live events are asked for, and the
+title comes only from what this workspace says of that chat. A failed New chat offers its button again.
 
 Because the chat and resource screens read the route's own state (`activeWorkspaceId` and the layout
 attention [[submodule-web-navigation]] derives its location from), a URL route opens the matching
 screen through the ordinary validated restore, and a reload stays where it was. That is how a phone lands
 on a chat from outside: a Web Push tap moves the installed app to the push's route
-([[submodule-web-notifications]] § Web Push), and a Remote control link opens its chat once the phone
+([[submodule-web-notifications]] § Web Push), over an open tool or Settings (a route that names a chat
+closes the Settings sheet), and the chat it names is the requested chat. And a Remote control link opens its chat once the phone
 has joined ([[submodule-web-access]]); Settings → Notifications on the phone is where *Push to this
 device* is turned on. The phone's workspace
 views are this surface's local layout state like any window's ([[submodule-web-shell-layout-state]]);

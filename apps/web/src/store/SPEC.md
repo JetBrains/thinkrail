@@ -222,7 +222,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   shell reconciliation pass. `selectCurrentRouteChatTarget` is the one check that the target's workspace and
   navigation stamp still hold. The shell's chat-reconciliation module validates/hydrates that exact target
   before ordinary locally placed-chat hydration; successful authoritative absence consumes it, while failures
-  retain it for reconnect.
+  retain it for reconnect. **`chatRequest`** is the chat a person asked for, by a route, `openChatInTab` or
+  `startChatInTab` (null id while it is created), whatever its load does. `selectPendingChatRequest` is the one
+  check that it still stands: its navigation holds and it is not the selected tab yet. A deletion marks it
+  failed, never drops it; `failChatRequest` marks only the very request it is given. `navigation` clears it once it no longer stands.
   The store owns no URL/history/storage access — `navigation` owns serialization and drivers. It owns the
   **background-creation slice** (v104): `workspaceCreations` by id, folded from `workspace.creationChanged`
   (`applyWorkspaceCreation`, which also raises one error toast when a running creation turns `failed`) and

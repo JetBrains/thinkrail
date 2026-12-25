@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ChatRequest } from "../../store";
 import type { LayoutCenterTab, WorkspaceLayoutDocument } from "../layout";
 import {
 	isEdgeSwipeBack,
@@ -10,6 +11,7 @@ import {
 	mobileShownSession,
 	mobileStack,
 	mobileTabPress,
+	mobileToolOver,
 	mobileWorkspaceChats,
 } from "./screens";
 
@@ -37,9 +39,17 @@ const base: MobileStackInput = {
 	creationId: null,
 	workspaceId: null,
 	chat: null,
+	request: null,
 	centerTab: null,
 	tool: null,
 };
+const request = (sessionId: string | null): ChatRequest => ({
+	workspaceId: "w",
+	sessionId,
+	navTick: 1,
+	navigation: null,
+	failed: false,
+});
 
 function documentWith(...tabs: LayoutCenterTab[]): WorkspaceLayoutDocument {
 	return {
@@ -79,7 +89,7 @@ describe("mobileStack", () => {
 	test("an active workspace pushes its chat over the tab it was opened from", () => {
 		expect(mobileStack({ ...base, tab: "inbox", workspaceId: "w", chat: chat("a") })).toEqual([
 			{ kind: "inbox" },
-			{ kind: "chat", workspaceId: "w", chat: chat("a") },
+			{ kind: "chat", workspaceId: "w", chat: chat("a"), request: null },
 		]);
 	});
 
@@ -96,7 +106,7 @@ describe("mobileStack", () => {
 			workspaceId: "w",
 			chat: chat("a"),
 			centerTab: changes,
-			tool: { workspaceId: "w", tool: "files" as const },
+			tool: { workspaceId: "w", tool: "files" as const, sessionId: "a", overRequest: false },
 		};
 		expect(mobileStack(input).slice(2)).toEqual([
 			{ kind: "tool", workspaceId: "w", tool: "files" },
@@ -104,24 +114,89 @@ describe("mobileStack", () => {
 		]);
 	});
 
+	test("a requested chat stands over the resource and the chat before it, and Back leaves the workspace", () => {
+		for (const asked of [request("b"), request(null)]) {
+			const input = {
+				...base,
+				workspaceId: "w",
+				chat: chat("a"),
+				centerTab: changes,
+				request: asked,
+			};
+			const stack = mobileStack(input);
+			expect(stack.slice(1)).toEqual([
+				{ kind: "chat", workspaceId: "w", chat: null, request: asked },
+			]);
+			expect(mobileBack(stack)).toEqual({ kind: "leave-workspace", workspaceId: "w" });
+			expect(mobileShownSession(stack)).toBeNull();
+			const plan = {
+				workspaceId: "w",
+				tool: "plan" as const,
+				sessionId: asked.sessionId,
+				overRequest: true,
+			};
+			expect(mobileShownSession(mobileStack({ ...input, tool: plan }))).toBeNull();
+		}
+	});
+
 	test("a tool opened in another workspace does not follow into this one", () => {
 		expect(
 			kinds({
 				...base,
 				workspaceId: "w",
-				tool: { workspaceId: "other", tool: "terminal" },
+				tool: { workspaceId: "other", tool: "terminal", sessionId: null, overRequest: false },
 			}),
 		).toEqual(["projects", "chat"]);
 	});
 });
 
+describe("mobileToolOver", () => {
+	const files = { workspaceId: "w", tool: "files", sessionId: "a", overRequest: false } as const;
+	const early = { ...files, sessionId: null };
+	const open = documentWith(chat("a"), chat("b"));
+
+	test("a tool stays over its own chat and closes when another chat is shown", () => {
+		expect(mobileToolOver(files, "w", "a", false, open)).toBe(files);
+		expect(mobileToolOver(files, "w", "b", false, open)).toBeNull();
+		expect(mobileToolOver(files, "other", "b", false, open)).toBe(files);
+		expect(mobileToolOver(null, "w", "a", false, open)).toBeNull();
+	});
+
+	test("without a chat under it, a tool stays when the first one is shown", () => {
+		expect(mobileToolOver(early, "w", "a", false, open)).toEqual(files);
+		expect(mobileToolOver(files, "w", null, false, open)).toEqual(early);
+	});
+
+	test("a request for a chat closes the tool over the chat before, and keeps one opened since", () => {
+		expect(mobileToolOver(files, "w", null, true, open)).toBeNull();
+		expect(mobileToolOver(files, "w", "b", true, open)).toBeNull();
+		const onRequest = { ...early, overRequest: true };
+		expect(mobileToolOver(early, "w", null, true, open)).toEqual(onRequest);
+		expect(mobileToolOver(onRequest, "w", null, true, open)).toBe(onRequest);
+		expect(mobileToolOver(onRequest, "w", "b", true, open)).toEqual({
+			...onRequest,
+			sessionId: "b",
+		});
+	});
+
+	test("a tool stays when the chat under it was never opened or is gone, so no other chat's message box appears", () => {
+		const over = { ...files, sessionId: "never-opened" };
+		expect(mobileToolOver(over, "w", "b", false, open)).toEqual({ ...files, sessionId: "b" });
+	});
+
+	test("a tool opened over a request stays when the request ends, also for a chat that has a tab", () => {
+		const over = { ...files, sessionId: "b", overRequest: true };
+		expect(mobileToolOver(over, "w", "a", false, open)).toEqual(files);
+		expect(mobileToolOver(over, "w", "b", false, open)).toEqual({ ...files, sessionId: "b" });
+		expect(mobileToolOver(over, "w", "a", true, open)).toBeNull();
+	});
+});
+
 describe("mobileShownSession", () => {
 	const shown = (input: Partial<MobileStackInput>) =>
-		mobileShownSession(
-			mobileStack({ ...base, workspaceId: "w", chat: chat("a"), ...input }),
-			chat("a"),
-		);
-	const tool = (name: MobileTool) => shown({ tool: { workspaceId: "w", tool: name } });
+		mobileShownSession(mobileStack({ ...base, workspaceId: "w", chat: chat("a"), ...input }));
+	const tool = (name: MobileTool) =>
+		shown({ tool: { workspaceId: "w", tool: name, sessionId: "a", overRequest: false } });
 
 	test("the chat, its Plan and its Resources hear the chat; the other tools hear none", () => {
 		expect(shown({})).toBe("a");
@@ -159,7 +234,7 @@ describe("mobileBack", () => {
 			at({
 				workspaceId: "w",
 				chat: chat("a"),
-				tool: { workspaceId: "w", tool: "plan" },
+				tool: { workspaceId: "w", tool: "plan", sessionId: "a", overRequest: false },
 			}),
 		).toEqual({ kind: "close-tool" });
 	});

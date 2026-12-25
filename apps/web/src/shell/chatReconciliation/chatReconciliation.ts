@@ -265,6 +265,7 @@ export function useWorkspaceChatCatalogReconciliation(
 	useEffect(() => {
 		if (!layoutReady || status !== "connected" || connectionGeneration === 0) return;
 		const stateAtRequest = useAppStore.getState();
+		const { chatRequest } = stateAtRequest;
 		const startedRouteTargetGeneration = routeChatTargetGeneration;
 		const baselineDocument = stateAtRequest.layoutDocumentsByWorkspace[workspaceId];
 		if (!baselineDocument) return;
@@ -331,6 +332,7 @@ export function useWorkspaceChatCatalogReconciliation(
 					const targetSummary = summaries.find((summary) => summary.sessionId === target.sessionId);
 					if (!targetSummary) {
 						useAppStore.getState().clearRouteChatTarget();
+						useAppStore.getState().failChatRequest(chatRequest);
 					} else {
 						handledRouteSessionId = target.sessionId;
 						useAppStore.getState().validateRouteChatTarget(target.sessionId);
@@ -360,6 +362,7 @@ export function useWorkspaceChatCatalogReconciliation(
 						} else {
 							const loaded = await fetchMessages(target.sessionId);
 							if (!live()) return;
+							if (!loaded) useAppStore.getState().failChatRequest(chatRequest);
 							const currentTarget = selectCurrentRouteChatTarget(useAppStore.getState());
 							if (currentTarget?.sessionId === target.sessionId && loaded) {
 								const { summary, messages } = loaded.result;
@@ -504,7 +507,10 @@ export function useWorkspaceChatCatalogReconciliation(
 				);
 			})
 			.catch((error: unknown) => {
-				if (live()) toast.error(errorText(error), t("workbench.chat.loadWorkspaceFailed"));
+				if (!live()) return;
+				toast.error(errorText(error), t("workbench.chat.loadWorkspaceFailed"));
+				if (selectCurrentRouteChatTarget(useAppStore.getState()))
+					useAppStore.getState().failChatRequest(chatRequest);
 			})
 			.finally(() => {
 				if (autoOpen && isConnectedGeneration(useAppStore.getState(), connectionGeneration)) {
