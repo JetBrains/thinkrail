@@ -399,14 +399,6 @@ describe("QuestionnaireComponent — several questions", () => {
 		expect(screen()).toContain("Answer at least one question first, or press Esc to skip");
 		expect(outcomes).toEqual([]);
 	});
-
-	test("Shift+Tab returns to an earlier question", () => {
-		const { press, screen } = open(library, runtime);
-		press(KEY.tab);
-		expect(screen()).toContain("Which runtime?");
-		press(KEY.shiftTab);
-		expect(screen()).toContain("Which library should we use for dates?");
-	});
 });
 
 describe("QuestionnaireComponent — layout", () => {

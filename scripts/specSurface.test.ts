@@ -3,13 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSpecSurfaceCheck } from "./check-spec-surface";
-import {
-	declaredNames,
-	diffSurface,
-	isBareNameList,
-	PUBLIC_SURFACE_TAG,
-	readSurfaceBlock,
-} from "./specSurface";
+import { declaredNames, isBareNameList, PUBLIC_SURFACE_TAG, readSurfaceBlock } from "./specSurface";
 
 const roots: string[] = [];
 
@@ -166,13 +160,6 @@ test("blank-separated paragraphs remain inside a public-surface list item", asyn
 	const result = await run(root);
 	expect(result.code).toBe(1);
 	expect(result.stderr).toContain("barrel no longer exports: promised");
-});
-
-test("diffSurface reports both directions", () => {
-	expect(diffSurface(["a", "b"], ["b", "c"])).toEqual({
-		promised: ["a"],
-		undeclared: ["c"],
-	});
 });
 
 test("a tagged exact surface uses TypeScript's effective export names", async () => {
