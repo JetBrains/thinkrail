@@ -301,9 +301,12 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   match exactly ([[remote-access]] Decision 9) still completes the handshake with
   `refused: "version_mismatch"` in the admission. *Why:* an IK refusal carries no reason, and the device
   needs both versions to say which side to update. Such a channel is registered for revocation and stays
-  open for 30 seconds for one `update` stream, which runs `host.update` with that method's own
-  authorization (host `admin`) and answers `HostUpdateAnswer`; any other stream, a second one or the end
-  of the wait closes it (4403 `version_mismatch`). *Why:* the handshake already proved the device, so
+  open for 30 seconds for one `update` stream, which needs `host.update`'s own authorization (host
+  `admin`); any other stream, a second one or the end of the wait closes it (4403 `version_mismatch`).
+  The host looks for a release right then (its last look may be hours old), installs it and answers
+  `HostUpdateAnswer` when the install ended. It then ends itself once, however many devices asked, a second later so the answer still leaves,
+  but only when the launcher gave a `restart` that says a service manager starts it again; a failed install
+  or a host nothing restarts keeps running. An install that already succeeded is not repeated. *Why:* the handshake already proved the device, so
   asking an older host to update needs no session, which a plain HTTP route would show to a relay.
 - **`wire` streams** are wire clients. The OPEN header is the `/ws` upgrade's request head; only its
   `?client=` / `?protocol=` count (`clientDataOf`, shared with `/ws`). `StreamClient` is the stream's
@@ -1352,7 +1355,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   overlaps checks. A newer release becomes the retained `available` snapshot in later welcomes. The v70
   `host.update` request acknowledges after starting one detached, server-single-flighted run; running,
   succeeded, and failed are full replacements on `host.updateAvailable` for every client. Success latches until
-  host restart and does not shut down or relaunch the unsupervised process; failure permits retry and exposes no
+  host restart and does not shut down or relaunch the process (only a device of another release asks for that,
+  § Channel); failure permits retry and exposes no
   child output or arbitrary diagnostic. Discovery failures preserve known state, shutdown makes late results
   inert, and the host never learns feed, installer, command, path, channel, or version selection.
 - **Survey invitation delivery:** the three user-send handlers share one post-`ackSend` path that

@@ -20,6 +20,8 @@ export interface ShellHostMismatch {
 	update: "host" | "client";
 }
 
+export type ShellUpdateOutcome = "failed" | "unavailable" | "restart" | "restart-port";
+
 /** One host as the shell lists it: the local host first, then the saved ones. */
 export interface ShellHost {
 	hostId: string;
@@ -35,8 +37,8 @@ export interface ShellHost {
 	mismatch?: ShellHostMismatch;
 	/** The host update the update action started is running. */
 	updating?: boolean;
-	/** The last update attempt failed. */
-	updateFailed?: boolean;
+	/** Why the last update attempt did not end with a host of this release. */
+	updateOutcome?: ShellUpdateOutcome;
 }
 
 export type ShellAddStep = "connecting" | "installing" | "starting" | "pairing" | "pending";
