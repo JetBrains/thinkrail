@@ -34,7 +34,7 @@ export async function waitForStandaloneExtensions(wire: E2eWire): Promise<void> 
 	if (!process.env[STANDALONE_EXTENSIONS_ENV]) return;
 	const deadline = Date.now() + LOAD_TIMEOUT_MS;
 	for (;;) {
-		const entries = await wire.request("extension.list", {});
+		const entries = await wire.request("extension.list", {}, LOAD_TIMEOUT_MS);
 		const loaded = entries.filter(
 			(entry) => entry.kind === "installed" && entry.state === "loaded",
 		);
