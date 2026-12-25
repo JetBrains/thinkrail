@@ -309,7 +309,8 @@ const makesAdmin = (join: PendingJoin) => join.role === "owner" && !join.forPers
 
 function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: GatewayAct }) {
 	const t = useT();
-	const [approving, setApproving] = useState<PendingJoin | null>(null);
+	const [approvingId, setApprovingId] = useState<string | null>(null);
+	const approving = pending.find((join) => join.id === approvingId && makesAdmin(join));
 	if (pending.length === 0) return null;
 	return (
 		<Section
@@ -341,7 +342,7 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 								size="m"
 								data-testid="gateway-join-approve"
 								onClick={() =>
-									makesAdmin(join) ? setApproving(join) : act("approve", { joinId: join.id })
+									makesAdmin(join) ? setApprovingId(join.id) : act("approve", { joinId: join.id })
 								}
 							>
 								{t("gateway.joins.approve")}
@@ -359,10 +360,10 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 					title={t("gateway.joins.adminTitle", { name: approving.personName })}
 					description={t("gateway.people.adminPowers")}
 					confirmLabel={t("gateway.joins.approveAdmin")}
-					onCancel={() => setApproving(null)}
+					onCancel={() => setApprovingId(null)}
 					onConfirm={() => {
 						act("approve", { joinId: approving.id });
-						setApproving(null);
+						setApprovingId(null);
 					}}
 				/>
 			) : null}
