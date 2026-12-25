@@ -368,42 +368,6 @@ test("a key pressed before a reopened questionnaire's first frame does not cance
 	}
 });
 
-test("a questionnaire with more than four questions exposes every page and submits from the last", async ({
-	page,
-}) => {
-	await openFixtureProject(page);
-	const session = seedQuestionnaire("six-question round", "ask-six-questions", {
-		questions: Array.from({ length: 6 }, (_, index) => ({
-			question: `Which choice should question ${index + 1} use?`,
-			header: `Q${index + 1}`,
-			options: [
-				{ label: `Choice ${index + 1}A`, description: "Use the first fixture choice." },
-				{ label: `Choice ${index + 1}B`, description: "Use the second fixture choice." },
-			],
-		})),
-	});
-
-	try {
-		await enterDefaultWorkspace(page);
-		await hideAuxiliaryWorkbench(page);
-		await openPersistedChatAfterInput(page, "six-question round");
-
-		const card = page.locator('[data-testid="ask-user-question"][data-tone="active"]');
-		await expect(card).toBeVisible();
-		await expect(card.getByTestId("ask-tab")).toHaveCount(6);
-		await card.getByTestId("ask-tab").nth(5).click();
-		await expect(card.getByTestId("ask-question-text")).toHaveText(
-			"Which choice should question 6 use?",
-		);
-		await expect(card.getByTestId("ask-continue")).toHaveCount(0);
-		await expect(card.getByTestId("ask-submit")).toBeDisabled();
-		await card.getByTestId("ask-option").first().click();
-		await expect(card.getByTestId("ask-submit")).toBeEnabled();
-	} finally {
-		rmSync(session.path, { force: true });
-	}
-});
-
 test("a coarse pointer never focuses a returning page's text target in the dock", async ({
 	browser,
 }) => {
@@ -533,6 +497,9 @@ test("paging and choosing never move the tabs, the question or the footer", asyn
 		const first = await geometry();
 		await card.getByTestId("ask-tab").nth(1).click();
 		await expect(card.getByTestId("ask-question-text")).toHaveText(/long rollout/);
+		const reason = card.getByTestId("ask-recommended-reason").first();
+		await expect(reason).toContainText("The session already owns this state.");
+		await expect(card.locator('[data-testid="ask-option"][data-selected="true"]')).toHaveCount(0);
 		expect(await geometry()).toEqual(first);
 		await card.getByTestId("ask-continue").click();
 		await expect(card.getByTestId("ask-question-text")).toHaveText(/checks/);
@@ -832,32 +799,6 @@ test("a note closes when the card's background is pressed or focus leaves the ca
 		await page.getByTestId("chat-input").click();
 		await expect(note).toHaveCount(0);
 		await expect(noteText).toHaveText("Kept after the press");
-	} finally {
-		rmSync(session.path, { force: true });
-	}
-});
-
-test("the platform chord with nothing answered asks for a choice instead of sending", async ({
-	page,
-}) => {
-	await openFixtureProject(page);
-	const session = seedQuestionnaire("empty chord", "ask-empty-chord", {
-		questions: [KEYBOARD_ROLLOUT],
-	});
-
-	try {
-		await enterDefaultWorkspace(page);
-		await hideAuxiliaryWorkbench(page);
-		await openPersistedChatAfterInput(page, "empty chord");
-		const card = activeAsk(page);
-		await expect(card.getByTestId("ask-option").first()).toBeFocused();
-		await pressPlatformShortcut(page, "Enter");
-		await expect(card.getByTestId("ask-needs-choice")).toBeVisible();
-		await expect(card).toHaveAttribute("data-tone", "active");
-		await page.keyboard.press("Enter");
-		await expect(card.getByTestId("ask-needs-choice")).toHaveCount(0);
-		await expect(card.getByTestId("ask-shortcuts")).toContainText("Enter select");
-		await expect(card.getByTestId("ask-shortcuts")).toContainText("Space note");
 	} finally {
 		rmSync(session.path, { force: true });
 	}

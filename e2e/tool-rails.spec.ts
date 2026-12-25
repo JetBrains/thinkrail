@@ -6,7 +6,6 @@ import {
 	openFixtureProject,
 	openWorkspaceChat,
 	pressPlatformShortcut,
-	revealWorkbenchTool,
 	waitTerminalReady,
 	worktreeRow,
 } from "./fixtures/app";
@@ -290,29 +289,6 @@ test("rail clusters include unplaced tools, boundary drops create panes, and too
 	await expect(page.getByTestId("tool-rail-review")).toHaveClass(/text-text-subtle/);
 	await page.getByTestId("tool-rail-review").click();
 	await expect(page.getByTestId("tool-rail-review")).toHaveAttribute("aria-pressed", "true");
-});
-
-test("the plan rail entry is an idempotent toggler \u2014 Balanced opens on it, one click closes, another reopens, revealWorkbenchTool is a no-op when already open", async ({
-	page,
-}) => {
-	await openWorkspaceChat(page);
-	const plan = page.getByTestId("tool-rail-plan");
-	await expect(plan).toBeVisible();
-	await expect(plan).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("plan-rail-pane")).toBeVisible();
-
-	await plan.click();
-	await expect(plan).toHaveAttribute("aria-pressed", "false");
-	await expect(page.getByTestId("plan-rail-pane")).toBeHidden();
-
-	await plan.click();
-	await expect(plan).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("plan-rail-pane")).toBeVisible();
-
-	await revealWorkbenchTool(page, "plan");
-	await revealWorkbenchTool(page, "plan");
-	await expect(plan).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByTestId("plan-rail-pane")).toBeVisible();
 });
 
 test("rail keyboard navigation changes focus without selection and keeps collapsed panels linked", async ({

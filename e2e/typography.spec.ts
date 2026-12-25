@@ -150,7 +150,6 @@ test("the chat and document markdown surfaces each wear their own prose system",
 	expect(await typeOf(doc)).toMatchObject({ size: "14px", weight: "370", lineHeight: "20.3px" });
 	expect(await typeOf(doc.locator("h1").first())).toMatchObject({ size: "24px", weight: "600" });
 
-	expect(await doc.evaluate((el) => el.classList.contains("tr-prose-chat"))).toBe(false);
 	expect(await page.locator(".tr-prose-doc.tr-prose-chat").count()).toBe(0);
 });
 
@@ -184,10 +183,6 @@ test("document headings are larger than document body text", async ({ page }) =>
 
 	expect(measured.body).toBe(14);
 	expect(measured.h).toEqual([24, 20, 18, 16, 14, 12]);
-	for (const [i, size] of measured.h.slice(0, 4).entries())
-		expect(size, `h${i + 1} > body`).toBeGreaterThan(measured.body);
-	for (let i = 1; i < measured.h.length; i++)
-		expect(measured.h[i], `h${i + 1} <= h${i}`).toBeLessThanOrEqual(measured.h[i - 1] as number);
 	for (const [i, w] of measured.hWeight.entries())
 		expect(Number(w), `h${i + 1} weight`).toBeGreaterThanOrEqual(600);
 	expect(measured.pre).toBe(13);

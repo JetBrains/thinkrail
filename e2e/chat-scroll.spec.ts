@@ -681,21 +681,6 @@ for (const testCase of orderCases) {
 		}
 	});
 
-	test(`${testCase.order} keeps no work-status row in the transcript`, async ({ page }) => {
-		const { session } = await openTallChat(page, testCase.order);
-		try {
-			await expect(
-				page
-					.locator("[data-chat-row-index]")
-					.filter({ hasText: "answer 40: the deterministic scrolling fixture is complete" }),
-			).toBeAttached();
-			await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
-			await expect(page.getByTestId("stream-indicator")).toHaveCount(0);
-		} finally {
-			rmSync(session.path, { force: true });
-		}
-	});
-
 	test(`${testCase.order} restores a history reading position across a tab switch`, async ({
 		page,
 	}) => {

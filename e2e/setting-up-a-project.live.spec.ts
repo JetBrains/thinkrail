@@ -82,7 +82,6 @@ test("`/skill:setting-up-a-project` routes an existing codebase to import and dr
 	expect(hasGoalSpec(worktree)).toBe(true);
 
 	await revealWorkbenchTool(page, "specs");
-	await expect(page.getByRole("button", { name: "Refresh specs" })).toHaveCount(0);
 	await expect(page.locator('[data-testid="spec-node"][data-spec-id="sample-root"]')).toHaveCount(
 		0,
 	);

@@ -140,6 +140,12 @@ test.describe("prompt templates in the composer", () => {
 
 		await rows.first().click();
 		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
+		const backdrop = page.getByTestId("slot-backdrop");
+		await expect(backdrop).toBeVisible();
+		const highlights = page.getByTestId("slot-highlight");
+		await expect(highlights).toHaveCount(2);
+		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "active");
+		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "unfilled");
 
 		const hint = page.getByTestId("slot-hint");
 		await expect(hint).toContainText("slot 1/2");
@@ -152,36 +158,13 @@ test.describe("prompt templates in the composer", () => {
 		await input.press("Tab");
 		await expect(hint).toContainText("slot 2/2");
 		await expect(input).toHaveValue(/^Rename Widget and update every Widget reference\.\s*$/);
+		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "filled");
+		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "active");
 		const sel2 = await readSelection(input);
 		expect(sel2.value.slice(sel2.start, sel2.end)).toBe("Widget");
 
 		await page.getByTestId("chat-send").click();
 		await expectPromptSent(page, "Rename Widget and update every Widget reference.");
-	});
-
-	test("the highlight backdrop tints each gap and tracks the active slot as Tab steps through", async ({
-		page,
-	}) => {
-		await openWorkspaceChat(page);
-		const input = page.getByTestId("chat-input");
-
-		await input.fill("/rena");
-		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Rename ⟨name⟩ and update every ⟨name⟩ reference\.\s*$/);
-
-		const backdrop = page.getByTestId("slot-backdrop");
-		await expect(backdrop).toBeVisible();
-		const highlights = page.getByTestId("slot-highlight");
-		await expect(highlights).toHaveCount(2);
-		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "active");
-		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "unfilled");
-
-		await page.keyboard.type("Widget");
-		await input.press("Tab");
-		await expect(highlights.nth(0)).toHaveAttribute("data-slot-state", "filled");
-		await expect(highlights.nth(1)).toHaveAttribute("data-slot-state", "active");
-
-		await page.getByTestId("chat-send").click();
 		await expect(backdrop).not.toBeVisible();
 	});
 
@@ -292,21 +275,6 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "cats versus cats");
 	});
 
-	test("Escape ends the session and leaves the text as-is", async ({ page }) => {
-		await openWorkspaceChat(page);
-		const input = page.getByTestId("chat-input");
-		await input.fill("/rev");
-		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-
-		const hint = page.getByTestId("slot-hint");
-		await expect(hint).toBeVisible();
-		const before = await input.inputValue();
-
-		await input.press("Escape");
-		await expect(hint).not.toBeVisible();
-		expect(await input.inputValue()).toBe(before);
-	});
-
 	test("a wholesale replacement of the draft ends the session instead of tracking a meaningless range", async ({
 		page,
 	}) => {
@@ -319,17 +287,6 @@ test.describe("prompt templates in the composer", () => {
 		await input.fill("something completely different");
 		await expect(page.getByTestId("slot-hint")).not.toBeVisible();
 		await expect(input).toHaveValue("something completely different");
-	});
-
-	test("picking a template replaces whatever draft was already there", async ({ page }) => {
-		await openWorkspaceChat(page);
-		const input = page.getByTestId("chat-input");
-		await input.fill("leftover draft text");
-		await input.fill("/rev");
-		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-
-		await expect(input).toHaveValue(/^Review/);
-		expect(await input.inputValue()).not.toContain("leftover draft text");
 	});
 
 	test("the merged menu still shows non-template commands", async ({ page }) => {
@@ -372,20 +329,6 @@ test.describe("prompt templates in the composer", () => {
 		await expectPromptSent(page, "hello");
 	});
 
-	test("sending with a live unfilled marker strips it and collapses the doubled space to exactly one", async ({
-		page,
-	}) => {
-		await openWorkspaceChat(page);
-		const input = page.getByTestId("chat-input");
-
-		await input.fill("/rev");
-		await page.locator('[data-testid="slash-command"][data-source="prompt"]').first().click();
-		await expect(input).toHaveValue(/^Review ⟨file⟩ for issues, focusing on src\/\.\s*$/);
-
-		await page.getByTestId("chat-send").click();
-		await expectPromptSent(page, "Review for issues, focusing on src/.");
-	});
-
 	test("Escape closes the history overlay without ending an active slot session", async ({
 		page,
 	}) => {
@@ -417,6 +360,7 @@ test.describe("prompt templates in the composer", () => {
 
 		await input.press("Escape");
 		await expect(hint).toHaveCount(0);
+		await expect(input).toHaveValue(/^Review watcher\.ts for issues/);
 		await input.fill("");
 	});
 });

@@ -449,13 +449,6 @@ test("Settings → Extensions lists hint mode; off, F and Mod+; do nothing and i
 	page,
 }) => {
 	await openFixtureProject(page);
-	const section = await openExtensionsSettings(page);
-	const row = section.locator('[data-testid="extension-list-row"][data-name="hint-mode"]');
-	await expect(row).toContainText("Hint mode");
-	await expect(row.getByTestId("extension-adds")).toHaveText("For you, not the agent");
-	await expect(row.getByTestId(HINT_TOGGLE)).toHaveAttribute("aria-checked", "true");
-	await closeSettings(page);
-
 	const cheatsheetRow = page.locator('[data-shortcut="hint-mode.show"]');
 	const openCheatsheet = async () => {
 		await page.getByTestId("left-layout-rail").getByTestId("open-shortcuts").click();

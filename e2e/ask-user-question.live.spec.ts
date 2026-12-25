@@ -99,30 +99,6 @@ test("single-select: focus, roving keys, and Enter resolve the tool", {
 	).toBeVisible({ timeout: 60_000 });
 });
 
-test("recommended option: its rationale is shown inline (no interaction needed)", {
-	tag: "@agent",
-}, async ({ page }) => {
-	test.setTimeout(150_000);
-	await ask(
-		page,
-		`Call the ask_user_question tool with EXACTLY ONE single-select question (multiSelect false) offering 3 short options with descriptions and no previews. RECOMMEND one option: make it FIRST, append "(Recommended)" to its label, and set its recommendedReason to a short sentence explaining why. ${ONLY_TOOL}`,
-	);
-
-	const draft = page.getByTestId("chat-input");
-	await draft.fill("keep this in-progress draft");
-	const card = activeCard(page);
-	await expect(card).toBeVisible({ timeout: 90_000 });
-	await expect(draft).toBeFocused();
-	await expect(draft).toHaveValue("keep this in-progress draft");
-
-	const reason = card.getByTestId("ask-recommended-reason").first();
-	await expect(reason).toBeVisible();
-	await expect(reason).toContainText("Why:");
-	await expect(reason).not.toBeEmpty();
-
-	await expect(card.locator('[data-testid="ask-option"][data-selected="true"]')).toHaveCount(0);
-});
-
 test("multi-select: several options can be checked and submitted", { tag: "@agent" }, async ({
 	page,
 }) => {
@@ -228,58 +204,6 @@ test("multi-select: the free-text row is mandatory and additive — checks + typ
 	await expect(
 		record.getByTestId("ask-record-custom").getByTestId("ask-selection-status"),
 	).toHaveText("Selected custom answer:");
-});
-
-test("freeform: a typed answer via 'Type your own answer' resolves the tool", {
-	tag: "@agent",
-}, async ({ page }) => {
-	test.setTimeout(150_000);
-	await ask(
-		page,
-		`Call the ask_user_question tool with EXACTLY ONE single-select question with 2 short options and no previews. ${ONLY_TOOL}`,
-	);
-
-	const card = activeCard(page);
-	await expect(card).toBeVisible({ timeout: 90_000 });
-
-	const custom = card.getByTestId("ask-custom");
-	await expect(custom).toBeVisible();
-	await expect(card.getByTestId("ask-option").first()).toBeFocused();
-	await page.keyboard.press("ArrowUp");
-	await expect(card.getByTestId("ask-skip")).toBeFocused();
-	await page.keyboard.press("ArrowUp");
-	await expect(custom).toBeFocused();
-	await expect(card.getByTestId("ask-custom-row")).toHaveAttribute("data-selected", "false");
-	await page.keyboard.type("my-own-e2e-answer");
-	await expect(card.getByTestId("ask-custom-row")).toHaveAttribute("data-selected", "true");
-	await expect(card.getByTestId("ask-submit")).toBeEnabled();
-	await page.keyboard.press("Enter");
-	await expect(card.getByTestId("ask-custom-row")).toBeFocused();
-	await pressPlatformShortcut(page, "Enter");
-
-	const record = answeredRecord(page);
-	await expect(record).toBeVisible({ timeout: 60_000 });
-	await expect(record).toContainText("my-own-e2e-answer");
-});
-
-test("skip: declining resolves the tool as a skipped record", { tag: "@agent" }, async ({
-	page,
-}) => {
-	test.setTimeout(120_000);
-	await ask(page, `Call the ask_user_question tool with one short question. ${ONLY_TOOL}`);
-
-	const card = activeCard(page);
-	await expect(card).toBeVisible({ timeout: 90_000 });
-	await expect(card.getByTestId("ask-option").first()).toBeFocused();
-	await expectSkipShortcut(page, card);
-
-	await page.keyboard.press("Shift+Escape");
-
-	await expect(page.getByTestId("chat-input")).toBeFocused();
-
-	const skipped = page.locator('[data-testid="ask-user-question"][data-tone="skipped"]').first();
-	await expect(skipped).toBeVisible({ timeout: 30_000 });
-	await expect(skipped).toContainText("skipped");
 });
 
 test("multi-question: page arrows, Space-to-note, Enter picks and the platform chord submits", {

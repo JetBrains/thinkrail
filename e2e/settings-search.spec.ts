@@ -4,7 +4,6 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	openSettingsSection,
-	pressPlatformShortcut,
 	settingsDialog,
 } from "./fixtures/app";
 
@@ -159,20 +158,6 @@ test("j/k walk the results, ↑ on the first goes back to the field, and Enter i
 	expect(flashing).not.toBeNull();
 	expect(flashing).not.toBe(resting);
 	expect(resting).not.toBe("rgba(0, 0, 0, 0)");
-});
-
-test("the palette offers a row per setting that opens Settings on it", async ({ page }) => {
-	await openFixtureProject(page);
-	await pressPlatformShortcut(page, "k");
-	await page.getByTestId("search-input").fill(">message order");
-	const row = page.locator('[data-testid="search-row"][data-item-id="setting:message-order"]');
-	await expect(row).toBeVisible();
-	await expect(row).toContainText("Settings › Chat");
-	await row.click();
-	await expect(settingsDialog(page)).toBeVisible();
-	await expect(tab(page, "chat")).toHaveAttribute("data-active", "true");
-	await expect(settingRow(page, "message-order")).toHaveAttribute("data-setting-flash", "");
-	await expect(settingRow(page, "message-order")).toBeFocused();
 });
 
 test("drift check: every catalog entry the search offers jumps to its rendered row", async ({

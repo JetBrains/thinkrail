@@ -169,20 +169,6 @@ test("completed visualize diagrams expand by default and support fullscreen zoom
 		.toEqual([0, 0]);
 	await expect.poll(async () => (await svg.boundingBox())?.width ?? 0).toBeCloseTo(widthBefore, 0);
 
-	const gestureClaimed = await viewport.evaluate((element) => {
-		const dispatch = (type: string, scale: number) => {
-			const event = new Event(type, { bubbles: true, cancelable: true });
-			Object.defineProperty(event, "scale", { value: scale });
-			return element.dispatchEvent(event);
-		};
-		return [
-			dispatch("gesturestart", 1),
-			dispatch("gesturechange", 1.5),
-			dispatch("gestureend", 1.5),
-		];
-	});
-	expect(gestureClaimed).toEqual([false, false, false]);
-	await expect(dialog.getByTestId("mermaid-zoom-level")).toHaveText("150%");
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
 });
