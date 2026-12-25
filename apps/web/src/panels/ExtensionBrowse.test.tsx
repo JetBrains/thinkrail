@@ -154,7 +154,6 @@ test("a listing's byline and Adds line read in plain words", () => {
 	expect(listingByline(t, {})).toBeNull();
 	expect(listingAddsLine(t, ["server"])).toBe("Adds agent features");
 	expect(listingAddsLine(t, ["server", "web"])).toBe("Adds agent features · chat cards");
-	expect(listingAddsLine(t, ["server"])).not.toMatch(/tool/);
 	expect(listingAddsLine(t, [])).toBeNull();
 });
 

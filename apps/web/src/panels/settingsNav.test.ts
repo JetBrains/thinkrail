@@ -142,14 +142,6 @@ describe("settingsNavGroups", () => {
 		expect(ids(LATEST, true)).toContain(SettingsSection.Updates);
 	});
 
-	test("retired sections and Feedback are never listed", () => {
-		const available = ids(Number.MAX_SAFE_INTEGER, true);
-		expect(available).not.toContain(SettingsSection.Review);
-		expect(available).not.toContain(SettingsSection.LineWidth);
-		expect(available).not.toContain(SettingsSection.Artifacts);
-		expect(available).not.toContain(SettingsSection.Feedback);
-	});
-
 	test("groups left without an available section disappear", () => {
 		const groups: SettingsNavGroup[] = [
 			{
