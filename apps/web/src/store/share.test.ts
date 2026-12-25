@@ -14,7 +14,9 @@ import {
 	type AccessTarget,
 	selectAllows,
 	selectAnswersDialog,
+	selectLiveGrants,
 	selectOtherViewers,
+	selectOwnPerson,
 	selectScopedGuest,
 	selectSelfPersonId,
 } from "./selectors";
@@ -51,6 +53,37 @@ const shared = (
 	personId: "p_misha",
 	role: null,
 	grants: [{ role, scope, ...(expiresAt === undefined ? {} : { expiresAt }) }],
+});
+
+const person = (id: string, more: Partial<AccessPerson> = {}): AccessPerson => ({
+	id,
+	name: id,
+	createdAt: 0,
+	role: "owner",
+	owner: false,
+	devices: [],
+	...more,
+});
+
+test("an owner acts for their own person, and the owner token for the host's owner person", () => {
+	const accessState = { people: [person("p_first", { owner: true }), person("p_ivan")] };
+	const own = (accessPrincipal: AccessPrincipalSummary) =>
+		selectOwnPerson({ accessPrincipal, accessState: accessState as AccessState })?.id;
+	expect(own({ kind: "person", personId: "p_ivan", role: "owner" })).toBe("p_ivan");
+	expect(own({ kind: "owner", role: "owner" })).toBe("p_first");
+	expect(own({ kind: "person", personId: "p_gone", role: "owner" })).toBeUndefined();
+});
+
+test("a share that has ended no longer counts, though the cached state still lists it", () => {
+	const scope = { kind: "session", id: "s1" } as const;
+	const grants = [
+		{ role: "viewer", scope },
+		{ role: "prompter", scope, expiresAt: 1_000 },
+	] as const;
+	const guest = person("p_guest", { role: null, grants: [...grants] });
+	expect(selectLiveGrants(guest, 999)).toEqual([...grants]);
+	expect(selectLiveGrants(guest, 1_000)).toEqual([grants[0]]);
+	expect(selectLiveGrants(person("p_none"), 0)).toEqual([]);
 });
 
 describe("what a connection may do, from METHOD_POLICIES and the welcome's principal", () => {

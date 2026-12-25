@@ -14,6 +14,7 @@ import {
 	openPersistedChat,
 	openSettingsSection,
 } from "./fixtures/app";
+import { joinAsGuest } from "./fixtures/guests";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_FIXTURE_REPO, E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -194,6 +195,104 @@ test("a link only this computer can open says so and leads to Settings, and a pu
 		await expect(dialog.getByTestId("invite-qr")).toBeVisible();
 		await expect(dialog.getByTestId("invite-local-only")).toHaveCount(0);
 	} finally {
+		rmSync(session.path, { force: true });
+	}
+});
+
+test("a second owner's links add devices to that owner, and a dialog closed before its link arrives leaves none", async ({
+	browser,
+	page,
+}) => {
+	await openFixtureProject(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [{ role: "user", text: "Plan the rollout.", timestamp: BASE_TS }],
+	});
+	const port = Number(new URL(test.info().project.use.baseURL ?? "").port);
+	const wire = await E2eWire.connect(port);
+	const ivan = await joinAsGuest(browser, port, "owner", "Ivan");
+	let held: (() => void)[] | null = null;
+	try {
+		const inviteFor = async () => {
+			const state: AccessState = await wire.request("access.state", {});
+			const [invite, ...others] = state.invites;
+			expect(others).toEqual([]);
+			return state.people.find((person) => person.id === invite?.forPersonId)?.name;
+		};
+		const remote = ivan.page.getByTestId("remote-control-dialog");
+		await ivan.page.routeWebSocket(/\/ws(\?|$)/, (route) => {
+			const server = route.connectToServer();
+			server.onMessage((message) => {
+				if (held && message.toString().includes('"inviteId"')) held.push(() => route.send(message));
+				else route.send(message);
+			});
+		});
+		await ivan.page.goto("/");
+		await ivan.page.getByTestId("project-item").first().click();
+		await enterDefaultWorkspace(ivan.page);
+		await openPersistedChat(ivan.page, CHAT);
+		await (await openChatMenu(ivan.page)).getByTestId("remote-control").click();
+		await expect(remote.getByTestId("invite-link")).toBeVisible();
+		await expect(remote.getByTestId("remote-control-device")).toHaveAttribute(
+			"data-name",
+			"Ivan's laptop",
+		);
+		mkdirSync(SHOTS, { recursive: true });
+		await shot(ivan.page, "second-owner");
+		expect(await inviteFor()).toBe("Ivan");
+		await remote.getByTestId("remote-control-done").click();
+		await expect.poll(inviteFor).toBeUndefined();
+
+		held = [];
+		await (await openChatMenu(ivan.page)).getByTestId("remote-control").click();
+		await expect.poll(() => held?.length).toBe(1);
+		expect(await inviteFor()).toBe("Ivan");
+		await remote.getByTestId("remote-control-done").click();
+		await expect(remote).toHaveCount(0);
+		for (const release of held.splice(0)) release();
+		await expect.poll(inviteFor).toBeUndefined();
+		held = null;
+
+		const settings = await openSettingsSection(ivan.page, "people");
+		await settings.getByTestId("access-add-device").click();
+		await ivan.page.getByTestId("invite-dialog").getByTestId("invite-create").click();
+		await expect(ivan.page.getByTestId("invite-dialog").getByTestId("invite-link")).toBeVisible();
+		expect(await inviteFor()).toBe("Ivan");
+	} finally {
+		wire.close();
+		await ivan.leave();
+		rmSync(session.path, { force: true });
+	}
+});
+
+test("a phone's request leaves Remote control when its time to be approved is over", async ({
+	browser,
+	page,
+}) => {
+	await openFixtureProject(page);
+	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: CHAT,
+		messages: [{ role: "user", text: "Plan the rollout.", timestamp: BASE_TS }],
+	});
+	const phoneContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE });
+	try {
+		await page.clock.install();
+		await page.reload();
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, CHAT);
+		await (await openChatMenu(page)).getByTestId("remote-control").click();
+		const dialog = page.getByTestId("remote-control-dialog");
+		const link = await dialog.getByTestId("invite-link").inputValue();
+		const phone = await phoneContext.newPage();
+		await phone.goto(link);
+		await phone.getByTestId("access-device-name").fill("Test phone");
+		await phone.getByTestId("access-submit").click();
+		await expect(dialog.getByTestId("remote-control-pending")).toContainText("Test phone");
+		await page.clock.fastForward("11:00");
+		await expect(dialog).toBeVisible();
+		await expect(dialog.getByTestId("remote-control-pending")).toHaveCount(0);
+	} finally {
+		await phoneContext.close();
 		rmSync(session.path, { force: true });
 	}
 });

@@ -1,8 +1,10 @@
 import {
 	ACCESS_PROTOCOL_VERSION,
+	type AccessPerson,
 	type AccessPrincipalSummary,
 	type AccessResourceKind,
 	type AccessRole,
+	type AccessScopedGrant,
 	type AccessState,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
@@ -286,6 +288,23 @@ export function selectWaitingJoins(
 	now: number,
 ): PendingJoin[] {
 	return (state.accessState?.pending ?? []).filter((join) => join.expiresAt > now);
+}
+
+export function selectOwnPerson(state: {
+	accessPrincipal: AccessPrincipalSummary | null;
+	accessState: AccessState | null;
+}): AccessPerson | null {
+	const { accessPrincipal: principal, accessState } = state;
+	const own = accessState?.people.find((person) =>
+		principal?.kind === "person" ? person.id === principal.personId : person.owner,
+	);
+	return own ?? null;
+}
+
+export function selectLiveGrants(person: AccessPerson, now: number): AccessScopedGrant[] {
+	return (person.grants ?? []).filter(
+		({ expiresAt }) => expiresAt === undefined || expiresAt > now,
+	);
 }
 
 /** Whether this connection may add a project from a host folder: a role that runs commands, or a host older than people. */
