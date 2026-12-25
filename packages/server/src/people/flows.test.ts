@@ -31,6 +31,7 @@ import {
 	summaryOf,
 } from "./flows";
 import { JOIN_TTL_MS } from "./joins";
+import { signOutPerson } from "./manage";
 import { CLAIM_TTL_MS, tokenIdOf, tokenMac } from "./tokens";
 
 interface Device {
@@ -418,8 +419,8 @@ describe("principalFor", () => {
 			name: "Laptop",
 			publicKey: newDevice().publicKey,
 		});
-		const resolved = () =>
-			principalFor(state, { session: state.sessions.create(olya.id, laptop.id).value });
+		const resolved = (deviceId = laptop.id) =>
+			principalFor(state, { session: state.sessions.create(olya.id, deviceId).value });
 		const before = resolved();
 		expect(isCurrentPrincipal(state, before)).toBe(true);
 		expect(isCurrentPrincipal(state, owner)).toBe(true);
@@ -429,11 +430,20 @@ describe("principalFor", () => {
 		expect(isCurrentPrincipal(state, before)).toBe(false);
 		const reRoled = resolved();
 		expect(isCurrentPrincipal(state, reRoled)).toBe(true);
+		const onPhone = resolved(phone.id);
 		state.store.revokeDevice(phone.id);
+		expect(isCurrentPrincipal(state, onPhone)).toBe(false);
+		expect(isCurrentPrincipal(state, reRoled)).toBe(true);
+		signOutPerson(state, olya.id);
 		expect(isCurrentPrincipal(state, reRoled)).toBe(false);
-		const afterRevoke = resolved();
+		const tablet = state.store.addDevice(olya.id, {
+			name: "Tablet",
+			publicKey: newDevice().publicKey,
+		});
+		const onTablet = resolved(tablet.id);
+		expect(isCurrentPrincipal(state, onTablet)).toBe(true);
 		state.store.removePerson(olya.id);
-		expect(isCurrentPrincipal(state, afterRevoke)).toBe(false);
+		expect(isCurrentPrincipal(state, onTablet)).toBe(false);
 
 		state.ownerToken.rotate();
 		expect(isCurrentPrincipal(state, owner)).toBe(false);

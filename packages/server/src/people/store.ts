@@ -206,7 +206,7 @@ export class PeopleStore {
 		});
 	}
 
-	/** The person's authentication generation, in memory: a revoke, a removal or a role change moves it on. */
+	/** The person's authentication generation, in memory: a sign-out everywhere, a removal or a role change moves it on; revoking one device does not. */
 	generation(personId: string): number {
 		return this.#generations.get(personId) ?? 0;
 	}
@@ -349,8 +349,17 @@ export class PeopleStore {
 			devices: person.devices.filter((device) => device.id !== deviceId),
 		}));
 		this.#touched.delete(deviceId);
-		this.#revoked(found.person.id);
 		return found;
+	}
+
+	/** Removes every device of the person and ends all that acts for them, tailnet and gateway keys too. */
+	signOutPerson(personId: string): void {
+		if (personId === this.ownerPersonId()) throw new OwnerPersonError();
+		const person = this.person(personId);
+		if (!person) throw new UnknownPersonError();
+		this.#mapPerson(personId, (current) => ({ ...current, devices: [] }));
+		for (const device of person.devices) this.#touched.delete(device.id);
+		this.#revoked(personId);
 	}
 
 	findByIdentity(identity: string): StoredPerson | undefined {

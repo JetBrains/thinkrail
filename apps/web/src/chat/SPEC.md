@@ -773,7 +773,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   (`ChatSelfContext`, provided by `ChatView` from `selectSelfPersonId`): everyone sees the others' names,
   nobody their own. A tool result's `answeredBy` (kept on `ToolResultState` from the hydrated transcript
   and the live `toolResult` message, across a later `tool_execution_end`) shows "Answered by Olya" under the
-  card, the routine step and the bare tool alike (`AnsweredBy`).
+  card, the routine step and the bare tool alike (`AnsweredBy`), under the same rule: never to the person who
+  answered, so somebody working alone sees no names at all.
 - **Presence.** `ChatView` reports the chat it shows — the most recently mounted chat view — and, only while
   someone else looks at it, typing from the draft (renewed every 3 s, stopped 4 s after the last keystroke or
   when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after the welcome of every reconnect).

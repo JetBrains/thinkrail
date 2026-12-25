@@ -1,6 +1,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { claimUrl, dataDir, storedOwnerToken } from "@thinkrail/server";
+import type { AccessOwnerLink } from "@thinkrail/contracts";
+import { dataDir, ownerLinkUrl, storedOwnerToken } from "@thinkrail/server";
 import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 import { CLAIM_LINK_USAGE, parseClaimLinkArgs } from "./args";
 import { renderQr } from "./qr";
@@ -63,12 +64,21 @@ export function runningServe(): ServeRecord | null {
 	return record && alive(record.pid) ? record : null;
 }
 
-/** The claim link block `serve` and `claim-link` print: the link, until when it works, and its QR unless only this computer can open it. */
-export async function claimLinkText(link: string, expiresAt: number): Promise<string> {
+const LINK_WORDS = {
+	claim: "Open it on the device that will own this host",
+	join: "This host has an owner. Open the link on your own device to add it as the owner's",
+} as const;
+
+/** The link block `serve` and `claim-link` print: the link, until when it works, and its QR unless only this computer can open it. */
+export async function claimLinkText(
+	link: string,
+	expiresAt: number,
+	kind: AccessOwnerLink["kind"] = "claim",
+): Promise<string> {
 	const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return [
-		`claim → ${link}`,
-		`Open it on the device that will own this host (once, until ${until}).`,
+		`${kind} → ${link}`,
+		`${LINK_WORDS[kind]} (once, until ${until}).`,
 		isLoopbackUrl(new URL(link))
 			? "This link opens only on this computer, so there is no QR code. For another device, start with --public or use Tailscale."
 			: await renderQr(link),
@@ -103,7 +113,7 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 		const who = (await (await fetch(`${target.url}/access/whoami`, init)).json()) as {
 			publicUrls?: unknown;
 		};
-		const response = await fetch(`${target.url}/access/claim-link`, {
+		const response = await fetch(`${target.url}/access/owner-link`, {
 			...init,
 			method: "POST",
 			headers: {
@@ -113,12 +123,6 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 			},
 			body: "{}",
 		});
-		if (response.status === 409) {
-			console.error(
-				"This host already has an owner; invite people from Settings → People & devices.",
-			);
-			return 1;
-		}
 		if (response.status === 403) {
 			console.error(`The host refused the owner token of the data dir ${dataDir()}.`);
 			return 1;
@@ -127,16 +131,10 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 			console.error(`The host answered ${response.status}.`);
 			return 1;
 		}
-		const minted = (await response.json()) as {
-			token: string;
-			expiresAt: number;
-			linkFingerprint: string;
-		};
+		const minted = (await response.json()) as AccessOwnerLink;
 		const publicUrls = Array.isArray(who.publicUrls) ? who.publicUrls.filter(isString) : [];
 		const origin = publicUrls[0] ?? target.url;
-		console.log(
-			await claimLinkText(claimUrl(origin, minted.token, minted.linkFingerprint), minted.expiresAt),
-		);
+		console.log(await claimLinkText(ownerLinkUrl(origin, minted), minted.expiresAt, minted.kind));
 		return 0;
 	} catch (error) {
 		console.error(`Could not reach the host at ${target.url}: ${String(error)}`);

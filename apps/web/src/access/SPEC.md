@@ -45,6 +45,20 @@ the host's own. A known page's boot answer carries its `who`.
 the session, so the page signs in again with its key before the next reconnect; a revoked device or a
 rotated owner token gets no principal, and the page reloads into Locked.
 
+**The owner's page after a restart** holds no key, only an owner session that ended with the process. When the
+host did not answer for a while and then does not know the page, the page is not reloaded: `KeptLock` covers it
+with an opaque modal `<dialog>` (which also makes everything below inert; `watchAccess` listens for keys before the app renders and stops them while the page is covered, so no shortcut or Escape reaches it) and the transport keeps
+reconnecting. Opening the new owner link in another tab of the browser sets the cookie, so the next reconnect
+gets a welcome and the cover goes, with what was typed still there. A welcome as anybody but the
+owner reloads the page, so nobody else sees what was on it. *Why not a session that survives the restart:* an
+open page sends its cookie to whatever program answers on that port while the host is down, and today that
+cookie is worthless once the host is back; a stored session would make it a working owner credential. *Why
+not sign loopback in:* other users of the computer reach loopback too.
+
+**Other tabs** (`otherTabs.ts`): a page that boots signed in says so on a `BroadcastChannel`; a Locked page of
+the same origin then asks whoami again and opens the app. It costs no polling, which would eat the address's
+budget for claims and joins.
+
 ## Device key
 
 `deviceKey.ts` (ported from OLavrik's #1090 `remote-client/deviceKey.ts`): a WebCrypto Ed25519 key pair
@@ -73,7 +87,10 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
 - **Wrong host** — "This link is for another host", the fingerprint of the host that answered; nothing was
   sent to it. A browser already trusts the origin that serves its code, so this guards a link opened on
   the wrong origin (a mistyped address, a stale port, a node that is not the host) rather than the code.
-- **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent".
+- **Locked** — "This ThinkRail host is private", the fingerprint, "Open the invite link you were sent"
+  and, on a host (not the team gateway's page), what its own owner does: run `thinkrail claim-link` on it,
+  or on a loopback address open the link ThinkRail printed or stop it and start it again (a second start beside it
+  only opens another host on the next free port).
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
   known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back
@@ -95,9 +112,9 @@ say so instead of drawing its QR code ([[submodule-web-panels]]).
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`, `setAccessEndpoint`, `AccessEndpoint`, and `tokenIdOf` (a link token's
+  `watchAccess`, `AccessScreen`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, and `tokenIdOf` (a link token's
   SHA-256, which the gateway page sends as a Share link's `inviteId`).
-- **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status the watch
-  follows), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
+- **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status and principal the watch
+  follows), `lib` (`isLoopbackHost`), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
 - **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin
   HTTP), `panels`, `shell`, `chat`.

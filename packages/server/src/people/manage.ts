@@ -22,7 +22,7 @@ import {
 	type Revoked,
 	scopedGrantsOf,
 } from "./flows";
-import { OwnerPersonError, type StoredPerson, UnknownPersonError } from "./store";
+import { type StoredPerson, UnknownPersonError } from "./store";
 import { isTailnetKey, TAILNET_KEY_PREFIX, tailnetKey } from "./tailnet";
 
 const MAX_OWNER_LOGINS = 32;
@@ -213,13 +213,7 @@ export function revokeDevice(state: PeopleState, deviceId: string): Revoked {
 
 /** Ends all of a person's access but keeps them listed, for a removal whose later steps may fail and run again. */
 export function signOutPerson(state: PeopleState, personId: string): Revoked {
-	const person = gone(() => {
-		if (personId === state.store.ownerPersonId()) throw new OwnerPersonError();
-		const found = state.store.person(personId);
-		if (!found) throw new UnknownPersonError();
-		return found;
-	});
-	for (const device of person.devices) state.store.revokeDevice(device.id);
+	gone(() => state.store.signOutPerson(personId));
 	state.sessions.dropWhere((session) => session.personId === personId);
 	state.viewTokens.dropPerson(personId);
 	state.invites.forgetPerson(personId);

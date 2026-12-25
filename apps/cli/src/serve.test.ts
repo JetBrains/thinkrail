@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pairDevice } from "@thinkrail/channel/link";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 import { parseServeArgs } from "./args";
@@ -99,6 +101,94 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 	if (process.platform !== "win32") {
 		expect(existsSync(join(root, "data", "serve.json"))).toBe(false);
 		expect(Bun.spawnSync([process.execPath, entry, "claim-link"], { env }).exitCode).toBe(1);
+	}
+}, 60_000);
+
+test("on a host that has an owner, claim-link prints a link that adds a device for the owner", async () => {
+	const port = await findFreePort(45_250, "127.0.0.1");
+	const env = { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, "owned") };
+	const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
+		env,
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	const device = async () => {
+		const pair = generateKeyPairSync("ed25519");
+		const publicKey = pair.publicKey.export({ format: "jwk" }).x ?? "";
+		return {
+			publicKey,
+			sign: async (data: Uint8Array) => new Uint8Array(sign(null, data, pair.privateKey)),
+		};
+	};
+	const claimLink = () => Bun.spawnSync([process.execPath, entry, "claim-link"], { env });
+	try {
+		const [, claim = ""] = await readUntil(serve.stdout, CLAIM_LINE);
+		const names = { personName: "Olivia", deviceName: "Laptop" };
+		await pairDevice({ claimUrl: claim, deviceKey: await device(), names });
+		const printed = claimLink();
+		expect(printed.exitCode).toBe(0);
+		const joinUrl = /^join → (\S+)$/m.exec(printed.stdout.toString())?.[1] ?? "";
+		expect(joinUrl).toStartWith(`http://127.0.0.1:${port}/join#k=`);
+		expect(new URL(joinUrl).hash).toEndWith("&device=1");
+		await pairDevice({
+			joinUrl,
+			deviceKey: await device(),
+			names: { deviceName: "New browser" },
+		});
+		const stored = await Bun.file(join(root, "owned", "access", "people.json")).json();
+		expect(stored.people).toMatchObject([
+			{ name: "Olivia", devices: [{ name: "Laptop" }, { name: "New browser" }] },
+		]);
+	} finally {
+		serve.kill("SIGTERM");
+		await serve.exited;
+	}
+}, 60_000);
+
+test("serve refuses a port another program holds, on loopback and on every address", async () => {
+	for (const hostname of ["127.0.0.1", "0.0.0.0"]) {
+		const taken = Bun.serve({
+			port: 0,
+			hostname,
+			development: false,
+			fetch: () => new Response("other program"),
+		});
+		try {
+			const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(taken.port)], {
+				env: cliEnv(),
+				stdout: "pipe",
+				stderr: "pipe",
+				timeout: 15_000,
+			});
+			const stderr = await new Response(serve.stderr).text();
+			expect(await serve.exited).toBe(1);
+			expect(stderr).toContain(`Port ${taken.port} is already in use.`);
+			expect(await (await fetch(`http://127.0.0.1:${taken.port}/`)).text()).toBe("other program");
+		} finally {
+			await taken.stop(true);
+		}
+	}
+}, 60_000);
+
+test("a second serve cannot join the first one's port", async () => {
+	const port = await findFreePort(45_400, "127.0.0.1");
+	const start = (data: string) =>
+		Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
+			env: { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, data) },
+			stdout: "pipe",
+			stderr: "pipe",
+			timeout: 20_000,
+		});
+	const first = start("first");
+	try {
+		await readUntil(first.stdout, CLAIM_LINE);
+		const second = start("second");
+		const stderr = await new Response(second.stderr).text();
+		expect(await second.exited).toBe(1);
+		expect(stderr).toContain(`Port ${port} is already in use.`);
+	} finally {
+		first.kill("SIGTERM");
+		await first.exited;
 	}
 }, 60_000);
 

@@ -194,7 +194,7 @@ export function createAccessRoutes({
 			case "owner-link": {
 				if (!hasHostAccess(principal, "admin")) return new Response("forbidden", { status: 403 });
 				const link = mintOwnerLink(state);
-				onChanged();
+				if (link.kind === "join") onChanged();
 				return reply(link);
 			}
 			case "sign-out":

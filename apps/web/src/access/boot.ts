@@ -1,4 +1,5 @@
 import {
+	ACCESS_LINK_DEVICE_KEY,
 	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
 	type AccessWhoami,
@@ -10,6 +11,7 @@ import { fetchWhoami } from "./api";
 import { hasDeviceCrypto } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
 import { accessErrorKey, type PendingShare, requestShare } from "./linkFlows";
+import { announceSignedIn } from "./otherTabs";
 import { keyFingerprintOf } from "./proofs";
 import { signInWithStoredKey } from "./signIn";
 
@@ -42,7 +44,6 @@ export type AccessBoot =
 	| { readonly kind: "locked"; readonly who: AccessWhoami };
 
 const LINK_NAME_KEY = "name";
-const LINK_DEVICE_KEY = "device";
 const LINK_ROUTE_KEY = "to";
 
 /** Reads a claim or join link's fragment and removes it from the address, so the token is not kept. */
@@ -61,7 +62,7 @@ export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): A
 		token,
 		fingerprint: fragment.get(ACCESS_LINK_FINGERPRINT_KEY),
 		...(name ? { name } : {}),
-		forPerson: fragment.get(LINK_DEVICE_KEY) === "1",
+		forPerson: fragment.get(ACCESS_LINK_DEVICE_KEY) === "1",
 		...(isAppRoute(route) ? { route } : {}),
 	};
 }
@@ -78,7 +79,7 @@ export function inviteLink(
 		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
 	});
 	if (options.name) fragment.set(LINK_NAME_KEY, options.name);
-	if (options.forPerson) fragment.set(LINK_DEVICE_KEY, "1");
+	if (options.forPerson) fragment.set(ACCESS_LINK_DEVICE_KEY, "1");
 	if (isAppRoute(options.route)) fragment.set(LINK_ROUTE_KEY, options.route);
 	return `${origin}${accessEndpoint().joinPath}#${fragment.toString()}`;
 }
@@ -144,6 +145,7 @@ export async function bootAccess(): Promise<AccessBoot> {
 		return { kind: "app" };
 	}
 	if (who.principal.kind !== "anonymous") {
+		announceSignedIn();
 		const share = addsShare(link, who) ? await openShare(link, who) : null;
 		if (share) return share;
 		if (link) history.replaceState(history.state, "", link.route ?? accessEndpoint().home);
@@ -153,15 +155,20 @@ export async function bootAccess(): Promise<AccessBoot> {
 	return { kind: "link", link, who, matches: await linkMatches(link, who) };
 }
 
-/** Called each time the app's connection drops: signs in again after a host restart, or locks the page. */
-export async function recheckAccess(onLocked: () => void): Promise<void> {
-	let who: AccessWhoami;
+export type AccessRecheck =
+	| { readonly kind: "known" }
+	| { readonly kind: "unanswered" }
+	| { readonly kind: "locked"; readonly who: AccessWhoami };
+
+/** Asked each time the app's connection drops: signs in again after a host restart when a key can. */
+export async function recheckAccess(): Promise<AccessRecheck> {
 	try {
-		who = await fetchWhoami();
-		if (who.principal.kind !== "anonymous") return;
-		if (await signInWithStoredKey(who)) return;
+		const who = await fetchWhoami();
+		if (who.principal.kind !== "anonymous" || (await signInWithStoredKey(who))) {
+			return { kind: "known" };
+		}
+		return { kind: "locked", who };
 	} catch {
-		return;
+		return { kind: "unanswered" };
 	}
-	onLocked();
 }

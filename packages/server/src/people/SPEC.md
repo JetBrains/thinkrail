@@ -127,8 +127,9 @@ outcome, never reported to Error Tracking.
 - **`principalFor(credentials)`**: any matching owner token or a live owner session → `LOCAL_OWNER`; else
   a live session whose device still exists → the person principal (and `touch`); else `ANONYMOUS`.
 - **Authentication generations.** The store keeps an in-memory counter per person, moved on by
-  `setRole`, `revokeDevice` (for the device's person) and `removePerson`; the owner token keeps one moved
-  on by `rotate`. A resolved principal carries its counter (`generation`), and `isCurrentPrincipal` tells
+  `setRole`, a grant change, `signOutPerson` and `removePerson`; the owner token keeps one moved
+  on by `rotate`. `revokeDevice` does not move it: `isCurrentPrincipal` finds the principal's own device
+  gone, and the person's other devices stay current, so a channel they hold open keeps serving streams. A resolved principal carries its counter (`generation`), and `isCurrentPrincipal` tells
   whether it still matches: a principal resolved before such a change is stale even when its session
   survived it (a role change keeps sessions), and so is one holding a grant that has run out since (a
   principal is built with its live grants only) or whose cookie session was signed out. A principal resolved
