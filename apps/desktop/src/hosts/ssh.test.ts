@@ -85,6 +85,10 @@ describe("argv", () => {
 		expect(remoteArgv("devbox", ["cat", "x"])).toEqual([
 			"ssh",
 			"-o",
+			"ControlMaster=no",
+			"-o",
+			"ControlPath=none",
+			"-o",
 			"BatchMode=yes",
 			"-o",
 			"ConnectTimeout=15",
@@ -105,6 +109,10 @@ describe("argv", () => {
 			"-N",
 			"-T",
 			"-o",
+			"ControlMaster=no",
+			"-o",
+			"ControlPath=none",
+			"-o",
 			"BatchMode=yes",
 			"-o",
 			"ExitOnForwardFailure=yes",
@@ -118,6 +126,26 @@ describe("argv", () => {
 			"devbox",
 		]);
 		expect(() => tunnelArgv("devbox", 0, 24242)).toThrow();
+	});
+
+	test("every ssh call opens a connection of its own when the config shares one", () => {
+		const dir = mkdtempSync(join(tmpdir(), "tr-ssh-config-"));
+		const config = join(dir, "config");
+		writeFileSync(
+			config,
+			`Host devbox\n  ControlMaster auto\n  ControlPath ${dir}/cm-%C\n  ControlPersist 10m\n`,
+		);
+		try {
+			for (const argv of [remoteArgv("devbox", ["true"]), tunnelArgv("devbox", 51000, 24242)]) {
+				const [program = "", ...rest] = argv;
+				const result = Bun.spawnSync([program, "-G", "-F", config, ...rest], { windowsHide: true });
+				const effective = result.stdout.toString().split("\n");
+				expect(effective).toContain("controlmaster false");
+				expect(effective.filter((line) => line.startsWith("controlpath "))).toEqual([]);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	test("remote scripts carry only a release version, its channel and a port", () => {

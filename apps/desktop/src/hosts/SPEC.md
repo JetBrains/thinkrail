@@ -61,7 +61,9 @@ update controller to check.
   join that waits for approval shows its six digits.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out), read as OpenSSH reads them: quoted names work, a `#`
   starts a comment, and an `Include` of a missing file or folder is ignored. The system
-  `ssh` runs with argv arrays only and never prompts (`BatchMode`). It looks first (`lookCommand`, which
+  `ssh` runs with argv arrays only and never prompts (`BatchMode`). Every call opens a connection of its own
+  (`ControlMaster=no`, `ControlPath=none`): with a shared one the tunnel's `ssh` would hand its port to the
+  person's master and exit at once, and the master stays theirs. It looks first (`lookCommand`, which
   changes nothing): the installed version, the `serve --install` service, and a running host from its
   `serve.json` with its owner token, in the data directory the service names. The server may serve other
   people, so what is there decides:

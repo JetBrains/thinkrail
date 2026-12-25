@@ -129,10 +129,13 @@ function checkedAlias(alias: string): string {
 	return alias;
 }
 
+const OWN_CONNECTION = ["-o", "ControlMaster=no", "-o", "ControlPath=none"] as const;
+
 /** `ssh` running one fixed remote command on `alias`, never prompting (keys or an agent only). */
 export function remoteArgv(alias: string, command: readonly string[]): string[] {
 	return [
 		"ssh",
+		...OWN_CONNECTION,
 		"-o",
 		"BatchMode=yes",
 		"-o",
@@ -153,6 +156,7 @@ export function tunnelArgv(alias: string, localPort: number, remotePort: number)
 		"ssh",
 		"-N",
 		"-T",
+		...OWN_CONNECTION,
 		"-o",
 		"BatchMode=yes",
 		"-o",
