@@ -145,6 +145,76 @@ test("with the keyboard up a phone still shows one whole answer and the way to a
 	}
 });
 
+/** Resizes the page alone, as the on-screen keyboard or a split screen does, unless a new screen is given. */
+async function tabletResizer(page: Page) {
+	const device = await page.context().newCDPSession(page);
+	return (width: number, height: number, screen = { width: 1024, height: 640 }) =>
+		device.send("Emulation.setDeviceMetricsOverride", {
+			width,
+			height,
+			screenWidth: screen.width,
+			screenHeight: screen.height,
+			deviceScaleFactor: 1,
+			mobile: true,
+		});
+}
+
+test.describe("a tablet on its side", () => {
+	test.use({
+		viewport: { width: 1024, height: 640 },
+		contextOptions: { screen: { width: 1024, height: 640 } },
+	});
+
+	test("keeps its layout and the focused field while the keyboard is open, and turns into a phone when narrow", async ({
+		page,
+	}) => {
+		await openAppFresh(page);
+		await page.getByTestId("open-settings").tap();
+		const field = page.getByTestId("settings-search");
+		await field.tap();
+		const resize = await tabletResizer(page);
+		await resize(1024, 340);
+		await expect.poll(() => page.evaluate(() => innerHeight)).toBe(340);
+		await page.keyboard.type("font");
+		await expect(field).toBeFocused();
+		await expect(field).toHaveValue("font");
+		await expect(page.getByTestId("mobile-shell")).toHaveCount(0);
+		await resize(1024, 640);
+		await expect(field).toHaveValue("font");
+		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+
+		await resize(600, 640);
+		await expect(page.getByTestId("mobile-shell")).toBeVisible();
+		await resize(1024, 640);
+		await expect(page.getByTestId("mobile-shell")).toHaveCount(0);
+		await resize(844, 390, { width: 844, height: 390 });
+		await expect(page.getByTestId("mobile-shell")).toBeVisible();
+	});
+
+	test("shows the line being typed beside an open terminal while the keyboard is open, and gives the terminal its height back", async ({
+		page,
+	}) => {
+		await openAppFresh(page);
+		await page.getByTestId("add-chat").tap();
+		const terminal = page.locator('[data-panel-id="layout-bottom"]');
+		await expect(terminal).toBeVisible();
+		const height = async () => Math.round((await terminal.boundingBox())?.height ?? 0);
+		const before = await height();
+		const input = page.getByTestId("chat-input");
+		await input.tap();
+		const resize = await tabletResizer(page);
+		await resize(1024, 340);
+		await expect.poll(() => page.evaluate(() => innerHeight)).toBe(340);
+		await page.keyboard.type("add a gift card");
+		await expect(input).toBeInViewport({ ratio: 1 });
+		await expect(terminal).toBeInViewport();
+		expect(await height()).toBeLessThan(before);
+		await resize(1024, 640);
+		await expect.poll(height).toBe(before);
+	});
+});
+
 async function seedTurnReceipt(page: Page): Promise<{ path: string }> {
 	const promptAt = 1_700_000_000_000;
 	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
