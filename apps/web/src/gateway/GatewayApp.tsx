@@ -177,3 +177,12 @@ export function GatewayOpenHost({ destination = null }: { destination?: HostDest
 		</main>
 	);
 }
+
+export function GatewayUnanswered() {
+	const t = useT();
+	return (
+		<main className="flex min-h-dvh flex-col items-center justify-center bg-container-workspace-bg p-16">
+			<GatewayWaiting label={t("gateway.loadFailed")} />
+		</main>
+	);
+}

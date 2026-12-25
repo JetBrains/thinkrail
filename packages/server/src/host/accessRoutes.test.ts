@@ -436,6 +436,50 @@ describe("request limits", () => {
 		expect(await declared.json()).toEqual({ error: "too-large" });
 	});
 
+	test("many signed-in tabs behind one address all sign in again; only failed tries are counted", async () => {
+		const serve = routesAt("10.0.0.5");
+		const read = (path: string) => serve(new Request(`${origin}/access/${path}`));
+		const pair = generateKeyPairSync("ed25519");
+		const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
+		const { store } = peopleState();
+		const person = store.addPerson({ name: "Sam", role: "full" });
+		store.addDevice(person.id, { name: "Laptop", publicKey: devicePublicKey });
+		const { hostPublicKey } = await whoami();
+		const signInAgain = async (key: string) => {
+			const { challenge } = (await read("challenge")).body as { challenge: string };
+			const signature = sign(null, sessionTranscript(hostPublicKey, challenge), pair.privateKey);
+			const proof = { devicePublicKey: key, challenge, signature: signature.toString("base64url") };
+			return (await serve(accessRequest("session", JSON.stringify(proof)))).status;
+		};
+		const tabs = Array.from({ length: 60 }, async () => [
+			(await read("whoami")).status,
+			await signInAgain(devicePublicKey),
+			(await read("whoami")).status,
+		]);
+		expect((await Promise.all(tabs)).flat().filter((status) => status !== 200)).toEqual([]);
+
+		const forgotten = Buffer.alloc(32, 7).toString("base64url");
+		for (let attempt = 0; attempt < 10; attempt += 1) {
+			expect(await signInAgain(forgotten)).toBe(401);
+		}
+		expect(await signInAgain(devicePublicKey)).toBe(429);
+	});
+
+	test("malformed sign-ins and a flood of challenges are still cut off", async () => {
+		const malformed = routesAt("10.0.0.6");
+		for (let attempt = 0; attempt < 30; attempt += 1) {
+			expect((await malformed(accessRequest("session", "not json"))).status).toBe(400);
+		}
+		expect((await malformed(accessRequest("session", "{}"))).status).toBe(429);
+
+		const flood = routesAt("10.0.0.7");
+		const statuses: number[] = [];
+		for (let attempt = 0; attempt < 301; attempt += 1) {
+			statuses.push((await flood(new Request(`${origin}/access/challenge`))).status);
+		}
+		expect(statuses.indexOf(429)).toBe(300);
+	});
+
 	test("malformed and unknown join polls spend the general budget; a live join's polls only their own", async () => {
 		const malformed = routesAt("10.0.0.2");
 		for (let attempt = 0; attempt < 30; attempt += 1) {

@@ -78,7 +78,7 @@ test("a handoff token is redeemed once, at its own port, before it expires", () 
 test("an alias lives as long as the gateway session it stands for, whatever another device does", () => {
 	const alias = sessions.redeem(sessions.mint(session, 8443).token, 8443);
 	const newer = sessions.redeem(sessions.mint(session, 8443).token, 8443);
-	expect(sessions.aliasAt(alias, 8443)?.personId ?? null).toBeNull();
+	expect(newer).toBe(alias);
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBe(personId);
 
 	const phone = state.store.addDevice(personId, { name: "Phone", publicKey: "phone-key" });
@@ -88,4 +88,13 @@ test("an alias lives as long as the gateway session it stands for, whatever anot
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBeNull();
 	expect(sessions.aliasAt(otherAlias, 8443)?.personId ?? null).toBe(personId);
 	expect(sessions.redeem(sessions.mint(session, 8443).token, 8443)).toBeNull();
+});
+
+test("another tab of the same browser keeps the invite the first one came with, and can bring one", () => {
+	const again = signedIn();
+	const first = sessions.redeem(sessions.mint(again, 8443, "invite-1").token, 8443);
+	expect(sessions.redeem(sessions.mint(again, 8443).token, 8443)).toBe(first);
+	expect(sessions.aliasAt(first, 8443)?.inviteId).toBe("invite-1");
+	expect(sessions.redeem(sessions.mint(again, 8443, "invite-2").token, 8443)).toBe(first);
+	expect(sessions.aliasAt(first, 8443)?.inviteId).toBe("invite-2");
 });

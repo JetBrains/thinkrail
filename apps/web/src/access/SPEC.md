@@ -23,7 +23,8 @@ are [[submodule-server-people]]'s.
    (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
    request, where the host exchanges it for an owner-session cookie, and removed from the address too.
 2. `GET /access/whoami`. A host that does not answer it — down, or older than v149 — leaves the decision to
-   the app's own connection.
+   the app's own connection. A page without one, the gateway's, passes a `retry` to wait on instead: it is
+   asked again until there is an answer, sign-in included, and keeps the link it was opened with.
 3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
    `sessionTranscript` signature, `POST /access/session`) and asks again.
 4. A known page opens the app, at its link's route when it carries one. A **share link** (a join link with a
