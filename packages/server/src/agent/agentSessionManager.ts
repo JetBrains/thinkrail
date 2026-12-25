@@ -195,6 +195,7 @@ import {
 } from "./toolResponses";
 import {
 	cancelExtUiForSession,
+	captureExtUiDialogs,
 	createWebUiContext,
 	notifyExtensionError,
 	notifyExtUi,
@@ -213,6 +214,8 @@ interface TrackedQueuedMessage {
 	images?: ImageContent[];
 	/** Absent for a message an extension queued. */
 	sender?: TurnSender | undefined;
+	/** A Stop overtook it while it was prepared. */
+	stopped?: true;
 }
 
 export type StageInput = (mode?: "scope") => {
@@ -249,14 +252,23 @@ interface InputScope {
 
 const preparingInput = new AsyncLocalStorage<InputScope>();
 
+/** What a send may affect, fixed at the moment the person sends it. */
+interface SendCapture {
+	/** Whether a Stop came after this send, with no later send to end it. */
+	stopped: () => boolean;
+	dismissDialogs: () => void;
+	/** Pi took the message: it answers what was open when it was sent. */
+	admitted: () => void;
+}
+
 interface SettlementInput extends PreflightCallbacks {
 	sender?: TurnSender | undefined;
 	preparation?: InputPreparation;
-	supersedeToolCallId?: string;
+	capture?: SendCapture;
 	stageInput?: StageInput | undefined;
 	interrupt?: true;
 	observation?: ReturnType<StageInput>;
-	stage: "raw" | "preparing" | "prepared" | "forwarded" | "rejected";
+	stage: "raw" | "preparing" | "prepared" | "forwarded" | "rejected" | "stopped";
 	kind: QueueLane;
 	content: QueuedMessageContent;
 	release: () => void;
@@ -339,6 +351,8 @@ interface Entry {
 	messageAuthors: WeakMap<object, MessageAuthor>;
 	/** Authors of answers to tool calls, for the live results that carry them. */
 	answerAuthors: Map<string, MessageAuthor>;
+	/** The last Stop that no send has followed; a message sent before it stays held. */
+	stop: object | null;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
@@ -812,7 +826,7 @@ function settlingRun(entry: Entry): Promise<void> | null {
 }
 
 function eligibleForDelivery(input: StagedMessage): boolean {
-	return !("stage" in input) || input.stage !== "rejected";
+	return !("stage" in input) || (input.stage !== "rejected" && input.stage !== "stopped");
 }
 
 function hasStagedPredecessor(entry: Entry, lane: QueueLane | "host"): boolean {
@@ -853,7 +867,7 @@ export function nudgeSession(
 			disposition: "queued",
 			send: async (stage) => {
 				admitText(entry, sender, text);
-				await queueNativeInput(entry, "followUp", text, images, stage, sender);
+				await queueNativeInput(entry, "followUp", text, images, false, { stage, sender });
 			},
 		};
 	}
@@ -1543,6 +1557,7 @@ async function prepareSessionEntry(
 		deliveredSenders: [],
 		messageAuthors: new WeakMap(),
 		answerAuthors: new Map(),
+		stop: null,
 	};
 	entry.commandHistory = archiveCommandHistory(
 		workspaceId,
@@ -1641,6 +1656,7 @@ async function prepareSessionEntry(
 		if (event.type === "agent_settled") {
 			entry.activeRunIdle = null;
 			scheduleSettlementInputs(entry);
+			if (!entry.interruptPending) queueMicrotask(() => void deliverParkedInputs(entry));
 			entry.lastSettlement = terminal;
 			entry.promptSenders = [];
 			entry.deliveredSenders = [];
@@ -2765,6 +2781,7 @@ function trackQueueInput(
 	entry: Entry,
 	stageInput: StageInput | undefined,
 	sender: TurnSender | undefined,
+	stopped: SendCapture["stopped"] = () => false,
 ): NonNullable<AgentSession["onQueueInput"]> {
 	return (kind, text, images) => {
 		entry.queuedMessages[kind].push({
@@ -2773,6 +2790,7 @@ function trackQueueInput(
 			stageInput: stageInput ?? entry.queueExtension?.(),
 			sender,
 			...(images?.length ? { images: [...images] } : {}),
+			...(stopped() ? { stopped: true as const } : {}),
 		});
 	};
 }
@@ -2975,15 +2993,11 @@ async function deferSettlementInput(
 	}: Submission & { mode?: "composer" | "interrupt" | "nudge" },
 ): Promise<void> {
 	const { session } = entry;
-	const dialog =
-		mode === "composer" || mode === "interrupt" ? pendingExtUiDialog(session.sessionId) : undefined;
-	const question =
-		mode === "composer" && kind === "steering"
-			? entry.toolResponseWaiters.currentInteraction()
-			: null;
+	const capture = captureSend(entry, kind, mode !== "nudge");
+	const dialog = mode === "nudge" ? null : pendingExtUiDialog(session.sessionId);
 	const input: SettlementInput = {
 		kind,
-		...(question?.needsInput ? { supersedeToolCallId: question.toolCallId } : {}),
+		capture,
 		stage: dialog ? "preparing" : "raw",
 		content: { text, ...(images?.length ? { images: [...images] } : {}) },
 		release: admitPreflight(entry, true),
@@ -3012,8 +3026,7 @@ async function deferSettlementInput(
 		}
 		input.content = prepared;
 		input.stage = "prepared";
-		if (pendingExtUiDialog(session.sessionId)?.id === dialog.id)
-			cancelExtUiForSession(session.sessionId);
+		capture.dismissDialogs();
 		publishQueue(entry);
 	} catch (error) {
 		withdrawSettlementInput(entry, input);
@@ -3121,14 +3134,10 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 					},
 					preflightResult: (disposition) => {
 						queued = disposition === "queued";
-						if (
-							queued &&
-							next.supersedeToolCallId &&
-							entry.toolResponseWaiters.currentInteraction()?.toolCallId ===
-								next.supersedeToolCallId &&
-							entry.toolResponseWaiters.supersede()
-						)
-							publishEntryState(entry);
+						if (disposition !== "handled" && next.capture) {
+							if (!next.capture.stopped()) resumeStoppedInputs(entry);
+							next.capture.admitted();
+						}
 						if (claimed || entry.settlementInputs.includes(next)) next.onPreflight?.();
 						if (disposition === "handled" && !claimed && entry.settlementInputs.includes(next))
 							finishHandledInput(entry, next);
@@ -3171,47 +3180,119 @@ async function deliverSettlementInputs(entry: Entry): Promise<void> {
 	}
 }
 
-/** Runs what an extension's slow input hook let pi queue only after the run had ended. */
+/** Runs what pi queued too late for the run that was to take it, unless a Stop holds it. */
 async function deliverParkedInputs(entry: Entry): Promise<void> {
+	if (entry.disposed || entry.resourcesClosing || entry.stop) return;
 	if (entry.session.isStreaming || entry.session.pendingMessageCount === 0) return;
 	await requeueKeepers(entry, drainEntryQueue(entry, false, false));
 	scheduleSettlementInputs(entry);
 }
 
+function captureSend(entry: Entry, lane: QueueLane, fromPerson: boolean): SendCapture {
+	const { stop } = entry;
+	const dismissDialogs = captureExtUiDialogs(entry.session.sessionId);
+	const supersede = entry.toolResponseWaiters.captureOpen();
+	return {
+		stopped: () => entry.stop !== null && entry.stop !== stop,
+		dismissDialogs,
+		admitted: () => {
+			if (!fromPerson) return;
+			dismissDialogs();
+			if (lane === "steering" && supersede()) publishEntryState(entry);
+		},
+	};
+}
+
+function holdStoppedInput(
+	entry: Entry,
+	kind: QueueLane,
+	content: QueuedMessageContent,
+	{
+		stage,
+		onPreflight,
+		onPreflightFailure,
+		sender,
+	}: SendOptions & { sender: TurnSender | undefined },
+): void {
+	entry.settlementInputs.push({
+		kind,
+		content,
+		stage: "stopped",
+		release: () => {},
+		sender,
+		...(stage ? { stageInput: stage } : {}),
+		...(onPreflight ? { onPreflight } : {}),
+		...(onPreflightFailure ? { onPreflightFailure } : {}),
+	});
+	publishQueue(entry);
+}
+
+/** Takes the messages a Stop overtook out of pi's queues, which any later run would drain. */
+async function holdStoppedInputs(entry: Entry): Promise<void> {
+	synchronizeQueueFromSession(entry);
+	const { steering, followUp } = entry.queuedMessages;
+	const stopped = new Set([...steering, ...followUp].filter((m) => m.stopped).map((m) => m.id));
+	if (stopped.size === 0) return;
+	const drained = drainEntryQueue(entry, false, false);
+	const { extensions, hostMessages, stages, senders } = drained;
+	const content: Record<QueueLane, QueuedMessageContent[]> = { steering: [], followUp: [] };
+	const ids: DrainedQueue["ids"] = { steering: [], followUp: [] };
+	for (const lane of ["steering", "followUp"] as const) {
+		for (const [index, message] of drained.content[lane].entries()) {
+			const id = drained.ids[lane][index] ?? Number.MAX_SAFE_INTEGER;
+			if (stopped.has(id)) {
+				const [stage, sender] = [stages.get(message), senders.get(message)];
+				holdStoppedInput(entry, lane, message, { stage, sender });
+				continue;
+			}
+			content[lane].push(message);
+			ids[lane].push(id);
+		}
+	}
+	const kept = [...content.steering, ...content.followUp, ...extensions, ...hostMessages];
+	if (kept.length) await requeueKeepers(entry, { ...drained, content, ids });
+}
+
+/** A person's send ends the last Stop: the messages it held follow that send. */
+function resumeStoppedInputs(entry: Entry): void {
+	entry.stop = null;
+	for (const input of entry.settlementInputs) {
+		if (!("stage" in input) || input.stage !== "stopped") continue;
+		input.stage = "prepared";
+		input.release = admitPreflight(entry, true);
+		if (input.stageInput) input.observation = input.stageInput();
+	}
+	scheduleSettlementInputs(entry);
+}
+
 async function queueNativeInput(
 	entry: Entry,
-	method: "steer" | "followUp",
+	lane: QueueLane,
 	text: string,
 	images: ImageContent[] | undefined,
-	stage: StageInput | undefined,
-	sender: TurnSender,
-) {
+	fromPerson: boolean,
+	{ stage, onPreflight, sender }: Submission,
+): Promise<void> {
 	const release = admitPreflight(entry, true);
 	const joinsRun = entry.session.isStreaming;
+	const { stopped, admitted } = captureSend(entry, lane, fromPerson);
 	try {
 		const disposition = await runInputScope(entry, stage?.("scope"), () =>
-			entry.session[method](text, images, {
-				onQueueInput: trackQueueInput(entry, stage, sender),
+			entry.session[lane === "steering" ? "steer" : lane](text, images, {
+				onQueueInput: trackQueueInput(entry, stage, sender, stopped),
 			}),
 		);
 		if (disposition === "handled") stage?.().finish(false);
-		else if (joinsRun) await deliverParkedInputs(entry);
-		return disposition;
+		else if (stopped()) await holdStoppedInputs(entry);
+		else {
+			resumeStoppedInputs(entry);
+			if (joinsRun) await deliverParkedInputs(entry);
+			admitted();
+		}
 	} finally {
 		release();
 	}
-}
-
-async function steerEntry(
-	entry: Entry,
-	text: string,
-	images: ImageContent[] | undefined,
-	{ stage, sender }: Submission,
-): Promise<void> {
-	const disposition = await queueNativeInput(entry, "steer", text, images, stage, sender);
-	if (disposition !== "queued") return;
-	cancelExtUiForSession(entry.session.sessionId);
-	if (entry.toolResponseWaiters.supersede()) publishEntryState(entry);
+	onPreflight?.();
 }
 
 export async function promptSession(
@@ -3243,9 +3324,8 @@ async function steerOrPrompt(
 	images: ImageContent[] | undefined,
 	opts: Submission,
 ): Promise<void> {
-	if (!entry.session.isStreaming) return submitIdlePrompt(entry, text, images, true, opts);
-	await steerEntry(entry, text, images, opts);
-	opts.onPreflight?.();
+	const submit = entry.session.isStreaming ? queueNativeInput : submitIdlePrompt;
+	await submit(entry, "steering", text, images, true, opts);
 }
 
 /** Holds a prompt's sender until its user message starts; the returned call drops it if it never did. */
@@ -3437,22 +3517,39 @@ export function noteDialogAnswer(
 	else noteAnswer(entry, sender);
 }
 
+/** Starts an idle chat's run, or joins on `lane` one that another send started during preparation. */
 async function submitIdlePrompt(
 	entry: Entry,
+	lane: QueueLane,
 	text: string,
 	images: ImageContent[] | undefined,
-	answersDialogs: boolean,
-	{ stage, onPreflight, sender }: Submission,
+	fromPerson: boolean,
+	submission: Submission,
 ): Promise<void> {
+	const { stage, onPreflight, sender } = submission;
 	const release = admitPreflight(entry, true);
+	const { stopped, admitted } = captureSend(entry, lane, fromPerson);
 	try {
 		await runInputScope(entry, stage?.("scope"), () =>
 			promptAs(entry, sender, text, {
 				onQueueInput: trackQueueInput(entry, stage, sender),
+				streamingBehavior: lane === "steering" ? "steer" : lane,
 				...(images ? { images } : {}),
+				claimInput: (prepared, attachments) => {
+					if (!stopped()) return true;
+					const content = {
+						text: prepared,
+						...(attachments?.length ? { images: [...attachments] } : {}),
+					};
+					holdStoppedInput(entry, lane, content, submission);
+					return false;
+				},
 				preflightResult: (disposition) => {
 					if (disposition === "handled") stage?.().finish(false);
-					else if (answersDialogs) cancelExtUiForSession(entry.session.sessionId);
+					else {
+						if (!stopped()) resumeStoppedInputs(entry);
+						admitted();
+					}
 					release();
 					onPreflight?.();
 				},
@@ -3500,21 +3597,8 @@ async function followUpEntry(
 	admitText(entry, opts.sender, text);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
-	const answersDialogs = source === "composer";
-	if (entry.session.isStreaming) {
-		const disposition = await queueNativeInput(
-			entry,
-			"followUp",
-			text,
-			images,
-			opts.stage,
-			opts.sender,
-		);
-		if (answersDialogs && disposition === "queued") cancelExtUiForSession(entry.session.sessionId);
-		opts.onPreflight?.();
-		return;
-	}
-	await submitIdlePrompt(entry, text, images, answersDialogs, opts);
+	const submit = entry.session.isStreaming ? queueNativeInput : submitIdlePrompt;
+	await submit(entry, "followUp", text, images, source === "composer", opts);
 }
 
 type HostSendOptions = Pick<SendOptions, "stage"> & {
@@ -3948,6 +4032,7 @@ async function abortEntry(
 	restoreQueue: boolean,
 	acceptedAnswerGraceMs = ACCEPTED_ANSWER_STOP_GRACE_MS,
 ): Promise<SessionQueueContent | undefined> {
+	if (restoreQueue) entry.stop = {};
 	const includeHeld = !hasDeletionTombstone(entry.session.sessionId);
 	let restoredQueue = restoreQueue ? clearEntryQueue(entry, includeHeld) : undefined;
 	const acceptedResult = entry.toolResponseWaiters.prepareAbort();
@@ -3960,6 +4045,7 @@ async function abortEntry(
 	}
 	if (sessions.get(entry.session.sessionId) !== entry) return restoredQueue;
 	if (restoredQueue) {
+		entry.stop = {};
 		restoredQueue = mergeQueueContent(restoredQueue, clearEntryQueue(entry, includeHeld));
 	}
 	await entry.session.abort();
