@@ -2329,7 +2329,6 @@
 	"shell.location.checks.failing_other": "{{count}} 件のチェックが失敗",
 	"shell.location.checks.passed_other": "{{count}} 件のチェックが成功",
 	"shell.location.checks.running_other": "{{count}} 件中 {{pending}} 件のチェックを実行中",
-	"shell.location.commits_other": "{{count}} 件のコミット",
 	"shell.location.decision.approved": "承認済み",
 	"shell.location.decision.approvedBy": "{{people}} が承認",
 	"shell.location.decision.changesRequested": "変更が必要",

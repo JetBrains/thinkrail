@@ -197,7 +197,6 @@ export function createRecentSwitcher(deps: RecentSwitcherDeps) {
 		activate(index: number): void {
 			if (snapshot.open) commit(index);
 		},
-		cancel: close,
 	};
 }
 
