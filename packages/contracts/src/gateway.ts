@@ -66,6 +66,7 @@ export type GatewayHostError =
 	| "SPAWNER_INVALID_SPEC"
 	| "SPAWNER_COMMAND_FAILED"
 	| "SPAWNER_START_TIMEOUT"
+	| "SPAWNER_HOME_OPEN"
 	| "GATEWAY_HOST_UNREACHABLE";
 
 export interface GatewayHost {
