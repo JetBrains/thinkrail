@@ -132,6 +132,8 @@ export interface Question {
 
 export interface PendingQuestion {
 	readonly toolCallId: string;
+	/** Tells this call from another one: some models use the same call id again. */
+	readonly occurrence: string;
 	readonly questions: readonly Question[];
 }
 
@@ -175,7 +177,10 @@ function parseQuestions(args: unknown): Question[] | null {
 	return parsed;
 }
 
-function toolCallArguments(transcript: Transcript, toolCallId: string): unknown {
+function askCallIn(
+	transcript: Transcript,
+	toolCallId: string,
+): { readonly args: unknown; readonly occurrence: string } | null {
 	const assistants = [
 		...(transcript.streaming ? [transcript.streaming] : []),
 		...[...transcript.messages].reverse(),
@@ -184,11 +189,13 @@ function toolCallArguments(transcript: Transcript, toolCallId: string): unknown 
 		if (message.role !== "assistant") continue;
 		for (const block of message.content) {
 			if (block.type === "toolCall" && block.id === toolCallId) {
-				return block.name === ASK_USER_QUESTION_TOOL ? block.arguments : undefined;
+				return block.name === ASK_USER_QUESTION_TOOL
+					? { args: block.arguments, occurrence: `${message.timestamp}:${toolCallId}` }
+					: null;
 			}
 		}
 	}
-	return undefined;
+	return null;
 }
 
 /** The `ask_user_question` call the chat waits on, read from the call in its transcript. */
@@ -198,8 +205,10 @@ export function pendingQuestion(
 ): PendingQuestion | null {
 	const needs = state?.needsInput;
 	if (needs?.kind !== "tool-response") return null;
-	const questions = parseQuestions(toolCallArguments(transcript, needs.toolCallId));
-	return questions ? { toolCallId: needs.toolCallId, questions } : null;
+	const { toolCallId } = needs;
+	const call = askCallIn(transcript, toolCallId);
+	const questions = parseQuestions(call?.args);
+	return call && questions ? { toolCallId, occurrence: call.occurrence, questions } : null;
 }
 
 /** One answer as the ask_user_question tool reads it. */
@@ -360,7 +369,7 @@ export function attachedVerb(state: AttachState): "prompt" | "steer" {
 export function syncFlow(state: AttachState): AttachState {
 	const pending = state.hydrated ? pendingQuestion(attachedState(state), state.transcript) : null;
 	if (!pending) return state.flow ? { ...state, flow: null } : state;
-	if (state.flow?.pending.toolCallId === pending.toolCallId) return state;
+	if (state.flow?.pending.occurrence === pending.occurrence) return state;
 	return { ...state, flow: startFlow(pending) };
 }
 

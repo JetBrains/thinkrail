@@ -9,7 +9,7 @@ import {
 } from "@thinkrail/contracts";
 import { type AttachController, createAttachController } from "./controller";
 import { chatItems, footerLines, projectItems } from "./render";
-import { CTRL_C, ENTER, ESC, ScriptedTerminal } from "./scriptedTerminal.fixture";
+import { CTRL_C, DOWN, ENTER, ESC, ScriptedTerminal, UP } from "./scriptedTerminal.fixture";
 import { type AttachTui, startAttachTui } from "./tui";
 import { createWireClient, type WireEvents } from "./wire";
 
@@ -26,6 +26,23 @@ const summary = (sessionId: string, updatedAt: number): SessionSummary => ({
 	updatedAt,
 	live: true,
 });
+const askCall = {
+	role: "assistant",
+	content: [
+		{
+			type: "toolCall",
+			id: "q",
+			name: "ask_user_question",
+			arguments: {
+				questions: [{ question: "Which colour?", header: "", options: [{ label: "Red" }] }],
+			},
+		},
+	],
+};
+const asking = {
+	execution: "running",
+	needsInput: { interactionId: "i", kind: "tool-response", toolCallId: "q" },
+} as const;
 const chats = [summary("a", 2), summary("b", 1)];
 
 const idle: SessionState = {
@@ -45,10 +62,12 @@ const record = (sessionId: string, state: Partial<SessionState>): SessionStateRe
 });
 const failed = { completion: { completionId: "c", outcome: "failed", failure: "error" } } as const;
 
+const SENDS: readonly WsMethodName[] = ["session.prompt", "session.steer", "session.respondToTool"];
+
 interface Request {
 	id: string;
 	method: WsMethodName;
-	params: { sessionId?: string; text?: string };
+	params: { sessionId?: string; text?: string; response?: unknown };
 }
 
 /** A host that answers reads at once, unless told to hold them, and leaves every send to the test. */
@@ -57,6 +76,7 @@ function scriptedHost() {
 	let holding: WsMethodName | null = null;
 	const held: Request[] = [];
 	const sends: Request[] = [];
+	const transcripts: Record<string, unknown[]> = {};
 	const results: Partial<Record<WsMethodName, unknown>> = {
 		"session.stateList": [],
 		"workspace.list": [workspace],
@@ -68,13 +88,17 @@ function scriptedHost() {
 			ok: true,
 			result:
 				request.method === "session.getMessages"
-					? { summary: chats.find((c) => c.sessionId === request.params.sessionId), messages: [] }
+					? {
+							summary: chats.find((c) => c.sessionId === request.params.sessionId),
+							messages: transcripts[request.params.sessionId ?? ""] ?? [],
+						}
 					: results[request.method],
 		});
 	const reply = (request: Request, body: object) =>
 		events?.message(JSON.stringify({ id: request.id, ...body }));
 	return {
 		sends,
+		transcripts,
 		reply,
 		connect(_path: string, next: WireEvents) {
 			events = next;
@@ -90,7 +114,7 @@ function scriptedHost() {
 				send(text: string) {
 					const frame = JSON.parse(text) as Request;
 					if (!frame.method) return;
-					if (frame.method === "session.prompt") sends.push(frame);
+					if (SENDS.includes(frame.method)) sends.push(frame);
 					else if (frame.method === holding) held.push(frame);
 					else queueMicrotask(() => answer(frame));
 				},
@@ -300,4 +324,41 @@ test("a failed send warns in its own chat and on its row, never in another chat"
 	expect(rows).toEqual([undefined, true, false]);
 	await openChat("a");
 	expect(footer()).toContain("a was refused");
+});
+
+const askOther = async (): Promise<void> => {
+	host.transcripts.a = [askCall];
+	host.push("session.state", record("a", asking));
+	await openChat("a");
+	terminal.press(DOWN, ENTER);
+	expect(controller.state.flow?.typing).toBe(true);
+};
+
+test("an own answer still being typed when the question closes is never sent as a message", async () => {
+	await askOther();
+	terminal.press(..."half answer");
+	host.push("session.state", record("a", { execution: "running" }));
+	expect(controller.state.flow).toBeNull();
+	terminal.press(ENTER);
+	terminal.type("a steer");
+	await drawn();
+	expect(host.sends.map(({ method, params }) => [method, params.text])).toEqual([
+		["session.steer", "a steer"],
+	]);
+});
+
+test("an own answer left with Esc stays with its question and out of the composer", async () => {
+	await askOther();
+	terminal.press(..."Teal", ESC);
+	expect(controller.state.flow?.typing).toBe(false);
+	terminal.press(ENTER, ..."!");
+	expect(await drawn()).toContain("Teal!");
+	terminal.press(ESC, UP, ENTER);
+	expect(host.sends.at(-1)?.params.response).toMatchObject({
+		answers: [{ kind: "option", answer: "Red" }],
+	});
+	host.push("session.state", record("a", { execution: "running" }));
+	terminal.press(ENTER);
+	await drawn();
+	expect(host.sends).toHaveLength(1);
 });

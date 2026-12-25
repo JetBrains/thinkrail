@@ -233,6 +233,7 @@ describe("transcript", () => {
 describe("question card", () => {
 	const pending = {
 		toolCallId: "c",
+		occurrence: "1",
 		questions: [
 			{
 				question: "Which sizes?",

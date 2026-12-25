@@ -40,10 +40,12 @@ export interface AttachController {
 	newChat(): Promise<void>;
 	back(): void;
 	/**
-	 * Prompts the attached chat, or steers it while it works; while typing an answer, answers.
+	 * Prompts the attached chat, or steers it while it works.
 	 * False when the text was not taken: the caller gives it back.
 	 */
 	send(text: string): Promise<boolean>;
+	/** Answers the question whose own answer is being typed; false as for `send`. */
+	answerOther(text: string): Promise<boolean>;
 	/** Answers the current question with an option (a multi-select question ticks it instead). */
 	chooseOption(index: number): Promise<void>;
 	/** Answers a multi-select question with the ticked options. */
@@ -361,7 +363,6 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 				setSendNotice(sessionId, STILL_READING);
 				return false;
 			}
-			if (state.flow?.typing) return answer({ kind: "other", text: message });
 			const method = attachedVerb(state) === "steer" ? "session.steer" : "session.prompt";
 			try {
 				await wire.request(method, { sessionId, text: message });
@@ -372,6 +373,15 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 				setSendNotice(sessionId, sendFailure(error));
 				return false;
 			}
+		},
+		async answerOther(text) {
+			const sessionId = attachedSessionId(state);
+			if (!sessionId || !state.flow?.typing) return false;
+			if (!state.hydrated) {
+				setSendNotice(sessionId, STILL_READING);
+				return false;
+			}
+			return answer({ kind: "other", text });
 		},
 		async chooseOption(index) {
 			const { flow } = state;

@@ -120,6 +120,8 @@ unit-tested without a terminal.
   `session.respondToTool` with `{ answers, cancelled: false }` in the tool's own shape (`option`,
   `custom`, `multi`; an `option` also carries the preview fields of the option it names); a refusal reopens the card. The card closes when the host's state stops waiting.
   Other interactive tools and extension dialogs show as *needs input* only.
+  An own answer is typed in an editor of its question, apart from the chat's composer: when the question closes
+  meanwhile (another client answered it), its text is never sent as a message.
 - **Keys.** Enter opens or sends, Esc goes back a level, Ctrl+C (or SIGTERM/SIGHUP) detaches: the wire
   and the link close, the terminal is restored, and the host keeps running the chat.
 
