@@ -1124,6 +1124,9 @@ test("renameWorkspace broadcasts every record it re-pointed, not only the target
 	expect(updated.map((w) => w.id).sort()).toEqual([first.id, basedOn.id, targeting.id].sort());
 	expect(updated.find((w) => w.id === basedOn.id)?.baseBranch).toBe("core-work");
 	expect(updated.find((w) => w.id === targeting.id)?.diffBase).toBe("core-work");
+	const saved = listWorkspaceRecords("p1");
+	expect(saved.find((w) => w.id === basedOn.id)?.baseBranch).toBe("core-work");
+	expect(saved.find((w) => w.id === targeting.id)?.diffBase).toBe("core-work");
 	expect(updated.some((w) => w.id === untouched.id)).toBe(false);
 });
 

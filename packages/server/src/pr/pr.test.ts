@@ -395,7 +395,7 @@ describe("ghPrFlow", () => {
 		expect(await ghPrFlow("/w", "feat/x", input, run)).toBeNull();
 	});
 
-	test("the existing-PR lookup filters by BOTH --head and --base — a same-head PR to a different base is never edited", async () => {
+	test("a non-default base reaches gh pr create, and the existing-PR lookup filters by BOTH --head and --base", async () => {
 		const { run, calls } = runner({
 			"gh pr list": { ok: true, out: "[]" },
 			"gh pr create": { ok: true, out: "https://github.com/acme/widgets/pull/11" },
@@ -407,6 +407,11 @@ describe("ghPrFlow", () => {
 			"feat/x",
 		]);
 		expect(list?.slice(list.indexOf("--base"), list.indexOf("--base") + 2)).toEqual([
+			"--base",
+			"release/x",
+		]);
+		const create = calls.find((c) => c[2] === "create");
+		expect(create?.slice(create.indexOf("--base"), create.indexOf("--base") + 2)).toEqual([
 			"--base",
 			"release/x",
 		]);

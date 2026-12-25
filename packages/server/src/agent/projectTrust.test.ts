@@ -248,6 +248,7 @@ test("a child derives no more trust than its parent has loaded or the project re
 	trustedWorkspaces.add(busy.workspaceId);
 	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "deferred" });
 	expect(childTrust(busy.sessionId)).toBe(false);
+	expect(hasNativeTemplate(busy.sessionId)).toBe(false);
 	await turn;
 	await waitFor(() => hasNativeTemplate(busy.sessionId));
 	expect(childTrust(busy.sessionId)).toBe(true);

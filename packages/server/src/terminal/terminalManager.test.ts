@@ -202,6 +202,7 @@ test("concurrent attaches on one tab cannot both spawn", () => {
 
 	expect(new Set(results.map((r) => r.id)).size).toBe(1);
 	expect(results.filter((r) => r.created)).toHaveLength(1);
+	expect(listTerminals(WS)).toHaveLength(1);
 });
 
 test("different tabs get different shells", () => {

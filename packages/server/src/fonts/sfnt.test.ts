@@ -14,6 +14,14 @@ function failure(bytes: Uint8Array): FontFormatError {
 	throw new Error("the font parsed");
 }
 
+test.each(["woff", "woff2"] as const)(
+	"a %s collection flavor is an unsupported collection",
+	(format) => {
+		const font = buildTestFont(format, { collectionFlavor: true });
+		expect(failure(font).code).toBe("unsupported-collection");
+	},
+);
+
 describe.each(FORMATS)("%s", (format) => {
 	test("reads the typographic family, weight and style", () => {
 		const face = readFontFace(

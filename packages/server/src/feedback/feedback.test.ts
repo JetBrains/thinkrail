@@ -97,6 +97,25 @@ test("missing and malformed state use the complete defaults", () => {
 			dismissed: false,
 		}),
 		JSON.stringify({ acceptedMessages: 0, nextInvitationAt: 10, dismissed: "false" }),
+		JSON.stringify({
+			acceptedMessages: 3,
+			nextInvitationAt: 10,
+			dismissed: false,
+			submittedSurveyId: 4,
+			submittedIteration: 1,
+		}),
+		JSON.stringify({
+			acceptedMessages: 3,
+			nextInvitationAt: 10,
+			dismissed: false,
+			lastInvitedAt: "x",
+		}),
+		JSON.stringify({
+			acceptedMessages: 3,
+			nextInvitationAt: 20,
+			dismissed: false,
+			githubStarAsked: "yes",
+		}),
 	]) {
 		writeFileSync(join(directory, "feedback.json"), malformed);
 		resetFeedbackForTests();

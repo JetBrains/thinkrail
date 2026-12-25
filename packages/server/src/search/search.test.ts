@@ -393,7 +393,8 @@ describe("FileListCache", () => {
 				limit: 2,
 				deadline: { expired: () => false },
 			},
-			(_root, path) => (path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3),
+			(root, path) =>
+				root !== "/r" || path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3,
 		);
 		expect(group.hits.map((hit) => [pathOf(hit), sizeOf(hit)])).toEqual([
 			["b-here.ts", 3],

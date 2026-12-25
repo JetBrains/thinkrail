@@ -52,6 +52,14 @@ describe("shouldWarnAnthropicExtraUsage", () => {
 		).toBe(true);
 	});
 
+	test("stays quiet when pi's warnings.anthropicExtraUsage is off", async () => {
+		const modelRuntime = stubRuntime({ check: "oauth" });
+		const settingsManager = { getWarnings: () => ({ anthropicExtraUsage: false }) };
+		expect(
+			await shouldWarnAnthropicExtraUsage({ model: anthropic, modelRuntime, settingsManager }),
+		).toBe(false);
+	});
+
 	test("stays quiet for other providers and swallows auth lookup failures", async () => {
 		const oauth = stubRuntime({ check: "oauth" });
 		expect(

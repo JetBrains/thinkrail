@@ -924,6 +924,7 @@ test("a post-ack review failure publishes an actionable UI error, not just a war
 	expect(failures[0]?.message).toMatch(/valid verdict/);
 	// The spinner is cleared, not stranded on a failure with no toast.
 	expect(itemReviewActive(sessionId, id)).toBe(false);
+	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })).toBeUndefined();
 });
 
 test("an unset reviewer model resolves the host's new-chat default, not the worker's inherited model", async () => {
