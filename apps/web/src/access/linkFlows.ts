@@ -56,7 +56,6 @@ export async function claimHost(
 			deviceName: names.deviceName,
 		}),
 	);
-	await signInAfterJoin(who);
 }
 
 export interface PendingShare {
@@ -75,9 +74,9 @@ export async function requestJoin(
 	const { challenge } = await fetchChallenge();
 	const { request, code } = await joinRequest(key, who.hostPublicKey, challenge, link.token, names);
 	const result = await postAccess<AccessJoinResult>("join", request);
-	if (result.status === "pending") return { status: "pending", joinId: result.joinId, code };
-	await signInAfterJoin(who);
-	return { status: "joined" };
+	return result.status === "pending"
+		? { status: "pending", joinId: result.joinId, code }
+		: { status: "joined" };
 }
 
 /** A team gateway's person joining another person's host: the gateway's signature is who they are, so no device key is made. */
@@ -119,4 +118,9 @@ export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
 /** Leaves the link page for the app, at the route the link named or home (the host's root, or the gateway's page), with the new session cookie. */
 export function openApp(route = accessEndpoint().home): void {
 	location.replace(route);
+}
+
+export function reopenPage(): void {
+	if (location.pathname === accessEndpoint().home) location.reload();
+	else openApp();
 }

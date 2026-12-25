@@ -43,6 +43,8 @@
 	"access.tailnet.deniedTitle": "Request declined",
 	"access.tailnet.pendingDescription": "The owner has been asked to let {{login}} in. This page opens ThinkRail once they approve.",
 	"access.tailnet.pendingTitle": "Waiting for approval",
+	"access.unanswered.description": "ThinkRail keeps your link and tries again by itself. Check your connection if this takes long.",
+	"access.unanswered.title": "The host did not answer",
 	"access.wrongHost.description": "The host that answered is not the one this link was made on, or the link names no host, so nothing was sent to it. Ask for a new link.",
 	"access.wrongHost.title": "This link is for another host",
 	"app.errorBoundary.label": "app",

@@ -23,15 +23,20 @@ are [[submodule-server-people]]'s.
    (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
    request, where the host exchanges it for an owner-session cookie, and removed from the address too.
 2. `GET /access/whoami`. A host that does not answer it — down, or older than v149 — leaves the decision to
-   the app's own connection. A page without one, the gateway's, passes a `retry` to wait on instead: it is
-   asked again until there is an answer, sign-in included, and keeps the link it was opened with.
-3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
-   `sessionTranscript` signature, `POST /access/session`) and asks again.
+   the app's own connection, unless the page holds a link: its fragment is already gone from the address, so
+   `main.tsx` shows `AccessUnanswered` and asks again until there is an answer, sign-in included, and the link
+   goes on from there. `bootAccess` takes that wait as `retry(holdsLink)`, null to leave it to the app; the
+   gateway's page, which has no connection of its own, always waits.
+3. A page that holds a device key for the host's `hostId` signs in with it (challenge, the `sessionTranscript`
+   signature, `POST /access/session`) and asks again when it is anonymous, or is known by its tailnet login
+   alone (`fromTailnet`): a paired device is that device, not whoever Tailscale mode would make of its login.
+   Without a key the host knows, the tailnet person stands.
 4. A known page opens the app, at its link's route when it carries one. A **share link** (a join link with a
    route, not for a device) that a signed-in person other than an owner opens is asked for first, as them
    (`openShare`: the same proof, no names), so the chat is added to the person they are: a share that needs
-   approval shows the waiting page, one that does not opens the chat. A refused one (used, expired) opens
-   the chat when they already reach it, so an old link still leads there, and otherwise says why. Every such
+   approval shows the waiting page, one that does not opens the chat. One that is
+   spent (`unknown-token`, `expired`) opens the chat when they already reach it, so an old link still leads
+   there; any other refusal, or no answer, says why, since the link may have given them more. Every such
    page has a button back to the app. Any other link is dropped: a host invite gives a signed-in person
    nothing, and an owner needs no share. An anonymous page with a link shows **Claim** or **Join** when the link's `fp` is the SHA-256 of
    the host key whoami answered (`keyFingerprintOf`, base64url — the host builds the same value), and
@@ -76,7 +81,8 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
 
 - **Claim** — the host fingerprint to compare with the terminal, "Your name", "This device" (a guess from
   the user agent), Claim. Neither a claim nor a join answers with a session, so the page then signs in with
-  its key (`signInAfterJoin`). Success opens the app at `/`, or at the link's route (below).
+  its key (`signInAfterJoin`). The link is spent by then, so when only the sign-in fails, Claim (or Retry, after
+  a join) tries just the sign-in again. Success opens the app at `/`, or at the link's route (below).
 - **Join** — the same fields, without "Your name" when the link adds a device to an existing person
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
   When whoami says `gatewayGuest` — a team gateway's person on another person's host, signed by the
@@ -113,7 +119,7 @@ say so instead of drawing its QR code ([[submodule-web-panels]]).
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, `InviteExpiry` with
+  `watchAccess`, `AccessScreen`, `AccessUnanswered`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, `InviteExpiry` with
   `DEFAULT_INVITE_MINUTES` (24 h: how long an invite link works, one choice for the People dialog and the
   gateway page), and `tokenIdOf` (a link token's
   SHA-256, which the gateway page sends as a Share link's `inviteId`).

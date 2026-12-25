@@ -1,4 +1,4 @@
-import { RiAlertLine, RiLockLine, RiShieldKeyholeLine } from "@remixicon/react";
+import { RiAlertLine, RiLockLine, RiShieldKeyholeLine, RiWifiOffLine } from "@remixicon/react";
 import type { AccessWhoami } from "@thinkrail/contracts";
 import { ACCESS_ROUTE, normalizeAccessName } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
@@ -247,6 +247,7 @@ function ClaimPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 	const [personName, setPersonName] = useState("");
 	const [deviceName, setDeviceName] = useState(() => deviceNameGuess(t, navigator.userAgent));
 	const [state, setState] = useState<FormState>({ busy: false, error: null });
+	const [claimed, setClaimed] = useState(false);
 	const person = normalizeAccessName(personName);
 	const device = normalizeAccessName(deviceName);
 
@@ -254,7 +255,14 @@ function ClaimPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 		event.preventDefault();
 		if (!person || !device || state.busy) return;
 		setState({ busy: true, error: null });
-		claimHost(who, link, { personName: person, deviceName: device })
+		const claiming = claimed
+			? Promise.resolve()
+			: claimHost(who, link, { personName: person, deviceName: device });
+		claiming
+			.then(() => {
+				setClaimed(true);
+				return signInAfterJoin(who);
+			})
 			.then(() => openApp(link.route))
 			.catch((error: unknown) => setState({ busy: false, error: accessErrorKey(error) }));
 	};
@@ -301,7 +309,7 @@ type JoinPhase =
 	| { readonly kind: "approved" }
 	| { readonly kind: "denied" }
 	| { readonly kind: "expired" }
-	| { readonly kind: "failed"; readonly error: MessageKey };
+	| { readonly kind: "failed"; readonly error: MessageKey; readonly joined: boolean };
 
 function JoinPending({ code }: { code: string }) {
 	const t = useT();
@@ -349,7 +357,7 @@ function startPhase(share: LinkBoot["share"]): JoinPhase {
 	if (!share) return { kind: "form", busy: false, error: null };
 	return share.status === "pending"
 		? { kind: "pending", joinId: share.joinId, code: share.code }
-		: { kind: "failed", error: share.error };
+		: { kind: "failed", error: share.error, joined: false };
 }
 
 function OpenAppButton({ who }: { who: AccessWhoami }) {
@@ -393,7 +401,9 @@ function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">
 		if (!approved) return;
 		(gateway ? Promise.resolve() : signInAfterJoin(who))
 			.then(() => openApp(link.route))
-			.catch((error: unknown) => setPhase({ kind: "failed", error: accessErrorKey(error) }));
+			.catch((error: unknown) =>
+				setPhase({ kind: "failed", error: accessErrorKey(error), joined: true }),
+			);
 	}, [approved, gateway, who, link.route]);
 
 	const submit = (event: FormEvent) => {
@@ -408,8 +418,11 @@ function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">
 				})
 		)
 			.then((start) => {
-				if (start.status === "joined") openApp(link.route);
-				else setPhase({ kind: "pending", joinId: start.joinId, code: start.code });
+				setPhase(
+					start.status === "joined"
+						? { kind: "approved" }
+						: { kind: "pending", joinId: start.joinId, code: start.code },
+				);
 			})
 			.catch((error: unknown) =>
 				setPhase({ kind: "form", busy: false, error: accessErrorKey(error) }),
@@ -425,6 +438,11 @@ function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">
 				title={t("access.join.title")}
 			>
 				<ErrorLine message={phase.error} />
+				{phase.joined ? (
+					<Button data-testid="access-retry" onClick={() => setPhase({ kind: "approved" })}>
+						{t("common.retry")}
+					</Button>
+				) : null}
 				<OpenAppButton who={who} />
 			</AccessFrame>
 		);
@@ -505,6 +523,18 @@ function WrongHostPage({ who }: { who: AccessWhoami }) {
 			<Fingerprint who={who} />
 			<OpenAppButton who={who} />
 		</AccessFrame>
+	);
+}
+
+export function AccessUnanswered() {
+	const t = useT();
+	return (
+		<AccessFrame
+			testId="access-unanswered"
+			icon={<RiWifiOffLine className="size-24" />}
+			title={t("access.unanswered.title")}
+			description={t("access.unanswered.description")}
+		/>
 	);
 }
 
