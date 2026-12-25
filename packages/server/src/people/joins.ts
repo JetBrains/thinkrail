@@ -111,6 +111,12 @@ export class Joins {
 		return undefined;
 	}
 
+	forgetLogin(login: string): void {
+		for (const [id, join] of this.#byId) {
+			if (join.kind === "tailnet" && join.login === login) this.#byId.delete(id);
+		}
+	}
+
 	decide(id: string, status: "approved" | "denied"): void {
 		const join = this.#byId.get(id);
 		if (!join) return;
