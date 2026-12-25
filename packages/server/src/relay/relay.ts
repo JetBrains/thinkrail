@@ -26,7 +26,7 @@ import {
 } from "@thinkrail/contracts";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
-import { fingerprintOf, HostChannelKey, loadIdentity } from "../people";
+import { fingerprintOf, HostChannelKey, hostIdOf, loadIdentity } from "../people";
 import { belongsToHost, cookiesForHost, credentialsOf } from "./cookies";
 import {
 	DEFAULT_RELAY_LIMITS,
@@ -567,14 +567,14 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 							return { ok: false, reason: "unpaired" };
 						}
 						try {
-							relayed = hosts.pair(publicKey, hello.name);
+							relayed = hosts.pair(publicKey, hello.name, serveHost);
 						} catch (error) {
+							stopServing(hostIdOf(publicKey));
 							log.warn("could not pair a host", error);
 							return { ok: false, reason: "full" };
 						}
 						log.info(`paired host ${relayed.name} (${fingerprintOf(publicKey)})`);
-						serveHost(relayed);
-					}
+					} else if (!serveHost(relayed)) throw new Error("the host's port is not free");
 					admitted = relayed;
 					return { ok: true, payload: encodeAssignment(assignmentOf(relayed)) };
 				},
@@ -673,8 +673,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 
 	const unpair = ({ channel, host: relayed }: Linked): void => {
 		hosts.unpair(relayed.hostId);
-		hostListeners.get(relayed.hostId)?.stop(true);
-		hostListeners.delete(relayed.hostId);
+		stopServing(relayed.hostId);
 		links.delete(relayed.hostId);
 		log.info(`unpaired host ${relayed.name} (${fingerprintOf(relayed.publicKey)}) at its request`);
 		channel.close(UNPAIRED_CLOSE_CODE, "unpaired");
@@ -683,8 +682,14 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 	const addressOf = (req: Request, srv: Server<RelaySocket>): string =>
 		srv.requestIP(req)?.address ?? "unknown";
 
-	const serveHost = (relayed: RelayedHost): void => {
-		if (hostListeners.has(relayed.hostId)) return;
+	const stopServing = (hostId: string): void => {
+		hostListeners.get(hostId)?.stop(true);
+		hostListeners.delete(hostId);
+	};
+
+	/** Whether the host's port is served, now or already. */
+	const serveHost = (relayed: RelayedHost): boolean => {
+		if (hostListeners.has(relayed.hostId)) return true;
 		try {
 			hostListeners.set(
 				relayed.hostId,
@@ -694,8 +699,10 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				}),
 			);
 		} catch (error) {
-			log.error(`could not listen on port ${relayed.port} for host ${relayed.name}`, error);
+			log.warn(`could not listen on port ${relayed.port} for host ${relayed.name}`, error);
+			return false;
 		}
+		return true;
 	};
 
 	const main = options.listen(options.port, {

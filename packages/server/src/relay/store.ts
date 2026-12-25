@@ -115,21 +115,27 @@ export class RelayHosts {
 		this.#hosts = hosts;
 	}
 
-	/** Remembers `publicKey` with the lowest free port of the range. */
-	pair(publicKey: string, name: string): RelayedHost {
-		const taken = new Set(this.#hosts.map((host) => host.port));
-		let port = this.#ports.first;
-		while (port <= this.#ports.last && (taken.has(port) || this.#reserved.has(port))) port += 1;
-		if (port > this.#ports.last) throw new RelayFullError();
-		const host: RelayedHost = {
-			hostId: hostIdOf(publicKey),
-			publicKey,
-			name,
-			port,
-			pairedAt: this.#now(),
-		};
-		this.#save([...this.#hosts, host]);
-		return host;
+	/** Remembers `publicKey` with the lowest free port of the range that `serve` can take. */
+	pair(
+		publicKey: string,
+		name: string,
+		serve: (host: RelayedHost) => boolean = () => true,
+	): RelayedHost {
+		const taken = new Set([...this.#reserved, ...this.#hosts.map((host) => host.port)]);
+		for (let port = this.#ports.first; port <= this.#ports.last; port += 1) {
+			if (taken.has(port)) continue;
+			const host: RelayedHost = {
+				hostId: hostIdOf(publicKey),
+				publicKey,
+				name,
+				port,
+				pairedAt: this.#now(),
+			};
+			if (!serve(host)) continue;
+			this.#save([...this.#hosts, host]);
+			return host;
+		}
+		throw new RelayFullError();
 	}
 }
 

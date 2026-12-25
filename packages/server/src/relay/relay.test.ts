@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	type ChannelStream,
@@ -11,9 +12,10 @@ import {
 	writeStreamMessage,
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
+import { findFreePort } from "@thinkrail/shared/freePort";
 import { CLIENT_ADMITTED, SIGNED_IN_HEADER } from "./protocol";
 import type { RelaySocket } from "./relay";
-import { openedLink, testRelay } from "./testRelay";
+import { openedLink, testHostKeys, testRelay } from "./testRelay";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -227,6 +229,22 @@ test("a download cut at the limit or by a lost host ends for the client, even wh
 
 const ignored = (stream: ChannelStream): void => stream.reset(1002);
 
+function holdPort(port: number): () => void {
+	const server = Bun.serve({
+		port,
+		hostname: "127.0.0.1",
+		reusePort: false,
+		fetch: () => new Response("another program"),
+	});
+	let held = true;
+	const free = () => {
+		if (held) void server.stop(true);
+		held = false;
+	};
+	cleanup.push(free);
+	return free;
+}
+
 test("a request the browser gives up, or whose upload crosses the limit, frees its place", async () => {
 	let clock = Date.now();
 	const relay = await relayWith({
@@ -323,6 +341,46 @@ test("text counts against the limit by its bytes, both ways", async () => {
 		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
 		expect(tab.closed()).toBe(1013);
 	}
+});
+
+test("a host is given only a port the relay serves: the next one when another program holds the first", async () => {
+	const first = await findFreePort(31_000 + Math.floor(Math.random() * 1_000), "127.0.0.1");
+	holdPort(first);
+	const relay = await relayWith({ hostPorts: { first, last: first + 3 } });
+	const { browserUrl } = await relay.host((stream) => {
+		respond(stream, 200);
+		stream.end();
+	});
+	expect(Number(new URL(browserUrl).port)).toBeGreaterThan(first);
+	expect(await (await fetch(browserUrl)).text()).toBe("");
+});
+
+test("a paired host whose port another program took links again only once the port is free", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "trpi-relay-"));
+	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+	const first = await findFreePort(32_000 + Math.floor(Math.random() * 1_000), "127.0.0.1");
+	const options = { dir, hostPorts: { first, last: first + 3 } };
+	const keys = await testHostKeys();
+	const before = await testRelay(options);
+	const paired = await before.open(ignored, {
+		keys: async () => keys,
+		token: before.relay.mintPairingToken().token,
+	});
+	const { browserUrl } = await openedLink(paired);
+	before.stop();
+
+	const free = holdPort(Number(new URL(browserUrl).port));
+	const after = await relayWith(options);
+	const link = await after.open(ignored, {
+		keys: async () => keys,
+		backoff: { initialMs: 20, maxMs: 40 },
+	});
+	const seen: string[] = [];
+	link.onState((state) => seen.push(state.kind));
+	for (let tries = 0; seen.length < 6 && tries < 200; tries += 1) await Bun.sleep(10);
+	expect(new Set(seen)).toEqual(new Set(["connecting", "waiting"]));
+	free();
+	expect((await openedLink(link)).browserUrl).toBe(browserUrl);
 });
 
 test("a host the relay cannot forget on disk stays paired and linked, and is told so", async () => {
