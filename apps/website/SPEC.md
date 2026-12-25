@@ -101,7 +101,7 @@ IDE shell.
   brand elements (wordmark + hero heading), falling back to `--font-sans`; section headings and the
   tagline are the interface face (`--font-sans`), matching the app.
 - **Brand values are copied, not imported.** Theme palettes are lifted at authoring time from
-  `apps/web/src/themes/bundled/*.theme.json` (dark = default, darcula, light, gruvbox) into the site's
+  `apps/web/src/themes/bundled/*.theme.json` (dark = default, light) into the site's
   own CSS custom properties under `[data-theme]`; the site never reaches into `apps/web` at build time
   (the app's tokens assume the theme engine's runtime swap).
 - **IDE-shell page chrome is single-sourced in components.** `src/components/BaseHead.astro` is the one
