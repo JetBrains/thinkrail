@@ -60,6 +60,7 @@ const SYSTEMD_BOOTED = "/run/systemd/system";
 const DATA_DIR_ENV = "THINKRAIL_DATA_DIR";
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const RUNNING_STATES = new Set(["active", "activating", "reloading"]);
+const ENDED_STATES = new Set(["inactive", "failed"]);
 const GETENT_NOT_FOUND = 2;
 
 export const nodeSpawnerFs: SpawnerFs = {
@@ -292,11 +293,13 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		return { user, uid, home };
 	}
 
-	async function unitState(user: string): Promise<"running" | "stopped"> {
+	async function activeState(user: string): Promise<string> {
 		const { stdout } = await must(["systemctl", "show", unitFor(user), "--property=ActiveState"]);
-		const state = /^ActiveState=(.*)$/m.exec(stdout)?.[1]?.trim() ?? "";
-		return RUNNING_STATES.has(state) ? "running" : "stopped";
+		return /^ActiveState=(.*)$/m.exec(stdout)?.[1]?.trim() ?? "";
 	}
+
+	const unitState = async (user: string): Promise<"running" | "stopped"> =>
+		RUNNING_STATES.has(await activeState(user)) ? "running" : "stopped";
 
 	async function ensureUser(user: string): Promise<OsAccount> {
 		const existing = await lookupAccount(user);
@@ -380,7 +383,8 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 	}
 
 	async function stop(user: string): Promise<void> {
-		if ((await unitState(user)) === "running") await must(["systemctl", "stop", unitFor(user)]);
+		if (ENDED_STATES.has(await activeState(user))) return;
+		await must(["systemctl", "stop", unitFor(user)]);
 	}
 
 	async function killAll(user: string): Promise<void> {

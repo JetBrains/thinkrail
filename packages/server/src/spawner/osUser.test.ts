@@ -441,6 +441,14 @@ describe("createOsUserSpawner", () => {
 		expect(calls).toEqual([["systemctl", "show", UNIT, "--property=ActiveState"]]);
 	});
 
+	test("stop waits for a host that is still shutting down", async () => {
+		const { spawner, units } = world();
+		await spawner.ensure(spec());
+		units.set(UNIT, "deactivating");
+		await spawner.stop(PERSON);
+		expect(units.get(UNIT)).toBe("inactive");
+	});
+
 	const closing = [
 		["loginctl", "disable-linger", USER],
 		["loginctl", "terminate-user", USER],

@@ -67,20 +67,19 @@ const IMAGE =
 const NETWORK = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const SAFE_PATH = /^\/[A-Za-z0-9._/-]+$/;
 const SOCKET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const NO_SUCH = /no such/i;
+const NO_SUCH = /no such (?:container|volume|object)\b/i;
 const RUNNING_STATES: ReadonlySet<string> = new Set(["running", "restarting"]);
+const CLOSING_STATES: ReadonlySet<string> = new Set(["stopping", "removing"]);
 const STOPPED_STATES: ReadonlySet<string> = new Set([
 	"created",
 	"configured",
 	"initialized",
-	"paused",
 	"exited",
 	"stopped",
-	"stopping",
-	"removing",
 	"dead",
 ]);
 const SOCKET_POLL_MS = 100;
+const STOP_GRACE_SECONDS = 30;
 const DEFAULTS = { cpus: 2, memoryMiB: 4096, pidsLimit: 1024, hostUid: CONTAINER_UID };
 
 const DEFAULT_NETWORK: { readonly [E in ContainerEngine]: string } = {
@@ -108,10 +107,14 @@ export function parseNetworkGateway(stdout: string): string {
 export const containerNameFor = (osUser: string): string => `thinkrail-host-${osUser}`;
 export const volumeNameFor = (osUser: string): string => `thinkrail-home-${osUser}`;
 
-/** What `container inspect --format {{.State.Status}}` says, as a person's host status. */
-export function parseContainerState(stdout: string): "running" | "stopped" {
+export type ContainerState = "running" | "paused" | "closing" | "stopped";
+
+/** What `container inspect --format {{.State.Status}}` says; only `stopped` means that nothing in it is alive. */
+export function parseContainerState(stdout: string): ContainerState {
 	const state = stdout.trim().toLowerCase();
 	if (RUNNING_STATES.has(state)) return "running";
+	if (state === "paused") return "paused";
+	if (CLOSING_STATES.has(state)) return "closing";
 	if (STOPPED_STATES.has(state)) return "stopped";
 	return refuse("SPAWNER_COMMAND_FAILED", `the engine reported an unknown container state`);
 }
@@ -207,7 +210,7 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		return refuse("SPAWNER_COMMAND_FAILED", describeFailure(argv, result));
 	}
 
-	async function containerState(user: string): Promise<"running" | "stopped" | null> {
+	async function containerState(user: string): Promise<ContainerState | null> {
 		const stdout = await inspect([
 			engine,
 			"container",
@@ -280,6 +283,14 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		}
 	}
 
+	/** Gives what is still alive in it time to shut down, then removes the container. */
+	async function close(user: string, state: ContainerState): Promise<void> {
+		const name = containerNameFor(user);
+		if (state === "paused") await run([engine, "unpause", name]);
+		if (state !== "stopped") await run([engine, "stop", "-t", String(STOP_GRACE_SECONDS), name]);
+		await must([engine, "rm", "--force", name]);
+	}
+
 	async function ensure(spec: PersonHostSpec): Promise<{ socketPath: string }> {
 		validateSpec(spec, socketRoot);
 		await requireSupport();
@@ -305,8 +316,10 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			]);
 		}
 		const state = await containerState(user);
-		if (state !== "running") {
-			if (state === "stopped") await must([engine, "rm", "--force", containerNameFor(user)]);
+		if (state === "paused") {
+			await must([engine, "unpause", containerNameFor(user)]);
+		} else if (state !== "running") {
+			if (state !== null) await close(user, state);
 			try {
 				await fs.remove(spec.socketPath);
 			} catch {
@@ -326,7 +339,7 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		await requireSupport();
 		const user = osUserForPerson(personId);
 		const state = await containerState(user);
-		if (state !== null) return state;
+		if (state !== null) return state === "stopped" ? "stopped" : "running";
 		return (await volumeExists(user)) ? "stopped" : "missing";
 	}
 
@@ -350,9 +363,8 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			serial(personId, async () => {
 				await requireSupport();
 				const user = osUserForPerson(personId);
-				if ((await containerState(user)) !== null) {
-					await must([engine, "rm", "--force", containerNameFor(user)]);
-				}
+				const state = await containerState(user);
+				if (state !== null) await close(user, state);
 			}),
 		status,
 	};
