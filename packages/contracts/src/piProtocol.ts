@@ -428,6 +428,8 @@ export interface WireCustomMessage<T = unknown> {
 	content: string | (TextContent | WireImage)[];
 	display: boolean;
 	details?: T;
+	/** On a tool response: the person who answered. */
+	answeredBy?: MessageAuthor;
 	timestamp: number;
 }
 

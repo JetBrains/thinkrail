@@ -452,7 +452,10 @@ or a path that is not in that method's params fails to compile.
 - **Interest.** `client.subscribe` (`ClientSubscribeParams { sessionIds: string[] | null }`) → `Ack`: the
   connection's `pi.event` narrows to those chats; `null` is every chat.
 - **Attribution.** `MessageAuthor { personId, name, deviceId?, device? }` on `WireUserMessage.author` and
-  `WireToolResultMessage.answeredBy`, in transcripts and live message events.
+  `WireToolResultMessage.answeredBy`, in transcripts and live message events. An answer that arrives after its
+  tool call ended (a question kept over a restart) is a live `tool-response` custom message instead:
+  `WireCustomMessage.answeredBy` (optional) names who gave it, and `details.toolCallId` pairs it with the call. A
+  transcript read carries the same person on that call's tool result.
 - **Dialogs only some may answer.** `ExtUiRequest` dialogs gain `answerAccess?: "execute" | "admin"`
   (absent: whoever may prompt) and `guestApproval?: GuestApproval { guests, tool }`, the guest tool
   approval, a select over `GUEST_APPROVAL_OPTIONS` (`once`, `guest`, `deny`) the web words itself.

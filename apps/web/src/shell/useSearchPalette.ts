@@ -112,6 +112,18 @@ const hostHitTargets: HostHitTargets = {
 	openPlan: (workspaceId) => useAppStore.getState().requestToolView(workspaceId, "plan"),
 };
 
+/** Whether Ask the agent may start its chat: in the active workspace or the project's Default, or, while no Default is loaded, by who may create workspaces there. */
+export function mayAskTheAgent(
+	state: ReturnType<typeof useAppStore.getState>,
+	projectId: string | null,
+): boolean {
+	const workspaceId =
+		state.activeWorkspaceId ??
+		(projectId ? state.workspaces[projectId]?.find(isDefaultWorkspace)?.id : undefined);
+	if (workspaceId) return selectAllows(state, "session.create", { workspaceId });
+	return projectId !== null && selectAllows(state, "workspace.create", { projectId });
+}
+
 export async function askTheAgent(
 	workspaceId: string | null,
 	projectId: string | null,
@@ -158,6 +170,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			s.activeWorkspaceId !== null &&
 			selectAllows(s, "session.create", { workspaceId: s.activeWorkspaceId }),
 	);
+	const mayAsk = useAppStore((s) => mayAskTheAgent(s, selectContextRepoProject(s)?.id ?? null));
 	const historySessionId = useAppStore((s) => selectHistoryTarget(s)?.sessionId ?? null);
 	const readAction = useAppStore((s) =>
 		activeWorkspaceId && supportsWorkspaceReadState(s.protocolVersion)
@@ -266,8 +279,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 
 	const ask = useMemo<PaletteAsk | undefined>(() => {
 		const projectId = contextRepoProject?.id ?? null;
-		if (!hostSearch || (!activeWorkspaceId && !projectId)) return undefined;
-		if (activeWorkspaceId ? !canChatInWorkspace : !canCreateWorkspace) return undefined;
+		if (!hostSearch || !mayAsk) return undefined;
 		const target =
 			activeWorkspace ??
 			(projectId ? workspaces[projectId]?.find(isDefaultWorkspace) : undefined) ??
@@ -276,16 +288,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			ask: (text) => void askTheAgent(activeWorkspaceId, projectId, text),
 			...(target ? { target: workspaceName(t, target) } : {}),
 		};
-	}, [
-		hostSearch,
-		activeWorkspaceId,
-		activeWorkspace,
-		contextRepoProject,
-		canChatInWorkspace,
-		canCreateWorkspace,
-		workspaces,
-		t,
-	]);
+	}, [hostSearch, activeWorkspaceId, activeWorkspace, contextRepoProject, mayAsk, workspaces, t]);
 
 	const binding = useMemo(() => {
 		const store = () => useAppStore.getState();

@@ -496,9 +496,12 @@ function withoutEmptyGroup(
 	};
 }
 
-/** The document for a page that may not run terminals: every terminal tab gone, and a group that leaves empty or, at the bottom, is empty (it offers only a new terminal). */
+/** The document for a page that may not run terminals: every terminal tab gone, and a side or bottom group that leaves empty or, at the bottom, is empty (it offers only a new terminal). */
 export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLayoutDocument {
 	let shown = document;
+	for (const tab of collectCenterGroups(document.center).flatMap((group) => group.tabs)) {
+		if (tab.kind === "terminal") shown = removeTabEverywhere(shown, tab.id);
+	}
 	for (const area of ["left", "right", "bottom"] as const) {
 		for (const group of document[area].groups) {
 			const offersTerminal = area === "bottom" && group.tabs.length === 0;

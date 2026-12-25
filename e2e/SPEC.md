@@ -236,6 +236,9 @@ that chat. The guest's tree holds that one chat and no project, its own sockets 
 reads "Misha is typing…" until she sends; her message reaches the owner with "Misha · Misha's laptop", and
 her own view names no author.
 
+`viewer.spec.ts` joins a host-wide Viewer and opens three seeded chats: a question answered after a restart
+shows its receipt, and there are no suggestion chips, no Try again and no plan composer or Add task.
+
 **No real tool call.** The no-agent suite runs no model, so nothing reaches the guest tool policy here.
 Its gating, owner-only routing (`pi.extensionUi`, `session.state`'s `awaitingOther`, the `extUiReply`
 refusal), steer and follow-up attribution and the command proceeding once allowed are pinned with a faux

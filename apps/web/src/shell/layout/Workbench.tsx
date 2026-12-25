@@ -17,6 +17,7 @@ import {
 } from "@thinkrail/ui/resizable";
 import { useCallback, useEffect, useInsertionEffect, useMemo, useRef, useState } from "react";
 import {
+	isTextEntryTarget,
 	type LayoutAttention,
 	nullProto,
 	readLayoutNavigationClock,
@@ -632,24 +633,32 @@ export function Workbench({
 		);
 	})();
 	const touch = useMediaQuery("(pointer: coarse)");
+	const [typingInBottom, setTypingInBottom] = useState(false);
+	const bottomFloor =
+		LAYOUT_LIMITS.auxiliaryHeaderHeight + (typingInBottom ? LAYOUT_LIMITS.minBottomBodyHeight : 0);
 	const bottomCeiling =
 		touch && bottomBodyHeight > 0
 			? Math.min(
 					0.9,
-					Math.max(
-						LAYOUT_LIMITS.auxiliaryHeaderHeight,
-						bottomBodyHeight - LAYOUT_LIMITS.minCenterHeight,
-					) / bottomBodyHeight,
+					Math.max(bottomFloor, bottomBodyHeight - LAYOUT_LIMITS.minCenterHeight) /
+						bottomBodyHeight,
 				)
 			: 0.9;
+	const typedBottom =
+		touch && typingInBottom && bottomBodyHeight > 0 ? bottomFloor / bottomBodyHeight : 0;
 	const bottomCurrent = useMemo(() => {
 		if (!bottomVisible) return [100];
-		const height = Math.min(
-			bottomCeiling,
-			projectWorkbenchRatio(document.bottom.height, workbenchHeight, bottomBodyHeight),
-		);
+		const stored = projectWorkbenchRatio(document.bottom.height, workbenchHeight, bottomBodyHeight);
+		const height = Math.min(bottomCeiling, Math.max(typedBottom, stored));
 		return [(1 - height) * 100, height * 100];
-	}, [bottomVisible, bottomCeiling, document.bottom.height, workbenchHeight, bottomBodyHeight]);
+	}, [
+		bottomVisible,
+		bottomCeiling,
+		typedBottom,
+		document.bottom.height,
+		workbenchHeight,
+		bottomBodyHeight,
+	]);
 	const bottomMaximumPercent = Math.min(
 		bottomCeiling * 100,
 		projectWorkbenchRatio(LAYOUT_LIMITS.maxBottomHeight, workbenchHeight, bottomBodyHeight) * 100,
@@ -1142,6 +1151,10 @@ export function Workbench({
 				ref={workbenchRef}
 				data-testid="workbench"
 				className="flex h-full min-h-0 min-w-0 overflow-hidden"
+				onFocusCapture={({ target }) => {
+					const inBottom = target.closest('[data-panel-id="layout-bottom"]') !== null;
+					setTypingInBottom((typing) => inBottom && (typing || isTextEntryTarget(target)));
+				}}
 				onPointerDownCapture={() => {
 					tabSelectionEpoch.current += 1;
 				}}

@@ -47,6 +47,7 @@ export interface ToolRenderProps {
 	onOpenFile?: ((path: string) => void) | undefined;
 	streaming: boolean;
 	interaction?: ToolInteraction | undefined;
+	interactionState?: ToolInteractionState | undefined;
 }
 
 export type ToolChrome = "card" | "bare";

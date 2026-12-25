@@ -2,8 +2,10 @@ import { t } from "@thinkrail/locales/react";
 import { messagesToRuntime } from "../chat/hydrate";
 import {
 	type CenterNavigationStamp,
+	type ChatRequest,
 	type LayoutOpenOptions,
 	layoutOpenOptionsForNavigation,
+	selectAttentionCenterTab,
 	selectPromptMayQueue,
 	toast,
 	useAppStore,
@@ -16,13 +18,16 @@ import {
 	wsErrorCode,
 } from "../transport";
 import { startProjectlessChat } from "./chatActions";
+import { showRefusedSend } from "./refusedSend";
 
 function sendPrompt(sessionId: string, text: string): void {
 	const store = useAppStore.getState();
-	if (!selectPromptMayQueue(store, sessionId)) store.appendUserMessage(sessionId, text);
+	const sentTurnId = selectPromptMayQueue(store, sessionId)
+		? undefined
+		: store.appendUserMessage(sessionId, text);
 	void getTransport()
 		.request("session.prompt", { sessionId, text })
-		.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
+		.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
 }
 
 /** One chat = one folder: a second conversation in a chat without a project is a new chat, not a tab. */
@@ -39,6 +44,37 @@ async function createSessionOrSiblingChat(
 	}
 }
 
+/** Asks for the chat to be the next one on screen, unless a newer navigation already took it. */
+function requestShownChat(
+	workspaceId: string,
+	sessionId: string | null,
+	navigation: CenterNavigationStamp | null,
+): ChatRequest | null {
+	const store = useAppStore.getState();
+	const { activate } = layoutOpenOptionsForNavigation(store, workspaceId, navigation);
+	return activate === false ? null : store.requestChat(workspaceId, sessionId, navigation);
+}
+
+/** Where an answered request opens its chat: in front only while it still owns the screen, or its chat is the selected one. */
+function answeredOptions(
+	request: ChatRequest | null,
+	workspaceId: string,
+	navigation: CenterNavigationStamp | null,
+): LayoutOpenOptions {
+	const state = useAppStore.getState();
+	const options = layoutOpenOptionsForNavigation(state, workspaceId, navigation);
+	if (request === null) return options;
+	const shown = state.chatRequest;
+	const selected = selectAttentionCenterTab(state, workspaceId);
+	const owner = shown ?? (selected?.kind === "chat" ? { ...selected, workspaceId } : null);
+	const owns =
+		shown === request ||
+		(request.sessionId !== null &&
+			owner?.workspaceId === workspaceId &&
+			owner.sessionId === request.sessionId);
+	return owns ? options : { ...options, activate: false };
+}
+
 export async function startChatInTab(
 	workspaceId: string,
 	{
@@ -48,6 +84,7 @@ export async function startChatInTab(
 	}: { preferredGroupId?: string; prompt?: string; draft?: string } = {},
 ): Promise<void> {
 	const navigation = useAppStore.getState().beginCenterNavigation(workspaceId, preferredGroupId);
+	const request = requestShownChat(workspaceId, null, navigation);
 	useAppStore.getState().beginChatStart(workspaceId);
 	try {
 		const created = await createSessionOrSiblingChat(workspaceId, prompt);
@@ -57,18 +94,14 @@ export async function startChatInTab(
 			syncedTick,
 		} = created;
 		const store = useAppStore.getState();
-		store.openChatSession(
-			workspaceId,
-			sessionId,
-			model,
-			thinkingLevel,
-			syncedTick,
-			layoutOpenOptionsForNavigation(store, workspaceId, navigation),
-		);
+		const options = answeredOptions(request, workspaceId, navigation);
+		if (options.activate !== false) store.requestChat(workspaceId, sessionId, navigation);
+		store.openChatSession(workspaceId, sessionId, model, thinkingLevel, syncedTick, options);
 		if (prompt) sendPrompt(sessionId, prompt);
 		else if (draft) store.setChatDraft(sessionId, draft);
 	} catch {
 		const state = useAppStore.getState();
+		state.failChatRequest(request);
 		if (
 			layoutOpenOptionsForNavigation(state, workspaceId, navigation).activate !== false &&
 			!state.removedWorkspaceIds[workspaceId]
@@ -99,6 +132,7 @@ export async function openChatInTab(
 		requestedNavigation === undefined
 			? useAppStore.getState().beginCenterNavigation(workspaceId)
 			: requestedNavigation;
+	const request = background ? null : requestShownChat(workspaceId, sessionId, navigation);
 	const store = useAppStore.getState();
 	const routedOptions = layoutOpenOptionsForNavigation(store, workspaceId, navigation);
 	const options: LayoutOpenOptions = background
@@ -125,18 +159,19 @@ export async function openChatInTab(
 			syncedTick,
 		} = await getSessionMessagesWithSkillBaseline({ sessionId, workspaceId });
 		const current = useAppStore.getState();
+		const answered = answeredOptions(request, workspaceId, navigation);
+		const effectiveOptions: LayoutOpenOptions = background
+			? { ...answered, activate: false }
+			: answered;
 		if (
 			requestConnectionGeneration !== null &&
 			current.connectionGeneration !== requestConnectionGeneration &&
 			!current.removedWorkspaceIds[workspaceId] &&
 			!current.deletedSessionsByWorkspace[workspaceId]?.[sessionId]
 		) {
-			return openChatInTab(workspaceId, sessionId, navigation, background);
+			const behind = effectiveOptions.activate === false;
+			return openChatInTab(workspaceId, sessionId, navigation, behind);
 		}
-		const routed = layoutOpenOptionsForNavigation(current, workspaceId, navigation);
-		const effectiveOptions: LayoutOpenOptions = background
-			? { ...routed, activate: false }
-			: routed;
 		current.hydrateSession(
 			summary,
 			messagesToRuntime(messages, summary.lastSettlement),
@@ -157,9 +192,11 @@ export async function openChatInTab(
 			!settled.deletedSessionsByWorkspace[workspaceId]?.[sessionId]
 		) {
 			toast.error(t("panels.openChat.restoreFailed"), t("panels.openChat.openFailed"));
+			settled.failChatRequest(request);
 		}
 	} catch (err) {
 		const current = useAppStore.getState();
+		current.failChatRequest(request);
 		if (
 			!background &&
 			layoutOpenOptionsForNavigation(current, workspaceId, navigation).activate !== false &&

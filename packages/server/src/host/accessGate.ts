@@ -1,3 +1,4 @@
+import { basename, dirname, join } from "node:path";
 import type {
 	ExtUiRequest,
 	MessageAuthor,
@@ -21,6 +22,7 @@ import {
 	diskSessionIds,
 	extUiSessionId,
 	getSessionWorkspaceId,
+	isHostLoadedPath,
 	pendingExtUiRequest,
 	type TurnSender,
 } from "../agent";
@@ -127,6 +129,46 @@ export function authorizeDialogReply(principal: Principal, method: string, param
 	const id = typeof response === "object" && response !== null ? Reflect.get(response, "id") : null;
 	const request = typeof id === "string" ? pendingExtUiRequest(id) : undefined;
 	if (request && !canAnswerDialog(principal, request)) throw new AccessDeniedError();
+}
+
+/** The places a file change touches, as `[workspaceId, path]`; `null` for a method that changes no file. */
+function changedPlaces(method: string, params: object): [unknown, unknown][] | null {
+	const at = (key: string): unknown => Reflect.get(params, key);
+	const beside = (folder: unknown, name: unknown) =>
+		typeof folder === "string" && typeof name === "string" ? join(folder, name) : undefined;
+	const nameOf = (path: unknown) => (typeof path === "string" ? basename(path) : undefined);
+	const source: [unknown, unknown] = [at("sourceWorkspaceId"), at("sourcePath")];
+	const copy: [unknown, unknown] = [
+		at("destinationWorkspaceId"),
+		beside(at("destinationDirectory"), nameOf(at("sourcePath"))),
+	];
+	const own: [unknown, unknown] = [at("workspaceId"), at("path")];
+	switch (method) {
+		case "fs.copy":
+			return [copy];
+		case "fs.move":
+			return [source, copy];
+		case "fs.delete":
+			return [own];
+		case "fs.rename": {
+			const [workspaceId, path] = own;
+			const folder = typeof path === "string" ? dirname(path) : undefined;
+			return [own, [workspaceId, beside(folder, at("name"))]];
+		}
+		default:
+			return null;
+	}
+}
+
+/** Refuses, before dispatch, a guest's change to the folders the host loads code from: it would run there without the owner. */
+export function authorizeFileChange(principal: Principal, method: string, params: unknown): void {
+	if (typeof params !== "object" || params === null) return;
+	for (const [id, path] of changedPlaces(method, params) ?? []) {
+		if (typeof id !== "string") throw new AccessDeniedError();
+		if (canReach(principal, "execute", { kind: "workspace", id }, resourceLocator)) continue;
+		if (typeof path !== "string" || isHostLoadedPath(path || ".", getWorkspace(id).worktreePath))
+			throw new AccessDeniedError();
+	}
 }
 
 /** The chat state as the principal may see it: a dialog it may not answer shows only that the chat waits. */

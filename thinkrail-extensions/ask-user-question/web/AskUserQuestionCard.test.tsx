@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
+import type { ToolInteraction, ToolInteractionState } from "@thinkrail/extension-sdk/web";
 import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TooltipProvider } from "../../../scripts/extensionTestHost";
@@ -209,6 +209,35 @@ describe("a read-only card", () => {
 		expect(html).not.toContain('data-testid="ask-skip"');
 		expect(html).not.toContain('data-testid="ask-submit"');
 		expect(render([question(1, 2)])).toContain('data-testid="ask-submit"');
+	});
+
+	it("shows how the question ended from the state alone", () => {
+		const renderState = (state: Partial<ToolInteractionState>) =>
+			renderToStaticMarkup(
+				<AskUserQuestionCard
+					toolCallId="call-read-only-state"
+					toolName="ask_user_question"
+					args={{ questions: [question(1, 2)] }}
+					result={{ details: { kind: "ack" } }}
+					status="done"
+					streaming={false}
+					interactionState={{ superseded: false, ended: false, accepting: false, ...state }}
+				/>,
+			);
+		const response = {
+			answers: [
+				{ questionIndex: 0, question: "Question 1?", kind: "option", answer: "Choice 1.0" },
+			],
+			cancelled: false,
+		};
+		const answered = renderState({ response });
+		expect(answered).toContain('data-testid="ask-receipt-answer"');
+		expect(answered).not.toContain('data-testid="ask-read-only"');
+		expect(renderState({ superseded: true })).not.toContain('data-testid="ask-read-only"');
+		expect(renderState({ ended: true })).not.toContain('data-testid="ask-read-only"');
+		const open = renderState({ accepting: true });
+		expect(open).toContain('data-testid="ask-read-only"');
+		expect(open).not.toContain('data-testid="ask-submit"');
 	});
 
 	it("can be read and compared but not answered, and says why in one line", () => {

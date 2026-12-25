@@ -2,6 +2,7 @@ import type {
 	ToolInteraction,
 	ToolInteractionState,
 	ToolPlacement,
+	ToolRenderProps,
 } from "@thinkrail/extension-api/web";
 import { useMemo } from "react";
 import { useAppStore } from "@/store";
@@ -20,7 +21,7 @@ export function useToolInteraction(
 	toolCallId: string,
 	toolName: string,
 	dockPlacement?: ToolPlacement,
-): ToolInteraction | undefined {
+): Pick<ToolRenderProps, "interaction" | "interactionState"> {
 	const actions = useChatActions();
 	const interaction = useInteractionState(toolCallId);
 	const focusScope = useInteractionFocusScope();
@@ -39,10 +40,9 @@ export function useToolInteraction(
 		[response, superseded, ended, accepting],
 	);
 	return useMemo(() => {
-		if (!answers || !isInteractiveTool(toolName, registry) || !actions || !focusScope) {
-			return undefined;
-		}
-		return {
+		if (!isInteractiveTool(toolName, registry) || !actions || !focusScope) return {};
+		if (!answers) return { interactionState: state };
+		const interaction: ToolInteraction = {
 			state,
 			respond: (value) => actions.respondToTool(toolCallId, value),
 			focusScope,
@@ -54,6 +54,7 @@ export function useToolInteraction(
 			hostProtocol,
 			placement,
 		};
+		return { interaction, interactionState: state };
 	}, [
 		actions,
 		answers,

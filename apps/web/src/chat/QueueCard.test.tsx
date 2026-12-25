@@ -20,6 +20,17 @@ const disabledActions = (html: string) =>
 		.match(/<button[^>]*data-testid="queue-item-(edit|remove)"[^>]*>/g)
 		?.filter((tag) => /\sdisabled=""/.test(tag)).length;
 
+test("a queue nobody here may change shows its text without Edit or Remove", () => {
+	const html = renderToStaticMarkup(
+		<TooltipProvider>
+			<QueueCard queue={{ steering: ["now"], followUp: ["later"] }} />
+		</TooltipProvider>,
+	);
+	expect(html).toContain("now");
+	expect(html).toContain("later");
+	expect(html).not.toContain("<button");
+});
+
 test("a held queue keeps its rows but disables their position-addressed actions", () => {
 	const held = render(true);
 	expect(held).toContain('data-held="true"');

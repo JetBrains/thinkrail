@@ -11,6 +11,7 @@ export {
 	withCopiedPromptFile,
 	withoutPromptChips,
 	withPendingWork,
+	withRestoredImages,
 } from "./promptImageState";
 export * from "./selectMcpServers";
 export * from "./selectors";

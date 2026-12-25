@@ -772,7 +772,7 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   it (`data-testid="message-author"`), unless the author is this connection's own person
   (`ChatSelfContext`, provided by `ChatView` from `selectSelfPersonId`): everyone sees the others' names,
   nobody their own. A tool result's `answeredBy` (kept on `ToolResultState` from the hydrated transcript
-  and the live `toolResult` message, across a later `tool_execution_end`) shows "Answered by Olya" under the
+  and the live `toolResult` or late `tool-response` message, across a later `tool_execution_end`) shows "Answered by Olya" under the
   card, the routine step and the bare tool alike (`AnsweredBy`), under the same rule: never to the person who
   answered, so somebody working alone sees no names at all.
 - **Presence.** `ChatView` reports the chat it shows — the most recently mounted chat view — and, only while
@@ -783,9 +783,12 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
 - **Roles.** What the chat offers follows `selectAllows` ([[submodule-web-store]]) — the method's
   `METHOD_POLICIES` entry against the welcome's principal, as the host authorizes — never a role compared
   by hand. Without `session.prompt` the composer is `ViewOnlyNotice`, carrying the island's run status
-  and bubbles; in newest first it stands under the header. Without `session.respondToTool`
+  and bubbles, and the chat offers no suggestion chips and no Try again; in newest first it stands under the header. Without
+  `session.removeQueued` the queue card keeps its text without Edit and Remove. Changed skills ask for a
+  reload (header row and dialog notice) only of who may reload the chat (`selectOffersSkillsReload`). Without `session.respondToTool`
   `ChatTranscript` sets the interaction context's `answers: false` (the plan page's live card too), so
-  `useToolInteraction` hands no `interaction` (every interactive card read-only, without Skip or Submit)
+  `useToolInteraction` hands `interactionState` without `interaction` (every interactive card read-only, without
+  Skip or Submit, but an answered or skipped one still shows its record)
   and nothing docks; a pending dialog the connection may not answer (`selectAnswersDialog`: as
   `session.extUiReply`, raised to its `answerAccess`, `admin` of the host) is never shown, though the
   host already withholds it. A scoped guest gets no Skills row (its catalog is host-wide).
@@ -794,8 +797,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   a line saying it runs as the owner, the call's input, and **Allow once** · **Allow for Misha in this
   chat** · **Deny** (values `once` / `guest` / `deny`). Only an owner's client ever receives it; a guest's
   chat shows `AwaitingOtherLine` while `hostState.awaitingOther` holds.
-- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat screen it shows
-  (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
+- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat its top screen draws, live in
+  the chat, its Plan or a resource detail (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
   stale (`markTranscriptsStale`) and re-reads its transcript when shown again, also in mid-run. `useShownChat`
   is a layout effect so the subscribe leaves before the chat's own read: no event falls between the two.
   Every chat it starts to hear on a narrowed connection is marked stale too: the phone loads chats it never
@@ -964,7 +967,7 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   live or restored; a stopped/error/length result is
   terminal because Pi never executes tools from a length-truncated assistant response. "Answered /
   superseded / stopped / awaiting" is therefore derived once from all three transcript
-  projections and consumed by the card (as `interaction.state`) and plan glance, keeping both
+  projections and consumed by the card (as `interactionState`) and plan glance, keeping both
   props-driven everywhere else.
   The same seam supplies an opaque **per-mounted-ChatView focus scope**: an awaiting card claims attention
   once within that scope (so Virtuoso remounts cannot steal focus), while a fresh mount creates a new scope
@@ -1639,8 +1642,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount
   is ignored. Text deltas do not trigger reads because Pi itself cannot finalize new usage until the message
   boundary; transient read failure keeps the last good snapshot rather than replacing it with guessed state.
-  The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
-  layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
+  The context figure (`▰▰▱ 31%/200k`) and the menu's Context row are there to press when the shell passes `onOpenContext`: the
+  workbench reveals the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
@@ -2716,7 +2719,11 @@ Unknown custom messages retain their existing behavior.
   host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
   staged; the error turn says so in the user's language), so their text and images also go back to the
   composer, to be trimmed, or resent once the removal is undone. One refused as **`SEND_ALREADY_RECEIVED`**
-  (resent over a host restart) goes back too: the error turn asks the person to check the chat first.
+  (resent over a host restart) goes back too, with no error turn, since the transcript read after the reconnect
+  would drop it: `SendUnconfirmedNotice` above the composer asks the person to check the chat first, until they
+  dismiss it or the composer sends that draft (a suggestion or Try again leaves both; a resend that comes back brings it along). The
+  other senders of a chat message (`panels/refusedSend.ts`: Plan, New workspace, Ask) do the same. A refused
+  message that was to be queued has no bubble, so its text and images return too.
 
 ## Streaming model
 

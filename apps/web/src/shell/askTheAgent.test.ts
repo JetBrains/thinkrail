@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import type { Project, Workspace } from "@thinkrail/contracts";
+import type { AccessRole, Project, Workspace } from "@thinkrail/contracts";
+import { PROTOCOL_VERSION } from "@thinkrail/contracts";
 
 const requests: { method: string; params: unknown }[] = [];
 const project: Project = { id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 0 };
@@ -24,7 +25,7 @@ mock.module("../transport", () => ({
 }));
 
 const { useAppStore } = await import("../store");
-const { askTheAgent } = await import("./useSearchPalette");
+const { askTheAgent, mayAskTheAgent } = await import("./useSearchPalette");
 const initial = useAppStore.getInitialState();
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -48,4 +49,26 @@ test("an ask from Project Home that still stands enters the Default and asks the
 	await settle();
 	expect(useAppStore.getState().activeWorkspaceId).toBe("w-default");
 	expect(useAppStore.getState().chatStartsByWorkspace["w-default"]).toBe(1);
+});
+
+test("on Project Home, Ask is offered to whoever may start a chat in the Default", () => {
+	const allows = (role: AccessRole, loaded = true) => {
+		useAppStore.setState({
+			protocolVersion: PROTOCOL_VERSION,
+			workspaces: loaded ? { p1: [defaultRow] } : {},
+			accessPrincipal: {
+				kind: "person",
+				personId: "misha",
+				role: null,
+				grants: [{ role, scope: { kind: "workspace", id: defaultRow.id } }],
+			},
+		});
+		return mayAskTheAgent(useAppStore.getState(), "p1");
+	};
+	expect(allows("prompter")).toBe(true);
+	expect(allows("viewer")).toBe(false);
+	expect(allows("prompter", false)).toBe(false);
+	expect(mayAskTheAgent(useAppStore.getState(), null)).toBe(false);
+	useAppStore.setState({ accessPrincipal: { kind: "owner", role: "owner" } });
+	expect(mayAskTheAgent(useAppStore.getState(), "p1")).toBe(true);
 });

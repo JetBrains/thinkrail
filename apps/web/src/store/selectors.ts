@@ -2048,6 +2048,18 @@ export function selectSkillsStale(
 	);
 }
 
+/** Whether to ask this connection to reload the chat's skills: they changed on disk, and it may reload them. */
+export function selectOffersSkillsReload(
+	state: SkillsStaleState & Parameters<typeof selectAllows>[0],
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	return (
+		selectSkillsStale(state, workspaceId, sessionId) &&
+		selectAllows(state, "session.reloadResources", { workspaceId, sessionId })
+	);
+}
+
 export interface TerminalState {
 	activeWorkspaceId: string | null;
 	terminalsByWorkspace: Record<string, TerminalTab[]>;

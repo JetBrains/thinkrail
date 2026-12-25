@@ -1,5 +1,5 @@
 import { useT } from "@thinkrail/locales/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useContinuations } from "../../chat/continuations";
 import { useChatInterest } from "../../chat/sharedChatWire";
 import { QuietScrollArea } from "../../components/QuietScrollArea";
@@ -91,6 +91,15 @@ export function MobileShell() {
 	const inbox = useInboxItems();
 	const accessRequests = useAccessRequestBadge();
 	const closeTool = () => setTool(null);
+	useEffect(
+		() =>
+			useAppStore.subscribe((state, previous) => {
+				if (state.routeChatTargetGeneration !== previous.routeChatTargetGeneration) {
+					state.closeSettings();
+				}
+			}),
+		[],
+	);
 	const press = (pressed: MobileTabPress) => {
 		const next = mobileTabPress(pressed, { workspaceId, creationId });
 		if (next.tab === null) {
@@ -105,6 +114,7 @@ export function MobileShell() {
 		creationId,
 		workspaceId: null,
 		chat: null,
+		request: null,
 		centerTab: null,
 		tool: null,
 	});

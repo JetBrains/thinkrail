@@ -83,12 +83,12 @@ function WorkspaceChatRow({
 	workspaceId,
 	chat,
 	current,
-	onOpen,
+	onPick,
 }: {
 	workspaceId: string;
 	chat: MobileWorkspaceChat;
 	current: boolean;
-	onOpen: () => void;
+	onPick: () => void;
 }) {
 	const t = useT();
 	const now = useNow();
@@ -114,7 +114,7 @@ function WorkspaceChatRow({
 			current={current}
 			onOpen={() => {
 				void openChatInTab(workspaceId, sessionId);
-				onOpen();
+				onPick();
 			}}
 		/>
 	);
@@ -124,11 +124,11 @@ function WorkspaceChatRow({
 export function MobileChats({
 	workspaceId,
 	currentSessionId,
-	onOpen,
+	onClose,
 }: {
 	workspaceId: string;
 	currentSessionId: string | null;
-	onOpen: () => void;
+	onClose: () => void;
 }) {
 	const t = useT();
 	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
@@ -143,7 +143,7 @@ export function MobileChats({
 					workspaceId={workspaceId}
 					chat={chat}
 					current={chat.sessionId === currentSessionId}
-					onOpen={onOpen}
+					onPick={onClose}
 				/>
 			))}
 		</ul>
@@ -155,7 +155,7 @@ export function MobileNewChat({
 	onStart,
 }: {
 	workspaceId: string;
-	onStart?: () => void;
+	onStart?: (() => void) | undefined;
 }) {
 	const t = useT();
 	const starting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);

@@ -62,12 +62,15 @@ export function SettingsTabs({
 		const action = navAction(event.nativeEvent, keys.match(event.nativeEvent));
 		if (action === null) return;
 		event.preventDefault();
-		if (action.kind === "enter") return onEnter();
 		if (action.kind === "search") return onSearch();
-		const index = navIndex(action, order.indexOf(selected), order.length);
+		const { id } = event.target;
+		const from = list ? order.find((section) => settingsTabId(section) === id) : selected;
+		if (from === undefined) return;
+		if (action.kind === "enter") return list ? onSelect(from) : onEnter();
+		const index = navIndex(action, order.indexOf(from), order.length);
 		const next = index === null ? undefined : order[index];
 		if (next === undefined) return;
-		onSelect(next);
+		if (!list) onSelect(next);
 		event.currentTarget.querySelector<HTMLElement>(`#${settingsTabId(next)}`)?.focus();
 	};
 

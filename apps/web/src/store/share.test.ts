@@ -15,6 +15,7 @@ import {
 	selectAllows,
 	selectAnswersDialog,
 	selectLiveGrants,
+	selectOffersSkillsReload,
 	selectOtherViewers,
 	selectOwnPerson,
 	selectScopedGuest,
@@ -212,6 +213,24 @@ describe("who a connection is", () => {
 	});
 });
 
+test("changed skills ask for a reload only of a connection that may reload the chat", () => {
+	const offers = (principal: AccessPrincipalSummary, changed = 2) =>
+		selectOffersSkillsReload(
+			{
+				protocolVersion: PROTOCOL_VERSION,
+				accessPrincipal: principal,
+				workspaces: { p1: [workspace] },
+				skillChangeTickByWorkspace: { w1: changed },
+				skillsSyncedTickBySession: { s1: 1 },
+			},
+			"w1",
+			"s1",
+		);
+	expect(offers(hostRole("full"))).toBe(true);
+	expect(offers(hostRole("full"), 1)).toBe(false);
+	expect(offers(hostRole("prompter"))).toBe(false);
+});
+
 describe("shared chat state", () => {
 	test("presence keeps each chat's viewers and forgets a chat nobody looks at", () => {
 		const viewer = { id: "p_misha", name: "Misha", owner: false, typing: true };
@@ -255,5 +274,27 @@ describe("shared chat state", () => {
 			isError: false,
 		});
 		expect(again.toolResults.c1?.answeredBy).toEqual(answeredBy);
+	});
+
+	test("a late answer names who gave it on the result it answers", () => {
+		const answeredBy = { personId: "p_olya", name: "Olya" };
+		const pending = { status: "done" as const, raw: { details: { kind: "ack" } } };
+		const answered = reduceSessionEvent(
+			{ ...EMPTY_RUNTIME, toolResults: { c1: pending } },
+			{
+				type: "message_end",
+				message: {
+					role: "custom",
+					customType: "tool-response",
+					content: "Keep it",
+					display: false,
+					details: { toolCallId: "c1", response: "Keep it" },
+					timestamp: 2,
+					answeredBy,
+				},
+			},
+		);
+		expect(answered.toolResponses.c1).toBe("Keep it");
+		expect(answered.toolResults.c1).toEqual({ ...pending, answeredBy });
 	});
 });

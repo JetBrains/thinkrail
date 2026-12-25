@@ -34,6 +34,7 @@ import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatActions, ChatActionsContext } from "../chat/ChatActions";
+import type { OpenChanges } from "../chat/fileTargets";
 import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
@@ -70,8 +71,10 @@ import { ToolRendererBoundary } from "../chat/ToolRendererBoundary";
 import { useToolInteraction } from "../chat/toolInteraction";
 import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "../chat/toolRegistry";
 import { hydrateSessionRuntime, useChatTodos } from "../chat/useChatTodos";
+import { useTranscriptSync } from "../chat/useTranscriptSync";
 import { copyText } from "../lib";
 import {
+	EMPTY_RUNTIME,
 	isChatWorkspace,
 	selectAgentReviewCommentCount,
 	selectAllows,
@@ -86,6 +89,7 @@ import { openChatInTab } from "./openChat";
 import { openDiffInTab, openFileInTab } from "./openTabs";
 import { PlanCommitsMenu } from "./PlanCommitsMenu";
 import { FileRow } from "./planFileRow";
+import { showRefusedSend } from "./refusedSend";
 import {
 	isOpenBranchReview,
 	openReviewLabel,
@@ -686,7 +690,7 @@ function PlanInteractionCard({
 	sessionId: string;
 	pending: PendingInteraction;
 }) {
-	const interaction = useToolInteraction(pending.toolCallId, pending.toolName);
+	const interactionProps = useToolInteraction(pending.toolCallId, pending.toolName);
 	const Renderer = useToolRenderer(pending.toolName);
 	const t = useT();
 	const scope = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
@@ -697,7 +701,7 @@ function PlanInteractionCard({
 		result: pending.result,
 		status: pending.status,
 		streaming: pending.streaming,
-		interaction,
+		...interactionProps,
 		onOpenFile: (path: string) => void openFileInTab(workspaceId, path, "preview"),
 	};
 	return (
@@ -756,6 +760,14 @@ function PlanSessionLiveBody({
 }) {
 	const t = useT();
 	const runtime = useAppStore((s) => s.sessions[sessionId]);
+	useTranscriptSync({
+		workspaceId,
+		sessionId,
+		runtime: runtime ?? EMPTY_RUNTIME,
+		status: useAppStore((s) => s.status),
+		connectionGeneration: useAppStore((s) => s.connectionGeneration),
+		enabled: runtime !== undefined,
+	});
 	const answers = useAppStore((s) =>
 		selectAllows(s, "session.respondToTool", { workspaceId, sessionId }),
 	);
@@ -846,9 +858,9 @@ function SessionBlock({
 	allDone: boolean;
 	glance: PlanGlance;
 	renderLive: () => ReactNode;
-	onAdd: (title: string) => Promise<void>;
+	onAdd: ((title: string) => Promise<void>) | undefined;
 	onOpenChat: () => void;
-	onSend: (text: string) => Promise<void> | void;
+	onSend: ((text: string) => Promise<void> | void) | undefined;
 	renderGroup: (group: TodoGroupItem) => ReactNode;
 	renderItem: (item: TodoItem) => ReactNode;
 }) {
@@ -888,18 +900,20 @@ function SessionBlock({
 						{t("plan.session.question")}
 					</button>
 				) : null}
-				<Button
-					variant="ghost"
-					size="m"
-					iconLeft={Plus}
-					data-testid="plan-add-task"
-					data-focus-slot="plan-add-task"
-					onClick={() => setAdding((v) => !v)}
-					tooltip={t("plan.session.addTaskTitle")}
-					className="ml-auto shrink-0"
-				>
-					{t("plan.session.task")}
-				</Button>
+				{onAdd ? (
+					<Button
+						variant="ghost"
+						size="m"
+						iconLeft={Plus}
+						data-testid="plan-add-task"
+						data-focus-slot="plan-add-task"
+						onClick={() => setAdding((v) => !v)}
+						tooltip={t("plan.session.addTaskTitle")}
+						className="ml-auto shrink-0"
+					>
+						{t("plan.session.task")}
+					</Button>
+				) : null}
 			</div>
 			{renderLive()}
 			{hasActive ? (
@@ -919,7 +933,12 @@ function SessionBlock({
 					) : null}
 				</>
 			) : null}
-			{idleEmpty && !adding ? (
+			{idleEmpty && !onAdd ? (
+				<p data-testid="plan-now-idle" className="px-4 py-2 tr-text-ui text-text-subtle">
+					{t("plan.session.emptyReadOnly")}
+				</p>
+			) : null}
+			{idleEmpty && onAdd && !adding ? (
 				<button
 					type="button"
 					data-testid="plan-now-idle"
@@ -935,19 +954,21 @@ function SessionBlock({
 					</span>
 				</button>
 			) : null}
-			<div hidden={glance === "waiting_question" || idleEmpty}>
-				<PlanComposer
-					icon={MessageSquare}
-					testId="plan-session-chat"
-					placeholder={
-						glance === "working"
-							? t("plan.session.steerPlaceholder")
-							: t("plan.session.messagePlaceholder")
-					}
-					onSubmit={onSend}
-				/>
-			</div>
-			{adding ? (
+			{onSend ? (
+				<div hidden={glance === "waiting_question" || idleEmpty}>
+					<PlanComposer
+						icon={MessageSquare}
+						testId="plan-session-chat"
+						placeholder={
+							glance === "working"
+								? t("plan.session.steerPlaceholder")
+								: t("plan.session.messagePlaceholder")
+						}
+						onSubmit={onSend}
+					/>
+				</div>
+			) : null}
+			{adding && onAdd ? (
 				<PlanComposer
 					icon={Plus}
 					testId="plan-add-input"
@@ -966,10 +987,13 @@ export default function PlanPane({
 	workspaceId,
 	sessionId,
 	landingChord,
+	onOpenChanges,
 }: {
 	workspaceId: string;
 	sessionId: string;
 	landingChord: string;
+	/** A host with a Changes screen and no side panels (the phone) opens commits and review comments there. */
+	onOpenChanges?: OpenChanges;
 }) {
 	const t = useT();
 	const plan = useChatTodos(workspaceId, sessionId);
@@ -1025,6 +1049,10 @@ export default function PlanPane({
 	});
 	const prBusy = ship.busy;
 	const mayOpenPr = useAppStore((s) => selectAllows(s, "pr.open", { workspaceId, sessionId }));
+	const mayPrompt = useAppStore((s) =>
+		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
+	);
+	const mayAddTask = useAppStore((s) => selectAllows(s, "todo.add", { workspaceId, sessionId }));
 	const [focusRequest, setFocusRequest] = useState<{ id: string; tick: number } | null>(null);
 	const agentComments = useAppStore((s) => selectAgentReviewCommentCount(s, workspaceId));
 	const reviewComments = useAppStore((s) => s.reviewsByWorkspace[workspaceId]?.comments);
@@ -1046,8 +1074,10 @@ export default function PlanPane({
 	const reviewables = reviewableItems(data);
 	const unsettledReviewables = reviewables.filter((t) => !reviewSettled(t));
 	const reviewedCount = reviewables.length - unsettledReviewables.length;
-	const onOpenCommit = (sha: string) => plan.openChanges({ sha });
-	const onOpenReview = () => requestToolView(workspaceId, "review");
+	const onOpenCommit = (sha: string) =>
+		onOpenChanges ? onOpenChanges({ kind: "commit", sha }, null) : plan.openChanges({ sha });
+	const onOpenReview = () =>
+		onOpenChanges ? onOpenChanges(null, null) : requestToolView(workspaceId, "review");
 	const reviewingAny = reviewables.some((t) => t.review?.reviewing === true);
 	const planReady = isPlanReady(data);
 	const sameBranch = Boolean(
@@ -1129,6 +1159,32 @@ export default function PlanPane({
 				});
 			},
 		);
+	const sendToSession = async (text: string) => {
+		const send = async () => {
+			await hydrateSessionRuntime(workspaceId, sessionId);
+			const store = useAppStore.getState();
+			const runtime = store.sessions[sessionId];
+			if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
+			if (runtime.isStreaming) {
+				await getTransport().request("session.steer", { sessionId, text });
+			} else if (selectPromptMayQueue(store, sessionId)) {
+				await getTransport().request("session.prompt", { sessionId, text });
+			} else {
+				const sentTurnId = store.appendUserMessage(sessionId, text);
+				void getTransport()
+					.request("session.prompt", { sessionId, text })
+					.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
+			}
+		};
+		await send().catch((err: unknown) => {
+			pushToast({
+				variant: "error",
+				title: t("plan.session.sendFailed"),
+				message: errorText(err),
+			});
+			throw err;
+		});
+	};
 	const copyMarkdown = () => {
 		void copyText(exportMarkdown()).then((copied) =>
 			pushToast(
@@ -1476,38 +1532,11 @@ export default function PlanPane({
 							landingChord={landingChord}
 						/>
 					)}
-					onAdd={(title) => plan.add(title, "page")}
+					onAdd={mayAddTask ? (title) => plan.add(title, "page") : undefined}
 					onOpenChat={() => {
 						void openChatInTab(workspaceId, sessionId);
 					}}
-					onSend={async (text) => {
-						const send = async () => {
-							await hydrateSessionRuntime(workspaceId, sessionId);
-							const store = useAppStore.getState();
-							const runtime = store.sessions[sessionId];
-							if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
-							if (runtime.isStreaming) {
-								await getTransport().request("session.steer", { sessionId, text });
-							} else if (selectPromptMayQueue(store, sessionId)) {
-								await getTransport().request("session.prompt", { sessionId, text });
-							} else {
-								store.appendUserMessage(sessionId, text);
-								void getTransport()
-									.request("session.prompt", { sessionId, text })
-									.catch((err) =>
-										useAppStore.getState().appendErrorTurn(sessionId, errorText(err)),
-									);
-							}
-						};
-						await send().catch((err: unknown) => {
-							pushToast({
-								variant: "error",
-								title: t("plan.session.sendFailed"),
-								message: errorText(err),
-							});
-							throw err;
-						});
-					}}
+					onSend={mayPrompt ? sendToSession : undefined}
 					renderGroup={renderGroup}
 					renderItem={renderItem}
 				/>

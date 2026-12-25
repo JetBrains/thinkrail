@@ -608,7 +608,14 @@ re-opened transcripts provider-valid.
     falls back to `steer`), and pi's `steer()` / `followUp()` only *enqueue* into a queue that a run
     already in flight drains (so on an idle session both fall back to `prompt`, else the message parks
     forever — the way a `review.sendBatch` into a re-attached review chat marked its comments sent to an
-    agent that never saw them, and a steer sent offline arrived after its run had ended). A run that ends while an extension's `input` hook still prepares the message is caught after the enqueue: the parked queue is staged and delivered / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
+    agent that never saw them, and a steer sent offline arrived after its run had ended). A run that ends while an extension's `input` hook still prepares the message is caught after the enqueue: the parked queue is staged and delivered,
+    as is one sent while a stopped run is still ending, once that run settles.
+    **A send affects only what came before it** (`captureSend`): the moment it is sent fixes the Stop, the open
+    dialogs and the waiting calls it may act on. However late Pi admits it, it neither ends a later Stop nor answers a later question.
+    **What Stop overtook stays held:** a message still being prepared when the user pressed Stop (`Entry.stop`), also one
+    sent to an idle chat, moves out of Pi's queues into the staged ones as `stopped`, so no edit, removal, reload or run nobody's
+    message started (a host message, an answer) delivers it. The next prompt, steer, follow-up or nudge sent after that Stop resumes it, once Pi took it (a refused command, a handled input or one withdrawn before that leaves the hold): an
+    idle one once its run starts, which the held messages then join. Another Stop hands them back with the rest of the queue. An idle send names its lane too, so one that finds another run started during that preparation joins it / **`clearQueueSession`** (Pi's `clearQueue()`: drains both queues but returns only text,
     while the host snapshots its reconciled transient mirror first and returns complete per-message text +
     images. Pi emits the emptying `queue_update`). Its optional text-only precondition rejects before
     touching Pi whenever either tracked lane has queued images; manual compaction uses that guard, while
@@ -807,7 +814,7 @@ re-opened transcripts provider-valid.
     `atLeastProtocol`), `resolveExtUi` (browser reply), `extUiSessionId` (a pending dialog's session, for host
     authorization), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
-    `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
+    `"started"`/`"queued"` — which then answers the dialogs of that chat that were open when it was sent; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
     the queue's own re-queuing in `removeQueuedSession` cancels nothing),
     `notifyExtUi`, `notifyExtensionError` (pi's `ExtensionError` → one client-visible `error` notify
@@ -952,7 +959,8 @@ re-opened transcripts provider-valid.
     **Typing instead of answering supersedes the live card, exactly as after a restart.** `steerSession`
     and a streaming-time `promptSession` queue the text in Pi's steering lane first and, only when `steer()`
     reports the `queued` disposition (an extension `input` handler that returns `handled` queues nothing, so
-    no user turn would follow the ack), `supersede()` every expected/waiting call: the tool returns the same
+    no user turn would follow the ack), supersede every call that was expected or waiting when it was sent
+    (`captureOpen()`): the tool returns the same
     pending marker (`details {kind:"ack"}`) the restart repair writes, with `terminate: true` so Pi skips
     the tool batch's own model request. Pi drains the steering message as the next user turn, and the card
     derives `superseded` from the transcript through the one shape it already understands (pending marker
@@ -960,9 +968,7 @@ re-opened transcripts provider-valid.
     already in `response-accepted-uncommitted` is never superseded (the response wins and the steering
     delivers after it). Scope is deliberately narrow: only the user's own composer send supersedes — the
     follow-up lane (Cmd+Enter), steering queued *before* the card appeared, `removeQueuedSession`'s internal
-    re-queue, and nudges (which already stop at `needsInput`) all leave the card open. When an earlier
-    admission delays the composer steer, capture the live call at submission and supersede only if that
-    call is still pending at Pi's `queued` disposition.
+    re-queue, and nudges (which already stop at `needsInput`) all leave the card open.
 
     A process restart deliberately changes only the continuation mechanism: attach-time repair writes the
     pending marker (`details {kind:"ack"}`, the host's `TOOL_RESPONSE_PENDING_TEXT`) for an eligible
@@ -1788,7 +1794,7 @@ in the chat (empty: the sender may).
   dialog answered on a tool call — gets `{ …author, toolCallId }`. `getMessages` adds `author` to user
   messages (by timestamp, and by order among messages of one millisecond) and `answeredBy` to tool results (by call) from every entry of the chat
   (`chatAuthors`, `attributeMessages`); live `message_start` / `message_end` events carry the same fields
-  from memory.
+  from memory, and a late answer's `tool-response` message carries `answeredBy` for the result it answers.
 - **Who drives the work** (`guestPolicy.ts`). A chat's **guest drivers** are the people, among those
   whose messages or answers it accepted, who may not run commands there (`guests`). One is added when the
   host accepts their send or answer — a prompt, a steer, a follow-up queued for later, an answer — so a

@@ -10,7 +10,12 @@ import { focusUnitStop, SettingsGroup, SettingsRow } from "@/settingsKit";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 function ChordCapsInline({ chord }: { chord: ChordCaps }) {
-	return <Keycaps keys={chordCaps(chord)} className="inline-flex align-middle" />;
+	return (
+		<Keycaps
+			keys={chordCaps(chord)}
+			className="inline-flex align-middle pointer-coarse:inline-flex"
+		/>
+	);
 }
 
 export function InterfaceZoomGroup({ bridge }: { bridge: NativePageZoomBridge | null }) {

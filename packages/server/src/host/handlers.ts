@@ -1,5 +1,4 @@
 import { mkdirSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import type {
 	Ack,
 	OpenBranchReview,
@@ -24,13 +23,7 @@ import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
-import {
-	AccessDeniedError,
-	type AccessResource,
-	canReach,
-	hasHostAccess,
-	type Principal,
-} from "../access";
+import { type AccessResource, hasHostAccess, type Principal } from "../access";
 import {
 	abortSession,
 	acknowledgeCompletion,
@@ -57,7 +50,6 @@ import {
 	hasBusySession,
 	hasPendingInputSession,
 	hasSession,
-	isHostLoadedPath,
 	isHostResourceId,
 	isMcpLoginId,
 	isPiSessionId,
@@ -329,7 +321,6 @@ import {
 	reads,
 	readsHost,
 	recordFor,
-	resourceLocator,
 	sees,
 	senderOf,
 	stateFor,
@@ -905,24 +896,6 @@ function requestGuests(
 	return sender === "host" ? [] : sender.guests;
 }
 
-const copiedTo = (p: { sourcePath: string; destinationDirectory: string }): string =>
-	join(p.destinationDirectory, basename(p.sourcePath));
-
-/** Refuses a guest's change to the folders the host loads code from: it would run there without the owner. */
-function refuseHostLoaded(
-	principal: Principal | undefined,
-	workspaceId: string,
-	...paths: string[]
-): void {
-	if (
-		!principal ||
-		canReach(principal, "execute", { kind: "workspace", id: workspaceId }, resourceLocator)
-	)
-		return;
-	const root = getWorkspace(workspaceId).worktreePath;
-	if (paths.some((path) => isHostLoadedPath(path || ".", root))) throw new AccessDeniedError();
-}
-
 function invalidSurveyOnThrow<T>(build: () => T): T {
 	try {
 		return build();
@@ -1340,8 +1313,7 @@ const handlers: WsHandlers = {
 			p.maxBytes === undefined ? {} : { maxBytes: p.maxBytes },
 		);
 	},
-	"fs.copy": (p, ctx) => {
-		refuseHostLoaded(ctx.principal, p.destinationWorkspaceId, copiedTo(p));
+	"fs.copy": (p) => {
 		void ensureWatch(p.destinationWorkspaceId);
 		return withChangeLock(p.destinationWorkspaceId, async () => {
 			prepareArtifactsDestination(p.destinationWorkspaceId, p.destinationDirectory);
@@ -1350,8 +1322,7 @@ const handlers: WsHandlers = {
 			return { path };
 		});
 	},
-	"fs.delete": (p, ctx) => {
-		refuseHostLoaded(ctx.principal, p.workspaceId, p.path);
+	"fs.delete": (p) => {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => {
 			const { path, directory } = await withUserRemoval(p.workspaceId, p.path, () =>
@@ -1361,8 +1332,7 @@ const handlers: WsHandlers = {
 			return { ok: true } as const;
 		});
 	},
-	"fs.rename": (p, ctx) => {
-		refuseHostLoaded(ctx.principal, p.workspaceId, p.path, join(dirname(p.path), p.name));
+	"fs.rename": (p) => {
 		void ensureWatch(p.workspaceId);
 		return withChangeLock(p.workspaceId, async () => {
 			const moved = await withUserRemoval(p.workspaceId, p.path, async () =>
@@ -1374,9 +1344,7 @@ const handlers: WsHandlers = {
 			return { path: moved.path };
 		});
 	},
-	"fs.move": (p, ctx) => {
-		refuseHostLoaded(ctx.principal, p.sourceWorkspaceId, p.sourcePath);
-		refuseHostLoaded(ctx.principal, p.destinationWorkspaceId, copiedTo(p));
+	"fs.move": (p) => {
 		void ensureWatch(p.sourceWorkspaceId);
 		void ensureWatch(p.destinationWorkspaceId);
 		const [first, second] =

@@ -109,10 +109,17 @@ import {
 } from "./agentSessionManager";
 import { writeCacheWarmingMode } from "./cacheWarming";
 import { setDisabledExtensionsResolver } from "./extensions";
+import { setGuestApprovalStore } from "./guestPolicy";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
 import { assessRespondability, TOOL_RESPONSE_STOPPED_ERROR } from "./toolResponses";
-import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
+import {
+	cancelExtUiForSession,
+	createWebUiContext,
+	pendingExtUiDialog,
+	resolveExtUi,
+	setExtUiPublisher,
+} from "./webUiContext";
 
 const ALL_INTERACTIVE = interactiveTools(() => false);
 
@@ -299,6 +306,34 @@ function installInputSwallower(name: string, marker: string, result = '{ action:
 		remove: () => {
 			for (const file of [extensionPath, `${extensionPath}.started`, `${extensionPath}.hold`])
 				rmSync(file, { force: true });
+		},
+	};
+}
+
+function installStartupHold(name: string) {
+	const agentDir = process.env.PI_CODING_AGENT_DIR;
+	if (!agentDir) throw new Error("agent dir not isolated");
+	const extensionPath = join(agentDir, "extensions", `${name}.ts`);
+	const [started, hold] = [`${extensionPath}.started`, `${extensionPath}.hold`];
+	mkdirSync(dirname(extensionPath), { recursive: true });
+	writeFileSync(
+		extensionPath,
+		[
+			'import { existsSync, writeFileSync } from "node:fs";',
+			"export default function (pi) {",
+			'\tpi.on("before_agent_start", async () => {',
+			`\t\twriteFileSync(${JSON.stringify(started)}, "");`,
+			`\t\twhile (existsSync(${JSON.stringify(hold)})) await new Promise((resolve) => setTimeout(resolve, 2));`,
+			"\t});",
+			"}",
+			"",
+		].join("\n"),
+	);
+	return {
+		started,
+		hold,
+		remove: () => {
+			for (const file of [extensionPath, started, hold]) rmSync(file, { force: true });
 		},
 	};
 }
@@ -5966,6 +6001,31 @@ test.each(["picture", "keeper"])(
 	},
 );
 
+test("archiving a workspace forgets the guests' approvals of its chats", async () => {
+	const forgotten: string[] = [];
+	setGuestApprovalStore({
+		has: () => false,
+		allow: () => {},
+		forgetSession: (id) => forgotten.push(id),
+	});
+	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+	try {
+		const cwd = tmpCwd("trpi-archive-approvals-");
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId: "ws-archive-approvals",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("DONE")]);
+		await promptSession(sessionId, "host", "start");
+		await removeWorkspaceSessions("ws-archive-approvals", cwd);
+		expect(forgotten).toEqual([sessionId]);
+	} finally {
+		setGuestApprovalStore(null);
+		setSessionManagerFactory(() => SessionManager.inMemory());
+	}
+});
+
 test("a steer or follow-up that reaches an idle session runs right away", async () => {
 	const s = await createSession({
 		cwd: tmpCwd("trpi-idle-steer-"),
@@ -6016,6 +6076,478 @@ test.each([steerSession, followUpSession])(
 			await removeSession(sessionId);
 		} finally {
 			finish.resolve();
+			gate.remove();
+		}
+	},
+	20000,
+);
+
+test.each([steerSession, followUpSession])(
+	"%p that an extension still prepares when the run is stopped waits in the queue",
+	async (send) => {
+		const gate = installInputSwallower("stopped-input", "HELD", "undefined");
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		try {
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-stopped-input-"),
+				workspaceId: "ws-stopped-input",
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST_RUN");
+				},
+				fauxAssistantMessage("RAN_LATER"),
+			]);
+			const first = promptSession(sessionId, "host", "start");
+			await started.promise;
+			writeFileSync(gate.hold, "");
+			const sent = send(sessionId, "host", "HELD message");
+			await waitForPath(gate.started);
+			const stopping = abortSession(sessionId, true);
+			finish.resolve();
+			await stopping;
+			await first;
+			rmSync(gate.hold);
+			await sent;
+			await Bun.sleep(50);
+			expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+			expect(seen(sessionId)).not.toContain("RAN_LATER");
+			await promptSession(sessionId, "host", "carry on");
+			expect(seen(sessionId)).toContain("RAN_LATER");
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+			await removeSession(sessionId);
+		} finally {
+			finish.resolve();
+			gate.remove();
+		}
+	},
+	20000,
+);
+
+async function heldByStop(
+	send: typeof steerSession,
+	run: (sessionId: string, contexts: string[]) => Promise<void>,
+	texts = ["HELD one", "HELD two"],
+) {
+	const gate = installInputSwallower("held-by-stop", "HELD", "undefined");
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const contexts: string[] = [];
+	const reply = (context: { messages: unknown }) => {
+		contexts.push(JSON.stringify(context.messages));
+		return fauxAssistantMessage("NEXT_RUN");
+	};
+	try {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-held-by-stop-"),
+			workspaceId: "ws-held-by-stop",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST_RUN");
+			},
+			...Array.from({ length: 6 }, () => reply),
+		]);
+		const first = promptSession(sessionId, "host", "start");
+		await started.promise;
+		writeFileSync(gate.hold, "");
+		const sent = texts.map((text) => send(sessionId, "host", text));
+		await waitForPath(gate.started);
+		const stopping = abortSession(sessionId, true);
+		finish.resolve();
+		await stopping;
+		await first;
+		rmSync(gate.hold);
+		await Promise.all(sent);
+		await Bun.sleep(30);
+		expect(getSessionState(sessionId)).toMatchObject({
+			execution: "idle",
+			queuedCount: texts.length,
+		});
+		await run(sessionId, contexts);
+		await removeSession(sessionId);
+	} finally {
+		finish.resolve();
+		gate.remove();
+	}
+}
+
+const laneOf = (send: typeof steerSession) => (send === steerSession ? "steering" : "followUp");
+
+test.each([steerSession, followUpSession])(
+	"removing one %p that Stop held leaves the other waiting for the next send",
+	(send) =>
+		heldByStop(send, async (sessionId, contexts) => {
+			const lane = laneOf(send);
+			const removed = await removeQueuedSession(sessionId, lane, 0);
+			expect(removed.removed).toEqual({ text: "HELD one" });
+			expect(removed.queue[lane]).toEqual(["HELD two"]);
+			await Bun.sleep(50);
+			expect(contexts).toEqual([]);
+			expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+
+			await promptSession(sessionId, "host", "carry on");
+			expect(contexts.at(-1)).toContain("carry on");
+			expect(contexts.at(-1)).toContain("HELD two");
+			expect(contexts.at(-1)).not.toContain("HELD one");
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+		}),
+	20000,
+);
+
+test(
+	"a run nobody's message started leaves what Stop held in the queue",
+	() =>
+		heldByStop(followUpSession, async (sessionId, contexts) => {
+			await sendHostMessageToSession(sessionId, "host", "test-host", "host news", {});
+			await Bun.sleep(50);
+			expect(contexts.length).toBeGreaterThan(0);
+			expect(contexts.join()).not.toContain("HELD");
+			expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 2 });
+		}),
+	20000,
+);
+
+test(
+	"a second Stop hands back what the first one held",
+	() =>
+		heldByStop(steerSession, async (sessionId, contexts) => {
+			expect(await abortSession(sessionId, true)).toEqual({
+				steering: [{ text: "HELD one" }, { text: "HELD two" }],
+				followUp: [],
+			});
+			await Bun.sleep(30);
+			expect(contexts).toEqual([]);
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+		}),
+	20000,
+);
+
+test.each([steerSession, followUpSession])(
+	"%p sent while a stopped run is still ending runs after it",
+	async (send) => {
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-ending-run-"),
+			workspaceId: "ws-ending-run",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST_RUN");
+			},
+			fauxAssistantMessage("AFTER_STOP"),
+		]);
+		const first = promptSession(sessionId, "host", "start");
+		await started.promise;
+		const stopping = abortSession(sessionId, true);
+		await Bun.sleep(10);
+		await send(sessionId, "host", "do this instead");
+		finish.resolve();
+		await stopping;
+		await first;
+		await Bun.sleep(100);
+		expect(seen(sessionId)).toContain("AFTER_STOP");
+		expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 0 });
+		await removeSession(sessionId);
+	},
+	20000,
+);
+
+test("a message to an idle chat that Stop overtakes starts no run", async () => {
+	const gate = installInputSwallower("stopped-idle-input", "HELD", "undefined");
+	try {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-stopped-idle-"),
+			workspaceId: "ws-stopped-idle",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("RAN"), fauxAssistantMessage("RAN")]);
+		writeFileSync(gate.hold, "");
+		const sent = promptSession(sessionId, "host", "HELD message");
+		await waitForPath(gate.started);
+		await abortSession(sessionId, true);
+		rmSync(gate.hold);
+		await sent;
+		await Bun.sleep(30);
+		expect(seen(sessionId)).not.toContain("RAN");
+		expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+		await promptSession(sessionId, "host", "carry on");
+		expect(getSessionState(sessionId).queuedCount).toBe(0);
+		await removeSession(sessionId);
+	} finally {
+		gate.remove();
+	}
+}, 20000);
+
+test.each([promptSession, steerSession, followUpSession])(
+	"%p to an idle session joins a run that starts while an extension prepares it",
+	async (send) => {
+		const gate = installInputSwallower("overtaken-input", "HELD", "undefined");
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		try {
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-overtaken-input-"),
+				workspaceId: "ws-overtaken-input",
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST_RUN");
+				},
+				(context) =>
+					fauxAssistantMessage(
+						JSON.stringify(context.messages).includes("HELD message") ? "SAW_HELD" : "MISSED_HELD",
+					),
+			]);
+			writeFileSync(gate.hold, "");
+			const sent = send(sessionId, "host", "HELD message");
+			await waitForPath(gate.started);
+			const first = promptSession(sessionId, "host", "start");
+			await started.promise;
+			rmSync(gate.hold);
+			await sent;
+			expect(getSessionState(sessionId).queuedCount).toBe(1);
+			finish.resolve();
+			await first;
+			expect(seen(sessionId)).toContain("SAW_HELD");
+			expect(getSessionState(sessionId).queuedCount).toBe(0);
+			await removeSession(sessionId);
+		} finally {
+			finish.resolve();
+			gate.remove();
+		}
+	},
+	20000,
+);
+
+test("a run that starts after Stop leaves what that Stop held in the queue", async () => {
+	const input = installInputSwallower("stop-before-start-input", "HELD", "undefined");
+	const startup = installStartupHold("stop-before-start-run");
+	const contexts: string[] = [];
+	try {
+		const { sessionId } = await createSession({
+			cwd: tmpCwd("trpi-stop-before-start-"),
+			workspaceId: "ws-stop-before-start",
+			model: toWireModel(fauxA.getModel()),
+		});
+		const reply = (context: { messages: unknown }) => {
+			contexts.push(JSON.stringify(context.messages));
+			return fauxAssistantMessage("RAN");
+		};
+		fauxA.setResponses([reply, reply, reply]);
+		writeFileSync(startup.hold, "");
+		writeFileSync(input.hold, "");
+		const first = promptSession(sessionId, "host", "start");
+		await waitForPath(startup.started);
+		const held = followUpSession(sessionId, "host", "HELD message");
+		await waitForPath(input.started);
+		const stopping = abortSession(sessionId, true);
+		rmSync(input.hold);
+		await held;
+		rmSync(startup.hold);
+		await Promise.all([first, stopping]);
+		await Bun.sleep(50);
+		expect(contexts.some((context) => context.includes("HELD"))).toBe(false);
+		expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+		await promptSession(sessionId, "host", "carry on");
+		expect(contexts.at(-1)).toContain("HELD message");
+		expect(getSessionState(sessionId).queuedCount).toBe(0);
+		await removeSession(sessionId);
+	} finally {
+		input.remove();
+		startup.remove();
+	}
+}, 20000);
+
+test(
+	"a message withdrawn while a stopped run settles leaves what Stop held in the queue; one Pi takes resumes it",
+	() =>
+		withFreshDataDir(async () => {
+			const input = installInputSwallower("held-past-withdrawal", "HELD", "undefined");
+			const gate = installAskToolGate("held-past-withdrawal-settle", "agent_settled");
+			const started = Promise.withResolvers<void>();
+			const finish = Promise.withResolvers<void>();
+			const contexts: string[] = [];
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-held-past-withdrawal-"),
+				workspaceId: "ws-held-past-withdrawal",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const reply = (context: { messages: unknown }) => {
+				contexts.push(JSON.stringify(context.messages));
+				return fauxAssistantMessage("RAN");
+			};
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST_RUN");
+				},
+				reply,
+				reply,
+			]);
+			const first = promptSession(sessionId, "host", "start");
+			try {
+				await started.promise;
+				writeFileSync(input.hold, "");
+				const held = followUpSession(sessionId, "host", "HELD message");
+				await waitForPath(input.started);
+				const stopping = abortSession(sessionId, true);
+				rmSync(input.hold);
+				await held;
+				finish.resolve();
+				await waitForPath(gate.startedPath);
+				await steerSession(sessionId, "host", "withdrawn");
+				await removeQueuedSession(sessionId, "steering", 0);
+				gate.release();
+				await Promise.all([first, stopping]);
+				await Bun.sleep(50);
+				expect(contexts).toEqual([]);
+				expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+				await promptSession(sessionId, "host", "carry on");
+				await Bun.sleep(50);
+				expect(contexts.at(-1)).toContain("HELD message");
+				expect(getSessionState(sessionId).queuedCount).toBe(0);
+			} finally {
+				finish.resolve();
+				gate.release();
+				await first.catch(() => {});
+				input.remove();
+				gate.remove();
+				await removeSession(sessionId);
+			}
+		}),
+	20000,
+);
+
+test.each([
+	["steer", steerSession, followUpSession],
+	["follow-up", followUpSession, steerSession],
+] as const)(
+	"a %s that Pi refuses or an extension takes leaves what Stop held in the queue",
+	async (_name, send, hold) => {
+		const input = installInputSwallower("held-past-refusal", "HELD", "undefined");
+		const taker = installInputSwallower("takes-input", "TAKEN");
+		const command = join(dirname(input.hold), "held-past-refusal-command.ts");
+		writeFileSync(
+			command,
+			'export default function (pi) { pi.registerCommand("probe", { handler: async () => {} }); }\n',
+		);
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const contexts: string[] = [];
+		try {
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-held-past-refusal-"),
+				workspaceId: "ws-held-past-refusal",
+				model: toWireModel(fauxA.getModel()),
+			});
+			const reply = (context: { messages: unknown }) => {
+				contexts.push(JSON.stringify(context.messages));
+				return fauxAssistantMessage("RAN");
+			};
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await finish.promise;
+					return fauxAssistantMessage("FIRST_RUN");
+				},
+				reply,
+				reply,
+			]);
+			const first = promptSession(sessionId, "host", "start");
+			await started.promise;
+			writeFileSync(input.hold, "");
+			const held = hold(sessionId, "host", "HELD message");
+			await waitForPath(input.started);
+			const stopping = abortSession(sessionId, true);
+			rmSync(input.hold);
+			await held;
+			await expect(send(sessionId, "host", "/probe")).rejects.toThrow("cannot be queued");
+			await send(sessionId, "host", "TAKEN");
+			finish.resolve();
+			await Promise.all([first, stopping]);
+			await Bun.sleep(50);
+			expect(contexts).toEqual([]);
+			expect(getSessionState(sessionId)).toMatchObject({ execution: "idle", queuedCount: 1 });
+			await promptSession(sessionId, "host", "carry on");
+			expect(contexts.at(-1)).toContain("HELD message");
+			await removeSession(sessionId);
+		} finally {
+			finish.resolve();
+			input.remove();
+			taker.remove();
+			rmSync(command, { force: true });
+		}
+	},
+	20000,
+);
+
+test.each([
+	["prompt to an idle chat", promptSession, false],
+	["steer to an idle chat", steerSession, false],
+	["prompt to a running chat", promptSession, true],
+	["steer to a running chat", steerSession, true],
+] as const)(
+	"a %s answers no question or dialog that opened after it was sent",
+	async (_name, send, running) => {
+		const gate = installInputSwallower("sent-before-question", "HELD", "undefined");
+		const asked = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		try {
+			const { sessionId } = await createSession({
+				cwd: tmpCwd("trpi-sent-before-question-"),
+				workspaceId: "ws-sent-before-question",
+				model: toWireModel(fauxA.getModel()),
+			});
+			fauxA.setResponses([
+				async () => {
+					started.resolve();
+					await asked.promise;
+					return gatedQuestionMessage("later-question");
+				},
+				fauxAssistantMessage("WENT_ON"),
+			]);
+			const ui = createWebUiContext(sessionId);
+			writeFileSync(gate.hold, "");
+			let turn = running ? promptSession(sessionId, "host", "choose") : undefined;
+			if (running) await started.promise;
+			const openDialog = ui.confirm("open when it was sent", "");
+			const sent = send(sessionId, "host", "HELD message");
+			await waitForPath(gate.started);
+			turn ??= promptSession(sessionId, "host", "choose");
+			asked.resolve();
+			while (!seen(sessionId).includes('"toolCallId":"later-question"')) await Bun.sleep(5);
+			void ui.confirm("opened later", "");
+			rmSync(gate.hold);
+			await sent;
+			expect(await openDialog).toBe(false);
+			expect(pendingExtUiDialog(sessionId)?.title).toBe("opened later");
+			cancelExtUiForSession(sessionId);
+			expect(getSessionState(sessionId)).toMatchObject({
+				needsInput: { toolCallId: "later-question" },
+				queuedCount: 1,
+			});
+			expect(seen(sessionId)).not.toContain("WENT_ON");
+			await abortSession(sessionId, true);
+			await turn;
+			await removeSession(sessionId);
+		} finally {
+			asked.resolve();
 			gate.remove();
 		}
 	},

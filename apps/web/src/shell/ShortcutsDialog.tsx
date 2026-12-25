@@ -72,6 +72,8 @@ export function shortcutSections(
 	].filter((section) => section.rows.length > 0);
 }
 
+const CHORD_CAPS = "whitespace-nowrap pointer-coarse:flex";
+
 const SCROLL_PAGES: ReadonlyMap<string, number> = new Map([
 	["ArrowDown", 0.25],
 	["ArrowUp", -0.25],
@@ -142,13 +144,13 @@ function ShortcutSection({
 						</span>
 						<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-8 gap-y-4">
 							{row.chords.map((chord) => (
-								<Keycaps key={chord.label} keys={chord.keys} className="whitespace-nowrap" />
+								<Keycaps key={chord.label} keys={chord.keys} className={CHORD_CAPS} />
 							))}
 							{row.conflicts.map((conflict) => (
 								<Keycaps
 									key={`lost:${conflict.label}`}
 									keys={conflict.keys}
-									className="whitespace-nowrap [&_kbd]:text-text-subtle [&_kbd]:line-through"
+									className={cn(CHORD_CAPS, "[&_kbd]:text-text-subtle [&_kbd]:line-through")}
 								/>
 							))}
 						</span>

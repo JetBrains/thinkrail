@@ -5,23 +5,29 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
-import { Suspense, useCallback, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import type { OpenChanges } from "../../chat/fileTargets";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
 import { useShownChat } from "../../chat/sharedChatWire";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { terminalName } from "../../lib";
+import { chatDisplayName, terminalName } from "../../lib";
 import { FilesPanel } from "../../panels/FilesPanel";
-import { startChatInTab } from "../../panels/openChat";
+import { openChatInTab, startChatInTab } from "../../panels/openChat";
 import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/openTabs";
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
+import { useWorkspaceReview } from "../../panels/useWorkspaceReview";
 import { useLoadWorkspaceTurns } from "../../panels/useWorkspaceTurns";
 import {
+	type ChatRequest,
 	isChatWorkspace,
 	selectAllows,
 	selectAttentionCenterTab,
 	selectChatTitle,
 	selectContextProject,
 	selectDiffScope,
+	selectKnownChatTitle,
+	selectPendingChatRequest,
+	selectReportedFirstPrompt,
 	selectWorkspaceById,
 	selectWorkspaceChatTab,
 	type TerminalTab,
@@ -38,6 +44,7 @@ import {
 	PlanPane,
 	ResourcesRailPane,
 	ResourceTabResourceBody,
+	RestoringChat,
 	useWorkspaceResources,
 } from "../workspaceResources";
 import { MobileChats, MobileNewChat } from "./MobileChats";
@@ -49,7 +56,9 @@ import {
 	type MobileToolState,
 	mobileBack,
 	mobileChatTab,
+	mobileShownSession,
 	mobileStack,
+	mobileToolOver,
 } from "./screens";
 import { runMobileBack } from "./transitions";
 import { KEYBOARD_UP_HIDDEN } from "./viewport";
@@ -82,7 +91,7 @@ function useLocation(workspaceId: string): string {
 export function MobileWorkspace({
 	workspaceId,
 	tab,
-	tool,
+	tool: openTool,
 	onTool,
 }: {
 	workspaceId: string;
@@ -91,15 +100,26 @@ export function MobileWorkspace({
 	onTool: (tool: MobileToolState | null) => void;
 }) {
 	const { terminals } = useWorkspaceResources(workspaceId, IGNORE_FOCUS);
-	useLoadWorkspaceTurns(workspaceId);
+	const repositoryId = useRepository(workspaceId) ? workspaceId : null;
+	useWorkspaceReview(repositoryId);
+	useLoadWorkspaceTurns(repositoryId);
 	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
 	const centerTab = useAppStore((state) => selectAttentionCenterTab(state, workspaceId));
 	const preferredSessionId = useAppStore(
 		(state) => selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null,
 	);
-	const chat = mobileChatTab(document, centerTab, preferredSessionId);
-	const stack = mobileStack({ tab, creationId: null, workspaceId, chat, centerTab, tool });
+	const underTool = openTool?.workspaceId === workspaceId ? openTool.sessionId : null;
+	const chat = mobileChatTab(document, centerTab, underTool ?? preferredSessionId);
+	const request = useAppStore(selectPendingChatRequest);
+	const requested = request !== null;
+	const sessionId = request ? request.sessionId : (chat?.sessionId ?? null);
+	const tool = mobileToolOver(openTool, workspaceId, sessionId, requested, document);
+	useEffect(() => {
+		onTool(mobileToolOver(openTool, workspaceId, sessionId, requested, document));
+	}, [document, onTool, openTool, requested, sessionId, workspaceId]);
+	const stack = mobileStack({ tab, creationId: null, workspaceId, chat, request, centerTab, tool });
 	const top = stack.at(-1);
+	useShownChat(mobileShownSession(stack));
 	const back = () => runMobileBack(mobileBack(stack), () => onTool(null));
 	if (top?.kind === "resource") {
 		return (
@@ -116,7 +136,8 @@ export function MobileWorkspace({
 			<MobileToolScreen
 				workspaceId={workspaceId}
 				tool={top.tool}
-				chat={chat}
+				sessionId={sessionId}
+				requested={requested}
 				terminals={terminals}
 				onBack={back}
 				onClose={() => onTool(null)}
@@ -126,10 +147,24 @@ export function MobileWorkspace({
 	return (
 		<MobileChatScreen
 			workspaceId={workspaceId}
-			chat={chat}
+			chat={request ? null : chat}
+			request={request}
 			onBack={back}
-			onTool={(next) => onTool({ workspaceId, tool: next })}
+			onTool={(next) => onTool({ workspaceId, tool: next, sessionId, overRequest: requested })}
 		/>
+	);
+}
+
+function openChangesScreen(
+	workspaceId: string,
+	scope: GitDiffScope | null,
+	path: string | null,
+): void {
+	void openChangesTab(
+		workspaceId,
+		scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
+		{ revealPath: path },
+		"keep",
 	);
 }
 
@@ -155,10 +190,6 @@ function MobileChips({
 	const tools = runsTerminals
 		? (["files", "terminal", "plan", "resources"] as const)
 		: (["files", "plan", "resources"] as const);
-	const openChanges = () => {
-		const scope = selectDiffScope(useAppStore.getState(), workspaceId);
-		void openChangesTab(workspaceId, scope, {}, "keep");
-	};
 	return (
 		<Toolbar
 			aria-label={t("shell.mobile.chips")}
@@ -182,7 +213,7 @@ function MobileChips({
 						variant="outline"
 						size="l"
 						data-testid="mobile-chip-changes"
-						onClick={openChanges}
+						onClick={() => openChangesScreen(workspaceId, null, null)}
 					>
 						{t("shell.mobile.chip.changes")}
 					</Button>
@@ -206,28 +237,41 @@ function MobileChips({
 function MobileChatScreen({
 	workspaceId,
 	chat,
+	request,
 	onBack,
 	onTool,
 }: {
 	workspaceId: string;
 	chat: MobileChatTab | null;
+	request: ChatRequest | null;
 	onBack: () => void;
 	onTool: (tool: MobileTool) => void;
 }) {
 	const t = useT();
 	const location = useLocation(workspaceId);
+	const requestedId = request?.sessionId ?? null;
 	const title = useAppStore((state) => {
+		if (requestedId) {
+			return chatDisplayName(
+				t,
+				selectKnownChatTitle(state, workspaceId, requestedId),
+				selectReportedFirstPrompt(state, workspaceId, requestedId),
+			);
+		}
 		if (chat) return selectChatTitle(t, state, workspaceId, chat.sessionId);
 		const workspace = selectWorkspaceById(state, workspaceId);
 		return workspace ? workspaceName(t, workspace) : "";
 	});
+	const deleted = useAppStore(
+		(state) =>
+			requestedId !== null && state.deletedSessionsByWorkspace[workspaceId]?.[requestedId] === true,
+	);
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
 	const startsChats = useAppStore((state) =>
 		selectAllows(state, "session.create", { workspaceId }),
 	);
 	const repository = useRepository(workspaceId);
 	const chatActions = useChatActions();
-	useShownChat(chat?.sessionId ?? null);
 	const openFile = useCallback(
 		(path: string, line?: number) => {
 			if (line === undefined) void openFileInTab(workspaceId, path, "preview");
@@ -235,15 +279,12 @@ function MobileChatScreen({
 		},
 		[workspaceId],
 	);
-	const openChanges = useCallback(
-		(scope: GitDiffScope | null, path: string | null) =>
-			void openChangesTab(
-				workspaceId,
-				scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
-				{ revealPath: path },
-				"keep",
-			),
-		[workspaceId],
+	const openChanges = useCallback<OpenChanges>(
+		(scope, path) => {
+			if (repository) openChangesScreen(workspaceId, scope, path);
+			else if (path !== null) openFile(path);
+		},
+		[openFile, repository, workspaceId],
 	);
 	return (
 		<MobileScreenFrame
@@ -251,11 +292,22 @@ function MobileChatScreen({
 			title={title}
 			subtitle={location}
 			onBack={onBack}
-			action={chat && repository ? <MobileNewChat workspaceId={workspaceId} /> : null}
+			action={
+				(chat || requestedId) && repository ? <MobileNewChat workspaceId={workspaceId} /> : null
+			}
 			below={<MobileChips workspaceId={workspaceId} onTool={onTool} />}
 		>
-			{chat ? (
+			{deleted ? (
+				<MobileEmpty text={t("shell.mobile.chatDeleted")} />
+			) : request && requestedId ? (
+				<RestoringChat
+					key={request.navTick}
+					failed={request.failed}
+					onRetry={() => void openChatInTab(workspaceId, requestedId)}
+				/>
+			) : chat ? (
 				<ChatResourceBody
+					key={chat.sessionId}
 					workspaceId={workspaceId}
 					tab={chat}
 					onOpenFile={openFile}
@@ -267,7 +319,15 @@ function MobileChatScreen({
 					onOpenChanges={openChanges}
 				/>
 			) : (
-				<MobileEmpty text={t("shell.mobile.noChat")}>
+				<MobileEmpty
+					text={
+						request
+							? request.failed
+								? t("panels.openChat.sessionCreateFailed")
+								: t("shell.workbench.ready.startingChat")
+							: t("shell.mobile.noChat")
+					}
+				>
 					{startsChats ? (
 						<Button
 							variant="outline"
@@ -292,14 +352,17 @@ function MobileChatScreen({
 function MobileToolScreen({
 	workspaceId,
 	tool,
-	chat,
+	sessionId,
+	requested,
 	terminals,
 	onBack,
 	onClose,
 }: {
 	workspaceId: string;
 	tool: MobileTool;
-	chat: MobileChatTab | null;
+	sessionId: string | null;
+	/** The chat under the tool is only asked for: nothing of it shows yet. */
+	requested: boolean;
 	terminals: readonly TerminalTab[];
 	onBack: () => void;
 	onClose: () => void;
@@ -322,36 +385,45 @@ function MobileToolScreen({
 				resetKeys={[workspaceId, tool]}
 			>
 				{tool === "chats" ? (
-					<MobileChats
-						workspaceId={workspaceId}
-						currentSessionId={chat?.sessionId ?? null}
-						onOpen={onClose}
-					/>
+					<MobileChats workspaceId={workspaceId} currentSessionId={sessionId} onClose={onClose} />
 				) : tool === "files" ? (
 					<FilesPanel key={workspaceId} workspaceId={workspaceId} />
 				) : tool === "terminal" ? (
 					<MobileTerminal key={workspaceId} workspaceId={workspaceId} terminals={terminals} />
+				) : requested ? (
+					<MissingResource kind={tool === "plan" ? "plan" : "resource"} />
 				) : tool === "resources" ? (
-					chat ? (
+					sessionId ? (
 						<Suspense fallback={null}>
-							<ResourcesRailPane
-								key={chat.sessionId}
-								workspaceId={workspaceId}
-								sessionId={chat.sessionId}
-							/>
+							<ResourcesRailPane key={sessionId} workspaceId={workspaceId} sessionId={sessionId} />
 						</Suspense>
 					) : (
 						<MobileEmpty text={t("shell.workbench.resourcesRailEmpty")} />
 					)
-				) : chat ? (
+				) : sessionId ? (
 					<Suspense fallback={<MissingResource kind="plan" />}>
-						<PlanPane workspaceId={workspaceId} sessionId={chat.sessionId} landingChord="" />
+						<MobilePlan workspaceId={workspaceId} sessionId={sessionId} />
 					</Suspense>
 				) : (
 					<MobileEmpty text={t("shell.workbench.planRailEmpty")} />
 				)}
 			</ErrorBoundary>
 		</MobileScreenFrame>
+	);
+}
+
+function MobilePlan({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+	const openChanges = useCallback<OpenChanges>(
+		(scope, path) => openChangesScreen(workspaceId, scope, path),
+		[workspaceId],
+	);
+	return (
+		<PlanPane
+			workspaceId={workspaceId}
+			sessionId={sessionId}
+			landingChord=""
+			onOpenChanges={openChanges}
+		/>
 	);
 }
 
@@ -462,7 +534,7 @@ function MobileResourceBody({
 					resetKeys={[workspaceId, tab.id]}
 				>
 					<Suspense fallback={<MissingResource kind="plan" />}>
-						<PlanPane workspaceId={workspaceId} sessionId={tab.sourceId} landingChord="" />
+						<MobilePlan workspaceId={workspaceId} sessionId={tab.sourceId} />
 					</Suspense>
 				</ErrorBoundary>
 			);
