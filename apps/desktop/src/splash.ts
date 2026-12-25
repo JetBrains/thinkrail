@@ -37,12 +37,20 @@ function escapeHtml(text: string): string {
 }
 
 export function splashMessage(
-	labels: Pick<DesktopDialogLabels, "desktop.splash.finishingUpdate" | "desktop.splash.starting">,
+	labels: Pick<
+		DesktopDialogLabels,
+		"desktop.splash.connecting" | "desktop.splash.finishingUpdate" | "desktop.splash.starting"
+	>,
 	pendingInstallVersion: string | null,
+	connecting = false,
 ): string {
-	return pendingInstallVersion
-		? labels["desktop.splash.finishingUpdate"].replaceAll("{{version}}", pendingInstallVersion)
-		: labels["desktop.splash.starting"];
+	if (pendingInstallVersion) {
+		return labels["desktop.splash.finishingUpdate"].replaceAll(
+			"{{version}}",
+			pendingInstallVersion,
+		);
+	}
+	return connecting ? labels["desktop.splash.connecting"] : labels["desktop.splash.starting"];
 }
 
 export function splashDocument(message: string): string {

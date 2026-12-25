@@ -29,6 +29,7 @@ import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
+import { pageZoomStorePath, parseLaunchTarget } from "./launchTarget";
 import { readNativeClipboard } from "./nativeClipboard";
 import {
 	type DesktopDialogLabels,
@@ -46,11 +47,12 @@ import {
 } from "./preferenceAdapter";
 import { PreferenceStore } from "./preferenceStore";
 import { createQuitShortcut } from "./quitShortcut";
+import { waitForRemoteHost } from "./remoteConnection";
 import { createRepeatGate } from "./repeatGate";
 import { RouteStore } from "./routeStore";
 import type { DesktopRpc } from "./rpc";
 import { ptyLibraryName, runtimeTarget } from "./runtimeTarget";
-import type { DesktopServerRuntime } from "./serverRuntime";
+import type { DesktopHost, DesktopServerRuntime } from "./serverRuntime";
 import {
 	handOffStartupSplash,
 	openStartupSplash,
@@ -87,7 +89,6 @@ import {
 
 type BeforeQuitEvent = ReturnType<typeof Electrobun.events.events.app.beforeQuit>;
 
-const BACKEND_PROFILE_ID = "local";
 const WINDOW_ID = "main";
 function linkProbeScript(url: string, target: string): string {
 	return `(() => {
@@ -199,6 +200,7 @@ function writeReady(path: string, payload: unknown): void {
 
 async function start(): Promise<void> {
 	setWindowsAppUserModelId();
+	const launchTarget = parseLaunchTarget(process.argv.slice(1));
 	const savedLabels = readNativeLabels(nativeLabelsPath());
 	let dialogLabels: DesktopDialogLabels = readDialogLabels(savedLabels);
 	const applicationMenuInstalled = installDesktopApplicationMenu(
@@ -261,7 +263,7 @@ async function start(): Promise<void> {
 	} catch (error) {
 		desktopError("cwd", "could not leave the app bundle working directory", error);
 	}
-	const shellEnv = resolveShellEnv();
+	const shellEnv = launchTarget.kind === "local" ? resolveShellEnv() : undefined;
 	if (!neutral && process.env.THINKRAIL_DESKTOP_HIDDEN !== "1") {
 		startupSplash = await openStartupSplash(
 			(options) => {
@@ -269,40 +271,67 @@ async function start(): Promise<void> {
 				setWindowsWindowIcon(splash);
 				return splash;
 			},
-			splashMessage(dialogLabels, pendingInstallVersion),
+			splashMessage(dialogLabels, pendingInstallVersion, launchTarget.kind === "remote"),
 		);
 	}
-	const serverRuntime = (await import(
-		pathToFileURL(join(runtimeDir, "server-runtime.ts")).href
-	)) as DesktopServerRuntime;
-	await shellEnv;
-	const host = await serverRuntime.startDesktopHost({
-		runtimeDir,
-		staticDir: join(PATHS.VIEWS_FOLDER, "web"),
-		appVersion: version,
-		channel,
-		posthogProjectKey,
-		...(Electrobun.app.isPackaged
-			? { openExternal: (url: string) => Utils.openExternal(url) }
-			: {}),
-	});
-	setDesktopErrorReporter(host.reportError);
+	let host: DesktopHost | undefined;
+	let origin: string;
+	if (launchTarget.kind === "local") {
+		const serverRuntime = (await import(
+			pathToFileURL(join(runtimeDir, "server-runtime.ts")).href
+		)) as DesktopServerRuntime;
+		await shellEnv;
+		host = await serverRuntime.startDesktopHost({
+			runtimeDir,
+			staticDir: join(PATHS.VIEWS_FOLDER, "web"),
+			appVersion: version,
+			channel,
+			posthogProjectKey,
+			...(Electrobun.app.isPackaged
+				? { openExternal: (url: string) => Utils.openExternal(url) }
+				: {}),
+		});
+		setDesktopErrorReporter(host.reportError);
+		origin = `http://127.0.0.1:${host.port}`;
+	} else {
+		origin = launchTarget.origin;
+		const reachable = await waitForRemoteHost(origin, {
+			prompt: async (remoteOrigin) => {
+				const { response } = await Utils.showMessageBox({
+					type: "error",
+					title: dialogLabels["desktop.dialog.startFailed"],
+					message: dialogLabels["desktop.dialog.connectFailed"],
+					detail: remoteOrigin,
+					buttons: [dialogLabels["desktop.dialog.retry"], dialogLabels["desktop.dialog.quit"]],
+					defaultId: 0,
+					cancelId: 1,
+				});
+				return response === 0;
+			},
+		});
+		if (!reachable) {
+			startupSplash?.hide();
+			startupSplash = undefined;
+			Utils.quit();
+			return;
+		}
+	}
+	const backendProfileId = launchTarget.backendProfileId;
 	const quitCoordinator = createElectrobunQuitCoordinator(
-		() => host.server.shutdown(),
+		() => host?.server.shutdown() ?? Promise.resolve(),
 		() => dialogLabels,
 	);
 	startupQuitCoordinator = quitCoordinator;
 	Electrobun.events.on("before-quit", (event: BeforeQuitEvent) => {
 		quitCoordinator.handleBeforeQuit(event);
 	});
-	const origin = `http://127.0.0.1:${host.port}`;
 	const routes = new RouteStore(join(userData, "routes.json"));
 	const preferences = new PreferenceStore(join(userData, "preferences.json"));
-	const pageZoom = new PageZoomStore(join(userData, "page-zoom.json"), (error) =>
+	const pageZoom = new PageZoomStore(pageZoomStorePath(userData, backendProfileId), (error) =>
 		desktopError("page_zoom", "could not save the page zoom", error),
 	);
-	const initialRoute = routes.read(BACKEND_PROFILE_ID, WINDOW_ID);
-	const initialPreferences = preferences.read(BACKEND_PROFILE_ID, WINDOW_ID);
+	const initialRoute = routes.read(backendProfileId, WINDOW_ID);
+	const initialPreferences = preferences.read(backendProfileId, WINDOW_ID);
 	const windowControlsProbePath = neutral
 		? undefined
 		: process.env.THINKRAIL_DESKTOP_WINDOW_CONTROLS_PROBE_FILE;
@@ -395,14 +424,14 @@ async function start(): Promise<void> {
 					}
 				},
 				routeChanged: ({ hash }) => {
-					if (!neutral) routes.write(BACKEND_PROFILE_ID, WINDOW_ID, hash);
+					if (!neutral) routes.write(backendProfileId, WINDOW_ID, hash);
 				},
 				preferenceWrite: (payload) => {
 					if (neutral) return;
 					const preference = readDesktopPreferenceWrite(payload);
 					if (
 						preference &&
-						!preferences.write(BACKEND_PROFILE_ID, WINDOW_ID, preference.key, preference.value)
+						!preferences.write(backendProfileId, WINDOW_ID, preference.key, preference.value)
 					) {
 						console.error("[desktop] could not save a local preference");
 					}
@@ -410,7 +439,7 @@ async function start(): Promise<void> {
 				preferenceRemove: (payload) => {
 					if (neutral) return;
 					const preference = readDesktopPreferenceRemove(payload);
-					if (preference && !preferences.remove(BACKEND_PROFILE_ID, WINDOW_ID, preference.key)) {
+					if (preference && !preferences.remove(backendProfileId, WINDOW_ID, preference.key)) {
 						console.error("[desktop] could not remove a local preference");
 					}
 				},
@@ -538,9 +567,9 @@ async function start(): Promise<void> {
 		rpc.send.openFile(request);
 	};
 	let ready = false;
-	const startAttributionClaim = attributionClaimOnFirstReadiness(() =>
-		host.server.startAttributionClaim(),
-	);
+	const startAttributionClaim = attributionClaimOnFirstReadiness(() => {
+		if (host) host.server.startAttributionClaim();
+	});
 	mainWindow.webview.on("dom-ready", () => {
 		if (ready) return;
 		ready = true;
