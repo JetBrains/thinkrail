@@ -11,6 +11,7 @@ let host: Bun.Server<undefined>;
 let line: Server;
 let origin: string;
 let frozen = false;
+let deaf = false;
 
 beforeAll(async () => {
 	host = Bun.serve({
@@ -18,7 +19,10 @@ beforeAll(async () => {
 		port: 0,
 		fetch: (req, server) =>
 			server.upgrade(req) ? undefined : new Response("no upgrade", { status: 400 }),
-		websocket: { message: (socket, text) => void socket.send(text) },
+		websocket: {
+			open: (socket) => void socket.subscribe("ticks"),
+			message: (socket, text) => void socket.send(text),
+		},
 	});
 	line = createServer((client) => {
 		sockets.push(client);
@@ -32,7 +36,7 @@ beforeAll(async () => {
 			},
 		});
 		client.on("data", async (bytes) => {
-			if (!frozen) (await upstream).write(bytes);
+			if (!frozen && !deaf) (await upstream).write(bytes);
 		});
 	});
 	await new Promise<void>((resolve) => line.listen(0, "127.0.0.1", resolve));
@@ -65,6 +69,28 @@ test("a connection that freezes ends, and one that answers pings stays", async (
 	frozen = true;
 	await Bun.sleep(200);
 	expect(closes[0]).toBe("the host stopped answering");
+});
+
+test("a connection that still brings messages but takes none ends", async () => {
+	frozen = false;
+	const { transport, closes, received } = open();
+	const until = async (check: () => boolean): Promise<void> => {
+		for (let tries = 0; !check() && tries < 100; tries += 1) await Bun.sleep(20);
+	};
+	await until(() => {
+		transport.send("hello");
+		return received.length > 0;
+	});
+	deaf = true;
+	const ticks = setInterval(() => host.publish("ticks", "tick"), 10);
+	try {
+		await until(() => closes.length > 0);
+		expect(received).toContain("tick");
+		expect(closes[0]).toBe("the host stopped answering");
+	} finally {
+		clearInterval(ticks);
+		deaf = false;
+	}
 });
 
 test("a connection that never opens ends too", async () => {

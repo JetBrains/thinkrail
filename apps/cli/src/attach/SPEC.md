@@ -58,7 +58,8 @@ keeps no domain state of its own.
 - **A request over `WS_MAX_FRAME_BYTES`** is refused with `FRAME_TOO_LARGE` before it is queued: a host drops
   the connection on such a frame, and the replay would drop every next one.
 - **A frozen connection** ends by itself in 20 to 25 s (`LIVENESS`, both connections): a ping every 5 s, dead
-  when its answer, or the opening of the socket, is missing for 20 s. The local one uses WebSocket pings, the
+  when its answer, or the opening of the socket, is missing for 20 s; other messages from the host do not count, as they do not show that what the
+  client sends arrives. The local one uses WebSocket pings, the
   paired one the channel's. The next connection then replays what is unanswered. The limit is not shorter
   because a WebSocket's pong waits behind the message being received: on a slow line a large transcript
   must fit in it.
