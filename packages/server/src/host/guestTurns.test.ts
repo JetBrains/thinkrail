@@ -279,6 +279,35 @@ const STARTS_NO_TURN = [
 	"mcp.setSessionOverride",
 ];
 
+describe("a guest's turn stays inside the chat", () => {
+	test("the status of workspaces waits for the owner, and denied it shows nothing of another chat", async () => {
+		const chat = await workspaceChat();
+		const workspaceId = chat.workspace.id;
+		const other = await host.request<{ sessionId: string }>("session.create", { workspaceId });
+		guests.faux.setResponses([fauxAssistantMessage("the other chat's answer")]);
+		await settles(other.sessionId, () =>
+			host.request("session.prompt", { sessionId: other.sessionId, text: "hello" }),
+		);
+		const reader = await guests.guest("prompter", { kind: "session", id: chat.sessionId });
+		const before = asked();
+		guests.faux.setResponses([
+			fauxAssistantMessage(fauxToolCall("workspace_status", { workspaces: [chat.workspace.name] })),
+			done(),
+		]);
+		await settles(chat.sessionId, async () => {
+			reader.send("session.prompt", { sessionId: chat.sessionId, text: "status" });
+			await until(() => asked() > before || guests.settled(host, chat.sessionId) > 0, "an ask");
+			if (asked() > before) await answerLatest("deny");
+		});
+		expect(asked()).toBe(before + 1);
+		const transcript = JSON.stringify(
+			await reader.request("session.getMessages", { sessionId: chat.sessionId, workspaceId }),
+		);
+		expect(transcript).toContain("workspace_status");
+		expect(transcript).not.toContain("the other chat's answer");
+	});
+});
+
 describe("a guest's turn, whichever method starts it", () => {
 	test("every write method is known to start a turn or not", () => {
 		const writes = Object.entries(METHOD_POLICIES)
