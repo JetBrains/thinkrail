@@ -5,10 +5,9 @@ import {
 	type PairNames,
 	pairDevice,
 } from "@thinkrail/channel/link";
-import { CLAIM_PATH } from "@thinkrail/contracts";
+import { ACCESS_LINK_DEVICE_KEY, CLAIM_PATH } from "@thinkrail/contracts";
 
 const LINK_NAME_KEY = "name";
-const LINK_DEVICE_KEY = "device";
 
 const fragmentOf = (link: string): URLSearchParams =>
 	new URLSearchParams(new URL(link).hash.replace(/^#/, ""));
@@ -20,7 +19,7 @@ export function linkNames(
 ): PairNames {
 	const fragment = fragmentOf(link);
 	const claim = new URL(link).pathname === CLAIM_PATH;
-	const forPerson = !claim && fragment.get(LINK_DEVICE_KEY) === "1";
+	const forPerson = !claim && fragment.get(ACCESS_LINK_DEVICE_KEY) === "1";
 	const personName = forPerson
 		? undefined
 		: (given.personName ?? fragment.get(LINK_NAME_KEY) ?? defaults.personName);

@@ -228,6 +228,7 @@ export const JOIN_PATH = "/join";
 export const ACCESS_LINK_TOKEN_KEY = "k";
 /** The fragment key a link carries the host's key fingerprint in; a client checks it before it trusts the host. */
 export const ACCESS_LINK_FINGERPRINT_KEY = "fp";
+export const ACCESS_LINK_DEVICE_KEY = "device";
 
 export const ACCESS_ERROR_CODES = [
 	"invalid-request",

@@ -64,7 +64,7 @@ export const USAGE = `Usage: thinkrail [options] [project-dir]
 
 Boots the ThinkRail engine host in-process and opens the browser to the app.
 \`serve\` runs a headless host for other devices to reach; \`claim-link\` prints a new
-link that claims it. \`relay\` runs a relay on your own server, through which a host
+link that claims it, or adds a device for its owner. \`relay\` runs a relay on your own server, through which a host
 behind NAT is reachable; \`relay-token\` mints another token to pair a host with it;
 \`gateway\` runs a team server that starts one host per person; \`attach\` drives a host's
 chats from this terminal. The \`update\` subcommand re-downloads + installs the latest build
@@ -259,8 +259,10 @@ Env:
 
 export const CLAIM_LINK_USAGE = `Usage: thinkrail claim-link [--url <origin>]
 
-Asks the \`thinkrail serve\` running on this data dir for a new claim link and prints
-it with a QR code. The link works once, for 10 minutes, while nobody owns the host.
+Asks the \`thinkrail serve\` running on this data dir for a new link and prints it with
+a QR code. The link works once, for 10 minutes. While nobody owns the host, it makes
+your device the owner's; after that, it adds one more device for the owner, so an
+owner who lost their browser gets back in. Run it on the host itself.
 
 Options:
   --url <origin>   The host to ask, on this computer only (default: the running

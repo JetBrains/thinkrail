@@ -1,6 +1,6 @@
 import { RiAlertLine, RiLockLine, RiShieldKeyholeLine } from "@remixicon/react";
 import type { AccessWhoami } from "@thinkrail/contracts";
-import { normalizeAccessName } from "@thinkrail/contracts";
+import { ACCESS_ROUTE, normalizeAccessName } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -10,6 +10,7 @@ import { AccessRequestError, fetchWhoami } from "./api";
 import type { AccessBoot, AccessLink } from "./boot";
 import { hasDeviceCrypto } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
+import { accessEndpoint } from "./endpoint";
 import {
 	accessErrorKey,
 	claimHost,
@@ -129,7 +130,13 @@ function lockedCopy(tailnet: AccessWhoami["tailnet"]): {
 	if (tailnet?.status === "denied") {
 		return { title: "access.tailnet.deniedTitle", description: "access.tailnet.deniedDescription" };
 	}
-	return { title: "access.locked.title", description: "access.locked.description" };
+	return {
+		title: "access.locked.title",
+		description:
+			accessEndpoint().route === ACCESS_ROUTE
+				? "access.locked.hostDescription"
+				: "access.locked.description",
+	};
 }
 
 /** Locked, or a tailnet login waiting for the owner, which opens the app once approved. */

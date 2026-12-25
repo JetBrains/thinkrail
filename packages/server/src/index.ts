@@ -22,6 +22,7 @@ export {
 	claimUrl,
 	createServer,
 	type HostRelayOptions,
+	ownerLinkUrl,
 	ownerUrl,
 	type RunningServer,
 	reportDesktopError,

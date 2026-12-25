@@ -21,7 +21,9 @@ test("a tailnet login waiting for the owner sees that instead of Locked, with it
 	);
 	expect(markup).toContain('data-testid="access-tailnet-pending"');
 	expect(markup).toContain("olya@example.com");
-	expect(renderToStaticMarkup(<LockedPage who={WHO} />)).toContain('data-testid="access-locked"');
+	const locked = renderToStaticMarkup(<LockedPage who={WHO} />);
+	expect(locked).toContain('data-testid="access-locked"');
+	expect(locked).toContain("thinkrail claim-link");
 	expect(
 		renderToStaticMarkup(
 			<LockedPage who={{ ...WHO, tailnet: { loginName: "olya@example.com", status: "denied" } }} />,

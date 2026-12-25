@@ -130,10 +130,10 @@ Then:
   session and every session of the device its cookies name, clears both cookies and closes the connections those sessions opened, once
   the answer is out) and `claim-link` (host admin only, else a plain
   403: a fresh claim token while the host has no owner person, `already-claimed` after, with the
-  `linkFingerprint` its link carries; `thinkrail claim-link` sends the owner token as a bearer) and
+  `linkFingerprint` its link carries) and
   `owner-link` (host admin only: `AccessOwnerLink`, a link that pairs one more device as the owner person —
   the claim while there is none, else an invite for the owner person without approval — which the desktop's
-  SSH bootstrap mints with the owner token it read over SSH). JSON in and out with `Cache-Control: no-store`; every
+  SSH bootstrap mints with the owner token it read over SSH, and `thinkrail claim-link` on the host itself). JSON in and out with `Cache-Control: no-store`; every
   `POST` must carry `X-ThinkRail-Request: access` (`ACCESS_REQUEST_HEADER`, a non-simple header, the same
   CSRF rule as fonts and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` /
   `HEAD`) whose `Origin` is present but not its own `Host` is refused by the request guard first (§ Get
@@ -1538,7 +1538,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
+  `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
   `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);

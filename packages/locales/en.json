@@ -33,6 +33,7 @@
 	"access.join.submit": "Join",
 	"access.join.title": "Join this ThinkRail host",
 	"access.locked.description": "Open the invite link you were sent.",
+	"access.locked.hostDescription": "Open the invite link you were sent. Is this your own server? Run thinkrail claim-link on it and open the link it prints.",
 	"access.locked.title": "This ThinkRail host is private",
 	"access.openApp": "Open ThinkRail",
 	"access.tailnet.deniedDescription": "The owner declined {{login}}. Ask them to let you in if that was a mistake.",
