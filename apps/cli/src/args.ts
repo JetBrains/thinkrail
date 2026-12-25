@@ -46,7 +46,8 @@ export function parseSubcommand(argv: readonly string[]): Subcommand | undefined
 /** Whether this command line boots the host, so the compiled entry stages its assets first. */
 export function bootsHost(argv: readonly string[]): boolean {
 	const subcommand = parseSubcommand(argv);
-	return subcommand === undefined || subcommand === "serve" || subcommand === "gateway";
+	if (subcommand === "serve") return !argv.includes("--install");
+	return subcommand === undefined || subcommand === "gateway";
 }
 
 export const USAGE = `Usage: thinkrail [options] [project-dir]

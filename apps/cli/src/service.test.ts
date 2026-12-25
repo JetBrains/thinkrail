@@ -8,6 +8,7 @@ import {
 	SERVICE_NAME,
 	type ServiceInput,
 	serviceDefinition,
+	serviceEnvironment,
 } from "./service";
 
 const input = (overrides: Partial<ServiceInput>): ServiceInput => ({
@@ -75,6 +76,21 @@ describe("serviceDefinition", () => {
 			{ argv: ["launchctl", "bootout", `gui/501/${LAUNCHD_LABEL}`], optional: true },
 			{ argv: ["launchctl", "bootstrap", "gui/501", agent?.path ?? ""] },
 		]);
+	});
+
+	test("the allowed host names reach the service on both platforms, and nothing unlisted does", () => {
+		const env = serviceEnvironment({
+			THINKRAIL_ALLOWED_HOSTS: "host.example,.corp.example",
+			THINKRAIL_STATIC_DIR: " ",
+			THINKRAIL_PORT: "1",
+		});
+		expect(env).toEqual({ THINKRAIL_ALLOWED_HOSTS: "host.example,.corp.example" });
+		expect(serviceDefinition(input({ env }))?.content).toContain(
+			"Environment=THINKRAIL_ALLOWED_HOSTS=host.example,.corp.example\n",
+		);
+		expect(serviceDefinition(input({ env, platform: "darwin" }))?.content).toContain(
+			"<key>THINKRAIL_ALLOWED_HOSTS</key><string>host.example,.corp.example</string>",
+		);
 	});
 
 	test("a relay is a service of its own beside a host's, on both platforms", () => {

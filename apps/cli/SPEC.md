@@ -52,7 +52,7 @@ lives in `packages/server`.
 [--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`, `thinkrail gateway …`, `thinkrail attach [<host> |
 --pair <link> | --url <origin>]`) intercepted before the launch flags — see *Self-update* / *Uninstall* /
 *Headless host* / *Relay* / *Team gateway* below and [[submodule-cli-attach]]. The set lives in `args.ts`
-(`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch, `serve` and
+(`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch, `serve` (without `--install`) and
 `gateway` (which serves the web build's admin page) stage the assets, so the others must not pay for (or,
 in `uninstall`'s case, re-create) the staged asset cache. `attach` parses its own options
 (`src/attach/args.ts`). Otherwise the launch args: `--port` (stable default 24242,
@@ -129,7 +129,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   --gateway-secret-file …`; with `--port 0` the printed and recorded origin carries the port it got.
 - **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
   options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
-  `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: `installUserService`, over
+  `THINKRAIL_ACME_DIRECTORY` / `THINKRAIL_ALLOWED_HOSTS` passed through where the user set them (`serviceEnvironment`; each start
+  of the service serves its own release's web app), and starts it (`src/service.ts`: `installUserService`, over
   the pure `serviceDefinition` of a role — `serve` here, `relay` for `thinkrail relay --install` — then
   `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
   for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
@@ -353,7 +354,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   then a sibling `<dir>.complete` marker written **last** — readiness is gated on the marker, so a killed
   first run leaves an incomplete cache that's re-extracted next launch. **No stage-then-rename**: Bun's
   `renameSync` of a fresh non-empty dir `EPERM`s on Windows, so the marker replaces the directory-rename
-  publish), makes the macOS helper executable, sets `THINKRAIL_STATIC_DIR`, then **awaits** the server's
+  publish), makes the macOS helper executable, hands the staged web app to `launch` (never through
+  `THINKRAIL_STATIC_DIR`, which holds only what the user set, because terminals and an installed service inherit it), then **awaits** the server's
   **`registerBundledRuntime`** seam — which injects the factories + staged skills dir + real trash-helper
   paths **and** performs pi's binary-only registrations (the
   statically-bundled OAuth flows + the Bedrock provider module, replacing pi's binary-hostile dynamic

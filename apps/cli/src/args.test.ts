@@ -41,6 +41,7 @@ describe("parseSubcommand", () => {
 		expect(bootsHost(["relay"])).toBe(false);
 		expect(bootsHost([])).toBe(true);
 		expect(bootsHost(["serve"])).toBe(true);
+		expect(bootsHost(["serve", "--public", "--install"])).toBe(false);
 		expect(bootsHost(["gateway"])).toBe(true);
 		expect(bootsHost(["claim-link"])).toBe(false);
 		expect(bootsHost(["update"])).toBe(false);
