@@ -18,9 +18,9 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { cn } from "@thinkrail/ui/utils";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
-import { AddServerDialog } from "./AddServerDialog";
+import { AddServerDialog, KeepRunningDialog } from "./AddServerDialog";
 import { useShellState } from "./bridge";
 import { HostTree } from "./HostTree";
 import { hasNativeWebviews, SurfaceFrame, type SurfaceHandle } from "./SurfaceFrame";
@@ -228,28 +228,35 @@ function RemoveDialog({
 	);
 }
 
-/** Each surface URL's preload, read once: a later one would make the open page anew. A frame needs none. */
-function useSurfacePreloads(
-	bridge: NativeHostShellBridge,
-	hosts: readonly MountedHost[],
-): ReadonlyMap<string, string | null> {
-	const [native] = useState(hasNativeWebviews);
-	const [preloads, setPreloads] = useState<ReadonlyMap<string, string | null>>(new Map());
-	const requestedRef = useRef(new Set<string>());
+/** A surface with its preload, read once: a later one would make the open page anew. A frame needs none. */
+function HostSurface({
+	bridge,
+	host,
+	...frame
+}: {
+	bridge: NativeHostShellBridge;
+	host: MountedHost;
+} & Pick<ComponentProps<typeof SurfaceFrame>, "visible" | "onMessage" | "onHandle">) {
+	const [preload, setPreload] = useState<string | null | undefined>(() =>
+		hasNativeWebviews() ? undefined : null,
+	);
+	const askedRef = useRef(false);
 	useEffect(() => {
-		if (!native) return;
-		const requested = requestedRef.current;
-		for (const { hostId, surfaceUrl } of hosts) {
-			if (requested.has(surfaceUrl)) continue;
-			requested.add(surfaceUrl);
-			bridge
-				.surfacePreload(hostId)
-				.then((preload) => setPreloads((known) => new Map(known).set(surfaceUrl, preload)))
-				.catch(() => requested.delete(surfaceUrl));
-		}
-	}, [bridge, hosts, native]);
-	return native ? preloads : new Map(hosts.map(({ surfaceUrl }) => [surfaceUrl, null]));
+		if (preload !== undefined || askedRef.current) return;
+		askedRef.current = true;
+		bridge
+			.surfacePreload(host.hostId)
+			.then(setPreload)
+			.catch(() => {
+				askedRef.current = false;
+			});
+	}, [bridge, host, preload]);
+	return preload === undefined ? null : (
+		<SurfaceFrame host={host} url={host.surfaceUrl} preload={preload} {...frame} />
+	);
 }
+
+const NO_HOSTS: readonly ShellHost[] = [];
 
 /** The desktop's trusted shell: one surface per host, and every host in one tree once there is a second (see the SPEC). */
 export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
@@ -257,12 +264,11 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const state = useShellState(bridge);
 	const views = useHostViews();
 	const [adding, setAdding] = useState(false);
+	const [keepRunning, setKeepRunning] = useState<string | null>(null);
 	const [removing, setRemoving] = useState<ShellHost | null>(null);
 	const handlesRef = useRef(new Map<string, SurfaceHandle>());
-	const hosts = state?.hosts ?? [];
+	const hosts = state?.hosts ?? NO_HOSTS;
 	const column = hosts.length > 1;
-	const mountable = hosts.filter(isMountable);
-	const preloads = useSurfacePreloads(bridge, mountable);
 	const onHandle = useCallback((hostId: string, handle: SurfaceHandle | null) => {
 		if (handle) handlesRef.current.set(hostId, handle);
 		else handlesRef.current.delete(hostId);
@@ -304,9 +310,13 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 		(host: ShellHost) => void bridge.update(host.hostId).catch(() => {}),
 		[bridge],
 	);
+	const active = hosts.find((host) => host.hostId === state?.activeHostId) ?? hosts[0];
+	const covered = adding || keepRunning !== null || removing !== null;
+	const shownHostId = !covered && active?.status === "connected" ? active.hostId : null;
+	useEffect(() => {
+		bridge.surfaceShown(shownHostId);
+	}, [bridge, shownHostId]);
 	if (!state) return null;
-	const active = hosts.find((host) => host.hostId === state.activeHostId) ?? hosts[0];
-	const covered = adding || removing !== null;
 	return (
 		<div data-testid="host-shell" className="flex h-dvh w-full min-w-0 bg-container-workspace-bg">
 			{column ? (
@@ -344,25 +354,28 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 				</aside>
 			) : null}
 			<main data-testid="host-surfaces" className="relative min-w-0 flex-1">
-				{mountable.map((host) => {
-					const preload = preloads.get(host.surfaceUrl);
-					if (preload === undefined) return null;
-					return (
-						<SurfaceFrame
-							key={host.hostId}
-							host={host}
-							url={host.surfaceUrl}
-							preload={preload}
-							visible={!covered && host.hostId === active?.hostId && host.status === "connected"}
-							onMessage={onMessage}
-							onHandle={onHandle}
-						/>
-					);
-				})}
+				{hosts.filter(isMountable).map((host) => (
+					<HostSurface
+						key={host.surfaceUrl}
+						bridge={bridge}
+						host={host}
+						visible={host.hostId === shownHostId}
+						onMessage={onMessage}
+						onHandle={onHandle}
+					/>
+				))}
 				{active ? <StatusCard host={active} onUpdate={update} /> : null}
 			</main>
 			{adding ? (
-				<AddServerDialog bridge={bridge} adding={state.adding} onClose={() => setAdding(false)} />
+				<AddServerDialog
+					bridge={bridge}
+					adding={state.adding}
+					onKeepRunning={setKeepRunning}
+					onClose={() => setAdding(false)}
+				/>
+			) : null}
+			{keepRunning ? (
+				<KeepRunningDialog command={keepRunning} onClose={() => setKeepRunning(null)} />
 			) : null}
 			{removing ? (
 				<RemoveDialog

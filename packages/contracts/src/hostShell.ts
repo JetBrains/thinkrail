@@ -108,6 +108,8 @@ export interface NativeHostShellBridge {
 	remove(hostId: string): Promise<void>;
 	/** The preload a host's surface runs; `null` when the host has no surface. */
 	surfacePreload(hostId: string): Promise<string | null>;
+	/** The host whose surface the person sees, or null while a dialog or a status card stands in its place. */
+	surfaceShown(hostId: string | null): void;
 }
 
 /** `__THINKRAIL_NATIVE_SURFACE__`: how a host's surface talks to the shell that shows it. */

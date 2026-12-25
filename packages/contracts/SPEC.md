@@ -478,7 +478,8 @@ host sees it, so it needs no protocol version.
   same add sent again after `update-needed`), `ShellAdding { kind, step, code? }` and `ShellAddResult` with its
   closed `ShellAddError`, or on success an optional `keepRunning`: the command the server needs to keep the host
   running after its user logs out, which the shell must show ([[submodule-desktop-hosts]], [[submodule-web-host-shell]]).
-  The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`).
+  The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`), and tells the
+  Bun side through its `surfaceShown(hostId | null)` which surface the person sees.
 - **Surface ↔ shell** (`HOST_SHELL_PROTOCOL`): a surface sends `SurfaceEnvelope { protocol, from, message }`
   with `overview` (`SurfaceOverview`: connection, repository projects with their known workspaces, each
   with a `SurfaceAttention` of `none`, `running` or `attention`, and the active project and workspace,

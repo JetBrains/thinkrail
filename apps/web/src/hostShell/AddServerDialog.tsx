@@ -24,7 +24,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { inputClass } from "@thinkrail/ui/input";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 const ERROR_KEY = {
 	"invalid-link": "hostShell.add.error.invalidLink",
@@ -50,7 +50,7 @@ const STEP_KEY = {
 } satisfies Record<ShellAdding["step"], MessageKey>;
 
 /** The host was added, but the server stops it at logout until this command runs there. */
-function KeepRunningDialog({ command, onClose }: { command: string; onClose: () => void }) {
+export function KeepRunningDialog({ command, onClose }: { command: string; onClose: () => void }) {
 	const t = useT();
 	return (
 		<Dialog open onOpenChange={onClose}>
@@ -144,10 +144,13 @@ export function Progress({ adding }: { adding: ShellAdding }) {
 export function AddServerDialog({
 	bridge,
 	adding,
+	onKeepRunning,
 	onClose,
 }: {
 	bridge: NativeHostShellBridge;
 	adding: ShellAdding | undefined;
+	/** The added host stops at logout until this command runs there; told even after the dialog was closed. */
+	onKeepRunning: (command: string) => void;
 	onClose: () => void;
 }) {
 	const t = useT();
@@ -159,7 +162,7 @@ export function AddServerDialog({
 	const [alias, setAlias] = useState<string | null>(null);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [keepRunning, setKeepRunning] = useState<string | null>(null);
+	const mountedRef = useRef(false);
 	const updateNeeded = mode === "ssh" && failure?.error === "update-needed";
 	const proposedName = newPersonName(link);
 	const personName = typedName ?? proposedName ?? "";
@@ -174,16 +177,24 @@ export function AddServerDialog({
 			.catch(() => setAliases([]));
 	}, [aliases, bridge, mode]);
 
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
+
 	const changeLink = (next: string) => {
 		if (next.trim() !== link.trim()) setTypedName(null);
 		setLink(next);
 	};
 
 	const finish = (result: ShellAddResult) => {
+		if (result.ok && result.keepRunning) onKeepRunning(result.keepRunning);
+		if (!mountedRef.current) return;
 		setBusy(false);
-		if (!result.ok) setFailure(result);
-		else if (result.keepRunning) setKeepRunning(result.keepRunning);
-		else onClose();
+		if (result.ok) onClose();
+		else setFailure(result);
 	};
 	const fail = () => finish({ ok: false, error: "failed" });
 
@@ -222,7 +233,6 @@ export function AddServerDialog({
 	const ready =
 		mode === "link" ? Boolean(link.trim()) && person !== null && Boolean(device) : alias !== null;
 
-	if (keepRunning) return <KeepRunningDialog command={keepRunning} onClose={onClose} />;
 	return (
 		<Dialog open onOpenChange={close}>
 			<DialogContent data-testid="add-server-dialog" size="md" className="gap-12">
