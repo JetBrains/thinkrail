@@ -46,7 +46,6 @@ export interface SearchCounts {
  */
 export interface SearchColumns {
 	file: string;
-	revision: string;
 	length: number;
 	kind: Uint8Array;
 	turn: Uint32Array;
@@ -96,7 +95,6 @@ export function searchColumns(trace: BuiltTrace, strings: Interner = searchStrin
 	const n = events.length;
 	const columns: SearchColumns = {
 		file: trace.file,
-		revision: trace.meta.revision,
 		length: n,
 		kind: new Uint8Array(n),
 		turn: new Uint32Array(n),
