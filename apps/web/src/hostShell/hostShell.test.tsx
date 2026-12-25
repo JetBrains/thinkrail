@@ -99,6 +99,14 @@ test("an installed release that needs a person names the command and offers to c
 	const port = card({ ...outdated, updateOutcome: "restart-port" });
 	expect(port).toContain("sudo setcap");
 	expect(port).toContain("started ThinkRail there by hand, stop it and start it again");
+	const checking = card({
+		...outdated,
+		status: "connecting",
+		updating: true,
+		updateOutcome: "restart",
+	});
+	expect(checking).toContain("Connecting to shop-server…");
+	expect(checking).not.toContain("Updating shop-server…");
 	const failed = card({ ...outdated, updateOutcome: "failed" });
 	expect(failed).not.toContain("<code");
 	expect(failed).toContain("Update host");

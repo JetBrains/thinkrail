@@ -39,7 +39,7 @@ export interface ShellHost {
 	/** The surface's origin: the only one its messages are accepted from. */
 	surfaceOrigin?: string;
 	mismatch?: ShellHostMismatch;
-	/** The host update the update action started is running. */
+	/** The update action is running: the host's update, or a new connection to one that already installed it. */
 	updating?: boolean;
 	/** Why the last update attempt did not end with a host of this release. */
 	updateOutcome?: ShellUpdateOutcome;

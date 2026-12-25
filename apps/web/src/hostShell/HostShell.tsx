@@ -93,10 +93,10 @@ export function StatusCard({
 	const t = useT();
 	if (host.status === "connected") return null;
 	const updating = host.updating === true;
-	const copy = updating ? UPDATING_KEY : CARD_KEY[host.status];
 	const mismatch = host.mismatch;
 	const outcome = host.updateOutcome;
 	const command = outcome ? RESTART_COMMAND[outcome] : undefined;
+	const copy = updating && !command ? UPDATING_KEY : CARD_KEY[host.status];
 	return (
 		<div
 			data-testid="host-status-card"

@@ -358,10 +358,14 @@ describe("status", () => {
 	const older: ChannelRelease = { version: "0.4.9", protocolVersion: 151 };
 
 	/** A paired host of an older release, whose answer to the update request the test gives. */
-	async function outdated(answer: () => Promise<HostUpdateAnswer | null>) {
+	async function outdated(
+		answer: () => Promise<HostUpdateAnswer | null>,
+		overrides: Partial<HostManagerOptions> = {},
+	) {
 		const updates: string[] = [];
 		const { host, fetch } = await fakeHost("devbox");
 		const made = manager({
+			...overrides,
 			fetch,
 			requestUpdate: (request) => {
 				updates.push(request.route);
@@ -405,6 +409,70 @@ describe("status", () => {
 		expect(made.updates).toEqual(["https://devbox.example"]);
 		expect(made.shown()).toMatchObject({ status: "connected" });
 		expect(made.shown()?.mismatch).toBeUndefined();
+	});
+
+	test("a host that comes back between two checks keeps the page it opened", async () => {
+		const ticks: (() => void)[] = [];
+		const made = await outdated(async () => ({ ok: true, restart: "self" }), {
+			sleep: () => new Promise((resolve) => ticks.push(resolve)),
+		});
+		const tick = async () => {
+			await Bun.sleep(0);
+			ticks.shift()?.();
+			await Bun.sleep(0);
+		};
+		const updating = made.hosts.update(made.hostId);
+		await tick();
+		made.links.opened[1]?.set({ kind: "waiting", attempt: 1 } as never);
+		await Bun.sleep(0);
+		made.links.opened[1]?.set({ kind: "open", channel: {} as never });
+		const shown = made.shown();
+		await tick();
+		await updating;
+		expect(made.links.opened).toHaveLength(2);
+		expect(made.shown()).toMatchObject({
+			status: "connected",
+			surfaceUrl: shown?.surfaceUrl,
+			surfaceOrigin: shown?.surfaceOrigin,
+		});
+	});
+
+	test("checking again after an install only reconnects, and follows the release that answers", async () => {
+		const made = await outdated(async () => ({ ok: true, restart: "manual" }));
+		await made.hosts.update(made.hostId);
+		const still = made.hosts.update(made.hostId);
+		made.stop(1);
+		await still;
+		expect(made.shown()).toMatchObject({ status: "needs-update", updateOutcome: "restart" });
+		const down = made.hosts.update(made.hostId);
+		made.links.opened[2]?.set({ kind: "waiting", attempt: 1 } as never);
+		await down;
+		expect(made.shown()).toMatchObject({ status: "unreachable", updateOutcome: "restart" });
+		const again = made.hosts.update(made.hostId);
+		made.stop(3, { version: "0.6.0", protocolVersion: 153 });
+		await again;
+		expect(made.updates).toHaveLength(1);
+		expect(made.shown()).toMatchObject({
+			status: "needs-update",
+			mismatch: { host: { version: "0.6.0" }, update: "client" },
+		});
+		expect(made.shown()?.updateOutcome).toBeUndefined();
+		expect(made.shown()?.updating).toBeUndefined();
+	});
+
+	test("a host restarted on a release that is still too old can be asked to update again", async () => {
+		const made = await outdated(async () => ({ ok: true, restart: "manual" }));
+		await made.hosts.update(made.hostId);
+		const checking = made.hosts.update(made.hostId);
+		made.stop(1, { version: "0.4.10", protocolVersion: 151 });
+		await checking;
+		expect(made.shown()).toMatchObject({
+			status: "needs-update",
+			mismatch: { host: { version: "0.4.10" }, update: "host" },
+		});
+		expect(made.shown()?.updateOutcome).toBeUndefined();
+		await made.hosts.update(made.hostId);
+		expect(made.updates).toHaveLength(2);
 	});
 
 	test.each([
