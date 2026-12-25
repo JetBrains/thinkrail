@@ -89,6 +89,12 @@ describe("guestCallNeedsOwner", () => {
 		);
 	});
 
+	test("a subagent's task that pi would read as a slash command asks", () => {
+		const call = (task: string) => guestCallNeedsOwner("Agent", { task }, workspace);
+		expect(call("/deploy now")).toBe(true);
+		expect(call("Read /deploy and report")).toBe(false);
+	});
+
 	test("shell and background commands, MCP, web, host and unknown tools ask; chat tools do not", () => {
 		for (const tool of [
 			"bash",

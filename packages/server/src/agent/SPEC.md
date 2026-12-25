@@ -1825,6 +1825,15 @@ in the chat (empty: the sender may).
   it with a reason the agent reads. An owner-approved call skips MCP's own confirmation of the same call
   (`allowedElsewhere`), so a guest never sees, or answers, a lasting MCP grant. *Limit:* a policy, not
   isolation ([[remote-access]] Decision 1): an allowed command runs as the host's user.
+- **A guest starts no extension command** (`admitText`, the one gate before pi for a prompt, a steer, a
+  follow-up, a nudge and a workspace's first message). pi runs the handler of `/name` at once, with no
+  tool call the policy could hold, so `/mcp logout` would pass the roles on `mcp.*`. Text whose first word
+  names an extension's command (`extensionRunner.getCommand`, as pi splits it) is refused with
+  `COMMAND_NEEDS_OWNER` while a guest behind it is not allowed in the chat; nothing is sent and the chat's
+  drivers stay as they were. `/skill:name` and prompt templates only add text for the agent, so they pass.
+  A subagent runs its task the same way, so an `Agent` call whose `task` starts with `/` asks the owner.
+  *Decision:* refuse rather than ask: a command has no tool call for the owner's prompt to sit on, and the
+  sender would wait on the request.
 
 ## Tool output and context recovery
 

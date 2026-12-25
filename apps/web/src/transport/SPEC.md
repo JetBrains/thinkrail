@@ -131,7 +131,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   a code is exactly how a caller tells "this specific failure" from "the read failed"). A welcome to an admin
   connection (`selectHostAdmin`, v149) fetches `access.state` into the store, and `access.changed` replaces
   it on every push. An
-  `ACCESS_DENIED` reply carries the localized "You don't have access to do this" (`access.denied`) as its
+  `ACCESS_DENIED` reply carries the localized "You don't have access to do this" (`access.denied`), and a
+  `COMMAND_NEEDS_OWNER` one `access.commandNeedsOwner`, as its
   message instead of the host's English, so every surface that shows a failure words a refusal the same; `skillLoad.ts` (the one app-integration coordinator for session
   resource loads: single-flight `workspace.watchReady` per workspace; unless the watcher was already known
   ready, fold the conservative `skillChange: "unknown"` wildcard locally as a replay-safe fallback; capture
