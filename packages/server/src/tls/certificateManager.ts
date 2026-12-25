@@ -11,6 +11,7 @@ const CHECK_INTERVAL_MS = 60 * 60_000;
 const CHECK_JITTER = 0.1;
 const MIN_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 6 * 60 * 60_000;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const CHALLENGE_PATH = "/.well-known/acme-challenge/";
 
 /** Let's Encrypt issues IP-address certificates only under this profile. */
@@ -151,7 +152,7 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 	function backoffDelay(error: unknown): number {
 		const retryAfter = error instanceof AcmeError ? (error.retryAfterMs ?? 0) : 0;
 		const doubled = MIN_BACKOFF_MS * 2 ** Math.min(failures - 1, 16);
-		return Math.min(Math.max(doubled, retryAfter), MAX_BACKOFF_MS);
+		return Math.min(Math.max(Math.min(doubled, MAX_BACKOFF_MS), retryAfter), MAX_TIMEOUT_MS);
 	}
 
 	async function renew(): Promise<void> {

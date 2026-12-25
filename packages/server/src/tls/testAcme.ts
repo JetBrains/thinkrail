@@ -238,6 +238,8 @@ export interface FakeAcmeOptions {
 	pendingPolls?: number;
 	/** The CA's http-01 fetch of a token from the identifier's port 80. */
 	fetchChallenge: (token: string, identifier: CertificateIdentifier) => Promise<string | null>;
+	/** Answers `directory` and `new-nonce`, which nobody signs, with 429 and this `Retry-After`. */
+	limitUnsigned?: (path: "directory" | "new-nonce") => string | null;
 	/** A problem to answer instead of handling a (validly signed) request. */
 	fail?: (endpoint: Endpoint) => FakeProblem | null;
 }
@@ -392,6 +394,12 @@ export function startFakeAcme(options: FakeAcmeOptions): FakeAcme {
 
 	async function handle(request: Request): Promise<Response> {
 		const path = new URL(request.url).pathname;
+		if (path === "/directory" || path === "/new-nonce") {
+			const retryAfter = options.limitUnsigned?.(path === "/directory" ? "directory" : "new-nonce");
+			if (retryAfter) {
+				return new Response(null, { status: 429, headers: { "retry-after": retryAfter } });
+			}
+		}
 		if (path === "/directory") {
 			return Response.json({
 				newNonce: `${base}/new-nonce`,
