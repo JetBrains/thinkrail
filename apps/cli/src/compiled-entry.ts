@@ -31,14 +31,14 @@ async function stage(
 	return dir;
 }
 
+let staticDir: string | undefined;
 if (bootsHost(Bun.argv.slice(2))) {
-	const staticDir = await stage("web", webAssetsVersion, embeddedWebAssets);
+	staticDir = await stage("web", webAssetsVersion, embeddedWebAssets);
 	const skillsDir = await stage("skills", bundledSkillsVersion, embeddedSkillFiles);
 	const runtimeDir = await stage("runtime", runtimeAssetsVersion, embeddedRuntimeAssets);
 	const macosTrash = join(runtimeDir, "macos-trash");
 	const windowsTrash = join(runtimeDir, "windows-trash.exe");
 	if (process.platform !== "win32") chmodSync(macosTrash, 0o755);
-	process.env.THINKRAIL_STATIC_DIR ??= staticDir;
 	const { registerBundledRuntime } = await import("@thinkrail/server");
 	await registerBundledRuntime({
 		factories: bundledExtensionFactories,
@@ -47,4 +47,4 @@ if (bootsHost(Bun.argv.slice(2))) {
 	});
 }
 const { launch } = await import("./bootstrap");
-await launch("binary");
+await launch("binary", staticDir);

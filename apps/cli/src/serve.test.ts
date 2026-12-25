@@ -76,6 +76,12 @@ async function readUntil(
 	throw new Error(`the output ended without ${pattern}:\n${text}`);
 }
 
+test("a serve that starts no host asks for no web app", () => {
+	const help = Bun.spawnSync([process.execPath, entry, "serve", "--help"], { env: cliEnv() });
+	expect(help.exitCode).toBe(0);
+	expect(help.stderr.toString()).toBe("");
+}, 60_000);
+
 test("serve on an unclaimed host prints a claim link, and claim-link mints a new one", async () => {
 	const port = await findFreePort(45_200, "127.0.0.1");
 	const env = cliEnv();
