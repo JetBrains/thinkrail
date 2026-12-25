@@ -270,6 +270,33 @@ test("a first start with nothing to serve rejects, then retries no sooner than t
 	expect(timers.delays()).toEqual([2 * HOUR, HOUR]);
 });
 
+test.each(["directory", "new-nonce", "new-order"] as const)(
+	"a day-long Retry-After at %s is waited out in full",
+	async (limited) => {
+		const timers = fakeTimers();
+		const fake = startFakeAcme({
+			now: timers.now,
+			fetchChallenge: async () => null,
+			limitUnsigned: (path) => (path === limited ? "86400" : null),
+			fail: (endpoint) =>
+				endpoint === limited ? { status: 429, type: "rateLimited", retryAfter: "86400" } : null,
+		});
+		cleanups.push(() => fake.stop());
+		const acme = createAcmeClient({ accountKey: store.accountKey(), sleep: async () => {} });
+		const certificates = manager(timers, acme, { directoryUrl: fake.directoryUrl });
+		await expect(certificates.start()).rejects.toMatchObject({ reason: "rate-limited" });
+		expect(timers.delays()).toEqual([24 * HOUR]);
+	},
+);
+
+test("a Retry-After longer than a timer can hold does not fire at once", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "come back next year", 365 * 24 * HOUR));
+	await expect(manager(timers, ca.acme).start()).rejects.toMatchObject({ reason: "rate-limited" });
+	expect(timers.delays()).toEqual([2 ** 31 - 1]);
+});
+
 test("a stored certificate for other identifiers or another key is replaced on start", async () => {
 	const timers = fakeTimers();
 	storeCertificate([{ type: "ip", value: "203.0.113.21" }], T0);

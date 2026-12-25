@@ -85,7 +85,7 @@ wildcard — http-01 cannot prove one); an invalid list throws `TypeError`.
   rejects with the failure only when there is nothing to serve; the retry is scheduled either way.
 - **Renewal:** due once less than a third of the validity remains; checked every hour ±10 % (jitter, so
   hosts do not renew in step). Each renewal uses a new P-256 certificate key.
-- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After`; a success
+- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After` even when that is longer; a success
   resets it. A failure never deletes or overwrites the stored or served certificate, even an expired one,
   which stays served until a renewal succeeds. A certificate that cannot be written is still served from
   memory, so a full disk never burns the CA's duplicate-certificate limit.
