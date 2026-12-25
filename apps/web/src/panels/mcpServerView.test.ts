@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import type { McpListResult, McpServerSummary } from "@thinkrail/contracts";
+import {
+	type AccessRole,
+	type McpListResult,
+	type McpServerSummary,
+	PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import type { McpServerRow } from "@/store";
 import {
@@ -8,6 +13,7 @@ import {
 	mcpConfiguredExposureText,
 	mcpEntryUpdate,
 	mcpHandledElsewhereText,
+	mcpPermittedView,
 	mcpRenderedTarget,
 	mcpRowView,
 	mcpSaveFeedback,
@@ -351,4 +357,29 @@ test("the no-workspace switch and exposure carry only the changed key and the re
 		expectedFingerprint: "fp",
 		exposure: "hidden",
 	});
+});
+
+test("Reconnect and Reload are offered only where this connection may take them", () => {
+	const view = (state: McpServerRow["state"], role: AccessRole) => {
+		const failed = row({ state, sessions: { total: 1, reporting: ["s1"], connected: 0 } });
+		return mcpPermittedView(
+			{
+				protocolVersion: PROTOCOL_VERSION,
+				accessPrincipal: { kind: "person", personId: "p_misha", role },
+				workspaces: {},
+			},
+			"w1",
+			failed,
+			mcpRowView(currentTranslator(), failed, NOW),
+		);
+	};
+	for (const [state, action] of [
+		["failed", "reconnect"],
+		["pending-reload", "reload"],
+	] as const) {
+		expect(view(state, "full").action).toBe(action);
+		expect(view(state, "prompter")).not.toHaveProperty("action");
+	}
+	expect(view("failed", "prompter").secondary).toBe("show-log");
+	expect(view("not-running", "prompter").action).toBe("open-chat");
 });

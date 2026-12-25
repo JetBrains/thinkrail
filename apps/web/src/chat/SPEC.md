@@ -783,7 +783,9 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
 - **Roles.** What the chat offers follows `selectAllows` ([[submodule-web-store]]) — the method's
   `METHOD_POLICIES` entry against the welcome's principal, as the host authorizes — never a role compared
   by hand. Without `session.prompt` the composer is `ViewOnlyNotice`, carrying the island's run status
-  and bubbles; in newest first it stands under the header. Without `session.respondToTool`
+  and bubbles, and the chat offers no suggestion chips and no Try again; in newest first it stands under the header. Without
+  `session.removeQueued` the queue card keeps its text without Edit and Remove. Changed skills ask for a
+  reload (header row and dialog notice) only of who may reload the chat (`selectOffersSkillsReload`). Without `session.respondToTool`
   `ChatTranscript` sets the interaction context's `answers: false` (the plan page's live card too), so
   `useToolInteraction` hands `interactionState` without `interaction` (every interactive card read-only, without
   Skip or Submit, but an answered or skipped one still shows its record)

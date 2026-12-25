@@ -19,8 +19,8 @@ export function QueueCard({
 }: {
 	queue: SessionQueueState;
 	held?: boolean;
-	onEdit: (kind: QueueLane, index: number) => void;
-	onRemove: (kind: QueueLane, index: number) => void;
+	onEdit?: ((kind: QueueLane, index: number) => void) | undefined;
+	onRemove?: ((kind: QueueLane, index: number) => void) | undefined;
 }) {
 	const t = useT();
 	const items = [
@@ -63,26 +63,30 @@ export function QueueCard({
 					<span className="min-w-0 flex-1 truncate">
 						<span className="text-text-default">{item.label}:</span> {item.text}
 					</span>
-					<IconButton
-						icon={Pencil}
-						size="s"
-						data-testid="queue-item-edit"
-						label={t("chat.queue.edit", { text: item.text })}
-						tooltip={t("common.edit")}
-						disabled={held}
-						onClick={() => onEdit(item.kind, item.index)}
-						className="shrink-0"
-					/>
-					<IconButton
-						icon={X}
-						size="s"
-						data-testid="queue-item-remove"
-						label={t("chat.queue.remove", { text: item.text })}
-						tooltip={t("common.remove")}
-						disabled={held}
-						onClick={() => onRemove(item.kind, item.index)}
-						className="shrink-0"
-					/>
+					{onEdit ? (
+						<IconButton
+							icon={Pencil}
+							size="s"
+							data-testid="queue-item-edit"
+							label={t("chat.queue.edit", { text: item.text })}
+							tooltip={t("common.edit")}
+							disabled={held}
+							onClick={() => onEdit(item.kind, item.index)}
+							className="shrink-0"
+						/>
+					) : null}
+					{onRemove ? (
+						<IconButton
+							icon={X}
+							size="s"
+							data-testid="queue-item-remove"
+							label={t("chat.queue.remove", { text: item.text })}
+							tooltip={t("common.remove")}
+							disabled={held}
+							onClick={() => onRemove(item.kind, item.index)}
+							className="shrink-0"
+						/>
+					) : null}
 				</div>
 			))}
 		</div>

@@ -15,6 +15,7 @@ import {
 	selectAllows,
 	selectAnswersDialog,
 	selectLiveGrants,
+	selectOffersSkillsReload,
 	selectOtherViewers,
 	selectOwnPerson,
 	selectScopedGuest,
@@ -210,6 +211,24 @@ describe("who a connection is", () => {
 			[owner],
 		);
 	});
+});
+
+test("changed skills ask for a reload only of a connection that may reload the chat", () => {
+	const offers = (principal: AccessPrincipalSummary, changed = 2) =>
+		selectOffersSkillsReload(
+			{
+				protocolVersion: PROTOCOL_VERSION,
+				accessPrincipal: principal,
+				workspaces: { p1: [workspace] },
+				skillChangeTickByWorkspace: { w1: changed },
+				skillsSyncedTickBySession: { s1: 1 },
+			},
+			"w1",
+			"s1",
+		);
+	expect(offers(hostRole("full"))).toBe(true);
+	expect(offers(hostRole("full"), 1)).toBe(false);
+	expect(offers(hostRole("prompter"))).toBe(false);
 });
 
 describe("shared chat state", () => {

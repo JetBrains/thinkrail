@@ -41,6 +41,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { LoginDialog, type LoginState } from "@/auth";
 import { useNow } from "@/components/useNow";
 import type { McpStateTone } from "@/lib";
@@ -105,10 +106,12 @@ import {
 	type McpRowAction,
 	type McpRowView,
 	type McpSettingChange,
+	mcpActionChats,
 	mcpChatFailureText,
 	mcpEntryUpdate,
 	mcpExposureLabel,
 	mcpHandledElsewhereText,
+	mcpPermittedView,
 	mcpRenderedTarget,
 	mcpRowView,
 	mcpSaveFeedback,
@@ -957,6 +960,13 @@ export function McpServersPanel({
 	const connected = useAppStore((s) => s.status === "connected");
 	const activeLogin = useAppStore((s) => s.activeLogin);
 	const loginBusy = useAppStore(selectLoginBusy);
+	const access = useAppStore(
+		useShallow(({ protocolVersion, accessPrincipal, workspaces }) => ({
+			protocolVersion,
+			accessPrincipal,
+			workspaces,
+		})),
+	);
 	const now = useNow();
 	const rows = useMemo(
 		() =>
@@ -1037,13 +1047,15 @@ export function McpServersPanel({
 	const runInChats = (
 		row: McpServerRow,
 		chatWorkspaceId: string,
+		action: "reconnect" | "reload",
 		request: (sessionId: string) => Promise<unknown>,
 	) =>
 		run(
 			row,
 			async () => {
 				const failures: McpChatFailure[] = [];
-				for (const sessionId of row.sessions.reporting) {
+				const chats = mcpActionChats(useAppStore.getState(), chatWorkspaceId, row, action);
+				for (const sessionId of chats) {
 					try {
 						await request(sessionId);
 					} catch (error) {
@@ -1056,7 +1068,7 @@ export function McpServersPanel({
 						failures.push({ chat, error: errorText(error) });
 					}
 				}
-				const failure = mcpChatFailureText(failures, row.sessions.reporting.length);
+				const failure = mcpChatFailureText(failures, chats.length);
 				if (failure) throw new Error(failure);
 				return null;
 			},
@@ -1161,12 +1173,12 @@ export function McpServersPanel({
 				);
 				return;
 			case "reconnect":
-				void runInChats(row, wsId, (sessionId) =>
+				void runInChats(row, wsId, command.kind, (sessionId) =>
 					getTransport().request("mcp.reconnect", { workspaceId: wsId, sessionId, name }),
 				);
 				return;
 			case "reload":
-				void runInChats(row, wsId, async (sessionId) => {
+				void runInChats(row, wsId, command.kind, async (sessionId) => {
 					const { syncedTick } = await reloadSessionResourcesWithSkillBaseline(wsId, {
 						sessionId,
 					});
@@ -1235,12 +1247,15 @@ export function McpServersPanel({
 		setAdding({ tier, ...(preset ? { preset } : {}), key: Date.now() });
 	};
 
+	const viewOf = (row: McpServerRow) =>
+		mcpPermittedView(access, workspaceId, row, ops.view(t, row, now));
+
 	const renderRows = (list: readonly McpServerRow[]) =>
 		list.map((row) => (
 			<McpServerRowView
 				key={row.key}
 				row={row}
-				view={ops.view(t, row, now)}
+				view={viewOf(row)}
 				inProject={inProject}
 				readOnly={readOnly}
 				busy={!!busy[row.key] || loginBusy}
@@ -1521,7 +1536,7 @@ export function McpServersPanel({
 			{detailRow ? (
 				<McpDetailsDialog
 					row={detailRow}
-					view={ops.view(t, detailRow, now)}
+					view={viewOf(detailRow)}
 					onClose={() => setDetails(null)}
 				/>
 			) : null}

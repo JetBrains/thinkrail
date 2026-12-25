@@ -3,12 +3,13 @@ import type {
 	McpRenderedTarget,
 	McpServerEntryInput,
 	McpServerSummary,
+	WsMethodName,
 	WsParams,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, t } from "@thinkrail/locales/react";
 import { type McpStateTone, mcpStateLabel, mcpStateTone, mcpToolCountLabel } from "@/lib";
-import type { McpServerRow } from "@/store";
+import { type McpServerRow, selectAllows } from "@/store";
 import { type McpEditableExposure, withEnabled, withExposure } from "./mcpEntries";
 
 export type McpRowAction =
@@ -231,6 +232,38 @@ function baseView(t: Translator, row: McpServerRow, now: number): McpRowView {
 				reason: row.startingStalled ? t("mcp.row.stalledReason") : t("mcp.row.unknownReason"),
 			};
 	}
+}
+
+const CHAT_ACTION_METHOD = {
+	reconnect: "mcp.reconnect",
+	reload: "session.reloadResources",
+} as const satisfies Partial<Record<McpRowAction, WsMethodName>>;
+
+type McpChatAction = keyof typeof CHAT_ACTION_METHOD;
+type AccessState = Parameters<typeof selectAllows>[0];
+
+/** The chats reporting the row's state where this connection may take `action`. */
+export function mcpActionChats(
+	state: AccessState,
+	workspaceId: string,
+	row: McpServerRow,
+	action: McpChatAction,
+): string[] {
+	return row.sessions.reporting.filter((sessionId) =>
+		selectAllows(state, CHAT_ACTION_METHOD[action], { workspaceId, sessionId }),
+	);
+}
+
+/** The view without a Reconnect or Reload the connection may take in none of the row's chats. */
+export function mcpPermittedView(
+	state: AccessState,
+	workspaceId: string | undefined,
+	row: McpServerRow,
+	view: McpRowView,
+): McpRowView {
+	const { action, ...rest } = view;
+	if (workspaceId === undefined || (action !== "reconnect" && action !== "reload")) return view;
+	return mcpActionChats(state, workspaceId, row, action).length > 0 ? view : rest;
 }
 
 const PER_CHAT_ACTIONS: ReadonlySet<McpRowAction> = new Set(["open-chat", "reconnect", "reload"]);

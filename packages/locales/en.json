@@ -2118,6 +2118,7 @@
 	"plan.session.agent": "Agent",
 	"plan.session.chatLoadFailed": "The chat could not be loaded.",
 	"plan.session.empty": "No steps yet — add one to get started.",
+	"plan.session.emptyReadOnly": "No steps yet.",
 	"plan.session.messagePlaceholder": "Message the agent…  (Enter to send, Shift+Enter for a new line)",
 	"plan.session.now": "Now",
 	"plan.session.openChat": "Open the chat",
