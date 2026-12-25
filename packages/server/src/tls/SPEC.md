@@ -69,7 +69,7 @@ as a DNS name and Let's Encrypt omits the CN from IP certificates anyway.
 
 ## Certificate manager
 
-`createCertificateManager({ identifiers, directoryUrl, profile?, store, acme, now?, schedule?, random? })`.
+`createCertificateManager({ identifiers, directoryUrl, profile?, store, acme, waitForFirst?, now?, schedule?, random? })`.
 Identifiers are validated and canonicalised first (RFC 5952 IPv6, lower-case hostnames with a dot, no
 wildcard — http-01 cannot prove one); an invalid list throws `TypeError`.
 
@@ -82,10 +82,12 @@ wildcard — http-01 cannot prove one); an invalid list throws `TypeError`.
   its SANs cover every identifier; otherwise it is replaced. `account.json` (`{ version: 1, key: <JWK> }`,
   0600) holds the account key; an unreadable one is set aside as `.corrupt-<epoch>` and a new account made.
 - **Start:** loads the stored pair, obtains one if it is missing or due, and resolves with `current()`. It
-  rejects with the failure only when there is nothing to serve; the retry is scheduled either way.
+  rejects with the failure only when there is nothing to serve; the retry is scheduled either way. With
+  `waitForFirst` it logs the failure and the next try and resolves once a retry succeeds (null after `stop()`):
+  a service manager starts a process that ended again within seconds, which would forget the backoff and order anew.
 - **Renewal:** due once less than a third of the validity remains; checked every hour ±10 % (jitter, so
   hosts do not renew in step). Each renewal uses a new P-256 certificate key.
-- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After` even when that is longer; a success
+- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After`, however long (a wait past one timer's limit runs over several); a success
   resets it. A failure never deletes or overwrites the stored or served certificate, even an expired one,
   which stays served until a renewal succeeds. A certificate that cannot be written is still served from
   memory, so a full disk never burns the CA's duplicate-certificate limit.

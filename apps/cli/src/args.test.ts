@@ -317,6 +317,7 @@ describe("parseRelayArgs", () => {
 			hostPorts: { first: 8443, last: 8542 },
 			identifiers: [],
 			install: false,
+			service: false,
 			verbose: false,
 			help: false,
 		});
@@ -359,9 +360,14 @@ describe("parseRelayArgs", () => {
 			"443",
 			"--host-ports",
 			"9000-9009",
+			"--service",
 			"--verbose",
 		]);
-		expect(parseRelayArgs(relayArgv(options).slice(1))).toEqual({ ...options, install: false });
+		expect(parseRelayArgs(relayArgv(options).slice(1))).toEqual({
+			...options,
+			install: false,
+			service: true,
+		});
 	});
 });
 

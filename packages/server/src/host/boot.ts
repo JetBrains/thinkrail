@@ -32,6 +32,13 @@ import {
 	type RunningServer,
 } from "./server";
 
+interface AcmeOptions {
+	readonly identifiers: readonly CertificateIdentifier[];
+	readonly directoryUrl?: string;
+	/** Wait for a first certificate instead of failing the start: for a service, which is started again whenever it ends. */
+	readonly waitForFirst?: boolean;
+}
+
 export interface BootHostOptions {
 	port: number;
 	host: string;
@@ -44,7 +51,7 @@ export interface BootHostOptions {
 	verbose?: boolean;
 	resolveShellEnv?: boolean;
 	/** Serve https on `port` with a Let's Encrypt certificate for these identifiers (`serve --public`). */
-	acme?: { identifiers: readonly CertificateIdentifier[]; directoryUrl?: string };
+	acme?: AcmeOptions;
 	behindProxy?: boolean;
 	socket?: string;
 	publicUrls?: readonly string[];
@@ -186,7 +193,7 @@ export interface BootRelayOptions {
 	/** The IP address or domain hosts and browsers reach the relay at. */
 	publicHost: string;
 	/** A Let's Encrypt certificate for these identifiers; without, plain http (development only). */
-	acme?: { identifiers: readonly CertificateIdentifier[]; directoryUrl?: string };
+	acme?: AcmeOptions;
 	appVersion?: string;
 	verbose?: boolean;
 }
@@ -268,9 +275,7 @@ export async function bootRelay(options: BootRelayOptions): Promise<RunningRelay
 	};
 }
 
-function publicTls(
-	acme: NonNullable<BootHostOptions["acme"]>,
-): NonNullable<CreateServerOptions["tls"]> {
+function publicTls(acme: AcmeOptions): NonNullable<CreateServerOptions["tls"]> {
 	const store = createTlsStore();
 	return {
 		certificates: createCertificateManager({
@@ -278,6 +283,7 @@ function publicTls(
 			directoryUrl: acme.directoryUrl ?? LETS_ENCRYPT_DIRECTORY,
 			store,
 			acme: createAcmeClient({ accountKey: store.accountKey() }),
+			...(acme.waitForFirst ? { waitForFirst: true } : {}),
 		}),
 		httpPort: ACME_CHALLENGE_PORT,
 	};

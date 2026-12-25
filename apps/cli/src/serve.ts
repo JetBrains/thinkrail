@@ -136,6 +136,7 @@ export async function runServe(
 					acme: {
 						identifiers: plan.identifiers,
 						...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
+						...(options.service ? { waitForFirst: true } : {}),
 					},
 				}
 			: {}),
