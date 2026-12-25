@@ -2,6 +2,7 @@
 	"access.claim.description": "You become this host's owner. Check that the fingerprint below matches the one in the host's terminal; a claim link works once, for ten minutes.",
 	"access.claim.submit": "Claim",
 	"access.claim.title": "Claim this ThinkRail host",
+	"access.commandNeedsOwner": "This command runs on the host, outside this chat. Ask the host's owner to run it.",
 	"access.denied": "You don't have access to do this",
 	"access.deviceGuess": "{{browser}} on {{system}}",
 	"access.error.alreadyClaimed": "This host already has an owner. Ask them for an invite link.",

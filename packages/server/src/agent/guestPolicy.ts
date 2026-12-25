@@ -79,6 +79,14 @@ export function guestDriversOf(sessionId: string): GuestDriver[] {
 	return [...(chats.get(sessionId)?.drivers ?? [])].map(([personId, name]) => ({ personId, name }));
 }
 
+/** Those of the guests the owner has not allowed in the chat for good. */
+export function guestsNotAllowed(
+	sessionId: string,
+	guests: readonly GuestDriver[],
+): readonly GuestDriver[] {
+	return guests.filter(({ personId }) => !approvals.has(sessionId, personId));
+}
+
 /** Forgets a chat's guests and the owner's approvals for them (the chat was deleted). */
 export function forgetGuestChat(sessionId: string): void {
 	chats.delete(sessionId);
@@ -136,6 +144,9 @@ export function guestCallNeedsOwner(
 	if (toolName === "spec_create" && typeof input.path === "string") {
 		return isHostLoadedPath(input.path, cwd);
 	}
+	if (toolName === "Agent" && typeof input.task === "string" && input.task.startsWith("/")) {
+		return true;
+	}
 	if (CHAT_TOOLS.has(toolName)) return false;
 	if (toolName === "background_command") return input.action === "start";
 	if (!FILE_TOOLS.has(toolName)) return true;
@@ -157,9 +168,9 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 		const chat = chats.get(root);
 		if (!chat || chat.drivers.size === 0) return undefined;
 		if (!guestCallNeedsOwner(event.toolName, event.input, ctx.cwd)) return undefined;
-		const waiting = [...chat.drivers].filter(([personId]) => !approvals.has(root, personId));
+		const waiting = guestsNotAllowed(root, guestDriversOf(root));
 		if (waiting.length === 0) return undefined;
-		const guests = waiting.map(([, name]) => name);
+		const guests = waiting.map(({ name }) => name);
 		const answer = await selectForToolCall(
 			root,
 			{
@@ -173,7 +184,7 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 			ctx.signal ? { signal: ctx.signal } : undefined,
 		);
 		if (isApprovalOption(answer) && answer !== "deny") {
-			if (answer === "guest") for (const [personId] of waiting) approvals.allow(root, personId);
+			if (answer === "guest") for (const { personId } of waiting) approvals.allow(root, personId);
 			rememberApproval(event.toolCallId);
 			return undefined;
 		}

@@ -321,7 +321,8 @@ or a path that is not in that method's params fails to compile.
 - **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending
   extension dialog, by `response.id`). A path may name an array of ids (`workspace.removalCheck`). A call
   whose params name none of its listed resources acts on the whole host.
-- **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
+- **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request; **`COMMAND_NEEDS_OWNER`** the one of a
+  guest's message that names an extension's slash command ([[submodule-server-agent]] § Shared chats).
 - **`shared`**: named no resource, the call needs only some live grant at its level, since it reveals no
   project, workspace or chat — `model.list` / `default` / `clampThinking` / `refresh`, `extension.list`,
   `locales.list`, `themes.list`, `fonts.list`, `client.reportError`, the device's own `push.vapidKey` /
