@@ -51,6 +51,7 @@ import {
 	type MobileToolState,
 	mobileBack,
 	mobileChatTab,
+	mobileShownSession,
 	mobileStack,
 } from "./screens";
 import { runMobileBack } from "./transitions";
@@ -104,6 +105,7 @@ export function MobileWorkspace({
 	const chat = mobileChatTab(document, centerTab, preferredSessionId);
 	const stack = mobileStack({ tab, creationId: null, workspaceId, chat, centerTab, tool });
 	const top = stack.at(-1);
+	useShownChat(mobileShownSession(stack, chat));
 	const back = () => runMobileBack(mobileBack(stack), () => onTool(null));
 	if (top?.kind === "resource") {
 		return (
@@ -240,7 +242,6 @@ function MobileChatScreen({
 	);
 	const repository = useRepository(workspaceId);
 	const chatActions = useChatActions();
-	useShownChat(chat?.sessionId ?? null);
 	const openFile = useCallback(
 		(path: string, line?: number) => {
 			if (line === undefined) void openFileInTab(workspaceId, path, "preview");

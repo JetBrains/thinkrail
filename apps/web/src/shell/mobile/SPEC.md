@@ -74,10 +74,11 @@ values:
    extension panel, resource tab or center terminal — rendered with the desktop's own resource bodies.
 
 Only the top screen mounts. Its header shows the connection status: always on a tab's root, and on every
-screen above it while the host is not connected, so no screen looks live when it is not. The shell hears chat events only for the chat screen it shows
-(`client.subscribe`, through `chat`'s `useChatInterest` / `useShownChat`, [[submodule-web-chat]] § Shared
-chats): a phone on a host with many busy chats receives one chat's stream, and a chat it comes back to
-re-reads its transcript. The chat screen's header has **New chat** (`MobileNewChat`: `startChatInTab`, hidden
+screen above it while the host is not connected, so no screen looks live when it is not. The shell hears chat events only for the chat its top screen draws
+(`mobileShownSession`: the chat, its Plan or Resources tool, a plan document or a resource detail; through
+`client.subscribe` and `chat`'s `useChatInterest` / `useShownChat`, [[submodule-web-chat]] § Shared
+chats): a phone on a host with many busy chats receives one chat's stream, going from the chat to its Plan
+keeps it, and a chat it comes back to re-reads its transcript. The chat screen's header has **New chat** (`MobileNewChat`: `startChatInTab`, hidden
 from who may not create one), and it carries the chip row: Chats, Changes (`openChangesTab` at the
 workspace's diff scope, so the review lands as the center resource and its screen opens; absent for a
 chat without a project, as Chats and New chat are: that workspace is one chat), Files, Terminal, Plan, Resources. A file tapped in Files or a file link in the chat

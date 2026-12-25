@@ -47,6 +47,25 @@ export function mobileStack(input: MobileStackInput): readonly MobileScreen[] {
 	return stack;
 }
 
+/** The chat whose live events the top screen draws, or null when it draws none. */
+export function mobileShownSession(
+	stack: readonly MobileScreen[],
+	chat: MobileChatTab | null,
+): string | null {
+	const top = stack.at(-1);
+	switch (top?.kind) {
+		case "chat":
+			return top.chat?.sessionId ?? null;
+		case "tool":
+			return top.tool === "plan" || top.tool === "resources" ? (chat?.sessionId ?? null) : null;
+		case "resource":
+			if (top.tab.kind === "document") return top.tab.sourceId;
+			return top.tab.kind === "resource" ? top.tab.sessionId : null;
+		default:
+			return null;
+	}
+}
+
 export type MobileBack =
 	| { readonly kind: "close-tool" }
 	| { readonly kind: "show-chat"; readonly tabId: string }

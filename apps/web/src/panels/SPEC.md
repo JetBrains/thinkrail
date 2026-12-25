@@ -2562,7 +2562,9 @@ own section. The kebab menu (`plan-menu`, a
   Copy / Save-.md export via `planCompletionSummary`. There is **no in-page "Review mode"** — findings live in the right-panel **Review** tab;
   when the reviewer agent has open comments (`selectAgentReviewCommentCount` — open, `author: "agent"`) the
   header shows a **`N comments`** chip (`plan-review-comments`) that `requestToolView(ws, "review")` to
-  focus that tab. Once an item re-opens after a completion the Summary note
+  focus that tab. Where the shell passes `onOpenChanges` (the phone has a Changes screen and no side panels), the
+  chip and the plan's commits open that instead. The live slot re-reads a stale transcript itself
+  (`useTranscriptSync`), so a plan shown without its chat still gets the agent's question. Once an item re-opens after a completion the Summary note
   stays visible via `planStaleSummary`, marked stale with an `Updating…` badge (`plan-summary-stale`)
   instead of disappearing, until the agent rewrites it at the next completion — exports stay gated on
   `planCompletionSummary`. `FileRow` (`planFileRow.tsx`, its own module so plan surfaces
