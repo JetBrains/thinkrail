@@ -122,6 +122,7 @@ import {
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,
+	LayoutCenterTab,
 	LayoutToolId,
 	WorkbenchFrame,
 	WorkspaceLayoutDocument,
@@ -159,6 +160,7 @@ import {
 	type ModelRef,
 	SETTLED_SHELF_PAGE,
 	selectActiveWorkspaceProjectId,
+	selectAttentionCenterTab,
 	selectChatAttended,
 	selectChatFirstPrompt,
 	selectFilesTreeView,
@@ -449,6 +451,17 @@ export interface RouteChatTarget {
 	navTick: number;
 	navigation: CenterNavigationStamp | null;
 	validated: boolean;
+}
+
+/** The chat a person asked for, by a route, a pick or New chat, until it is on screen. */
+export interface ChatRequest {
+	workspaceId: string;
+	/** Null while a new chat is being created. */
+	sessionId: string | null;
+	navTick: number;
+	navigation: CenterNavigationStamp | null;
+	/** Its last load failed, or the host has no such chat there. */
+	failed: boolean;
 }
 
 export interface ComposerFocusRequest {
@@ -1344,6 +1357,7 @@ interface AppState {
 	workspaceSelectionHistory: string[];
 	routeChatTarget: RouteChatTarget | null;
 	routeChatTargetGeneration: number;
+	chatRequest: ChatRequest | null;
 	composerFocusRequest: ComposerFocusRequest | null;
 	/** What the desktop's shell told this page about its hosts; `null` in a browser tab. */
 	desktopHosts: DesktopHosts | null;
@@ -1555,6 +1569,14 @@ interface AppState {
 	) => void;
 	validateRouteChatTarget: (sessionId: string) => void;
 	clearRouteChatTarget: () => void;
+	requestChat: (
+		workspaceId: string,
+		sessionId: string | null,
+		navigation: CenterNavigationStamp | null,
+	) => ChatRequest;
+	/** Marks exactly this request; one made since then stays as it is. */
+	failChatRequest: (request: ChatRequest | null) => void;
+	clearChatRequest: () => void;
 	requestComposerFocus: (
 		workspaceId: string,
 		sessionId?: string,
@@ -2457,6 +2479,34 @@ export function shouldAdvanceAcceptedNavigation(
 	return readLayoutNavigationClock(attention, navigation.groupId) === undefined;
 }
 
+/** The requested chat that owns the screen: until it is the selected tab, or a newer navigation replaced it. */
+export function selectPendingChatRequest(
+	state: Pick<
+		AppState,
+		| "chatRequest"
+		| "activeWorkspaceId"
+		| "navTickByWorkspace"
+		| "activeTabByWorkspace"
+		| "tabsByWorkspace"
+		| "layoutDocumentsByWorkspace"
+		| "layoutAttentionByWorkspace"
+	>,
+): ChatRequest | null {
+	const request = state.chatRequest;
+	if (!request || state.activeWorkspaceId !== request.workspaceId) return null;
+	const { workspaceId, sessionId, navigation } = request;
+	const isRequested = (tab: EditorTab | LayoutCenterTab | null | undefined) =>
+		tab?.kind === "chat" && tab.sessionId === sessionId;
+	if (isRequested(selectAttentionCenterTab(state, workspaceId))) return null;
+	const opening = state.tabsByWorkspace[workspaceId]?.find(
+		(tab) => tab.id === state.activeTabByWorkspace[workspaceId],
+	);
+	const current = navigation
+		? layoutOpenOptionsForNavigation(state, workspaceId, navigation).activate !== false
+		: selectWorkspaceNavTick(state, workspaceId) === request.navTick || isRequested(opening);
+	return current ? request : null;
+}
+
 export function isCenterNavigationCurrent(
 	state: { layoutAttentionByWorkspace: Record<string, LayoutAttention> },
 	workspaceId: string,
@@ -2610,6 +2660,9 @@ function withoutChat(
 			: {}),
 		...(targetsLocation ? { chatLocationRequest: null } : {}),
 		...(targetsRoute ? { routeChatTarget: null } : {}),
+		...(s.chatRequest?.workspaceId === workspaceId && s.chatRequest.sessionId === sessionId
+			? { chatRequest: { ...s.chatRequest, failed: true } }
+			: {}),
 		...(targetsHistory ? { historyOpenRequest: null } : {}),
 	};
 }
@@ -2944,6 +2997,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	workspaceSelectionHistory: [],
 	routeChatTarget: null,
 	routeChatTargetGeneration: 0,
+	chatRequest: null,
 	composerFocusRequest: null,
 	desktopHosts: null,
 	setDesktopHosts: (desktopHosts) => set({ desktopHosts }),
@@ -3560,18 +3614,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => {
 			if (refusesEntry(state, workspace.id)) return {};
 			const advanced = advanceCenterNavigation(state, workspace.id);
+			const target = sessionId
+				? {
+						workspaceId: workspace.id,
+						sessionId,
+						navTick: selectWorkspaceNavTick(state, workspace.id) + 1,
+						navigation: advanced.stamp,
+					}
+				: null;
 			return {
 				...advanced.patch,
 				...workspaceActivationPatch(state, workspace),
-				routeChatTarget: sessionId
-					? {
-							workspaceId: workspace.id,
-							sessionId,
-							navTick: selectWorkspaceNavTick(state, workspace.id) + 1,
-							navigation: advanced.stamp,
-							validated: false,
-						}
-					: null,
+				routeChatTarget: target && { ...target, validated: false },
+				chatRequest: target && { ...target, failed: false },
 				routeChatTargetGeneration: sessionId
 					? state.routeChatTargetGeneration + 1
 					: state.routeChatTargetGeneration,
@@ -3585,6 +3640,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	clearRouteChatTarget: () =>
 		set((state) => (state.routeChatTarget ? { routeChatTarget: null } : state)),
+	requestChat: (workspaceId, sessionId, navigation) => {
+		const navTick = selectWorkspaceNavTick(get(), workspaceId);
+		const chatRequest = { workspaceId, sessionId, navTick, navigation, failed: false };
+		set({ chatRequest });
+		return chatRequest;
+	},
+	failChatRequest: (request) =>
+		set((state) =>
+			request && state.chatRequest === request
+				? { chatRequest: { ...request, failed: true } }
+				: state,
+		),
+	clearChatRequest: () => set((state) => (state.chatRequest ? { chatRequest: null } : state)),
 	requestComposerFocus: (workspaceId, sessionId, options) =>
 		set((state) => ({
 			composerFocusRequest: {

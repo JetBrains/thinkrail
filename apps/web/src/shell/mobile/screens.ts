@@ -1,4 +1,4 @@
-import type { ClosedChat } from "../../store";
+import type { ChatRequest, ClosedChat } from "../../store";
 import { collectCenterGroups, type LayoutCenterTab, type WorkspaceLayoutDocument } from "../layout";
 
 export type MobileTab = "projects" | "inbox";
@@ -9,13 +9,23 @@ export type MobileChatTab = Extract<LayoutCenterTab, { kind: "chat" }>;
 export interface MobileToolState {
 	readonly workspaceId: string;
 	readonly tool: MobileTool;
+	/** The chat the tool stands over, or null when the workspace showed none. */
+	readonly sessionId: string | null;
+	/** That chat is only requested: when the request ends, nobody picked the chat that shows instead. */
+	readonly overRequest: boolean;
 }
 
 export type MobileScreen =
 	| { readonly kind: "projects" }
 	| { readonly kind: "inbox" }
 	| { readonly kind: "creation"; readonly creationId: string }
-	| { readonly kind: "chat"; readonly workspaceId: string; readonly chat: MobileChatTab | null }
+	| {
+			readonly kind: "chat";
+			readonly workspaceId: string;
+			readonly chat: MobileChatTab | null;
+			/** The chat asked for, which owns the screen until it is the selected tab. */
+			readonly request: ChatRequest | null;
+	  }
 	| { readonly kind: "resource"; readonly workspaceId: string; readonly tab: LayoutCenterTab }
 	| { readonly kind: "tool"; readonly workspaceId: string; readonly tool: MobileTool };
 
@@ -24,11 +34,12 @@ export interface MobileStackInput {
 	readonly creationId: string | null;
 	readonly workspaceId: string | null;
 	readonly chat: MobileChatTab | null;
+	readonly request: ChatRequest | null;
 	readonly centerTab: LayoutCenterTab | null;
 	readonly tool: MobileToolState | null;
 }
 
-/** The screens a phone shows, root first: the tab's root, the active workspace's chat, an open tool, then the selected non-chat resource. */
+/** The screens a phone shows, root first: the tab's root, the active workspace's chat, an open tool, then the selected non-chat resource. A requested chat stands in for the workspace's chat and resource. */
 export function mobileStack(input: MobileStackInput): readonly MobileScreen[] {
 	const root: MobileScreen = input.tab === "inbox" ? { kind: "inbox" } : { kind: "projects" };
 	const { workspaceId } = input;
@@ -37,27 +48,44 @@ export function mobileStack(input: MobileStackInput): readonly MobileScreen[] {
 			? [root]
 			: [root, { kind: "creation", creationId: input.creationId }];
 	}
-	const stack: MobileScreen[] = [root, { kind: "chat", workspaceId, chat: input.chat }];
+	const { request } = input;
+	const chat = request ? null : input.chat;
+	const stack: MobileScreen[] = [root, { kind: "chat", workspaceId, chat, request }];
 	if (input.tool?.workspaceId === workspaceId) {
 		stack.push({ kind: "tool", workspaceId, tool: input.tool.tool });
 	}
-	if (input.centerTab && input.centerTab.kind !== "chat") {
+	if (!request && input.centerTab && input.centerTab.kind !== "chat") {
 		stack.push({ kind: "resource", workspaceId, tab: input.centerTab });
 	}
 	return stack;
 }
 
+/** The open tool now that `sessionId` is the chat under it: a request, or another chat taking the place of one still open, closes it. */
+export function mobileToolOver(
+	tool: MobileToolState | null,
+	workspaceId: string,
+	sessionId: string | null,
+	requested: boolean,
+	document: WorkspaceLayoutDocument | undefined,
+): MobileToolState | null {
+	if (tool?.workspaceId !== workspaceId) return tool;
+	const covered = tool.sessionId;
+	if (covered === sessionId && tool.overRequest === requested) return tool;
+	const stillOpen = placedChats(document).some((chat) => chat.sessionId === covered);
+	const picked = requested || (sessionId !== null && stillOpen && !tool.overRequest);
+	if (covered !== null && covered !== sessionId && picked) return null;
+	return { ...tool, sessionId, overRequest: requested };
+}
+
 /** The chat whose live events the top screen draws, or null when it draws none. */
-export function mobileShownSession(
-	stack: readonly MobileScreen[],
-	chat: MobileChatTab | null,
-): string | null {
+export function mobileShownSession(stack: readonly MobileScreen[]): string | null {
 	const top = stack.at(-1);
+	const under = stack.find((screen) => screen.kind === "chat")?.chat?.sessionId ?? null;
 	switch (top?.kind) {
 		case "chat":
-			return top.chat?.sessionId ?? null;
+			return under;
 		case "tool":
-			return top.tool === "plan" || top.tool === "resources" ? (chat?.sessionId ?? null) : null;
+			return top.tool === "plan" || top.tool === "resources" ? under : null;
 		case "resource":
 			if (top.tab.kind === "document") return top.tab.sourceId;
 			return top.tab.kind === "resource" ? top.tab.sessionId : null;

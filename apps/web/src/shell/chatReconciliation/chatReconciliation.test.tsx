@@ -9,7 +9,15 @@ const actualTransport = { ...(await import("../../transport")) };
 type LoadedMessages = Awaited<
 	ReturnType<typeof actualTransport.getSessionMessagesWithSkillBaseline>
 >;
-const transcripts: { sessionId: string; resolve: (loaded: LoadedMessages) => void }[] = [];
+const transcripts: ({ sessionId: string } & Pick<
+	ReturnType<typeof Promise.withResolvers<LoadedMessages>>,
+	"resolve" | "reject"
+>)[] = [];
+let creation: ReturnType<
+	typeof Promise.withResolvers<
+		Awaited<ReturnType<typeof actualTransport.createSessionWithSkillBaseline>>
+	>
+>;
 mock.module("../../transport", () => ({
 	...actualTransport,
 	getTransport: () => ({
@@ -18,15 +26,19 @@ mock.module("../../transport", () => ({
 			return new Promise<SessionSummary[]>((resolve) => catalogs.push({ resolve }));
 		},
 	}),
-	getSessionMessagesWithSkillBaseline: ({ sessionId }: { sessionId: string }) =>
-		new Promise<LoadedMessages>((resolve) => transcripts.push({ sessionId, resolve })),
+	getSessionMessagesWithSkillBaseline: ({ sessionId }: { sessionId: string }) => {
+		const { promise, resolve, reject } = Promise.withResolvers<LoadedMessages>();
+		transcripts.push({ sessionId, resolve, reject });
+		return promise;
+	},
+	createSessionWithSkillBaseline: () => creation.promise,
 }));
 
-const { chatTabId, useAppStore } = await import("../../store");
+const { chatTabId, selectPendingChatRequest, useAppStore } = await import("../../store");
 const { hydrateChatResource, useWorkspaceChatCatalogReconciliation } = await import(
 	"./chatReconciliation"
 );
-const { openChatInTab } = await import("../../panels/openChat");
+const { openChatInTab, startChatInTab } = await import("../../panels/openChat");
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
 const globals = globalThis as ReactGlobals;
 const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
@@ -418,4 +430,126 @@ test("a kept resource's install lists its chat in history under the transcript's
 	expect(useAppStore.getState().closedChatsByWorkspace[workspaceId]).toEqual([
 		expect.objectContaining({ sessionId: "closed", title: "closed" }),
 	]);
+});
+
+const requested = () => selectPendingChatRequest(useAppStore.getState());
+
+function follow(sessionId: string): void {
+	useAppStore
+		.getState()
+		.activateWorkspaceFromRoute({ id: workspaceId, projectId: "project" }, sessionId);
+}
+
+function select(sessionId: string): void {
+	const attention = useAppStore.getState().layoutAttentionByWorkspace[workspaceId];
+	if (!attention) throw new Error("No attention");
+	commit(documentFor(["kept", sessionId]));
+	useAppStore.setState({
+		layoutAttentionByWorkspace: {
+			[workspaceId]: {
+				...attention,
+				selectedByGroup: { center: chatTabId(workspaceId, sessionId) },
+			},
+		},
+	});
+}
+
+test("a picked chat replaces a route still loading and stays requested until it is the selected tab", async () => {
+	follow("alpha");
+	expect(requested()?.sessionId).toBe("alpha");
+	const picked = openChatInTab(workspaceId, "beta");
+	useAppStore.getState().clearRouteChatTarget();
+	expect(requested()?.sessionId).toBe("beta");
+	await resolveRead(0, "beta");
+	await picked;
+	expect(requested()?.sessionId).toBe("beta");
+	select("beta");
+	expect(requested()).toBeNull();
+});
+
+test("a route to a chat the workspace does not have stays requested as failed", async () => {
+	await mount();
+	await act(async () => follow("missing"));
+	await reply([summary("kept"), summary("closed"), summary("todo")]);
+	expect(useAppStore.getState().routeChatTarget).toBeNull();
+	expect(requested()).toMatchObject({ sessionId: "missing", failed: true });
+});
+
+test("a late failure never marks a newer request for the same chat", async () => {
+	const first = openChatInTab(workspaceId, "beta");
+	const again = openChatInTab(workspaceId, "beta");
+	transcripts[0]?.reject(new Error("gone"));
+	await first;
+	expect(requested()).toMatchObject({ sessionId: "beta", failed: false });
+	transcripts[1]?.reject(new Error("gone"));
+	await again;
+	expect(requested()).toMatchObject({ sessionId: "beta", failed: true });
+});
+
+test("a request outlives a passive navigation and its chat's deletion, and ends with its workspace", () => {
+	void openChatInTab(workspaceId, "beta");
+	useAppStore.getState().noteNavigation(workspaceId);
+	expect(requested()).toMatchObject({ sessionId: "beta", failed: false });
+	useAppStore.getState().deleteChat(workspaceId, "beta");
+	expect(requested()).toMatchObject({ sessionId: "beta", failed: true });
+	useAppStore.getState().selectMain();
+	expect(requested()).toBeNull();
+});
+
+/** A link's first step, before the workspace list has answered. */
+function link(sessionId: string): void {
+	useAppStore.getState().noteNavigation(workspaceId);
+	useAppStore.getState().requestChat(workspaceId, sessionId, null);
+}
+
+test("a chat that answers late opens behind the link followed meanwhile", async () => {
+	creation = Promise.withResolvers();
+	const started = startChatInTab(workspaceId);
+	link("beta");
+	creation.resolve({
+		result: { sessionId: "fresh", model: null, thinkingLevel: "medium" },
+		syncedTick: 0,
+	});
+	await started;
+	expect(requested()?.sessionId).toBe("beta");
+	expect(opens()).toContainEqual({ sessionId: "fresh", activate: false });
+
+	const picked = openChatInTab(workspaceId, "alpha");
+	expect(requested()?.sessionId).toBe("alpha");
+	link("beta");
+	await resolveRead(transcripts.length - 1, "alpha");
+	await picked;
+	expect(requested()?.sessionId).toBe("beta");
+	expect(opens()).toContainEqual({ sessionId: "alpha", activate: false });
+});
+
+test("a New chat whose request a newer navigation ended opens behind the chat on screen", async () => {
+	creation = Promise.withResolvers();
+	const started = startChatInTab(workspaceId);
+	useAppStore.getState().clearChatRequest();
+	creation.resolve({
+		result: { sessionId: "fresh", model: null, thinkingLevel: "medium" },
+		syncedTick: 0,
+	});
+	await started;
+	expect(requested()).toBeNull();
+	expect(opens()).toContainEqual({ sessionId: "fresh", activate: false });
+});
+
+test("New chat is requested from the tap, through its creation, to its tab", async () => {
+	creation = Promise.withResolvers();
+	const started = startChatInTab(workspaceId);
+	expect(requested()).toMatchObject({ sessionId: null, failed: false });
+	creation.resolve({
+		result: { sessionId: "fresh", model: null, thinkingLevel: "medium" },
+		syncedTick: 0,
+	});
+	await started;
+	expect(requested()?.sessionId).toBe("fresh");
+
+	creation = Promise.withResolvers();
+	const refused = startChatInTab(workspaceId);
+	creation.reject(new Error("no"));
+	await refused;
+	expect(requested()).toMatchObject({ sessionId: null, failed: true });
 });

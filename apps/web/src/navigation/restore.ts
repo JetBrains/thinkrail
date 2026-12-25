@@ -3,6 +3,7 @@ import {
 	isNavigationChange,
 	selectAttentionCenterTab,
 	selectCurrentRouteChatTarget,
+	selectPendingChatRequest,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
 	useAppStore,
@@ -211,6 +212,9 @@ export function startNavigation({ driver, listWorkspaces }: NavigationDeps): () 
 			const state = useAppStore.getState();
 			if (state.activeWorkspaceId) state.noteNavigation(state.activeWorkspaceId);
 			useAppStore.getState().clearRouteChatTarget();
+			if (location.kind === "chat" && location.workspaceId === state.activeWorkspaceId)
+				state.requestChat(location.workspaceId, location.sessionId, null);
+			else state.clearChatRequest();
 		});
 		const canonical = serializeLocation(location);
 		if (canonical !== fragment) driver.replace(canonical);
@@ -238,6 +242,10 @@ export function startNavigation({ driver, listWorkspaces }: NavigationDeps): () 
 		}
 		if (state.welcomeGeneration !== previous.welcomeGeneration && pending) {
 			void attempt(pending.generation);
+		}
+		if (state.chatRequest && !selectPendingChatRequest(state)) {
+			state.clearChatRequest();
+			return;
 		}
 		if (state.routeChatTarget && !selectCurrentRouteChatTarget(state)) {
 			state.clearRouteChatTarget();

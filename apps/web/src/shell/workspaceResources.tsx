@@ -163,6 +163,33 @@ export function EditorResourceBody({
 
 const CHAT_RETRY_DELAY_MS = 4000;
 
+/** Stands for a chat that is not on this page yet, with a way to ask again when it takes long or failed. */
+export function RestoringChat({
+	failed = false,
+	onRetry,
+}: {
+	failed?: boolean;
+	onRetry: () => void;
+}) {
+	const t = useT();
+	const [stalled, setStalled] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setStalled(true), CHAT_RETRY_DELAY_MS);
+		return () => clearTimeout(timer);
+	}, []);
+	if (!stalled && !failed) return <MissingResource kind="chat" />;
+	return (
+		<div className="flex h-full flex-col items-center justify-center gap-8 text-text-muted">
+			<span className="tr-text-ui">
+				{failed ? t("shell.workbench.chatRestoreFailed") : t("shell.workbench.chatRestoreSlow")}
+			</span>
+			<Button variant="outline" size="m" onClick={onRetry}>
+				{t("common.retry")}
+			</Button>
+		</div>
+	);
+}
+
 export function ChatResourceBody({
 	workspaceId,
 	tab,
@@ -192,13 +219,6 @@ export function ChatResourceBody({
 	const remoteControl = useRemoteControl(workspaceId, tab.sessionId);
 	const share = useShareChat(workspaceId, tab.sessionId);
 	const headerActions = [share.item, remoteControl.item].filter((item) => item !== null);
-	const [stalled, setStalled] = useState(false);
-	useEffect(() => {
-		if (available) return;
-		setStalled(false);
-		const timer = setTimeout(() => setStalled(true), CHAT_RETRY_DELAY_MS);
-		return () => clearTimeout(timer);
-	}, [available, tab.sessionId]);
 	if (available) {
 		return (
 			<ErrorBoundary
@@ -253,15 +273,7 @@ export function ChatResourceBody({
 				}
 			});
 	};
-	if (!stalled) return <MissingResource kind="chat" />;
-	return (
-		<div className="flex h-full flex-col items-center justify-center gap-8 text-text-muted">
-			<span className="tr-text-ui">{t("shell.workbench.chatRestoreSlow")}</span>
-			<Button variant="outline" size="m" onClick={retry}>
-				{t("common.retry")}
-			</Button>
-		</div>
-	);
+	return <RestoringChat key={tab.sessionId} onRetry={retry} />;
 }
 
 export function ResourceTabResourceBody({
