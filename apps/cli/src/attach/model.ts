@@ -229,6 +229,9 @@ export function setTyping(flow: QuestionFlow, typing: boolean): QuestionFlow {
 	return { ...flow, typing };
 }
 
+const tickedLabels = (flow: QuestionFlow, question: Question): string[] =>
+	flow.ticked.flatMap((index) => question.options[index]?.label ?? []);
+
 /** Records the current question's answer and moves to the next; an unusable choice changes nothing. */
 export function answerQuestion(flow: QuestionFlow, choice: AnswerChoice): QuestionFlow {
 	const question = currentQuestion(flow);
@@ -238,9 +241,11 @@ export function answerQuestion(flow: QuestionFlow, choice: AnswerChoice): Questi
 	if (choice.kind === "other") {
 		const text = choice.text.trim();
 		if (!text) return flow;
-		answer = { ...base, kind: "custom", answer: text };
+		answer = question.multiSelect
+			? { ...base, kind: "multi", answer: text, selected: tickedLabels(flow, question) }
+			: { ...base, kind: "custom", answer: text };
 	} else if (choice.kind === "ticked") {
-		const selected = flow.ticked.flatMap((index) => question.options[index]?.label ?? []);
+		const selected = tickedLabels(flow, question);
 		if (selected.length === 0) return flow;
 		answer = { ...base, kind: "multi", answer: null, selected };
 	} else {

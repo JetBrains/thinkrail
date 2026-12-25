@@ -109,7 +109,8 @@ unit-tested without a terminal.
   in a long chat, so in a chat the footer carries the notice and the lost connection.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
   `ask_user_question`, the card shows each question in turn: its options, *Other…* (type an answer; Esc
-  goes back to the options) and, for a multi-select question, ticks and *Done*. The last answer sends
+  goes back to the options) and, for a multi-select question, ticks and *Done*; there *Other…* adds its
+  text to the ticked options. The last answer sends
   `session.respondToTool` with `{ answers, cancelled: false }` in the tool's own shape (`option`,
   `custom`, `multi`); a refusal reopens the card. The card closes when the host's state stops waiting.
   Other interactive tools and extension dialogs show as *needs input* only.
