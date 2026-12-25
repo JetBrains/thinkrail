@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { attributionStorageKey, readAttributionContext } from "./browserStorage";
+import { attributionStorageKey, readStoredAttributionContext } from "./browserStorage";
 import {
 	initAttributionRecording,
 	recordCurrentAttributionTouch,
@@ -99,7 +99,7 @@ describe("attribution recording consent timing", () => {
 
 		page.setJourney(journeyId, true);
 		expect(page.values.has(attributionStorageKey)).toBeTrue();
-		expect(readAttributionContext(journeyId, page.dependencies.storage())).toMatchObject({
+		expect(readStoredAttributionContext(page.dependencies.storage())).toMatchObject({
 			first_touch: expect.objectContaining({ referrer_class: "direct" }),
 		});
 
@@ -148,9 +148,7 @@ describe("attribution recording per document", () => {
 		expect(bridgeId).toBeDefined();
 		expect(page.calls).toEqual([]);
 		expect(page.values.get(attributionStorageKey)).toBe(stored);
-		expect(readAttributionContext(journeyId, page.dependencies.storage())?.bridge_id).toBe(
-			bridgeId,
-		);
+		expect(readStoredAttributionContext(page.dependencies.storage())?.bridge_id).toBe(bridgeId);
 	});
 
 	test("records a later grant's navigation at its first action only", () => {
@@ -166,9 +164,7 @@ describe("attribution recording per document", () => {
 
 		expect(bridgeId).toBeDefined();
 		expect(page.calls).toEqual([]);
-		expect(readAttributionContext(journeyId, page.dependencies.storage())?.bridge_id).toBe(
-			bridgeId,
-		);
+		expect(readStoredAttributionContext(page.dependencies.storage())?.bridge_id).toBe(bridgeId);
 	});
 
 	test("records the page again for a new journey", () => {
@@ -179,7 +175,7 @@ describe("attribution recording per document", () => {
 
 		recordCurrentAttributionTouch(page.dependencies);
 
-		expect(readAttributionContext(nextJourneyId, page.dependencies.storage())).toMatchObject({
+		expect(readStoredAttributionContext(page.dependencies.storage())).toMatchObject({
 			first_touch: expect.objectContaining({ referrer_class: "direct" }),
 		});
 	});
