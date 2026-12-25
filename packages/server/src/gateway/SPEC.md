@@ -73,14 +73,19 @@ gateway), written 0600 through a temporary file and a rename:
   interrupted one still refuses their host after a gateway restart.
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
-- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
+- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port },
+  retired: [port] }`):
   the lowest free one the range never handed out, given on first need and kept for good. The gateway
   listens on a new port before it keeps it, so one another program holds is skipped for that person and
   stays available for a later one; a person's own port, once kept, is never replaced (their handoff is
   `host-failed` while it is busy). A removed person's port
   is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
-  state, an extension's) and would hand it to the next holder. An entry outside the configured range is
-  dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
+  state, an extension's) and would hand it to the next holder. A port outside the configured
+  range is retired: its person gets a new one, and it is never given again, also once the range includes it.
+  The retirement is written once the gateway listens and before it serves any person's port, so a launch that
+  fails (a busy port) and is reverted costs nobody theirs. A record that cannot be read stops the start
+  (`GATEWAY_STATE_UNREADABLE`), since guessing would give ports out twice. A range with no port left
+  answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
 - `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
   the spawner installs a copy owned by the person in a root-owned directory, which their host reads with
   `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
@@ -102,7 +107,7 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   header; the request guard checks `Origin` on every write there) by a signed-in person, with a
   `GatewayHandoffRequest` body (at most 4 KiB), picks the port: their own when it names none (allocated on
   first need), or another person's for a guest (§ Guests). It binds that port's listener if needed (every
-  handed-out port is bound at start, a retired one too, where it only sends people to sign in) and answers
+  handed-out port of the range is bound at start, a removed person's too, where it only sends people to sign in) and answers
   `GatewayHandoff { origin, token, expiresAt }`: a token of 32 random bytes for that person's gateway
   session and that port, single-use and valid 60 s (`HostSessions`, in memory). The gateway page form-posts
   it to `<host origin>/gateway/sign-in` (`token=…` and `next=<path>`, at most 4 KiB), which refuses any
