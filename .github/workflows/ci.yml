@@ -172,10 +172,8 @@ jobs:
         timeout-minutes: 8
         run: .github/scripts/install-playwright.sh wait webkit
       - run: bun run e2e:unbundled
-        env:
-          THINKRAIL_E2E_SHARDS: "4"
       - name: Upload Playwright report
-        if: ${{ failure() || hashFiles('playwright-report/**/FLAKY.txt') != '' }}
+        if: ${{ failure() || hashFiles('playwright-report/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-unbundled

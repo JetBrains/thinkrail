@@ -1,26 +1,13 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import { laneFolder } from "./artifactLanes";
 import { resolveBunExecutable } from "./fixtures/executables";
 import base from "./playwright.config";
 
 const server = base.webServer;
 if (!server || Array.isArray(server)) throw new Error("unbundled config expects one e2e webServer");
 
-const reportFolder = laneFolder("../playwright-report");
-
 export default defineConfig({
 	...base,
-	outputDir: laneFolder("../test-results"),
-	...(process.env.CI
-		? {
-				reporter: [
-					["github"],
-					["html", { open: "never", outputFolder: reportFolder }],
-					["./flakyReporter.ts", { outputFolder: reportFolder }],
-				],
-			}
-		: {}),
 	testIgnore: [],
 	testMatch: [
 		"unbundled/*.spec.ts",

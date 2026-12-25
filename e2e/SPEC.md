@@ -124,8 +124,8 @@ web-identity/config source making another provider available. A drift canary der
 environment literal from pi-ai's pinned credential-discovery distribution and requires it in the denylist;
 defensive cloud-source extras remain even when that distribution does not currently name them. No host may
 discover a real `air`, `pi`, or editor executable. The compiled-binary and
-packaged-desktop suites remain distinct artifact gates. They and the unbundled-extensions run use one lane by
-default, so any of them and `e2e:serial` still run sequentially in the same worktree. With
+packaged-desktop suites remain distinct artifact gates. They use one lane by
+default, so any artifact run and `e2e:serial` still run sequentially in the same worktree. With
 `THINKRAIL_E2E_SHARDS=L` or `--shards L` the runner starts itself `L` times (`artifactLanes.ts`); every copy
 boots its own artifact host on its lane's ports and state and writes its report to `lane-<n>/`. Artifact
 runners take the same `THINKRAIL_E2E_JOB_SHARD=k/N` and deal their slice the same way across CI machines;

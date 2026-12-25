@@ -39,8 +39,9 @@ only when its change can affect artifacts (change classifier below). Real-provid
 
 The three browser suites dominate wall time, so each runs as a matrix of Playwright shards on separate
 runners ([[module-browser-e2e]] owns the slicing). Shard counts trade runner minutes for wall time and are
-tuned against observed per-job durations. Every browser job runs four lanes on its four-CPU runner
-(`THINKRAIL_E2E_SHARDS`): a test mostly waits, so one lane per CPU finishes a slice sooner than fewer lanes do.
+tuned against observed per-job durations. The source, binary and desktop jobs run four lanes on their four-CPU
+runner (`THINKRAIL_E2E_SHARDS`): a test mostly waits, so one lane per CPU finishes a slice sooner than fewer lanes
+do. The installed-extensions job keeps one lane: half of it is WebKit, which fails its timeouts four at a time.
 The source suite gets three jobs to the artifact suites' four because it alone is the critical path of every
 app PR that does not touch artifacts.
 
