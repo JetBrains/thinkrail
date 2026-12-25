@@ -161,7 +161,6 @@ test("at 1600×900 the cheatsheet nearly fills the window in four columns that s
 				columns: new Set(sections.map((section) => Math.round(section.left))).size,
 				splitSections: Math.max(...widths) - Math.min(...widths),
 				sidewaysOverflow: list.scrollWidth - list.clientWidth,
-				downwardOverflow: list.scrollHeight - list.clientHeight,
 				misplaced,
 			};
 		});

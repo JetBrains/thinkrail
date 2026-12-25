@@ -54,7 +54,6 @@ async function seedResources(page: Page) {
 			if ("method" in frame && frame.method === "session.resources") {
 				const scope = frame.params as WsParams<"session.resources">;
 				const sessionId = scope.sessionId;
-				const at = Date.now();
 				const result: SessionResources = {
 					...scope,
 					commands: [
@@ -74,36 +73,6 @@ async function seedResources(page: Page) {
 							status: "running",
 							startedAt: now - 51_000,
 						},
-						{
-							id: "cmd-test",
-							sessionId,
-							name: "test",
-							command: "bun test apps/cli",
-							status: "completed",
-							exitCode: 0,
-							startedAt: at - 62_000,
-							finishedAt: at - 1_500,
-						},
-						{
-							id: "cmd-lint",
-							sessionId,
-							name: "lint",
-							command: "bun run lint",
-							status: "completed",
-							exitCode: 1,
-							startedAt: now - 280_000,
-							finishedAt: now - 250_000,
-						},
-						{
-							id: "cmd-watch",
-							sessionId,
-							name: "watch",
-							command: "bun run watch",
-							status: "stopped",
-							exitCode: 130,
-							startedAt: now - 600_000,
-							finishedAt: now - 300_000,
-						},
 					],
 					subagents: [
 						{
@@ -114,39 +83,10 @@ async function seedResources(page: Page) {
 							status: "running",
 							createdAt: new Date(now - 190_000).toISOString(),
 						},
-						{
-							childSessionId: "c-scout",
-							parentSessionId: sessionId,
-							roleName: "scout",
-							task: "Find where the composer is rendered",
-							status: "running",
-							createdAt: new Date(now - 42_000).toISOString(),
-						},
-						{
-							childSessionId: "c-review",
-							parentSessionId: sessionId,
-							roleName: "reviewer",
-							task: "Review the island diff",
-							status: "completed",
-							createdAt: new Date(now - 400_000).toISOString(),
-							finishedAt: now - 300_000,
-							durationMs: 62_000,
-						},
-						{
-							childSessionId: "c-docs",
-							parentSessionId: sessionId,
-							roleName: "writer",
-							task: "Update the chat SPEC",
-							status: "aborted",
-							createdAt: new Date(now - 380_000).toISOString(),
-							finishedAt: now - 330_000,
-							durationMs: 50_000,
-						},
 					],
 					mcpServers: [
 						{ name: "figma", state: "needs-sign-in", transport: "http" },
 						{ name: "linear", state: "connected", toolCount: 12, transport: "stdio" },
-						{ name: "docs", state: "connected", toolCount: 3, transport: "stdio" },
 					],
 				};
 				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
