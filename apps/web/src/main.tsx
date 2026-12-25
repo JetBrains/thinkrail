@@ -3,7 +3,7 @@ import { useT } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { type AccessBoot, AccessScreen, bootAccess, watchAccess } from "./access";
+import { type AccessBoot, AccessScreen, bootAccess, KeptLock, watchAccess } from "./access";
 import { initChatPreferencesPersistence } from "./chat/chatPreferences";
 import { initModelVisibilityPersistence } from "./chat/modelVisibility";
 import { getStablePreferenceAdapter } from "./clientPreferences";
@@ -62,6 +62,7 @@ function App() {
 					<Shell />
 				</AppResourceHost>
 				<DictationLayer />
+				<KeptLock />
 			</TooltipProvider>
 		</ErrorBoundary>
 	);

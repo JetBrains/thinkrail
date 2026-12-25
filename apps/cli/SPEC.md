@@ -36,7 +36,8 @@ lives in `packages/server`.
    someone who can read this terminal (or the 0600 `<dataDir>/access/owner-token`) opens the UI as the
    owner; the mark shows the bare endpoint. Never `localhost`: the session cookie for `127.0.0.1` is not
    sent to the `localhost:<port>` dev servers most tools print. A tab left open across a host restart
-   is signed out (the session lived in that process); the new printed link signs it in again. The
+   is signed out (the session lived in that process) but keeps its page under a notice; opening the new
+   printed link in the same browser signs it in again, with its typed text ([[submodule-web-access]] § Boot). The
    `thinkrail → <url>` line carries that owner URL; a reader that wants the endpoint takes its origin
    (the binary smoke does).
 5. SIGINT / SIGTERM await the shared idempotent `server.shutdown()` before exit; they do not duplicate
