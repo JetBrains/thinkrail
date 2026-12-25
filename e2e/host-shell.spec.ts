@@ -23,7 +23,7 @@ interface Harness {
 }
 
 /** The desktop's real host registry (`apps/desktop/src/hosts`), run beside the lane host; see the harness. */
-async function startHarness(): Promise<Harness> {
+async function startHarness(mode: "servers" | "alone"): Promise<Harness> {
 	const child = spawn(
 		resolveBunExecutable(),
 		[
@@ -32,6 +32,7 @@ async function startHarness(): Promise<Harness> {
 			E2E_OWNER_TOKEN,
 			join(rootDir, "apps/web/dist"),
 			E2E_FIXTURE_REPO,
+			mode,
 		],
 		{ cwd: rootDir, stdio: ["ignore", "pipe", "inherit"] },
 	);
@@ -138,7 +139,9 @@ test.describe("the desktop shell over several hosts", () => {
 		} finally {
 			wire.close();
 		}
-		harness = await startHarness();
+		harness = await startHarness(
+			test.info().title.includes("without servers") ? "alone" : "servers",
+		);
 	});
 
 	test.afterEach(async () => {
@@ -163,21 +166,20 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
 		await expect(stale).toHaveAttribute("data-status", "needs-update");
 		await expect(stale.getByTestId("host-status")).toHaveText("Needs update");
-		await expect(stale.getByTestId("host-update")).toBeVisible();
 
 		const localSurface = page.frameLocator(
 			'[data-testid="host-surface"][data-host-id="local"] iframe',
 		);
 		const project = local.getByTestId("host-project").filter({ hasText: "sample-project" });
 		await expect(project).toBeVisible({ timeout: 30_000 });
-		await expect(localSurface.getByTestId("left-nav")).toHaveCount(0);
+		await expect(localSurface.getByTestId("left-nav")).toBeHidden();
 		await project.click();
 		await localSurface
 			.getByTestId("welcome-action")
 			.filter({ hasText: "Work in project folder" })
 			.click();
 		await expect(localSurface.getByTestId("center-tabs")).toBeVisible();
-		await expect(localSurface.getByTestId("tool-rail-projects")).toHaveCount(0);
+		await expect(localSurface.getByTestId("left-nav")).toHaveCount(0);
 		const terminalTab = localSurface
 			.getByRole("tablist", { name: "center group tabs" })
 			.getByRole("tab", { name: /^Terminal/ });
@@ -372,6 +374,116 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
 		await page.getByTestId("add-server-mode-link").click();
 		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
+	});
+
+	test("without servers the page keeps its project list, and the Hosts column comes and goes with the servers", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const surface = page.locator('[data-testid="host-surface"][data-host-id="local"] iframe');
+		const app = surface.contentFrame();
+		const column = page.getByTestId("host-tree");
+		const project = app
+			.getByTestId("left-nav")
+			.getByTestId("project-name")
+			.filter({ hasText: "sample-project" });
+		const expectProjectMenu = async () => {
+			await project.click({ button: "right" });
+			await expect(app.getByTestId("project-menu-rename")).toBeVisible();
+			await expect(app.getByTestId("project-menu-close")).toBeVisible();
+			await page.keyboard.press("Escape");
+		};
+		await expect(project).toBeVisible({ timeout: 30_000 });
+		await expect(column).toHaveCount(0);
+		await expectProjectMenu();
+
+		await project.click();
+		await app.getByTestId("welcome-action").filter({ hasText: "Work in project folder" }).click();
+		await app.getByTestId("new-terminal").first().click();
+		const terminalTab = app
+			.getByRole("tablist", { name: "center group tabs" })
+			.getByRole("tab", { name: /^Terminal/ });
+		await expect(terminalTab).toHaveCount(1);
+		await app.locator("html").evaluate(() => {
+			(globalThis as Record<string, unknown>).__keptAlive = true;
+		});
+
+		await app.getByTestId("open-settings").click();
+		await app.getByTestId("settings-nav-people").click();
+		await app.getByTestId("settings-add-server").click();
+		await expect(page.getByRole("dialog")).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(page.getByRole("dialog")).toHaveCount(0);
+		await app.locator("html").press("Escape");
+		await expect(app.getByRole("dialog")).toHaveCount(0);
+
+		await app.getByTestId("open-search").click();
+		await app.getByTestId("search-input").fill("add server");
+		await app.getByTestId("search-row").filter({ hasText: "Add server…" }).click();
+		await page.getByTestId("add-server-link").fill("https://example.test/join");
+		await page.getByTestId("add-server-submit").click();
+		const second = column.getByTestId("host-section").nth(1);
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+
+		await column
+			.locator('[data-testid="host-section"][data-host-id="local"]')
+			.getByTestId("host-select")
+			.click();
+		await expect(terminalTab).toHaveCount(1);
+		await expect(project).toHaveCount(0);
+		await app.getByTestId("tool-rail-projects").click();
+		await expectProjectMenu();
+		await app.getByTestId("tool-rail-projects").click();
+		await expect(project).toBeHidden();
+
+		await second.getByTestId("host-remove").click();
+		await page.getByTestId("remove-host-confirm").click();
+		await expect(column).toHaveCount(0);
+		await expect(project).toBeVisible();
+		await expect(terminalTab).toHaveCount(1);
+		expect(
+			await app.locator("html").evaluate(() => (globalThis as Record<string, unknown>).__keptAlive),
+		).toBe(true);
+	});
+
+	test("without servers the project home shows Projects; with one, Projects a person opened stays open after a reload", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const app = page.frameLocator('[data-testid="host-surface"][data-host-id="local"] iframe');
+		const column = page.getByTestId("host-tree");
+		const projects = app.getByTestId("left-nav");
+		const savedPanes = () =>
+			app
+				.locator("html")
+				.evaluate(() => localStorage.getItem("react-resizable-panels:thinkrail-shell-welcome"));
+		await expect(projects).toBeVisible({ timeout: 30_000 });
+		const added = (await callHarness(harness, "addByLink")) as { hostId: string };
+		await column
+			.locator('[data-testid="host-section"][data-host-id="local"]')
+			.getByTestId("host-select")
+			.click();
+		await expect(projects).toBeHidden();
+		await expect.poll(savedPanes).toContain('"layout":[0,');
+		await app.getByTestId("tool-rail-projects").click();
+		await expect(projects).toBeVisible();
+		await expect.poll(savedPanes).not.toContain('"layout":[0,');
+		await app.locator("html").evaluate(() => location.reload());
+		await expect(app.getByTestId("open-settings")).toBeVisible({ timeout: 30_000 });
+		await expect(column.getByTestId("host-project").first()).toBeVisible();
+		await expect(projects).toBeVisible();
+
+		await app.getByTestId("tool-rail-projects").click();
+		await expect(projects).toBeHidden();
+		await callHarness(harness, "remove", added.hostId);
+		await expect(column).toHaveCount(0);
+		await expect(projects).toBeVisible();
 	});
 
 	test("a server's selected project lists its workspaces as soon as it is opened", async ({

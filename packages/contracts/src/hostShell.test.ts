@@ -44,6 +44,13 @@ describe("the shell reading a surface", () => {
 		).toEqual({ type: "route", route: "#/v1/projects/p1" });
 	});
 
+	test("accepts a request to open Add server", () => {
+		const message = { type: "add-server" } as const;
+		expect(readSurfaceEnvelope(surfaceEnvelope(SURFACE, message), SURFACE, SURFACE)).toEqual(
+			message,
+		);
+	});
+
 	test("drops a message sent from another origin, or one that names another sender", () => {
 		const envelope = surfaceEnvelope(SURFACE, { type: "overview", overview });
 		expect(readSurfaceEnvelope(envelope, OTHER, SURFACE)).toBeNull();
@@ -111,6 +118,13 @@ describe("the shell reading a surface", () => {
 });
 
 describe("a surface reading the shell", () => {
+	test("accepts what the shell shows of its hosts, with both flags", () => {
+		const hosts = { type: "hosts", column: true, addServer: false } as const;
+		expect(readShellEnvelope(shellEnvelope(SURFACE, hosts), SHELL, SHELL, SURFACE)).toEqual(hosts);
+		const broken = { protocol: HOST_SHELL_PROTOCOL, to: SURFACE, message: { type: "hosts" } };
+		expect(readShellEnvelope(broken, SHELL, SHELL, SURFACE)).toBeNull();
+	});
+
 	const navigate = { type: "navigate", route: "#/v1/projects/p1/workspaces/w1" } as const;
 
 	test("accepts a navigate from the shell addressed to this surface", () => {

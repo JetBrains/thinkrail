@@ -831,6 +831,29 @@ export function ensureWorkspaceLayoutState(workspaceId: string): Promise<Workspa
 	return request;
 }
 
+function installFrame(
+	frame: WorkbenchFrame,
+	viewsByWorkspace: Record<string, WorkspaceViewState>,
+	preferences: LocalLayoutPreferences,
+): void {
+	const state = useAppStore.getState();
+	const documentsByWorkspace = documentsForViews(frame, viewsByWorkspace);
+	const attentionByWorkspace = Object.fromEntries(
+		Object.entries(documentsByWorkspace).map(([workspaceId, document]) => [
+			workspaceId,
+			reconcileAttention(
+				document,
+				state.layoutAttentionByWorkspace[workspaceId],
+				state.layoutDocumentsByWorkspace[workspaceId],
+			),
+		]),
+	);
+	installLocalLayout(
+		{ frame, viewsByWorkspace, documentsByWorkspace, attentionByWorkspace, preferences },
+		true,
+	);
+}
+
 export function applyLayoutPresetLocally(preset: LayoutPreset): void {
 	const state = useAppStore.getState();
 	if (!state.workbenchFrame) throw new Error("The local workbench frame is not ready");
@@ -838,35 +861,32 @@ export function applyLayoutPresetLocally(preset: LayoutPreset): void {
 		{ frame: state.workbenchFrame, viewsByWorkspace: state.workspaceViewsByWorkspace },
 		preset,
 	);
-	const documentsByWorkspace = documentsForViews(next.frame, next.viewsByWorkspace);
-	const attentionByWorkspace: Record<string, LayoutAttention> = {};
-	for (const [workspaceId, document] of Object.entries(documentsByWorkspace)) {
-		attentionByWorkspace[workspaceId] = reconcileAttention(
-			document,
-			state.layoutAttentionByWorkspace[workspaceId],
-			state.layoutDocumentsByWorkspace[workspaceId],
-		);
-	}
-	installLocalLayout(
-		{
-			frame: next.frame,
-			viewsByWorkspace: next.viewsByWorkspace,
-			documentsByWorkspace,
-			attentionByWorkspace,
-			preferences: {
-				...state.localLayoutPreferences,
-				maxSideGroups: Math.max(
-					state.localLayoutPreferences.maxSideGroups,
-					minimumSideGroupLimit(preset),
-				),
-				maxBottomGroups: Math.max(
-					state.localLayoutPreferences.maxBottomGroups,
-					minimumBottomGroupLimit(preset),
-				),
-			},
-		},
-		true,
-	);
+	installFrame(next.frame, next.viewsByWorkspace, {
+		...state.localLayoutPreferences,
+		maxSideGroups: Math.max(
+			state.localLayoutPreferences.maxSideGroups,
+			minimumSideGroupLimit(preset),
+		),
+		maxBottomGroups: Math.max(
+			state.localLayoutPreferences.maxBottomGroups,
+			minimumBottomGroupLimit(preset),
+		),
+	});
+}
+
+/** Shows or hides the left side while Projects is all it holds; a side with other panels stays as it is. */
+export function showProjectsSide(visible: boolean): void {
+	const state = useAppStore.getState();
+	const frame = state.workbenchFrame;
+	const groups = frame?.left.groups ?? [];
+	const tools = groups.flatMap((group) => group.tools.map(({ tool }) => tool));
+	if (!frame || tools.join() !== "projects") return;
+	const left = {
+		...frame.left,
+		visible,
+		groups: visible ? groups.map((group) => ({ ...group, folded: false })) : groups,
+	};
+	installFrame({ ...frame, left }, state.workspaceViewsByWorkspace, state.localLayoutPreferences);
 }
 
 function rebaseProjectedDocument(

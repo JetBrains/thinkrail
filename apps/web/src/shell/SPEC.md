@@ -120,14 +120,13 @@ size itself.
 
 ## In a desktop host surface
 
-When the page is one host's surface in the desktop's shell (`hostSurface`'s `isHostSurface()`, the bridge
-the desktop's preload installs; [[submodule-web-host-surface]]), the shell's tree across hosts is the
-project navigation, so this page hides its own: `main.tsx` hides the Projects tool
-(`shell/layout`'s `hideLayoutTools(["projects"])` — no rail offers it, and `WorkspaceWorkbench` renders the
-document with it closed through `withoutHiddenTools`, so a later commit drops it from that client's
-layout), and `ProjectHome` shows Welcome without its rail and projects pane. Opening a project stays on
-Welcome's cards; creating a workspace stays in the location bar and the palette. A plain browser tab has
-no bridge and keeps all of it.
+When the page is one host's surface in the desktop's shell ([[submodule-web-host-surface]]), it is the same
+app. Only while the shell shows its Hosts column (`desktopHosts.column`) is that tree the main project
+navigation, so `useProjectsBesideHosts` closes Projects when the column appears and opens it when the column
+goes: the workbench's left side through `showProjectsSide` (left alone when it holds other panels too) and
+`ProjectHome`'s pane. It acts on that change only and remembers it for each of the two (`projects-beside-hosts`,
+`home-projects-beside-hosts`), so a person who opens Projects from the rail keeps it open; closing, renaming and moving a project live there. When
+`desktopHosts.addServer` is set, the palette offers Add server, as does Settings → People & devices.
 
 ## Workbench behavior
 

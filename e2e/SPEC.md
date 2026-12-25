@@ -261,7 +261,7 @@ on `localhost`, and frames share cookies only within one site, but an entry poin
 nor a page another port frames ([[submodule-channel-link]] § Entry point). So `fixtures/frameableEntry.ts`
 stands in front of it on `localhost` and passes each request on as the desktop's own webview sends it; the
 entry point's origin rule is covered by its unit test, not here. It asserts the tree lists every host with
-its status, the shell's `navigate` reaches the local surface, that surface hides Projects, switching to the second host and back keeps the local surface's
+its status, the shell's `navigate` reaches the local surface, that surface starts with Projects closed, switching to the second host and back keeps the local surface's
 terminal tab and the very same page, and the stale host shows "Needs update" with both releases. Another
 test moves the second host's surface to a project (the frame's bridge reports the route, which the harness
 keeps as the desktop does), selects and removes other hosts, and expects the very same page. A last one
@@ -269,7 +269,11 @@ stands a plain element in for Electrobun's webview, whose preload differs on eve
 local surface's element to stay when another host is removed. Another stops the second host before the
 shell opens: its status card shows, its first load is made to fail once it is back, and after one more
 restart its page appears. The Add server dialog's SSH answers are the harness's own: it asks before an older
-ThinkRail is replaced, and ends on the command that keeps the host running.
+ThinkRail is replaced, and ends on the command that keeps the host running. One test starts the harness
+`alone`, with no saved host: there is no Hosts column and the project list has its menu, Settings and the
+palette open Add server, the added host brings the column and closes Projects (its menu stays one click away),
+and removing it brings the list back, all in the very same page with its terminal tab. Another
+reloads the project home beside the column: Projects that a person opened there stays open.
 
 ## Custom model servers
 

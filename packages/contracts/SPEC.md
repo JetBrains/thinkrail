@@ -472,8 +472,9 @@ host sees it, so it needs no protocol version.
 - **Surface ↔ shell** (`HOST_SHELL_PROTOCOL`): a surface sends `SurfaceEnvelope { protocol, from, message }`
   with `overview` (`SurfaceOverview`: connection, repository projects with their known workspaces, each
   with a `SurfaceAttention` of `none`, `running` or `attention`, and the active project and workspace,
-  bounded by `SURFACE_OVERVIEW_LIMITS`) or `route` (a `#/v1…` fragment); the shell sends `ShellEnvelope {
-  protocol, to, message }` with `navigate`. **Origins are checked both ways:** `readSurfaceEnvelope(data,
+  bounded by `SURFACE_OVERVIEW_LIMITS`), `route` (a `#/v1…` fragment) or `add-server` (open that dialog); the shell sends `ShellEnvelope {
+  protocol, to, message }` with `navigate` or `hosts` (`column`: its Hosts column is shown; `addServer`: this surface may
+  ask for Add server). **Origins are checked both ways:** `readSurfaceEnvelope(data,
   senderOrigin, expectedOrigin)` accepts only a message the transport attributes to the host's surface
   origin and that names it as `from`; `readShellEnvelope(data, senderOrigin, shellOrigin, selfOrigin)` only
   one from the shell's origin addressed `to` this surface. Both validate the message shape and drop

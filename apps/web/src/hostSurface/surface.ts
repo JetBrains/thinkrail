@@ -22,13 +22,6 @@ export function hostSurfaceBridge(): NativeSurfaceBridge | null {
 		: null;
 }
 
-const surface = hostSurfaceBridge() !== null;
-
-/** Whether this page is one host's surface in the desktop's shell, whose tree shows the projects. */
-export function isHostSurface(): boolean {
-	return surface;
-}
-
 /** Sends the shell this host's overview and route, and follows its `navigate` (see the SPEC). */
 export function startHostSurface(
 	loadWorkspaces: (projectId: string) => Promise<unknown>,
@@ -39,9 +32,16 @@ export function startHostSurface(
 	const sent = { overview: "", route: "" };
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const send = (message: SurfaceMessage) => bridge.post(surfaceEnvelope(self, message));
+	const addServer = () => send({ type: "add-server" });
+	const receiveHosts = (column: boolean, canAdd: boolean) => {
+		const { desktopHosts, setDesktopHosts } = useAppStore.getState();
+		const next = { column, addServer: canAdd ? addServer : null };
+		if (desktopHosts?.column === column && desktopHosts.addServer === next.addServer) return;
+		setDesktopHosts(next);
+	};
 	const flush = () => {
 		timer = undefined;
-		const overview = surfaceOverview(useAppStore.getState(), t);
+		const overview = surfaceOverview(useAppStore.getState(), t, Date.now());
 		const text = JSON.stringify(overview);
 		if (text !== sent.overview) {
 			sent.overview = text;
@@ -70,6 +70,7 @@ export function startHostSurface(
 		if (message?.type === "navigate" && location.hash !== message.route) {
 			location.hash = message.route;
 		}
+		if (message?.type === "hosts") receiveHosts(message.column, message.addServer);
 	});
 	window.addEventListener("hashchange", schedule);
 	schedule();

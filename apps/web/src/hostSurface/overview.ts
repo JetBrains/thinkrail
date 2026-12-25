@@ -10,6 +10,7 @@ import {
 	selectRepoProjects,
 	selectWorkspaceIsRunning,
 	selectWorkspaceNeedsAttention,
+	selectWorkspaceSettledReason,
 	type useAppStore,
 	workspaceName,
 } from "../store";
@@ -20,6 +21,9 @@ type OverviewState = Pick<
 	| "projects"
 	| "workspaces"
 	| "sessionStateByWorkspace"
+	| "workspaceSettlingSupported"
+	| "settleIdleDays"
+	| "activeWorkspaceLiveLatch"
 	| "selectedProjectId"
 	| "activeWorkspaceId"
 >;
@@ -30,7 +34,7 @@ function attention(needs: boolean, running: boolean): SurfaceAttention {
 	return needs ? "attention" : running ? "running" : "none";
 }
 
-/** The selected project whose workspaces the store has not loaded: the surface has no project tree to load them. */
+/** The selected project whose workspaces the store has not loaded: the surface may show no project tree to load them. */
 export function unlistedSelectedProject(state: OverviewState): string | undefined {
 	const { selectedProjectId } = state;
 	if (state.status !== "connected" || !selectedProjectId) return undefined;
@@ -38,8 +42,8 @@ export function unlistedSelectedProject(state: OverviewState): string | undefine
 	return listed && !state.workspaces[selectedProjectId] ? selectedProjectId : undefined;
 }
 
-/** What the shell's tree shows of this host: its projects, the workspaces it knows of, and their markers. */
-export function surfaceOverview(state: OverviewState, t: Translator): SurfaceOverview {
+/** What the shell's tree shows of this host: its projects, the unsettled workspaces it knows of, and their markers. */
+export function surfaceOverview(state: OverviewState, t: Translator, now: number): SurfaceOverview {
 	const projection = { sessionStateByWorkspace: state.sessionStateByWorkspace };
 	const projects = selectRepoProjects(state)
 		.slice(0, SURFACE_OVERVIEW_LIMITS.projects)
@@ -51,6 +55,11 @@ export function surfaceOverview(state: OverviewState, t: Translator): SurfaceOve
 				selectProjectIsRunning(projection, project.id),
 			),
 			workspaces: (state.workspaces[project.id] ?? [])
+				.filter(
+					(workspace) =>
+						workspace.id === state.activeWorkspaceId ||
+						selectWorkspaceSettledReason(state, workspace, now) === null,
+				)
 				.slice(0, SURFACE_OVERVIEW_LIMITS.workspaces)
 				.map((workspace) => ({
 					id: workspace.id,

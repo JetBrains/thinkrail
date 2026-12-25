@@ -219,7 +219,7 @@ function useSurfacePreloads(
 	return native ? preloads : new Map(hosts.map(({ surfaceUrl }) => [surfaceUrl, null]));
 }
 
-/** The desktop's trusted shell: every host in one tree and one surface per host (see the SPEC). */
+/** The desktop's trusted shell: one surface per host, and every host in one tree once there is a second (see the SPEC). */
 export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const t = useT();
 	const state = useShellState(bridge);
@@ -228,15 +228,35 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const [removing, setRemoving] = useState<ShellHost | null>(null);
 	const handlesRef = useRef(new Map<string, SurfaceHandle>());
 	const hosts = state?.hosts ?? [];
+	const column = hosts.length > 1;
 	const mountable = hosts.filter(isMountable);
 	const preloads = useSurfacePreloads(bridge, mountable);
 	const onHandle = useCallback((hostId: string, handle: SurfaceHandle | null) => {
 		if (handle) handlesRef.current.set(hostId, handle);
 		else handlesRef.current.delete(hostId);
 	}, []);
-	const onMessage = useCallback((hostId: string, message: SurfaceMessage) => {
-		recordSurfaceMessage(hostId, message);
-	}, []);
+	const localHostId = hosts.find((host) => host.kind === "local")?.hostId;
+	const tellHosts = useCallback(
+		(hostId: string) =>
+			handlesRef.current
+				.get(hostId)
+				?.send({ type: "hosts", column, addServer: hostId === localHostId }),
+		[column, localHostId],
+	);
+	useEffect(() => {
+		for (const hostId of handlesRef.current.keys()) tellHosts(hostId);
+	}, [tellHosts]);
+	const onMessage = useCallback(
+		(hostId: string, message: SurfaceMessage) => {
+			if (message.type === "add-server") {
+				if (hostId === localHostId) setAdding(true);
+				return;
+			}
+			recordSurfaceMessage(hostId, message);
+			tellHosts(hostId);
+		},
+		[localHostId, tellHosts],
+	);
 	const select = useCallback(
 		(hostId: string) => void bridge.select(hostId).catch(() => {}),
 		[bridge],
@@ -257,38 +277,40 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 	const covered = adding || removing !== null;
 	return (
 		<div data-testid="host-shell" className="flex h-dvh w-full min-w-0 bg-container-workspace-bg">
-			<aside className="flex w-[17rem] shrink-0 flex-col border-r border-border-muted bg-container-sidebar-bg">
-				<header
-					data-testid="host-shell-header"
-					className="window-drag flex h-topbar-row shrink-0 items-center gap-8 pr-16 pl-16"
-				>
-					<span aria-hidden className="w-window-chrome-inset-left shrink-0" />
-					<span className="min-w-0 truncate tr-title-compact text-text-muted">
-						{t("hostShell.title")}
-					</span>
-				</header>
-				<QuietScrollArea className="min-h-0 flex-1" viewportClassName="px-8 pb-8">
-					<HostTree
-						hosts={hosts}
-						activeHostId={active?.hostId ?? ""}
-						views={views}
-						onSelect={select}
-						onOpen={open}
-						onRemove={setRemoving}
-					/>
-				</QuietScrollArea>
-				<footer className="shrink-0 border-t border-border-muted p-8">
-					<Button
-						variant="ghost"
-						iconLeft={RiAddLine}
-						data-testid="add-server"
-						className="w-full"
-						onClick={() => setAdding(true)}
+			{column ? (
+				<aside className="flex w-[17rem] shrink-0 flex-col border-r border-border-muted bg-container-sidebar-bg">
+					<header
+						data-testid="host-shell-header"
+						className="window-drag flex h-topbar-row shrink-0 items-center gap-8 pr-16 pl-16"
 					>
-						{t("hostShell.add.open")}
-					</Button>
-				</footer>
-			</aside>
+						<span aria-hidden className="w-window-chrome-inset-left shrink-0" />
+						<span className="min-w-0 truncate tr-title-compact text-text-muted">
+							{t("hostShell.title")}
+						</span>
+					</header>
+					<QuietScrollArea className="min-h-0 flex-1" viewportClassName="px-8 pb-8">
+						<HostTree
+							hosts={hosts}
+							activeHostId={active?.hostId ?? ""}
+							views={views}
+							onSelect={select}
+							onOpen={open}
+							onRemove={setRemoving}
+						/>
+					</QuietScrollArea>
+					<footer className="shrink-0 border-t border-border-muted p-8">
+						<Button
+							variant="ghost"
+							iconLeft={RiAddLine}
+							data-testid="add-server"
+							className="w-full"
+							onClick={() => setAdding(true)}
+						>
+							{t("hostShell.add.open")}
+						</Button>
+					</footer>
+				</aside>
+			) : null}
 			<main data-testid="host-surfaces" className="relative min-w-0 flex-1">
 				{mountable.map((host) => {
 					const preload = preloads.get(host.surfaceUrl);
