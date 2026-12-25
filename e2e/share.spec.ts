@@ -309,3 +309,71 @@ test("the owner shares a chat as Prompter: the guest sees only it, writes as her
 		await guestContext.close();
 	}
 });
+
+test("a guest opens a second share in the same browser: the owner approves it for the same person, and a used link says so", async ({
+	browser,
+	page,
+}) => {
+	const wire = await E2eWire.connect(hostPort());
+	const guestContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE });
+	try {
+		await openFixtureProject(page);
+		await seedChat(wire, SHARED, "Checklist drafted.");
+		await seedChat(wire, PRIVATE, "Notes for two.");
+		await page.reload();
+		const dialog = page.getByTestId("share-dialog");
+		const shareLink = async (title: string) => {
+			await page.getByTestId("chat-item").filter({ hasText: title }).click();
+			await expect(page.getByText(`Start ${title}.`)).toBeVisible();
+			await (await openChatMenu(page)).getByTestId("share-chat").click();
+			await dialog.getByTestId("share-create").click();
+			return dialog.getByTestId("invite-link").inputValue();
+		};
+		const guest = await guestContext.newPage();
+		const open = async (link: string) => {
+			await guest.goto("about:blank");
+			await guest.goto(link);
+		};
+
+		await open(await shareLink(SHARED));
+		await guest.getByTestId("access-person-name").fill("Sam");
+		await guest.getByTestId("access-submit").click();
+		await dialog.getByTestId("share-approve").click();
+		await expect(guest.getByText("Checklist drafted.")).toBeVisible({ timeout: 15_000 });
+		await dialog.getByTestId("share-done").click();
+
+		const second = await shareLink(PRIVATE);
+		await open(second);
+		const code = await guest.getByTestId("access-join-code").textContent();
+		const pending = dialog.getByTestId("share-pending");
+		await expect(pending).toHaveAttribute("data-code", code ?? "");
+		await expect(pending).toContainText("Sam");
+		await pending.getByTestId("share-approve").click();
+		await expect(guest.getByText("Notes for two.")).toBeVisible({ timeout: 15_000 });
+		await expect(guest.getByTestId("chat-item")).toHaveCount(2);
+		const { people } = await wire.request("access.state", {});
+		expect(people.filter((person) => !person.owner)).toMatchObject([
+			{ name: "Sam", role: null, devices: [{}], grants: [{}, {}] },
+		]);
+
+		await open(second);
+		await expect(guest.getByText("Notes for two.")).toBeVisible();
+		await dialog.getByTestId("share-done").click();
+		const unused = await shareLink(PRIVATE);
+		const { invites } = await wire.request("access.state", {});
+		for (const invite of invites) {
+			await wire.request("access.cancelInvite", { inviteId: invite.id });
+		}
+		for (const person of people) {
+			const scope = person.grants?.find(({ scope }) => unused.includes(scope.id))?.scope;
+			if (scope) await wire.request("access.revokeGrant", { personId: person.id, scope });
+		}
+		await open(unused);
+		await expect(guest.getByTestId("access-error")).toContainText("no longer valid");
+		await guest.getByTestId("access-open-app").click();
+		await expect(guest.getByTestId("chat-item")).toHaveCount(1);
+	} finally {
+		wire.close();
+		await guestContext.close();
+	}
+});
