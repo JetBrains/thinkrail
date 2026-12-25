@@ -73,8 +73,8 @@ export interface GatewayHost {
 	personId: string;
 	status: GatewayHostStatus | null;
 	error?: GatewayHostError;
-	/** The backend running this host, while this gateway started it; it keeps that one until restarted. */
-	spawner?: GatewaySpawnerKind;
+	/** The earlier Spawner setting it was started under, which it keeps until restarted. */
+	outdated?: GatewaySpawnerSetting;
 }
 
 /** How the gateway runs each person's host: under their own OS user, or in their own container. */

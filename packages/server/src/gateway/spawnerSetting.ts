@@ -18,11 +18,17 @@ const SOCKET_NAME = "host.sock";
 /** The container backend's root-only socket root, one directory per person under it. */
 export const CONTAINER_SOCKET_ROOT = "/run/thinkrail-containers";
 
-/** The backend a setting names, and where each person's socket and data directory live under it. */
-export interface GatewaySpawner {
+/** A backend, and where each person's socket and data directory live under it. */
+export interface HostBackend {
 	readonly spawner: HostSpawner;
 	readonly personSocket: (osUser: string) => string;
 	readonly personDataDir: (osUser: string) => string;
+}
+
+/** A backend beside the setting it was built from; none for a fixed one. */
+export interface GatewaySpawner {
+	readonly backend: HostBackend;
+	readonly setting?: GatewaySpawnerSetting;
 }
 
 /** Where the OS-user backend keeps a person's socket and their host's data directory. */
@@ -57,7 +63,7 @@ export function writeSpawnerSetting(dir: string, setting: GatewaySpawnerSetting)
 export interface SpawnerChoice {
 	readonly setting: GatewaySpawnerSetting;
 	/** Builds the setting's backend; an invalid one (an image the backend refuses) is `SPAWNER_INVALID_SPEC`. */
-	build(setting: GatewaySpawnerSetting): GatewaySpawner;
+	build(setting: GatewaySpawnerSetting): HostBackend;
 }
 
 /** The setting `<dir>/spawner.json` holds; OS users while there is none. */
@@ -67,7 +73,7 @@ export function readSpawnerSetting(dir: string): GatewaySpawnerSetting {
 		text = readFileSync(join(dir, SETTING_FILE), "utf8");
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "os-user" };
-		throw error;
+		return invalid("cannot be read");
 	}
 	let value: unknown;
 	try {
@@ -83,7 +89,7 @@ export function gatewaySpawner(
 	setting: GatewaySpawnerSetting,
 	thinkrailBinary: string,
 	run: CommandRunner = runCommand,
-): GatewaySpawner {
+): HostBackend {
 	if (setting.kind === "os-user") {
 		return {
 			spawner: createSpawner("os-user", { run, thinkrailBinary }),

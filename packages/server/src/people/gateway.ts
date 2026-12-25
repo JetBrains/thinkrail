@@ -132,17 +132,19 @@ export class GatewayVerifier {
 }
 
 function gatewayPrincipal(state: PeopleState, person: StoredPerson, key: string): Principal {
+	const grants = liveGrants(person.grants, state.now());
+	if (grants.length === 0) return ANONYMOUS;
 	return {
 		id: person.id,
 		kind: "person",
-		grants: liveGrants(person.grants, state.now()),
+		grants,
 		personId: person.id,
 		deviceId: key,
 		generation: state.store.generation(person.id),
 	};
 }
 
-/** The person holding a gateway person's key on this host, else nobody. */
+/** The person holding a gateway person's key on this host while a grant of theirs is live, else nobody. */
 export function gatewayKeyPrincipal(state: PeopleState, key: string): Principal {
 	const person = state.store.findByIdentity(key);
 	return person ? gatewayPrincipal(state, person, key) : ANONYMOUS;

@@ -163,7 +163,10 @@ function hostLabel(
 ): string {
 	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
 	return host?.error
-		? t("gateway.host.withError", { status, error: hostErrorText(t, host.error, setting) })
+		? t("gateway.host.withError", {
+				status,
+				error: hostErrorText(t, host.error, host.outdated ?? setting),
+			})
 		: status;
 }
 
@@ -198,9 +201,7 @@ function PersonRow({
 					<span className="tr-title-compact text-text-default">{person.name}</span>
 					{person.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
 					{revoked ? <Tag>{t("gateway.models.revoked")}</Tag> : null}
-					{host?.spawner && setting && host.spawner !== setting.kind ? (
-						<Tag>{t("gateway.spawner.restartToSwitch")}</Tag>
-					) : null}
+					{running && host.outdated ? <Tag>{t("gateway.spawner.restartToSwitch")}</Tag> : null}
 				</span>
 				<span data-testid="gateway-host-status" className="tr-text-metadata text-text-muted">
 					{hostLabel(t, host, setting)}
@@ -308,7 +309,8 @@ const makesAdmin = (join: PendingJoin) => join.role === "owner" && !join.forPers
 
 function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: GatewayAct }) {
 	const t = useT();
-	const [approving, setApproving] = useState<PendingJoin | null>(null);
+	const [approvingId, setApprovingId] = useState<string | null>(null);
+	const approving = pending.find((join) => join.id === approvingId && makesAdmin(join));
 	if (pending.length === 0) return null;
 	return (
 		<Section
@@ -340,7 +342,7 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 								size="m"
 								data-testid="gateway-join-approve"
 								onClick={() =>
-									makesAdmin(join) ? setApproving(join) : act("approve", { joinId: join.id })
+									makesAdmin(join) ? setApprovingId(join.id) : act("approve", { joinId: join.id })
 								}
 							>
 								{t("gateway.joins.approve")}
@@ -358,10 +360,10 @@ function JoinsSection({ pending, act }: { pending: readonly PendingJoin[]; act: 
 					title={t("gateway.joins.adminTitle", { name: approving.personName })}
 					description={t("gateway.people.adminPowers")}
 					confirmLabel={t("gateway.joins.approveAdmin")}
-					onCancel={() => setApproving(null)}
+					onCancel={() => setApprovingId(null)}
 					onConfirm={() => {
 						act("approve", { joinId: approving.id });
-						setApproving(null);
+						setApprovingId(null);
 					}}
 				/>
 			) : null}
@@ -452,6 +454,10 @@ function InvitesSection({
 	);
 }
 
+/** A saved key goes only to the origin it was given for; anywhere else the provider needs its key again. */
+export const sameOrigin = (saved: string, typed: string): boolean =>
+	URL.canParse(typed) && URL.canParse(saved) && new URL(typed).origin === new URL(saved).origin;
+
 type ProviderEdit = { readonly kind: "new" } | { readonly kind: "edit"; provider: GatewayProvider };
 
 function ProviderForm({
@@ -475,7 +481,8 @@ function ProviderForm({
 		if (baseUrl === DEFAULT_BASE_URLS[kind]) setBaseUrl(DEFAULT_BASE_URLS[next]);
 		setKind(next);
 	};
-	const ready = name.trim() !== "" && baseUrl.trim() !== "" && (previous !== null || apiKey !== "");
+	const keepsKey = previous !== null && sameOrigin(previous.baseUrl, baseUrl);
+	const ready = name.trim() !== "" && baseUrl.trim() !== "" && (keepsKey || apiKey !== "");
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (!ready) return;
@@ -548,7 +555,7 @@ function ProviderForm({
 					autoComplete="new-password"
 					spellCheck={false}
 					value={apiKey}
-					placeholder={previous ? t("gateway.providers.field.apiKeyKeep") : ""}
+					placeholder={keepsKey ? t("gateway.providers.field.apiKeyKeep") : ""}
 					onChange={(event) => setApiKey(event.target.value)}
 					className={inputClass("l", "w-full min-w-0")}
 				/>

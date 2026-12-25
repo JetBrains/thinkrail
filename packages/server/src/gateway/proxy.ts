@@ -43,7 +43,8 @@ export function withoutGatewayCookies(header: string | null): string | null {
 	return kept.length > 0 ? kept.join("; ") : null;
 }
 
-function upstreamHeaders(source: Headers, websocket: boolean): Headers {
+/** `url` is the request as the browser made it, so the host sees the public name behind any reverse proxy. */
+function upstreamHeaders(source: Headers, url: URL, websocket: boolean): Headers {
 	const headers = new Headers();
 	for (const [name, value] of source) {
 		if (HOP_BY_HOP.has(name) || name === "cookie") continue;
@@ -52,6 +53,7 @@ function upstreamHeaders(source: Headers, websocket: boolean): Headers {
 	}
 	const cookie = withoutGatewayCookies(source.get("cookie"));
 	if (cookie) headers.set("cookie", cookie);
+	headers.set("host", url.host);
 	return headers;
 }
 
@@ -69,19 +71,21 @@ function downstreamHeaders(source: Headers): Headers {
 
 const targetOf = (url: URL): string => `${url.pathname}${url.search}`;
 
-/** One HTTP request to the person's host over its socket, signed as `personId`; bodies stream both ways. */
+/** One HTTP request to the person's host over its socket, signed as `personId` or, for null, unsigned; bodies stream both ways. */
 export async function proxyHttp(
 	req: Request,
 	url: URL,
 	host: ReachedHost,
-	personId: string,
+	personId: string | null,
 ): Promise<Response> {
 	const target = targetOf(url);
-	const headers = upstreamHeaders(req.headers, false);
-	headers.set(
-		GATEWAY_PRINCIPAL_HEADER,
-		signGatewayPrincipal(host.link.secret, { method: req.method, path: target }, personId),
-	);
+	const headers = upstreamHeaders(req.headers, url, false);
+	if (personId !== null) {
+		headers.set(
+			GATEWAY_PRINCIPAL_HEADER,
+			signGatewayPrincipal(host.link.secret, { method: req.method, path: target }, personId),
+		);
+	}
 	const hasBody = req.method !== "GET" && req.method !== "HEAD";
 	const answer = await fetch(`http://localhost${target}`, {
 		unix: host.socketPath,
@@ -139,7 +143,7 @@ export class SocketRelay {
 			...(signInId ? { signInId } : {}),
 			host,
 			target: targetOf(url),
-			headers: upstreamHeaders(req.headers, true),
+			headers: upstreamHeaders(req.headers, url, true),
 			queue: [],
 		};
 	}

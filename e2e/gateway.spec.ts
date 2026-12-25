@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import {
+	ACCESS_REQUEST_HEADER,
 	type ChatCreateResult,
 	PROTOCOL_VERSION,
 	type SessionStateRecord,
@@ -219,7 +220,7 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await spawner.getByTestId("gateway-spawner-save").click();
 	const switching = admin.getByTestId("gateway-spawner-switch-dialog");
 	await expect(switching).toContainText("Chats and files do not move");
-	await expect(switching).toContainText("Switching back brings them back");
+	await expect(switching).toContainText("Switching back brings the old chats and files back");
 	await switching.getByRole("button", { name: "Cancel" }).click();
 	await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("Linux user");
 	await spawner.getByTestId("gateway-spawner-save").click();
@@ -261,6 +262,100 @@ test("the claimer administers the gateway: approves a joiner by code, who lands 
 	await expect(admin.getByTestId("gateway-person")).toHaveCount(2);
 	await joiner.reload();
 	await expect(joiner.getByTestId("access-locked")).toBeVisible();
+});
+
+/** Someone opens the invite link just created and asks to join as `name`; they wait for the admin. */
+async function askToJoin(browser: Browser, admin: Page, name: string): Promise<void> {
+	const page = await anonymousPage(browser);
+	await page.goto(await admin.getByTestId("gateway-invite-link").inputValue());
+	await page.getByTestId("access-person-name").fill(name);
+	await page.getByTestId("access-submit").click();
+	await expect(page.getByTestId("access-join-code")).toBeVisible();
+	await expect(admin.getByTestId("gateway-join").filter({ hasText: name })).toBeVisible({
+		timeout: 15_000,
+	});
+}
+
+test("the admin page keeps up: copied links, a finished approval, a moved provider and a changed container image", async ({
+	browser,
+}) => {
+	test.setTimeout(120_000);
+	mkdirSync(SHOTS, { recursive: true });
+	const own = await startGateway();
+	try {
+		const admin = await claim(browser, own, "Ada");
+		await admin.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		const ada = admin.getByTestId("gateway-person").filter({ hasText: "Ada" });
+
+		await ada.getByTestId("gateway-device-add").click();
+		const deviceLink = ada.getByTestId("gateway-invite-link");
+		const first = await deviceLink.inputValue();
+		await ada.getByRole("button", { name: "Copy" }).click();
+		await expect(ada.getByRole("button", { name: "Copied" })).toBeVisible();
+		await ada.getByTestId("gateway-device-add").click();
+		await expect(deviceLink).not.toHaveValue(first);
+		await ada.screenshot({ path: join(SHOTS, "copy-link.png") });
+		await expect(ada.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+
+		await admin.getByRole("switch", { name: "Invite as an admin" }).click();
+		await admin.getByTestId("gateway-invite-create").click();
+		await admin.getByTestId("gateway-invite-admin-confirm").click();
+		await askToJoin(browser, admin, "Eli");
+		await admin.getByTestId("gateway-join-approve").click();
+		const approval = admin.getByTestId("gateway-approve-admin-dialog");
+		await expect(approval).toContainText("Make Eli an admin?");
+		await admin.evaluate(async (header) => {
+			const state = await (await fetch("/gateway/api/state")).json();
+			await fetch("/gateway/api/deny", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", [header.name]: header.value },
+				body: JSON.stringify({ joinId: state.access.pending[0].id }),
+			});
+		}, ACCESS_REQUEST_HEADER);
+		await expect(admin.getByTestId("gateway-join")).toHaveCount(0, { timeout: 15_000 });
+		await expect(approval).toHaveCount(0);
+		await admin.getByTestId("gateway-invite-create").click();
+		await askToJoin(browser, admin, "Dana");
+		await admin.screenshot({ path: join(SHOTS, "approval.png") });
+		await expect(approval).toHaveCount(0);
+
+		await admin.getByTestId("gateway-provider-add").click();
+		await admin.getByTestId("gateway-provider-name").fill("Team");
+		await admin.getByTestId("gateway-provider-key").fill(SECRET_KEY);
+		await admin.getByTestId("gateway-provider-models").fill("claude-x");
+		await admin.getByTestId("gateway-provider-save").click();
+		await admin.getByTestId("gateway-provider").getByRole("button", { name: "Edit" }).click();
+		const form = admin.getByTestId("gateway-provider-form");
+		const save = form.getByTestId("gateway-provider-save");
+		await expect(save).toBeEnabled();
+		await form.getByTestId("gateway-provider-kind-openai-compatible").click();
+		await expect(save).toBeDisabled();
+		await form.screenshot({ path: join(SHOTS, "moved-provider.png"), animations: "disabled" });
+		await form.getByTestId("gateway-provider-key").fill("sk-new");
+		await expect(save).toBeEnabled();
+		await form.getByRole("button", { name: "Cancel" }).click();
+
+		const spawner = admin.getByTestId("gateway-spawner");
+		await spawner.getByTestId("gateway-spawner-kind-container").click();
+		await spawner.getByTestId("gateway-spawner-image").fill("thinkrail-host:1.2.3");
+		await spawner.getByTestId("gateway-spawner-save").click();
+		await admin
+			.getByTestId("gateway-spawner-switch-dialog")
+			.screenshot({ path: join(SHOTS, "switch-dialog.png") });
+		await admin.getByTestId("gateway-spawner-switch-confirm").click();
+		await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("1.2.3");
+		await ada.getByTestId("gateway-host-start").click();
+		await expect(ada).toContainText("Host running");
+		await spawner.getByTestId("gateway-spawner-image").fill("thinkrail-host:1.2.4");
+		await spawner.getByTestId("gateway-spawner-save").click();
+		await expect(spawner.getByTestId("gateway-spawner-current")).toContainText("1.2.4");
+		await expect(ada).toContainText("Restart to use the new spawner");
+		await ada.screenshot({ path: join(SHOTS, "restart-hint.png") });
+		await ada.getByRole("button", { name: "Restart" }).click();
+		await expect(ada).not.toContainText("Restart to use the new spawner");
+	} finally {
+		await stopGateway(own);
+	}
 });
 
 /** Asks the host over a socket the page opens itself, so it acts with the page's own credentials. */
@@ -321,6 +416,33 @@ async function seedChat(
 	return chat;
 }
 
+/** A page in the workspace opens with its own sheet, which the browser asks for without a cookie; the token reads that folder alone. */
+async function expectPreview(
+	page: Page,
+	{ id, worktreePath }: ChatCreateResult["workspace"],
+): Promise<void> {
+	mkdirSync(join(worktreePath, "site"));
+	writeFileSync(
+		join(worktreePath, "site", "index.html"),
+		'<!doctype html><link rel="stylesheet" href="style.css"><p id="styled">Preview</p>',
+	);
+	writeFileSync(join(worktreePath, "site", "style.css"), "#styled { color: rgb(255, 0, 0); }");
+	writeFileSync(join(worktreePath, "notes.md"), "Not previewed.");
+	const minted = await pageRequest<{ token: string }>(page, "access.viewToken", {
+		workspaceId: id,
+		path: "site/index.html",
+	});
+	const view = `${new URL(page.url()).origin}/view/~${minted?.token}/${id}`;
+	const preview = await page.context().newPage();
+	await preview.goto(`${view}/site/index.html`);
+	await expect(preview.locator("#styled")).toHaveCSS("color", "rgb(255, 0, 0)");
+	await preview.close();
+	expect((await fetch(`${view}/site/style.css`)).status).toBe(200);
+	for (const path of ["notes.md", "site/..%2Fnotes.md"]) {
+		expect((await fetch(`${view}/${path}`)).status).toBe(403);
+	}
+}
+
 test.describe("sharing across the gateway", () => {
 	let team: RunningGateway;
 
@@ -355,6 +477,7 @@ test.describe("sharing across the gateway", () => {
 		expect([team.origin, danaOrigin]).not.toContain(adaOrigin);
 		const shared = await seedChat(team, ada, SHARED, "Ship on Thursday after the smoke run.");
 		await seedChat(team, ada, PRIVATE, "Only Ada reads this.");
+		await expectPreview(ada, shared.workspace);
 		await pageRequest(ada, "settings.update", { config: E2E_BASE_CONFIG });
 		await ada.reload();
 		await ada.getByTestId("chat-item").filter({ hasText: SHARED }).click();

@@ -86,7 +86,8 @@ table (§ Method access), kept here so a client can hide what its principal may 
   admin API carries them as a host's `error` (§ Gateway), beside **`GATEWAY_HOST_UNREACHABLE`** (a host
   that does not answer on its socket). **`GATEWAY_LINK_INVALID`** is a person's host refusing its
   `--gateway-secret-file` at boot and **`GATEWAY_PORTS_EXHAUSTED`** a gateway with no host port left to
-  hand out, both only logged. One code is named by the client
+  hand out, both only logged; **`GATEWAY_STATE_UNREADABLE`** is a gateway that does not start because one of
+  its own files cannot be read, which its launcher prints. One code is named by the client
   and never sent by the host: **`FRAME_TOO_LARGE`**, a request refused before sending because its frame exceeds `WS_MAX_FRAME_BYTES`
   (below) — the composer hands that prompt back to its draft instead of losing it.
   **`EXTENSION_UI_UNSUPPORTED`** is also used locally: the host's in-process extension UI rejects
@@ -512,8 +513,8 @@ version, since the page and the gateway ship in one binary:
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
   GatewayProvider[], usage: GatewayUsage[], spawner? }` from `GET state` — `spawner` the
   `GatewaySpawnerSetting` new hosts start under (`{ kind: "os-user" }` or `{ kind: "container", engine, image,
-  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.spawner`
-  the kind a running host was started under; `GatewayApiParams` names each `POST` route's
+  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.outdated`
+  the earlier one a host was started under, while it runs or cannot be asked; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `revoke-device`, `host`, `provider`,
   `remove-provider`, `model-access`, `spawner`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,

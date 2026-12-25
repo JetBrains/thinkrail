@@ -658,9 +658,11 @@ export function parseGatewayArgs(argv: readonly string[]): GatewayCliOptions {
 		}
 	}
 	const listen = parseServeArgs(rest);
+	const port = portGiven || listen.mode === "public" ? listen.port : DEFAULT_GATEWAY_PORT;
+	if (port === 0) throw new Error("Invalid --port: 0 (a team server's links need a fixed port)");
 	return {
 		mode: listen.mode,
-		port: portGiven || listen.mode === "public" ? listen.port : DEFAULT_GATEWAY_PORT,
+		port,
 		identifiers: listen.identifiers,
 		hostPorts,
 		llmPort,

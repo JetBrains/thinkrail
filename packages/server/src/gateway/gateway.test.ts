@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -80,6 +88,9 @@ function fakeSpawner(kind = "os-user") {
 					const header = req.headers.get(GATEWAY_PRINCIPAL_HEADER);
 					const target = `${url.pathname}${url.search}`;
 					const as = header ? verifier.verify(header, { method: req.method, path: target }) : null;
+					if (header === null && url.pathname.startsWith("/view/~")) {
+						return new Response("read with the view token alone");
+					}
 					if (!as) return new Response("unauthorized", { status: 401 });
 					if (url.pathname === GATEWAY_MODELS_ROUTE) {
 						pushes.push({ owner: link.personId, body: (await req.json()) as GatewayModelsPush });
@@ -249,8 +260,13 @@ const unsupported: CommandRunner = async () => ({ exitCode: 1, stdout: "", stder
 
 /** Builds the real backend first, so a setting it refuses is refused here, then runs the stand-in of that kind. */
 const build = (setting: GatewaySpawnerSetting) => {
-	const real = gatewaySpawner(setting, "/opt/thinkrail/bin/thinkrail", unsupported);
-	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
+	const { personSocket, personDataDir } = gatewaySpawner(
+		setting,
+		"/opt/thinkrail/bin/thinkrail",
+		unsupported,
+	);
+	const spawner = setting.kind === "container" ? contained.spawner : spawned.spawner;
+	return { spawner, personSocket, personDataDir };
 };
 const provider = fakeProvider();
 let otherProgram: Server<undefined>;
@@ -613,6 +629,29 @@ describe("routing to each person's own host", () => {
 		expect(answer.headers.getSetCookie()).toEqual(["host_cookie=1; Path=/"]);
 	});
 
+	test("a previewed page's files, asked for without the cookie, reach a running host with the view token alone", async () => {
+		const file = `${dana.hostOrigin}/view/~token/ws1/style.css`;
+		const forged = { [GATEWAY_PRINCIPAL_HEADER]: "v1.forged" };
+		for (const init of [{}, { method: "HEAD" }, { headers: forged }]) {
+			expect((await fetch(file, init)).status).toBe(200);
+		}
+		expect(await (await fetch(file)).text()).toBe("read with the view token alone");
+		const post = { method: "POST", headers: { Origin: dana.hostOrigin } };
+		expect((await fetch(file, post)).status).toBe(401);
+		for (const path of ["/view/ws1/style.css", "/files/ws1/style.css", "/view/~token"]) {
+			expect((await fetch(`${dana.hostOrigin}${path}`)).status).toBe(401);
+		}
+
+		await adminApi("host", { personId: danaId, action: "stop" });
+		expect((await fetch(file)).status).toBe(401);
+		const reload = await fetch(file, { headers: { Accept: "text/html" }, redirect: "manual" });
+		expect(reload.status).toBe(302);
+		const next = new URL(reload.headers.get("location") ?? "").searchParams.get("next");
+		expect(next).toBe("/view/~token/ws1/style.css");
+		expect(spawned.running(danaId)).toBe(false);
+		await adminApi("host", { personId: danaId, action: "start" });
+	});
+
 	test("bodies are forwarded, and a forged principal header from the browser is replaced", async () => {
 		const answer = await asPerson(dana, "/attachments/upload", {
 			method: "POST",
@@ -970,6 +1009,8 @@ describe("removing a person", () => {
 		expect((await state()).access.people.find((person) => person.id === danaId)?.devices).toEqual(
 			[],
 		);
+		expect((await adminApi("invite", { forPersonId: danaId })).status).toBe(400);
+		expect((await fetch(`${dana.hostOrigin}/view/~token/ws1/style.css`)).status).toBe(401);
 
 		spawned.allowClosing(true);
 		const removed = await adminApi("remove-person", { personId: danaId });
@@ -1052,19 +1093,20 @@ describe("the Spawner setting", () => {
 		expect((await state()).spawner).toEqual({ kind: "os-user" });
 		expect((await state()).hosts.find((host) => host.personId === adminId)).toMatchObject({
 			status: "running",
-			spawner: "os-user",
 		});
 		const switched = await adminApi("spawner", containers);
 		expect(switched.status).toBe(200);
 		expect(switched.body.spawner).toEqual(containers);
 		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
-		expect(switched.body.hosts.find((host) => host.personId === adminId)?.spawner).toBe("os-user");
+		expect(switched.body.hosts.find((host) => host.personId === adminId)?.outdated).toEqual({
+			kind: "os-user",
+		});
 		expect(spawned.running(adminId)).toBe(true);
 
 		const restarted = await adminApi("host", { personId: adminId, action: "restart" });
-		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toMatchObject({
+		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toEqual({
+			personId: adminId,
 			status: "running",
-			spawner: "container",
 		});
 		expect(spawned.running(adminId)).toBe(false);
 		expect(contained.running(adminId)).toBe(true);
@@ -1073,6 +1115,16 @@ describe("the Spawner setting", () => {
 			dataDir: "/home/thinkrail/.thinkrail",
 		});
 		expect(((await (await asPerson(admin, "/x")).json()) as FakeHostAnswer).as).toBe(adminId);
+	});
+
+	test("a new image or engine also flags running hosts until restarted; saving the same setting flags none", async () => {
+		const outdated = async (setting: GatewaySpawnerSetting) =>
+			(await adminApi("spawner", setting)).body.hosts.find((host) => host.personId === adminId)
+				?.outdated;
+		expect(await outdated({ ...containers })).toBeUndefined();
+		expect(await outdated({ ...containers, image: "thinkrail-host:1.2.4" })).toEqual(containers);
+		expect(await outdated({ ...containers, engine: "podman" })).toEqual(containers);
+		expect(await outdated(containers)).toBeUndefined();
 	});
 
 	test("a setting its backend refuses changes nothing, and only the admin may change it", async () => {
@@ -1117,3 +1169,28 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("a gateway start that cannot listen retires nobody's port; one that serves does", async () => {
+	const free = (from: number) => findFreePort(from, "127.0.0.1");
+	const was = await free(41_000 + Math.floor(Math.random() * 5_000));
+	const next = await free(was + 1);
+	const dir = join(root, "moved-gateway");
+	const file = join(dir, "host-ports.json");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(file, JSON.stringify({ version: 1, people: { p_ada: was }, retired: [] }));
+	const kept = readFileSync(file, "utf8");
+	const start = (port: number) =>
+		createGateway({
+			port,
+			hostname: "127.0.0.1",
+			spawner: spawned.spawner,
+			dir,
+			llmPort: 0,
+			hostPorts: { first: next, last: next },
+		});
+	await expect(start(otherProgram.port ?? 0)).rejects.toThrow();
+	expect(readFileSync(file, "utf8")).toBe(kept);
+
+	(await start(0)).stop();
+	expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ people: {}, retired: [was] });
+});

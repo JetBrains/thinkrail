@@ -31,7 +31,8 @@ export function Tag({ children }: { children: ReactNode }) {
 
 export function CopyLink({ link }: { link: string }) {
 	const t = useT();
-	const [copied, setCopied] = useState(false);
+	const [copiedLink, setCopiedLink] = useState<string | null>(null);
+	const copied = copiedLink === link;
 	return (
 		<div className="flex items-center gap-8">
 			<input
@@ -46,7 +47,7 @@ export function CopyLink({ link }: { link: string }) {
 				size="l"
 				iconLeft={copied ? RiCheckLine : RiFileCopyLine}
 				onClick={() => {
-					void copyText(link).then(setCopied);
+					void copyText(link).then((done) => setCopiedLink(done ? link : null));
 				}}
 			>
 				{t(copied ? "common.copied" : "common.copy")}

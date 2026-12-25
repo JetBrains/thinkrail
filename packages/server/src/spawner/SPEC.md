@@ -31,8 +31,8 @@ requests, knows people beyond their id, or reads a person's data.
   (`runtimeDirFor`).
 - **Public surface:** `HostSpawner`, `PersonHostSpec`, `PersonHostStatus`, `createOsUserSpawner`,
   `OsUserSpawnerOptions`, `CommandRunner`, `CommandResult`, `SpawnerFs`, `SpawnerFileStat`,
-  `nodeSpawnerFs`, `osUserForPerson`, `runtimeDirFor`, `createContainerSpawner`, `ContainerSpawnerOptions`,
-  `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
+  `nodeSpawnerFs`, `osUserForPerson`, `personQueue`, `runtimeDirFor`, `createContainerSpawner`,
+  `ContainerSpawnerOptions`, `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
 - **Allowed deps:** `@thinkrail/shared` (`CodedError`), `@thinkrail/contracts` (the codes), `node:crypto`,
   `node:fs`, `node:net` (`isIP`), `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
   root; § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its
@@ -72,7 +72,8 @@ requests, knows people beyond their id, or reads a person's data.
   `SPAWNER_START_TIMEOUT` thrown. Calls for one person are serialized, so concurrent `ensure`s
   provision once.
 - **`status`:** no account → `missing`; otherwise the unit's state. **`stop`** runs `systemctl stop`
-  only for a running unit.
+  unless the unit has ended (`inactive`, `failed`), so it also waits for one still shutting down: a `stop`
+  that succeeds means nothing of the unit runs.
 - A command that exits non-zero or cannot be launched is `SPAWNER_COMMAND_FAILED`; the message names the
   command, exit code and the first stderr line (the gateway logs it). `run` must report the real exit
   code and `null` for a launch failure.
@@ -111,9 +112,9 @@ runs every step below even when one fails, then throws the first failure, which 
    their home leads root nowhere.
 
 An account that resolves to uid 0 is refused before any step, and a person without one is done. The container
-backend has no `retire`: `stop` removes the container, and nothing of the person runs outside it. Removal
-closes the backend the person's host runs under now; an account left from before a switch to containers is
-the admin's to close.
+backend has no `retire`: `stop` removes the container, and nothing of the person runs outside it. The gateway
+remembers who was given an account, so a removal also closes that of a person who has since moved to
+containers ([[submodule-server-gateway]] § State).
 
 ## The gateway link
 
@@ -187,8 +188,10 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   person's socket), `install -d -m 0700 -o <hostUid> -g <hostUid> <socketRoot>/<user>`, the person's
   gateway link in `<socketRoot>/<user>.gateway/` (§ The gateway link); `volume inspect`,
   else `volume create`; `container inspect --format {{.State.Status}}` (`running`/`restarting` is running,
-  the engines' other states stopped, an unknown one `SPAWNER_COMMAND_FAILED`, a "no such" answer
-  missing). A running container is left alone; a stopped one is `rm --force`d and run again, so a restart
+  `paused` paused, `stopping`/`removing` closing, the engines' other states stopped, an unknown one `SPAWNER_COMMAND_FAILED`, a "no such
+  container / volume / object" answer missing, any other failure, such as an engine that went away,
+  `SPAWNER_COMMAND_FAILED`). A running container is left alone and a paused one resumed (`unpause`), which keeps what
+  runs in it; a closing one is stopped as by `stop`, a stopped one `rm --force`d, and both run again, so a restart
   picks up the current image; then a stale socket is unlinked and the host started:
 
   ```
@@ -215,8 +218,11 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   that supports `idmap` on volumes; `userNamespace: false` turns both off. Docker's user namespace is a
   daemon setting (`userns-remap`), never per container; with it on, `hostUid` is the remapped id of uid
   1000 (the subordinate range's start + 1000).
-- **`status`:** the container's state, else `stopped` when the volume exists, else `missing`. **`stop`**
-  removes the container (`rm --force`) and keeps the volume.
+- **`status`:** `running` while anything in the container is alive (paused and closing included), `stopped`
+  once it ended or when only the volume exists, else `missing`. **`stop`**
+  gives a host that has not ended 30 s to shut down (`<engine> stop -t 30`, after `unpause` for a paused one: SIGTERM, so it saves its sign-ins and
+  recordings as under systemd), then removes the container whatever came of that (`rm --force`), and keeps the
+  volume.
 - **`hostAddress`:** the host side of the network the containers join — the engine's own (`bridge` for
   Docker, `podman` for Podman) or the admin's `network` — from `<engine> network inspect --format …
   <network>` (`{{range .IPAM.Config}}{{.Gateway}} {{end}}` / `{{range .Subnets}}{{.Gateway}} {{end}}`):
@@ -229,7 +235,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   `node:22-bookworm-slim` it adds bash, git, python 3 (pip, venv), the build toolchain, ripgrep, jq and
   ssh, renames the base image's uid-1000 user to `thinkrail`, installs the binary with the published
   installer at that version's tag (checksum verified) into `/opt/thinkrail`, and runs as 1000:1000 with
-  the binary as its entrypoint. A release pipeline pins the base by digest.
+  the binary as its entrypoint. Its steps are plain `sh`, since Podman's default image format ignores `SHELL`. A release pipeline pins the base by digest.
 
 ## Privileges
 

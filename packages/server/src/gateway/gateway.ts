@@ -34,6 +34,7 @@ import {
 	listen,
 	plainFailures,
 	refusalResponse,
+	viewTokenOf,
 } from "../host";
 import { logger } from "../log";
 import { createPeopleState, liveClaimToken, mintClaimToken, principalFor } from "../people";
@@ -48,7 +49,7 @@ import {
 } from "../tls";
 import { createAdminApi, gatewayRefusal } from "./admin";
 import { HostSessions, type HostVisitor } from "./handoff";
-import { PersonHosts } from "./hosts";
+import { PersonHosts, type ReachedHost } from "./hosts";
 import { createModelProxy } from "./modelProxy";
 import { HostPorts, type PortRange } from "./ports";
 import {
@@ -216,12 +217,22 @@ async function startGateway(
 	const publicOrigins = publicUrls.map((url) => new URL(url).origin);
 	const passedHosts = [...allowedHostsFromEnv(), ...publicNames];
 	let llmPort = options.llmPort;
+	const ports = new HostPorts(dir, options.hostPorts, () => [
+		port,
+		llmPort,
+		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
+	]);
+	const choice = options.spawnerChoice;
 	const hosts = new PersonHosts({
 		backend: {
-			spawner,
-			personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
-			personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+			backend: {
+				spawner,
+				personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
+				personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+			},
+			...(choice ? { setting: choice.setting } : {}),
 		},
+		...(choice ? { choice } : {}),
 		store,
 		people,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
@@ -235,7 +246,6 @@ async function startGateway(
 		publicUrls: () => publicUrls,
 		state: people,
 	});
-	const choice = options.spawnerChoice;
 	let spawnerSetting = choice?.setting;
 	const admin = createAdminApi({
 		people,
@@ -250,7 +260,7 @@ async function startGateway(
 					choose: (setting) => {
 						const backend = choice.build(setting);
 						writeSpawnerSetting(dir, setting);
-						hosts.use(backend);
+						hosts.use({ backend, setting });
 						spawnerSetting = setting;
 					},
 				}
@@ -291,11 +301,6 @@ async function startGateway(
 		}
 		return `http://${family === 6 ? `[${address}]` : address}:${llmPort}`;
 	};
-	const ports = new HostPorts(dir, options.hostPorts, [
-		port,
-		llmPort,
-		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
-	]);
 	let gatewayPort = port;
 
 	const gatewayOrigin = (url: URL): string =>
@@ -333,6 +338,15 @@ async function startGateway(
 					return text("Your ThinkRail host is not answering.", 502);
 				}
 			}
+		}
+	};
+
+	const viewThroughToken = async (req: Request, url: URL, host: ReachedHost): Promise<Response> => {
+		try {
+			return await proxyHttp(req, url, host, null);
+		} catch (error) {
+			log.warn("a person's host did not answer for a page it previews", error);
+			return text("Your ThinkRail host is not answering.", 502);
 		}
 	};
 
@@ -383,6 +397,10 @@ async function startGateway(
 				}`,
 			);
 		if (owner === undefined || alias === null || !hosts.allowed(owner)) {
+			if (owner !== undefined && hosts.allowed(owner) && !isWrite(req) && !isUpgrade(req)) {
+				const host = viewTokenOf(url.pathname) ? hosts.running(owner) : undefined;
+				if (host) return viewThroughToken(req, url, host);
+			}
 			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
 				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
 			}
@@ -440,6 +458,7 @@ async function startGateway(
 		if (!session || principal.personId === undefined) return gatewayRefusal("forbidden");
 		const asked = await handoffRequestOf(req);
 		if (!asked) return gatewayRefusal("invalid-request");
+		if (!hosts.allowed(principal.personId)) return gatewayRefusal("forbidden");
 		let hostPort: number;
 		try {
 			if (asked.port === undefined || asked.port === ports.heldBy(principal.personId)) {
@@ -496,6 +515,7 @@ async function startGateway(
 	onFailure(stopPages);
 	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 	gatewayPort = listeners.port ?? port;
+	ports.commitRetired();
 	for (const held of ports.all()) {
 		try {
 			servePort(held);
