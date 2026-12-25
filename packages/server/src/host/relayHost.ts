@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { ChannelKeys, ChannelStream, ChannelTransport } from "@thinkrail/channel";
 import { type AccessRelayLink, type AccessRelayStatus, parseRelayUrl } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { logger } from "../log";
 import {
 	openRelayLink,
 	type RelayAssignment,
@@ -11,6 +13,8 @@ import {
 	relayDir,
 	writeLinkRecord,
 } from "../relay";
+
+const log = logger("host");
 
 export interface RelayHostingOptions {
 	readonly name: () => string;
@@ -74,6 +78,15 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 	let link: RelayLink | null = null;
 	let opened = false;
 
+	const remember = (next: RelayLinkRecord): void => {
+		if (isDeepStrictEqual(readLinkRecord(dir), next)) return;
+		try {
+			writeLinkRecord(next, dir);
+		} catch (error) {
+			log.warn("could not remember the relay link", error);
+		}
+	};
+
 	const start = (url: string, token?: string): void => {
 		const relay = parseRelayUrl(url);
 		if (!relay) throw new RelayUrlError();
@@ -96,7 +109,7 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 			if (state.kind === "open") {
 				opened = true;
 				record = { url: relay.url, assignment: state.assignment };
-				writeLinkRecord(record, dir);
+				remember(record);
 			}
 			options.onChange();
 		});

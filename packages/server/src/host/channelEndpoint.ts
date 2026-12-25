@@ -438,7 +438,11 @@ export async function serveChannel(
 		serveUpdateOnly(channel, principal, serving);
 		return;
 	}
-	if (principal.deviceId) deviceSeen(state, principal.deviceId);
+	try {
+		if (principal.deviceId) deviceSeen(state, principal.deviceId);
+	} catch (error) {
+		log.warn("could not store when a device was last seen", error);
+	}
 	publishAccessChanged();
 	channel.onStream((stream) => serveStream(stream, principal, serving));
 }
