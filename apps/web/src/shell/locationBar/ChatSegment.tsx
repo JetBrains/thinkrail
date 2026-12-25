@@ -30,6 +30,7 @@ import {
 } from "../../panels/chatActions";
 import { revealWorkspace } from "../../panels/workspaceActions";
 import {
+	selectAllows,
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaces,
 	selectChatWorkspaceTitle,
@@ -72,6 +73,9 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 		if (confirming !== null && confirming !== workspace.id) setConfirming(null);
 		if (continuing !== null && continuing !== workspace.id) setContinuing(null);
 	}, [confirming, continuing, workspace.id]);
+	const mayDelete = useAppStore((s) =>
+		selectAllows(s, "chat.delete", { workspaceId: workspace.id }),
+	);
 	const canContinue = useAppStore((s) => supportsChatContinuation(s.protocolVersion));
 	return (
 		<Segment separated testid="scope-chat-segment" className="min-w-64 max-w-[460px]">
@@ -136,18 +140,22 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 							</DropdownMenuItem>
 						</>
 					) : null}
-					<DropdownMenuSeparator />
-					<DropdownMenuItem
-						data-testid="scope-chat-delete"
-						className="text-feedback-error focus:bg-feedback-error-subtle [&_svg]:text-feedback-error"
-						onSelect={() => {
-							if (pending) void deleteProjectlessChat(workspace.id);
-							else setConfirming(workspace.id);
-						}}
-					>
-						<Trash2 />
-						{pending ? t("panels.chats.retryDelete") : t("panels.chats.delete")}
-					</DropdownMenuItem>
+					{mayDelete ? (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem
+								data-testid="scope-chat-delete"
+								className="text-feedback-error focus:bg-feedback-error-subtle [&_svg]:text-feedback-error"
+								onSelect={() => {
+									if (pending) void deleteProjectlessChat(workspace.id);
+									else setConfirming(workspace.id);
+								}}
+							>
+								<Trash2 />
+								{pending ? t("panels.chats.retryDelete") : t("panels.chats.delete")}
+							</DropdownMenuItem>
+						</>
+					) : null}
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<ChatDeleteDialog

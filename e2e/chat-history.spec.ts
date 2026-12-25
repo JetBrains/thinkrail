@@ -15,6 +15,7 @@ import {
 	readChatScrollGeometry,
 	readChatViewportIntersection,
 } from "./fixtures/chatScroll";
+import { joinAsGuest } from "./fixtures/guests";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
@@ -893,4 +894,46 @@ test("a first entry finished on the next connection keeps a later closed chat in
 	await expect(
 		page.getByTestId("closed-chat-item").filter({ hasText: "held todo chat" }),
 	).toBeVisible();
+});
+
+test("a Prompter is not offered to delete a chat, the owner is", async ({ browser, page }) => {
+	await openFixtureProject(page);
+	for (const [index, name] of ["Older chat", "Newer chat"].entries()) {
+		seedWorkspaceSession(repoCwd(), {
+			name,
+			messages: [{ role: "user", text: `Start ${name}.`, timestamp: BASE_TS + index }],
+		});
+	}
+	await enterDefaultWorkspace(page);
+	const port = Number(new URL(page.url()).port);
+	const wire = await E2eWire.connect(port);
+	await wire.request("chat.create", {});
+	wire.close();
+	const offers = async (view: Page, count: number) => {
+		await defaultWorkspaceRow(view).click();
+		await view.getByTestId("chat-history").first().click();
+		const row = view.getByTestId("closed-chat-row").first();
+		await expect(row.getByTestId("closed-chat-rename")).toHaveCount(1);
+		await expect(row.getByTestId("closed-chat-delete")).toHaveCount(count);
+		await view.keyboard.press("Escape");
+		const chat = view.getByTestId("chat-item").first();
+		await chat.click();
+		await expect(view.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
+		await view.getByTestId("scope-workspace").click();
+		await expect(view.getByTestId("scope-chat-menu")).toBeVisible();
+		await expect(view.getByTestId("scope-chat-delete")).toHaveCount(count);
+		await view.keyboard.press("Escape");
+		await chat.hover();
+		await view.getByTestId("chat-menu").first().click();
+		await expect(view.getByTestId("chat-actions")).toBeVisible();
+		await expect(view.getByTestId("chat-delete")).toHaveCount(count);
+	};
+	const prompter = await joinAsGuest(browser, port, "prompter", "Sam");
+	try {
+		await prompter.page.getByTestId("project-item").first().click();
+		await offers(prompter.page, 0);
+	} finally {
+		await prompter.leave();
+	}
+	await offers(page, 1);
 });

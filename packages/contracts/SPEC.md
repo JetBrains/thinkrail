@@ -314,8 +314,8 @@ or a path that is not in that method's params fails to compile.
   `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; or changes the
   remote repository with the host's own login (`workspace.push`, `workspace.deleteRemoteBranch`, `pr.open`,
   `pr.ready`, `pr.reopen`, `pr.merge`; a prompter asks the agent, whose command waits for approval;
-  `pr.generate` only drafts text and stays `write`), or closes a project or removes a workspace for everybody
-  (`project.close`, `workspace.remove`, `workspace.removeSettled`; settling can be undone and stays `write`); `admin` changes the host itself —
+  `pr.generate` only drafts text and stays `write`), or closes a project, removes a workspace or deletes a chat for everybody
+  (`project.close`, `workspace.remove`, `workspace.removeSettled`, `session.delete`, `chat.delete`; settling can be undone and stays `write`); `admin` changes the host itself —
   settings, environment, credentials, installed code (packages, extensions, MCP servers, speech), trust,
   and personal skills/rules/templates, which every later session loads.
 - **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending

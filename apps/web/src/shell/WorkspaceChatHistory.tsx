@@ -18,6 +18,7 @@ import { type ChatAction, chatLabel, relativeTime } from "../lib";
 import { openChatInTab } from "../panels/openChat";
 import {
 	type ClosedChat,
+	selectAllows,
 	selectChatFirstPrompt,
 	selectChatPersisted,
 	selectWorkspaceById,
@@ -118,6 +119,9 @@ function ClosedChatRow({
 	const label = chatLabel(t, chat.title, firstPrompt);
 	const projectless = useAppStore(
 		(state) => selectWorkspaceById(state, workspaceId)?.kind === "chat",
+	);
+	const mayDelete = useAppStore((state) =>
+		selectAllows(state, "session.delete", { workspaceId, sessionId: chat.sessionId }),
 	);
 	const persisted = useAppStore((state) => selectChatPersisted(state, workspaceId, chat.sessionId));
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -260,7 +264,7 @@ function ClosedChatRow({
 					/>
 				)
 			) : null}
-			{projectless ? null : (
+			{projectless || !mayDelete ? null : (
 				<IconTooltip label={t("shell.chatHistory.trashChat")}>
 					<button
 						type="button"
