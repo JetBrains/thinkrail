@@ -4,7 +4,6 @@ FROM node:22-bookworm-slim
 
 ARG THINKRAIL_VERSION
 ARG THINKRAIL_REPO=JetBrains/thinkrail
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN apt-get update \
 	&& apt-get install --yes --no-install-recommends \
@@ -16,12 +15,14 @@ RUN usermod --login thinkrail --home /home/thinkrail --move-home node \
 	&& groupmod --new-name thinkrail node \
 	&& test "$(id -u thinkrail):$(id -g thinkrail)" = "1000:1000"
 
-RUN [[ "$THINKRAIL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+)?$ ]] \
+RUN printf '%s' "$THINKRAIL_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+)?' \
 		|| { echo "--build-arg THINKRAIL_VERSION=<X.Y.Z> (the gateway's) is required" >&2; exit 1; }; \
 	case "$THINKRAIL_VERSION" in *-nightly.*) channel=nightly ;; *) channel=stable ;; esac; \
 	curl -fsSL "https://raw.githubusercontent.com/${THINKRAIL_REPO}/v${THINKRAIL_VERSION}/install.sh" \
-		| HOME=/root bash -s -- --channel "$channel" --version "$THINKRAIL_VERSION" \
-			--prefix /opt/thinkrail --no-modify-path
+			--output /tmp/install.sh \
+		&& HOME=/root bash /tmp/install.sh --channel "$channel" --version "$THINKRAIL_VERSION" \
+			--prefix /opt/thinkrail --no-modify-path \
+		&& rm /tmp/install.sh
 
 ENV HOME=/home/thinkrail PATH=/opt/thinkrail/bin:$PATH
 USER 1000:1000
