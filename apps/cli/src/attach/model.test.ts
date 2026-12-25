@@ -213,6 +213,34 @@ describe("questions", () => {
 		});
 	});
 
+	test("an option's answer names the preview it was shown with", () => {
+		const option = (label: string, fields: Record<string, Json>) => ({
+			label,
+			description: "",
+			...fields,
+		});
+		const question = {
+			question: "Which layout?",
+			header: "Layout",
+			options: [
+				option("File", { previewFile: "a.html", previewBefore: "old.html", preview: "text" }),
+				option("Text", { preview: "+--+" }),
+				option("None", { previewFile: 3 }),
+			],
+		};
+		const pending = pendingQuestion(asking(), { messages: [askCall([question])], streaming: null });
+		if (!pending) throw new Error("no card");
+		const answers = [0, 1, 2].map(
+			(index) => answerQuestion(startFlow(pending), { kind: "option", index }).answers[0],
+		);
+		const base = { questionIndex: 0, question: "Which layout?", kind: "option" as const };
+		expect(answers).toEqual([
+			{ ...base, answer: "File", previewFile: "a.html", previewBefore: "old.html" },
+			{ ...base, answer: "Text", preview: "+--+" },
+			{ ...base, answer: "None" },
+		]);
+	});
+
 	test("Other on a multi-select question keeps the ticked options", () => {
 		const pending = pendingQuestion(asking(), {
 			messages: [askCall(QUESTIONS.slice(1))],

@@ -110,9 +110,17 @@ export function applyPiEvent(transcript: Transcript, event: PiEvent): Transcript
 	}
 }
 
+/** Which preview an option shows, as its answer names it to the tool. */
+export interface OptionPreview {
+	readonly preview?: string;
+	readonly previewFile?: string;
+	readonly previewBefore?: string;
+}
+
 export interface QuestionOption {
 	readonly label: string;
 	readonly description: string;
+	readonly shown?: OptionPreview;
 }
 
 export interface Question {
@@ -127,6 +135,17 @@ export interface PendingQuestion {
 	readonly questions: readonly Question[];
 }
 
+function optionPreview(option: Record<string, unknown>): OptionPreview | null {
+	const { preview, previewFile, previewBefore } = option;
+	if (typeof previewFile === "string" && previewFile) {
+		return {
+			previewFile,
+			...(typeof previewBefore === "string" && previewBefore ? { previewBefore } : {}),
+		};
+	}
+	return typeof preview === "string" && preview ? { preview } : null;
+}
+
 function parseQuestions(args: unknown): Question[] | null {
 	const questions = (args as { questions?: unknown } | null)?.questions;
 	if (!Array.isArray(questions) || questions.length === 0) return null;
@@ -136,9 +155,15 @@ function parseQuestions(args: unknown): Question[] | null {
 		if (typeof question !== "string" || !Array.isArray(options)) return null;
 		const choices: QuestionOption[] = [];
 		for (const option of options) {
-			const { label, description } = (option ?? {}) as Record<string, unknown>;
+			const fields = (option ?? {}) as Record<string, unknown>;
+			const { label, description } = fields;
 			if (typeof label !== "string") return null;
-			choices.push({ label, description: typeof description === "string" ? description : "" });
+			const shown = optionPreview(fields);
+			choices.push({
+				label,
+				description: typeof description === "string" ? description : "",
+				...(shown ? { shown } : {}),
+			});
 		}
 		parsed.push({
 			question,
@@ -178,7 +203,7 @@ export function pendingQuestion(
 }
 
 /** One answer as the ask_user_question tool reads it. */
-export interface AskAnswer {
+export interface AskAnswer extends OptionPreview {
 	readonly questionIndex: number;
 	readonly question: string;
 	readonly kind: "option" | "custom" | "multi";
@@ -253,7 +278,7 @@ export function answerQuestion(flow: QuestionFlow, choice: AnswerChoice): Questi
 		if (!option) return flow;
 		answer = question.multiSelect
 			? { ...base, kind: "multi", answer: null, selected: [option.label] }
-			: { ...base, kind: "option", answer: option.label };
+			: { ...base, kind: "option", answer: option.label, ...option.shown };
 	}
 	return {
 		...flow,
