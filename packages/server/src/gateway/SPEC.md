@@ -40,7 +40,10 @@ unix socket only ([[submodule-server-host]] § Gateway).
 ## State
 
 Everything lives under the gateway's directory (`<dataDir>/gateway`, `/root/.thinkrail/gateway` for a root
-gateway), written 0600 through a temporary file and a rename:
+gateway), written 0600 through a temporary file and a rename. A change of providers, tokens, ports or
+`host-spawners.json` counts only once it is written, so one that failed can be tried again. One of
+these, or `removals.json`, that cannot be read stops the start (`GATEWAY_STATE_UNREADABLE`, naming it): an
+empty guess would bring back a removed person's host, a revoked token or a second host.
 
 - `spawner.json` — the **Spawner: OS users / containers** setting, `{ kind: "os-user" }` (also when the
   file is absent) or `{ kind: "container", engine: "docker" | "podman", image, network? }`, read at boot
@@ -53,13 +56,34 @@ gateway), written 0600 through a temporary file and a rename:
   it first and keeps it) or by the admin page's Spawner control (the admin API's `spawner`,
   `GatewayOptions.spawnerChoice`): the new setting's backend is built first — one it refuses, an image it
   cannot use, changes nothing (`invalid-request`) — then written and used for every host started from then
-  on. **Running hosts keep theirs until restarted:** `PersonHosts` remembers the backend and layout each
-  host it started runs under until it stops, so a stop, a restart or a lost socket reaches that host
-  through its own backend, and a restart starts it under the new one; `GatewayHost.spawner` names it.
-  A gateway restart knows only the stored setting, so the admin restarts everyone's hosts before switching
-  for good.
+  on. **Running hosts keep theirs until restarted:** a restart, or a start once the host is seen stopped,
+  uses the new one; `GatewayHost.outdated` names the earlier setting of a host that still runs, or cannot be
+  asked, so the page blames the right engine. The gateway keeps the setting beside the backend
+  `SpawnerChoice.build` answers, which stays the builder's own object (a class instance works).
   **Data does not move:** an OS-user host keeps its data in the person's home, a container host in its own
-  volume, so a new backend starts empty and the old data stays where it was until the setting goes back.
+  volume, so a person starts empty on a backend they never used and finds the old data when the setting goes
+  back.
+- `host-spawners.json` — where something of a person's may still run: the setting their host was last
+  launched under (`host`) and those whose backend gave them an account that outlives it (`accounts`; a backend
+  with `retire`, so OS users). **Decision: one record decides which backend is asked, and unknown means refuse.**
+  - Written before a launch, once the backend answered `status`: a launch that cannot be recorded does not
+    happen, and a backend that never answered is not recorded, so switching back from it works.
+  - `host` is cleared only once that backend's `stop` succeeded, `accounts` only once a removal closed them. A
+    status read has no effect at all: it stops nothing, writes nothing and forgets nothing.
+  - A start, stop, restart, removal and status go to the recorded backend, after a gateway restart too. A
+    host seen stopped under an earlier setting is stopped there for good, then the record moves on, only when
+    somebody acts: the next start, or an admin's stop or restart. So an earlier engine is given up only after
+    each person's host was started, stopped or restarted since the switch.
+  - While the recorded backend does not answer or cannot be built, the host's status is unknown and every
+    action on it is refused; none falls back to the current setting. Its engine has to come back first. *Why:*
+    a second host for one person, or a removal that closes the wrong backend, is worse than a refused start.
+    An admin who gave an engine up for good, and knows none of its hosts run, sets the person's `host` to
+    `null` in the file while the gateway is stopped.
+  - `PersonHosts` runs one launch, stop or removal at a time per person across backends. A Stop ends
+    every start asked for before it, which is refused and never starts the host again; a request made after the
+    Stop does. A Restart asks for its own start at once, so the requests waiting before and during it share that
+    one start under the new setting. That start waits for the stop and fails with it, so a host that could not be
+    stopped is not launched over; the next request tries again.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
   host; a browser signs in again with its device key.
@@ -180,7 +204,8 @@ on the gateway would drift.
   port and path through `/gateway/` (and the browser the link's fragment). Signed in on the gateway, the
   page asks `POST /gateway/handoff { port, inviteId }`, `inviteId` being the link token's SHA-256 (never the
   token). The gateway asks A's host over its socket, as A, `GET /gateway/guest?person=<B>&invite=<id>`
-  (`PersonHosts.guestOf`, starting A's host if it is stopped): a live grant for `gateway:<B>` or a live
+  (`PersonHosts.guestOf`, starting A's host if it is stopped, and asking once more when the known socket is
+  dead; a refusal, a silent host or one an admin stopped meanwhile is not asked again): a live grant for `gateway:<B>` or a live
   invite there hands B off (`forbidden` otherwise and for a removed person's port, `not-found` for one
   nobody ever held), and the alias
   remembers the invite.
@@ -204,8 +229,9 @@ on the gateway would drift.
 **Decision: from the moment an admin removes a person, their host can only be closed.** `remove-person` first
 records the removal (`GatewayStore.beginRemoval`), and `PersonHosts.allowed` is false from then on: `reach`
 refuses, so no guest, reconnect, waiting request or admin Start brings the host back, and a start already
-under way is refused when it resolves. Its spawner queues the close behind that start, on the backend the
-start began under; a close that failed is tried again there, also after the Spawner setting changed. Their port then answers as if nobody were signed in, so a guest's page goes back to
+under way is refused when it resolves. Their model token names nobody from then on, even if dropping it from the file failed. The close waits for that start and goes to every backend the person's
+record names (§ State, `host-spawners.json`), their earlier OS account included; a close that failed is tried
+again there, also after the Spawner setting changed, the host was seen stopped or the gateway restarted. Their port then answers as if nobody were signed in, so a guest's page goes back to
 `/gateway/`, whose handoff is `forbidden`. *Why:* the person stays listed until their account is closed, and a
 guest's page asks again the moment its connection drops.
 
@@ -272,7 +298,8 @@ can reach TCP loopback ([[remote-access]] Decision 3).
   access change, the gateway `PUT`s `/gateway/models` on the host's socket, signed as the host's own
   person, with `{ providers: [{ id, name, kind, baseUrl: <proxy>/llm/<id>, apiKey: <token>, models }] }`
   (empty while revoked, or while the proxy is not served where that host reaches it), never following a
-  redirect the host answers; the host writes them as `gateway-<id>` pi providers
+  redirect the host answers and never waiting more than 10 s for it (nor for a guest question), so one stuck host
+  holds up nobody else; the host writes them as `gateway-<id>` pi providers
   ([[submodule-server-agent]] `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
   Central and custom endpoints keep working there beside the team's.
 

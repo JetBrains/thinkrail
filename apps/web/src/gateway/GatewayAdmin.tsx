@@ -163,7 +163,10 @@ function hostLabel(
 ): string {
 	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
 	return host?.error
-		? t("gateway.host.withError", { status, error: hostErrorText(t, host.error, setting) })
+		? t("gateway.host.withError", {
+				status,
+				error: hostErrorText(t, host.error, host.outdated ?? setting),
+			})
 		: status;
 }
 
@@ -198,9 +201,7 @@ function PersonRow({
 					<span className="tr-title-compact text-text-default">{person.name}</span>
 					{person.role === "owner" ? <Tag>{t("gateway.people.admin")}</Tag> : null}
 					{revoked ? <Tag>{t("gateway.models.revoked")}</Tag> : null}
-					{host?.spawner && setting && host.spawner !== setting.kind ? (
-						<Tag>{t("gateway.spawner.restartToSwitch")}</Tag>
-					) : null}
+					{running && host.outdated ? <Tag>{t("gateway.spawner.restartToSwitch")}</Tag> : null}
 				</span>
 				<span data-testid="gateway-host-status" className="tr-text-metadata text-text-muted">
 					{hostLabel(t, host, setting)}

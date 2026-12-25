@@ -99,6 +99,19 @@ test("a container backend that cannot run names its engine, not systemd", () => 
 		spawner: { kind: "container", engine: "docker", image: "thinkrail-host:1" },
 	});
 	expect(markup).toContain("Host status unknown · Docker is not reachable on this server");
+	const switched = render({
+		...STATE,
+		spawner: { kind: "container", engine: "podman", image: "thinkrail-host:1" },
+		hosts: [
+			{
+				personId: "p_ada",
+				status: null,
+				error: "SPAWNER_UNSUPPORTED",
+				outdated: { kind: "container", engine: "docker", image: "thinkrail-host:1" },
+			},
+		],
+	});
+	expect(switched).toContain("Host status unknown · Docker is not reachable on this server");
 	expect(markup).not.toContain("systemd");
 });
 
@@ -165,7 +178,7 @@ test("the Spawner setting shows what new hosts start under, and a host still on 
 	const markup = render({
 		...STATE,
 		spawner: { kind: "container", engine: "podman", image: "ghcr.io/x/thinkrail-host:1.2.3" },
-		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+		hosts: [{ personId: "p_ada", status: "running", outdated: { kind: "os-user" } }],
 	});
 	expect(markup).toContain('data-testid="gateway-spawner"');
 	expect(markup).toContain(
@@ -177,7 +190,7 @@ test("the Spawner setting shows what new hosts start under, and a host still on 
 	const users = render({
 		...STATE,
 		spawner: { kind: "os-user" },
-		hosts: [{ personId: "p_ada", status: "running", spawner: "os-user" }],
+		hosts: [{ personId: "p_ada", status: "running" }],
 	});
 	expect(users).toContain("Each person&#x27;s host runs under a Linux user of their own.");
 	expect(users).not.toContain("Restart to use the new spawner");

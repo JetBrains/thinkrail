@@ -80,3 +80,16 @@ test("a change that could not be written is not made, so trying it again writes 
 	expect(next.providers()).toEqual([]);
 	expect(next.revokedPeople()).toEqual(["p_ada"]);
 });
+
+test("a person being removed has no model access, also when dropping their token failed", () => {
+	const dir = join(root, "removing");
+	const store = new GatewayStore(dir);
+	const token = store.tokenFor("p_ada") ?? "";
+	expect(store.personOfToken(token)).toBe("p_ada");
+	rmSync(join(dir, "model-tokens.json"));
+	mkdirSync(join(dir, "model-tokens.json", "in-the-way"), { recursive: true });
+	expect(() => store.beginRemoval("p_ada")).toThrow();
+	expect(store.isBeingRemoved("p_ada")).toBe(true);
+	expect(store.personOfToken(token)).toBeNull();
+	expect(store.tokenFor("p_ada")).toBeNull();
+});

@@ -4,17 +4,21 @@ import type {
 	GatewayProvider,
 	GatewayProviderDraft,
 	GatewayProviderKind,
+	GatewaySpawnerSetting,
 	GatewayUsage,
 } from "@thinkrail/contracts";
 import { isGatewayProviderId, isGatewayProviderKind } from "@thinkrail/contracts";
 import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 import { encodeGatewayLink, type GatewayLink, newGatewaySecret, parseGatewayLink } from "../people";
 import { osUserForPerson } from "../spawner";
+import { parseSpawnerSetting } from "./spawnerSetting";
+import { isObject, readStateFile, stateUnreadable } from "./stateFile";
 
 const PROVIDERS_FILE = "providers.json";
 const TOKENS_FILE = "model-tokens.json";
 const USAGE_FILE = "usage.json";
 const REMOVALS_FILE = "removals.json";
+const HOST_SPAWNERS_FILE = "host-spawners.json";
 const LINKS_DIR = "links";
 const TOKEN_PREFIX = "trg_";
 const TOKEN_BYTES = 32;
@@ -36,6 +40,16 @@ export interface TokenUsage {
 	readonly cacheReadTokens: number;
 	readonly cacheWriteTokens: number;
 }
+
+/** Where something of a person's may still run on this machine. */
+export interface HostPlaces {
+	/** The Spawner setting their host was last launched under; null once that backend confirmed it stopped. */
+	readonly host: GatewaySpawnerSetting | null;
+	/** The settings whose backends gave them an account that outlives the host, until a removal closes it. */
+	readonly accounts: readonly GatewaySpawnerSetting[];
+}
+
+const NOWHERE: HostPlaces = { host: null, accounts: [] };
 
 /** A provider the model proxy forwards to, with the key only the gateway holds. */
 export interface UpstreamProvider {
@@ -64,9 +78,6 @@ function readJson(path: string): unknown {
 		return null;
 	}
 }
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
 
 function isStoredProvider(value: unknown): value is StoredProvider {
 	if (!isObject(value)) return false;
@@ -112,7 +123,36 @@ function providerIdFor(name: string, taken: ReadonlySet<string>): string {
 	}
 }
 
-/** The gateway's own files under its directory, all 0600: shared providers and their keys, model tokens, usage, links. */
+function readRemovals(path: string): string[] {
+	const stored = readStateFile(path);
+	if (stored === null) return [];
+	const { people } = stored;
+	return Array.isArray(people) && people.every((id) => typeof id === "string")
+		? people
+		: stateUnreadable(path);
+}
+
+function readHostPlaces(path: string): [string, HostPlaces][] {
+	const stored = readStateFile(path);
+	if (stored === null) return [];
+	if (!isObject(stored.people)) return stateUnreadable(path);
+	return Object.entries(stored.people).map(([personId, places]) => {
+		if (!isObject(places) || !Array.isArray(places.accounts)) return stateUnreadable(path);
+		try {
+			return [
+				personId,
+				{
+					host: places.host === null ? null : parseSpawnerSetting(places.host),
+					accounts: places.accounts.map(parseSpawnerSetting),
+				},
+			];
+		} catch {
+			return stateUnreadable(path);
+		}
+	});
+}
+
+/** The gateway's own files under its directory, all 0600: shared providers and their keys, model tokens, usage, hosts' settings, links. */
 export class GatewayStore {
 	readonly #dir: string;
 	readonly #now: () => number;
@@ -121,25 +161,24 @@ export class GatewayStore {
 	#byToken = new Map<string, string>();
 	/** People whose removal has begun and is not finished. */
 	readonly #removing: Set<string>;
+	#hostPlaces: ReadonlyMap<string, HostPlaces>;
 	readonly #usage = new Map<string, GatewayUsage>();
 	#usageTimer: ReturnType<typeof setTimeout> | null = null;
 
 	constructor(dir: string, now: () => number = Date.now) {
 		this.#dir = dir;
 		this.#now = now;
-		const providers = readJson(join(dir, PROVIDERS_FILE));
+		const providers = readStateFile(join(dir, PROVIDERS_FILE));
 		this.#providers =
 			isObject(providers) && Array.isArray(providers.providers)
 				? providers.providers.filter(isStoredProvider)
 				: [];
-		const tokens = readJson(join(dir, TOKENS_FILE));
+		const tokens = readStateFile(join(dir, TOKENS_FILE));
 		this.#tokens =
 			isObject(tokens) && isObject(tokens.people) ? this.#validTokens(tokens.people) : {};
 		this.#index();
-		const removals = readJson(join(dir, REMOVALS_FILE));
-		this.#removing = new Set(
-			isObject(removals) && Array.isArray(removals.people) ? removals.people.map(String) : [],
-		);
+		this.#removing = new Set(readRemovals(join(dir, REMOVALS_FILE)));
+		this.#hostPlaces = new Map(readHostPlaces(join(dir, HOST_SPAWNERS_FILE)));
 		const usage = readJson(join(dir, USAGE_FILE));
 		if (isObject(usage) && Array.isArray(usage.usage)) {
 			for (const row of usage.usage as GatewayUsage[]) {
@@ -265,8 +304,9 @@ export class GatewayStore {
 		this.#index();
 	}
 
-	/** The person's model-proxy token, issued on first need; null while the admin keeps it revoked. */
+	/** The person's model-proxy token, issued on first need; null while the admin keeps it revoked, and from the start of their removal. */
 	tokenFor(personId: string): string | null {
+		if (this.#removing.has(personId)) return null;
 		const entry = this.#tokens[personId];
 		if (entry) return "token" in entry ? entry.token : null;
 		const token = `${TOKEN_PREFIX}${randomBytes(TOKEN_BYTES).toString("base64url")}`;
@@ -274,9 +314,10 @@ export class GatewayStore {
 		return token;
 	}
 
-	/** Who a model-proxy token belongs to, or null for an unknown or revoked one. */
+	/** Who a model-proxy token belongs to, or null for an unknown or revoked one, or a person being removed, even when dropping their token failed. */
 	personOfToken(token: string): string | null {
-		return this.#byToken.get(digest(token)) ?? null;
+		const personId = this.#byToken.get(digest(token));
+		return personId === undefined || this.#removing.has(personId) ? null : personId;
 	}
 
 	/** Revoking drops the token at once; restoring issues a new one, so a leaked old token stays dead. */
@@ -319,6 +360,39 @@ export class GatewayStore {
 		this.#removing.delete(personId);
 		this.#saveRemovals();
 		this.#forgetToken(personId);
+	}
+
+	hostPlaces(personId: string): HostPlaces {
+		return this.#hostPlaces.get(personId) ?? NOWHERE;
+	}
+
+	#saveHostPlaces(personId: string, places: HostPlaces): void {
+		if (Bun.deepEquals(this.hostPlaces(personId), places)) return;
+		const next = new Map(this.#hostPlaces);
+		if (places.host || places.accounts.length > 0) next.set(personId, places);
+		else next.delete(personId);
+		this.#write(HOST_SPAWNERS_FILE, { version: 1, people: Object.fromEntries(next) });
+		this.#hostPlaces = next;
+	}
+
+	/** On disk before the host is launched under `setting`, or this throws and nothing may be launched. */
+	hostLaunching(personId: string, setting: GatewaySpawnerSetting, leavesAccount: boolean): void {
+		const { accounts } = this.hostPlaces(personId);
+		const known = accounts.some((account) => Bun.deepEquals(account, setting));
+		this.#saveHostPlaces(personId, {
+			host: setting,
+			accounts: leavesAccount && !known ? [...accounts, setting] : accounts,
+		});
+	}
+
+	/** Once its backend confirmed that the host is stopped. */
+	hostStopped(personId: string): void {
+		this.#saveHostPlaces(personId, { ...this.hostPlaces(personId), host: null });
+	}
+
+	/** Once every backend closed what the person had there. */
+	hostRetired(personId: string): void {
+		this.#saveHostPlaces(personId, NOWHERE);
 	}
 
 	recordUsage(personId: string, providerId: string, usage: TokenUsage | null): void {

@@ -260,8 +260,13 @@ const unsupported: CommandRunner = async () => ({ exitCode: 1, stdout: "", stder
 
 /** Builds the real backend first, so a setting it refuses is refused here, then runs the stand-in of that kind. */
 const build = (setting: GatewaySpawnerSetting) => {
-	const real = gatewaySpawner(setting, "/opt/thinkrail/bin/thinkrail", unsupported);
-	return { ...real, spawner: setting.kind === "container" ? contained.spawner : spawned.spawner };
+	const { personSocket, personDataDir } = gatewaySpawner(
+		setting,
+		"/opt/thinkrail/bin/thinkrail",
+		unsupported,
+	);
+	const spawner = setting.kind === "container" ? contained.spawner : spawned.spawner;
+	return { spawner, personSocket, personDataDir };
 };
 const provider = fakeProvider();
 let otherProgram: Server<undefined>;
@@ -1088,19 +1093,20 @@ describe("the Spawner setting", () => {
 		expect((await state()).spawner).toEqual({ kind: "os-user" });
 		expect((await state()).hosts.find((host) => host.personId === adminId)).toMatchObject({
 			status: "running",
-			spawner: "os-user",
 		});
 		const switched = await adminApi("spawner", containers);
 		expect(switched.status).toBe(200);
 		expect(switched.body.spawner).toEqual(containers);
 		expect(readSpawnerSetting(join(root, "gateway"))).toEqual(containers);
-		expect(switched.body.hosts.find((host) => host.personId === adminId)?.spawner).toBe("os-user");
+		expect(switched.body.hosts.find((host) => host.personId === adminId)?.outdated).toEqual({
+			kind: "os-user",
+		});
 		expect(spawned.running(adminId)).toBe(true);
 
 		const restarted = await adminApi("host", { personId: adminId, action: "restart" });
-		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toMatchObject({
+		expect(restarted.body.hosts.find((host) => host.personId === adminId)).toEqual({
+			personId: adminId,
 			status: "running",
-			spawner: "container",
 		});
 		expect(spawned.running(adminId)).toBe(false);
 		expect(contained.running(adminId)).toBe(true);
@@ -1109,6 +1115,16 @@ describe("the Spawner setting", () => {
 			dataDir: "/home/thinkrail/.thinkrail",
 		});
 		expect(((await (await asPerson(admin, "/x")).json()) as FakeHostAnswer).as).toBe(adminId);
+	});
+
+	test("a new image or engine also flags running hosts until restarted; saving the same setting flags none", async () => {
+		const outdated = async (setting: GatewaySpawnerSetting) =>
+			(await adminApi("spawner", setting)).body.hosts.find((host) => host.personId === adminId)
+				?.outdated;
+		expect(await outdated({ ...containers })).toBeUndefined();
+		expect(await outdated({ ...containers, image: "thinkrail-host:1.2.4" })).toEqual(containers);
+		expect(await outdated({ ...containers, engine: "podman" })).toEqual(containers);
+		expect(await outdated(containers)).toBeUndefined();
 	});
 
 	test("a setting its backend refuses changes nothing, and only the admin may change it", async () => {
