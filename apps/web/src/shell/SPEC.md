@@ -123,9 +123,10 @@ size itself.
 When the page is one host's surface in the desktop's shell ([[submodule-web-host-surface]]), it is the same
 app. Only while the shell shows its Hosts column (`desktopHosts.column`) is that tree the main project
 navigation, so `useProjectsBesideHosts` closes Projects when the column appears and opens it when the column
-goes: the workbench's left side through `showProjectsSide` (left alone when it holds other panels too) and
+goes: the workbench's left side through `showProjectsSide` (left alone when it holds other panels too, a terminal of any workspace included) and
 `ProjectHome`'s pane. It acts on that change only and remembers it for each of the two (`projects-beside-hosts`,
-`home-projects-beside-hosts`), so a person who opens Projects from the rail keeps it open; closing, renaming and moving a project live there. When
+`home-projects-beside-hosts`), in the same store as Home's pane geometry: the desktop's stable preferences, because
+a surface's origin and its `localStorage` change with every start. So a person who opens Projects from the rail keeps it open; closing, renaming and moving a project live there. When
 `desktopHosts.addServer` is set, the palette offers Add server, as does Settings → People & devices.
 
 ## Workbench behavior

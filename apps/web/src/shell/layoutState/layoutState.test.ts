@@ -1006,6 +1006,41 @@ describe("frontend-local layout state", () => {
 		expect(useAppStore.getState().workbenchFrame?.left.visible).toBe(true);
 	});
 
+	test("the Projects side stays as it is with a terminal in it, in its own group or beside Projects", async () => {
+		const storage = new MemoryStorage();
+		setLayoutStateStorageForTests({ local: storage, session: new MemoryStorage() }, endpoint);
+		await ensureWorkspaceLayoutState("A");
+		const { workbenchFrame: frame, workspaceViewsByWorkspace } = useAppStore.getState();
+		const group = frame?.left.groups[0];
+		const view = workspaceViewsByWorkspace.A;
+		if (!frame || !group || !view) throw new Error("Missing left group");
+		const terminal = {
+			kind: "terminal" as const,
+			id: "terminal:t1",
+			name: "Terminal",
+			tabKey: "t1",
+		};
+		const cases: [string, typeof frame.left.groups][] = [
+			["terminals", [group, { ...group, id: "terminals", folded: true, tools: [] }]],
+			[group.id, [{ ...group, folded: true }]],
+		];
+		for (const [groupId, groups] of cases) {
+			const left = { ...frame.left, visible: true, groups };
+			useAppStore.setState({
+				workbenchFrame: { ...frame, left },
+				workspaceViewsByWorkspace: {
+					A: {
+						...view,
+						groups: { ...view.groups, [groupId]: { tabs: [terminal] } },
+					},
+				},
+			});
+			showProjectsSide(false);
+			showProjectsSide(true);
+			expect(useAppStore.getState().workbenchFrame?.left).toEqual(left);
+		}
+	});
+
 	test("simultaneous surface identities use independent persisted frames", async () => {
 		const local = new MemoryStorage();
 		const firstSession = new MemoryStorage();

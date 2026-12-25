@@ -878,13 +878,17 @@ export function applyLayoutPresetLocally(preset: LayoutPreset): void {
 export function showProjectsSide(visible: boolean): void {
 	const state = useAppStore.getState();
 	const frame = state.workbenchFrame;
-	const groups = frame?.left.groups ?? [];
-	const tools = groups.flatMap((group) => group.tools.map(({ tool }) => tool));
-	if (!frame || tools.join() !== "projects") return;
+	const [group, ...others] = frame?.left.groups ?? [];
+	if (!frame || !group || others.length > 0) return;
+	if (group.tools.map(({ tool }) => tool).join() !== "projects") return;
+	const holdsTabs = Object.values(state.workspaceViewsByWorkspace).some(
+		(view) => view.groups[group.id]?.tabs.length,
+	);
+	if (holdsTabs) return;
 	const left = {
 		...frame.left,
 		visible,
-		groups: visible ? groups.map((group) => ({ ...group, folded: false })) : groups,
+		groups: visible ? [{ ...group, folded: false }] : [group],
 	};
 	installFrame({ ...frame, left }, state.workspaceViewsByWorkspace, state.localLayoutPreferences);
 }
