@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { refuseOtherRelease } from "./connect";
 import { createWireClient, type WireEvents, WireRequestError } from "./wire";
 
 interface FakeConnection {
@@ -26,11 +27,11 @@ function fakeHost() {
 		if (!connection) throw new Error("no connection");
 		return connection;
 	};
-	const welcome = () =>
+	const welcome = (release: { protocolVersion?: number; appVersion?: string } = {}) =>
 		last().events.message(
 			JSON.stringify({
 				channel: "server.welcome",
-				data: { protocolVersion: PROTOCOL_VERSION, projects: [] },
+				data: { protocolVersion: PROTOCOL_VERSION, projects: [], ...release },
 			}),
 		);
 	return { connect, connections, last, welcome };
@@ -123,4 +124,45 @@ test("a request without an answer tells whether the host may still carry it out"
 	host.last().events.close("frozen");
 	expect(await sent).toMatchObject({ name: "WireTimeoutError", reached: true });
 	wire.close();
+});
+
+const release = { version: "1.2.3", protocolVersion: PROTOCOL_VERSION };
+
+test.each([
+	["version", { appVersion: "1.2.2" }, "update the older one"],
+	["protocol", { appVersion: "1.2.3", protocolVersion: PROTOCOL_VERSION - 1 }, "update the host"],
+	["source build", {}, "update the older one"],
+])("a host of another %s is sent nothing and ends the client", async (_what, other, advice) => {
+	const host = fakeHost();
+	const wire = createWireClient(host.connect, { refuse: refuseOtherRelease(release) });
+	const statuses: string[] = [];
+	wire.onStatus((status) => statuses.push(status.kind));
+	const reply = wire.request("project.list", {}).catch((error: Error) => error.message);
+	host.welcome(other);
+	expect(host.last().sent).toEqual([]);
+	expect(await reply).toContain(advice);
+	expect(host.last().closed).toBe(true);
+	expect(statuses).toEqual(["closed"]);
+	expect(wire.status).toMatchObject({ kind: "closed", final: true });
+});
+
+test("a message in flight is not replayed to a host that came back as another release", async () => {
+	const host = fakeHost();
+	const wire = createWireClient(host.connect, {
+		refuse: refuseOtherRelease(release),
+		reconnect: { initialMs: 1, maxMs: 1 },
+	});
+	host.welcome({ appVersion: "1.2.3" });
+	const reply = wire
+		.request("session.steer", { sessionId: "s", text: "go" })
+		.catch((error: Error) => error.message);
+	expect(host.last().sent).toHaveLength(2);
+	host.last().events.close("network");
+	await Bun.sleep(10);
+	expect(host.connections).toHaveLength(2);
+	host.welcome({ appVersion: "1.3.0" });
+	expect(host.last().sent).toEqual([]);
+	expect(await reply).toContain("The host runs 1.3.0");
+	await Bun.sleep(10);
+	expect(host.connections).toHaveLength(2);
 });

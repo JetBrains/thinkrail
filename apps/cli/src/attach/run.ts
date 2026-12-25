@@ -9,7 +9,7 @@ import { DEFAULT_PORT } from "../args";
 import { ownerRequest, runningServe, type ServeRecord } from "../claimLink";
 import { ATTACH_USAGE, type AttachOptions, parseAttachArgs } from "./args";
 import { cleanLine } from "./clean";
-import { LIVENESS, linkConnect, localConnect } from "./connect";
+import { LIVENESS, linkConnect, localConnect, refuseOtherRelease } from "./connect";
 import { createAttachController } from "./controller";
 import { linkNames, pairWithLink } from "./pair";
 import { findHost, loadDevice, type PairedHostRecord, readHosts, saveHost } from "./store";
@@ -30,6 +30,8 @@ interface Target {
 	readonly connect: WireConnect;
 	close(): void;
 }
+
+const RELEASE = { version, protocolVersion: PROTOCOL_VERSION };
 
 const attachDir = (): string => join(dataDir(), "attach");
 
@@ -100,7 +102,7 @@ async function pairedTarget(record: PairedHostRecord): Promise<Target> {
 		route: record.origin,
 		pins: record.pins,
 		deviceKeys: channelKeys,
-		release: { version, protocolVersion: PROTOCOL_VERSION },
+		release: RELEASE,
 		...LIVENESS,
 	});
 	return { host: record.hostName, connect: linkConnect(link), close: () => link.close() };
@@ -148,7 +150,7 @@ export async function runAttach(argv: readonly string[], io: AttachIo = {}): Pro
 		out.error(error instanceof Error ? error.message : String(error));
 		return 1;
 	}
-	const wire = createWireClient(target.connect);
+	const wire = createWireClient(target.connect, { refuse: refuseOtherRelease(RELEASE) });
 	const tui = startAttachTui(
 		createAttachController(wire, target.host),
 		io.terminal ?? new ProcessTerminal(),
