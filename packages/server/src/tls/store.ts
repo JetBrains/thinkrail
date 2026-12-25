@@ -18,7 +18,7 @@ export interface TlsStore {
 
 const ACCOUNT_FILE = "account.json";
 const ACCOUNT_VERSION = 1;
-const PUBLIC_MODE = 0o644;
+const CHAIN_START = "-----BEGIN CERTIFICATE-----";
 const NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
 export function tlsDir(): string {
@@ -59,6 +59,7 @@ function readAccountKey(path: string): KeyObject | null {
 /** Account key and certificates under `dir` (default `<dataDir>/tls`), secrets written 0600. */
 export function createTlsStore(dir: string = tlsDir()): TlsStore {
 	let account: KeyObject | null = null;
+	const pairPath = (name: string): string => join(dir, `${checkedName(name)}.pem`);
 
 	return {
 		dir,
@@ -74,20 +75,17 @@ export function createTlsStore(dir: string = tlsDir()): TlsStore {
 			return account;
 		},
 		readCertificate(name) {
-			const stem = join(dir, checkedName(name));
+			const path = pairPath(name);
 			try {
-				return {
-					cert: readFileSync(`${stem}.pem`, "utf8"),
-					key: readFileSync(`${stem}.key`, "utf8"),
-				};
+				const pair = readFileSync(path, "utf8");
+				const chainAt = pair.indexOf(CHAIN_START);
+				return chainAt > 0 ? { key: pair.slice(0, chainAt), cert: pair.slice(chainAt) } : null;
 			} catch {
 				return null;
 			}
 		},
 		writeCertificate(name, { cert, key }) {
-			const stem = join(dir, checkedName(name));
-			writeSecretFile(`${stem}.key`, key);
-			writeSecretFile(`${stem}.pem`, cert, PUBLIC_MODE);
+			writeSecretFile(pairPath(name), `${key}${cert}`);
 		},
 	};
 }

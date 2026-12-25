@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTlsStore, tlsDir } from "./store";
 
+const chainOf = (body: string): string =>
+	`-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`;
+const OLD = { cert: chainOf("OLD"), key: "OLD KEY\n" };
+
 let dir: string;
 
 beforeEach(() => {
@@ -27,15 +31,39 @@ test("sets an unreadable account file aside and creates a new key", () => {
 	expect(statSync(join(dir, "account.json")).mode & 0o777).toBe(0o600);
 });
 
-test("writes a certificate and its 0600 key, and refuses names that leave the folder", () => {
+test("writes a certificate with its key in one 0600 file, and refuses names that leave the folder", () => {
 	const store = createTlsStore(dir);
 	expect(store.readCertificate("203.0.113.5")).toBeNull();
-	store.writeCertificate("203.0.113.5", { cert: "CERT", key: "KEY" });
-	expect(store.readCertificate("203.0.113.5")).toEqual({ cert: "CERT", key: "KEY" });
-	expect(statSync(join(dir, "203.0.113.5.key")).mode & 0o777).toBe(0o600);
+	store.writeCertificate("203.0.113.5", OLD);
+	expect(store.readCertificate("203.0.113.5")).toEqual(OLD);
+	expect(statSync(join(dir, "203.0.113.5.pem")).mode & 0o777).toBe(0o600);
 	expect(() => store.writeCertificate("../escape", { cert: "", key: "" })).toThrow(TypeError);
 	expect(existsSync(join(dir, "..", "escape.pem"))).toBe(false);
 });
+
+test.skipIf(process.platform === "win32")(
+	"a certificate that cannot be written leaves the previous pair whole",
+	() => {
+		createTlsStore(dir).writeCertificate("203.0.113.5", OLD);
+		const renewed = { cert: chainOf("N".repeat(256 * 1024)), key: "NEW KEY\n" };
+		const renewedPath = join(dir, "renewed.json");
+		writeFileSync(renewedPath, JSON.stringify(renewed));
+		const script = `
+			const { createTlsStore } = await import(${JSON.stringify(join(import.meta.dir, "store.ts"))});
+			try {
+				const renewed = await Bun.file(${JSON.stringify(renewedPath)}).json();
+				createTlsStore(${JSON.stringify(dir)}).writeCertificate("203.0.113.5", renewed);
+			} catch (error) {
+				console.log(error.code);
+			}`;
+		const limited = Bun.spawnSync(
+			["sh", "-c", 'ulimit -f 64; exec "$0" -e "$1"', process.execPath, script],
+			{ cwd: import.meta.dir },
+		);
+		expect(limited.stdout.toString().trim()).toBe("EFBIG");
+		expect(createTlsStore(dir).readCertificate("203.0.113.5")).toEqual(OLD);
+	},
+);
 
 test("defaults to <dataDir>/tls", () => {
 	expect(tlsDir()).toMatch(/[/\\]tls$/);

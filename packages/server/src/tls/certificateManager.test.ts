@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { generateKeyPairSync, X509Certificate } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { observeLoggedErrors, setLogLevel } from "../log";
@@ -167,12 +167,12 @@ test("obtains on first start over the real client and the http-01 handler, then 
 	expect(changes).toEqual([certificate as ServedCertificate]);
 	expect(served.current()).toEqual(certificate);
 	const stem = readdirSync(dir)
-		.find((file) => file.endsWith(".key"))
-		?.slice(0, -".key".length);
+		.find((file) => file.endsWith(".pem"))
+		?.slice(0, -".pem".length);
 	expect(stem).toMatch(/^203\.0\.113\.20\.[0-9a-f]{8}$/);
-	expect(statSync(join(dir, `${stem}.key`)).mode & 0o777).toBe(0o600);
+	expect(statSync(join(dir, `${stem}.pem`)).mode & 0o777).toBe(0o600);
 	expect(statSync(join(dir, "account.json")).mode & 0o777).toBe(0o600);
-	expect(readFileSync(join(dir, `${stem}.pem`), "utf8")).toBe(certificate?.cert ?? "");
+	expect(store.readCertificate(stem ?? "")?.cert).toBe(certificate?.cert ?? "");
 	expect(served.http01Handler(new Request("http://203.0.113.20/index.html"))).toBeNull();
 	expect(
 		served.http01Handler(new Request("http://203.0.113.20/.well-known/acme-challenge/unknown"))
@@ -241,7 +241,7 @@ test("backs off from one minute, doubling to six hours, and keeps serving the st
 		1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360,
 	]);
 	expect(certificates.current()?.cert).toBe(stored);
-	expect(readFileSync(join(dir, "203.0.113.20.pem"), "utf8")).toBe(stored);
+	expect(store.readCertificate("203.0.113.20")?.cert).toBe(stored);
 
 	ca.failWith(null);
 	await timers.runNext();

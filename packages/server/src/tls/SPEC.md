@@ -75,8 +75,8 @@ wildcard — http-01 cannot prove one); an invalid list throws `TypeError`.
 
 - **Profile:** `shortlived` when any identifier is an IP address (Let's Encrypt issues IP certificates only
   under it, valid about 160 h), else the CA's default, unless `profile` says otherwise.
-- **Storage:** `<dir>/<name>.pem` (chain, 0644) and `<name>.key` (PKCS#8, 0600), written atomically key
-  first; `<name>` is the first identifier with characters outside `[A-Za-z0-9.-]` replaced by `_`, plus an
+- **Storage:** `<dir>/<name>.pem` (0600) holds the PKCS#8 key and then the chain, replaced in one step, so a
+  write that fails leaves the previous pair whole; `<name>` is the first identifier with characters outside `[A-Za-z0-9.-]` replaced by `_`, plus an
   8-hex hash of the directory URL for any directory but Let's Encrypt production, so a staging certificate
   is never served as a production one. A stored pair is used only when the key matches the certificate and
   its SANs cover every identifier; otherwise it is replaced. `account.json` (`{ version: 1, key: <JWK> }`,
