@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -321,6 +321,33 @@ async function seedChat(
 	return chat;
 }
 
+/** A page in the workspace opens with its own sheet, which the browser asks for without a cookie; the token reads that folder alone. */
+async function expectPreview(
+	page: Page,
+	{ id, worktreePath }: ChatCreateResult["workspace"],
+): Promise<void> {
+	mkdirSync(join(worktreePath, "site"));
+	writeFileSync(
+		join(worktreePath, "site", "index.html"),
+		'<!doctype html><link rel="stylesheet" href="style.css"><p id="styled">Preview</p>',
+	);
+	writeFileSync(join(worktreePath, "site", "style.css"), "#styled { color: rgb(255, 0, 0); }");
+	writeFileSync(join(worktreePath, "notes.md"), "Not previewed.");
+	const minted = await pageRequest<{ token: string }>(page, "access.viewToken", {
+		workspaceId: id,
+		path: "site/index.html",
+	});
+	const view = `${new URL(page.url()).origin}/view/~${minted?.token}/${id}`;
+	const preview = await page.context().newPage();
+	await preview.goto(`${view}/site/index.html`);
+	await expect(preview.locator("#styled")).toHaveCSS("color", "rgb(255, 0, 0)");
+	await preview.close();
+	expect((await fetch(`${view}/site/style.css`)).status).toBe(200);
+	for (const path of ["notes.md", "site/..%2Fnotes.md"]) {
+		expect((await fetch(`${view}/${path}`)).status).toBe(403);
+	}
+}
+
 test.describe("sharing across the gateway", () => {
 	let team: RunningGateway;
 
@@ -355,6 +382,7 @@ test.describe("sharing across the gateway", () => {
 		expect([team.origin, danaOrigin]).not.toContain(adaOrigin);
 		const shared = await seedChat(team, ada, SHARED, "Ship on Thursday after the smoke run.");
 		await seedChat(team, ada, PRIVATE, "Only Ada reads this.");
+		await expectPreview(ada, shared.workspace);
 		await pageRequest(ada, "settings.update", { config: E2E_BASE_CONFIG });
 		await ada.reload();
 		await ada.getByTestId("chat-item").filter({ hasText: SHARED }).click();

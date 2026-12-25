@@ -29,7 +29,7 @@ unix socket only ([[submodule-server-host]] § Gateway).
   page checks the key that answers, as on a host).
 - **Allowed deps:** `host` (its HTTP layer only: `cleanStart`, `listen` with https and renewal swaps, `certifiedServer`
   for each person's port on the same certificate, the request guard, `forwardedRequest`,
-  `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
+  `createAccessRoutes` over the gateway's own people state, `cookieValue`, `viewTokenOf`), `people` (the flows, the store,
   `createPeopleState`, the link and signed-principal codec), `spawner`, `tls` (the
   certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
@@ -147,6 +147,12 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   fails 503. A host that crashes or goes away under an open relayed WebSocket, or does not answer a new
   one, is forgotten as well, so a page that only reconnects its WebSocket also finds the socket of the host
   its supervisor restarted.
+- **Previewed pages** (`/view/~<token>/…`, [[submodule-server-host]]) load their files from an opaque origin,
+  which sends no cookie. On a person's port such a `GET` / `HEAD` without a session goes to that person's host
+  unsigned: the view token in the URL is its only credential there, for one folder and at most 15 minutes. It
+  reaches only a host the gateway already has running, never starts one (a page load then goes to sign in, a
+  file of it is 401), and is 401 once the person's removal
+  has begun. Signing out on the gateway does not end a token early.
 - **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
   `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
   answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),

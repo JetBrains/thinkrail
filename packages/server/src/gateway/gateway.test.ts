@@ -88,6 +88,9 @@ function fakeSpawner(kind = "os-user") {
 					const header = req.headers.get(GATEWAY_PRINCIPAL_HEADER);
 					const target = `${url.pathname}${url.search}`;
 					const as = header ? verifier.verify(header, { method: req.method, path: target }) : null;
+					if (header === null && url.pathname.startsWith("/view/~")) {
+						return new Response("read with the view token alone");
+					}
 					if (!as) return new Response("unauthorized", { status: 401 });
 					if (url.pathname === GATEWAY_MODELS_ROUTE) {
 						pushes.push({ owner: link.personId, body: (await req.json()) as GatewayModelsPush });
@@ -619,6 +622,29 @@ describe("routing to each person's own host", () => {
 		});
 		expect(((await answer.clone().json()) as FakeHostAnswer).cookie).toBe("host_cookie=1");
 		expect(answer.headers.getSetCookie()).toEqual(["host_cookie=1; Path=/"]);
+	});
+
+	test("a previewed page's files, asked for without the cookie, reach a running host with the view token alone", async () => {
+		const file = `${dana.hostOrigin}/view/~token/ws1/style.css`;
+		const forged = { [GATEWAY_PRINCIPAL_HEADER]: "v1.forged" };
+		for (const init of [{}, { method: "HEAD" }, { headers: forged }]) {
+			expect((await fetch(file, init)).status).toBe(200);
+		}
+		expect(await (await fetch(file)).text()).toBe("read with the view token alone");
+		const post = { method: "POST", headers: { Origin: dana.hostOrigin } };
+		expect((await fetch(file, post)).status).toBe(401);
+		for (const path of ["/view/ws1/style.css", "/files/ws1/style.css", "/view/~token"]) {
+			expect((await fetch(`${dana.hostOrigin}${path}`)).status).toBe(401);
+		}
+
+		await adminApi("host", { personId: danaId, action: "stop" });
+		expect((await fetch(file)).status).toBe(401);
+		const reload = await fetch(file, { headers: { Accept: "text/html" }, redirect: "manual" });
+		expect(reload.status).toBe(302);
+		const next = new URL(reload.headers.get("location") ?? "").searchParams.get("next");
+		expect(next).toBe("/view/~token/ws1/style.css");
+		expect(spawned.running(danaId)).toBe(false);
+		await adminApi("host", { personId: danaId, action: "start" });
 	});
 
 	test("bodies are forwarded, and a forged principal header from the browser is replaced", async () => {

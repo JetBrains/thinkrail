@@ -2,6 +2,7 @@ export type { BuildKind } from "../analytics";
 export { cookieValue } from "./accessAuth";
 export { createAccessRoutes } from "./accessRoutes";
 export * from "./boot";
+export { viewTokenOf } from "./fileRoutes";
 export { forwardedRequest } from "./forwarded";
 export { certifiedServer, type HostTls, listen, plainFailures } from "./listeners";
 export {
