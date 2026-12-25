@@ -213,6 +213,34 @@ test.describe("a tablet on its side", () => {
 		await resize(1024, 640);
 		await expect.poll(height).toBe(before);
 	});
+
+	test("keeps room for the terminal while it is the one typed in, and gives the chat its height back after", async ({
+		page,
+	}) => {
+		await openAppFresh(page);
+		await page.getByTestId("add-chat").tap();
+		const terminal = page.locator('[data-panel-id="layout-bottom"]');
+		const body = terminal.locator(".xterm").first();
+		await body.tap();
+		const typed = terminal.locator(".xterm-helper-textarea").first();
+		await expect(typed).toBeFocused();
+		const height = async () => Math.round((await terminal.boundingBox())?.height ?? 0);
+		const before = await height();
+		const typedInHeight = 32 + 120 - 1;
+		const resize = await tabletResizer(page);
+		await resize(1024, 260);
+		await expect.poll(() => page.evaluate(() => innerHeight)).toBe(260);
+		await expect.poll(height).toBeGreaterThanOrEqual(typedInHeight);
+		await expect(typed).toBeFocused();
+		await resize(1024, 640);
+		await expect.poll(height).toBe(before);
+
+		await resize(1024, 340);
+		const input = page.getByTestId("chat-input");
+		await input.tap();
+		await expect(input).toBeInViewport({ ratio: 1 });
+		await expect.poll(height).toBeLessThan(typedInHeight);
+	});
 });
 
 async function seedTurnReceipt(page: Page): Promise<{ path: string }> {
