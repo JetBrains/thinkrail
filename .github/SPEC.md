@@ -65,7 +65,9 @@ CI's runner time: on a PR they run only when a path feeds building or packaging 
 artifact tests, shared's native icon set, its generator, release identity and Windows file identity, the
 server's build support and bundled-runtime registration, the artifact Playwright runners, CI workflows,
 actions and scripts, patches and the root manifests and lockfile — and in a merge group they always run,
-so main never lands an artifact they have not exercised. An artifact-only defect in an unrelated change
+so main never lands an artifact they have not exercised. A PR that does run them replays one slice of four: the slice is dealt, every fourth test, so it still touches
+every spec, and the merge group replays all four. An artifact-only defect in an unrelated change, or one only
+another slice sees,
 therefore surfaces at enqueue time instead of on the PR; it was 1 in 56 failed runs before the split. That
 includes the shared no-agent specs and fixtures the artifact suites replay: only the artifact runners and
 configs are classifier paths, so a harness change that breaks only the binary or desktop replay is also
