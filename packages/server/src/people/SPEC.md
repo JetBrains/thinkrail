@@ -202,7 +202,8 @@ gateway that signs for it; `host` decides where the signature counts (its unix s
   runs under their OS account, as its launcher would ([[remote-access]] Decision 3) — and
   `bindGatewayOwner` creates the owner person under their name at boot, so such a host is never claimable.
   Anyone else the gateway signs for is the person holding the identity `gateway:<their id>`
-  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`. View tokens minted
+  (`isGatewayKey`), with that key as `deviceId`, like a tailnet login, or `ANONYMOUS`, also once their last
+  grant has run out, so an open page learns it is locked; a new share finds the same person. View tokens minted
   for a gateway key resolve through the same lookup.
 - **Joining as a gateway person** (`gatewayJoin(state, personId, body)`, behind `/access/gateway-join`,
   which `host` serves only for a request its gateway signed for someone other than the owner): the body is
