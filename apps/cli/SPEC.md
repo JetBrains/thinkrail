@@ -178,7 +178,7 @@ since a relay mints its own token at start, which replaces any other.
 ## Team gateway (`thinkrail gateway`)
 
 `src/gateway.ts` runs the gateway role ([[submodule-server-gateway]]) through `bootGateway`. It listens
-like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local on `127.0.0.1:24240`,
+like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`, but refuses `--port 0`: its links name the port before it listens): local on `127.0.0.1:24240`,
 `--public` on 443 with a Let's Encrypt certificate (`--ip` / `--domain`, `THINKRAIL_ACME_DIRECTORY`), or
 `--behind-proxy [--domain]`; `--host-ports <a>-<b>` (8443–8942) are the ports people's hosts get one
 each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
