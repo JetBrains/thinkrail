@@ -14,7 +14,7 @@ import {
 	type ServerWelcome,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
-import { configurePiRuntime } from "../agent";
+import { configurePiRuntime, removeCustomEndpoint, saveCustomEndpoint } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { getProviderStatus, resetJbcentralStateForTests } from "../auth";
 import {
@@ -127,6 +127,46 @@ describe("a gateway-spawned host", () => {
 			})
 		).json()) as AccessWhoami;
 		expect(who.principal.kind).toBe("anonymous");
+	});
+
+	test("takes the largest set of shared models a gateway can hold", async () => {
+		const push: GatewayModelsPush = {
+			providers: Array.from({ length: 32 }, (_, p) => ({
+				id: `team-${p}`,
+				name: `Team ${p}`,
+				kind: "openai-compatible",
+				baseUrl: `http://127.0.0.1:24241/llm/team-${p}`,
+				apiKey: "trg_token",
+				models: Array.from({ length: 200 }, (_, m) => `${p}-${m}`.padEnd(256, "x")),
+			})),
+		};
+		const send = (body: GatewayModelsPush) =>
+			overSocket(GATEWAY_MODELS_ROUTE, {
+				method: "PUT",
+				headers: { [GATEWAY_PRINCIPAL_HEADER]: signed("PUT", GATEWAY_MODELS_ROUTE) },
+				body: JSON.stringify(body),
+			});
+		expect((await send(push)).status).toBe(204);
+		const file = join(root, "agent", "models.json");
+		const shared = readFileSync(file, "utf8").split("\n");
+		expect(Math.max(...shared.map((line) => line.length))).toBeLessThan(1_000);
+		const own = {
+			id: "own",
+			contextWindow: null,
+			maxTokens: null,
+			reasoning: false,
+			vision: null,
+			tools: null,
+			chatTemplateThinking: null,
+		};
+		const draft = { name: "Mine", baseUrl: "http://127.0.0.1:9/v1", models: [own] };
+		const id = (await saveCustomEndpoint(draft))[0]?.id ?? "";
+		const saved = readFileSync(file, "utf8").split("\n");
+		expect(saved.slice(0, shared.length - 5)).toEqual(shared.slice(0, -5));
+		expect((await send(push)).status).toBe(204);
+		expect((await send({ providers: [] })).status).toBe(204);
+		expect(Object.keys(JSON.parse(readFileSync(file, "utf8")).providers)).toEqual([id]);
+		await removeCustomEndpoint(id);
 	});
 
 	test("a forged, replayed or misdirected principal is refused on the socket", async () => {

@@ -8,7 +8,6 @@ import { applyEdits, getNodeValue, modify, type Node } from "jsonc-parser";
 import { logger } from "../log";
 import { usePiRuntime } from "./agentSessionManager";
 import {
-	MODELS_JSON_FORMATTING,
 	modelsPath,
 	parseModelsConfig,
 	publishModelsFileChange,
@@ -95,6 +94,20 @@ function gatewayProviderIds(config: Node | undefined): string[] {
 	return Object.keys(providers).filter((id) => id.startsWith(GATEWAY_MODEL_PROVIDER_PREFIX));
 }
 
+/**
+ * Puts one provider in with lines of its own: a later formatted edit reformats each line it touches whole,
+ * and formatting here would reread the whole file for every provider.
+ */
+function withProvider(body: string, id: string, value: Json): string {
+	const compact = JSON.stringify(value);
+	const indented = JSON.stringify(value, null, "  ").replaceAll("\n", "\n    ");
+	const edits = modify(body, ["providers", id], value, {}).map((edit) => ({
+		...edit,
+		content: edit.content.replace(compact, () => indented),
+	}));
+	return applyEdits(body, edits);
+}
+
 /** Replaces every `gateway-*` provider in pi's models.json with the gateway's current set; others stay untouched. */
 export function setGatewayModels(push: GatewayModelsPush): Promise<void> {
 	const wanted = new Map(
@@ -113,11 +126,9 @@ export function setGatewayModels(push: GatewayModelsPush): Promise<void> {
 			const { bom, body } = splitModelsSource(source);
 			let next = body;
 			for (const id of stale) {
-				next = applyEdits(next, modify(next, ["providers", id], undefined, MODELS_JSON_FORMATTING));
+				next = applyEdits(next, modify(next, ["providers", id], undefined, {}));
 			}
-			for (const [id, value] of wanted) {
-				next = applyEdits(next, modify(next, ["providers", id], value, MODELS_JSON_FORMATTING));
-			}
+			for (const [id, value] of wanted) next = withProvider(next, id, value);
 			if (bom + next === source) return;
 			writeModelsFile(path, bom + next);
 			await runtime
