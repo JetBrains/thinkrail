@@ -600,7 +600,12 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				stream.reset(PROTOCOL_ERROR, "unexpected stream");
 				return;
 			}
-			unpair(linked);
+			try {
+				unpair(linked);
+			} catch (error) {
+				log.warn(`could not unpair host ${linked.host.name}`, error);
+				stream.reset(CANCELLED, "unpair failed");
+			}
 		});
 		channel.onClose(() => {
 			if (links.get(linked.host.hostId) === linked) links.delete(linked.host.hostId);

@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import {
 	type ChannelStream,
 	decodeHttpRequestHead,
@@ -11,7 +13,7 @@ import {
 import { accessCookieNames } from "@thinkrail/contracts";
 import { CLIENT_ADMITTED, SIGNED_IN_HEADER } from "./protocol";
 import type { RelaySocket } from "./relay";
-import { testRelay } from "./testRelay";
+import { openedLink, testRelay } from "./testRelay";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -223,6 +225,8 @@ test("a download cut at the limit or by a lost host ends for the client, even wh
 	expect(await Promise.all([outcome("/lost"), outcome("/big")])).toEqual(["cut", "cut"]);
 }, 15_000);
 
+const ignored = (stream: ChannelStream): void => stream.reset(1002);
+
 test("a request the browser gives up, or whose upload crosses the limit, frees its place", async () => {
 	let clock = Date.now();
 	const relay = await relayWith({
@@ -319,4 +323,19 @@ test("text counts against the limit by its bytes, both ways", async () => {
 		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
 		expect(tab.closed()).toBe(1013);
 	}
+});
+
+test("a host the relay cannot forget on disk stays paired and linked, and is told so", async () => {
+	const relay = await relayWith();
+	const link = await relay.open(ignored, { token: relay.relay.mintPairingToken().token });
+	await openedLink(link);
+	const file = join(relay.dir, "hosts.json");
+	rmSync(file);
+	mkdirSync(file);
+	expect(await link.unpair(2_000)).toBe(false);
+	expect(link.state.kind).toBe("open");
+	expect(relay.relay.hosts()).toEqual([expect.objectContaining({ online: true })]);
+	rmSync(file, { recursive: true });
+	expect(await link.unpair(2_000)).toBe(true);
+	expect(relay.relay.hosts()).toEqual([]);
 });
