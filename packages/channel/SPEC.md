@@ -124,7 +124,9 @@ batched to at least 32 KiB, or sent when the consumer is idle. A sender that exc
 round-robin, and pauses while the transport's `bufferedAmount()` is at or above 1 MiB (polled every
 10 ms). Control frames (`CREDIT`, `PING`, `PONG`, `RESET`, `CLOSE`) never wait behind data. Streams and
 their data buffer until `onStream` / `onData` are attached. `END` is delivered after the data before it.
-An `onData` handler that throws or rejects resets its stream with code 1, `consumer failed`.
+An `onData` handler that throws or rejects resets its stream with code 1, `consumer failed`. `onReset` runs for
+every reset its owner did not ask for: the peer's, the channel's close and a failed `onData` handler's;
+only the owner's own `reset()` stays silent.
 
 ## Liveness and closing
 
@@ -158,7 +160,8 @@ DATA chunking. `writeStreamMessage` writes one (header and body as two writes, s
 once); `readStreamMessages(stream, maxBytes, onMessage)` reassembles them, awaits `onMessage` before the
 stream credits more data (a slow consumer holds its peer back), and resets the stream with 1009 for a
 message over `maxBytes` (refused at its header, before the body is buffered) or 1002 for an unknown kind
-or a text message that is not UTF-8 — the codes a WebSocket closes with. `StreamMessageReader` and
+or a text message that is not UTF-8 — the codes a WebSocket closes with — and tells the stream's owner
+through `onReset`, as the peer's own reset would. `StreamMessageReader` and
 `encodeStreamMessage` are the same codec without a stream.
 
 ## Transports

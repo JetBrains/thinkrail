@@ -1,6 +1,6 @@
 import { ByteWriter, utf8 } from "./bytes";
 import type { ChannelStream } from "./channel";
-import { ChannelError } from "./errors";
+import { ChannelError, StreamFailure } from "./errors";
 
 /** One WebSocket-style message carried on a stream: text or binary. */
 export type StreamMessage = string | Uint8Array;
@@ -122,19 +122,14 @@ export function readStreamMessages(
 	onMessage: (message: StreamMessage) => void | Promise<void>,
 ): void {
 	const reader = new StreamMessageReader(maxBytes);
-	let failed = false;
 	stream.onData(async (chunk) => {
-		if (failed) return;
 		let messages: StreamMessage[];
 		try {
 			messages = reader.push(chunk);
 		} catch (error) {
-			failed = true;
-			stream.reset(
-				error instanceof RangeError ? MESSAGE_TOO_BIG : MALFORMED_MESSAGE,
-				error instanceof RangeError ? "message too big" : "malformed message",
-			);
-			return;
+			throw error instanceof RangeError
+				? new StreamFailure(MESSAGE_TOO_BIG, "message too big")
+				: new StreamFailure(MALFORMED_MESSAGE, "malformed message");
 		}
 		for (const message of messages) {
 			const pending = onMessage(message);
