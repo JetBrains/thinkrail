@@ -3,7 +3,6 @@ import {
 	estimateChangedLines,
 	isDiffTooExpensive,
 	LARGE_DIFF_CHANGED_LINES,
-	surfaceChangedLines,
 	surfaceLineCount,
 } from "./largeDiff";
 
@@ -16,16 +15,6 @@ describe("estimateChangedLines", () => {
 		expect(estimateChangedLines("a\nb\nc", "a\nB\nc")).toBe(2);
 		expect(estimateChangedLines("a\na\nb", "a\nb")).toBe(1);
 		expect(estimateChangedLines("a\nb", "b\na")).toBe(0);
-	});
-});
-
-describe("surfaceChangedLines", () => {
-	test("treats an absent side as empty and binary sides as unchanged lines", () => {
-		expect(surfaceChangedLines({ kind: "absent" }, text(lines(50_000)))).toBe(50_000);
-		expect(surfaceChangedLines(text(""), text("a\nb"))).toBe(2);
-		expect(
-			surfaceChangedLines({ kind: "bytes", url: "u", hash: "h", byteLength: 1 }, text("a")),
-		).toBe(0);
 	});
 });
 
@@ -51,7 +40,7 @@ describe("isDiffTooExpensive", () => {
 	test("guards expensive reorderings even when the multiset estimate is zero", () => {
 		const original = lines(3_000);
 		const modified = original.split("\n").reverse().join("\n");
-		expect(surfaceChangedLines(text(original), text(modified))).toBe(0);
+		expect(estimateChangedLines(original, modified)).toBe(0);
 		expect(isDiffTooExpensive(text(original), text(modified))).toBe(true);
 	});
 

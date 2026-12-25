@@ -3,12 +3,9 @@ import { type ReactNode, useMemo } from "react";
 import type { Components } from "react-markdown";
 import { useResourceHost } from "../../host";
 import { classifyHref, resolveRelativePath } from "../../support/markdownLinks";
+import { buildHtmlPreviewDocument } from "../html/htmlDocument";
 import type { NotebookCell, NotebookOutput } from "./notebookModel";
-import {
-	buildNotebookHtmlDocument,
-	buildNotebookSvgDocument,
-	notebookImageDataUrl,
-} from "./outputDocument";
+import { buildNotebookSvgDocument, notebookImageDataUrl } from "./outputDocument";
 
 const RASTER_DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const SVG_DATA_IMAGE = /^data:image\/svg\+xml((?:;[^,]*)?),(.*)$/is;
@@ -195,7 +192,7 @@ export function NotebookOutputItem({ output, title }: { output: NotebookOutput; 
 		);
 	}
 	if (output.kind === "html") {
-		return <NotebookFrame title={title} document={buildNotebookHtmlDocument(output.html)} />;
+		return <NotebookFrame title={title} document={buildHtmlPreviewDocument(output.html)} />;
 	}
 	return (
 		<div className="overflow-auto bg-container-content-bg p-8">

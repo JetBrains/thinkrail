@@ -54,7 +54,6 @@ function storedFile(file: StoredFile): StoredFile {
 	if (!file || typeof file.artifactId !== "string") fail("corrupt-state", "Invalid captured file");
 	const { artifactId, sha256, sizeBytes } = file;
 	if (
-		artifactId.length !== 64 ||
 		!/^[a-f0-9]{64}$/.test(artifactId) ||
 		artifactId !== sha256 ||
 		!Number.isSafeInteger(sizeBytes) ||

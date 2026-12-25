@@ -1,1 +1,1 @@
-export { ghSetupProblem, githubAuthStatus, githubRefresh } from "./github";
+export { ghSetupProblem, githubAuthStatus } from "./github";

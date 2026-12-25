@@ -58,11 +58,6 @@ function topLevelRemovedNodes(
 		});
 }
 
-function subtreePointers(node: JsonNode, target: Set<string>): void {
-	target.add(node.pointer);
-	for (const child of node.children) subtreePointers(child, target);
-}
-
 export function buildJsonDiffReviewLayout({
 	originalPresent,
 	modifiedPresent,
@@ -90,8 +85,6 @@ export function buildJsonDiffReviewLayout({
 		};
 	}
 	const removedNodes = topLevelRemovedNodes(originalDocument, classification.removed);
-	const removedPointers = new Set<string>();
-	for (const node of removedNodes) subtreePointers(node, removedPointers);
 	const oldToCurrent =
 		originalDocument && modifiedDocument
 			? oldToRenderedJsonPointers(
@@ -107,7 +100,6 @@ export function buildJsonDiffReviewLayout({
 		const node = jsonNodeOfAnchor(thread.anchor, originalDocument);
 		if (!node) continue;
 		if (removedAtOrAbove(node.pointer, classification.removed)) {
-			if (!removedPointers.has(node.pointer)) continue;
 			placements.push({
 				thread,
 				number: placements.length + 1,

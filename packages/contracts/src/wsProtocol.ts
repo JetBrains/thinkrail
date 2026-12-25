@@ -33,7 +33,6 @@ import type {
 	HostEnvironmentUpdateResult,
 	InstalledFontsResult,
 	JbcentralActionResult,
-	JbcentralConnectResult,
 	JbcentralLoginResult,
 	JbcentralQuotaSnapshot,
 	LocalLocalesSnapshot,
@@ -1564,7 +1563,7 @@ export interface WsMethodMap {
 	"provider.loginCancel": { params: { loginId: string }; result: Ack };
 	"provider.logout": { params: { providerId: string }; result: Ack };
 	"provider.disableWarning": { params: { warning: ProviderWarning }; result: Ack };
-	"provider.jbcentralConnect": { params: Record<string, never>; result: JbcentralConnectResult };
+	"provider.jbcentralConnect": { params: Record<string, never>; result: JbcentralActionResult };
 	"provider.jbcentralDisconnect": { params: Record<string, never>; result: JbcentralActionResult };
 	"provider.jbcentralStartProxy": { params: Record<string, never>; result: JbcentralActionResult };
 	"provider.jbcentralLogin": { params: Record<string, never>; result: JbcentralLoginResult };

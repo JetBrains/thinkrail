@@ -189,9 +189,7 @@ export function alignCsvRows(
 		const change = changes[index];
 		if (!change) continue;
 		const next = changes[index + 1];
-		const removedThenAdded = change.removed && next?.added;
-		const addedThenRemoved = change.added && next?.removed;
-		if ((removedThenAdded || addedThenRemoved) && change.count === next.count) {
+		if (change.removed && next?.added && change.count === next.count) {
 			const count = change.count;
 			for (let offset = 0; offset < count; offset += 1) {
 				const oldRow = original[originalIndex + offset];

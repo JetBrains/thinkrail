@@ -148,7 +148,6 @@ export function classifyJsonDelta(
 				leaf({ kind: "changed", pointer, oldValue: tuple[0], newValue: tuple[1] });
 				return;
 			}
-			if (tuple[2] === 2) leaf({ kind: "changed", pointer, oldValue: tuple[0] });
 			return;
 		}
 		const record = part as { [key: string]: Delta | "a" };

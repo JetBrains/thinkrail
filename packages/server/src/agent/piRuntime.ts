@@ -10,11 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { EXTENSION_LOAD_TIMEOUT_MS, withForcedJitiTransform } from "../extensions";
 import { logger } from "../log";
-import {
-	accountAvailableModels,
-	isHiddenProvider,
-	type ModelAvailabilityRuntime,
-} from "./modelAvailability";
+import { isHiddenProvider } from "./modelAvailability";
 import { advancePiExtensionCache, createPiSettings, piResourcePathKey } from "./packages";
 
 const log = logger("agent");
@@ -437,13 +433,7 @@ export function activatePiRuntimeGeneration(generation: PiRuntimeGeneration): vo
 	activeGeneration = Promise.resolve(generation);
 }
 
-export type AvailableModelsRuntime = ModelAvailabilityRuntime;
-
-export function settledAvailableModels(
-	runtime: AvailableModelsRuntime,
-): ReturnType<ModelRuntime["getAvailableSnapshot"]> {
-	return accountAvailableModels(runtime);
-}
+export { type ModelAvailabilityRuntime, settledAvailableModels } from "./modelAvailability";
 
 export type CatalogRefreshRuntime = Pick<ModelRuntime, "refresh">;
 

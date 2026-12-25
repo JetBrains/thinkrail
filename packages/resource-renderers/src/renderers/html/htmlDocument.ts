@@ -60,10 +60,6 @@ function sanitizeElement(element: Element): void {
 	}
 }
 
-export function sanitizeHtmlDocument(document: Document): void {
-	sanitizeElement(document.documentElement);
-}
-
 function installPreviewPolicy(document: Document): void {
 	const charset = document.createElement("meta");
 	charset.setAttribute("charset", "utf-8");
@@ -74,7 +70,7 @@ function installPreviewPolicy(document: Document): void {
 }
 
 export function prepareHtmlPreviewDocument(document: Document): string {
-	sanitizeHtmlDocument(document);
+	sanitizeElement(document.documentElement);
 	installPreviewPolicy(document);
 	return `<!doctype html>${document.documentElement.outerHTML}`;
 }

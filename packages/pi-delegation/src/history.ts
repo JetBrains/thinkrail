@@ -98,7 +98,6 @@ function tool(value: unknown): boolean {
 
 function systemMessage(value: Record<string, unknown>): boolean {
 	return (
-		value.role === "system" &&
 		(text(value.content) || content(value.content, ["text"])) &&
 		optional(
 			value.sections,

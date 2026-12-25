@@ -66,7 +66,6 @@ export {
 	recordWorkspaceHead,
 	removeWorkspace,
 	renameWorkspace,
-	seedWorkspaceHead,
 	settleWorkspace,
 	setWorkspaceDiffBase,
 	setWorkspacePublisher,

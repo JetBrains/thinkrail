@@ -828,10 +828,6 @@ export function recordWorkspaceHead(id: string): void {
 	if (previous !== undefined && previous !== sha) recordWorkspaceActivity(id);
 }
 
-export function seedWorkspaceHead(id: string): void {
-	recordWorkspaceHead(id);
-}
-
 function setSettledOverride(
 	id: string,
 	override: "settled" | "active",

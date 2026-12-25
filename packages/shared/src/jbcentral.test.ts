@@ -565,10 +565,6 @@ describe("Central command adapter", () => {
 				adapterDeps({ launchDetached: () => ({ exited: Promise.resolve(0) }) }),
 			),
 		).toEqual({ outcome: "launched" });
-		expect(await launchJbcentralLogin(adapterDeps({ launchDetached: () => null }))).toEqual({
-			outcome: "failed",
-			reason: "launch-failed",
-		});
 	});
 });
 

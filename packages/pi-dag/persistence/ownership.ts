@@ -34,7 +34,6 @@ function decodeOwner(value: unknown): Owner {
 		value.pid <= 0 ||
 		value.pid > 2147483647 ||
 		typeof value.token !== "string" ||
-		value.token.length !== 64 ||
 		!/^[a-f0-9]{64}$/.test(value.token)
 	) {
 		return fail("resource-in-use", "Malformed ownership record");
