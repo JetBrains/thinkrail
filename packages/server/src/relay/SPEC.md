@@ -49,8 +49,10 @@ token (`pairing-token.json`), all 0600.
   headless service, and a token minted from a second command needs no control socket.
 - **Paired hosts:** `{ hostId, publicKey, name, port, pairedAt }`; `hostId` is people's `hostIdOf` of the
   key, the same id the host advertises. Each gets the lowest free port of `hostPorts` (never the relay's
-  own port) and keeps it, so a host's browser origin and its cookies survive restarts. The relay process
-  is the file's only writer; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
+  own port) that the relay can listen on and keeps it, so a host's browser origin and its cookies survive
+  restarts. While another program holds a paired host's port, the link is not admitted and the host keeps
+  retrying: an assignment never names a port the relay does not serve. The relay process
+  is the file's only writer, and the list in memory changes only once the write succeeded; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
 - **Unpairing** is the host's own request over its link (below): the relay drops it from the file, stops
   its browser port and closes the link, after which its key is refused like any unpaired one and its port
   goes back to the range (the owner's relay serves only the owner's hosts, so the next host on that port
