@@ -37,7 +37,9 @@ Join pages perform ([[submodule-server-people]] § Flows), with the same proof b
 without its token or its host fingerprint (`#k=…&fp=…`) is `invalid-link`. It reads `whoami`, refuses a
 host whose key's SHA-256 (base64url) is not the link's `fp`, a `hostId` or `fingerprint` that is not that
 key's own (a host cannot name itself as another), and a channel key whose binding does not verify under
-that key (all `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. A join
+that key (all `identity_mismatch`), and only then takes a challenge and posts the claim or join with the token's id and MAC. `signal` cancels
+any of it except a claim already sent, which the host accepts only once; `claimIsRepeatable` lifts that for a
+caller that can get another owner link, as the desktop's SSH add can with the owner token. A join
 that waits for approval reports the six-digit code through `onPending` (computed locally, as the page
 does) and polls `join-status` until the owner decides (`denied` / `expired` are `PairingError` codes;
 the host's own refusals keep their `AccessErrorCode`). No answer carries a session: the device's key is

@@ -62,7 +62,9 @@ update controller to check.
 - **Link.** A pasted claim or join link. Its `fp` gives the `hostId` (`hostIdOfDigest`), so a host that is
   already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
-  join that waits for approval shows its six digits.
+  join that waits for approval shows its six digits. Cancel works until the host is saved, except that a claim once
+  sent is finished and its host listed: the host gives its owner's seat only once, so dropping the key would lock
+  the owner out. A finished add switches the window to its host; a cancelled one leaves the window where it is.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out), read as OpenSSH reads them: quoted names work, a `#`
   starts a comment, and an `Include` of a missing file or folder is ignored. The system
   `ssh` runs with argv arrays only and never prompts (`BatchMode`). Every call opens a connection of its own

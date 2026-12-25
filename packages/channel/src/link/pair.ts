@@ -82,6 +82,7 @@ export type PairOptions = ({ readonly claimUrl: string } | { readonly joinUrl: s
 	readonly pollMs?: number;
 	readonly fetch?: typeof fetch;
 	readonly signal?: AbortSignal;
+	readonly claimIsRepeatable?: boolean;
 };
 
 const DEFAULT_POLL_MS = 2_000;
@@ -135,6 +136,12 @@ class AccessApi {
 
 	get<T>(route: string): Promise<T> {
 		return this.#request<T>(route, { method: "GET" });
+	}
+
+	/** Cannot be aborted once sent: an answer that is dropped would lose what the host already did. */
+	commit<T>(route: string, body: unknown): Promise<T> {
+		this.#signal?.throwIfAborted();
+		return new AccessApi(this.#origin, this.#fetch, undefined).post<T>(route, body);
 	}
 
 	post<T>(route: string, body: unknown): Promise<T> {
@@ -221,11 +228,9 @@ export async function pairDevice(options: PairOptions): Promise<PairedHost> {
 		mac: tokenMac(token, deviceKey.publicKey, challenge),
 	};
 	if (kind === "claim") {
-		await api.post("claim", {
-			...proof,
-			tokenId,
-			signature: await signed(claimTranscript(who.hostPublicKey, challenge, tokenId)),
-		});
+		const signature = await signed(claimTranscript(who.hostPublicKey, challenge, tokenId));
+		const claim = { ...proof, tokenId, signature };
+		await (options.claimIsRepeatable ? api.post("claim", claim) : api.commit("claim", claim));
 		return paired;
 	}
 	const joined = await api.post<AccessJoinResult>("join", {
