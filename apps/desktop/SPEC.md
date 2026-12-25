@@ -43,7 +43,7 @@ surfaces). `apps/cli` remains the sibling browser launcher and release rollback.
 
 One Electrobun Bun process owns the native shell, the local host and every remote host's link and entry
 point on the same event loop; the accepted in-process crash trade-off is unchanged. The host binds loopback port `0`
-and its actual port forms the window origin. The packaged `web/dist`, `/ws`, `/files`, and SPA fallback
+and its actual port forms the local surface's origin. The packaged `web/dist`, `/ws`, `/files`, and SPA fallback
 therefore remain same-origin and the web client has no desktop branch. A dynamic loopback port is never
 persisted.
 
