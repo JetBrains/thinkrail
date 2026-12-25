@@ -80,6 +80,11 @@ test("the area is a level-1 tree item that toggles and shows its counts and chan
 	expect(markup).toContain("1 changed");
 });
 
+test("the chords are the content here, so they show on touch screens too", () => {
+	expect(markup).toContain("<kbd");
+	expect(markup).not.toContain("pointer-coarse:hidden");
+});
+
 test("a shortcut is a level-2 tree item and its own jump target", () => {
 	const [row] = tag("keybinding-row");
 	expect(row).toContain('role="treeitem"');
