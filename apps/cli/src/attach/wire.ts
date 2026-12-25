@@ -2,6 +2,7 @@ import {
 	PROTOCOL_VERSION,
 	type ServerWelcome,
 	WS_CHANNELS,
+	WS_MAX_FRAME_BYTES,
 	type WsErrorCode,
 	type WsMethodName,
 	type WsParams,
@@ -71,6 +72,8 @@ export interface WireClientOptions {
 	readonly clientId?: string;
 	readonly timeoutMs?: number;
 	readonly reconnect?: { readonly initialMs: number; readonly maxMs: number };
+	/** Why this client must not use the host that sent `welcome`, or null: a refused one is sent nothing. */
+	readonly refuse?: (welcome: ServerWelcome) => string | null;
 }
 
 interface Pending {
@@ -86,6 +89,9 @@ interface Pending {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_RECONNECT = { initialMs: 500, maxMs: 10_000 };
+
+const exceedsFrameCap = (frame: string): boolean =>
+	frame.length * 3 > WS_MAX_FRAME_BYTES && Buffer.byteLength(frame) > WS_MAX_FRAME_BYTES;
 
 /** The wire as the web transport speaks it: id-correlated requests, acked replies, replay after a reconnect. */
 export function createWireClient(
@@ -134,6 +140,24 @@ export function createWireClient(
 		}
 	};
 
+	const end = (reason: string, final: boolean): void => {
+		active = null;
+		transport = null;
+		for (const request of pending.values()) request.sent = false;
+		if (closed) return;
+		setStatus({ kind: "closed", reason, final });
+		if (final) {
+			for (const request of pending.values()) {
+				clearTimeout(request.timer);
+				request.reject(new WireRequestError(reason));
+			}
+			pending.clear();
+			return;
+		}
+		retryTimer = setTimeout(open, retryMs);
+		retryMs = Math.min(reconnect.maxMs, retryMs * 2);
+	};
+
 	const onMessage = (text: string): void => {
 		let frame: { channel?: unknown; data?: unknown; id?: unknown; ok?: unknown } & Record<
 			string,
@@ -146,9 +170,17 @@ export function createWireClient(
 		}
 		if (typeof frame.channel === "string") {
 			if (frame.channel === WS_CHANNELS.serverWelcome) {
+				const welcome = frame.data as ServerWelcome;
+				const refusal = options.refuse?.(welcome) ?? null;
+				if (refusal !== null) {
+					const refused = transport;
+					end(refusal, true);
+					refused?.close();
+					return;
+				}
 				retryMs = reconnect.initialMs;
-				setStatus({ kind: "open", welcome: frame.data as ServerWelcome });
 				flush();
+				setStatus({ kind: "open", welcome });
 			}
 			for (const listener of pushListeners) listener(frame.channel, frame.data);
 			return;
@@ -180,22 +212,7 @@ export function createWireClient(
 				if (active === connection) onMessage(text);
 			},
 			close: (reason, final = false) => {
-				if (active !== connection) return;
-				active = null;
-				transport = null;
-				for (const request of pending.values()) request.sent = false;
-				if (closed) return;
-				setStatus({ kind: "closed", reason, final });
-				if (final) {
-					for (const request of pending.values()) {
-						clearTimeout(request.timer);
-						request.reject(new WireRequestError(reason));
-					}
-					pending.clear();
-					return;
-				}
-				retryTimer = setTimeout(open, retryMs);
-				retryMs = Math.min(reconnect.maxMs, retryMs * 2);
+				if (active === connection) end(reason, final);
 			},
 		});
 		if (active === connection) transport = opened;
@@ -214,6 +231,12 @@ export function createWireClient(
 			sequence += 1;
 			const id = `${clientId}:${sequence}`;
 			const frame = JSON.stringify({ id, method, params });
+			if (exceedsFrameCap(frame)) {
+				const limit = WS_MAX_FRAME_BYTES / (1024 * 1024);
+				return Promise.reject(
+					new WireRequestError(`Not sent: it is over the ${limit} MB limit.`, "FRAME_TOO_LARGE"),
+				);
+			}
 			return new Promise((resolve, reject) => {
 				const timer = setTimeout(() => {
 					const request = pending.get(id);

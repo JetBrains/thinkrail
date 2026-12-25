@@ -99,7 +99,7 @@ test("no control character a host sends reaches the terminal, in pairing, on scr
 	expect(code).toBe(1);
 	expect(printed).toHaveLength(2);
 	expect(printed[0]).toStartWith("Paired with box ]0;new title Paired with another host as ");
-	expect(printed[1]).toStartWith("The host runs 9.9.9 ]0;new title , this CLI ");
+	expect(printed[1]).toStartWith("The host runs 9.9.9 ]0;new title  (protocol 1), this CLI ");
 	for (const line of printed) expect(line).not.toMatch(/\p{Cc}/u);
 	expect(terminal.written).not.toContain("\x1b]0;");
 });

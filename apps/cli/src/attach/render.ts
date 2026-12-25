@@ -9,6 +9,7 @@ import { cleanLine, cleanLines } from "./clean";
 import {
 	ASK_USER_QUESTION_TOOL,
 	type AttachState,
+	attachedSessionId,
 	attachedState,
 	attachedVerb,
 	type ChatStatus,
@@ -18,6 +19,7 @@ import {
 	currentQuestion,
 	type QuestionFlow,
 	rollupStatus,
+	sendNoticesOf,
 	type Transcript,
 } from "./model";
 
@@ -87,7 +89,12 @@ export function chatItems(state: AttachState): SelectItem[] {
 		...chatEntries(state.chats, state.states).map((chat) => ({
 			value: chat.sessionId,
 			label: cleanLine(chat.title),
-			description: statusBadge(chat.status, chat.unread),
+			description: [
+				statusBadge(chat.status, chat.unread),
+				state.sendNotices.has(chat.sessionId) ? style.red("message failed") : "",
+			]
+				.filter(Boolean)
+				.join("  "),
 		})),
 	];
 }
@@ -149,7 +156,7 @@ function messageLines(message: TranscriptMessage, width: number): string[] {
 				? wrap(cleanLines(textOf(message.content)), width).map((line) => style.dim(line))
 				: [];
 		case "compactionSummary":
-			return [style.dim("— earlier messages were compacted —")];
+			return [truncateToWidth(style.dim("— earlier messages were compacted —"), width)];
 		default:
 			return [];
 	}
@@ -178,7 +185,7 @@ export function interruptedLines(state: AttachState, width: number): string[] {
 
 export function questionLines(flow: QuestionFlow, width: number): string[] {
 	const question = currentQuestion(flow);
-	if (flow.sent || !question) return [style.dim("Answer sent.")];
+	if (flow.sent || !question) return [truncateToWidth(style.dim("Answer sent."), width)];
 	const total = flow.pending.questions.length;
 	const counter = total > 1 ? ` ${flow.index + 1}/${total}` : "";
 	const header = question.header ? ` · ${cleanLine(question.header)}` : "";
@@ -249,8 +256,11 @@ export function footerLines(state: AttachState, width: number): string[] {
 				? "Enter: open · Ctrl+C: detach"
 				: "Enter: open · Esc: back · Ctrl+C: detach";
 	const inChat = state.screen.kind === "chat";
+	const sessionId = attachedSessionId(state);
+	const sendNotices = sessionId ? sendNoticesOf(state, sessionId).map(({ text }) => text) : [];
+	const notices = new Set([...sendNotices, ...(state.notice ? [state.notice] : [])]);
 	return [
-		...(inChat && state.notice ? wrap(cleanLines(state.notice), width).map(style.red) : []),
+		...(inChat ? [...notices].flatMap((text) => wrap(cleanLines(text), width).map(style.red)) : []),
 		...(inChat && state.connection !== "open"
 			? [truncateToWidth(style.yellow("Not connected: what you send waits for the host."), width)]
 			: []),

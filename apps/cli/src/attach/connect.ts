@@ -5,7 +5,13 @@ import {
 	writeStreamMessage,
 } from "@thinkrail/channel";
 import { type HostLink, type HostLinkStop, HostLinkStoppedError } from "@thinkrail/channel/link";
-import { OWNER_TOKEN_PARAM, WIRE_STREAM_KIND } from "@thinkrail/contracts";
+import {
+	type ChannelRelease,
+	OWNER_TOKEN_PARAM,
+	type ServerWelcome,
+	sameRelease,
+	WIRE_STREAM_KIND,
+} from "@thinkrail/contracts";
 import type { WireConnect } from "./wire";
 
 const MAX_HOST_MESSAGE_BYTES = 1024 * 1024 * 1024;
@@ -31,7 +37,7 @@ function watchSocket(socket: Bun.WebSocket, liveness: typeof LIVENESS, dead: () 
 		clearTimeout(deadline);
 		deadline = undefined;
 	};
-	for (const event of ["open", "message", "pong"]) socket.addEventListener(event, alive);
+	for (const event of ["open", "pong"]) socket.addEventListener(event, alive);
 	socket.addEventListener("close", () => {
 		clearInterval(pings);
 		alive();
@@ -69,6 +75,14 @@ export function localConnect(
 	};
 }
 
+function otherRelease(host: ChannelRelease | null, client: ChannelRelease): string {
+	if (!host || host.protocolVersion === client.protocolVersion) {
+		return `The host runs ${host?.version ?? "another release"}, this CLI ${client.version}: update the older one.`;
+	}
+	const older = host.protocolVersion < client.protocolVersion ? "the host" : "this CLI";
+	return `The host runs ${host.version} (protocol ${host.protocolVersion}), this CLI ${client.version} (protocol ${client.protocolVersion}): update ${older}.`;
+}
+
 /** What a stopped link tells the person to do. */
 export function linkStopMessage(stop: HostLinkStop): string {
 	switch (stop.code) {
@@ -77,10 +91,25 @@ export function linkStopMessage(stop: HostLinkStop): string {
 		case "identity_mismatch":
 			return "The host's keys are not the ones pinned at pairing. Pair it again if it was reinstalled.";
 		case "version_mismatch":
-			return `The host runs ${stop.host?.version ?? "another release"}, this CLI ${stop.client.version}: update the older one.`;
+			return otherRelease(stop.host, stop.client);
 		case "closed":
 			return "detached";
 	}
+}
+
+/** The version of a CLI run from source; a host run from source may send none. */
+const SOURCE_VERSION = "0.0.0-dev";
+
+/** Refuses a host of another release than this CLI's. */
+export function refuseOtherRelease(
+	client: ChannelRelease,
+): (welcome: Pick<ServerWelcome, "appVersion" | "protocolVersion">) => string | null {
+	return ({ appVersion, protocolVersion }) => {
+		const host = { version: appVersion ?? SOURCE_VERSION, protocolVersion };
+		return sameRelease(host, client)
+			? null
+			: linkStopMessage({ code: "version_mismatch", host, client });
+	};
 }
 
 /** A `wire` stream over the paired host's channel; the link reconnects the channel, this reopens the stream. */

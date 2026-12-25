@@ -1,6 +1,7 @@
 import { stripTerminalSequences, type Terminal } from "@earendil-works/pi-tui";
 
 export const ENTER = "\r";
+export const UP = "\x1b[A";
 export const DOWN = "\x1b[B";
 export const ESC = "\x1b";
 export const CTRL_C = "\x03";

@@ -143,17 +143,17 @@ export function saveHost(dir: string, paired: PairedHost, now: number): PairedHo
 	return record;
 }
 
-/** The paired host `query` names: its name, its id, its origin or its origin's host name. */
+/** The paired host `query` names: its name, else its id, its origin, or a host name only it has. */
 export function findHost(
 	hosts: readonly PairedHostRecord[],
 	query: string,
 ): PairedHostRecord | undefined {
 	const wanted = query.toLowerCase();
-	return hosts.find(
-		(host) =>
-			host.name === wanted ||
-			host.hostId === wanted ||
-			host.origin === wanted.replace(/\/+$/, "") ||
-			new URL(host.origin).hostname === wanted,
-	);
+	const origin = wanted.replace(/\/+$/, "");
+	const exact =
+		hosts.find((host) => host.name === wanted) ??
+		hosts.find((host) => host.hostId === wanted || host.origin === origin);
+	if (exact) return exact;
+	const [found, ...others] = hosts.filter((host) => new URL(host.origin).hostname === wanted);
+	return others.length === 0 ? found : undefined;
 }

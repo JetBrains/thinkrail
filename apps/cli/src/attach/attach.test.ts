@@ -7,8 +7,9 @@ import { createServer, type RunningServer } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import { removeServeRecord, runClaimLink, writeServeRecord } from "../claimLink";
 import { localConnect } from "./connect";
+import { createAttachController } from "./controller";
 import { runAttach } from "./run";
-import { CTRL_C, DOWN, ENTER, ScriptedTerminal } from "./scriptedTerminal.fixture";
+import { CTRL_C, DOWN, ENTER, ESC, ScriptedTerminal, UP } from "./scriptedTerminal.fixture";
 import { readHosts } from "./store";
 import { createWireClient, type WireClient } from "./wire";
 
@@ -115,7 +116,7 @@ function fakeModel(): Bun.Server<undefined> {
 												tool_calls: [
 													{
 														index: 0,
-														id: `call_${requests.length}`,
+														id: "call_1",
 														type: "function",
 														function: {
 															name: "ask_user_question",
@@ -280,7 +281,7 @@ test("lists, attaches, prompts and answers a question on the local host as its o
 	await until(() => terminal.text(mark).includes("Which colour should the button be?"), "the card");
 	expect(terminal.text(mark)).toContain("Calm and familiar");
 	expect(terminal.text(mark)).toContain("Other…");
-	terminal.press(DOWN, ENTER);
+	terminal.press(DOWN, DOWN, ENTER, ..."abandoned", ESC, UP, ENTER);
 	await until(
 		() => terminal.text(mark).includes("The answer reached the model"),
 		"the answered question's turn",
@@ -473,4 +474,27 @@ test("pairs through a claim link and attaches to the host over the channel", asy
 	expect(await reattach).toBe(1);
 	expect(await refused).toBe(1);
 	expect(errors.join("\n")).toContain("The host refused this device");
+}, 60_000);
+
+test("New chat in a chat without a project opens another chat beside it", async () => {
+	const first = await setup.request("chat.create", {});
+	const wire = createWireClient(localConnect(origin, server.ownerToken));
+	const controller = createAttachController(wire, "box");
+	try {
+		await until(() => controller.state.projects.length > 1, "the Chats project");
+		await controller.openProject(first.workspace.projectId);
+		await controller.openWorkspace(first.workspace.id);
+		await controller.newChat();
+		const { screen, notice } = controller.state;
+		expect(notice).toBeNull();
+		if (screen.kind !== "chat") throw new Error(`still on ${screen.kind}`);
+		expect(screen.workspace.id).not.toBe(first.workspace.id);
+		expect(screen.sessionId).not.toBe(first.sessionId);
+		expect(controller.state.hydrated).toBe(true);
+		controller.back();
+		await until(() => controller.state.chats.length > 0, "the new chat's list");
+		expect(controller.state.chats.map((chat) => chat.sessionId)).toEqual([screen.sessionId]);
+	} finally {
+		controller.close();
+	}
 }, 60_000);

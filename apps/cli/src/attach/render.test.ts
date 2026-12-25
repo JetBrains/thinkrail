@@ -189,6 +189,15 @@ describe("transcript", () => {
 		}
 	});
 
+	test("the compaction marker fits a narrow terminal", () => {
+		const messages = [
+			{ role: "compactionSummary", summary: "s", tokensBefore: 1, timestamp: 1 },
+		] as TranscriptMessage[];
+		const lines = transcriptLines({ messages, streaming: null }, 10);
+		expect(lines).toHaveLength(1);
+		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(10);
+	});
+
 	test("the streamed reply follows, and control messages stay hidden", () => {
 		const lines = plain(
 			transcriptLines(
@@ -224,6 +233,7 @@ describe("transcript", () => {
 describe("question card", () => {
 	const pending = {
 		toolCallId: "c",
+		occurrence: "1",
 		questions: [
 			{
 				question: "Which sizes?",
@@ -257,6 +267,9 @@ describe("question card", () => {
 			["\0done", "Done"],
 		]);
 		expect(plain(questionLines({ ...flow, sent: true }, 60))).toEqual(["Answer sent."]);
+		for (const line of questionLines({ ...flow, sent: true }, 10)) {
+			expect(visibleWidth(line)).toBeLessThanOrEqual(10);
+		}
 	});
 });
 
