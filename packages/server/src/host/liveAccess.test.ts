@@ -128,7 +128,7 @@ describe("a request sent again after a dropped connection", () => {
 		const { sessionId } = await owner.request<WsResult<"session.create">>("session.create", {
 			workspaceId,
 		});
-		const guest = host.person("prompter", { kind: "session", id: sessionId });
+		const guest = host.person("full", { kind: "session", id: sessionId });
 		const params = { sessionId, workspaceId };
 		const before = await guest.connect("resending-page");
 		expect(await before.call("session.delete", params, "delete-1")).toMatchObject({ ok: true });

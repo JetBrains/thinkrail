@@ -2571,7 +2571,8 @@ own section. The kebab menu (`plan-menu`, a
   cleanly. The workbench close command for a chat routes to `store.closeChatToHistory` (keeps the session
   alive) and shows a
   **chat-history** dropdown (recently-closed + disk-only chats, shown only when non-empty); each row has
-  a one-click trash action (`session.delete` → idempotent `store.deleteChat`, no confirm); the
+  a one-click trash action (`session.delete` → idempotent `store.deleteChat`, no confirm), shown only to
+  a person the host allows `session.delete`, like every other way to delete a chat; the
   `session.deleted` broadcast drives the same fold in every connected client. On workspace activation and
   every reconnect, `session.list` first reconciles the client membership snapshot (runtime/cache identities
   plus placed chat/TODO-document references) captured when the read began, so a baseline session now absent

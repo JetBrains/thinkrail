@@ -32,6 +32,7 @@ import { AttentionDot } from "@/components/AttentionDot";
 import { RunningIcon } from "@/components/RunningIcon";
 import { type ChatAction, chatLabel, copyText } from "@/lib";
 import {
+	selectAllows,
 	selectChatsContainer,
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaceSession,
@@ -197,6 +198,9 @@ function ChatRow({
 	const [continueOpen, setContinueOpen] = useState(false);
 	const pending = workspace.deletionPending === true;
 	const Icon = isActive ? RiChat3Fill : RiChat3Line;
+	const mayDelete = useAppStore((s) =>
+		selectAllows(s, "chat.delete", { workspaceId: workspace.id }),
+	);
 	const canContinue = useAppStore((s) => supportsChatContinuation(s.protocolVersion));
 	const continuedProject = useAppStore((s) => {
 		const link = workspace.continuedTo?.at(-1);
@@ -241,6 +245,7 @@ function ChatRow({
 					onKeyDown={(event) => {
 						const key = treeRowKey(event.nativeEvent, treeKeys);
 						if (key === "menu") setMenuOpen(true);
+						else if (key === "delete" && !mayDelete) return;
 						else if (key === "delete" && pending) void deleteProjectlessChat(workspace.id);
 						else if (key === "delete") setConfirming(true);
 						else return;
@@ -293,104 +298,108 @@ function ChatRow({
 					</span>
 				</button>
 				{needsAttention ? <AttentionDot /> : null}
-				<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-					<DropdownMenuTrigger asChild>
-						<IconButton
-							icon={MoreVertical}
-							label={t("panels.chats.chatActions", { name: label.text })}
-							variant="ghost"
-							size="s"
-							data-testid="chat-menu"
-							{...treeRowControlProps}
-							className={HOVER_CONTROL_CLASS}
-						/>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent
-						align="end"
-						data-testid="chat-actions"
-						onCloseAutoFocus={(event) => focusTreeItemOnMenuClose(event, rowRef.current)}
-					>
-						{pending ? null : (
-							<>
-								{editors.length > 0 && (
-									<DropdownMenuSub>
-										<DropdownMenuSubTrigger>
-											<ExternalLink />
-											{t("panels.projectTree.openIn")}
-										</DropdownMenuSubTrigger>
-										<DropdownMenuSubContent>
-											{editors.map((editor) => (
-												<DropdownMenuItem
-													key={editor.id}
-													onSelect={() => openWorkspaceIn(workspace, editor)}
-												>
-													{editor.label}
-												</DropdownMenuItem>
-											))}
-										</DropdownMenuSubContent>
-									</DropdownMenuSub>
-								)}
-								<DropdownMenuItem onSelect={() => void copyText(workspace.worktreePath)}>
-									<Copy />
-									{t("panels.projectTree.copyPath")}
-								</DropdownMenuItem>
-								<DropdownMenuItem onSelect={() => revealWorkspace(workspace)}>
-									<FolderOpen />
-									{t("panels.projectTree.reveal")}
-								</DropdownMenuItem>
-								{sessionId
-									? chatActions.map(({ id, menuLabel, icon: Icon, run }) => (
-											<DropdownMenuItem
-												key={id}
-												data-testid="chat-row-action"
-												data-action={id}
-												onSelect={() => run({ workspaceId: workspace.id, sessionId })}
-											>
-												<Icon />
-												{menuLabel}
-											</DropdownMenuItem>
-										))
-									: null}
-								{readAction === "markRead" ? (
-									<DropdownMenuItem onSelect={() => markWorkspaceRead(workspace.id)}>
-										<MailOpen />
-										{t("panels.projectTree.markRead")}
-									</DropdownMenuItem>
-								) : readAction === "markUnread" ? (
-									<DropdownMenuItem onSelect={() => markWorkspaceUnread(workspace.id)}>
-										<MailUnread />
-										{t("panels.projectTree.markUnread")}
-									</DropdownMenuItem>
-								) : null}
-								{canContinue ? (
-									<>
-										<DropdownMenuSeparator />
-										<DropdownMenuItem
-											data-testid="chat-continue"
-											onSelect={() => setContinueOpen(true)}
-										>
-											<RiShareForwardLine />
-											{t("panels.chats.continueInWorkspace")}
-										</DropdownMenuItem>
-									</>
-								) : null}
-								<DropdownMenuSeparator />
-							</>
-						)}
-						<DropdownMenuItem
-							data-testid="chat-delete"
-							className="text-feedback-error focus:bg-feedback-error-subtle [&_svg]:text-feedback-error"
-							onSelect={(event) => {
-								event.preventDefault();
-								if (pending) void deleteProjectlessChat(workspace.id);
-								else setConfirming(true);
-							}}
+				{pending && !mayDelete ? null : (
+					<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+						<DropdownMenuTrigger asChild>
+							<IconButton
+								icon={MoreVertical}
+								label={t("panels.chats.chatActions", { name: label.text })}
+								variant="ghost"
+								size="s"
+								data-testid="chat-menu"
+								{...treeRowControlProps}
+								className={HOVER_CONTROL_CLASS}
+							/>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							data-testid="chat-actions"
+							onCloseAutoFocus={(event) => focusTreeItemOnMenuClose(event, rowRef.current)}
 						>
-							<Trash2 />
-							{pending ? t("panels.chats.retryDelete") : t("panels.chats.delete")}
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
+							{pending ? null : (
+								<>
+									{editors.length > 0 && (
+										<DropdownMenuSub>
+											<DropdownMenuSubTrigger>
+												<ExternalLink />
+												{t("panels.projectTree.openIn")}
+											</DropdownMenuSubTrigger>
+											<DropdownMenuSubContent>
+												{editors.map((editor) => (
+													<DropdownMenuItem
+														key={editor.id}
+														onSelect={() => openWorkspaceIn(workspace, editor)}
+													>
+														{editor.label}
+													</DropdownMenuItem>
+												))}
+											</DropdownMenuSubContent>
+										</DropdownMenuSub>
+									)}
+									<DropdownMenuItem onSelect={() => void copyText(workspace.worktreePath)}>
+										<Copy />
+										{t("panels.projectTree.copyPath")}
+									</DropdownMenuItem>
+									<DropdownMenuItem onSelect={() => revealWorkspace(workspace)}>
+										<FolderOpen />
+										{t("panels.projectTree.reveal")}
+									</DropdownMenuItem>
+									{sessionId
+										? chatActions.map(({ id, menuLabel, icon: Icon, run }) => (
+												<DropdownMenuItem
+													key={id}
+													data-testid="chat-row-action"
+													data-action={id}
+													onSelect={() => run({ workspaceId: workspace.id, sessionId })}
+												>
+													<Icon />
+													{menuLabel}
+												</DropdownMenuItem>
+											))
+										: null}
+									{readAction === "markRead" ? (
+										<DropdownMenuItem onSelect={() => markWorkspaceRead(workspace.id)}>
+											<MailOpen />
+											{t("panels.projectTree.markRead")}
+										</DropdownMenuItem>
+									) : readAction === "markUnread" ? (
+										<DropdownMenuItem onSelect={() => markWorkspaceUnread(workspace.id)}>
+											<MailUnread />
+											{t("panels.projectTree.markUnread")}
+										</DropdownMenuItem>
+									) : null}
+									{canContinue ? (
+										<>
+											<DropdownMenuSeparator />
+											<DropdownMenuItem
+												data-testid="chat-continue"
+												onSelect={() => setContinueOpen(true)}
+											>
+												<RiShareForwardLine />
+												{t("panels.chats.continueInWorkspace")}
+											</DropdownMenuItem>
+										</>
+									) : null}
+									{mayDelete ? <DropdownMenuSeparator /> : null}
+								</>
+							)}
+							{mayDelete ? (
+								<DropdownMenuItem
+									data-testid="chat-delete"
+									className="text-feedback-error focus:bg-feedback-error-subtle [&_svg]:text-feedback-error"
+									onSelect={(event) => {
+										event.preventDefault();
+										if (pending) void deleteProjectlessChat(workspace.id);
+										else setConfirming(true);
+									}}
+								>
+									<Trash2 />
+									{pending ? t("panels.chats.retryDelete") : t("panels.chats.delete")}
+								</DropdownMenuItem>
+							) : null}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				)}
 			</div>
 			<ChatDeleteDialog
 				workspaceId={confirming ? workspace.id : null}
