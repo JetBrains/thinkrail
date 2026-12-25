@@ -466,7 +466,7 @@ function regrant(
 	grant: Grant,
 	device?: DeviceInput,
 ): Revoked {
-	state.guestApprovals.forgetPerson(
+	state.guestApprovals.resetPerson(
 		personId,
 		grant.on !== "host" && grant.on.kind === "session" ? grant.on.id : undefined,
 	);

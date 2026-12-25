@@ -4576,6 +4576,7 @@ async function purgeDiskSessions(cwd: string): Promise<void> {
 		} catch (error) {
 			log.warn(`session state metadata was not pruned for ${info.id}`, error);
 		}
+		forgetGuestChat(info.id);
 	}
 }
 

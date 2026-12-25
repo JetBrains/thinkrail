@@ -109,6 +109,7 @@ import {
 } from "./agentSessionManager";
 import { writeCacheWarmingMode } from "./cacheWarming";
 import { setDisabledExtensionsResolver } from "./extensions";
+import { setGuestApprovalStore } from "./guestPolicy";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
 import { assessRespondability, TOOL_RESPONSE_STOPPED_ERROR } from "./toolResponses";
@@ -5965,6 +5966,31 @@ test.each(["picture", "keeper"])(
 		}
 	},
 );
+
+test("archiving a workspace forgets the guests' approvals of its chats", async () => {
+	const forgotten: string[] = [];
+	setGuestApprovalStore({
+		has: () => false,
+		allow: () => {},
+		forgetSession: (id) => forgotten.push(id),
+	});
+	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
+	try {
+		const cwd = tmpCwd("trpi-archive-approvals-");
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId: "ws-archive-approvals",
+			model: toWireModel(fauxA.getModel()),
+		});
+		fauxA.setResponses([fauxAssistantMessage("DONE")]);
+		await promptSession(sessionId, "host", "start");
+		await removeWorkspaceSessions("ws-archive-approvals", cwd);
+		expect(forgotten).toEqual([sessionId]);
+	} finally {
+		setGuestApprovalStore(null);
+		setSessionManagerFactory(() => SessionManager.inMemory());
+	}
+});
 
 test("a steer or follow-up that reaches an idle session runs right away", async () => {
 	const s = await createSession({

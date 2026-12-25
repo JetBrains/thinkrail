@@ -50,7 +50,12 @@ owns the stored facts a principal is built from and the flows that hand one out.
   personId, at }] }`, read on first use, at most 4096 (the oldest dropped). *Why here:* they are part of what
   a grant lets its person do, so they end with it: `revokeGrant` drops that chat's (a chat grant) or all of
   the person's (a workspace or project grant), `removePerson` all of theirs, a share given anew starts
-  without them there, and a deleted chat forgets its own (`forgetSession`, through the agent's store).
+  without them there, and a deleted chat, or each chat of an
+  archived workspace, forgets its own (`forgetSession`, through the agent's store). Forgetting never throws:
+  a failed save is logged and tried again at the next change, and what was forgotten while the file could not be
+  read is left out by the first read that works, so the deletion or removal goes on. Only a share
+  given anew needs it saved first (`resetPerson`), so an old approval never comes back with the new grant;
+  a file that cannot be read is an error there, never an empty list.
 
 ## Flows
 
