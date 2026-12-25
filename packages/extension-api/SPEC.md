@@ -95,7 +95,9 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   - `hostProtocol` — the connected host's protocol version, so a renderer can withhold an affordance an
     older host would not understand (the app's `supports*` gates, handed through tool-agnostically).
 
-  Without it, a renderer shows the call read-only from `result`, as in a subagent transcript. The
+  Without it, a renderer shows the call read-only. `ToolRenderProps.interactionState` is the same `state`,
+  also filled for a reader who may not respond (a viewer of a shared chat), so a card always shows how the
+  call ended; where that is absent too, as in a subagent transcript, only `result` tells. The
   renderer stays props-driven: it never reaches the chat's contexts, store or transport. `state` and
   `respond` are the stable contract; the focus/layout members and `placement` are the chat's own services handed
   through and may change with the chat (a renderer must tolerate their absence). Its DOM-typed members
