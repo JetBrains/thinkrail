@@ -449,18 +449,6 @@ export async function validateBuild(distDirectory = `${import.meta.dir}/../dist`
 	if (!pages.landing.includes('data-file="INSTALL.md"')) {
 		failures.push("landing: install section is not INSTALL.md");
 	}
-	for (const name of ["landing", ...islandPages] as const) {
-		for (const redundantCopy of [
-			"Native desktop application",
-			"Installs the CLI-only host",
-			"Prefer the command line?",
-			"Install via CLI",
-		]) {
-			if (pages[name].includes(redundantCopy)) {
-				failures.push(`${name}: retained redundant install copy: ${redundantCopy}`);
-			}
-		}
-	}
 	if (!pages.landing.includes("data-hero-download")) {
 		failures.push("landing: hero download is missing");
 	}

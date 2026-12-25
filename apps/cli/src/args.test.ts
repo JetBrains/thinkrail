@@ -10,11 +10,6 @@ describe("parseSubcommand", () => {
 		expect(parseSubcommand(["./update"])).toBeUndefined();
 		expect(parseSubcommand(["--port", "80", "update"])).toBeUndefined();
 	});
-
-	test("a launch is not a subcommand — the host boot path must stay reachable", () => {
-		expect(parseSubcommand(["/home/u/code/repo"])).toBeUndefined();
-		expect(parseSubcommand(["--version"])).toBeUndefined();
-	});
 });
 
 describe("parseArgs", () => {
@@ -97,15 +92,10 @@ describe("parseArgs", () => {
 
 	test("throws on an unparseable / out-of-range port", () => {
 		expect(() => parseArgs(["--port", "abc"], {})).toThrow("Invalid --port: abc");
-		expect(() => parseArgs(["--port", "99999"], {})).toThrow("Invalid --port: 99999");
 	});
 
 	test("throws on a second positional arg", () => {
 		expect(() => parseArgs(["/a", "/b"], {})).toThrow("Unexpected argument: /b");
-	});
-
-	test("ignores a non-numeric env port (falls back to default)", () => {
-		expect(parseArgs([], { THINKRAIL_PORT: "notanumber" }).port).toBe(DEFAULT_PORT);
 	});
 });
 

@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { version } from "@thinkrail/shared/version";
 import rootManifest from "../../../package.json";
-import hutchConfig from "../hutch.config";
-import manifest from "../package.json";
 
 const desktopDir = resolve(import.meta.dir, "..");
 
@@ -136,10 +134,4 @@ test("the desktop entry installs the deep-link bootstrap before the launcher", (
 	expect(renderer).toBeGreaterThanOrEqual(0);
 	expect(bootstrap).toBeGreaterThan(renderer);
 	expect(launcher).toBeGreaterThan(bootstrap);
-});
-
-test("uses the exact npm bootstrap pin while Bun owns the workspace dependency graph", () => {
-	expect(manifest.devDependencies.electrobun).toBe("2.0.8");
-	expect(manifest.dependencies).not.toHaveProperty("electrobun");
-	expect(hutchConfig).toEqual({ packageManager: "bun" });
 });

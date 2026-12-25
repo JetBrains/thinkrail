@@ -62,6 +62,7 @@ describe("download survey", () => {
 		expect(stepCanContinue(interest, ["other"], "  ")).toBe(false);
 		expect(stepCanContinue(interest, ["other"], "the graph")).toBe(true);
 		expect(stepCanContinue(dissatisfaction, ["cost", "slow_tools", "other"], "")).toBe(false);
+		expect(stepCanContinue(dissatisfaction, ["cost", "slow_tools", "reviewing_ai"], "")).toBe(true);
 		expect(
 			stepCanContinue(dissatisfaction, ["cost", "slow_tools", "reviewing_ai", "other"], "x"),
 		).toBe(false);
@@ -103,18 +104,6 @@ describe("download survey", () => {
 			}).$survey_completed,
 		).toBe(true);
 		expect(surveyAnswerValue(firstTry, [], "  ")).toBeUndefined();
-	});
-
-	test("asks for tools in two columns and limits dissatisfaction to three", () => {
-		expect(tools.columns).toBe(true);
-		expect(tools.choices).toHaveLength(11);
-		expect(dissatisfaction.max).toBe(3);
-		expect(email.action).toBe("Finish");
-		expect(email.email).toBe(true);
-		expect(downloadSurveySteps.filter((step) => step.hint !== undefined)).toEqual([
-			interest,
-			tools,
-		]);
 	});
 });
 

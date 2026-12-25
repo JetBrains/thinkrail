@@ -37,7 +37,6 @@ const websiteAnalytics = createWebsiteAnalytics({
 	marketingConsent,
 });
 
-export const analyticsConfig = websiteAnalytics.configurationForHostname;
 export const currentMarketingConsent = marketingConsent.current;
 export const initAnalytics = websiteAnalytics.init;
 export const captureAnalytics = websiteAnalytics.capture;
