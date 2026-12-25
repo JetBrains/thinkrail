@@ -235,7 +235,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   `node:22-bookworm-slim` it adds bash, git, python 3 (pip, venv), the build toolchain, ripgrep, jq and
   ssh, renames the base image's uid-1000 user to `thinkrail`, installs the binary with the published
   installer at that version's tag (checksum verified) into `/opt/thinkrail`, and runs as 1000:1000 with
-  the binary as its entrypoint. A release pipeline pins the base by digest.
+  the binary as its entrypoint. Its steps are plain `sh`, since Podman's default image format ignores `SHELL`. A release pipeline pins the base by digest.
 
 ## Privileges
 
