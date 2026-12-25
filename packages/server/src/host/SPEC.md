@@ -224,7 +224,8 @@ pair, so all listeners serve the same handlers.
   `directoryUrl`). `httpPort` (80) comes up first, answering `http01Handler` and redirecting anything else
   (`308`) to the same path on https at the request's hostname and the https port; then `start()` is awaited
   and the main listener serves its certificate. A failed first certificate stops both and fails
-  `createServer`. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
+  `createServer`; with `acme.waitForFirst`, which a service sets, the start waits for a retry instead
+  ([[submodule-server-tls]]), the challenge port still up. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
   drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.

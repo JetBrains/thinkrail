@@ -107,7 +107,11 @@ export async function runRelay(
 		hostPorts: options.hostPorts,
 		host: identifiers.some((identifier) => identifier.value.includes(":")) ? "::" : "0.0.0.0",
 		publicHost: first.value,
-		acme: { identifiers, ...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}) },
+		acme: {
+			identifiers,
+			...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
+			...(options.service ? { waitForFirst: true } : {}),
+		},
 		appVersion: version,
 		...(options.verbose ? { verbose: true } : {}),
 	});

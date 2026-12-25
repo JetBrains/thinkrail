@@ -140,7 +140,9 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   terminals and agents would inherit that. Without the flag, or when the process binds a port below 1024 only by
   the program's file capability (which the update dropped, so the new program could not start), it keeps running
   and the device is told what a person must run. The relay flags are restated too, the one-time token included (the service's
-first start pairs with it; later starts send it and the relay ignores it). On Linux it prints `loginctl enable-linger` and, for a port below 1024,
+first start pairs with it; later starts send it and the relay ignores it). With `--public`, `--service` also
+makes a failed first certificate wait for its retry ([[submodule-server-tls]] § Certificate manager) where a
+person's run fails with the reason: ending would only have the service manager ask the CA again within seconds. On Linux it prints `loginctl enable-linger` and, for a port below 1024,
   `setcap cap_net_bind_service=+ep <program>` — a user manager cannot grant the capability itself, and a
   `thinkrail update` that replaces the binary drops it.
 
@@ -156,7 +158,7 @@ port. Options (`parseRelayArgs`, pure): `--ip` / `--domain` (certified, as `serv
 detected public IP by default, and the command refuses behind NAT), `--port` (443: the hosts' links and
 installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, kept across restarts),
 `--verbose`, and `--install`, which writes and starts a user service running the same options
-(`relayArgv`) exactly as `serve --install` does (`installUserService`), under names of its own
+(`relayArgv`) exactly as `serve --install` does (`installUserService`, `--service` included), under names of its own
 (`thinkrail-relay.service`, `ai.thinkrail.relay`), so a host and a relay can both be services; its lowest
 port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
 `0.0.0.0`, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the

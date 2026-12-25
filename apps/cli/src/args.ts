@@ -248,7 +248,8 @@ Options:
   --install          Install a user service (systemd on Linux, launchd on macOS)
                      that runs \`thinkrail serve\` with the same options.
   --service          Set by --install: a service manager starts this host again when
-                     it ends, so an update may restart it.
+                     it ends, so an update may restart it, and with --public it
+                     waits for its first certificate.
   --no-analytics     Disable additional usage analytics this run.
   --verbose          Debug-level logging.
   -h, --help         Show this help.
@@ -291,6 +292,8 @@ Options:
                           (default ${RELAY_HOST_PORTS.first}-${RELAY_HOST_PORTS.last}).
   --install               Install a user service that runs this relay with these
                           options (systemd on Linux, launchd on macOS) and start it.
+  --service               Set by --install: a service manager starts this relay again
+                          when it ends, so it waits for its first certificate.
   --verbose               Debug-level logging.
   -h, --help              Show this help.
 
@@ -309,6 +312,7 @@ export interface RelayOptions {
 	hostPorts: PortRange;
 	identifiers: ServeIdentifier[];
 	install: boolean;
+	service: boolean;
 	verbose: boolean;
 	help: boolean;
 }
@@ -653,6 +657,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 	let port: number | undefined;
 	let hostPorts: PortRange | undefined;
 	let install = false;
+	let service = false;
 	let verbose = false;
 	let help = false;
 	const identifiers: ServeIdentifier[] = [];
@@ -665,6 +670,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 		};
 		if (arg === "--verbose") verbose = true;
 		else if (arg === "--install") install = true;
+		else if (arg === "--service") service = true;
 		else if (arg === "-h" || arg === "--help") help = true;
 		else if (arg === "--port" || arg.startsWith("--port=")) {
 			const raw = value();
@@ -687,6 +693,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 		hostPorts: hostPorts ?? RELAY_HOST_PORTS,
 		identifiers,
 		install,
+		service,
 		verbose,
 		help,
 	};
@@ -703,6 +710,7 @@ export function relayArgv(options: RelayOptions): string[] {
 		String(options.port),
 		"--host-ports",
 		`${options.hostPorts.first}-${options.hostPorts.last}`,
+		"--service",
 		...(options.verbose ? ["--verbose"] : []),
 	];
 }

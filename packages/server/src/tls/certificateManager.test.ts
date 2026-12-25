@@ -270,6 +270,38 @@ test("a first start with nothing to serve rejects, then retries no sooner than t
 	expect(timers.delays()).toEqual([2 * HOUR, HOUR]);
 });
 
+test("waiting for a first certificate keeps to the backoff, one order per try, and resolves with it", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "too many certificates", 2 * HOUR));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	let settled = false;
+	const started = certificates.start().finally(() => {
+		settled = true;
+	});
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	ca.failWith(new AcmeError("challenge", "port 80 is unreachable"));
+	await timers.runNext();
+	expect(settled).toBe(false);
+	ca.failWith(null);
+	await timers.runNext();
+	expect((await started)?.notAfter).toBe(T0 + VALIDITY);
+	expect(timers.delays()).toEqual([2 * HOUR, 2 * MINUTE, HOUR]);
+	expect(ca.orders).toHaveLength(3);
+});
+
+test("stop ends the wait for a first certificate", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("challenge", "port 80 is unreachable"));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	const started = certificates.start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	certificates.stop();
+	expect(await started).toBeNull();
+	expect(timers.live()).toHaveLength(0);
+});
+
 test.each(["directory", "new-nonce", "new-order"] as const)(
 	"a day-long Retry-After at %s is waited out in full",
 	async (limited) => {
@@ -295,6 +327,35 @@ test("a Retry-After longer than a timer can hold does not fire at once", async (
 	ca.failWith(new AcmeError("rate-limited", "come back next year", 365 * 24 * HOUR));
 	await expect(manager(timers, ca.acme).start()).rejects.toMatchObject({ reason: "rate-limited" });
 	expect(timers.delays()).toEqual([2 ** 31 - 1]);
+});
+
+test("a Retry-After longer than a timer can hold is waited out over several timers before the next order", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	const wait = 60 * 24 * HOUR;
+	ca.failWith(new AcmeError("rate-limited", "come back in two months", wait));
+	const started = manager(timers, ca.acme, { waitForFirst: true }).start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	ca.failWith(null);
+	await timers.runNext();
+	await timers.runNext();
+	expect(ca.orders).toHaveLength(1);
+	expect(timers.delays().reduce((sum, delay) => sum + delay)).toBe(wait);
+	await timers.runNext();
+	expect(ca.orders).toHaveLength(2);
+	expect((await started)?.notAfter).toBe(T0 + VALIDITY);
+});
+
+test("a Retry-After past the last date there is only waits", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "never", 1e300));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	const started = certificates.start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	certificates.stop();
+	expect(await started).toBeNull();
+	expect(ca.orders).toHaveLength(1);
 });
 
 test("a stored certificate for other identifiers or another key is replaced on start", async () => {
