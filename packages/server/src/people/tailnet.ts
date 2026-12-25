@@ -69,16 +69,19 @@ export function attributeTailnet(
 	const key = tailnetKey(login);
 	const known = state.store.findByIdentity(key);
 	if (known) return { principal: tailnetPrincipal(state, known, key), changed: false };
+	const asked = state.joins.tailnetJoin(login);
+	if (asked?.status === "denied") {
+		const waiting = { loginName: login, status: "denied" } as const;
+		return { principal: ANONYMOUS, waiting, changed: false };
+	}
 	const name = nameOf(identity, login);
 	if (settings.newPeople !== "ask") {
 		const person = state.store.addPerson({ name, role: settings.newPeople, identities: [key] });
+		state.joins.forgetLogin(login);
 		return { principal: tailnetPrincipal(state, person, key), changed: true };
 	}
-	const asked = state.joins.tailnetJoin(login);
-	if (asked) {
-		const status = asked.status === "denied" ? "denied" : "pending";
-		return { principal: ANONYMOUS, waiting: { loginName: login, status }, changed: false };
-	}
+	const waiting = { loginName: login, status: "pending" } as const;
+	if (asked) return { principal: ANONYMOUS, waiting, changed: false };
 	state.joins.add({
 		kind: "tailnet",
 		login,
@@ -86,7 +89,7 @@ export function attributeTailnet(
 		deviceName: machineOf(identity),
 		role: TAILNET_APPROVED_ROLE,
 	});
-	return { principal: ANONYMOUS, waiting: { loginName: login, status: "pending" }, changed: true };
+	return { principal: ANONYMOUS, waiting, changed: true };
 }
 
 /** An owner approved a tailnet login: its person exists from now on. */

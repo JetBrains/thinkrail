@@ -23,15 +23,21 @@ are [[submodule-server-people]]'s.
    (a launcher's URL served by the dev server, which the host never redirected) is moved onto the whoami
    request, where the host exchanges it for an owner-session cookie, and removed from the address too.
 2. `GET /access/whoami`. A host that does not answer it — down, or older than v149 — leaves the decision to
-   the app's own connection. A page without one, the gateway's, passes a `retry` to wait on instead: it is
-   asked again until there is an answer, sign-in included, and keeps the link it was opened with.
-3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
-   `sessionTranscript` signature, `POST /access/session`) and asks again.
+   the app's own connection, unless the page holds a link: its fragment is already gone from the address, so
+   `main.tsx` shows `AccessUnanswered` and asks again until there is an answer, sign-in included, and the link
+   goes on from there. `bootAccess` takes that wait as `retry(holdsLink)`, null to leave it to the app; the
+   gateway's page, which has no connection of its own, always waits.
+3. A page that holds a device key for the host's `hostId` signs in with it (challenge, the `sessionTranscript`
+   signature, `POST /access/session`) and asks again when it is anonymous, or is known by its tailnet login
+   alone (`fromTailnet`): a paired device is that device, not whoever Tailscale mode would make of its login.
+   Without a key the host knows, the tailnet person stands.
 4. A known page opens the app, at its link's route when it carries one. A **share link** (a join link with a
    route, not for a device) that a signed-in person other than an owner opens is asked for first, as them
    (`openShare`: the same proof, no names), so the chat is added to the person they are: a share that needs
-   approval shows the waiting page, one that does not opens the chat. A refused one (used, expired) opens
-   the chat when they already reach it, so an old link still leads there, and otherwise says why. Every such
+   approval shows the waiting page, one that does not opens the chat. The host adds no device for it, so a browser
+   that holds no key signs the proof with one it does not keep, and an approval opens the app without a sign-in. One that is
+   spent (`unknown-token`, `expired`) opens the chat when they already reach it, so an old link still leads
+   there; any other refusal, or no answer, says why, since the link may have given them more. Every such
    page has a button back to the app. Any other link is dropped: a host invite gives a signed-in person
    nothing, and an owner needs no share. An anonymous page with a link shows **Claim** or **Join** when the link's `fp` is the SHA-256 of
    the host key whoami answered (`keyFingerprintOf`, base64url — the host builds the same value), and
@@ -44,13 +50,18 @@ the host's own. A known page's boot answer carries its `who`.
 
 `watchAccess()` (after `initTransport`) asks again each time the connection drops: a host restart forgot
 the session, so the page signs in again with its key before the next reconnect; a revoked device or a
-rotated owner token gets no principal, and the page reloads into Locked.
+rotated owner token gets no principal, and the page reloads into Locked. An answer that a newer welcome
+overtook is ignored. A welcome as another person than before (a restarted host in Tailscale mode takes a paired
+device for its login) reloads the page, which then boots as who it is.
 
 **The owner's page after a restart** holds no key, only an owner session that ended with the process. When the
 host did not answer for a while and then does not know the page, the page is not reloaded: `KeptLock` covers it
 with an opaque modal `<dialog>` (which also makes everything below inert; `watchAccess` listens for keys before the app renders and stops them while the page is covered, so no shortcut or Escape reaches it) and the transport keeps
 reconnecting. Opening the new owner link in another tab of the browser sets the cookie, so the next reconnect
-gets a welcome and the cover goes, with what was typed still there. A welcome as anybody but the
+gets a welcome and the cover goes, with what was typed still there, once whoami names the owner and the `hostId` the page
+booted from: another host may have taken the port, and its owner gets a reload instead. Only an answer that comes
+while that connection is still open counts; one that names nobody is asked for again, and a page that never learned
+its host reloads rather than waiting under the cover. A welcome as anybody but the
 owner reloads the page, so nobody else sees what was on it. *Why not a session that survives the restart:* an
 open page sends its cookie to whatever program answers on that port while the host is down, and today that
 cookie is worthless once the host is back; a stored session would make it a working owner credential. *Why
@@ -76,7 +87,8 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
 
 - **Claim** — the host fingerprint to compare with the terminal, "Your name", "This device" (a guess from
   the user agent), Claim. Neither a claim nor a join answers with a session, so the page then signs in with
-  its key (`signInAfterJoin`). Success opens the app at `/`, or at the link's route (below).
+  its key (`signInAfterJoin`). The link is spent by then, so when only the sign-in fails, Claim (or Retry, after
+  a join) tries just the sign-in again. Success opens the app at `/`, or at the link's route (below).
 - **Join** — the same fields, without "Your name" when the link adds a device to an existing person
   (`&device=1` in its fragment; `&name=` starts "Your name" with the invitee's name the owner typed).
   When whoami says `gatewayGuest` — a team gateway's person on another person's host, signed by the
@@ -94,7 +106,8 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   only opens another host on the next free port).
   When whoami says the page's tailnet login waits for an owner (`tailnet.status: "pending"`, Tailscale
   mode asking about new people), it says so with the login instead, and asks whoami again every 5 s: a
-  known principal opens the app, a refusal shows "Request declined", and no `tailnet` any more falls back
+  known principal boots the page again at the route it was opened with, another login still waiting shows as
+  itself, a refusal shows "Request declined", and no `tailnet` any more falls back
   to Locked.
 
 A refused step shows the error for its closed code. `inviteLink(origin, token, linkFingerprint, …)` builds
@@ -113,7 +126,7 @@ say so instead of drawing its QR code ([[submodule-web-panels]]).
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, `InviteExpiry` with
+  `watchAccess`, `AccessScreen`, `AccessUnanswered`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, `InviteExpiry` with
   `DEFAULT_INVITE_MINUTES` (24 h: how long an invite link works, one choice for the People dialog and the
   gateway page), and `tokenIdOf` (a link token's
   SHA-256, which the gateway page sends as a Share link's `inviteId`).

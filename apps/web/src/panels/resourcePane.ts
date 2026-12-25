@@ -44,6 +44,7 @@ function heldViewToken(workspaceId: string, path: string): string | null {
 }
 
 const viewTokenRequests = new Map<string, Promise<string | null>>();
+const viewTokenMintedAt = new Map<string, number>();
 
 /** A live view token for the folder of `path`, asked of the host when none is held; null before v149. */
 function viewToken(workspaceId: string, path: string): Promise<string | null> {
@@ -58,6 +59,7 @@ function viewToken(workspaceId: string, path: string): Promise<string | null> {
 	const request = getTransport()
 		.request("access.viewToken", { workspaceId, path })
 		.then((minted) => {
+			viewTokenMintedAt.set(key, Date.now());
 			useAppStore.getState().installViewToken(key, minted);
 			return minted.token;
 		})
@@ -66,15 +68,21 @@ function viewToken(workspaceId: string, path: string): Promise<string | null> {
 	return request;
 }
 
+/** How long until a preview asks for its next token: never at once after one arrived, which a browser clock ahead of the host's may show as expired. */
+function viewTokenWait(key: string, expiresAt: number | undefined): number {
+	if (expiresAt === undefined) return 0;
+	const earliest = (viewTokenMintedAt.get(key) ?? 0) + VIEW_TOKEN_MARGIN_MS;
+	return Math.max(0, Math.max(expiresAt - VIEW_TOKEN_MARGIN_MS, earliest) - Date.now());
+}
+
 /** Holds a view token for the folder of `path` while its preview is open, asking again as it expires. */
 export function useViewToken(workspaceId: string, path: string, enabled: boolean): void {
 	const held = useAppStore((s) => s.viewTokens[viewTokenKey(workspaceId, path)]);
 	useEffect(() => {
 		if (!enabled) return;
-		const wait = held ? held.expiresAt - VIEW_TOKEN_MARGIN_MS - Date.now() : 0;
 		const timer = setTimeout(
 			() => void viewToken(workspaceId, path).catch(() => {}),
-			Math.max(0, wait),
+			viewTokenWait(viewTokenKey(workspaceId, path), held?.expiresAt),
 		);
 		return () => clearTimeout(timer);
 	}, [workspaceId, path, enabled, held]);

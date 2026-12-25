@@ -7,7 +7,7 @@ import type {
 import type { MessageKey } from "@thinkrail/locales";
 import { AccessRequestError, fetchChallenge, postAccess } from "./api";
 import type { AccessLink } from "./boot";
-import { deviceKeyFor } from "./deviceKey";
+import { type DeviceKey, deviceKeyFor, newDeviceKey, storedDeviceKey } from "./deviceKey";
 import { plainDeviceName } from "./deviceName";
 import { accessEndpoint } from "./endpoint";
 import { claimRequest, gatewayJoinRequest, joinRequest } from "./proofs";
@@ -16,6 +16,8 @@ import { signInWithStoredKey } from "./signIn";
 export interface LinkNames {
 	readonly personName?: string;
 	readonly deviceName: string;
+	/** The page is signed in and opens a share, rather than adding this device. */
+	readonly signedIn?: true;
 }
 
 /** The words for a failed claim or join step. */
@@ -55,7 +57,6 @@ export async function claimHost(
 			deviceName: names.deviceName,
 		}),
 	);
-	await signInAfterJoin(who);
 }
 
 export interface PendingShare {
@@ -69,14 +70,15 @@ export async function requestJoin(
 	who: AccessWhoami,
 	link: AccessLink,
 	names: LinkNames,
+	ownKey?: DeviceKey,
 ): Promise<JoinStart> {
-	const key = await deviceKeyFor(who.hostId);
+	const key = ownKey ?? (await deviceKeyFor(who.hostId));
 	const { challenge } = await fetchChallenge();
 	const { request, code } = await joinRequest(key, who.hostPublicKey, challenge, link.token, names);
 	const result = await postAccess<AccessJoinResult>("join", request);
-	if (result.status === "pending") return { status: "pending", joinId: result.joinId, code };
-	await signInAfterJoin(who);
-	return { status: "joined" };
+	return result.status === "pending"
+		? { status: "pending", joinId: result.joinId, code }
+		: { status: "joined" };
 }
 
 /** A team gateway's person joining another person's host: the gateway's signature is who they are, so no device key is made. */
@@ -98,11 +100,12 @@ export async function requestGatewayJoin(
 		: { status: "joined" };
 }
 
-/** A signed-in person opened a share link: the host knows who they are, so only the proof is sent. */
-export function requestShare(who: AccessWhoami, link: AccessLink): Promise<JoinStart> {
-	return who.gatewayGuest
-		? requestGatewayJoin(who, link, undefined)
-		: requestJoin(who, link, { deviceName: plainDeviceName(navigator.userAgent) });
+/** A signed-in person opened a share link: the host knows who they are and adds no device, so a key made only for the proof is not kept. */
+export async function requestShare(who: AccessWhoami, link: AccessLink): Promise<JoinStart> {
+	if (who.gatewayGuest) return requestGatewayJoin(who, link, undefined);
+	const deviceName = plainDeviceName(navigator.userAgent);
+	const key = (await storedDeviceKey(who.hostId)) ?? (await newDeviceKey());
+	return requestJoin(who, link, { deviceName, signedIn: true }, key);
 }
 
 export async function joinStatus(joinId: string): Promise<AccessJoinStatus> {
@@ -117,4 +120,10 @@ export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
 /** Leaves the link page for the app, at the route the link named or home (the host's root, or the gateway's page), with the new session cookie. */
 export function openApp(route = accessEndpoint().home): void {
 	location.replace(route);
+}
+
+/** Boots the page again as whoever it is now, at the route it shows; a link page, whose link is spent, goes home. */
+export function reopenPage(): void {
+	if (location.pathname === accessEndpoint().home) location.reload();
+	else openApp();
 }

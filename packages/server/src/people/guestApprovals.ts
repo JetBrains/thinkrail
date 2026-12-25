@@ -32,9 +32,10 @@ export class GuestApprovals {
 
 	#approvals(): Map<string, Approval> {
 		if (this.#byKey) return this.#byKey;
+		const text = readSecretFile(this.#path) ?? "null";
 		let stored: unknown;
 		try {
-			stored = JSON.parse(readSecretFile(this.#path) ?? "null");
+			stored = JSON.parse(text);
 		} catch {
 			stored = null;
 		}
@@ -52,6 +53,7 @@ export class GuestApprovals {
 
 	#save(): void {
 		const approvals = [...this.#approvals().values()];
+		this.#byKey = null;
 		writeSecretFile(this.#path, `${JSON.stringify({ version: VERSION, approvals }, null, "\t")}\n`);
 	}
 

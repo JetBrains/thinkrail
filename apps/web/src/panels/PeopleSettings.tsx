@@ -8,13 +8,10 @@ import {
 } from "@remixicon/react";
 import {
 	ACCESS_ROLES,
-	ACCESS_SCOPE_KINDS,
 	type AccessDevice,
 	type AccessInviteSummary,
 	type AccessPerson,
 	type AccessRole,
-	type AccessScope,
-	type AccessScopeKind,
 	type AccessState,
 	normalizeAccessName,
 	OWNER_TOKEN_PARAM,
@@ -24,7 +21,6 @@ import {
 	type WsMethodName,
 	type WsParams,
 } from "@thinkrail/contracts";
-import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
@@ -59,8 +55,10 @@ import {
 	SettingsSubheading,
 	useSettingsListRow,
 } from "@/settingsKit";
-import { toast, useAppStore } from "@/store";
+import { selectLiveGrants, selectOwnPerson, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
+import { PENDING_LIST_ID } from "./accessRequests";
+import { accessText, joinAccessText, sharesText } from "./accessText";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { expiryText, InviteDialog, type InviteTarget, ROLE_COPY } from "./InviteDialog";
 import { RelaySettings } from "./RelaySettings";
@@ -125,30 +123,6 @@ function useAccessState(attempt: number): { state: AccessState | null; failed: b
 		};
 	}, [attempt]);
 	return { state, failed: failed && state === null };
-}
-
-const SHARE_COPY = {
-	session: "settings.people.shares.session",
-	workspace: "settings.people.shares.workspace",
-	project: "settings.people.shares.project",
-} as const satisfies Record<AccessScopeKind, MessageKey>;
-
-/** What a request or an invite asks for: "1 chat: Prompter", or the whole host. */
-function accessText(t: Translator, role: AccessRole, scope: AccessScope | undefined): string {
-	const label = t(ROLE_COPY[role].label);
-	return scope
-		? t(SHARE_COPY[scope.kind], { count: 1, role: label })
-		: t("settings.people.shares.host", { role: label });
-}
-
-function sharesText(t: Translator, person: AccessPerson): string[] {
-	const grants = person.grants ?? [];
-	return ACCESS_SCOPE_KINDS.flatMap((kind) =>
-		ACCESS_ROLES.flatMap((role) => {
-			const count = grants.filter((g) => g.scope.kind === kind && g.role === role).length;
-			return count === 0 ? [] : [t(SHARE_COPY[kind], { count, role: t(ROLE_COPY[role].label) })];
-		}),
-	);
 }
 
 type Rename = { readonly kind: "person" | "device"; readonly id: string; readonly name: string };
@@ -335,18 +309,20 @@ function RoleMenu({
 
 function PersonRow({
 	person,
+	now,
 	onRename,
 	onRemove,
 	onConfirmRole,
 }: {
 	person: AccessPerson;
+	now: number;
 	onRename: () => void;
 	onRemove: () => void;
 	onConfirmRole: (role: AccessRole) => void;
 }) {
 	const t = useT();
 	const devices = t("settings.people.deviceCount", { count: person.devices.length });
-	const shares = sharesText(t, person);
+	const shares = sharesText(t, selectLiveGrants(person, now));
 	const { rowProps, primaryProps, sideProps } = useSettingsListRow(person.id);
 	return (
 		<li
@@ -463,9 +439,20 @@ function DeviceRow({
 	);
 }
 
-function PendingRow({ join, onApproveOwner }: { join: PendingJoin; onApproveOwner: () => void }) {
+function PendingRow({
+	join,
+	people,
+	now,
+	onApproveOwner,
+}: {
+	join: PendingJoin;
+	people: readonly AccessPerson[];
+	now: number;
+	onApproveOwner: () => void;
+}) {
 	const t = useT();
 	const { rowProps, sideProps } = useSettingsListRow(join.id);
+	const access = joinAccessText(t, join, people, now);
 	return (
 		<li
 			{...rowProps}
@@ -484,12 +471,12 @@ function PendingRow({ join, onApproveOwner }: { join: PendingJoin; onApproveOwne
 								{
 									login: join.tailnetLogin,
 									device: join.deviceName,
-									role: accessText(t, join.role, join.scope),
+									role: access,
 								},
 							)
 						: t("settings.people.pendingDetail", {
 								device: join.deviceName,
-								role: accessText(t, join.role, join.scope),
+								role: access,
 							})}
 				</span>
 			</span>
@@ -591,6 +578,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 	const [rename, setRename] = useState<Rename | null>(null);
 	const [confirm, setConfirm] = useState<Confirm | null>(null);
 	const owner = state.people.find((person) => person.owner);
+	const self = useAppStore(selectOwnPerson);
 	const pending = state.pending.filter((join) => join.expiresAt > now);
 	const invites = state.invites.filter((candidate) => candidate.expiresAt > now);
 	const personById = (id: string) => state.people.find((person) => person.id === id);
@@ -627,14 +615,14 @@ function PeoplePage({ state }: { state: AccessState }) {
 							/>
 						}
 					/>
-					{owner ? (
+					{self ? (
 						<SettingsRow
 							{...settingProps(t, SETTING.addDevice)}
 							sides={
 								<InviteButton
 									testId="access-add-device"
 									label={t("settings.people.addDevice.button")}
-									onClick={() => setInvite({ kind: "device", person: owner })}
+									onClick={() => setInvite({ kind: "device", person: self })}
 								/>
 							}
 						/>
@@ -654,11 +642,14 @@ function PeoplePage({ state }: { state: AccessState }) {
 							focusList="access:pending"
 							label={t("settings.people.pendingTitle")}
 							rowIds={pending.map((join) => join.id)}
+							settingId={PENDING_LIST_ID}
 						>
 							{pending.map((join) => (
 								<PendingRow
 									key={join.id}
 									join={join}
+									people={state.people}
+									now={now}
 									onApproveOwner={() =>
 										setConfirm({ kind: "approveOwner", joinId: join.id, name: join.personName })
 									}
@@ -683,6 +674,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 							<PersonRow
 								key={person.id}
 								person={person}
+								now={now}
 								onRename={() => setRename({ kind: "person", id: person.id, name: person.name })}
 								onRemove={() => setConfirm({ kind: "remove", person })}
 								onConfirmRole={(role) => {

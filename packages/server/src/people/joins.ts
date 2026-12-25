@@ -23,9 +23,10 @@ interface JoinBase {
 export interface DeviceJoinRecord extends JoinBase {
 	readonly kind: "device";
 	readonly devicePublicKey: string;
+	/** The person already on this host it is for: they get the grant and, unless `grantOnly`, the device. */
 	readonly forPersonId?: string;
-	/** A device already on this host joining a share: the grant goes to its person, no device is added. */
-	readonly existingDeviceId?: string;
+	/** Somebody already known here opened a share: approval gives them its grant and adds no device. */
+	readonly grantOnly?: true;
 	readonly code: string;
 }
 
@@ -76,7 +77,7 @@ export class Joins {
 			...input,
 			id: randomBytes(16).toString("base64url"),
 			createdAt: now,
-			expiresAt: now + JOIN_TTL_MS,
+			expiresAt: Math.min(now + JOIN_TTL_MS, input.grantExpiresAt ?? Number.POSITIVE_INFINITY),
 			status: "pending",
 		};
 		this.#byId.set(join.id, join);
@@ -111,6 +112,13 @@ export class Joins {
 		return undefined;
 	}
 
+	/** The login is somebody on this host now, so it neither waits nor stays refused. */
+	forgetLogin(login: string): void {
+		for (const [id, join] of this.#byId) {
+			if (join.kind === "tailnet" && join.login === login) this.#byId.delete(id);
+		}
+	}
+
 	decide(id: string, status: "approved" | "denied"): void {
 		const join = this.#byId.get(id);
 		if (!join) return;
@@ -127,6 +135,20 @@ export class Joins {
 		}
 	}
 
+	/** Denies every waiting join a device sent as itself, once it was revoked. */
+	forgetDevice(publicKey: string): void {
+		for (const join of this.#byId.values()) {
+			if (
+				join.kind === "device" &&
+				join.status === "pending" &&
+				join.grantOnly &&
+				join.devicePublicKey === publicKey
+			) {
+				this.decide(join.id, "denied");
+			}
+		}
+	}
+
 	pending(): PendingJoin[] {
 		const now = this.#now();
 		const waiting: PendingJoin[] = [];
@@ -138,8 +160,12 @@ export class Joins {
 				deviceName: join.deviceName,
 				role: join.role,
 				...(join.scope ? { scope: join.scope } : {}),
+				...(join.grantExpiresAt !== undefined ? { grantExpiresAt: join.grantExpiresAt } : {}),
 				...(join.kind === "device"
-					? { code: join.code, ...(join.forPersonId ? { forPersonId: join.forPersonId } : {}) }
+					? {
+							code: join.code,
+							...(join.forPersonId && !join.grantOnly ? { forPersonId: join.forPersonId } : {}),
+						}
 					: join.kind === "gateway"
 						? { code: join.code }
 						: { tailnetLogin: join.login }),

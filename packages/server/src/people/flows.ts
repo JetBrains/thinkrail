@@ -32,6 +32,7 @@ import {
 	liveGrants,
 	type Principal,
 	ROLE_ACCESS,
+	type Role,
 } from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
@@ -41,7 +42,7 @@ import { type HostIdentity, loadIdentity, verifySignature } from "./identity";
 import { type DeviceJoinRecord, type GatewayJoinRecord, Joins } from "./joins";
 import { OwnerToken } from "./ownerToken";
 import { OwnerSessions, Sessions } from "./sessions";
-import { type DeviceOf, PeopleStore, type StoredPerson } from "./store";
+import { type DeviceInput, PeopleStore, type StoredPerson } from "./store";
 import { admitTailnet, isTailnetKey, tailnetKeyPrincipal } from "./tailnet";
 import {
 	ClaimTokens,
@@ -129,7 +130,7 @@ export interface AccessCredentials {
 function personPrincipal(
 	state: PeopleState,
 	person: StoredPerson,
-	deviceId: string,
+	deviceId?: string,
 	signInId?: string,
 ): Principal {
 	return {
@@ -137,7 +138,7 @@ function personPrincipal(
 		kind: "person",
 		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
-		deviceId,
+		...(deviceId === undefined ? {} : { deviceId }),
 		...(signInId === undefined ? {} : { signInId }),
 		generation: state.store.generation(person.id),
 	};
@@ -306,6 +307,7 @@ export async function whoami(
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
 		...(gatewayGuest ? { gatewayGuest: true as const } : {}),
+		...(isTailnetKey(principal.deviceId) ? { fromTailnet: true as const } : {}),
 	};
 }
 
@@ -414,13 +416,14 @@ export function claim(state: PeopleState, input: unknown): Principal {
 		throw new AccessFlowError("invalid-proof");
 	}
 	refuseRegistered(state, proof.devicePublicKey);
-	state.claims.consume();
-	const owner = state.store.addPerson({ name: personName, role: "owner", owner: true });
-	const device = state.store.addDevice(owner.id, {
-		name: deviceName,
-		publicKey: proof.devicePublicKey,
+	const owner = state.store.addPerson({
+		name: personName,
+		role: "owner",
+		owner: true,
+		device: { name: deviceName, publicKey: proof.devicePublicKey },
 	});
-	return personPrincipal(state, state.store.person(owner.id) ?? owner, device.id);
+	state.claims.consume();
+	return personPrincipal(state, owner, owner.devices[0]?.id);
 }
 
 function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): string {
@@ -436,13 +439,13 @@ function joinCodeOf(state: PeopleState, proof: DeviceProof, inviteId: string): s
 type AdmittedJoin = Pick<
 	DeviceJoinRecord,
 	| "forPersonId"
+	| "grantOnly"
 	| "personName"
 	| "role"
 	| "deviceName"
 	| "devicePublicKey"
 	| "scope"
 	| "grantExpiresAt"
-	| "existingDeviceId"
 >;
 
 function shareGrant(
@@ -456,52 +459,50 @@ function shareGrant(
 	};
 }
 
-/** Adds the grant to someone already on this host, whose connections still carry what they held before. */
-function regrant(state: PeopleState, personId: string, grant: Grant): Revoked {
-	state.store.addGrant(personId, grant);
+/** Adds the grant (and a device) to someone already on this host, whose connections still carry what they held before. The grant is written last, once their approvals there are gone. */
+function regrant(
+	state: PeopleState,
+	personId: string,
+	grant: Grant,
+	device?: DeviceInput,
+): Revoked {
 	state.guestApprovals.forgetPerson(
 		personId,
 		grant.on !== "host" && grant.on.kind === "session" ? grant.on.id : undefined,
 	);
+	if (device) state.store.addDevice(personId, device, grant);
+	else state.store.addGrant(personId, grant);
 	return { personId };
 }
 
-interface Admitted extends DeviceOf {
+interface Admitted {
+	readonly personId: string;
 	readonly revoked?: Revoked;
 }
 
 function admit(state: PeopleState, join: AdmittedJoin): Admitted {
 	const grant = shareGrant(join);
-	if (join.existingDeviceId !== undefined) {
-		const found = state.store.findDevice(join.existingDeviceId);
-		if (!found || !grant || found.device.publicKey !== join.devicePublicKey) {
-			throw new AccessFlowError("unknown-token");
-		}
-		const revoked = regrant(state, found.person.id, grant);
-		return { ...(state.store.findDevice(found.device.id) ?? found), revoked };
+	const { forPersonId: personId } = join;
+	const registered = state.store.findDeviceByKey(join.devicePublicKey);
+	if (registered && registered.person.id !== personId) {
+		throw new AccessFlowError("device-registered");
 	}
-	refuseRegistered(state, join.devicePublicKey);
-	const existing =
-		join.forPersonId === undefined ? undefined : state.store.person(join.forPersonId);
-	if (join.forPersonId !== undefined && !existing) throw new AccessFlowError("unknown-token");
-	const revoked = existing && grant ? regrant(state, existing.id, grant) : undefined;
-	const person =
-		existing ??
-		state.store.addPerson({
+	const device = { name: join.deviceName, publicKey: join.devicePublicKey };
+	if (personId === undefined) {
+		const added = state.store.addPerson({
 			name: join.personName,
 			role: join.role,
 			...(grant && grant.on !== "host" ? { on: grant.on } : {}),
 			...(grant?.expiresAt !== undefined ? { expiresAt: grant.expiresAt } : {}),
+			device,
 		});
-	const device = state.store.addDevice(person.id, {
-		name: join.deviceName,
-		publicKey: join.devicePublicKey,
-	});
-	return {
-		person: state.store.person(person.id) ?? person,
-		device,
-		...(revoked ? { revoked } : {}),
-	};
+		return { personId: added.id };
+	}
+	if (!state.store.person(personId)) throw new AccessFlowError("unknown-token");
+	const added = registered || join.grantOnly ? undefined : device;
+	if (grant) return { personId, revoked: regrant(state, personId, grant, added) };
+	if (added) state.store.addDevice(personId, added);
+	return { personId };
 }
 
 export interface Joined {
@@ -509,13 +510,15 @@ export interface Joined {
 	readonly revoked?: Revoked;
 }
 
-/** Whether the host role someone already holds covers all a share would give them. */
-const coversShare = (state: PeopleState, principal: Principal, invite: Invite): boolean =>
+/** The host role someone already holds that covers all a share would give them, or null. */
+const coveringRole = (state: PeopleState, principal: Principal, invite: Invite): Role | null =>
 	invite.scope !== undefined &&
 	invite.forPersonId === undefined &&
-	hasHostAccess(principal, ROLE_ACCESS[invite.role], state.now());
+	hasHostAccess(principal, ROLE_ACCESS[invite.role], state.now())
+		? hostRoleOf(principal, state.now())
+		: null;
 
-/** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. A new device whose request is already somebody's (`principal`) opens a share as them. */
+/** `POST /access/join`: a device opened an invite; it waits for approval unless none is needed. Whoever is already known here (a registered device, or a page `signedIn` as `principal`) opens a share as themselves, and no device is added. Any other new device on somebody's request is paired with them, always after approval: it gets all their access, not just the share's. */
 export function join(state: PeopleState, input: unknown, principal: Principal = ANONYMOUS): Joined {
 	const { body, proof } = proofOf(input);
 	const inviteId = keyField(body, "inviteId");
@@ -531,35 +534,43 @@ export function join(state: PeopleState, input: unknown, principal: Principal = 
 	const current = registered
 		? personPrincipal(state, registered.person, registered.device.id)
 		: principal;
-	if (coversShare(state, current, invite)) {
+	const grantOnly = registered !== undefined || body.signedIn === true;
+	const heldRole = coveringRole(state, current, invite);
+	if (grantOnly && heldRole) {
 		return { result: { status: "joined", principal: summaryOf(state, current) } };
 	}
-	const forPersonId = invite.forPersonId ?? (invite.scope ? principal.personId : undefined);
-	const person =
-		registered?.person ?? (forPersonId === undefined ? undefined : state.store.person(forPersonId));
-	if (!registered && forPersonId !== undefined && !person) {
-		throw new AccessFlowError("unknown-token");
-	}
+	const openerId =
+		invite.scope && (registered || !invite.forPersonId) ? current.personId : undefined;
+	if (grantOnly && openerId === undefined) throw new AccessFlowError("invalid-request");
+	const forPersonId = openerId ?? invite.forPersonId;
+	const person = forPersonId === undefined ? undefined : state.store.person(forPersonId);
+	if (forPersonId !== undefined && !person) throw new AccessFlowError("unknown-token");
 	const personName =
 		person?.name ?? normalizeAccessName(body.personName) ?? normalizeAccessName(invite.name);
 	if (!personName) throw new AccessFlowError("invalid-request");
-	state.invites.delete(inviteId);
 	const request = {
 		personName,
 		deviceName: registered?.device.name ?? deviceName,
 		devicePublicKey: proof.devicePublicKey,
-		...(!registered && forPersonId ? { forPersonId } : {}),
-		...(registered ? { existingDeviceId: registered.device.id } : {}),
-		role: invite.role,
-		...(invite.scope ? { scope: invite.scope } : {}),
-		...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
+		...(forPersonId ? { forPersonId } : {}),
+		...(grantOnly ? { grantOnly: true as const } : {}),
+		...(openerId && heldRole
+			? { role: heldRole }
+			: {
+					role: invite.role,
+					...(invite.scope ? { scope: invite.scope } : {}),
+					...(invite.grantExpiresAt !== undefined ? { grantExpiresAt: invite.grantExpiresAt } : {}),
+				}),
 	};
-	if (!invite.requireApproval) {
-		const admitted = admit(state, request);
-		const joined = personPrincipal(state, admitted.person, admitted.device.id);
+	const pairsOpener = openerId !== undefined && !grantOnly;
+	if (!invite.requireApproval && !pairsOpener) {
+		const { personId, revoked } = admit(state, request);
+		state.invites.delete(inviteId);
+		const joined = state.store.person(personId);
+		if (!joined) throw new AccessFlowError("unknown-token");
 		return {
-			result: { status: "joined", principal: summaryOf(state, joined) },
-			...(admitted.revoked ? { revoked: admitted.revoked } : {}),
+			result: { status: "joined", principal: summaryOf(state, personPrincipal(state, joined)) },
+			...(revoked ? { revoked } : {}),
 		};
 	}
 	const pending = state.joins.add({
@@ -567,6 +578,7 @@ export function join(state: PeopleState, input: unknown, principal: Principal = 
 		...request,
 		code: joinCodeOf(state, proof, inviteId),
 	});
+	state.invites.delete(inviteId);
 	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
 }
 
@@ -607,7 +619,7 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 	}
 	const key = gatewayKey(personId);
 	const current = gatewayKeyPrincipal(state, key);
-	if (coversShare(state, current, invite)) {
+	if (coveringRole(state, current, invite)) {
 		return { result: { status: "joined", principal: summaryOf(state, current) } };
 	}
 	const existing = state.store.findByIdentity(key);
@@ -615,7 +627,6 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 	const personName =
 		existing?.name ?? normalizeAccessName(input.personName) ?? normalizeAccessName(invite.name);
 	if (!personName) throw new AccessFlowError("invalid-request");
-	state.invites.delete(inviteId);
 	const request: AdmittedGatewayJoin = {
 		key,
 		personName,
@@ -625,6 +636,7 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 	};
 	if (!invite.requireApproval) {
 		const revoked = admitGateway(state, request);
+		state.invites.delete(inviteId);
 		return {
 			result: { status: "joined", principal: summaryOf(state, gatewayKeyPrincipal(state, key)) },
 			...(revoked ? { revoked } : {}),
@@ -636,6 +648,7 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 		deviceName: "",
 		code: joinCode(createHash("sha256").update(transcript).digest()),
 	});
+	state.invites.delete(inviteId);
 	return { result: { status: "pending", joinId: pending.id, expiresAt: pending.expiresAt } };
 }
 

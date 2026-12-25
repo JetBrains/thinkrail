@@ -69,6 +69,26 @@ test("a re-paired browser moves its endpoint to the new device", () => {
 	expect(store.all()).toEqual([{ deviceId: "re-paired-phone", subscription: phone }]);
 });
 
+test("a subscription already held is not written again; a new device or new keys are", () => {
+	const store = createPushSubscriptionStore(dir);
+	const phone = subscription("https://push.example.net/phone");
+	store.upsert("phone", phone);
+	const renewed = subscription(phone.endpoint);
+	rmSync(dir, { recursive: true });
+	writeFileSync(dir, "not a folder");
+
+	store.upsert("phone", { ...phone, keys: { ...phone.keys } });
+	expect(() => store.upsert("re-paired-phone", phone)).toThrow();
+	expect(() => store.upsert("phone", renewed)).toThrow();
+	expect(store.all()).toEqual([{ deviceId: "phone", subscription: phone }]);
+
+	rmSync(dir);
+	store.upsert("phone", renewed);
+	expect(createPushSubscriptionStore(dir).all()).toEqual([
+		{ deviceId: "phone", subscription: renewed },
+	]);
+});
+
 test("a device id keeps at most its 20 newest subscriptions", () => {
 	const store = createPushSubscriptionStore(dir);
 	const { keys } = subscription("https://push.example.net/any");

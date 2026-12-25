@@ -435,7 +435,7 @@ treatment.
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). The token reads
   only the page's folder for 15 minutes (`access.viewToken`, from v149): while a control offering it is
   mounted, `useViewToken` holds one for that folder in `store.viewTokens` and asks again a minute before
-  it expires, so a click opens at once — `window.open` after a wire round trip would lose the user
+  it expires, but never within a minute of the last (a browser clock ahead of the host's shows a fresh one as expired), so a click opens at once — `window.open` after a wire round trip would lose the user
   gesture Safari needs; a click with none held asks first, and opens the plain `/view/` URL if that
   fails. A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
@@ -2099,12 +2099,14 @@ a project picker, the prompt hero, and the reused
   third argument, `selectHostAdmin`, hidden when unknown) manages who may open the host
   ([[submodule-web-access]], [[submodule-server-people]]) from the store's `accessState` (fetched at
   welcome for an admin and kept by `access.changed`; the section asks once more on mount when it is
-  missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, each
-  opening `InviteDialog`); **Waiting for approval** (each pending join with what it asks for, "1 chat: Prompter" or "Whole host: Prompter",
+  missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, for the signed-in
+  person, `selectOwnPerson`, each opening `InviteDialog`); **Waiting for approval** (each pending join with all the access its approval gives (`joinAccessText`), "1 chat: Prompter" or "Whole host: Prompter", and for a new
+  device of an existing person everything they hold,
   its six-digit code, Approve and Deny; an owner elsewhere in the app learns of it through `accessRequests`: `useAccessRequestBadge` puts the
   count of `selectWaitingJoins` on both shells' Settings control and on this section's tab, and
   `useAccessRequestNotice`, mounted by both shells, raises one info toast per new request with **Review** —
-  one slot, so a second request replaces it; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person; single shares are listed by kind and role, and
+  one slot, so a second request replaces it and a decided one updates its number; Review targets the waiting list, which also
+  leaves a Settings search; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person; single shares are listed by kind and role, and
   a person with no role on the host has none ticked, so a pick asks first because it opens the whole host);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
   revoke; **Open invites** with Cancel; **Remote access** (from `RELAY_PROTOCOL_VERSION`, `RelaySettings` over
@@ -2140,21 +2142,21 @@ a project picker, the prompt hero, and the reused
   loopback gets the same notice and button instead of the QR code, because a browser opens no sign-in page there. Every
   change goes through the wire; the push redraws the section, and a failure is a toast.
   **`RemoteControlDialog`** ([[remote-access]] Decision 2, mockup `share-a-my-devices`): `useRemoteControl`
-  returns the row `shell` puts in a saved chat's header menu for a host admin, and the dialog it opens. It mints an invite for the owner
-  person's own devices (`access.invite { role: "owner", forPersonId, requireApproval: true }`) and shows its
+  returns the row `shell` puts in a saved chat's header menu for a host admin, and the dialog it opens. It mints an invite for the
+  signed-in person's own devices (`selectOwnPerson`, so a second owner's phone is theirs) (`access.invite { role: "owner", forPersonId, requireApproval: true }`) and shows its
   link — carrying the host's `linkFingerprint` and `chatRoute` in the fragment (`inviteLink`'s `route`,
-  [[submodule-web-access]]), so the joining device checks the host and opens this chat once signed in — with Copy and its QR code; the owner's joins waiting for
-  approval, with their codes, Approve and Deny; the owner person's devices with when each was added and last
+  [[submodule-web-access]]), so the joining device checks the host and opens this chat once signed in — with Copy and its QR code; that person's unexpired joins waiting for
+  approval, with their codes, Approve and Deny; their devices with when each was added and last
   seen; and, from `PUSH_PROTOCOL_VERSION`, **Open on my devices** (`push.openChat`), which says how many
-  devices took the push or that none has push on. Closing it cancels the invite if nobody used it, so the
-  link stops working with the dialog.
+  devices took the push or that none has push on. The dialog's end cancels the invite if nobody used it, also one
+  the host answers with only afterwards, so the link stops working with the dialog.
   **`ShareDialog`** ([[remote-access]] Decision 2, mockup `share-b-people`): `useShareChat`'s row, above Remote
   control in a saved chat's header menu for a host admin (v153+), opens it. A name (optional), the role
   (`RoleChoice` over `SHARE_ROLES`, Viewer / Prompter, with share-specific hints: a prompter's commands wait
   for the owner), when the access ends (1 hour, 1 day, 7 days, never) and *Approve each
   person* (on by default) mint a share (`access.invite { scope: { kind: "session" }, grantTtlMinutes }`,
   link lifetime the access's, at most 7 days) whose link opens this chat (`inviteLink`'s `route`). Below:
-  the share joins waiting for this chat with their codes, Approve and Deny, and **People with access** —
+  the share joins waiting for this chat with the access they get (`joinAccessText`), their codes, Approve and Deny, and **People with access** —
   host-role people as "Owner · everything on this host" and every live share holding this chat, its
   workspace or project, with its expiry and **Revoke** (`access.revokeGrant`). The link outlives the dialog:
   it is meant to be sent.

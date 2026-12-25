@@ -7,7 +7,7 @@ import {
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
-import { fetchWhoami } from "./api";
+import { AccessRequestError, fetchWhoami } from "./api";
 import { hasDeviceCrypto } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
 import { accessErrorKey, type PendingShare, requestShare } from "./linkFlows";
@@ -115,6 +115,10 @@ const linkMatches = async (link: AccessLink, who: AccessWhoami): Promise<boolean
 	!hasDeviceCrypto() ||
 	(link.fingerprint !== null && link.fingerprint === (await keyFingerprintOf(who.hostPublicKey)));
 
+const isSpent = (error: unknown): boolean =>
+	error instanceof AccessRequestError &&
+	(error.code === "unknown-token" || error.code === "expired");
+
 /** Asks for a share as the signed-in person; the page that waits or says why not, or null to open the app. */
 async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoot | null> {
 	const page = { kind: "link", link, who, matches: await linkMatches(link, who) } as const;
@@ -125,30 +129,37 @@ async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoo
 		const share = await requestShare(who, link);
 		return share.status === "pending" ? { ...page, share } : null;
 	} catch (error) {
-		if (reaches) return null;
+		if (reaches && isSpent(error)) return null;
 		return { ...page, share: { status: "refused", error: accessErrorKey(error) } };
 	}
 }
 
+/** Whether this browser's device key says more about who it is than the host's answer does. */
+const triesStoredKey = ({ principal, fromTailnet }: AccessWhoami): boolean =>
+	principal.kind === "anonymous" || fromTailnet === true;
+
 async function identify(ownerToken: string | undefined): Promise<AccessWhoami | null> {
 	try {
 		const who = await fetchWhoami(ownerToken);
-		const returned = who.principal.kind === "anonymous" && (await signInWithStoredKey(who));
+		const returned = triesStoredKey(who) && (await signInWithStoredKey(who));
 		return returned ? await fetchWhoami() : who;
 	} catch {
 		return null;
 	}
 }
 
-/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. Without an answer it asks again after `retry`, or leaves the app to connect. */
-export async function bootAccess(retry?: () => Promise<void>): Promise<AccessBoot> {
+/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. Without an answer it asks again after `retry`, told whether the page holds a link, or leaves the app to connect when there is nothing to wait on. */
+export async function bootAccess(
+	retry?: (holdsLink: boolean) => Promise<void> | null,
+): Promise<AccessBoot> {
 	const link = takeAccessLink(location);
 	if (link) history.replaceState(history.state, "", location.pathname);
 	const ownerToken = takeOwnerToken();
 	let who = await identify(ownerToken);
 	while (!who) {
-		if (!retry) return { kind: "app" };
-		await retry();
+		const waiting = retry?.(link !== null);
+		if (!waiting) return { kind: "app" };
+		await waiting;
 		who = await identify(ownerToken);
 	}
 	if (who.principal.kind !== "anonymous") {
@@ -171,10 +182,10 @@ export type AccessRecheck =
 export async function recheckAccess(): Promise<AccessRecheck> {
 	try {
 		const who = await fetchWhoami();
-		if (who.principal.kind !== "anonymous" || (await signInWithStoredKey(who))) {
-			return { kind: "known" };
-		}
-		return { kind: "locked", who };
+		const returned = triesStoredKey(who) && (await signInWithStoredKey(who));
+		return returned || who.principal.kind !== "anonymous"
+			? { kind: "known" }
+			: { kind: "locked", who };
 	} catch {
 		return { kind: "unanswered" };
 	}

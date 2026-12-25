@@ -103,18 +103,19 @@ export interface PersonDevices {
 	/** The person's grants as a principal, for the same authorization check a request passes. */
 	readonly principal: Principal;
 	readonly owner: boolean;
-	/** The ids a connection of theirs carries as `deviceId`: their devices and tailnet keys. */
+	/** The ids a connection of theirs carries as `deviceId`: their devices and, while Tailscale mode is on, tailnet keys. */
 	readonly deviceIds: readonly string[];
 }
 
 export function peopleDevices(state: PeopleState): PersonDevices[] {
 	const ownerId = state.store.ownerPersonId();
+	const tailnet = state.store.tailscale().enabled;
 	return state.store.people().map((person) => ({
 		principal: { id: person.id, kind: "person", grants: person.grants, personId: person.id },
 		owner: person.id === ownerId,
 		deviceIds: [
 			...person.devices.map((device) => device.id),
-			...(person.identities ?? []).filter(isTailnetKey),
+			...(tailnet ? (person.identities ?? []).filter(isTailnetKey) : []),
 		],
 	}));
 }
@@ -205,7 +206,8 @@ export function revokeGrant(state: PeopleState, personId: string, scope: unknown
 }
 
 export function revokeDevice(state: PeopleState, deviceId: string): Revoked {
-	gone(() => state.store.revokeDevice(deviceId));
+	const { device } = gone(() => state.store.revokeDevice(deviceId));
+	state.joins.forgetDevice(device.publicKey);
 	state.sessions.dropWhere((session) => session.deviceId === deviceId);
 	state.viewTokens.dropDevice(deviceId);
 	return { deviceId };
@@ -274,9 +276,13 @@ export function setTailscale(state: PeopleState, params: unknown): Revoked | nul
 		const owner = state.store.ownerPerson();
 		const before = (owner.identities ?? []).filter(isTailnetKey);
 		ownerChanged = before.length !== keys.length || keys.some((key) => !before.includes(key));
-		state.store.setIdentities(owner.id, TAILNET_KEY_PREFIX, keys);
-	}
-	state.store.setTailscale(next);
+		state.store.setTailscale(next, {
+			personId: owner.id,
+			prefix: TAILNET_KEY_PREFIX,
+			identities: keys,
+		});
+		for (const key of keys) state.joins.forgetLogin(key.slice(TAILNET_KEY_PREFIX.length));
+	} else state.store.setTailscale(next);
 	const cut = ownerChanged || next.enabled !== current.enabled || next.serve !== current.serve;
 	return cut ? { tailnet: true } : null;
 }
