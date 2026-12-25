@@ -6,6 +6,7 @@ import { Button } from "@thinkrail/ui/button";
 import { Toolbar } from "@thinkrail/ui/toolbar";
 import { cn } from "@thinkrail/ui/utils";
 import { Suspense, useCallback, useState } from "react";
+import type { OpenChanges } from "../../chat/fileTargets";
 import type { SuggestionShortcut } from "../../chat/SuggestionChips";
 import { useShownChat } from "../../chat/sharedChatWire";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
@@ -14,6 +15,7 @@ import { FilesPanel } from "../../panels/FilesPanel";
 import { startChatInTab } from "../../panels/openChat";
 import { openChangesTab, openFileAtLine, openFileInTab } from "../../panels/openTabs";
 import { TerminalWorkbenchBody } from "../../panels/TerminalWorkbench";
+import { useWorkspaceReview } from "../../panels/useWorkspaceReview";
 import { useLoadWorkspaceTurns } from "../../panels/useWorkspaceTurns";
 import {
 	isChatWorkspace,
@@ -91,7 +93,9 @@ export function MobileWorkspace({
 	onTool: (tool: MobileToolState | null) => void;
 }) {
 	const { terminals } = useWorkspaceResources(workspaceId, IGNORE_FOCUS);
-	useLoadWorkspaceTurns(workspaceId);
+	const repositoryId = useRepository(workspaceId) ? workspaceId : null;
+	useWorkspaceReview(repositoryId);
+	useLoadWorkspaceTurns(repositoryId);
 	const document = useAppStore((state) => state.layoutDocumentsByWorkspace[workspaceId]);
 	const centerTab = useAppStore((state) => selectAttentionCenterTab(state, workspaceId));
 	const preferredSessionId = useAppStore(
@@ -133,6 +137,19 @@ export function MobileWorkspace({
 	);
 }
 
+function openChangesScreen(
+	workspaceId: string,
+	scope: GitDiffScope | null,
+	path: string | null,
+): void {
+	void openChangesTab(
+		workspaceId,
+		scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
+		{ revealPath: path },
+		"keep",
+	);
+}
+
 function useRepository(workspaceId: string): boolean {
 	return useAppStore((state) => {
 		const workspace = selectWorkspaceById(state, workspaceId);
@@ -155,10 +172,6 @@ function MobileChips({
 	const tools = runsTerminals
 		? (["files", "terminal", "plan", "resources"] as const)
 		: (["files", "plan", "resources"] as const);
-	const openChanges = () => {
-		const scope = selectDiffScope(useAppStore.getState(), workspaceId);
-		void openChangesTab(workspaceId, scope, {}, "keep");
-	};
 	return (
 		<Toolbar
 			aria-label={t("shell.mobile.chips")}
@@ -182,7 +195,7 @@ function MobileChips({
 						variant="outline"
 						size="l"
 						data-testid="mobile-chip-changes"
-						onClick={openChanges}
+						onClick={() => openChangesScreen(workspaceId, null, null)}
 					>
 						{t("shell.mobile.chip.changes")}
 					</Button>
@@ -235,15 +248,12 @@ function MobileChatScreen({
 		},
 		[workspaceId],
 	);
-	const openChanges = useCallback(
-		(scope: GitDiffScope | null, path: string | null) =>
-			void openChangesTab(
-				workspaceId,
-				scope ?? selectDiffScope(useAppStore.getState(), workspaceId),
-				{ revealPath: path },
-				"keep",
-			),
-		[workspaceId],
+	const openChanges = useCallback<OpenChanges>(
+		(scope, path) => {
+			if (repository) openChangesScreen(workspaceId, scope, path);
+			else if (path !== null) openFile(path);
+		},
+		[openFile, repository, workspaceId],
 	);
 	return (
 		<MobileScreenFrame
@@ -345,13 +355,28 @@ function MobileToolScreen({
 					)
 				) : chat ? (
 					<Suspense fallback={<MissingResource kind="plan" />}>
-						<PlanPane workspaceId={workspaceId} sessionId={chat.sessionId} landingChord="" />
+						<MobilePlan workspaceId={workspaceId} sessionId={chat.sessionId} />
 					</Suspense>
 				) : (
 					<MobileEmpty text={t("shell.workbench.planRailEmpty")} />
 				)}
 			</ErrorBoundary>
 		</MobileScreenFrame>
+	);
+}
+
+function MobilePlan({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+	const openChanges = useCallback<OpenChanges>(
+		(scope, path) => openChangesScreen(workspaceId, scope, path),
+		[workspaceId],
+	);
+	return (
+		<PlanPane
+			workspaceId={workspaceId}
+			sessionId={sessionId}
+			landingChord=""
+			onOpenChanges={openChanges}
+		/>
 	);
 }
 
@@ -462,7 +487,7 @@ function MobileResourceBody({
 					resetKeys={[workspaceId, tab.id]}
 				>
 					<Suspense fallback={<MissingResource kind="plan" />}>
-						<PlanPane workspaceId={workspaceId} sessionId={tab.sourceId} landingChord="" />
+						<MobilePlan workspaceId={workspaceId} sessionId={tab.sourceId} />
 					</Suspense>
 				</ErrorBoundary>
 			);

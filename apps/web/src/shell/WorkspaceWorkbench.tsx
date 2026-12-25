@@ -232,6 +232,11 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		[workspaceId],
 	);
 
+	const openContext = useCallback(
+		() => useAppStore.getState().requestToolView(workspaceId, "context"),
+		[workspaceId],
+	);
+
 	const { commit, changeAttention, terminals } = useWorkspaceResources(
 		workspaceId,
 		setFocusRequest,
@@ -277,6 +282,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 						suggestionShortcuts={chipShortcuts}
 						composerKeys={composerKeys}
 						chatActions={chatActions}
+						onOpenContext={openContext}
 					/>
 				);
 			}
@@ -339,6 +345,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 			document,
 			landingChord,
 			openChatFile,
+			openContext,
 			t,
 			terminalByKey,
 			workspaceId,
