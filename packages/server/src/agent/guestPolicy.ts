@@ -104,13 +104,26 @@ const CHAT_TOOLS = new Set([
 	"Agent",
 	"get_subagent_result",
 	"skill_search",
-	"workspace_status",
 	"present_files",
 	"visualize",
 	"request_review",
 	"resolve_comment",
+	"todo_add",
+	"todo_list",
+	"todo_plan_summary",
+	"todo_promote",
+	"todo_remove",
+	"todo_update",
+	"todo_write",
+	"spec_create",
+	"spec_delete",
+	"spec_get",
+	"spec_graph",
+	"spec_grep",
+	"spec_search",
+	"spec_update",
+	"spec_validate",
 ]);
-const CHAT_TOOL_PREFIXES = ["todo_", "spec_"];
 const FILE_TOOLS = new Set(["read", "grep", "find", "ls", "edit", "write"]);
 const WRITE_TOOLS = new Set(["edit", "write"]);
 
@@ -120,12 +133,10 @@ export function guestCallNeedsOwner(
 	input: Record<string, unknown>,
 	cwd: string,
 ): boolean {
-	if (
-		CHAT_TOOLS.has(toolName) ||
-		CHAT_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))
-	) {
-		return false;
+	if (toolName === "spec_create" && typeof input.path === "string") {
+		return isHostLoadedPath(input.path, cwd);
 	}
+	if (CHAT_TOOLS.has(toolName)) return false;
 	if (toolName === "background_command") return input.action === "start";
 	if (!FILE_TOOLS.has(toolName)) return true;
 	const path = input.path ?? ".";
