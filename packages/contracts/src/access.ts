@@ -65,6 +65,7 @@ export interface PendingJoin {
 	tailnetLogin?: string;
 	/** What a share invite grants `role` on, instead of the whole host. */
 	scope?: AccessScope;
+	grantExpiresAt?: number;
 	createdAt: number;
 	expiresAt: number;
 }
