@@ -172,7 +172,7 @@ export function LockedPage({ who }: { who: AccessWhoami }) {
 	);
 }
 
-function InsecurePage() {
+function InsecurePage({ who }: { who: AccessWhoami }) {
 	const t = useT();
 	return (
 		<AccessFrame
@@ -180,7 +180,9 @@ function InsecurePage() {
 			icon={<RiAlertLine className="size-24" />}
 			title={t("access.insecure.title")}
 			description={t("access.insecure.description")}
-		/>
+		>
+			<OpenAppButton who={who} />
+		</AccessFrame>
 	);
 }
 
@@ -290,12 +292,32 @@ function joinPhaseCopy(phase: JoinPhase): { title: MessageKey; description: Mess
 	}
 }
 
-function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
+type LinkBoot = Extract<AccessBoot, { kind: "link" }>;
+
+function startPhase(share: LinkBoot["share"]): JoinPhase {
+	if (!share) return { kind: "form", busy: false, error: null };
+	return share.status === "pending"
+		? { kind: "pending", joinId: share.joinId, code: share.code }
+		: { kind: "failed", error: share.error };
+}
+
+/** The way back for a signed-in person, whose app works whatever comes of the link. */
+function OpenAppButton({ who }: { who: AccessWhoami }) {
+	const t = useT();
+	if (who.principal.kind === "anonymous") return null;
+	return (
+		<Button variant="outline" data-testid="access-open-app" onClick={() => openApp()}>
+			{t("access.openApp")}
+		</Button>
+	);
+}
+
+function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">) {
 	const t = useT();
 	const gateway = who.gatewayGuest === true;
 	const [personName, setPersonName] = useState(link.name ?? "");
 	const [deviceName, setDeviceName] = useState(() => deviceNameGuess(t, navigator.userAgent));
-	const [phase, setPhase] = useState<JoinPhase>({ kind: "form", busy: false, error: null });
+	const [phase, setPhase] = useState<JoinPhase>(() => startPhase(share));
 	const person = link.forPerson ? "" : normalizeAccessName(personName);
 	const device = gateway ? "" : normalizeAccessName(deviceName);
 	const pendingId = phase.kind === "pending" ? phase.joinId : null;
@@ -353,6 +375,7 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 				title={t("access.join.title")}
 			>
 				<ErrorLine message={phase.error} />
+				<OpenAppButton who={who} />
 			</AccessFrame>
 		);
 	}
@@ -367,6 +390,7 @@ function JoinPage({ who, link }: { who: AccessWhoami; link: AccessLink }) {
 				<div data-testid={`access-join-${phase.kind}`} className="flex flex-col gap-12">
 					{phase.kind === "pending" ? <JoinPending code={phase.code} /> : null}
 					<Fingerprint who={who} />
+					<OpenAppButton who={who} />
 				</div>
 			</AccessFrame>
 		);
@@ -429,6 +453,7 @@ function WrongHostPage({ who }: { who: AccessWhoami }) {
 			description={t("access.wrongHost.description")}
 		>
 			<Fingerprint who={who} />
+			<OpenAppButton who={who} />
 		</AccessFrame>
 	);
 }
@@ -436,11 +461,11 @@ function WrongHostPage({ who }: { who: AccessWhoami }) {
 /** The full-window page a browser sees before the app: Locked, or a claim or invite link it opened. */
 export function AccessScreen({ boot }: { boot: Exclude<AccessBoot, { kind: "app" }> }) {
 	if (boot.kind === "locked") return <LockedPage who={boot.who} />;
-	if (!hasDeviceCrypto()) return <InsecurePage />;
+	if (!hasDeviceCrypto()) return <InsecurePage who={boot.who} />;
 	if (!boot.matches) return <WrongHostPage who={boot.who} />;
 	return boot.link.kind === "claim" ? (
 		<ClaimPage who={boot.who} link={boot.link} />
 	) : (
-		<JoinPage who={boot.who} link={boot.link} />
+		<JoinPage {...boot} />
 	);
 }

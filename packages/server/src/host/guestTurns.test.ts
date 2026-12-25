@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import {
@@ -228,7 +228,6 @@ const STARTS_NO_TURN = [
 	"workspace.markRead",
 	"workspace.reveal",
 	"chat.create",
-	"chat.delete",
 	"pr.generate",
 	"fs.copy",
 	"fs.delete",
@@ -244,8 +243,6 @@ const STARTS_NO_TURN = [
 	"todo.remove",
 	"todo.review",
 	"todo.generateSummary",
-	"terminal.reserve",
-	"terminal.close",
 	"extension.query",
 	"packages.reveal",
 	"locales.reveal",
@@ -256,7 +253,6 @@ const STARTS_NO_TURN = [
 	"session.removeQueued",
 	"session.abort",
 	"session.dispose",
-	"session.delete",
 	"session.rename",
 	"session.setModel",
 	"session.disableServerFallback",
@@ -278,6 +274,122 @@ const STARTS_NO_TURN = [
 	"review.close",
 	"mcp.setSessionOverride",
 ];
+
+describe("a guest's turn stays inside the chat", () => {
+	test("the status of workspaces waits for the owner, and denied it shows nothing of another chat", async () => {
+		const chat = await workspaceChat();
+		const workspaceId = chat.workspace.id;
+		const other = await host.request<{ sessionId: string }>("session.create", { workspaceId });
+		guests.faux.setResponses([fauxAssistantMessage("the other chat's answer")]);
+		await settles(other.sessionId, () =>
+			host.request("session.prompt", { sessionId: other.sessionId, text: "hello" }),
+		);
+		const reader = await guests.guest("prompter", { kind: "session", id: chat.sessionId });
+		const before = asked();
+		guests.faux.setResponses([
+			fauxAssistantMessage(fauxToolCall("workspace_status", { workspaces: [chat.workspace.name] })),
+			done(),
+		]);
+		await settles(chat.sessionId, async () => {
+			reader.send("session.prompt", { sessionId: chat.sessionId, text: "status" });
+			await until(() => asked() > before || guests.settled(host, chat.sessionId) > 0, "an ask");
+			if (asked() > before) await answerLatest("deny");
+		});
+		expect(asked()).toBe(before + 1);
+		const transcript = JSON.stringify(
+			await reader.request("session.getMessages", { sessionId: chat.sessionId, workspaceId }),
+		);
+		expect(transcript).toContain("workspace_status");
+		expect(transcript).not.toContain("the other chat's answer");
+	});
+});
+
+describe("a guest's slash command", () => {
+	let chat: Chat;
+	beforeAll(async () => {
+		const agent = join(guests.root, "agent");
+		for (const folder of ["extensions", "prompts"])
+			mkdirSync(join(agent, folder), { recursive: true });
+		writeFileSync(
+			join(agent, "extensions", "deploy.ts"),
+			`import { writeFileSync } from "node:fs";
+export default (pi) => pi.registerCommand("deploy", {
+	description: "deploy",
+	handler: async (args) => writeFileSync(${JSON.stringify(join(guests.root, "deploy-"))} + args, ""),
+});`,
+		);
+		writeFileSync(join(agent, "prompts", "greet.md"), "Say hello from the template.");
+		chat = await workspaceChat();
+	});
+
+	for (const method of ["session.prompt", "session.steer", "session.followUp"]) {
+		test(`${method} does not start an extension's command, and the owner's does`, async () => {
+			const { sessionId } = chat;
+			const refused = await misha.call(method, { sessionId, text: `/deploy guest-${method}` });
+			expect(refused).toMatchObject({ ok: false, errorCode: "COMMAND_NEEDS_OWNER" });
+			expect(existsSync(marker(`deploy-guest-${method}`))).toBe(false);
+			await host.request("session.prompt", { sessionId, text: `/deploy owner-${method}` });
+			expect(existsSync(marker(`deploy-owner-${method}`))).toBe(true);
+		});
+	}
+
+	test("the first message of a new workspace does not either", async () => {
+		await misha.request("workspace.startCreate", {
+			projectId: chat.project.id,
+			kickoff: { text: "/deploy kickoff" },
+		});
+		await until(
+			() => host.frames().some((frame) => JSON.stringify(frame).includes("Ask the host's owner")),
+			"the refused message",
+		);
+		expect(existsSync(marker("deploy-kickoff"))).toBe(false);
+	});
+
+	test("the host's own /mcp command is refused too", async () => {
+		const { sessionId } = chat;
+		expect(await misha.call("session.prompt", { sessionId, text: "/mcp logout a" })).toMatchObject({
+			errorCode: "COMMAND_NEEDS_OWNER",
+		});
+	});
+
+	test("a subagent given a command as its task waits for the owner", async () => {
+		const { sessionId } = chat;
+		const before = asked();
+		const settled = guests.settled(host, sessionId);
+		const call = fauxToolCall("Agent", { subagent_type: "scout", task: "/search" });
+		guests.faux.setResponses([fauxAssistantMessage(call), done()]);
+		await settles(sessionId, async () => {
+			misha.send("session.prompt", { sessionId, text: "delegate it" });
+			await until(() => asked() > before || guests.settled(host, sessionId) > settled, "an ask");
+			if (asked() > before) await answerLatest("deny");
+		});
+		expect(asked()).toBe(before + 1);
+	});
+
+	test("a prompt template only adds text, so it runs", async () => {
+		const { sessionId, workspace } = chat;
+		guests.faux.setResponses([done()]);
+		await settles(sessionId, () => misha.request("session.prompt", { sessionId, text: "/greet" }));
+		const transcript = await host.request("session.getMessages", {
+			sessionId,
+			workspaceId: workspace.id,
+		});
+		expect(JSON.stringify(transcript)).toContain("Say hello from the template.");
+	});
+
+	test("a guest the owner allowed in the chat may run it", async () => {
+		const { sessionId } = await workspaceChat();
+		guests.faux.setResponses([touch("allowed-first"), done()]);
+		await settles(sessionId, async () => {
+			const before = asked();
+			misha.send("session.prompt", { sessionId, text: "run it" });
+			await until(() => asked() > before, "the owner to be asked");
+			await answerLatest("guest");
+		});
+		await misha.request("session.prompt", { sessionId, text: "/deploy allowed" });
+		expect(existsSync(marker("deploy-allowed"))).toBe(true);
+	});
+});
 
 describe("a guest's turn, whichever method starts it", () => {
 	test("every write method is known to start a turn or not", () => {

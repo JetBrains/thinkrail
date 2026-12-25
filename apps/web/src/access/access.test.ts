@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
 	type AccessWhoami,
 	base64UrlToBytes,
@@ -12,9 +12,9 @@ import {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { AccessRequestError } from "./api";
-import { inviteLink, linkOrigin, takeAccessLink } from "./boot";
+import { bootAccess, inviteLink, linkOrigin, takeAccessLink } from "./boot";
 import { type DeviceKey, indexedDbKeyStore, setDeviceKeyStore } from "./deviceKey";
-import { deviceNameGuess } from "./deviceName";
+import { deviceNameGuess, plainDeviceName } from "./deviceName";
 import { accessErrorKey, claimHost, requestJoin } from "./linkFlows";
 import {
 	gatewayJoinRequest,
@@ -193,6 +193,122 @@ test("a claim and a join without approval both end with the browser signed in by
 	}
 });
 
+describe("a signed-in person opens a link", () => {
+	const shared = { kind: "session", id: "chat-1" } as const;
+	const olya = {
+		kind: "person",
+		name: "Olya",
+		role: null,
+		grants: [{ role: "prompter", scope: shared }],
+	} as const satisfies AccessWhoami["principal"];
+	const restore: (() => void)[] = [];
+	afterEach(() => {
+		for (const undo of restore.splice(0).reverse()) undo();
+	});
+
+	/** Opens a share link to `chat` as `principal`; the host answers the join with `join`. */
+	async function open(
+		principal: AccessWhoami["principal"],
+		chat: string,
+		join: Response,
+		options: { forPerson?: boolean; route?: string } = { route: chatRoute("p", "w", chat) },
+	) {
+		const key = await newKey();
+		setDeviceKeyStore({ load: async () => key, keep: async () => key });
+		const savedFetch = globalThis.fetch;
+		const hostPublicKey = key32(1);
+		const link = new URL(
+			inviteLink(
+				"https://box",
+				"share-token",
+				(await keyFingerprintOf(hostPublicKey)) ?? "",
+				options,
+			),
+		);
+		const posted: string[] = [];
+		const opened: string[] = [];
+		const who: AccessWhoami = {
+			hostId: "abcdefghijklmnop",
+			fingerprint: "ABCD EF01 2345 6789",
+			hostName: "devbox",
+			hostPublicKey,
+			channelPublicKey: key32(3),
+			channelBinding: "",
+			protocolVersion: 1,
+			publicUrls: [],
+			principal,
+		};
+		const answer = (route: string) => {
+			if (route === "whoami") return Response.json(who);
+			if (route === "challenge") return Response.json({ challenge: key32(2) });
+			return route === "join" ? join : Response.json({ principal });
+		};
+		const define = (name: string, value: unknown) => {
+			const before = Object.getOwnPropertyDescriptor(globalThis, name);
+			Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+			restore.push(() =>
+				before
+					? Object.defineProperty(globalThis, name, before)
+					: Reflect.deleteProperty(globalThis, name),
+			);
+		};
+		define("indexedDB", {});
+		define("location", link);
+		define("history", {
+			state: null,
+			replaceState: (_s: unknown, _t: string, to: string) => opened.push(to),
+		});
+		globalThis.fetch = Object.assign(
+			async (input: string | URL | Request, init?: RequestInit) => {
+				const route = String(input).replace(/^.*\/access\//, "");
+				if (init?.method === "POST") posted.push(route);
+				return answer(route);
+			},
+			{ preconnect: savedFetch.preconnect },
+		);
+		restore.push(() => {
+			globalThis.fetch = savedFetch;
+			setDeviceKeyStore(indexedDbKeyStore);
+		});
+		const boot = await bootAccess();
+		return { boot, posted, opened: opened.at(-1) };
+	}
+
+	const refused = (error: string) => Response.json({ error }, { status: 404 });
+
+	test("a new share is asked for as them, and waits for the owner", async () => {
+		const pending = Response.json({ status: "pending", joinId: "j1", expiresAt: 1 });
+		const { boot, posted } = await open(olya, "chat-2", pending);
+		expect(posted).toEqual(["join"]);
+		expect(boot).toMatchObject({ kind: "link", share: { status: "pending", joinId: "j1" } });
+	});
+
+	test("a share that needs no approval opens its chat", async () => {
+		const { boot, opened } = await open(olya, "chat-2", Response.json({ status: "joined" }));
+		expect(boot.kind).toBe("app");
+		expect(opened).toBe(chatRoute("p", "w", "chat-2"));
+	});
+
+	test("a used link says so, but still leads to a chat they already have", async () => {
+		expect((await open(olya, "chat-2", refused("unknown-token"))).boot).toMatchObject({
+			kind: "link",
+			share: { status: "refused", error: "access.error.unknownToken" },
+		});
+		const { boot, opened } = await open(olya, "chat-1", refused("unknown-token"));
+		expect(boot.kind).toBe("app");
+		expect(opened).toBe(chatRoute("p", "w", "chat-1"));
+	});
+
+	test("an owner, a host invite and a device link ask for nothing", async () => {
+		const joined = () => Response.json({ status: "joined" });
+		const owner = { kind: "person", name: "Olivia", role: "owner" } as const;
+		expect((await open(owner, "chat-2", joined())).posted).toEqual([]);
+		expect((await open(olya, "chat-2", joined(), {})).posted).toEqual([]);
+		const device = { forPerson: true, route: chatRoute("p", "w", "chat-2") };
+		expect((await open(olya, "chat-2", joined(), device)).posted).toEqual([]);
+	});
+});
+
 test("a gateway person's join carries no device key: the token MACs the gateway transcript, whose hash is the code", async () => {
 	const hostPublicKey = key32(3);
 	const challenge = key32(4);
@@ -220,6 +336,8 @@ test("a device is named from its user agent, and refusals map to their words", (
 		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 	expect(deviceNameGuess(t, mac)).toBe("Chrome on macOS");
 	expect(deviceNameGuess(t, "curl/8")).toBe("");
+	expect(plainDeviceName(mac)).toBe("Chrome · macOS");
+	expect(plainDeviceName("curl/8")).toBe("Browser");
 	expect(accessErrorKey(new AccessRequestError("expired"))).toBe("access.error.expired");
 	expect(accessErrorKey(new AccessRequestError("unknown-token"))).toBe("access.error.unknownToken");
 	expect(accessErrorKey(new Error("boom"))).toBe("access.error.failed");

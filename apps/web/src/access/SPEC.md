@@ -26,8 +26,13 @@ are [[submodule-server-people]]'s.
    the app's own connection.
 3. An anonymous page that holds a device key for the host's `hostId` signs in with it (challenge, the
    `sessionTranscript` signature, `POST /access/session`) and asks again.
-4. A known page opens the app (a link it carried is dropped: a signed-in browser has nothing to claim or
-   join); an anonymous page with a link shows **Claim** or **Join** when the link's `fp` is the SHA-256 of
+4. A known page opens the app, at its link's route when it carries one. A **share link** (a join link with a
+   route, not for a device) that a signed-in person other than an owner opens is asked for first, as them
+   (`openShare`: the same proof, no names), so the chat is added to the person they are: a share that needs
+   approval shows the waiting page, one that does not opens the chat. A refused one (used, expired) opens
+   the chat when they already reach it, so an old link still leads there, and otherwise says why. Every such
+   page has a button back to the app. Any other link is dropped: a host invite gives a signed-in person
+   nothing, and an owner needs no share. An anonymous page with a link shows **Claim** or **Join** when the link's `fp` is the SHA-256 of
    the host key whoami answered (`keyFingerprintOf`, base64url — the host builds the same value), and
    **Wrong host** when it is not or the link names none; otherwise **Locked**.
 

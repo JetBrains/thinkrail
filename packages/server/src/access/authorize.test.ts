@@ -80,6 +80,36 @@ describe("authorize", () => {
 		}
 	});
 
+	test("a guest who writes in a chat, or on the whole host, cannot delete it", () => {
+		const target = { workspaceId: "w1", sessionId: "s1" };
+		const chat = person({ role: "prompter", on: { kind: "session", id: "s1" } });
+		const prompter = person({ role: "prompter", on: "host" });
+		const full = person({ role: "full", on: "host" });
+		for (const method of ["session.delete", "chat.delete"] as const) {
+			for (const guest of [chat, prompter]) {
+				expect([method, allowed(guest, method, target)]).toEqual([method, false]);
+			}
+			expect([method, allowed(full, method, target)]).toEqual([method, true]);
+		}
+		expect(allowed(chat, "session.rename", { ...target, title: "a" })).toBe(true);
+	});
+
+	test("a prompter sees that terminals are open but cannot add, use or close one", () => {
+		const prompter = person({ role: "prompter", on: "host" });
+		const full = person({ role: "full", on: "host" });
+		expect(allowed(prompter, "terminal.list", { workspaceId: "w1" })).toBe(true);
+		for (const [method, params] of [
+			["terminal.reserve", { workspaceId: "w1", tabKey: "t1" }],
+			["terminal.attach", { workspaceId: "w1", tabKey: "t1" }],
+			["terminal.close", { workspaceId: "w1", tabKey: "t1", force: true }],
+			["terminal.write", { id: "term1" }],
+			["terminal.resize", { id: "term1" }],
+		] as const) {
+			expect([method, allowed(prompter, method, params)]).toEqual([method, false]);
+			expect([method, allowed(full, method, params)]).toEqual([method, true]);
+		}
+	});
+
 	test("a prompter of the whole host drafts a PR but cannot push, merge or delete a remote branch", () => {
 		const prompter = person({ role: "prompter", on: "host" });
 		const full = person({ role: "full", on: "host" });

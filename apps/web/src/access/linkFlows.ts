@@ -7,10 +7,11 @@ import type {
 import type { MessageKey } from "@thinkrail/locales";
 import { AccessRequestError, fetchChallenge, postAccess } from "./api";
 import type { AccessLink } from "./boot";
-import { signInWithStoredKey } from "./boot";
 import { deviceKeyFor } from "./deviceKey";
+import { plainDeviceName } from "./deviceName";
 import { accessEndpoint } from "./endpoint";
 import { claimRequest, gatewayJoinRequest, joinRequest } from "./proofs";
+import { signInWithStoredKey } from "./signIn";
 
 export interface LinkNames {
 	readonly personName?: string;
@@ -57,9 +58,12 @@ export async function claimHost(
 	await signInAfterJoin(who);
 }
 
-export type JoinStart =
-	| { readonly status: "pending"; readonly joinId: string; readonly code: string }
-	| { readonly status: "joined" };
+export interface PendingShare {
+	readonly status: "pending";
+	readonly joinId: string;
+	readonly code: string;
+}
+export type JoinStart = PendingShare | { readonly status: "joined" };
 
 export async function requestJoin(
 	who: AccessWhoami,
@@ -92,6 +96,13 @@ export async function requestGatewayJoin(
 	return result.status === "pending"
 		? { status: "pending", joinId: result.joinId, code }
 		: { status: "joined" };
+}
+
+/** A signed-in person opened a share link: the host knows who they are, so only the proof is sent. */
+export function requestShare(who: AccessWhoami, link: AccessLink): Promise<JoinStart> {
+	return who.gatewayGuest
+		? requestGatewayJoin(who, link, undefined)
+		: requestJoin(who, link, { deviceName: plainDeviceName(navigator.userAgent) });
 }
 
 export async function joinStatus(joinId: string): Promise<AccessJoinStatus> {

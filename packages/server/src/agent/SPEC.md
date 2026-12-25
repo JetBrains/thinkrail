@@ -1808,14 +1808,15 @@ in the chat (empty: the sender may).
   `guestApproval { guests, tool }`, options `GUEST_APPROVAL_OPTIONS`. **What runs without asking**
   (`guestCallNeedsOwner`): pi's file tools (`read`, `grep`, `find`, `ls`, `edit`, `write`) on a path inside
   the session's folder (resolved as pi does, symlinks followed — `isInsideWorkspace`), ThinkRail's
-  chat-local tools (questions, title, plan, specs, subagents, next steps, outputs, visualize, reviews) and
-  `background_command` reads. **A write the host or git loads code from asks too** (`isHostLoadedPath`:
+  chat-local tools (questions, title, plan, specs, subagents, next steps, outputs, visualize, reviews), each
+  listed by its exact name, and `background_command` reads. **A write the host or git loads code from asks too** (`isHostLoadedPath`:
   `.pi`, `.agents`, `.git`, `.husky` at any depth, case-insensitive, links followed), because a project
   extension runs inside the host. `host` refuses a guest's `fs.*` change there by the same test, and
   `session.reloadResources` and `mcp.reconnect` need `execute`. *Limit:* a file elsewhere that an
   approved extension, MCP server or git hook imports is an ordinary file; it runs when they next load.
   **Everything else asks**: `bash`, a background command's start, MCP tools,
-  web tools, tools that reach other workspaces or projects, and installed extensions' tools. *Decision:*
+  web tools, tools that reach other workspaces or projects (`workspace_status` too: it reports every open
+  project's chats), and installed extensions' tools. *Decision:*
   the product rule names shell commands and writes outside the workspace; reads outside it ask too
   (`~/.ssh` is the same exposure as `cat ~/.ssh`), and unknown tools ask because a new tool is unknown, not
   safe. `once` allows the call, `guest` allows these guests in this chat until the chat is deleted or the
@@ -1824,6 +1825,15 @@ in the chat (empty: the sender may).
   it with a reason the agent reads. An owner-approved call skips MCP's own confirmation of the same call
   (`allowedElsewhere`), so a guest never sees, or answers, a lasting MCP grant. *Limit:* a policy, not
   isolation ([[remote-access]] Decision 1): an allowed command runs as the host's user.
+- **A guest starts no extension command** (`admitText`, the one gate before pi for a prompt, a steer, a
+  follow-up, a nudge and a workspace's first message). pi runs the handler of `/name` at once, with no
+  tool call the policy could hold, so `/mcp logout` would pass the roles on `mcp.*`. Text whose first word
+  names an extension's command (`extensionRunner.getCommand`, as pi splits it) is refused with
+  `COMMAND_NEEDS_OWNER` while a guest behind it is not allowed in the chat; nothing is sent and the chat's
+  drivers stay as they were. `/skill:name` and prompt templates only add text for the agent, so they pass.
+  A subagent runs its task the same way, so an `Agent` call whose `task` starts with `/` asks the owner.
+  *Decision:* refuse rather than ask: a command has no tool call for the owner's prompt to sit on, and the
+  sender would wait on the request.
 
 ## Tool output and context recovery
 

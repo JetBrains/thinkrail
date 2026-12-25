@@ -79,6 +79,14 @@ export function guestDriversOf(sessionId: string): GuestDriver[] {
 	return [...(chats.get(sessionId)?.drivers ?? [])].map(([personId, name]) => ({ personId, name }));
 }
 
+/** Those of the guests the owner has not allowed in the chat for good. */
+export function guestsNotAllowed(
+	sessionId: string,
+	guests: readonly GuestDriver[],
+): readonly GuestDriver[] {
+	return guests.filter(({ personId }) => !approvals.has(sessionId, personId));
+}
+
 /** Forgets a chat's guests and the owner's approvals for them (the chat was deleted). */
 export function forgetGuestChat(sessionId: string): void {
 	chats.delete(sessionId);
@@ -104,13 +112,26 @@ const CHAT_TOOLS = new Set([
 	"Agent",
 	"get_subagent_result",
 	"skill_search",
-	"workspace_status",
 	"present_files",
 	"visualize",
 	"request_review",
 	"resolve_comment",
+	"todo_add",
+	"todo_list",
+	"todo_plan_summary",
+	"todo_promote",
+	"todo_remove",
+	"todo_update",
+	"todo_write",
+	"spec_create",
+	"spec_delete",
+	"spec_get",
+	"spec_graph",
+	"spec_grep",
+	"spec_search",
+	"spec_update",
+	"spec_validate",
 ]);
-const CHAT_TOOL_PREFIXES = ["todo_", "spec_"];
 const FILE_TOOLS = new Set(["read", "grep", "find", "ls", "edit", "write"]);
 const WRITE_TOOLS = new Set(["edit", "write"]);
 
@@ -120,12 +141,13 @@ export function guestCallNeedsOwner(
 	input: Record<string, unknown>,
 	cwd: string,
 ): boolean {
-	if (
-		CHAT_TOOLS.has(toolName) ||
-		CHAT_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))
-	) {
-		return false;
+	if (toolName === "spec_create" && typeof input.path === "string") {
+		return isHostLoadedPath(input.path, cwd);
 	}
+	if (toolName === "Agent" && typeof input.task === "string" && input.task.startsWith("/")) {
+		return true;
+	}
+	if (CHAT_TOOLS.has(toolName)) return false;
 	if (toolName === "background_command") return input.action === "start";
 	if (!FILE_TOOLS.has(toolName)) return true;
 	const path = input.path ?? ".";
@@ -146,9 +168,9 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 		const chat = chats.get(root);
 		if (!chat || chat.drivers.size === 0) return undefined;
 		if (!guestCallNeedsOwner(event.toolName, event.input, ctx.cwd)) return undefined;
-		const waiting = [...chat.drivers].filter(([personId]) => !approvals.has(root, personId));
+		const waiting = guestsNotAllowed(root, guestDriversOf(root));
 		if (waiting.length === 0) return undefined;
-		const guests = waiting.map(([, name]) => name);
+		const guests = waiting.map(({ name }) => name);
 		const answer = await selectForToolCall(
 			root,
 			{
@@ -162,7 +184,7 @@ export const guestToolPolicy: ExtensionFactory = (pi) => {
 			ctx.signal ? { signal: ctx.signal } : undefined,
 		);
 		if (isApprovalOption(answer) && answer !== "deny") {
-			if (answer === "guest") for (const [personId] of waiting) approvals.allow(root, personId);
+			if (answer === "guest") for (const { personId } of waiting) approvals.allow(root, personId);
 			rememberApproval(event.toolCallId);
 			return undefined;
 		}

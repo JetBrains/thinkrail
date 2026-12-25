@@ -308,20 +308,21 @@ or a path that is not in that method's params fails to compile.
 - **Levels** (`METHOD_ACCESS_LEVELS`, each includes the ones before; `accessIncludes(granted, required)`):
   `read` observes state or refreshes a host cache; `write` changes domain state of the named resources
   (prompting included — what a guest-driven turn may then run is the agent's tool policy, not this
-  table); `execute` runs commands or reaches host files directly (terminal attach/write/resize,
+  table); `execute` runs commands or reaches host files directly (terminal reserve/attach/write/resize, and close, which stops what runs there,
   `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`) or points the host at a folder of the
   caller's choice (`project.open` / `inspect` / `init` / `create` / `cloneDestination` / `clone` /
   `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; or changes the
   remote repository with the host's own login (`workspace.push`, `workspace.deleteRemoteBranch`, `pr.open`,
   `pr.ready`, `pr.reopen`, `pr.merge`; a prompter asks the agent, whose command waits for approval;
-  `pr.generate` only drafts text and stays `write`), or closes a project or removes a workspace for everybody
-  (`project.close`, `workspace.remove`, `workspace.removeSettled`; settling can be undone and stays `write`); `admin` changes the host itself —
+  `pr.generate` only drafts text and stays `write`), or closes a project, removes a workspace or deletes a chat for everybody
+  (`project.close`, `workspace.remove`, `workspace.removeSettled`, `session.delete`, `chat.delete`; settling can be undone and stays `write`); `admin` changes the host itself —
   settings, environment, credentials, installed code (packages, extensions, MCP servers, speech), trust,
   and personal skills/rules/templates, which every later session loads.
 - **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending
   extension dialog, by `response.id`). A path may name an array of ids (`workspace.removalCheck`). A call
   whose params name none of its listed resources acts on the whole host.
-- **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
+- **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request; **`COMMAND_NEEDS_OWNER`** the one of a
+  guest's message that names an extension's slash command ([[submodule-server-agent]] § Shared chats).
 - **`shared`**: named no resource, the call needs only some live grant at its level, since it reveals no
   project, workspace or chat — `model.list` / `default` / `clampThinking` / `refresh`, `extension.list`,
   `locales.list`, `themes.list`, `fonts.list`, `client.reportError`, the device's own `push.vapidKey` /

@@ -144,6 +144,7 @@ import {
 	forgetGuestChat,
 	type GuestDriver,
 	guestDriversOf,
+	guestsNotAllowed,
 	noteGuestDriver,
 	ownerApprovedCall,
 } from "./guestPolicy";
@@ -850,7 +851,7 @@ export function nudgeSession(
 		return {
 			disposition: "queued",
 			send: async (stage) => {
-				noteSender(entry, sender);
+				admitText(entry, sender, text);
 				await queueNativeInput(entry, "followUp", text, images, stage, sender);
 			},
 		};
@@ -3222,7 +3223,7 @@ export async function promptSession(
 	const opts = { ...options, sender };
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	noteSender(entry, sender);
+	admitText(entry, sender, text);
 	if (entry.interruptPending && !entry.settlementInputs.length && !hasActiveRun(entry))
 		clearInterrupt(entry);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering")) {
@@ -3299,6 +3300,28 @@ function noteSender(
 	if (!sender || sender === "host") return;
 	if (!entryIsWorking(entry, delivering)) clearGuestDrivers(entry.session.sessionId);
 	addGuestDrivers(entry, sender.guests);
+}
+
+/** Takes a person's text for the chat, unless pi would run it as a command and a guest behind it may not. */
+function admitText(entry: Entry, sender: TurnSender, text: string): void {
+	const guests = sender === "host" ? [] : sender.guests;
+	if (
+		extensionCommandOf(entry.session, text) &&
+		guestsNotAllowed(entry.session.sessionId, guests).length > 0
+	) {
+		throw new CodedError(
+			"COMMAND_NEEDS_OWNER",
+			"This command runs on the host, outside this chat. Ask the host's owner to run it.",
+		);
+	}
+	noteSender(entry, sender);
+}
+
+/** The extension command pi runs for this text instead of sending it to the agent (pi's own split). */
+function extensionCommandOf(session: AgentSession, text: string) {
+	if (!text.startsWith("/")) return undefined;
+	const space = text.indexOf(" ");
+	return session.extensionRunner.getCommand(text.slice(1, space === -1 ? undefined : space));
 }
 
 /** An answer was accepted: it carries on the work that asked, so that work's guests stay. */
@@ -3444,7 +3467,7 @@ export async function steerSession(
 	const opts = { ...options, sender };
 	const entry = mustGetEntry(sessionId);
 	admitRun(entry);
-	noteSender(entry, sender);
+	admitText(entry, sender, text);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "steering"))
 		return deferSettlementInput(entry, "steering", text, images, opts);
 	await steerOrPrompt(entry, text, images, opts);
@@ -3468,7 +3491,7 @@ async function followUpEntry(
 	opts: Submission,
 ): Promise<void> {
 	admitRun(entry);
-	noteSender(entry, opts.sender);
+	admitText(entry, opts.sender, text);
 	if (settlingRun(entry) || hasStagedPredecessor(entry, "followUp"))
 		return deferSettlementInput(entry, "followUp", text, images, { ...opts, mode: source });
 	const answersDialogs = source === "composer";

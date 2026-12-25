@@ -74,8 +74,15 @@ describe("METHOD_POLICIES", () => {
 			expect([method, policyOf(method).access]).toEqual([method, "admin"]);
 	});
 
-	test("puts closing a project and removing a workspace at execute, and settling one at write", () => {
-		for (const method of ["project.close", "workspace.remove", "workspace.removeSettled"] as const)
+	test("puts closing a project, removing a workspace and deleting a chat at execute, and settling at write", () => {
+		const removals: WsMethodName[] = [
+			"project.close",
+			"workspace.remove",
+			"workspace.removeSettled",
+			"session.delete",
+			"chat.delete",
+		];
+		for (const method of removals)
 			expect([method, policyOf(method).access]).toEqual([method, "execute"]);
 		expect(policyOf("workspace.settle").access).toBe("write");
 	});

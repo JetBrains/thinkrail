@@ -1,15 +1,17 @@
 import {
 	ACCESS_LINK_FINGERPRINT_KEY,
 	ACCESS_LINK_TOKEN_KEY,
-	type AccessSignedIn,
 	type AccessWhoami,
 	isAppRoute,
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
-import { AccessRequestError, fetchChallenge, fetchWhoami, postAccess } from "./api";
-import { hasDeviceCrypto, storedDeviceKey } from "./deviceKey";
+import type { MessageKey } from "@thinkrail/locales";
+import { fetchWhoami } from "./api";
+import { hasDeviceCrypto } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
-import { keyFingerprintOf, sessionRequest } from "./proofs";
+import { accessErrorKey, type PendingShare, requestShare } from "./linkFlows";
+import { keyFingerprintOf } from "./proofs";
+import { signInWithStoredKey } from "./signIn";
 
 /** What a claim or invite link carried in its fragment. */
 export interface AccessLink {
@@ -34,6 +36,8 @@ export type AccessBoot =
 			readonly who: AccessWhoami;
 			/** Whether the host that answered is the one the link names. */
 			readonly matches: boolean;
+			/** What came of asking for it as the person this browser is already signed in as. */
+			readonly share?: PendingShare | { readonly status: "refused"; readonly error: MessageKey };
 	  }
 	| { readonly kind: "locked"; readonly who: AccessWhoami };
 
@@ -93,23 +97,35 @@ function takeOwnerToken(): string | undefined {
 	return token;
 }
 
-/** Signs this browser in with the key it holds for the host; false when it holds none or the host forgot it. */
-export async function signInWithStoredKey(who: AccessWhoami): Promise<boolean> {
-	const key = await storedDeviceKey(who.hostId);
-	if (!key) return false;
+/** A share link a signed-in person opened: what it names is added to them. The owner needs none, and a host invite adds nothing. */
+const addsShare = (link: AccessLink | null, who: AccessWhoami): link is AccessLink =>
+	link?.kind === "join" &&
+	!link.forPerson &&
+	link.route !== undefined &&
+	who.principal.kind === "person" &&
+	who.principal.role !== "owner";
+
+/** Whether the person already reads what the link opens, so an old link still leads there. */
+const reachesRoute = ({ principal }: AccessWhoami, route: string): boolean =>
+	principal.role !== null ||
+	(principal.grants ?? []).some(({ scope }) => route.split(/[/?]/).includes(scope.id));
+
+const linkMatches = async (link: AccessLink, who: AccessWhoami): Promise<boolean> =>
+	!hasDeviceCrypto() ||
+	(link.fingerprint !== null && link.fingerprint === (await keyFingerprintOf(who.hostPublicKey)));
+
+/** Asks for a share as the signed-in person; the page that waits or says why not, or null to open the app. */
+async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoot | null> {
+	const page = { kind: "link", link, who, matches: await linkMatches(link, who) } as const;
+	const reaches = reachesRoute(who, link.route ?? "");
+	if (!hasDeviceCrypto()) return reaches ? null : page;
+	if (!page.matches) return page;
 	try {
-		const { challenge } = await fetchChallenge();
-		await postAccess<AccessSignedIn>(
-			"session",
-			await sessionRequest(key, who.hostPublicKey, challenge),
-		);
-		return true;
+		const share = await requestShare(who, link);
+		return share.status === "pending" ? { ...page, share } : null;
 	} catch (error) {
-		const transient =
-			error instanceof AccessRequestError &&
-			(error.code === "unreachable" || error.code === "rate-limited");
-		if (transient) throw error;
-		return false;
+		if (reaches) return null;
+		return { ...page, share: { status: "refused", error: accessErrorKey(error) } };
 	}
 }
 
@@ -128,14 +144,13 @@ export async function bootAccess(): Promise<AccessBoot> {
 		return { kind: "app" };
 	}
 	if (who.principal.kind !== "anonymous") {
+		const share = addsShare(link, who) ? await openShare(link, who) : null;
+		if (share) return share;
 		if (link) history.replaceState(history.state, "", link.route ?? accessEndpoint().home);
 		return { kind: "app", who };
 	}
 	if (!link) return { kind: "locked", who };
-	const matches =
-		!hasDeviceCrypto() ||
-		(link.fingerprint !== null && link.fingerprint === (await keyFingerprintOf(who.hostPublicKey)));
-	return { kind: "link", link, who, matches };
+	return { kind: "link", link, who, matches: await linkMatches(link, who) };
 }
 
 /** Called each time the app's connection drops: signs in again after a host restart, or locks the page. */

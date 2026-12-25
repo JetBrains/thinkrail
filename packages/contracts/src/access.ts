@@ -266,7 +266,7 @@ export interface AccessWhoami {
 	principal: AccessPrincipalSummary;
 	/** For an anonymous request from a tailnet login that waits for an owner or was refused. */
 	tailnet?: AccessTailnetWait;
-	/** The request is signed by this host's team gateway for a person who holds nothing here yet: they join through `POST /access/gateway-join`, without a device key. */
+	/** The request is signed by this host's team gateway for another person: they open an invite through `POST /access/gateway-join`, without a device key. */
 	gatewayGuest?: true;
 }
 

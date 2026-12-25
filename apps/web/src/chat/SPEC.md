@@ -1944,7 +1944,7 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
     overlay itself.
   - **Entry keys on the selection** (the query input keeps them, so Tab stays compact ↔ zoomed):
     **Delete** (`history.deleteChat`) does exactly what the entry's Trash does (`onDeleteChat`, no confirmation, same deletable
-    rule), but only with the caret at the end of the query and nothing selected, where forward-delete has
+    rule: a chat of a workspace, and a person the host allows `session.delete`), but only with the caret at the end of the query and nothing selected, where forward-delete has
     nothing to remove — elsewhere it still edits the query. The overlay's keys are the local keys of scope
     `history` (`history.send` `Mod+Enter`, `history.saveTemplate` `Mod+S`, `history.deleteChat`); the
     query field is text entry, so a typing chord matches only when the press cannot edit the query (the
