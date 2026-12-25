@@ -74,14 +74,52 @@ const OUTCOME_KEY = {
 /** What a person runs on a host that installed the release but cannot start it by itself. */
 const RESTART_COMMAND: Partial<Record<ShellUpdateOutcome, string>> = {
 	restart: "thinkrail serve",
-	"restart-port":
-		'sudo setcap cap_net_bind_service=+ep "$(command -v thinkrail)" && systemctl --user restart thinkrail',
+	"restart-port": 'sudo setcap cap_net_bind_service=+ep "/path/to/thinkrail"',
 };
+
+const PORT_REPAIR = {
+	findStarted: 'readlink -f "$(command -v thinkrail)"',
+	findService: "systemctl --user cat thinkrail",
+	restartService: "systemctl --user restart thinkrail",
+} as const;
 
 type MountedHost = ShellHost & { surfaceUrl: string; surfaceOrigin: string };
 
 const isMountable = (host: ShellHost): host is MountedHost =>
 	host.surfaceUrl !== undefined && host.surfaceOrigin !== undefined && !STOPPED.has(host.status);
+
+function Command({ testId, children }: { testId?: string; children: string }) {
+	return (
+		<code
+			data-testid={testId}
+			className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text break-words text-text-default"
+		>
+			{children}
+		</code>
+	);
+}
+
+/** The host cannot say how it was started, so both ways are told apart by the person (see the SPEC). */
+function PortRestartSteps() {
+	const t = useT();
+	return (
+		<>
+			<div data-testid="host-restart-by-hand" className="flex flex-col gap-8">
+				<h2 className="tr-title-compact text-text-default">{t("hostShell.update.byHandTitle")}</h2>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.byHandProgram")}</p>
+				<Command>{PORT_REPAIR.findStarted}</Command>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.byHandRestart")}</p>
+			</div>
+			<div data-testid="host-restart-service" className="flex flex-col gap-8">
+				<h2 className="tr-title-compact text-text-default">{t("hostShell.update.serviceTitle")}</h2>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.serviceProgram")}</p>
+				<Command>{PORT_REPAIR.findService}</Command>
+				<p className="tr-text-ui text-text-muted">{t("hostShell.update.serviceRestart")}</p>
+				<Command>{PORT_REPAIR.restartService}</Command>
+			</div>
+		</>
+	);
+}
 
 export function StatusCard({
 	host,
@@ -101,9 +139,9 @@ export function StatusCard({
 		<div
 			data-testid="host-status-card"
 			data-status={host.status}
-			className="absolute inset-0 flex items-center justify-center bg-container-workspace-bg p-16"
+			className="absolute inset-0 flex overflow-y-auto bg-container-workspace-bg p-16"
 		>
-			<section className="flex w-full max-w-[28rem] flex-col gap-12 rounded-lg border border-border-muted bg-container-elevated-bg p-24">
+			<section className="m-auto flex w-full max-w-[28rem] flex-col gap-12 rounded-lg border border-border-muted bg-container-elevated-bg p-24">
 				<span className="text-feedback-warning">
 					<RiAlertLine className="size-24" />
 				</span>
@@ -129,14 +167,8 @@ export function StatusCard({
 						{t(OUTCOME_KEY[outcome], { version: mismatch?.client.version ?? "" })}
 					</p>
 				) : null}
-				{command ? (
-					<code
-						data-testid="host-restart-command"
-						className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text break-words text-text-default"
-					>
-						{command}
-					</code>
-				) : null}
+				{command ? <Command testId="host-restart-command">{command}</Command> : null}
+				{outcome === "restart-port" ? <PortRestartSteps /> : null}
 				{mismatch?.update === "host" && !updating && !command ? (
 					<p className="tr-text-ui text-text-muted">{t("hostShell.update.interrupts")}</p>
 				) : null}
