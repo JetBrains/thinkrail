@@ -134,8 +134,19 @@ describe("restartAfterUpdate", () => {
 		expect(restartAfterUpdate(true, 24242)?.by).toBe("self");
 	});
 
+	const status = (effective: string) => `Name:\tthinkrail\nCapEff:\t${effective}\n`;
+
+	test("a host on a low port says that the right to it comes first, however it was started", () => {
+		for (const service of [true, false]) {
+			expect(restartAfterUpdate(service, 80, 1000, status("0000000000000400"))).toEqual({
+				by: "port",
+			});
+		}
+		expect(restartAfterUpdate(false, 24242, 1000, status("0000000000000400"))).toBeUndefined();
+		expect(restartAfterUpdate(false, 80, 0, status("000001ffffffffff"))).toBeUndefined();
+	});
+
 	test("a program that lost its file capability could not bind its port again", () => {
-		const status = (effective: string) => `Name:\tthinkrail\nCapEff:\t${effective}\n`;
 		expect(bindsByFileCapability(1000, status("0000000000000400"))).toBe(true);
 		expect(bindsByFileCapability(1000, status("0000000000000000"))).toBe(false);
 		expect(bindsByFileCapability(0, status("000001ffffffffff"))).toBe(false);

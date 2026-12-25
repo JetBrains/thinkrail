@@ -96,7 +96,9 @@ test("an installed release that needs a person names the command and offers to c
 	const manual = card({ ...outdated, updateOutcome: "restart" });
 	expect(manual).toContain(">thinkrail serve</code>");
 	expect(manual).toContain("Check again");
-	expect(card({ ...outdated, updateOutcome: "restart-port" })).toContain("sudo setcap");
+	const port = card({ ...outdated, updateOutcome: "restart-port" });
+	expect(port).toContain("sudo setcap");
+	expect(port).toContain("started ThinkRail there by hand, stop it and start it again");
 	const failed = card({ ...outdated, updateOutcome: "failed" });
 	expect(failed).not.toContain("<code");
 	expect(failed).toContain("Update host");

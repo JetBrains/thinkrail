@@ -984,7 +984,7 @@
 	"hostShell.update.interrupts": "The host restarts after the update. Agents and terminals running there stop.",
 	"hostShell.update.recheck": "Check again",
 	"hostShell.update.restart": "The new release is installed, but the host still runs the old one. Stop ThinkRail there and start it again the way you started it, for example:",
-	"hostShell.update.restartPort": "The new release is installed, but it lost the right to use the host's port below 1024, so the host still runs the old one. Run this there. It needs an administrator:",
+	"hostShell.update.restartPort": "The new release is installed, but it lost the right to use the host's port below 1024, so the host still runs the old one. If you started ThinkRail there by hand, stop it and start it again after this command. It needs an administrator:",
 	"hostShell.update.unavailable": "The host did not find a release it can install for you: there is no newer one for it, it cannot update itself, or you are not its admin. Install ThinkRail {{version}} there by hand and restart it.",
 	"lib.compactAge.days_one": "{{count}}d",
 	"lib.compactAge.days_other": "{{count}}d",

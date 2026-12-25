@@ -187,18 +187,19 @@ export function bindsByFileCapability(uid: number, processStatus: string): boole
 	);
 }
 
+const ownStatus = (): string =>
+	process.platform === "linux" ? readFileSync("/proc/self/status", "utf8") : "";
+
 export function restartAfterUpdate(
 	service: boolean,
 	lowestPort: number,
+	uid = process.getuid?.() ?? 0,
+	processStatus = ownStatus(),
 ): NonNullable<BootHostOptions["hostUpdate"]>["restart"] {
-	if (!service) return undefined;
-	if (
-		process.platform === "linux" &&
-		lowestPort < PRIVILEGED_PORT_LIMIT &&
-		bindsByFileCapability(process.getuid?.() ?? 0, readFileSync("/proc/self/status", "utf8"))
-	) {
+	if (lowestPort < PRIVILEGED_PORT_LIMIT && bindsByFileCapability(uid, processStatus)) {
 		return { by: "port" };
 	}
+	if (!service) return undefined;
 	return { by: "self", end: () => process.kill(process.pid, "SIGTERM") };
 }
 
