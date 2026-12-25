@@ -114,15 +114,15 @@ posthog-cli (the root `posthog-cli` script exposes it to desktop's `preBuild`): 
 pinned SHA-256s before running it ([[module-ci-release]]). The injected chunk-id registry is what
 `transport` reads for UI error reports.
 
-**The React Compiler is on for every `apps/web` bundle** (`vite.config.ts`: `@rolldown/plugin-babel` running
-`@vitejs/plugin-react`'s `reactCompilerPreset()` over dev and build). Three devDependencies live in this
-manifest only, and the `@babel/core` 7.x pin is load-bearing: `babel-plugin-react-compiler` 1.0.0 mis-lowers
-destructuring defaults under Babel 8 and silently drops those functions from compilation. Bailouts never
-fail the build — a function the compiler cannot prove safe is skipped whole, not miscompiled — so check it
-ran: a production build's `dist/assets/*.js` carries `react.memo_cache_sentinel` in the hundreds (React's own
-runtime accounts for three), and CI's `bun run check:compiler` fails when a function's compiled state drifts
-from `scripts/compiler-census.baseline.txt`. `bun test` transpiles without Vite, so only the browser E2E suite exercises
-compiled output.
+**The React Compiler is on for every `apps/web` bundle** (`vite.config.ts`: `react({ compiler: true })` over
+dev and build). `@vitejs/plugin-react` runs Oxc's Rust port from `oxc-transform-react`, which also strips
+types, lowers JSX and adds Fast Refresh for every web file; a bump stays inside the peer range
+`@vitejs/plugin-react` declares. Oxc's docs call the port ready for production since 2026-12-23, while its npm
+README still says experimental. Bailouts never fail the build — a function the compiler cannot prove safe is
+skipped whole, not miscompiled — so check it ran: a production build's `dist/assets/*.js` carries
+`react.memo_cache_sentinel` in the hundreds (React's own runtime accounts for three), and CI's `bun run
+check:compiler` fails when a function's compiled state drifts from `scripts/compiler-census.baseline.txt`.
+`bun test` transpiles without Vite, so only the browser E2E suite exercises compiled output.
 
 The shell, the workbench group views, `ChatView`, `Composer` and `useChatScroll` compile because they keep
 these conventions:
