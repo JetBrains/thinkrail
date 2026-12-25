@@ -69,8 +69,8 @@ so main never lands an artifact they have not exercised. An artifact-only defect
 therefore surfaces at enqueue time instead of on the PR; it was 1 in 56 failed runs before the split. That
 includes the shared no-agent specs and fixtures the artifact suites replay: only the artifact runners and
 configs are classifier paths, so a harness change that breaks only the binary or desktop replay is also
-caught at enqueue. The Windows unit-and-binary job stays on every app PR: it is mostly native unit gates,
-not an artifact replay.
+caught at enqueue. The Windows unit gates and the binary smoke stay on every app PR, as two jobs so
+that neither waits for the other: they are native checks, not an artifact replay.
 
 Browser jobs retry the Playwright browser download a bounded number of times, a network fault that otherwise
 ejects an entry from the merge queue; inside a job Playwright retries a failed test once on CI (source and
