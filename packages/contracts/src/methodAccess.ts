@@ -178,12 +178,12 @@ export const METHOD_POLICIES: {
 	"todo.reviewAll": on("write", WORKSPACE_ID, SESSION_ID),
 	"todo.generateSummary": on("write", WORKSPACE_ID, SESSION_ID),
 
-	"terminal.reserve": on("write", WORKSPACE_ID),
+	"terminal.reserve": on("execute", WORKSPACE_ID),
 	"terminal.attach": on("execute", WORKSPACE_ID),
 	"terminal.list": on("read", WORKSPACE_ID),
 	"terminal.write": on("execute", TERMINAL_BY_ID),
 	"terminal.resize": on("execute", TERMINAL_BY_ID),
-	"terminal.close": on("write", WORKSPACE_ID),
+	"terminal.close": on("execute", WORKSPACE_ID),
 	"terminal.resolvePaths": on("read", TERMINAL_BY_ID),
 
 	"dialog.selectDirectory": host("execute"),

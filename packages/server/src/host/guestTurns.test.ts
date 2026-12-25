@@ -244,8 +244,6 @@ const STARTS_NO_TURN = [
 	"todo.remove",
 	"todo.review",
 	"todo.generateSummary",
-	"terminal.reserve",
-	"terminal.close",
 	"extension.query",
 	"packages.reveal",
 	"locales.reveal",
