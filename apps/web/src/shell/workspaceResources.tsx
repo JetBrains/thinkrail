@@ -172,6 +172,7 @@ export function ChatResourceBody({
 	composerKeys,
 	chatActions,
 	onOpenResources,
+	onOpenContext,
 	onOpenChanges,
 }: {
 	workspaceId: string;
@@ -182,6 +183,7 @@ export function ChatResourceBody({
 	composerKeys: readonly string[];
 	chatActions: readonly ChatAction[];
 	onOpenResources?: () => void;
+	onOpenContext?: () => void;
 	onOpenChanges?: OpenChanges;
 }) {
 	const t = useT();
@@ -215,6 +217,7 @@ export function ChatResourceBody({
 						chatActions={badgedActions}
 						headerActions={headerActions}
 						onOpenResources={onOpenResources}
+						onOpenContext={onOpenContext}
 						onOpenChanges={onOpenChanges}
 					/>
 				</Suspense>

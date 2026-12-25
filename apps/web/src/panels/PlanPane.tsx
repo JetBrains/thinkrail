@@ -34,6 +34,7 @@ import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatActions, ChatActionsContext } from "../chat/ChatActions";
+import type { OpenChanges } from "../chat/fileTargets";
 import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
@@ -976,10 +977,13 @@ export default function PlanPane({
 	workspaceId,
 	sessionId,
 	landingChord,
+	onOpenChanges,
 }: {
 	workspaceId: string;
 	sessionId: string;
 	landingChord: string;
+	/** A host with a Changes screen and no side panels (the phone) opens commits and review comments there. */
+	onOpenChanges?: OpenChanges;
 }) {
 	const t = useT();
 	const plan = useChatTodos(workspaceId, sessionId);
@@ -1060,8 +1064,10 @@ export default function PlanPane({
 	const reviewables = reviewableItems(data);
 	const unsettledReviewables = reviewables.filter((t) => !reviewSettled(t));
 	const reviewedCount = reviewables.length - unsettledReviewables.length;
-	const onOpenCommit = (sha: string) => plan.openChanges({ sha });
-	const onOpenReview = () => requestToolView(workspaceId, "review");
+	const onOpenCommit = (sha: string) =>
+		onOpenChanges ? onOpenChanges({ kind: "commit", sha }, null) : plan.openChanges({ sha });
+	const onOpenReview = () =>
+		onOpenChanges ? onOpenChanges(null, null) : requestToolView(workspaceId, "review");
 	const reviewingAny = reviewables.some((t) => t.review?.reviewing === true);
 	const planReady = isPlanReady(data);
 	const sameBranch = Boolean(

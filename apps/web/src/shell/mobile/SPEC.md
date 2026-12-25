@@ -84,8 +84,11 @@ chat without a project, as Chats and New chat are: that workspace is one chat), 
 becomes the center resource the same way, so it stands over the tool it came from. The turn divider's
 files-changed chip, its file rows and Review turn do the same through `ChatView`'s `onOpenChanges`
 (the chip and rows at the workspace's diff scope, Review turn at that turn's scope), since no Changes rail
-is there to reveal; the workspace screen loads the host's turn receipts (`useLoadWorkspaceTurns`) so Review
-turn is offered on a phone too.
+is there to reveal; in a chat without a project the chip only unfolds its list and a file row opens the file.
+Plan's comments button and commits open the Changes screen through `PlanPane`'s `onOpenChanges`. There is no
+Context screen, so the shell passes no `onOpenContext` and the chat's menu has no Context row. The workspace
+screen loads the review comments (`useWorkspaceReview`) and the host's turn receipts
+(`useLoadWorkspaceTurns`), as the desktop workbench does, and neither for a chat without a project.
 
 **Chats** lists what the desktop's tab strip and chat history hold together (`mobileWorkspaceChats`): the
 placed chats in tab order, then the closed ones, newest first with when each was last open, so a read chat

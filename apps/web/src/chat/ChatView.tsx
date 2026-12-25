@@ -150,6 +150,7 @@ export default function ChatView({
 	workspaceId,
 	onOpenFile,
 	onOpenResources,
+	onOpenContext,
 	onOpenChanges,
 	landingChord,
 	suggestionShortcuts,
@@ -166,6 +167,8 @@ export default function ChatView({
 	chatActions?: readonly ChatAction[];
 	headerActions?: readonly ChatHeaderItem[];
 	onOpenResources?: (() => void) | undefined;
+	/** Absent where the shell has no Context panel (the phone): the chat offers no way there. */
+	onOpenContext?: (() => void) | undefined;
 	onOpenChanges?: OpenChanges | undefined;
 }) {
 	const t = useT();
@@ -647,8 +650,6 @@ export default function ChatView({
 		});
 		restoreQueueContentToDraft(content);
 	};
-
-	const openContext = () => useAppStore.getState().requestToolView(workspaceId, "context");
 
 	const performCompact = (instructions?: string) =>
 		compactChat(sessionId, { instructions, prepare: drainQueueToDraft });
@@ -1170,7 +1171,7 @@ export default function ChatView({
 					stats={stats}
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
-					onOpenContext={openContext}
+					onOpenContext={onOpenContext}
 					island={
 						composerAtTop ? (
 							<>

@@ -1642,8 +1642,8 @@ A chat shared with other people ([[module-contracts]] § Share, [[submodule-serv
   collapse to one read, and a response superseded by a newer session revision, host generation, or unmount
   is ignored. Text deltas do not trigger reads because Pi itself cannot finalize new usage until the message
   boundary; transient read failure keeps the last good snapshot rather than replacing it with guessed state.
-  The context figure (`▰▰▱ 31%/200k`) is a button when the chat passes `onOpenContext`: `ChatView` asks the
-  layout to reveal the **Context** tool (`requestToolView`), whose breakdown of that window — by system
+  The context figure (`▰▰▱ 31%/200k`) and the menu's Context row are there to press when the shell passes `onOpenContext`: the
+  workbench reveals the **Context** tool (`requestToolView`), whose breakdown of that window — by system
   prompt, tools, skills, project context and messages — the host computes too ([[submodule-web-panels]]).
 - **Adaptive composer geometry** (`Composer`) — an idle draft that fits one visual line renders as a
   shared two-tier shell: a full-width, one-visual-line message row above a stable action footer. The
