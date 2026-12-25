@@ -418,7 +418,7 @@ export class HostManager {
 		};
 		this.#store.save(saved, identity.stored);
 		this.#open(saved, identity, tunnel);
-		this.#active = saved.hostId;
+		if (!this.#adding?.abort.signal.aborted) this.#active = saved.hostId;
 	}
 
 	/** Pairs with a host by a claim or join link the person pasted; the link names the host key it pins. */
@@ -442,7 +442,7 @@ export class HostManager {
 				fetch: this.#fetch,
 				signal: adding.abort.signal,
 			});
-			adding.abort.signal.throwIfAborted();
+			if (target.kind === "joinUrl") adding.abort.signal.throwIfAborted();
 			this.#save(paired, identity, { kind: "link" });
 			return { ok: true, hostId: paired.hostId };
 		} catch (error) {
@@ -531,6 +531,7 @@ export class HostManager {
 				names: { personName: userInfo().username || alias, deviceName: this.#options.deviceName },
 				fetch: publicOrigin ? this.#fetch : this.#tunnelFetch,
 				signal: adding.abort.signal,
+				claimIsRepeatable: true,
 			});
 			adding.abort.signal.throwIfAborted();
 			saved = true;

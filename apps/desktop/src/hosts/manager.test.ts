@@ -24,6 +24,7 @@ import {
 	serveCommand,
 	undoCommand,
 } from "./ssh";
+import { HostStore } from "./store";
 
 const RELEASE: ChannelRelease = { version: "0.5.0", protocolVersion: 152 };
 const LOCAL = {
@@ -234,6 +235,25 @@ describe("adding by link", () => {
 		const link = `https://box.example/join#k=t&fp=${host.linkFingerprint}`;
 		expect(await hosts.addByLink({ link, deviceName: "Mac" })).toMatchObject({ ok: false });
 		expect(hosts.state().hosts).toHaveLength(1);
+	});
+
+	test("a cancel once the host accepted this device as its owner keeps the host and its key, not on screen", async () => {
+		const { host, fetch } = await fakeHost("box");
+		const { hosts, dir } = manager({
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const response = await fetch(String(input), init);
+				if (new URL(String(input)).pathname === "/access/claim") hosts.cancelAdd();
+				return response;
+			}) as typeof globalThis.fetch,
+		});
+		const link = `https://box.example/claim#k=t&fp=${host.linkFingerprint}`;
+		expect(await hosts.addByLink({ link, deviceName: "Mac", personName: "Dana" })).toEqual({
+			ok: true,
+			hostId: host.hostId,
+		});
+		expect(new HostStore(dir).key(host.hostId)).not.toBeNull();
+		expect(hosts.state().hosts.map((one) => one.hostId)).toEqual([LOCAL_HOST_ID, host.hostId]);
+		expect(hosts.activeHostId).toBe(LOCAL_HOST_ID);
 	});
 
 	test("a join that waits for approval shows its six digits", async () => {
@@ -598,6 +618,33 @@ describe("adding by SSH", () => {
 		expect(result).toMatchObject({ ok: false });
 		expect(hosts.state().hosts).toHaveLength(1);
 		expect(server.undone()).toBe(false);
+	});
+
+	test("a cancel does not wait for the answer to a claim over SSH: the owner token gets another link", async () => {
+		const server = installableServer("bare=yes\n");
+		const { fetch } = await fakeHost("box");
+		const { hosts, dir } = manager({
+			ssh: server.ssh,
+			fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+				const { pathname } = new URL(String(input));
+				if (pathname === "/access/claim") {
+					queueMicrotask(() => hosts.cancelAdd());
+					return new Promise<Response>((_, reject) => {
+						init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+					});
+				}
+				const response = await fetch(String(input), init);
+				if (pathname !== "/access/owner-link") return response;
+				return Response.json({ ...((await response.json()) as object), kind: "claim" });
+			}) as typeof globalThis.fetch,
+		});
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host box\n");
+		expect(await hosts.addBySsh("box")).toMatchObject({ ok: false });
+		expect(hosts.state().hosts).toHaveLength(1);
+		expect(hosts.state().adding).toBeUndefined();
+		expect(server.killed).toHaveLength(1);
+		expect(server.undone()).toBe(true);
 	});
 
 	test("a finished add undoes nothing", async () => {
