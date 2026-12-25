@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -550,5 +550,18 @@ describe("cancelling a bootstrap", () => {
 			code: expect.any(Number),
 		});
 		expect(Date.now() - started).toBeLessThan(5000);
+	});
+
+	test("a command and a tunnel open no console window", async () => {
+		const spawned = spyOn(Bun, "spawn");
+		try {
+			await systemSshRunner.run([process.execPath, "--version"], 10_000);
+			await systemSshRunner.spawn([process.execPath, "--version"]).exited;
+			const options = spawned.mock.calls.map((call) => call[1]);
+			expect(options).toHaveLength(2);
+			for (const option of options) expect(option).toMatchObject({ windowsHide: true });
+		} finally {
+			spawned.mockRestore();
+		}
 	});
 });

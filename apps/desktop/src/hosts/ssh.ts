@@ -459,6 +459,7 @@ export const systemSshRunner: SshRunner = {
 			stdin: "ignore",
 			stdout: "pipe",
 			stderr: "pipe",
+			windowsHide: true,
 			...(signal ? { signal, killSignal: "SIGKILL" } : {}),
 		});
 		const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
@@ -474,7 +475,12 @@ export const systemSshRunner: SshRunner = {
 		}
 	},
 	spawn(argv) {
-		const child = Bun.spawn([...argv], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+		const child = Bun.spawn([...argv], {
+			stdin: "ignore",
+			stdout: "ignore",
+			stderr: "ignore",
+			windowsHide: true,
+		});
 		return { exited: child.exited, kill: () => child.kill() };
 	},
 };
