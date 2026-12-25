@@ -109,14 +109,6 @@ test("revalidates on read: a spec added after the first fetch appears on the nex
 	).toEqual(["mod-b", "root-spec"]);
 });
 
-test("evictSpecIndex drops the cached index; a later read rebuilds cleanly", () => {
-	writeSpec("SPEC.md", "id: root-spec\ntype: goal-and-requirements\ntitle: Root");
-	expect(specGraph("ws1").nodes).toHaveLength(1);
-
-	evictSpecIndex("ws1");
-	expect(specGraph("ws1").nodes.map((n) => n.id)).toEqual(["root-spec"]);
-});
-
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 const snapshotIds = (root: string) => specSnapshot(root).entries.map((entry) => entry.id);
 

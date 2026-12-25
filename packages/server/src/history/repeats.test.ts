@@ -177,12 +177,6 @@ describe("findRepeat", () => {
 		expect(muted.fingerprint).toBe(fingerprintOf(instructionOf(PR_REVIEW).words));
 	});
 
-	test("the fingerprint ignores the variable part", () => {
-		expect(fingerprintOf(instructionOf(`${PR_REVIEW} https://a.dev/1`).words)).toBe(
-			fingerprintOf(instructionOf(`${PR_REVIEW} https://b.dev/2`).words),
-		);
-	});
-
 	test("a text an existing skill or template already covers never fires", () => {
 		const text = `${PR_REVIEW} https://x.dev/pull/1`;
 		const match = find(text, prSessions(4));

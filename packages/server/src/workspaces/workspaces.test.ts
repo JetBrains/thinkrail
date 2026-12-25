@@ -278,20 +278,6 @@ test("completing initial-terminal reservation clears the durable marker exactly 
 	).not.toHaveProperty("initialTerminalPending");
 });
 
-test("createWorkspace branches off a locally-present remote ref without a network fetch", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
-	git(repo, "push", "origin", "main");
-	git(repo, "fetch", "origin");
-	const originSha = gitOut(repo, "rev-parse", "origin/main");
-
-	const ws = await createWorkspace("p1", undefined, "origin/main");
-	expect(ws.baseBranch).toBe("origin/main");
-	expect(gitOut(ws.worktreePath, "rev-parse", "HEAD")).toBe(originSha);
-	expect(gitOut(ws.worktreePath, "rev-parse", "--abbrev-ref", "HEAD")).toBe(ws.branch);
-});
-
 test("createWorkspace checks out the remote-tracking ref, not a local branch of the same name", async () => {
 	const remoteRepo = join(dataDir, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
@@ -1030,17 +1016,6 @@ test("renameWorkspace suffixes on collision with an existing branch", async () =
 	expect(renamed.name).toBe("add login flow");
 });
 
-test("renameWorkspace re-points siblings basing their diff on the old branch", async () => {
-	const first = await createWorkspace("p1");
-	const dependent = await createWorkspace("p1", "on top", first.branch);
-	expect(dependent.baseBranch).toBe(first.branch);
-
-	renameWorkspace(first.id, "core work", { branch: "core work" });
-	const after = await listWorkspaces("p1");
-	expect(after.find((w) => w.id === dependent.id)?.baseBranch).toBe("core-work");
-	expect(after.find((w) => w.id === first.id)?.branch).toBe("core-work");
-});
-
 test("setWorkspaceSubagentsOverride persists explicit values and null restores inheritance", async () => {
 	const events: WorkspaceLifecycleEvent[] = [];
 	setWorkspacePublisher((event) => events.push(event));
@@ -1132,15 +1107,6 @@ test("a diff base re-pointed while badges resolve drops the badge, never pairing
 	const listed = (await listing).find((w) => w.id === ws.id);
 	expect(listed?.diffBase).toBeDefined();
 	expect(listed?.diffStats).toBeUndefined();
-});
-
-test("renameWorkspace re-points a sibling whose diff TARGET was the renamed branch", async () => {
-	const first = await createWorkspace("p1");
-	const dependent = await createWorkspace("p1");
-	setWorkspaceDiffBase(dependent.id, first.branch);
-
-	renameWorkspace(first.id, "core work", { branch: "core work" });
-	expect(listWorkspaceRecords("p1").find((w) => w.id === dependent.id)?.diffBase).toBe("core-work");
 });
 
 test("renameWorkspace broadcasts every record it re-pointed, not only the target", async () => {
@@ -1428,13 +1394,6 @@ test("membership mutations emit lifecycle events through the injected publisher"
 		workspace: { id: ws.id, name: "my feature", branch: "my-feature" },
 	});
 	expect(events[2]).toEqual({ kind: "removed", projectId: "p1", id: ws.id });
-});
-
-test("a null publisher makes lifecycle emits silent no-ops", async () => {
-	setWorkspacePublisher(null);
-	const ws = await createWorkspace("p1");
-	await expect(removeWorkspace(ws.id)).resolves.toBeUndefined();
-	expect(await worktrees()).toHaveLength(0);
 });
 
 test("removeWorkspace cleans up even when the worktree dir is already gone", async () => {

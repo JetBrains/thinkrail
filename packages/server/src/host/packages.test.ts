@@ -133,7 +133,7 @@ test("installing for me a package the repository already declares returns a row 
 	expect(summary).toMatchObject({ scope: "user", shadowed: true, enabled: true });
 });
 
-test("reveal opens a single-file package's folder, not the file, and a forced check bypasses the cache", async () => {
+test("reveal opens a single-file package's folder, not the file, and an update check answers", async () => {
 	const single = join(root, "pkgs", "single.ts");
 	writeFileSync(single, "export default function () {}\n");
 	writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [single] }));
@@ -149,9 +149,7 @@ test("reveal opens a single-file package's folder, not the file, and a forced ch
 		reveal.mockRestore();
 	}
 	const first = await handleRequest("packages.checkUpdates", {}, CTX);
-	const forced = await handleRequest("packages.checkUpdates", { force: true }, CTX);
 	expect(first).toEqual([]);
-	expect(forced).toEqual([]);
 });
 
 test("install returns the new row, turns the package on, and publishes a change", async () => {

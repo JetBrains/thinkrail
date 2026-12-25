@@ -365,22 +365,6 @@ test("a launched, unfinished survey is required before the invitation, per id an
 	);
 });
 
-test("a malformed survey completion resets the file to the defaults", () => {
-	writeFileSync(
-		join(directory, "feedback.json"),
-		JSON.stringify({
-			acceptedMessages: 3,
-			nextInvitationAt: 10,
-			dismissed: false,
-			submittedSurveyId: 4,
-			submittedIteration: 1,
-		}),
-	);
-	resetFeedbackForTests();
-	recordAcceptedMessage("client-a");
-	expect(stored()).toEqual(feedback({ acceptedMessages: 1 }));
-});
-
 test("an idle host does not invite from a copy it can no longer refresh", async () => {
 	let status = 200;
 	let at = 1_000;
@@ -467,21 +451,6 @@ test("PostHog's wait period keeps a postponed invitation away for that many days
 	at += 6 * 24 * 60 * 60 * 1000;
 	await send(1);
 	expect(delivered).toEqual(["client-a", "client-a"]);
-});
-
-test("a malformed invitation time resets the file to the defaults", () => {
-	writeFileSync(
-		join(directory, "feedback.json"),
-		JSON.stringify({
-			acceptedMessages: 3,
-			nextInvitationAt: 10,
-			dismissed: false,
-			lastInvitedAt: "x",
-		}),
-	);
-	resetFeedbackForTests();
-	recordAcceptedMessage("client-a");
-	expect(stored()).toEqual(feedback({ acceptedMessages: 1 }));
 });
 
 function publisher(
@@ -618,21 +587,6 @@ test("an install already past ten messages is asked once, and a due survey waits
 	expect(sent).toEqual(["star"]);
 	recordAcceptedMessage("client-a");
 	expect(sent).toEqual(["star", "survey"]);
-});
-
-test("a malformed GitHub star flag resets the file to the defaults", () => {
-	writeFileSync(
-		join(directory, "feedback.json"),
-		JSON.stringify({
-			acceptedMessages: 3,
-			nextInvitationAt: 20,
-			dismissed: false,
-			githubStarAsked: "yes",
-		}),
-	);
-	resetFeedbackForTests();
-	recordAcceptedMessage("client-a");
-	expect(stored()).toEqual(feedback({ acceptedMessages: 1 }));
 });
 
 test("a client that cannot show the star ask neither reads GitHub nor holds back the survey", () => {

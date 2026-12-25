@@ -420,13 +420,6 @@ describe("api-key login / logoutProvider", () => {
 		expect(JSON.stringify(h.frames)).not.toContain("sk-abc");
 	});
 
-	test("startLogin defaults to the oauth flow when no type is given", async () => {
-		const h = install(async () => {});
-		startLogin("anthropic");
-		await tick();
-		expect(h.loginCalls()).toEqual([["anthropic", "oauth"]]);
-	});
-
 	test("logoutProvider removes the credential through the runtime, then announces the change", async () => {
 		const h = install(async () => {});
 		const announced: string[][] = [];

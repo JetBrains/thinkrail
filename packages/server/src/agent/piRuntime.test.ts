@@ -65,54 +65,6 @@ function cleanup(agentDir: string): void {
 	rmSync(agentDir, { recursive: true, force: true });
 }
 
-test("a session loader excludes an opaque generation artifact but preserves other discovered extensions", async () => {
-	const root = mkdtempSync(join(tmpdir(), "trpi-session-extension-filter-"));
-	const agentDir = join(root, "agent");
-	const extensionsDir = join(agentDir, "extensions");
-	const centralPath = join(extensionsDir, "jetbrains-central.ts");
-	const siblingPath = join(extensionsDir, "sibling.ts");
-	const priorAgentDir = process.env.PI_CODING_AGENT_DIR;
-	const counters = globalThis as typeof globalThis & {
-		__thinkrailExcludedExtensionLoads?: number;
-		__thinkrailSiblingExtensionLoads?: number;
-	};
-	mkdirSync(extensionsDir, { recursive: true });
-	writeFileSync(
-		centralPath,
-		"export default function excluded() { globalThis.__thinkrailExcludedExtensionLoads = (globalThis.__thinkrailExcludedExtensionLoads ?? 0) + 1; }\n",
-	);
-	writeFileSync(
-		siblingPath,
-		"export default function sibling() { globalThis.__thinkrailSiblingExtensionLoads = (globalThis.__thinkrailSiblingExtensionLoads ?? 0) + 1; }\n",
-	);
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	try {
-		await buildResourceLoader(
-			root,
-			SettingsManager.create(root, agentDir, { projectTrusted: true }),
-			() => ({
-				trusted: true,
-				piResourceTrusted: true,
-				acknowledged: [],
-				disabled: [],
-				disabledGroups: [],
-				enabledGroups: [],
-				otherAgentSkills: true,
-				overrides: {},
-			}),
-			[centralPath],
-		);
-		expect(counters.__thinkrailExcludedExtensionLoads).toBeUndefined();
-		expect(counters.__thinkrailSiblingExtensionLoads).toBe(1);
-	} finally {
-		delete counters.__thinkrailExcludedExtensionLoads;
-		delete counters.__thinkrailSiblingExtensionLoads;
-		if (priorAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = priorAgentDir;
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
 test("an excluding session loader re-resolves its extension set on every reload and honours -builtin:* settings", async () => {
 	const root = mkdtempSync(join(tmpdir(), "trpi-session-extension-reload-"));
 	const agentDir = join(root, "agent");

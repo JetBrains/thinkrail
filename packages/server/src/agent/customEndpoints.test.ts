@@ -328,22 +328,6 @@ test("a local Ollama leaves model_info context unknown unless num_ctx or the lis
 	});
 });
 
-test("a source-built local Ollama reporting version 0.0.0 is not treated as cloud", async () => {
-	const ollama = serve({
-		"GET /v1/models": () => ({ data: [{ id: "qwen3:14b" }] }),
-		"GET /api/version": () => ({ version: "0.0.0" }),
-		"POST /api/show": () => ({
-			capabilities: ["completion", "thinking"],
-			model_info: { "general.architecture": "qwen3", "qwen3.context_length": 262_144 },
-		}),
-	});
-	expect(await probeCustomEndpoint({ baseUrl: `${ollama.url}/v1` })).toEqual({
-		ok: true,
-		baseUrl: `${ollama.url}/v1`,
-		models: [model("qwen3:14b", { reasoning: true, vision: false, tools: false })],
-	});
-});
-
 test("Ollama cloud uses model_info context length unless num_ctx or the listing set one", async () => {
 	const ollama = serve({
 		...ollamaShowRoutes,

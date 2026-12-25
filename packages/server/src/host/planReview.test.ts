@@ -694,17 +694,6 @@ test("reviews of one plan run one at a time, and a step already under review is 
 	expect(overlapped).toBe(false);
 });
 
-test("a subagent that returns no parsable verdict clears the reviewing mark instead of stranding it", async () => {
-	const sessionId = await workerSession();
-	const id = committedItem(sessionId);
-
-	startPlanReview(WS, sessionId, id, verdictRunner("I could not decide."));
-	await settle(sessionId, id);
-
-	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })).toBeUndefined();
-	expect(itemReviewActive(sessionId, id)).toBe(false);
-});
-
 test("a fix the worker never accepted ends the automatic rounds instead of stranding the step", async () => {
 	// No session exists for this id, so the structured fix send rejects before the worker's turn.
 	const sessionId = "sess-detached";

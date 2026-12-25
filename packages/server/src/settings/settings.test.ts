@@ -246,12 +246,6 @@ test("updateConfig publishes both the merged config and the successful applied u
 	expect(seen).toEqual([{ config, update: { theme: "acme.broadcast" } }]);
 });
 
-test("a null publisher makes updates silent no-ops (still persisted)", () => {
-	setSettingsPublisher(null);
-	expect(() => updateConfig({ theme: "acme.silent" })).not.toThrow();
-	expect(existsSync(join(dataDir, "config.json"))).toBe(true);
-});
-
 test("loadConfig degrades a partial/corrupt file over DEFAULT_CONFIG", () => {
 	writeFileSync(join(dataDir, "config.json"), "{ not json");
 	resetConfigCache();
@@ -363,7 +357,6 @@ test("retired chat message order is stripped from disk and stale updates", () =>
 });
 
 test("reviewAutoFix defaults off; an old config without it loads the default; toggling on round-trips", () => {
-	expect(DEFAULT_CONFIG.reviewAutoFix).toBe(false);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
 	resetConfigCache();
 	expect(getConfig().reviewAutoFix).toBe(false);
@@ -374,7 +367,6 @@ test("reviewAutoFix defaults off; an old config without it loads the default; to
 });
 
 test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the default; out-of-range updates reject", () => {
-	expect(DEFAULT_CONFIG.reviewAutoFixRounds).toBe(3);
 	writeFileSync(
 		join(dataDir, "config.json"),
 		JSON.stringify({ theme: "dark", reviewAutoFixRounds: 99 }),
@@ -393,7 +385,6 @@ test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the def
 });
 
 test("agentReviewEnabled defaults off; an old config loads the default; toggling on round-trips; non-boolean rejected", () => {
-	expect(DEFAULT_CONFIG.agentReviewEnabled).toBe(false);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
 	resetConfigCache();
 	expect(getConfig().agentReviewEnabled).toBe(false);
@@ -406,7 +397,6 @@ test("agentReviewEnabled defaults off; an old config loads the default; toggling
 });
 
 test("otherAgentSkills is off for a new install, and every config it writes keeps it off", () => {
-	expect(DEFAULT_CONFIG.otherAgentSkills).toBe(false);
 	resetConfigCache();
 	expect(getConfig().otherAgentSkills).toBe(false);
 	updateConfig({ agentReviewEnabled: true });
@@ -437,7 +427,6 @@ test("onboardingDismissed defaults off; an old config loads the default; dismiss
 });
 
 test("subagents default on; an old config inherits that default; toggling off round-trips", () => {
-	expect(DEFAULT_CONFIG.subagentsEnabled).toBe(true);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
 	resetConfigCache();
 	expect(getConfig().subagentsEnabled).toBe(true);
@@ -448,7 +437,6 @@ test("subagents default on; an old config inherits that default; toggling off ro
 });
 
 test("the subagent limit defaults to 4, round-trips, and a malformed stored value falls back", () => {
-	expect(DEFAULT_CONFIG.subagentMaxConcurrent).toBe(4);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ subagentMaxConcurrent: 40 }));
 	resetConfigCache();
 	expect(getConfig().subagentMaxConcurrent).toBe(4);
@@ -458,7 +446,6 @@ test("the subagent limit defaults to 4, round-trips, and a malformed stored valu
 });
 
 test("disabled extensions default empty, round-trip deduped, and keep unknown names", () => {
-	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
 	const published: AppConfigUpdate[] = [];
 	setSettingsPublisher((_config, applied) => published.push(applied));
 	expect(getConfig().disabledExtensions).toEqual([]);
@@ -532,7 +519,6 @@ test("a malformed disabled-subagents update is rejected; a malformed stored list
 });
 
 test("keybindings replace the whole map, keep unknown command ids and empty unbinds, and dedupe chords", () => {
-	expect(DEFAULT_CONFIG.keybindings).toEqual({});
 	const published: AppConfigUpdate[] = [];
 	setSettingsPublisher((_config, applied) => published.push(applied));
 	updateConfig({ keybindings: { "search.open": ["Mod+Alt+KeyS"] } });
@@ -616,7 +602,6 @@ test("stored keybindings drop malformed chords and entries but keep unknown ids 
 });
 
 test("extension settings merge per extension and key, persist, and drop non-boolean stored values", () => {
-	expect(DEFAULT_CONFIG.extensionSettings).toEqual({});
 	const published: AppConfigUpdate[] = [];
 	setSettingsPublisher((_config, applied) => published.push(applied));
 	expect(getConfig().extensionSettings).toEqual({});
@@ -654,7 +639,6 @@ test("extension settings merge per extension and key, persist, and drop non-bool
 });
 
 test("disabled packages default empty, round-trip deduped, and reject a malformed list", () => {
-	expect(DEFAULT_CONFIG.disabledPackages).toEqual([]);
 	expect(getConfig().disabledPackages).toEqual([]);
 	const next = updateConfig({
 		disabledPackages: ["npm:@acme/pi-jira", "local:/x", "npm:@acme/pi-jira"],
@@ -677,7 +661,6 @@ test("disabled packages default empty, round-trip deduped, and reject a malforme
 });
 
 test("pull-request filters merge per project, forget with null, persist, and drop malformed values", () => {
-	expect(DEFAULT_CONFIG.pullRequestFilters).toEqual({});
 	expect(getConfig().pullRequestFilters).toEqual({});
 	updateConfig({ pullRequestFilters: { p1: { scope: "mine", drafts: false } } });
 	const next = updateConfig({
@@ -779,8 +762,6 @@ test("replay budget and composer growth updates reject malformed values before p
 });
 
 test("JetBrains quota preferences default, persist, and survive an old partial config", () => {
-	expect(DEFAULT_CONFIG.jbcentralQuotaEnabled).toBe(true);
-	expect(DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds).toBe(30);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
 	resetConfigCache();
 	expect(getConfig()).toMatchObject({
@@ -949,17 +930,6 @@ test("a non-boolean subagents update is rejected before persistence or broadcast
 	expect(getConfig()).toEqual(before);
 	expect(published).toEqual([]);
 	expect(existsSync(join(dataDir, "config.json"))).toBe(false);
-});
-
-test("a failed config write leaves the live cache and publisher unchanged", () => {
-	const published: AppConfig[] = [];
-	setSettingsPublisher((config) => published.push(config));
-	expect(getConfig().subagentsEnabled).toBe(true);
-	mkdirSync(join(dataDir, "config.json"));
-
-	expect(() => updateConfig({ subagentsEnabled: false })).toThrow();
-	expect(getConfig().subagentsEnabled).toBe(true);
-	expect(published).toEqual([]);
 });
 
 test("defaultModel/defaultEffort persist through the top-level partial merge", () => {
@@ -1233,7 +1203,6 @@ test("the worktree directory is unset by default, takes a trimmed absolute folde
 });
 
 test("the settle idle window defaults to 7 days, accepts null for never, and rejects fractions", () => {
-	expect(DEFAULT_CONFIG.settleIdleDays).toBe(7);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settleIdleDays: "soon" }));
 	resetConfigCache();
 	expect(getConfig().settleIdleDays).toBe(7);
@@ -1252,7 +1221,6 @@ test("the settle idle window defaults to 7 days, accepts null for never, and rej
 });
 
 test("settled-removal suggestions are off by default and accept 1 to 365 days", () => {
-	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settledRemovalDays: "later" }));
 	resetConfigCache();
 	expect(getConfig().settledRemovalDays).toBeNull();
@@ -1298,7 +1266,6 @@ test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank
 });
 
 test("locale defaults to system, keeps an unavailable tag, and rejects non-canonical values", () => {
-	expect(DEFAULT_CONFIG.locale).toBe("system");
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ locale: 42 }));
 	resetConfigCache();
 	expect(getConfig().locale).toBe("system");

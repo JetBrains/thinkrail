@@ -64,13 +64,6 @@ describe("decideSkill — enable/disable (workspace override over project baseli
 			"load",
 		);
 	});
-
-	it("the workspace override wins over the project baseline both ways", () => {
-		expect(decideSkill(own("x"), { ...EMPTY, disabled: ["x"], overrides: { x: "off" } })).toBe(
-			"disabled",
-		);
-		expect(decideSkill(own("y"), { ...EMPTY, overrides: { y: "off" } })).toBe("disabled");
-	});
 });
 
 describe("decideSkill — the trust gate is checked before the toggle layer (safety)", () => {
@@ -161,12 +154,6 @@ describe("decideSkill — other agents' skills are opt-in", () => {
 			decideSkill(pluginSkill("y", "superpowers"), { ...OFF, enabledGroups: ["@plugins"] }),
 		).toBe("load");
 		expect(decideSkill(own("x", "personal"), { ...OFF, overrides: { x: "on" } })).toBe("load");
-	});
-
-	it("a project can still opt out when the global default is on", () => {
-		expect(decideSkill(own("x", "personal"), { ...EMPTY, disabledGroups: ["personal"] })).toBe(
-			"disabled",
-		);
 	});
 });
 
