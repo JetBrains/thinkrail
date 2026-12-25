@@ -171,6 +171,11 @@ import {
 	supportsWorkspaceSettling,
 } from "./selectors";
 
+export interface DesktopHosts {
+	readonly column: boolean;
+	readonly addServer: (() => void) | null;
+}
+
 export type ExtensionCatalogRead = ExtensionCatalogEntry[] | "loading" | "failed";
 
 export interface FileTab {
@@ -1316,6 +1321,8 @@ interface AppState {
 	routeChatTarget: RouteChatTarget | null;
 	routeChatTargetGeneration: number;
 	composerFocusRequest: ComposerFocusRequest | null;
+	desktopHosts: DesktopHosts | null;
+	setDesktopHosts: (hosts: DesktopHosts) => void;
 	workbenchFrame: WorkbenchFrame | null;
 	workspaceViewsByWorkspace: Record<string, WorkspaceViewState>;
 	layoutStateReady: boolean;
@@ -2906,6 +2913,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 	routeChatTarget: null,
 	routeChatTargetGeneration: 0,
 	composerFocusRequest: null,
+	desktopHosts: null,
+	setDesktopHosts: (desktopHosts) => set({ desktopHosts }),
 	workbenchFrame: null,
 	workspaceViewsByWorkspace: {},
 	layoutStateReady: false,

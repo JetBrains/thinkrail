@@ -44,6 +44,7 @@ export interface SettingsCatalogContext {
 	readonly voiceFiles: boolean;
 	readonly survey: boolean;
 	readonly pageZoom: boolean;
+	readonly addServer: boolean;
 }
 
 export function useSettingsCatalogContext(): SettingsCatalogContext {
@@ -59,6 +60,7 @@ export function useSettingsCatalogContext(): SettingsCatalogContext {
 			voiceFiles: (s.speech?.diskBytes ?? 0) > 0,
 			survey: s.inAppSurvey !== null,
 			pageZoom: readNativePageZoomBridge() !== null,
+			addServer: Boolean(s.desktopHosts?.addServer),
 		})),
 	);
 }
@@ -764,6 +766,14 @@ export const SETTING = {
 		section: SettingsSection.People,
 		label: "settings.people.peopleTitle",
 		keywords: ["role", "access", "remove", "devices", "revoke"],
+	},
+	addServer: {
+		id: "add-server",
+		section: SettingsSection.People,
+		label: "settings.people.addServer.label",
+		description: "settings.people.addServer.description",
+		keywords: ["host", "remote", "ssh", "machine", "connect", "pair"],
+		when: (context) => context.addServer,
 	},
 	tailscaleIdentity: {
 		id: "tailscale-identity",

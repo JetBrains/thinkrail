@@ -183,6 +183,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const firstPrompts = useAppStore(useShallow(selectRecordFirstPrompts));
 	const hostAdmin = useAppStore(selectHostAdmin);
 	const mayAddProjects = useAppStore(selectMayAddProjects);
+	const addServer = useAppStore((s) => s.desktopHosts?.addServer ?? null);
 	const settingsGroups = useMemo(
 		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings, hostAdmin),
 		[protocolVersion, options.hasUpdateSettings, hostAdmin],
@@ -302,6 +303,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			historyAvailable: historySessionId !== null,
 			mayAddProjects,
 			canCreateProject: selectSupportsOnboarding({ protocolVersion }),
+			addServer,
 			nativeShortcuts,
 			keybindings,
 			pageZoom,
@@ -411,6 +413,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		canCreateWorkspace,
 		canChatInWorkspace,
 		mayAddProjects,
+		addServer,
 		textSearchScoped,
 		terminalsAvailable,
 		editors,

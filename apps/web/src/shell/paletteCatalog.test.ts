@@ -97,6 +97,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		changesAvailable: true,
 		centerGroupCount: 1,
 		mayAddProjects: true,
+		addServer: null,
 		canCreateProject: true,
 		nativeShortcuts: false,
 		keybindings: resolveKeybindings({ platform: "" }),
@@ -202,6 +203,15 @@ describe("palette project and Settings commands", () => {
 		expect(row("workspace.new", deps())).toBeDefined();
 		expect(row("chat.new", deps({ canChatInWorkspace: false }))).toBeUndefined();
 		expect(row("workspace.new", deps({ canCreateWorkspace: false }))).toBeUndefined();
+	});
+
+	test("Add server is offered only where the desktop's shell lets this page open it", () => {
+		expect(row("hosts.addServer", deps())).toBeUndefined();
+		let opened = 0;
+		const add = row("hosts.addServer", deps({ addServer: () => (opened += 1) }));
+		expect(add?.title).toBe("Add server…");
+		add?.run?.();
+		expect(opened).toBe(1);
 	});
 
 	test("ThinkRail setup and about commands are offered only where a projectless chat can start and require being online", () => {
@@ -636,6 +646,7 @@ describe("palette Settings rows", () => {
 		voiceFiles: true,
 		survey: true,
 		pageZoom: true,
+		addServer: true,
 	};
 	const settingsRows = (overrides: Partial<SettingsCatalogContext>, opened: unknown[][] = []) =>
 		buildSettingsItems(

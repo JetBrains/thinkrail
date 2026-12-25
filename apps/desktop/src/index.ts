@@ -346,8 +346,12 @@ async function start(): Promise<void> {
 	let mainWindow: BrowserWindow;
 	const shellGeometry = () =>
 		shellChromeGeometry(windowChromeGeometry(windowChrome, mainWindow.isFullScreen()));
+	const hostsColumn = () => hosts.state().hosts.length > 1;
 	const surfaceGeometry = () =>
-		surfaceChromeGeometry(windowChromeGeometry(windowChrome, mainWindow.isFullScreen()));
+		surfaceChromeGeometry(
+			windowChromeGeometry(windowChrome, mainWindow.isFullScreen()),
+			hostsColumn(),
+		);
 	let windowFocused = true;
 	const localHost = await fetch(`${origin}/access/whoami`)
 		.then((response) => response.json() as Promise<AccessWhoami>)
@@ -544,7 +548,7 @@ async function start(): Promise<void> {
 				),
 				{
 					...windowChromePreloadSeed(windowChrome),
-					...surfaceChromeGeometry(windowChrome.geometry),
+					...surfaceChromeGeometry(windowChrome.geometry, hostsColumn()),
 				},
 			),
 			{ shellOrigin: SHELL_ORIGIN, ...surfaceBridges(hostId === LOCAL_HOST_ID) },
@@ -625,7 +629,17 @@ async function start(): Promise<void> {
 	setWindowsWindowIcon(mainWindow);
 	if (!neutral) {
 		BrowserView.on("created", (view) => surfaces.bind(view));
-		hosts.subscribe((state) => shellRpc.send.shellStateChanged(state));
+		const sendSurfaceGeometry = () => {
+			const geometry = surfaceGeometry();
+			for (const surface of surfaces.all()) surface.rpc.send.windowChromeChanged(geometry);
+		};
+		let columnShown = hostsColumn();
+		hosts.subscribe((state) => {
+			shellRpc.send.shellStateChanged(state);
+			if (columnShown === hostsColumn()) return;
+			columnShown = hostsColumn();
+			sendSurfaceGeometry();
+		});
 		let mainWindowOpen = true;
 		const savePageZoom = () => {
 			const surface = activeSurface();
@@ -639,8 +653,7 @@ async function start(): Promise<void> {
 		Electrobun.events.on("before-quit", savePageZoom);
 		installWindowChromeGeometry(mainWindow, shellGeometry, (geometry) => {
 			shellRpc.send.windowChromeChanged(geometry);
-			const forSurfaces = surfaceGeometry();
-			for (const surface of surfaces.all()) surface.rpc.send.windowChromeChanged(forSurfaces);
+			sendSurfaceGeometry();
 		});
 		if (windowChrome.windowControls) {
 			installWindowChromePublisher(

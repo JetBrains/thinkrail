@@ -12,15 +12,21 @@ tags: [ui, remote, security]
 ## Responsibility
 
 The trusted shell of [[remote-access]] Decision 7: a second page of the web build (`shell.html`) that the
-desktop opens in its window as packaged code (`views://web/shell.html`, never a host's origin). It shows
-every host in one tree with attention across hosts, switches the window between hosts, and holds Add
+desktop opens in its window as packaged code (`views://web/shell.html`, never a host's origin). Once a
+server is added it shows every host in one tree with attention across hosts, switches the window between hosts, and holds Add
 server. It never runs a host's code: each host's workbench is a **surface**, a separate view in that
 host's own origin and store, and the shell only places, shows and hides it and exchanges the small
 protocol of [[module-contracts]] § Host shell with it.
 
 ## Layout
 
-A left column — a drag header (the macOS traffic lights sit in its inset), the host tree, Add server —
+While this computer is the only host there is no column: its surface fills the window and is the app a
+person without servers knows, project list included. The column appears with the first server and goes with
+the last, without mounting a surface again. The shell tells each surface which it is (`hosts`, after every message
+the surface sends, since a reloaded page has forgotten it), and opens Add server when the local host's surface
+asks (`add-server`: its Settings and palette offer it); it ignores that request from any other host.
+
+With servers, a left column — a drag header (the macOS traffic lights sit in its inset), the host tree, Add server —
 beside the active host's surface. Each host section shows its status (`connecting`, `connected`,
 `unreachable`, `needs update`, `access revoked`, `identity changed`), the projects its surface reported
 with their attention markers, and the active project's workspaces. Selecting a host shows its surface; a

@@ -81,7 +81,6 @@ import {
 	type LayoutToolId,
 	Workbench,
 	type WorkbenchChromeShortcuts,
-	withoutHiddenTools,
 	withoutTerminals,
 } from "./layout";
 import {
@@ -261,8 +260,9 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const rendered = useMemo(() => {
 		const projected = document && attention ? { document, attention } : pendingProjection;
 		if (!projected) return null;
-		const shown = withoutHiddenTools(projected.document);
-		return { ...projected, document: runsTerminals ? shown : withoutTerminals(shown) };
+		return runsTerminals
+			? projected
+			: { ...projected, document: withoutTerminals(projected.document) };
 	}, [attention, document, pendingProjection, runsTerminals]);
 
 	const renderResourceBody = useCallback(

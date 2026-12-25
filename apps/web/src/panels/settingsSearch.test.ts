@@ -20,6 +20,7 @@ const LATEST: SettingsCatalogContext = {
 	voiceFiles: true,
 	survey: true,
 	pageZoom: true,
+	addServer: true,
 };
 
 const groups = (hasUpdates = true, protocolVersion: number | null = PROTOCOL_VERSION) =>

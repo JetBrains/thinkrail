@@ -26,6 +26,7 @@ import {
 	resetLayoutStateForTests,
 	setLayoutStateStablePreferencesForTests,
 	setLayoutStateStorageForTests,
+	showProjectsSide,
 	workspaceProjectionReference,
 } from "./layoutState";
 
@@ -965,6 +966,44 @@ describe("frontend-local layout state", () => {
 				group.tabs.filter((tab) => tab.kind === "file").map((tab) => tab.path),
 			),
 		).toEqual(["two.ts"]);
+	});
+
+	test("the Projects side closes and opens in every workspace, unless the side holds more than Projects", async () => {
+		const storage = new MemoryStorage();
+		setLayoutStateStorageForTests({ local: storage, session: new MemoryStorage() }, endpoint);
+		await ensureWorkspaceLayoutState("A");
+		await ensureWorkspaceLayoutState("B");
+		const leftSides = () =>
+			Object.values(useAppStore.getState().layoutDocumentsByWorkspace).map(
+				(document) => document.left.visible,
+			);
+		showProjectsSide(false);
+		expect(leftSides()).toEqual([false, false]);
+		showProjectsSide(true);
+		expect(leftSides()).toEqual([true, true]);
+
+		const frame = useAppStore.getState().workbenchFrame;
+		const group = frame?.left.groups[0];
+		if (!frame || !group) throw new Error("Missing left group");
+		useAppStore.setState({
+			workbenchFrame: {
+				...frame,
+				left: { ...frame.left, groups: [{ ...group, folded: true }] },
+			},
+		});
+		showProjectsSide(true);
+		expect(useAppStore.getState().workbenchFrame?.left.groups[0]?.folded).toBe(false);
+		useAppStore.setState({
+			workbenchFrame: {
+				...frame,
+				left: {
+					...frame.left,
+					groups: [{ ...group, tools: [...group.tools, toolTab("artifacts")] }],
+				},
+			},
+		});
+		showProjectsSide(false);
+		expect(useAppStore.getState().workbenchFrame?.left.visible).toBe(true);
 	});
 
 	test("simultaneous surface identities use independent persisted frames", async () => {

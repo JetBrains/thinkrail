@@ -2,7 +2,6 @@ import { useT } from "@thinkrail/locales/react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
 import { type ReactNode, useState } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
-import { isHostSurface } from "../hostSurface";
 import { ProjectTree } from "../panels/ProjectTree";
 import { WelcomePanel } from "../panels/WelcomePanel";
 import { selectOnboardingActive, useAppStore } from "../store";
@@ -49,7 +48,7 @@ export function ProjectHome({
 	} = projects;
 	const t = useT();
 	const onboarding = useAppStore(selectOnboardingActive);
-	const navigation = !onboarding && !isHostSurface();
+	const navigation = !onboarding;
 	const toggleShortcut = useKeybindingKeys("view.toggleLeft");
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: !nativeShortcuts });

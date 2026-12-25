@@ -173,7 +173,8 @@ Decision 7). The shell page is packaged code at `views://web/shell.html` with it
 (`shellPreload.ts`) and RPC (`ShellRpc`: the host list, select, Add server, update, remove, a surface's
 preload); it never loads a host's code. `HostManager` ([[submodule-desktop-hosts]]) owns the hosts: the
 local host's surface is its own origin; each remote host has its own `serveEntryPoint` on a loopback port
-of its own, so its surface is an origin of its own too.
+of its own, so its surface is an origin of its own too. While no server is saved the shell draws nothing beside
+the local surface, so the window is the plain app; its Hosts column appears with the first server.
 
 **Embedding.** Surfaces are Electrobun's nested native webviews (`<electrobun-webview>` in the shell page),
 which the shell places over its main area and hides with `toggleHidden` — a hidden surface keeps running,
@@ -198,7 +199,8 @@ Electrobun bridge.
 
 **Native bridges in the active surface.** The surface preload is the old main-window preload, seeded per
 host (`__THINKRAIL_INITIAL_SURFACE__`, the host's preference map, the surface's share of the window chrome
-— no left inset, the Windows caption buttons' right inset). Menu commands, the quit hint and the Linux
+— the Windows caption buttons' right inset, and the macOS left inset only while no Hosts column holds the
+traffic lights; the share is sent again when the column comes or goes). Menu commands, the quit hint and the Linux
 Ctrl+Q go to the active surface; window controls and zoom requests
 are answered only from it. The Linux clipboard reader is the local host's alone: a remote page could read the
 clipboard at will, and the main process sees no paste action in a sandboxed view that would tell a real

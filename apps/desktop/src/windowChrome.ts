@@ -66,9 +66,12 @@ export function shellChromeGeometry(geometry: WindowChromeGeometry): WindowChrom
 	return { insetLeft: geometry.insetLeft, insetRight: 0 };
 }
 
-/** A surface's share: it fills the window's right side, where the Windows caption buttons are. */
-export function surfaceChromeGeometry(geometry: WindowChromeGeometry): WindowChromeGeometry {
-	return { insetLeft: 0, insetRight: geometry.insetRight };
+/** A surface's share: the window's right side beside the Hosts column, the whole window without it. */
+export function surfaceChromeGeometry(
+	geometry: WindowChromeGeometry,
+	hostsColumn: boolean,
+): WindowChromeGeometry {
+	return hostsColumn ? { insetLeft: 0, insetRight: geometry.insetRight } : geometry;
 }
 
 export function windowChromePreloadSeed(policy: WindowChromePolicy): WindowChromePreloadSeed {

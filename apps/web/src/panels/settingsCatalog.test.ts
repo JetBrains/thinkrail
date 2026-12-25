@@ -26,6 +26,7 @@ const LATEST: SettingsCatalogContext = {
 	voiceFiles: true,
 	survey: true,
 	pageZoom: true,
+	addServer: true,
 };
 
 const ids = (context: SettingsCatalogContext, hasUpdates = true) =>
