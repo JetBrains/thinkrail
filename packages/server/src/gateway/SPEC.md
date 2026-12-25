@@ -134,7 +134,8 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   `ws+unix://<socket>:<path>`. Each request and each relayed upgrade carries a fresh
   `x-thinkrail-gateway-principal` for the visitor, method and target, replacing any the browser sent. The
   gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
-  dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
+  dropped, so a host never sees or plants a gateway session. `Host` is set to the public name the guard
+  checked, whatever name a reverse proxy in front called the gateway by. A bodiless request that fails on the socket
   forgets the host and ensures it once more; anything else forgets it too and answers 502, a start that
   fails 503. A host that crashes or goes away under an open relayed WebSocket, or does not answer a new
   one, is forgotten as well, so a page that only reconnects its WebSocket also finds the socket of the host
