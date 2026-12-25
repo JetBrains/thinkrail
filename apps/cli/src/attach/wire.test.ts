@@ -166,3 +166,17 @@ test("a message in flight is not replayed to a host that came back as another re
 	await Bun.sleep(10);
 	expect(host.connections).toHaveLength(2);
 });
+
+test("a request a listener makes on the welcome goes out once", async () => {
+	const host = fakeHost();
+	const wire = createWireClient(host.connect, { clientId: "cli" });
+	wire.onStatus((status) => {
+		if (status.kind === "open") void wire.request("session.stateList", {}).catch(() => {});
+	});
+	host.welcome();
+	expect(host.last().sent).toEqual([
+		{ resume: [] },
+		{ id: "cli:1", method: "session.stateList", params: {} },
+	]);
+	wire.close();
+});
