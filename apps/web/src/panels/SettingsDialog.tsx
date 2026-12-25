@@ -165,7 +165,7 @@ function SettingsFrame({
 	const section = useAppStore((s) => s.settingsSection);
 	const target = useAppStore((s) => s.settingsTarget);
 	const sectionOpen = useAppStore((s) => s.settingsSectionOpen);
-	const setSectionOpen = useAppStore((s) => s.setSettingsSectionOpen);
+	const closeSection = useAppStore((s) => s.closeSettingsSection);
 	const showSection = !sheet || sectionOpen;
 	const catalogContext = useSettingsCatalogContext();
 	const { protocolVersion } = catalogContext;
@@ -256,7 +256,6 @@ function SettingsFrame({
 		if (id === null) return;
 		if (settled.current) focusTab();
 		clearSearch();
-		setSectionOpen(true);
 		startJump(id);
 	});
 	useEffect(() => {
@@ -269,7 +268,6 @@ function SettingsFrame({
 	const selectSection = (next: SettingsSection) => {
 		stopJump();
 		clearSearch();
-		setSectionOpen(true);
 		useAppStore.getState().setSettingsSection(next);
 	};
 
@@ -300,7 +298,6 @@ function SettingsFrame({
 			?.querySelector<HTMLElement>(`#${settingsTabId(result.entry.section)}`)
 			?.focus({ preventScroll: true });
 		setShowResults(false);
-		setSectionOpen(true);
 		setJumpFrom({ index, section: result.entry.section });
 		setActive(index);
 		useAppStore.getState().setSettingsSection(result.entry.section);
@@ -312,6 +309,7 @@ function SettingsFrame({
 		const { index } = jumpFrom;
 		stopJump();
 		flushSync(() => {
+			if (sheet) closeSection();
 			setShowResults(true);
 			setJumpFrom(null);
 			setActive(index);
@@ -382,7 +380,7 @@ function SettingsFrame({
 	const returnsToResults =
 		jumpFrom !== null && query.trim() !== "" && jumpFrom.section === selected;
 	const keyboard = useSettingsKeyboard({
-		toNav: sheet && sectionOpen ? () => setSectionOpen(false) : focusTab,
+		toNav: sheet && sectionOpen ? closeSection : focusTab,
 		toResults: returnsToResults ? backToResults : undefined,
 		onRowFocus: (rowId) => lastFocused.current.set(selected, rowId),
 	});
@@ -437,7 +435,7 @@ function SettingsFrame({
 			role="tabpanel"
 			id={SETTINGS_PANEL_ID}
 			aria-labelledby={settingsTabId(selected)}
-			hidden={showResults}
+			hidden={showResults && !sheet}
 			data-settings-content=""
 			data-key-scope="settings"
 			onKeyDown={keyboard.onKeyDown}
@@ -462,7 +460,7 @@ function SettingsFrame({
 							icon={RiArrowLeftSLine}
 							label={t("common.back")}
 							data-testid="settings-sheet-back"
-							onClick={() => setSectionOpen(false)}
+							onClick={closeSection}
 						/>
 					) : null}
 					<DrawerTitle className="min-w-0 flex-1 truncate px-8 tr-title-dialog">
@@ -480,10 +478,7 @@ function SettingsFrame({
 					className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
 				>
 					{showSection ? (
-						<div className="flex w-full flex-col p-16">
-							{resultList}
-							{panel}
-						</div>
+						<div className="flex w-full flex-col p-16">{panel}</div>
 					) : showResults ? (
 						<div className="flex w-full flex-col p-16">{resultList}</div>
 					) : (
@@ -549,7 +544,7 @@ export function SettingsDialog({ presentation = "dialog", ...props }: SettingsDi
 						holdSettingsEscape(event);
 						if (event.defaultPrevented || !useAppStore.getState().settingsSectionOpen) return;
 						event.preventDefault();
-						useAppStore.getState().setSettingsSectionOpen(false);
+						useAppStore.getState().closeSettingsSection();
 					}}
 					className="h-[92dvh] overflow-hidden"
 				>
