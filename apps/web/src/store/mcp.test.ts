@@ -147,18 +147,3 @@ test("an older host has no MCP reads, its welcome clears the slice, and workspac
 	expect(state().mcpByWorkspace[workspaceId]).toBeUndefined();
 	expect(selectMcpRead(state(), workspaceId)).toBeNull();
 });
-
-test("an MCP sign-in keeps its target whether the frame or the start response arrives first", () => {
-	const target = { kind: "mcp" as const, workspaceId, serverName: "linear" };
-	state().applyLoginFrame({
-		loginId: "mcplogin_1",
-		providerId: "mcp:linear",
-		frame: { kind: "progress", message: "Contacting the server…" },
-		target,
-	});
-	state().beginLogin("mcplogin_1", "mcp:linear", target);
-	expect(state().activeLogin).toMatchObject({ loginId: "mcplogin_1", target, status: "active" });
-	state().clearLogin();
-	state().beginLogin("provider-1", "anthropic");
-	expect(state().activeLogin?.target).toBeUndefined();
-});

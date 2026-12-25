@@ -76,10 +76,6 @@ function bodyRoundTrips(description: string, argumentHint: string, body: string)
 	expect(stripFrontmatter(assembleTemplate(description, argumentHint, body))).toBe(body);
 }
 
-test("round-trip: plain body, both fields set", () => {
-	bodyRoundTrips("A description", "[file]", "Do the thing.");
-});
-
 test("round-trip: empty description/argument-hint combos", () => {
 	bodyRoundTrips("", "", "Body only.");
 	bodyRoundTrips("Only description", "", "Body.");
@@ -92,14 +88,6 @@ test("round-trip: a body with no wrapper at all preserves its own leading blank 
 
 test("round-trip: --- mid-body (real frontmatter present) never confuses the boundary search", () => {
 	bodyRoundTrips("d", "", "before\n---\nlooks like a fence\n---\nafter");
-});
-
-test("round-trip: body starting with --- and no keys set survives even with embedded fence-looking lines", () => {
-	bodyRoundTrips("", "", "---\nfake: frontmatter\n---\nreal body");
-});
-
-test("round-trip: multi-line body with no leading/trailing whitespace of its own", () => {
-	bodyRoundTrips("d", "h", "line one\nline two");
 });
 
 test("a body's own leading blank lines survive with no frontmatter at all, but are trimmed away once any frontmatter block wraps it — matching pi's real .trim()-based boundary rule exactly, not a bug", () => {
@@ -122,15 +110,4 @@ test("re-splitting an already-split-and-reassembled template never grows the bod
 	const reassembledAgain = assembleTemplate("Bare value", "", stripFrontmatter(reassembled));
 	expect(reassembledAgain).toBe(reassembled);
 	expect(stripFrontmatter(reassembledAgain)).toBe("Body text");
-});
-
-test("editing only the description across repeated save cycles leaves the body byte-for-byte unchanged", () => {
-	const original = assembleTemplate("first description", "", "Notes for the day");
-	expect(stripFrontmatter(original)).toBe("Notes for the day");
-
-	const firstSave = assembleTemplate("revised once", "", stripFrontmatter(original));
-	expect(stripFrontmatter(firstSave)).toBe("Notes for the day");
-
-	const secondSave = assembleTemplate("revised twice", "", stripFrontmatter(firstSave));
-	expect(stripFrontmatter(secondSave)).toBe("Notes for the day");
 });

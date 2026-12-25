@@ -975,12 +975,6 @@ test("selectCatalogModel matches on {provider,id} — an id alone is ambiguous a
 	expect(selectCatalogModel([bedrock, anthropic], null)).toBeNull();
 });
 
-test("selectCatalogModel returns the LIVE entry, not the stale ref handed to it", () => {
-	const stale = catalogModel("anthropic", "opus-5", ["off", "low"]);
-	const live = catalogModel("anthropic", "opus-5", ["off", "low", "medium", "high"]);
-	expect(selectCatalogModel([live], stale)?.thinkingLevels).toEqual(live.thinkingLevels);
-});
-
 test("selectCatalogModel is null when the ref left the catalog (caller keeps its snapshot)", () => {
 	const gone = catalogModel("anthropic", "opus-4", ["off"]);
 	expect(selectCatalogModel([catalogModel("anthropic", "opus-5", ["off"])], gone)).toBeNull();

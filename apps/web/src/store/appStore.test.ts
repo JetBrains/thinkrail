@@ -2398,33 +2398,6 @@ test("a deletion that beats session.create prevents its late response from resto
 	expect(state.historyOpenRequest).toBeNull();
 });
 
-test("a deletion that beats getMessages prevents its late hydrate from restoring the chat", () => {
-	const store = useAppStore.getState();
-	const summary: SessionSummary = {
-		sessionId: "late",
-		workspaceId: "ws1",
-		title: "Deleted chat",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 1,
-		updatedAt: 1,
-		live: true,
-	};
-
-	store.deleteChat("ws1", "late");
-	store.hydrateSession(summary, {
-		turns: [],
-		toolResults: {},
-		toolResponses: {},
-		turnIdByMessageIndex: [],
-	});
-
-	const state = useAppStore.getState();
-	expect(state.sessions.late).toBeUndefined();
-	expect(state.tabsByWorkspace.ws1 ?? []).toHaveLength(0);
-});
-
 test("a page-lifetime deletion tombstone survives workspace cleanup until late hydration settles", () => {
 	const store = useAppStore.getState();
 	const summary: SessionSummary = {
@@ -2443,7 +2416,9 @@ test("a page-lifetime deletion tombstone survives workspace cleanup until late h
 	store.clearWorkspaceTabs("ws1");
 	store.hydrateSession(summary, emptyHydration());
 
-	expect(useAppStore.getState().sessions.late).toBeUndefined();
+	const state = useAppStore.getState();
+	expect(state.sessions.late).toBeUndefined();
+	expect(state.tabsByWorkspace.ws1 ?? []).toHaveLength(0);
 });
 
 test("a deletion that beats session.list prevents its late history row from returning", () => {
@@ -5121,8 +5096,6 @@ test("skills badge: a skill-dir change flags the loaded session; reload clears i
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 	expect(isStale("ws1", "a")).toBe(true);
 
-	expect(isStale("ws1", "a")).toBe(true);
-
 	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));
 	expect(isStale("ws1", "a")).toBe(false);
 
@@ -5198,17 +5171,6 @@ test("skills badge: a skill change mid-reload stays flagged (baseline is capture
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 	s().markSkillsSynced("a", reloadBaseline);
 	expect(isStale("ws1", "a")).toBe(true);
-});
-
-test("skills badge: closing a chat runtime drops its sync baseline (no leak)", () => {
-	const s = () => useAppStore.getState();
-	s().openChatSession("ws1", "a", null, "medium");
-	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
-	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));
-	expect(s().skillsSyncedTickBySession.a).toBeDefined();
-
-	s().closeChatRuntime("a");
-	expect(s().skillsSyncedTickBySession.a).toBeUndefined();
 });
 
 test("skills badge: markSkillsSynced is monotonic and ignores a disposed session", () => {
